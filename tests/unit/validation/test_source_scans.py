@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 from types import SimpleNamespace
 
 import pyarrow as pa
@@ -189,6 +190,18 @@ class TestLeakageFkChild:
     def test_clean_child_passes(self) -> None:
         src = [f"k{i}" for i in range(10)]
         assert run_leakage(self._ctx(src, [f"m{i}" for i in range(10)])).failed is False
+
+    def test_a_padded_preserved_child_is_caught(self, tmp_path: Path) -> None:
+        from tests.unit.validation.test_sample_filter import _padded_plan
+
+        src = ["Al", "Bo", "Cy", "Di"]
+        ctx = self._ctx(src, [f"{v:<4}" for v in src])  # F06 published every key padded
+        plan = SimpleNamespace(
+            seed_envelope=ctx.plan.seed_envelope, declared_casting=_padded_plan(tmp_path, "a")
+        )
+        outcome = run_leakage(dataclasses.replace(ctx, plan=plan))  # type: ignore[arg-type]
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 4
 
     def test_a_child_that_cannot_be_compared_fails_closed(self) -> None:
         ctx = self._ctx(["1", "2"], ["x", "y"])

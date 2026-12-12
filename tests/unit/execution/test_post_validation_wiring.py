@@ -699,28 +699,23 @@ class TestLoaderBackedFullFrame:
 
 
 class TestChunkAndSplitDeclineForPostValidation:
-    def test_chunk_route_declines_without_a_refusal_ledger_entry(self) -> None:
-        from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
-        from decoy_engine.execution._pipeline_chunk_route import decide_chunk_route
-
-        with collect_refusals():
-            out = decide_chunk_route(
-                {},
-                plan=None,  # type: ignore[arg-type]
-                registry=None,  # type: ignore[arg-type]
-                graph=None,  # type: ignore[arg-type]
-                substrate="pandas",
-                caller_sources={},
-                auto_chunk_threshold_rows=1,
-                explain_plan=False,
-                auto_chunk=True,
-                has_mask_table=True,
-                table_kinds={},
-                prepared_tables=frozenset(),
-                post_validation=True,
-            )
-            assert refusal_for("chunked") is None
-        assert out == (None, False, {})
+    def test_explain_plan_keeps_its_decision_and_names_the_post_validation_reason(
+        self, tmp_path: Path
+    ) -> None:
+        cfg, src = _hash_config(tmp_path, [f"u{i}@x.com" for i in range(20)])
+        r = run_pipeline(
+            cfg,
+            sources=src,
+            engine_version=_ENGINE_VERSION,
+            post_validation=True,
+            explain_plan=True,
+            auto_chunk_threshold_rows=1,
+        )
+        assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        plan = r.quality_metrics["execution_plan"]
+        assert plan["reason"] == "post_validation_requested"
+        assert plan["rejections"]["chunked"] == "post_validation_requested"
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]
 
     def test_multi_table_split_declines_without_a_refusal_ledger_entry(self) -> None:
         from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for

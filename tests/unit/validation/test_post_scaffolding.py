@@ -50,6 +50,7 @@ def _run(
         relationship_graph=_GRAPH,
         namespace_registry=_NS,
         config=config,
+        cast_dropped_tables=frozenset(),
     )
 
 

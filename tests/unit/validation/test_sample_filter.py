@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -38,13 +39,14 @@ def _run(
     *,
     counts: dict[tuple[str, str], tuple[int, int]] | None = None,
     dropped: frozenset[str] = frozenset(),
-    formatted: frozenset[tuple[str, str]] = frozenset(),
+    declared: Any = None,
 ) -> Any:
     plan = SimpleNamespace(
         seed_envelope=SeedEnvelope(
             job_seed=b"\x00" * 8,
             per_table=(("t", TableSeed(per_column=(("c", _seed(strategy)),), per_group=())),),
-        )
+        ),
+        declared_casting=declared,
     )
     result = ExecutionResult(outputs={"t": pa.table({"c": out})}, own_row_counts=counts or {})
     return PostValidationRunner().run(
@@ -60,7 +62,6 @@ def _run(
             "post_validation_skip": [n for n, _ in SCANS if n not in {"leakage", "sampled_values"}],
         },
         cast_dropped_tables=dropped,
-        cast_formatted_columns=formatted,
     )
 
 
@@ -122,15 +123,40 @@ def test_fresh_text_strategy_keeps_samples_minus_source_values() -> None:
     assert summary.sampled_values == {"t.c": ["Cy"]}
 
 
-def test_column_rendered_by_a_declared_format_is_withheld_with_its_reason() -> None:
+def _padded_plan(tmp_path: Path, name: str = "c") -> Any:
+    """A plan whose column `c` is declared string and published padded to 4 characters."""
+    from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
+    from tests.acceptance._f06_support import column, config, validate, write_csv
+
+    pad = {
+        "id": "string/exact/v1",
+        "width": 4,
+        "width_unit": "code_points",
+        "pad": " ",
+        "align": "left",
+    }
+    cols = [
+        column(
+            name,
+            logical_type="string",
+            parse_format={"id": "string/exact/v1"},
+            output_format=pad,
+        )
+    ]
+    path = write_csv(tmp_path / "t.csv", [name], [["Al"]])
+    return compile_declared_casting_contract(validate(config(cols, source_path=path, table="t")))
+
+
+def test_public_runner_call_withholds_a_column_the_plan_renders(tmp_path: Path) -> None:
+    # The caller passes no formatted-column argument: the runner reads it from the plan.
     summary = _run(
         "faker",
         pa.array(["Al", "Bo"]),
-        pa.array(["Cy", "Di"]),
+        pa.array(["Al  ", "Cy  "]),
         counts={("t", "c"): (2, 0)},
-        formatted=frozenset({("t", "c")}),
+        declared=_padded_plan(tmp_path),
     )
-    assert summary.sampled_values == {}
+    assert "Al  " not in str(summary.sampled_values)
     notes = _withheld(summary)
     assert len(notes) == 1
     assert notes[0].detail["reason"] == "output_formatted"

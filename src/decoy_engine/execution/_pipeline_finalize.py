@@ -246,7 +246,6 @@ def compute_post_validation(
     post_validation_sample_size: int,
     post_validation_enforce: bool,
     cast_dropped_tables: frozenset[str] = frozenset(),
-    cast_formatted_columns: frozenset[tuple[str, str]] = frozenset(),
     mask_bounded: bool = False,
 ) -> None:
     """A1: opt-in, default-OFF post-execution scan suite wired into the run path.
@@ -303,7 +302,6 @@ def compute_post_validation(
         sources=aligned_sources,
         full_sources=sources,
         cast_dropped_tables=cast_dropped_tables,
-        cast_formatted_columns=cast_formatted_columns,
         profile=profile,
         registry=registry,
         relationship_graph=relationship_graph,

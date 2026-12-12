@@ -195,6 +195,7 @@ class TestRunnerMergeAndSkip:
             relationship_graph=_GRAPH,
             namespace_registry=_NS,
             config=config,
+            cast_dropped_tables=frozenset(),
         )
 
     def test_merge_populates_failed_checks(self) -> None:

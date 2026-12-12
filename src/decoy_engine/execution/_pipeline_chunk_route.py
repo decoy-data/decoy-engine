@@ -80,11 +80,6 @@ def decide_chunk_route(
     """
     if not (explain_plan or (auto_chunk and has_mask_table)):
         return None, False, {}
-    if post_validation:
-        # The own-row counts the leakage scan reads are recorded only by the full-frame handlers.
-        # An expected routing choice, not a declared-route refusal: it surfaces as the route reason
-        # in `auto_chunk_stamp`, never in the refusal ledger.
-        return None, False, {}
     _decl = declared_route_guard("chunked", plan=plan)
     if not _decl.admitted:
         note_declined("chunked", _decl)
@@ -111,6 +106,18 @@ def decide_chunk_route(
         stream_required=stream is not None,
         dispatcher_lane=dispatcher_enabled,
     )
+    if post_validation and decision.mode == "chunked":
+        # The own-row counts the leakage scan reads are recorded only by the full-frame handlers,
+        # so the job runs full-frame. The explanation keeps the classification and states why the
+        # chunked mode lost; it is an expected routing choice, not a declared-route refusal.
+        from decoy_engine.execution._planner import ExecutionPlan
+
+        reason = str(reasons.route.POST_VALIDATION_REQUESTED)
+        decision = ExecutionPlan(
+            mode="pandas_fallback",
+            rejections={**decision.rejections, "chunked": reason},
+            reason=reason,
+        )
     route_chunked = auto_chunk and decision.mode == "chunked"
     keep_lazy = _chunked_input.lazy_stream_candidates(
         facts,

@@ -134,6 +134,7 @@ def test_post_validation_runner_does_not_capture_exception_text_or_mutate_result
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
         config={"post_validation": True},
+        cast_dropped_tables=frozenset(),
     )
     assert summary is not None and summary.failed_checks == ("boom",)
     assert "4111" not in repr(summary)

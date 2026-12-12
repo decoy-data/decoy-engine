@@ -33,10 +33,12 @@ warning carries only a COUNT, never the value, so the manifest never echoes PII.
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.declared_casting._output_view import render_like_output
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.cell_identity import CellNotComparableError, identity_facts
 from decoy_engine.internal.cell_text import UnreadableCellError
@@ -81,12 +83,14 @@ def _row_leaks(mode: _Mode, compared: int, identical: int) -> int:
 
 
 def _positional_counts(
-    src_table: pa.Table, out_table: pa.Table, column: str
+    plan: Any, src_table: pa.Table, out_table: pa.Table, table: str, column: str
 ) -> tuple[int, int] | None:
     """`(comparable, identical)` of one column read by position, or None when it cannot be."""
     if column not in src_table.column_names or column not in out_table.column_names:
         return None
-    src, out = src_table.column(column), out_table.column(column)
+    # The published cell is the source cell written by the column's declared output format.
+    src = render_like_output(plan, table, column, src_table.column(column))
+    out = out_table.column(column)
     if src.type != out.type or len(src) != len(out):
         return None
     try:
@@ -117,7 +121,7 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
                 # Its values come from the parent's masked key map, so no handler counted it:
                 # compare it position by position against the row-aligned source.
                 aligned = (ctx.aligned_sources or {}).get(table_name, src_table)
-                counts = _positional_counts(aligned, out_table, col_name)
+                counts = _positional_counts(ctx.plan, aligned, out_table, table_name, col_name)
                 if counts is None:
                     failed = True
                     warnings.append(

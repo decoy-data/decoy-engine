@@ -26,6 +26,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine.declared_casting._output_view import formatted_columns
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.validation.post._checks import FULL_SOURCE_SCANS, SCANS
 from decoy_engine.validation.post._sample_filter import filter_samples
@@ -63,8 +64,7 @@ class PostValidationRunner:
         namespace_registry: NamespaceRegistry,
         config: dict[str, Any],
         full_sources: Mapping[str, pa.Table] | None = None,
-        cast_dropped_tables: Collection[str] = (),
-        cast_formatted_columns: Collection[tuple[str, str]] = (),
+        cast_dropped_tables: Collection[str],
     ) -> QualitySummary | None:
         """Scan the masked output if `post_validation` is on, else return None.
 
@@ -144,7 +144,7 @@ class PostValidationRunner:
             outputs=execution_result.outputs,
             sources=sources if full_sources is None else full_sources,
             dropped_tables=cast_dropped_tables,
-            formatted_columns=cast_formatted_columns,
+            formatted_columns=formatted_columns(plan),
         )
         return replace(
             summary,
