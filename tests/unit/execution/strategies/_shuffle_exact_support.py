@@ -62,6 +62,7 @@ def run(shape: s.Shape, route: str, namespaces: Any = None) -> Any:
             relationship_graph=shape.graph,
             namespace_registry=namespaces,
             key_provider=key_provider(),
+            unconfigured_column_policy=shape.unconfigured_column_policy,
         )
     srcs = shape.sources
     return adapter.run_sequential(
@@ -72,6 +73,7 @@ def run(shape: s.Shape, route: str, namespaces: Any = None) -> Any:
         relationship_graph=shape.graph,
         namespace_registry=namespaces,
         key_provider=key_provider(),
+        unconfigured_column_policy=shape.unconfigured_column_policy,
     )
 
 

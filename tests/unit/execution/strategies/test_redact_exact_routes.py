@@ -19,6 +19,7 @@ from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.native._chunked_entry_support import key_provider
 from tests.parity import _d2b_shapes as s
 from tests.parity._d1a_hash_data import column_seed
@@ -223,7 +224,9 @@ def test_at29_a_bundle_writing_a_redacted_column_matches_the_list_write(
     names = NamespaceRegistry(bindings=(NamespaceBinding("nm", (("t", ("first_name",)),)),))
 
     def run() -> pa.Table:
-        return sup.run(s.Shape(plan, s.graph(), {"t": table}), route, names).outputs["t"]
+        return sup.run(
+            s.Shape(plan, s.graph(), {"t": table}, UNDECLARED_ON_PURPOSE), route, names
+        ).outputs["t"]
 
     typed = run()
     monkeypatch.setattr(_redact, "redact_keeps_type", lambda literal: False)

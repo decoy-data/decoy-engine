@@ -28,6 +28,7 @@ import pytest
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _d2b_shapes as d2b
 from tests.parity import _dcomp_ooc_shapes as dco
 from tests.parity import _ooc_temporal_fk as tf
@@ -176,6 +177,7 @@ def _unseeded_shape(unit: str, value: dt.datetime, in_ns: bool, policy: str) -> 
         plan,
         d2b.graph(d2b.edge("P", "n", "C", "n", "ns_n", OrphanPolicy(policy))),
         {"P": pa.table({"n": parent}), "C": pa.table({"n": child})},
+        UNDECLARED_ON_PURPOSE,
     )
 
 
