@@ -170,24 +170,19 @@ def _prove_marker(dir_fd: int, name: str, magic: bytes, token_pattern: str) -> s
     return found.group(1).decode("ascii") if found else None
 
 
-def _keep_memory_errors(function: Any, path: str, error: Any) -> None:
-    """`rmtree`'s error hook: a filesystem error (`OSError`) is ignored, anything else is raised.
-    The hook receives an exception on 3.12 and later and an `exc_info` tuple before that."""
-    exc = error[1] if isinstance(error, tuple) else error
-    if not isinstance(exc, OSError):
-        raise exc
+def _keep_memory_errors(function: Any, path: str, error: BaseException) -> None:
+    """`rmtree`'s error hook: a filesystem error (`OSError`) is ignored, anything else is raised."""
+    if not isinstance(error, OSError):
+        raise error
 
 
 def remove_tree(path: str | os.PathLike[str]) -> None:
     """Best-effort removal of a directory tree that never hides a `MemoryError`.
 
-    `shutil.rmtree(..., ignore_errors=True)` swallows every `Exception` its helpers raise on
-    Python 3.10 and 3.11, so a memory error during cleanup would end a run as a success. Ordinary
-    filesystem errors stay ignored. Guarded by tests/sentry/defects/memory_boundary."""
-    hook: dict[str, Any] = {
-        "onexc" if sys.version_info >= (3, 12) else "onerror": _keep_memory_errors
-    }
-    shutil.rmtree(path, **hook)
+    `shutil.rmtree(..., ignore_errors=True)` swallows every `Exception` its helpers raise, so a
+    memory error during cleanup would end a run as a success. Ordinary filesystem errors stay
+    ignored. Guarded by tests/sentry/defects/memory_boundary."""
+    shutil.rmtree(path, onexc=_keep_memory_errors)
 
 
 # -- no-follow lookups and confirmed removal (the cleanup ledger's leaf operations) -----------

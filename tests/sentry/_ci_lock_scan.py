@@ -23,7 +23,7 @@ repository. Against the CI-E1 scanner (f2b7b3da) a 708-command differential scan
 from __future__ import annotations
 
 import re
-import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -45,11 +45,6 @@ from tests.sentry.ci_scan._shell_tokens import (
     uv_subcommands,
 )
 from tests.sentry.ci_scan._shell_tokens import commands as shell_commands
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"

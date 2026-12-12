@@ -40,7 +40,7 @@ jobs:
         # re-widening: the acceptance fingerprints must stay identical across
         # the supported Python range, not just on 3.10. Verified identical
         # (53/53 checks, 5/5 fingerprints match golden) before this leg landed.
-        python-version: ["3.10", "3.11"]
+        python-version: ["3.12"]
     steps:
       - uses: actions/checkout@v7
 

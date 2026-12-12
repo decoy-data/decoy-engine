@@ -7,13 +7,8 @@ narrowed to the engine's contract.
 from __future__ import annotations
 
 import re
-import sys
+import tomllib
 from pathlib import Path
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 PYPROJECT = Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
 
@@ -36,11 +31,11 @@ def test_license_is_fsl_1_1_alv2() -> None:
     assert data["project"]["license-files"] == ["LICENSE", "NOTICE"]
 
 
-def test_classifiers_cover_python_3_10_3_11_3_12() -> None:
-    """The engine supports the same Python matrix as the CLI."""
+def test_classifiers_cover_python_3_12() -> None:
+    """The engine supports one Python minor, the one the release bundle ships (decided 2026-12-11)."""
     data = _load()
     classifiers = set(data["project"]["classifiers"])
-    for version in ("3.10", "3.11", "3.12"):
+    for version in ("3.12",):
         cls = f"Programming Language :: Python :: {version}"
         assert cls in classifiers, f"missing Trove classifier {cls!r}"
 

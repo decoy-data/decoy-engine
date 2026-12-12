@@ -18,18 +18,13 @@ Messages name site keys only (file, function, rule), never the copied text.
 
 from __future__ import annotations
 
-import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from tests.sentry import _baseline_sources, _ratchet
 from tests.sentry.safe_output._copies import Copy, census, scan_source, scan_tree
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src" / "decoy_engine"

@@ -109,7 +109,7 @@ differs between the two frozen clocks (2026-10-16 and 2030-01-16, which crosses 
 clock is frozen.
 
 - Write it: `python scripts/faker-determinism/output_lock.py --write`. This runs only under
-  CPython 3.10.20 with the pinned Faker. Read the printed diff, which has seven kinds: changed,
+  CPython 3.12.16 with the pinned Faker. Read the printed diff, which has seven kinds: changed,
   removed, added, newly reproducible, newly unstable, newly calendar-dependent, no longer
   calendar-dependent. Commit the file in the same PR as the pin change.
 - Check it: `tests/sentry/dependencies/test_faker_output_lock*.py`. The cells marked
@@ -117,7 +117,7 @@ clock is frozen.
   sentries are static) spawn nine workers: clock A at hash seeds 0 to 7, clock B at seed 0. Each
   takes about 55 CPU seconds, so a full capture is about 170 to 185 seconds on four CPUs. The
   cells run them as two batches, so no cell holds more than about half. The CI job runs
-  `pytest tests/sentry/dependencies -m faker_output_lock` and is required on CPython 3.10.20,
+  `pytest tests/sentry/dependencies -m faker_output_lock` and is required on CPython 3.12.16,
   3.11.9 and 3.12.7. The reviewed lists in `_faker_lock_lists.py` (`EXPECTED_UNSTABLE`,
   `EXPECTED_RAISES`, `EXPECTED_CALENDAR`, `ANCHORS`) must equal the lock; changing a list needs a
   reason in the same diff.

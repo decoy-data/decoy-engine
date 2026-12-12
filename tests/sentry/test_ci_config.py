@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import fnmatch
 import re
-import sys
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -13,11 +13,6 @@ from scripts.dev import gate_tree_proof, junit_ran
 from scripts.dev.required_checks import workflow_events
 
 from tests.sentry import _ci_lock_scan as scan
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 

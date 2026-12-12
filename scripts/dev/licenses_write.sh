@@ -3,7 +3,7 @@
 # Usage: scripts/dev/licenses_write.sh
 # Exports the runtime + runtime-extras pins from uv.lock (hashed), installs them with
 # --no-deps --require-hashes --only-binary into throwaway --target directories for every
-# locked Python (3.10, 3.11, 3.12) on Linux and Windows (Windows-only pins such as tzdata
+# locked Python (3.12) on Linux and Windows (Windows-only pins such as tzdata
 # and colorama), then runs licenses.py --write over those directories. Nothing is
 # imported from them; only dist-info metadata is read. Needs uv and network (or a warm
 # uv cache).
@@ -26,7 +26,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/licenses.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 uv export --no-config --frozen --no-dev --no-emit-project --no-header ${EXTRAS[@]+"${EXTRAS[@]}"} >"$TMP/req.txt"
 SITES=()
-for py in 3.10 3.11 3.12; do
+for py in 3.12; do
   for plat in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
     dir=$TMP/site-$py-$plat
     uv pip install --no-config -q --target "$dir" --no-deps --require-hashes --only-binary :all: \

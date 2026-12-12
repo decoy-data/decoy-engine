@@ -3,7 +3,9 @@
 The digests were captured at engine `origin/main` `9f7bb1f4a`, before `pool_take` and
 `generation/stream/_batches.py` existed, for each legacy pooled type at 120,000 rows with
 `null_probability: 0.1`: the Arrow IPC stream of the resident table (every buffer, including
-the bytes under null slots) and the Parquet file the bounded sink commits.
+the bytes under null slots). The Parquet file the bounded sink commits is pinned by the IPC stream
+of the table read back from it, which equals the resident digest: a whole-file digest would move
+with the pyarrow version that wrote the footer.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 import decoy_engine
@@ -35,11 +38,6 @@ MAIN_IPC_DIGESTS = {
     "job": "d201fc26f3cccc88883d2c3a78159f364226ce52e3a282c123051745ae8912a9",
     "company": "16b6d1a12105e05334ce2b16ccacc153558f5db1cba6c8c737432be73e20e9e8",
 }
-MAIN_PARQUET_DIGESTS = {
-    "company": "4f769961da88437c828bc247d501840dc8eed7a4d32dc27152fe421afba6327d",
-    "first_name": "68b7617d1daf8fc3ddf4bc852e172aba259aefc3c124a53ca555bb6de94cedb4",
-    "state": "415d56c1427b30e60eedb5e53dc66d7ec326a3d9318f4150c687f0eec33b47f6",
-}
 _ROWS = 120_000
 
 
@@ -58,13 +56,13 @@ def test_resident_ipc_buffers_equal_the_pre_take_digest(faker_type: str) -> None
     assert _sha(ipc_bytes(table)) == MAIN_IPC_DIGESTS[faker_type]
 
 
-@pytest.mark.parametrize("faker_type", sorted(MAIN_PARQUET_DIGESTS))
+@pytest.mark.parametrize("faker_type", ["company", "first_name", "state"])
 def test_sink_parquet_and_ipc_bytes_equal_the_pre_take_digest(
     faker_type: str, tmp_path: Path
 ) -> None:
     cfg = faker_config(faker_type, _ROWS, null_probability=0.1)
     _, tables = run_streamed(cfg, tmp_path)
-    assert _sha((tmp_path / "t.parquet").read_bytes()) == MAIN_PARQUET_DIGESTS[faker_type]
+    assert _sha(ipc_bytes(pq.read_table(tmp_path / "t.parquet"))) == MAIN_IPC_DIGESTS[faker_type]
     assert _sha(ipc_bytes(tables["t"])) == MAIN_IPC_DIGESTS[faker_type]
 
 

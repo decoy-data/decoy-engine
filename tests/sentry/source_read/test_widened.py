@@ -8,18 +8,13 @@ only ever lower.
 
 from __future__ import annotations
 
-import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from tests.sentry.source_read import _scan as scan
 from tests.sentry.source_read import _widened_scan as w1
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 HERE = Path(__file__).resolve().parent
 

@@ -22,15 +22,10 @@ import pathlib
 import re
 import shutil
 import subprocess
-import sys
+import tomllib
 from dataclasses import dataclass
 
 import pytest
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SENTRY_REL = "tests/sentry/test_no_residual_removed_surface.py"

@@ -169,8 +169,7 @@ def run_one(cfg: Config, index: int, test: str) -> FileRun:
             p for p in (str(Path(__file__).resolve().parent), env.get("PYTHONPATH", "")) if p
         ),
     )
-    if sys.version_info >= (3, 12):
-        env["COVERAGE_CORE"] = "sysmon"  # sees every thread; line data only
+    env["COVERAGE_CORE"] = "sysmon"  # sees every thread; line data only
     cmd = [
         sys.executable, "-m", "coverage", "run", f"--rcfile={cfg.rcfile}", f"--context={test}",
         "-m", "pytest", test, "-p", "impact_map", "-p", "no:cacheprovider", "-q",
