@@ -100,7 +100,7 @@ def filter_samples(
                 (table, column) in formatted_columns,
             )
             if why is None:
-                source_values.update(v for v in src_col.to_pylist() if v is not None)
+                source_values |= {v for v in src_col.to_pylist() if v is not None}
         if why is not None:
             notes.append(
                 QualityWarning(
