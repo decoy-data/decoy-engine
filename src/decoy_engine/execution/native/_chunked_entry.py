@@ -135,7 +135,6 @@ def _native_chunk_result(
 ) -> ExecutionResult:
     elapsed_ms = {col: s * 1000.0 for col, s in elapsed_s.items()}
     return ExecutionResult(
-        own_row_selection={},  # a chunked run is never scanned after the fact
         outputs={table: out},
         timings=tuple(
             StrategyTimingRecord(

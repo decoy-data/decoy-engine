@@ -18,12 +18,13 @@ The run loop:
    up front (pre-mask) so a child can reconstruct the parent key mapping.
 5. Convert each frame back to `pa.Table` and return `ExecutionResult`.
 
-Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is deferred to S13:
-the S4 faker adapter shares a per-locale Faker instance and does seed_instance()+generate, so
-concurrent pool builds for one locale are not thread-safe (they race on the shared RNG and break
-determinism). Making the adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate
-it feeds is S13's. FPE's per-row chunked parallelism is independent (pure derive per row) and
-stays live via the `fpe_chunk_count` knob.
+Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is
+deferred to S13: the S4 faker adapter shares a per-locale Faker instance and does
+seed_instance()+generate, so concurrent pool builds for one locale are not
+thread-safe (they race on the shared RNG and break determinism). Making the
+adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds
+is S13's. FPE's per-row chunked parallelism is independent (pure derive per row)
+and stays live via the `fpe_chunk_count` knob.
 """
 
 from __future__ import annotations
@@ -78,7 +79,6 @@ from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
-from decoy_engine.execution.work_order.own_rows import OwnRowSelection
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.expressions._when_parser import validate_plan_when
 from decoy_engine.generation.pool._cache import PoolCache
@@ -247,10 +247,9 @@ class PandasExecutionAdapter:
             declared_date_columns=declared_date_shift_columns(plan),
             column_shapes=plan_column_shapes(plan),
             exact_outputs=exact,
-            own_rows=OwnRowSelection(),
         )
 
-        run_state = WorkOrderRun(order, exact, ctx.own_rows)
+        run_state = WorkOrderRun(order, exact)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
         for t, frame in frames.items():
             register_exact_int_sources(ctx, t, sources[t], frame, order)
@@ -273,12 +272,13 @@ class PandasExecutionAdapter:
         errored_keys_cache: dict[_NodeKey, dict[_KeyTuple, str]] = {}
         key_error_rows: _KeyErrorRows = {}
 
-        # Serial dispatch in dependency order: FK parents (scalar/composite) mask before FK
-        # children resolve. Runner-level per-column (Faker) parallelism (spec 5.1) is DEFERRED to
-        # S13: the S4 faker adapter shares a per-locale Faker instance and does
-        # seed_instance()+generate, so concurrent pool builds for the same locale race and break
-        # determinism. Making that thread-safe is an S4 change; its >=10x Performance Gate lives
-        # in S13. FPE's per-value chunked parallelism is independent of this (pure per-row
+        # Serial dispatch in dependency order: FK parents (scalar/composite) mask
+        # before FK children resolve. Runner-level per-column (Faker) parallelism
+        # (spec 5.1) is DEFERRED to S13: the S4 faker adapter shares a per-locale
+        # Faker instance and does seed_instance()+generate, so concurrent pool
+        # builds for the same locale race and break determinism. Making that
+        # thread-safe is an S4 change; its >=10x Performance Gate lives in S13.
+        # FPE's per-value chunked parallelism is independent of this (pure per-row
         # derive) and stays live via fpe_chunk_count.
         warnings: list[QualityWarning] = []
         row_error_records: list[RowErrorRecord] = []
@@ -361,7 +361,6 @@ class PandasExecutionAdapter:
             warnings=tuple(warnings),
             quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
             row_errors=tuple(row_error_records),
-            own_row_selection=ctx.own_rows.rows if ctx.own_rows else {},
         )
 
     def _dispatch_mask_node(
@@ -385,9 +384,9 @@ class PandasExecutionAdapter:
         other node masks via its scalar or composite handler. `key_error_rows`/
         `errored_keys_cache` (S2, default None) thread the quarantine-aware FK
         caches to `_resolve_fk_node`; non-FK nodes ignore them."""
-        # Stamp the in-flight table onto ctx BEFORE any handler dispatch so a handler that needs it
-        # (CodeSetHandler evidence keying) can read it. ctx is frozen; object.__setattr__ is the
-        # sanctioned path (see StrategyContext.current_table).
+        # Stamp the in-flight table onto ctx BEFORE any handler dispatch so a handler that needs
+        # table identity (CodeSetHandler evidence keying) can read it. ctx is frozen;
+        # object.__setattr__ is the sanctioned path (see StrategyContext.current_table).
         object.__setattr__(ctx, "current_table", node.table)
         # One compiled record per node: a standalone call compiles its own one-node order first.
         op = (run.order if run else compile_work_order([node], relationship_graph)).ops[node.key]

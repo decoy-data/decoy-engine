@@ -67,7 +67,6 @@ from decoy_engine.expressions._when_parser import (
     when_literals_by_ref,
     when_refusal_codes,
 )
-from decoy_engine.internal.row_level_leak import ROW_LEVEL
 
 _log = logging.getLogger(__name__)
 
@@ -545,10 +544,6 @@ def run_with_when_gate(
     positions = selected_positions(mask)
     if selection is not None:
         selection.positions = positions
-    rule = ROW_LEVEL.get(plan.strategy)
-    if rule is not None and (not positions.size or not rule.handler_names_rows):
-        # The leak check compares only the selected rows; a date handler records its own usable rows.
-        ctx.record_own_rows(column, positions, len(df))
     if not positions.size:
         return df, []
 

@@ -2,7 +2,7 @@
 
 A composite bundle writes its members in place, and a later writer (a joint_mask) can overwrite
 one of them. The counts are taken once from the final outputs, so neither case is missed and a
-valid composite job does not fail as `no_own_row_counts` under `post_validation`.
+valid composite job does not fail as `not_comparable` under `post_validation`.
 """
 
 from __future__ import annotations

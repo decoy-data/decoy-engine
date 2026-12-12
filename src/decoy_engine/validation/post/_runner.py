@@ -107,7 +107,6 @@ class PostValidationRunner:
             relationship_graph=relationship_graph,
             namespace_registry=namespace_registry,
             sample_size=int(config.get("post_validation_sample_size", 100)),
-            own_row_selection=execution_result.own_row_selection,
         )
         # Value-membership scans read the full pre-quarantine source; every other
         # scan keeps the aligned `sources`. Same context object when the caller

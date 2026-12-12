@@ -49,9 +49,6 @@ class ScanContext:
     relationship_graph: RelationshipGraph
     namespace_registry: NamespaceRegistry
     sample_size: int = 100  # rows per column for the sampled_values evidence (R18)
-    # The rows execution meant to change, keyed (table, column): a bool mask over the ALIGNED rows
-    # (the same rows as `aligned_sources` and the output). A column without one compares every row.
-    own_row_selection: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     # The row-ALIGNED source (quarantine-dropped rows removed) when `sources` holds the full
     # pre-quarantine one; None means `sources` is already aligned. Read by the row-level checks.
     aligned_sources: Mapping[str, pa.Table] | None = None

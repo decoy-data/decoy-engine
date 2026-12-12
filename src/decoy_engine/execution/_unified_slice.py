@@ -54,7 +54,6 @@ from decoy_engine.execution.native._route_decline_codes import (
 )
 from decoy_engine.execution.native._when_admission import table_column_entries
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.internal.row_level_leak import ROW_LEVEL
 from decoy_engine.io.bounded_reader import (
     SourceDateTypeUnsupportedError,
     SourceDateUnrepresentableError,
@@ -424,11 +423,6 @@ def _execute_admitted(
             quality_metrics=quality_metrics,
             table_kinds=dict(table_kinds),
             row_errors=_typed_row_errors(shadow_result.row_errors),
-            own_row_selection={
-                (candidate.table, node.columns[0]): when.selected[node.node_id]
-                for node in physical_table.nodes
-                if node.strategy in ROW_LEVEL and node.node_id in when.selected
-            },
         )
     except (
         UnifiedSliceInvariantError,

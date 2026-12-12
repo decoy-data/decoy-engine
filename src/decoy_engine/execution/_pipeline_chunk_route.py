@@ -107,8 +107,8 @@ def decide_chunk_route(
         dispatcher_lane=dispatcher_enabled,
     )
     if post_validation and decision.mode == "chunked":
-        # The own-row counts the leakage scan reads are recorded only by the full-frame handlers,
-        # so the job runs full-frame. The planner re-judges every mode as if chunked had lost, so
+        # The scans compare each whole output table with its whole source, which a chunked run
+        # does not hold, so the job runs full-frame. The planner re-judges every mode as if chunked had lost, so
         # the explanation keeps each route's own reason and adds why chunked lost.
         decision = classify_job(
             lane_config,

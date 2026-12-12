@@ -1,9 +1,8 @@
 """Own-row leak check, pipeline level: REMAP scratch frames and rows dropped by quarantine.
 
-Execution records only which rows were eligible; the leakage scan counts them once, from the
-delivered rows and their own source rows. Two ways that goes wrong are pinned here: a handler
-that runs on an orphan-remap scratch frame must not write a mask, and a mask must follow its
-source through quarantine.
+The leakage scan counts each delivered row against its own source row. Two ways that goes wrong
+are pinned here: an orphan-remap scratch frame must not change what the scan reads, and the
+source must stay aligned with the delivered rows through quarantine.
 """
 
 from __future__ import annotations
@@ -125,17 +124,22 @@ def test_a_parent_left_unchanged_is_still_reported_with_three_orphans(
     assert [w["detail"]["leaked_count"] for w in leaks] == [3]
 
 
-def test_a_scratch_run_does_not_widen_the_parents_when_selection(
+def test_a_gated_parent_is_not_checked_with_orphan_remap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The parent shifts only the two "go" rows; three orphan keys make a 3-row scratch frame with
-    # the parent's row count. Those scratch rows must not become eligible parent rows: the two
-    # selected rows are under the 3-row minimum, so an unchanged parent is not yet a leak.
+    # The parent is gated, so the scan skips it as `when_gated`; the orphan scratch frame
+    # changes nothing about that, even with the source cells put back.
     keep_source(monkeypatch, DateShiftStrategyHandler)
     result = _run(*_remap_job(tmp_path, 3, parent_when=True))
     assert not [
         w for w in _quality_codes(result, reasons.warning.SOURCE_VALUE_LEAK) if w["column"] == "id"
     ]
+    [note] = [
+        w
+        for w in _quality_codes(result, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
+        if w["column"] == "id"
+    ]
+    assert note["detail"]["reason"] == "when_gated"
 
 
 def keep_source(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
@@ -238,11 +242,10 @@ def test_a_leak_that_quarantine_removed_is_not_reported(
     assert "leakage" not in _failed(result)
 
 
-def test_a_when_mask_follows_its_rows_through_quarantine(
+def test_a_gated_column_is_not_checked_through_quarantine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The stale-fail job with a `when:` selection: the mask is cut with the source rows, so the
-    # two copied rows quarantine removed are not counted and the mask still lines up.
+    # The same job with a `when:` gate: the column is skipped, so it neither fails nor errors.
     _copy_rows(monkeypatch, {0, 1})
     result = _run(*_quarantine_job(tmp_path, {0, 1}, gated=True))
     assert result.outputs["t"].num_rows == 58

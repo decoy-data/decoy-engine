@@ -645,7 +645,7 @@ def test_dispatch_forwards_plan_sources_graph_and_records_seam_context(
         "parent": pa.table({"pk": ["sp0"]}),
         "child": pa.table({"fk": ["sp0"], "amount": [1]}),
     }
-    sentinel_result = ExecutionResult(outputs=sentinel_outputs, own_row_selection={})
+    sentinel_result = ExecutionResult(outputs=sentinel_outputs)
 
     def _fake_run(
         self: OutOfCoreAdapter,
@@ -781,10 +781,7 @@ def test_adapt_ooc_result_preserves_identity() -> None:
         RowErrorRecord(table="t", column="c", row_index=0, trigger="mask", reason="sentinel"),
     )
     sentinel_result = ExecutionResult(
-        outputs=sentinel_outputs,
-        warnings=sentinel_warnings,
-        row_errors=sentinel_row_errors,
-        own_row_selection={},
+        outputs=sentinel_outputs, warnings=sentinel_warnings, row_errors=sentinel_row_errors
     )
     sentinel_seam = SeamContext(
         driver_id=DriverId.OUT_OF_CORE, scope=ExecutionScope.RELATIONSHIP_JOB, tables=("t",)

@@ -428,7 +428,6 @@ def test_quality_metrics_forwarded_unchanged_via_sentinel_adapter(tmp_path: Path
     sentinel = ExecutionResult(
         outputs=sentinel_outputs,
         quality_metrics={"sentinel": "abc123"},
-        own_row_selection={},
     )
     ctx = _build_ctx(inputs, config, adapter=_SentinelAdapter(result=sentinel))
     snapshot = capture_shadow_snapshot(sources)

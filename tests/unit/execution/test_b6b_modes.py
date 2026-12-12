@@ -28,7 +28,7 @@ RESIDENT_REASONS = [
     "quarantine_enabled",
     "fidelity_report",
 ]
-# post_validation declines the chunked lane (the leakage scan needs full-frame own-row counts), so it
+# post_validation declines the chunked lane (the scans need each whole output and source), so it
 # is never a resident-output reason of a lane run. It keeps the two lazy-input cells below, on the
 # full_frame route.
 FULL_FRAME_REASONS = ["post_validation"]

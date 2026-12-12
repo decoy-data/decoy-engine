@@ -216,8 +216,7 @@ def _align_sources_to_output(
     a mismatch and hard-fail on a job where quarantine merely did its job. The
     post-mask output and its source are 1:1 by row on the full-frame path, so the
     same per-table row indices quarantine removed from the output apply to the
-    source. Returns `sources` unchanged when nothing was quarantined. The result's eligible-row
-    masks are cut by `own_rows.drop_rows` with the same removed indices, where the result is built.
+    source. Returns `sources` unchanged when nothing was quarantined.
     """
     if not quarantine_row_mask:
         return sources
@@ -289,7 +288,7 @@ def compute_post_validation(
         return
     if mask_bounded:
         # Routing declines the chunked and split lanes for an opted-in job; one that got here
-        # anyway has no own-row counts, so the scan would pass or fail on nothing.
+        # anyway has no whole output to scan, so the scan would pass or fail on nothing.
         raise ExecutionError(
             code=reasons.runtime.STREAMING_UNAVAILABLE,
             message="post_validation cannot read a chunked or split run; routing should have declined it.",

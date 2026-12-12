@@ -2,14 +2,11 @@
 
 A faker or date_shift column draws from a small shared domain, so the leak check judges it row by
 row (its own source cell against its own delivered cell) instead of by shared value. `LeakMode`
-names how the counts are judged; `RowLevelRule.handler_names_rows` says whether the strategy's
-handler records its own eligible rows (date_shift) or the `when:` selection is the eligible set
-(faker). A strategy not listed here keeps the value-set check.
+names how the counts are judged. A strategy not listed here keeps the value-set check.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
 
 
@@ -19,13 +16,7 @@ class LeakMode(Enum):
     ROW_EQUAL_ALLOW_ZERO = "row_equal_allow_zero"  # equal rows fine; fail only if none moved
 
 
-@dataclass(frozen=True)
-class RowLevelRule:
-    mode: LeakMode
-    handler_names_rows: bool
-
-
-ROW_LEVEL: dict[str, RowLevelRule] = {
-    "faker": RowLevelRule(LeakMode.ROW_EQUAL, False),
-    "date_shift": RowLevelRule(LeakMode.ROW_EQUAL_ALLOW_ZERO, True),
+ROW_LEVEL: dict[str, LeakMode] = {
+    "faker": LeakMode.ROW_EQUAL,
+    "date_shift": LeakMode.ROW_EQUAL_ALLOW_ZERO,
 }

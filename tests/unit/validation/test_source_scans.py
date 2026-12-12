@@ -6,7 +6,6 @@ import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pyarrow as pa
 
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
@@ -116,23 +115,19 @@ class TestLeakage:
 def _counted(strategy: str, counts: dict[tuple[str, str], tuple[int, int]] | None) -> ScanContext:
     """A leakage context for column "a" whose rows give `(compared, identical)` as the counts.
 
-    `None` builds a column the scan cannot check: its eligible-row mask has the wrong length.
+    `None` builds a column the scan cannot check: its output has fewer rows than its source.
     """
     if counts is None:
-        out = pa.table({"a": ["x"] * 3})
-        ctx = _ctx((("a", _seed(strategy)),), output=out, source=out)
-        return dataclasses.replace(ctx, own_row_selection={("t", "a"): np.zeros(2, dtype=bool)})
+        src = pa.table({"a": ["x"] * 3})
+        return _ctx((("a", _seed(strategy)),), output=src.slice(0, 2), source=src)
     compared, identical = counts[("t", "a")]
-    n = max(compared, 3)
-    src = [f"s{i}" for i in range(n)]
-    out = src[:identical] + [f"m{i}" for i in range(identical, n)]
-    ctx = _ctx((("a", _seed(strategy)),), output=pa.table({"a": out}), source=pa.table({"a": src}))
-    mask = np.arange(n) < compared  # the rows execution meant to change
-    return dataclasses.replace(ctx, own_row_selection={("t", "a"): mask} if compared < n else {})
+    src = [f"s{i}" for i in range(compared)]
+    out = src[:identical] + [f"m{i}" for i in range(identical, compared)]
+    return _ctx((("a", _seed(strategy)),), output=pa.table({"a": out}), source=pa.table({"a": src}))
 
 
 class TestLeakageRowLevel:
-    """faker and date_shift are judged on the own-row counts recorded where they ran."""
+    """faker and date_shift are judged row by row against their own source cells."""
 
     def test_faker_with_no_own_row_matches_passes(self) -> None:
         assert run_leakage(_counted("faker", {("t", "a"): (100, 0)})).failed is False
@@ -149,7 +144,7 @@ class TestLeakageRowLevel:
         outcome = run_leakage(_counted("faker", None))
         assert outcome.failed is True
         assert outcome.warnings[0].code == "leak_check_column_not_checked"
-        assert outcome.warnings[0].detail["reason"] == "no_own_row_counts"
+        assert outcome.warnings[0].detail["reason"] == "not_comparable"
 
     def test_date_shift_without_recorded_counts_fails_closed(self) -> None:
         assert run_leakage(_counted("date_shift", None)).failed is True

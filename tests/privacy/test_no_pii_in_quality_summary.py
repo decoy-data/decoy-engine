@@ -46,7 +46,7 @@ def test_sampled_values_never_contain_source_ssn() -> None:
     summary = PostValidationRunner().run(
         plan=plan,  # type: ignore[arg-type]
         execution_result=ExecutionResult(
-            outputs={"t": pa.table({"ssn": masked_ssns})}, warnings=(), own_row_selection={}
+            outputs={"t": pa.table({"ssn": masked_ssns})}, warnings=()
         ),
         sources={"t": pa.table({"ssn": source_ssns})},
         profile=SimpleNamespace(tables=()),  # type: ignore[arg-type]

@@ -276,7 +276,7 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
     outputs = {"t": pa.table({"c": ["a"]})}
     gate = _post_scan.PostScanGate({"post_scan": {"integrity": True}})
     monkeypatch.setattr(gate, "run_resident", lambda *a, **k: order.append("gate"), raising=False)
-    result = ExecutionResult(outputs=outputs, warnings=(), own_row_selection={})
+    result = ExecutionResult(outputs=outputs, warnings=())
     token = _post_scan._ACTIVE.set(gate)
     try:
         _render_and_seal(
@@ -307,7 +307,7 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
         with pytest.raises(PostScanBlockedError):
             _render_and_seal(
                 _FakeCastRun(order),
-                ExecutionResult(outputs={}, warnings=(), own_row_selection={}),
+                ExecutionResult(outputs={}, warnings=()),
                 sources={},
                 table_kinds={},
                 config={},

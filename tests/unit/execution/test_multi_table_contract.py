@@ -468,7 +468,7 @@ def test_warnings_timings_and_corpora_are_permutations_of_the_split_off_run(
 def test_fidelity_and_post_validation_equal_the_split_off_run_and_each_references_report(
     tmp_path: Path,
 ) -> None:
-    """post_validation declines the split (the leakage scan needs full-frame own-row counts), so
+    """post_validation declines the split (the scans need each whole output and source), so
     the run is full-frame and equals the split-off run; fidelity alone still dispatches (next test)."""
     cfg, sources = mt.build_job(
         tmp_path,

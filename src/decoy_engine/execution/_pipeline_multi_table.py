@@ -216,8 +216,8 @@ def decide_multi_table_split(
     gate): each table is classified on the job restricted to it without its FK graph, and the
     size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified.
 
-    `post_validation` keeps the job whole: the own-row counts the leakage scan reads are recorded
-    only by the full-frame handlers."""
+    `post_validation` keeps the job whole: the scans compare each whole output table with its
+    whole source, which a split run does not hold."""
     if post_validation:
         return None
     if not _job_gates_hold(

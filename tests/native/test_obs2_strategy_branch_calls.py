@@ -164,7 +164,6 @@ def _chunk(
         boundary_conversion_ms=0.0,
         warnings=(),
         quality_metrics={"chunked_route": evidence},
-        own_row_selection={},
     )
 
 

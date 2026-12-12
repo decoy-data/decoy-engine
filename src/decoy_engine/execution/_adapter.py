@@ -38,7 +38,6 @@ if TYPE_CHECKING:
     from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
     from decoy_engine.execution._sequential_native import SeqNativeRun
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
-    from decoy_engine.execution.work_order.own_rows import OwnRowSelection
     from decoy_engine.generation.pool._cache import PoolCache
     from decoy_engine.keyprovider import KeyProvider
     from decoy_engine.plan._types import ColumnSeed, Plan
@@ -90,11 +89,6 @@ class ExecutionResult:
     # none it needs is available; a registered code only. Hidden from repr, not compared and
     # never written to a document: the CLI prints it, the result document does not carry it.
     native_fallback_code: str | None = field(default=None, repr=False, compare=False)
-    # Eligible rows per (table, column) for the post-run leakage scan, as bool masks over the
-    # delivered rows; the scan does the counting. Required, so a route cannot build a result
-    # without saying so: `{}` means the route has no gated or date_shift column to report (a
-    # bounded route is never scanned), and a gated column with no selected row is an all-false mask.
-    own_row_selection: dict[tuple[str, str], Any] = field(repr=False, compare=False, kw_only=True)
 
     @property
     def output(self) -> pa.Table:
@@ -305,8 +299,6 @@ class StrategyContext:
     # D1c: rows a date operator emitted unchanged because they matched `preserve_values`,
     # summed per (table, column). A count only, never a value; empty unless a column opts in.
     date_preserved: dict[tuple[str, str], int] = field(default_factory=dict)
-    # Records which rows of a row-level column the leak check compares (None records nothing).
-    own_rows: OwnRowSelection | None = None
     # D2a: the sequential route's per-run hash decisions. Set only by `run_sequential`; every
     # other caller leaves it None, so the hash handler stays the Python path there.
     seq_native: SeqNativeRun | None = None
@@ -357,14 +349,6 @@ class StrategyContext:
         """Add ``count`` sentinel rows a date operator passed through for ``column``."""
         key = (self.current_table, self.nested_outer_column or column)
         self.date_preserved[key] = self.date_preserved.get(key, 0) + count
-
-    def record_own_rows(self, column: str, positions: Any, n_rows: int) -> None:
-        """Note the rows of ``column`` a handler ran on (positions in its frame; no nested child)."""
-        if self.nested_outer_column or self.own_rows is None:
-            return
-        if self.gate_positions is not None:
-            positions, n_rows = self.gate_positions[positions], self.source_row_count or n_rows
-        self.own_rows.record(column, positions, n_rows)
 
     def date_preserve_metrics(self) -> dict[str, Any]:
         """The D1c aggregate preserved-row counts, or {} when no column preserved a row."""

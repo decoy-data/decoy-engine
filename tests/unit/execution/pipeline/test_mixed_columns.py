@@ -208,7 +208,6 @@ def test_the_python_halfs_timings_and_metrics_join_the_chunk_result() -> None:
                 ],
             }
         },
-        own_row_selection={},
     )
     python = ExecutionResult(
         outputs={"t": pa.table({"b": [1]})},
@@ -219,7 +218,6 @@ def test_the_python_halfs_timings_and_metrics_join_the_chunk_result() -> None:
             "code_set_corpora": [{"column": "b"}],
             "date_preserve": [{"table": "t", "column": "b", "preserved_rows": 3}],
         },
-        own_row_selection={},
     )
     merged = merge_python_result(native, python)
     assert [t.column for t in merged.timings] == ["a", "b"]

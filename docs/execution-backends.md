@@ -264,9 +264,9 @@ The codes fall in three families.
   slice reuse `fidelity_report_requested`, `post_validation_requested`, `vault_writer_requested`,
   `post_scan_models_resident`, `fk_relationship` and the declared-casting refusals.
 - **`post_validation` on.** The chunked lane and the multi-table split decline with
-  `route/post_validation_requested`, and the job runs on the full-frame route. The leakage scan counts
-  each faker and date_shift column's own rows (cells compared and cells identical) from the delivered
-  rows; only the full-frame handlers record which rows were eligible. Jobs with `post_validation` on therefore use more memory and run slower
+  `route/post_validation_requested`, and the job runs on the full-frame route. The leakage scan compares
+  each faker and date_shift column row by row against the aligned source, which needs the whole
+  output and source resident. Jobs with `post_validation` on therefore use more memory and run slower
   than chunked or split runs.
 
 ### Dedicated-Python exceptions (the documented set)

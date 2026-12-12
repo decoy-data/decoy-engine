@@ -124,7 +124,7 @@ def test_post_validation_runner_does_not_capture_exception_text_or_mutate_result
     # `timing_per_phase` holds a float whose repr can contain "4111" by chance; a frozen clock
     # keeps the `"4111" not in repr(summary)` check about the exception text alone.
     monkeypatch.setattr(_runner, "time", SimpleNamespace(perf_counter=lambda: 0.0))
-    result = ExecutionResult(outputs={}, warnings=(), own_row_selection={})
+    result = ExecutionResult(outputs={}, warnings=())
     summary = PostValidationRunner().run(
         plan=SimpleNamespace(),  # type: ignore[arg-type]
         execution_result=result,

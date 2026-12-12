@@ -267,14 +267,6 @@ class DateShiftStrategyHandler:
         return df, []
 
 
-def _note_compared_rows(
-    ctx: StrategyContext, partition: DatePartition, usable_idx: np.ndarray[Any, Any]
-) -> None:
-    """Tell the leak check which rows were given a shift (sentinel and unparseable rows are not)."""
-    rows = partition.compute_rows[usable_idx]
-    ctx.record_own_rows(partition.column, rows, len(partition.sentinels))
-
-
 def _offsets(
     values: list[Any],
     usable_idx: np.ndarray[Any, Any],
@@ -392,16 +384,8 @@ def _shift_dates(
         for i in usable_idx:
             values[i] = cells[i].date() if isinstance(cells[i], datetime.datetime) else cells[i]
     shifts = _offsets(
-        values,
-        usable_idx,
-        anchor_col,
-        ctx,
-        namespace,
-        min_days,
-        range_size,
-        sources=keyed,
+        values, usable_idx, anchor_col, ctx, namespace, min_days, range_size, sources=keyed
     )
-    _note_compared_rows(ctx, partition, usable_idx)
     moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
     shifted = moved.take(pa.array(rows)).to_pylist()
     for i in usable_idx:
@@ -436,15 +420,8 @@ def _shift_text(
     # loop used, e.g. a Python int rather than numpy.int64 for numeric dtypes.
     values = list(col)
     shifts = _offsets(
-        values,
-        np.flatnonzero(~unusable),
-        anchor_col,
-        ctx,
-        namespace,
-        min_days,
-        range_size,
+        values, np.flatnonzero(~unusable), anchor_col, ctx, namespace, min_days, range_size
     )
-    _note_compared_rows(ctx, partition, np.flatnonzero(~unusable))
 
     fmt = domain.date_format
     typed = domain.shape is ColumnShape.TIMESTAMP_TZ
@@ -505,7 +482,6 @@ def _shift_rows(
         col = partition.rest_source()
         if len(col) == 0:  # every row is a sentinel: nothing to shift
             out, errors = [], np.zeros(0, dtype=np.int64)
-            _note_compared_rows(ctx, partition, np.zeros(0, dtype=np.int64))
         else:
             out, errors = _shift_text(
                 partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace

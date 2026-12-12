@@ -32,13 +32,11 @@ if TYPE_CHECKING:
         resolve_operation,
         resolve_operations,
     )
-    from decoy_engine.execution.work_order.own_rows import OwnRowSelection
 
 # name -> submodule providing it, explicit so a typo fails at access time.
 _LAZY_EXPORTS: dict[str, str] = {
     "ExactColumn": "exact_outputs",
     "ExactOutputs": "exact_outputs",
-    "OwnRowSelection": "own_rows",
     "ResolvedOperation": "operations",
     "Selection": "commits",
     "WorkOrder": "compile",
@@ -67,7 +65,6 @@ def __dir__() -> list[str]:
 __all__ = [
     "ExactColumn",
     "ExactOutputs",
-    "OwnRowSelection",
     "ResolvedOperation",
     "Selection",
     "WorkOrder",

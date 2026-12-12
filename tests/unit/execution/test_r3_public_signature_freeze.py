@@ -132,7 +132,6 @@ FROZEN_RESULT_FIELDS: tuple[tuple[str, str, bool, bool], ...] = (
     ("sample_source_rows", "None", False, False),
     ("publication_receipt", "None", True, True),
     ("native_fallback_code", "None", False, False),
-    ("own_row_selection", "<required>", False, False),
 )
 
 

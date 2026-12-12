@@ -37,9 +37,7 @@ def _run(execution_result: ExecutionResult, config: dict[str, Any]) -> QualitySu
 
 class TestQualityMetricsForward:
     def test_flag_on_writes_quality_summary_block(self) -> None:
-        result = ExecutionResult(
-            outputs={"t": pa.table({"a": ["MX"]})}, warnings=(), own_row_selection={}
-        )
+        result = ExecutionResult(outputs={"t": pa.table({"a": ["MX"]})}, warnings=())
         summary = _run(result, {"post_validation": True})
         assert summary is not None
         # The runner returns the summary; the orchestrator (not the runner) attaches it.
@@ -47,9 +45,7 @@ class TestQualityMetricsForward:
         assert "post_validation_phase_ms" in summary.timing_per_phase
 
     def test_flag_off_leaves_quality_metrics_empty(self) -> None:
-        result = ExecutionResult(
-            outputs={"t": pa.table({"a": ["MX"]})}, warnings=(), own_row_selection={}
-        )
+        result = ExecutionResult(outputs={"t": pa.table({"a": ["MX"]})}, warnings=())
         assert _run(result, {}) is None
         assert result.quality_metrics == {}  # no forward when the phase is not entered
 
@@ -62,9 +58,7 @@ class TestFailedJobEvidence:
             raise RuntimeError("kaboom")
 
         monkeypatch.setattr("decoy_engine.validation.post._runner.SCANS", (("boom", boom),))
-        result = ExecutionResult(
-            outputs={"t": pa.table({"a": ["x"]})}, warnings=(), own_row_selection={}
-        )
+        result = ExecutionResult(outputs={"t": pa.table({"a": ["x"]})}, warnings=())
         summary = _run(result, {"post_validation": True})
         assert summary is not None
         assert "boom" in summary.failed_checks  # the crash fails the job

@@ -329,7 +329,6 @@ def _run_admitted(
             table_kinds=ctx.table_kinds,
             row_errors=(),
             quarantine_access=quarantine_token,
-            own_row_selection={},  # the mask side of a mixed run is chunked, never scanned after
         )
         receipt = publish.commit()
         return dataclasses.replace(result, publication_receipt=receipt)
