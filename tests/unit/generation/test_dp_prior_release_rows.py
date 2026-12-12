@@ -130,10 +130,22 @@ _ALL_ROWS = (
 )
 
 
+def _cpython_certifying(fingerprint: str) -> str:
+    """The CPython row a snapshot recording this fingerprint was fit under.
+
+    Released rows live under the interpreter that certified them (3.10.20 for every row above),
+    so a snapshot carries that cpython, not the one the test process runs on. Looking it up by
+    fingerprint keeps the test independent of which row heads the manifest."""
+    owners = [cp for (_, cp), rows in prov._CERTIFIED_STACKS.items() if fingerprint in rows]
+    assert len(owners) == 1, "a released row must stay certified under exactly one cpython"
+    return owners[0]
+
+
 @pytest.mark.parametrize("fingerprint", _ALL_ROWS)
 def test_a_snapshot_recording_a_released_row_compiles(tmp_path, fingerprint: str) -> None:
     artifact = _numeric_dp_artifact(epsilon_total=0.5)
     artifact["dp"]["provenance"]["fingerprint"] = fingerprint
+    artifact["dp"]["provenance"]["cpython"] = _cpython_certifying(fingerprint)
     cfg, _ = _cfg_with_artifact(tmp_path, artifact)
     plan = compile_plan(cfg, _profile(), decoy_engine_version="test", sources=NO_SOURCES)
     assert plan is not None
@@ -141,7 +153,11 @@ def test_a_snapshot_recording_a_released_row_compiles(tmp_path, fingerprint: str
 
 @pytest.mark.parametrize("fingerprint", _ALL_ROWS)
 def test_recorded_provenance_admits_every_released_row(fingerprint: str) -> None:
-    (plat, cpython), _ = next(iter(prov._CERTIFIED_STACKS.items()))
+    plat = next(iter(prov._CERTIFIED_STACKS))[0]
     prov.validate_recorded_provenance(
-        {"platform": dict(plat._asdict()), "cpython": cpython, "fingerprint": fingerprint}
+        {
+            "platform": dict(plat._asdict()),
+            "cpython": _cpython_certifying(fingerprint),
+            "fingerprint": fingerprint,
+        }
     )

@@ -452,7 +452,7 @@ def _prepare_batch(
     if positions is None:
         rows = [row_offset + int(k) for k in keep]
     else:
-        rows = [int(positions[k]) for k in keep]
+        rows = [positions[int(k)] for k in keep]
     return values, keep, rows
 
 
