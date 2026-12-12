@@ -31,6 +31,8 @@ ALLOWED = {
     (OWNER, "parse_snapshot_json"): 1,
     # config_json text carried on the shadow generation plan, not snapshot bytes
     ("execution/physical/_shadow_generation.py", "_decode_generation_config_shallow"): 1,
+    # Spec-object .load() on an already-parsed dict (persisted-reader protocol), no bytes decoded
+    ("generation/copula/_model.py", "load"): 2,
     # config_json of a generation plan column being compiled
     ("generation/_pinned_compile.py", "compile_pinned_plan_with_generation"): 1,
     # spec_json and config_json plan fields read back while checking a pinned plan

@@ -289,6 +289,9 @@ baseline = "tests/sentry/baselines/validation-route-allowlist.json"
 [[sentry]]
 id = "snapshot-parse-single-owner"
 baseline = "tests/sentry/baselines/snapshot-parse-single-owner.json"
+approved_growth = [
+  { key = "generation/copula/_model.py::load", decision = "owner 2026-12-10 COPULA-SNAPSHOT-SENTRY: copula spec-object .load() on an already-parsed dict, no snapshot bytes decoded" },
+]
 
 [[sentry]]
 id = "parquet-intermediate-writers"

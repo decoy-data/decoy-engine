@@ -30,6 +30,10 @@
    "reason": "existing entry of generation/test_snapshot_parse_single_owner.py, registered in EW1 when the baseline scan began to read sentry subfolders; may only shrink",
    "max": 1
   },
+  "generation/copula/_model.py::load": {
+   "reason": "owner-approved 2026-12-10 (COPULA-SNAPSHOT-SENTRY): copula spec-object .load() on an already-parsed dict; decodes no snapshot bytes",
+   "max": 2
+  },
   "generation/statistical/_snapshot_io.py::parse_snapshot_json": {
    "reason": "existing entry of generation/test_snapshot_parse_single_owner.py, registered in EW1 when the baseline scan began to read sentry subfolders; may only shrink",
    "max": 1
