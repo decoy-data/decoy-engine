@@ -19,6 +19,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order.rows import positional_frame
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
 from tests.unit.execution.when import _write_support as ws
 
 ROUTES: dict[str, Callable[..., pa.Table]] = {
@@ -85,7 +86,9 @@ def test_emission_matches_main_for_a_stored_or_stepped_index(source: str, route:
     """D1. Full Arrow schema (names, order, types), values in row order and any carried index
     field equal main's output, on both routes, for a repeated label and a stepped range."""
     names, types, values = FROZEN[(source, route)]
-    out = ROUTES[route](ws.plan([("email", ws.seed("redact"))]), SOURCES[source]())
+    # `run_single` takes no policy; only the sequential route states `warn` here.
+    policy = {"policy": UNDECLARED_PAYLOAD_POLICY} if route == "sequential" else {}
+    out = ROUTES[route](ws.plan([("email", ws.seed("redact"))]), SOURCES[source](), **policy)
     assert out.schema.names == names
     assert [str(f.type) for f in out.schema] == types
     assert {c: out.column(c).to_pylist() for c in out.column_names} == values

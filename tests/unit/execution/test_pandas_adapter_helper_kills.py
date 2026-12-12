@@ -59,7 +59,8 @@ class TestRunSingleTableGuard:
         # differ. Kills the key_provider=None (mut_21) and dropped-kwarg (mut_28)
         # mutants -- the mask-key derivation path on this public method.
         adapter = PandasExecutionAdapter()
-        fx = build_fk_relational(rows=120, width=1, orphan_frac=0.0)
+        # width=0: `run_single` takes no projection policy, so carry no undeclared payload columns.
+        fx = build_fk_relational(rows=120, width=0, orphan_frac=0.0)
         graph = fx.graph(OrphanPolicy.PRESERVE)
         source = fx.sources["parent"]
         common = {

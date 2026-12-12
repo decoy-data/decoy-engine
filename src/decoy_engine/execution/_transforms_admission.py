@@ -26,11 +26,11 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine.config import DERIVED_ORIGIN, final_bindings, parse_ops
 from decoy_engine.execution._transforms_gate import (
     PER_TABLE_TRANSFORMS_PRESENT,
     find_table_config,
     post_scan_resident_for,
+    surviving_derived_targets,
     transform_bearing_mask_tables,
 )
 from decoy_engine.profile._readers import LazySource
@@ -187,8 +187,7 @@ def _row_changing(config: Mapping[str, Any], name: str) -> bool:
 def _derived_names(config: Mapping[str, Any], name: str) -> set[str]:
     """Columns bound to a derived value after the table's ops (a dropped-then-derived
     name is derived; a derived-then-dropped name is gone)."""
-    ops = parse_ops((find_table_config(config, name) or {}).get("transforms") or [])
-    return {col for col, origin in final_bindings([], ops) if origin == DERIVED_ORIGIN}
+    return set(surviving_derived_targets(config, name))
 
 
 def _distinct_counts(

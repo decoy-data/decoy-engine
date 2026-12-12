@@ -253,7 +253,7 @@ _PINNED_RUN_CALLS = frozenset(
         "source_snapshot_columns",
         "dict",
         "drain_row_errors",
-        "enforce_output_projection",
+        "enforce_frames_projection",
         "exact.take_arrow_columns",  # exact shuffle outputs handed to the one assembler
         "frames.items",
         "converted.items",
