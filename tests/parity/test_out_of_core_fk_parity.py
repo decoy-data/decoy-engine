@@ -53,7 +53,6 @@ from hypothesis import strategies as st
 
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -106,7 +105,7 @@ def _run_oracle(
     sources: dict[str, pa.Table],
     graph: RelationshipGraph,
     *,
-    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+    unconfigured_column_policy: str | None = None,
 ):
     return PandasExecutionAdapter().run(
         plan,
@@ -124,7 +123,7 @@ def _run_ooc(
     sources: dict[str, pa.Table],
     graph: RelationshipGraph,
     *,
-    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+    unconfigured_column_policy: str | None = None,
 ):
     return run_fk_out_of_core(
         plan,
@@ -182,7 +181,7 @@ def _assert_parity_or_faithful_rejection(
     label: str,
     *,
     expect_reject_code: str | None = None,
-    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+    unconfigured_column_policy: str | None = None,
 ) -> str:
     """Run both routes and enforce the invariant. Returns an outcome tag.
 

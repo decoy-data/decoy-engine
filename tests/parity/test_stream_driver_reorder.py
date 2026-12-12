@@ -47,10 +47,8 @@ from tests.parity.test_out_of_core_fk_parity import (
     _chain_case,
     _fanout_case,
     _gate_admits,
+    _run_oracle,
     _single_edge_case,
-)
-from tests.parity.test_out_of_core_fk_parity import (
-    _run_oracle as _run_oracle_base,
 )
 from tests.unit.execution._stream_driver_harness import run_stream_driver as _run_stream_driver
 
@@ -59,18 +57,8 @@ _NS = NamespaceRegistry(bindings=())
 _SEED = b"\x55" * 8
 # Keyed masking has no job_seed fallback; both routes (and the direct driver, whose `mask_key`
 # would otherwise default to the job_seed) must run under the same admitted secret.
-# Its payload columns are carried on purpose, so every leg (oracle, batch join, driver) says so.
-run_fk_out_of_core = partial(
-    _run_fk_out_of_core,
-    key_provider=THROWAWAY_KEY_PROVIDER,
-    unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
-)
-run_stream_driver = partial(
-    _run_stream_driver,
-    mask_key=THROWAWAY_KEY_PROVIDER.mask_key(),
-    unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
-)
-_run_oracle = partial(_run_oracle_base, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+run_fk_out_of_core = partial(_run_fk_out_of_core, key_provider=THROWAWAY_KEY_PROVIDER)
+run_stream_driver = partial(_run_stream_driver, mask_key=THROWAWAY_KEY_PROVIDER.mask_key())
 
 
 def _col(strategy: str, *, namespace: str | None = None) -> ColumnSeed:
@@ -241,8 +229,10 @@ def test_reorder_matches_pandas_oracle_single_edge(tmp_path: Any) -> None:
         child_refs=[0, 1, -1, 2, None, 0],
         parent_nan_row=None,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    driver_res = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    driver_res = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     for table in oracle.outputs:
         _assert_value_equal(
             oracle.outputs[table], driver_res.outputs[table], f"single_edge:{table}"
@@ -314,18 +304,32 @@ def test_orphan_policies_match_oracle(policy: OrphanPolicy, tmp_path: Any) -> No
         parent_nan_row=None,
     )
     if policy is OrphanPolicy.FAIL:
-        oracle = _run_oracle(plan, sources, graph)
+        oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         driver_res = run_stream_driver(
-            plan, sources, graph, temp_dir=tmp_path, batch_rows=2, run_bytes_cap=256, merge_fan_in=2
+            plan,
+            sources,
+            graph,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+            temp_dir=tmp_path,
+            batch_rows=2,
+            run_bytes_cap=256,
+            merge_fan_in=2,
         )
         for table in oracle.outputs:
             _assert_value_equal(
                 oracle.outputs[table], driver_res.outputs[table], f"{policy}:{table}"
             )
         return
-    oracle = _run_oracle(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     driver_res = run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=2, run_bytes_cap=256, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=2,
+        run_bytes_cap=256,
+        merge_fan_in=2,
     )
     for table in oracle.outputs:
         _assert_value_equal(oracle.outputs[table], driver_res.outputs[table], f"{policy}:{table}")
@@ -341,8 +345,10 @@ def test_empty_child_matches_oracle(tmp_path: Any) -> None:
         child_refs=[],
         parent_nan_row=None,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    driver_res = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    driver_res = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     for table in oracle.outputs:
         _assert_value_equal(
             oracle.outputs[table], driver_res.outputs[table], f"empty_child:{table}"
@@ -360,9 +366,15 @@ def test_fail_policy_orphan_raises_same_as_oracle(tmp_path: Any) -> None:
         parent_nan_row=None,
     )
     with pytest.raises(ExecutionError):
-        _run_oracle(plan, sources, graph)
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     with pytest.raises(ExecutionError):
-        run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+        run_stream_driver(
+            plan,
+            sources,
+            graph,
+            temp_dir=tmp_path,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -426,12 +438,19 @@ def _overlapping_remap_fixture() -> tuple[Any, dict[str, pa.Table], Relationship
 
 def test_combined_multi_edge_remap_overlap_and_multi_run(tmp_path: Any) -> None:
     plan, sources, graph = _overlapping_remap_fixture()
-    oracle = _run_oracle(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     # batch_rows (payload boundary) deliberately differs from the sorter's own
     # merge output batching; run_bytes_cap/merge_fan_in are small enough (per
     # a calibration run) to force multiple BoundedExternalSorter flushes.
     driver_res = run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=4, run_bytes_cap=600, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=4,
+        run_bytes_cap=600,
+        merge_fan_in=2,
     )
     for table in oracle.outputs:
         _assert_value_equal(oracle.outputs[table], driver_res.outputs[table], f"combined:{table}")
@@ -456,7 +475,14 @@ def test_combined_case_forces_multiple_sorter_runs(tmp_path: Any, monkeypatch: A
     monkeypatch.setattr(BoundedExternalSorter, "_flush", spy_flush)
     plan, sources, graph = _overlapping_remap_fixture()
     run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=4, run_bytes_cap=600, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=4,
+        run_bytes_cap=600,
+        merge_fan_in=2,
     )
     assert len(flush_calls) > 1, "expected more than one BoundedExternalSorter flush"
 
@@ -664,7 +690,9 @@ def test_route_evidence_uses_run_ordered_join_not_batch_join(
         child_refs=[0, 1, -1],
         parent_nan_row=None,
     )
-    result = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    result = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
     assert ordered_calls, "run_ordered_join was never called"
     assert not iter_calls, "iter_join_rows must never run on the reorder route"
