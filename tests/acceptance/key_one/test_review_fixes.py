@@ -60,6 +60,7 @@ def _fk_output(
 
     Returns the child's FK output by row label. `mode` is `sequential` or `out_of_core`.
     """
+    tmp_path.mkdir(parents=True, exist_ok=True)
     parent_table = pa.table({"k": parent})
     child_table = pa.table({"row": [f"r{i}" for i in range(len(child))], "k_ref": child})
     for name, table in (("parent", parent_table), ("child", child_table)):

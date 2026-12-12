@@ -203,14 +203,17 @@ def parent_key_domains(
     """The key domain of each parent column of `edge`, read from its source values.
 
     The pre-mask snapshot when the parent column was masked, else the frame column (unmasked,
-    so still the source). REMAP mints orphans in these domains.
+    so still the source), else unknown (`None`). REMAP mints orphans in these domains.
     """
     domains: list[KeyDomain | None] = []
+    parent_frame = frames.get(edge.parent_table)
     for col in edge.parent_columns:
         snapshot = source_snapshots.get((edge.parent_table, col))
-        domains.append(
-            column_key_domain(snapshot if snapshot is not None else frames[edge.parent_table][col])
-        )
+        if snapshot is None and parent_frame is not None:
+            snapshot = parent_frame[col]
+        # No parent frame (not loaded on this route): the domain is unknown, so REMAP keeps the
+        # orphan's own type, the rule for a mixed column.
+        domains.append(None if snapshot is None else column_key_domain(snapshot))
     return domains
 
 

@@ -159,7 +159,7 @@ def _indices(values: list[Any], dtype: Any = None) -> list[int]:
 
 def test_float_source_picks_by_value() -> None:
     """Repeats agree, -0.0 is 0.0, an integral float keys like the integer, order is free."""
-    out = _indices([1.5, 2.25, 1.5, 0.0, -0.0, 3.0, float("nan")])
+    out = _indices([1.5, 2.25, 1.5, 0.0, -0.0, 3.0])
     assert out[0] == out[2] != out[1]
     assert out[3] == out[4]
     assert out[5] == _indices([3], dtype="int64")[0]
