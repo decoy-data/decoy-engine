@@ -420,7 +420,7 @@ def _remap_pair_undeclared_error(e: FkEdge) -> PlanCompileError:
     refusal = config_refusal(
         at,
         Problem.MISMATCH,
-        names=(Name(e.parent_table), Name(e.parent_col)),
+        names=(Name(e.parent_table), Name(e.parent_col), Name(e.child_table)),
         hint=(
             "the child dtype and the parent key dtype are not a declared REMAP key pair: they "
             "must be one type class, and decimals, zone-aware timestamps and dates must be the "
