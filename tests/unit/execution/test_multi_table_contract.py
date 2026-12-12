@@ -468,6 +468,8 @@ def test_warnings_timings_and_corpora_are_permutations_of_the_split_off_run(
 def test_fidelity_and_post_validation_equal_the_split_off_run_and_each_references_report(
     tmp_path: Path,
 ) -> None:
+    """post_validation declines the split (the leakage scan needs full-frame own-row counts), so
+    the run is full-frame and equals the split-off run; fidelity alone still dispatches (next test)."""
     cfg, sources = mt.build_job(
         tmp_path,
         {
@@ -478,13 +480,37 @@ def test_fidelity_and_post_validation_equal_the_split_off_run_and_each_reference
     knobs = {"fidelity_report": True, "post_validation": True, "now_iso": "2026-10-02T00:00:00Z"}
     got = run_pipeline(cfg, sources=sources, **mt.kw(**knobs))
     off = run_pipeline(cfg, sources=sources, **mt.kw(**mt.off_kw(), **knobs))
-    assert mt.dispatched_tables(got) == ["big"]
-    # The dispatched output has the split-off schema apart from schema metadata.
+    assert mt.dispatched_tables(got) == []
+    assert got.quality_metrics["auto_chunk"]["mode"] == "full_frame"
+    assert got.quality_metrics["auto_chunk"]["reason"] == "post_validation_requested"
     assert got.outputs["big"].schema.equals(off.outputs["big"].schema, check_metadata=False)
     for key in ("fidelity_reports", "quality_summary", "failed_checks"):
         assert mt.strip_elapsed(got.quality_metrics.get(key)) == mt.strip_elapsed(
             off.quality_metrics.get(key)
         ), key
+    ref = mt.single_reference(cfg, sources, "big", **knobs)
+    assert (
+        got.quality_metrics["fidelity_reports"]["big"]
+        == ref.quality_metrics["fidelity_reports"]["big"]
+    )
+
+
+def test_fidelity_alone_still_dispatches_the_split_and_references_report(tmp_path: Path) -> None:
+    cfg, sources = mt.build_job(
+        tmp_path,
+        {
+            "big": (mt.std_columns("big_ns"), mt.string_table(N, "b")),
+            "small": (mt.std_columns("small_ns"), mt.string_table(mt.SMALL, "s")),
+        },
+    )
+    knobs = {"fidelity_report": True, "now_iso": "2026-10-02T00:00:00Z"}
+    got = run_pipeline(cfg, sources=sources, **mt.kw(**knobs))
+    off = run_pipeline(cfg, sources=sources, **mt.kw(**mt.off_kw(), **knobs))
+    assert mt.dispatched_tables(got) == ["big"]
+    assert got.outputs["big"].schema.equals(off.outputs["big"].schema, check_metadata=False)
+    assert mt.strip_elapsed(got.quality_metrics.get("fidelity_reports")) == mt.strip_elapsed(
+        off.quality_metrics.get("fidelity_reports")
+    )
     ref = mt.single_reference(cfg, sources, "big", **knobs)
     assert (
         got.quality_metrics["fidelity_reports"]["big"]
