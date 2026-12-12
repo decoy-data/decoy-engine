@@ -134,7 +134,7 @@ def _strip(
     the payload does not fit the kind's model, the rule cannot prove it safe, or what is left no
     longer fits the model. ``lossy`` is true when a locator was dropped or a declared position
     held a value that became a placeholder. ``reserved`` are names the placeholders must avoid."""
-    model = spec.write_model
+    model = spec.export_model or spec.write_model
     if model is None or spec.export_rule is None:
         return None
     try:

@@ -429,6 +429,10 @@ id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
 approved_growth = [
   { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+  { key = "decoy_engine.run_result._model.ParamBinding", decision = "owner 2026-12-10 PP-E1-ROOT-CLOSURE approves the run-params classes the run result reaches" },
+  { key = "decoy_engine.run_result._model.ParamBindingRead", decision = "owner 2026-12-10 PP-E1-ROOT-CLOSURE approves the run-params classes the run result reaches" },
+  { key = "decoy_engine.run_result._model._ParamRules", decision = "owner 2026-12-10 PP-E1-ROOT-CLOSURE approves the run-params classes the run result reaches" },
+  { key = "decoy_engine.run_result._model._RunParamRules", decision = "owner 2026-12-10 PP-E1-ROOT-CLOSURE approves the run-params classes the run result reaches" },
 ]
 
 [[sentry]]

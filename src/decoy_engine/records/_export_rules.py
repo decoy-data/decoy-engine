@@ -13,30 +13,22 @@ After any rule, ``declared_pass`` judges each declared position: a location thro
 from __future__ import annotations
 
 import copy
-import re
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from decoy_engine.reasons import REMOTE_LOCATION, approve_name, is_remote
+from decoy_engine.run_result import recorded_location
 
 __all__ = ["ExportRule", "declared_pass", "export_name", "holds_refused", "pointer_rule"]
 
 ExportRule = Callable[[dict[str, Any]], "tuple[dict[str, Any], bool] | None"]
 
-_SEPARATORS = re.compile(r"[\\/]+")
 _KEYS = "~keys"
 
 
-def _file_name(value: str) -> str:
-    parts = [p for p in _SEPARATORS.split(value) if p]
-    return parts[-1] if parts else value
-
-
 def export_name(value: str) -> str:
-    """What a location leaves a default export as: its file name when it is provably local,
-    else the placeholder. The basename is never taken first, since a URL's last segment can be
-    a token."""
-    return REMOTE_LOCATION if is_remote(value) else _file_name(value)
+    """What a location leaves a default export as: the one rule of ``recorded_location``."""
+    return recorded_location(value)
 
 
 def _segments(pointer: str) -> list[str]:

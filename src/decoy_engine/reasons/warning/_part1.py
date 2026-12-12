@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
+from decoy_engine.reasons._types import Phase
 
 __all__ = [
     "CARDINALITY_COLLISIONS",
@@ -34,6 +35,7 @@ __all__ = [
     "NESTED_JSONPATH_PATH_OVERLAP",
     "ORPHAN_FK",
     "OUT_OF_CORE_CALLER_MANAGED_RESIDENCY",
+    "PARAM_FILE_UNDECLARED",
     "POOL_DOMINATES_CACHE",
     "POST_SCAN_OUTPUT_UNREADABLE",
     "REFERENCE_PARENT_POOL_EMPTY",
@@ -197,4 +199,14 @@ SFTP_LOCK_NOT_REMOVED = _d(
     "sftp_lock_not_removed",
     "An SFTP lock file could not be removed after a run.",
     since="1.30.0",
+)
+
+# A values file may carry names for a whole fleet of pipelines; one pipeline ignores the rest.
+_d = _catalog.warning("decoy.params")
+
+PARAM_FILE_UNDECLARED = _d(
+    "param.file_undeclared",
+    "The parameter values file names a parameter this pipeline does not declare.",
+    phases=(Phase.CONFIGURATION,),
+    since=UNRELEASED,
 )

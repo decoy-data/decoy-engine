@@ -48,6 +48,9 @@ class KindSpec:
     # A claim the payload makes that no export may carry unproven, even with ``keep_paths``;
     # it returns the payload with such claims dropped (a scan-set's unproven keys).
     claim_rule: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # The model a default export's reduced payload must still fit, when the rule removes a field
+    # the write model requires (a read model); the write model itself when unset.
+    export_model: type[BaseModel] | None = None
     diff_rule: str | None = None
     canary_fixture: str | None = None
 

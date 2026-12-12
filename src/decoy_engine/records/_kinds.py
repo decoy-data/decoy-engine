@@ -18,7 +18,7 @@ from decoy_engine.records._export_rules import pointer_rule
 from decoy_engine.records._payloads import EvidencePayload, ExportLayout, SampleRunPayload
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, register_kind
-from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultRead
+from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultExport, RunResultRead
 
 _DESCRIPTOR: TypeAdapter[Any] = TypeAdapter(SourceDescriptor)
 _LAYOUT: TypeAdapter[Any] = TypeAdapter(ExportLayout)
@@ -56,6 +56,7 @@ _RUN_RESULT_PATHS = (
     "/payload/tables/*/delivery/output",
     "/payload/links/log/path",
     "/payload/sample/scratch",
+    "/payload/params/*/value",
 )
 _SAMPLE_PATHS = ("/payload/scratch_dir", "/payload/outputs/*/path")
 
@@ -142,6 +143,14 @@ EVIDENCE = register_kind(
     )
 )
 
+
+def _run_result_scrub(payload: dict[str, Any]) -> bool:
+    """The parameter fingerprint is local-only: an unkeyed hash of locations that are easy to
+    guess lets a holder of an export confirm a guess, so a default export leaves it out."""
+    payload.pop("params_fingerprint", None)
+    return True
+
+
 RUN_RESULT = register_kind(
     KindSpec(
         kind="run-result",
@@ -149,7 +158,8 @@ RUN_RESULT = register_kind(
         write_model=RunResult,
         read_model=RunResultRead,
         path_fields=_RUN_RESULT_PATHS,
-        export_rule=pointer_rule(_RUN_RESULT_PATHS),
+        export_rule=pointer_rule(_RUN_RESULT_PATHS, scrub=_run_result_scrub),
+        export_model=RunResultExport,
         diff_rule="run-result",
         canary_fixture="run-result",
     )

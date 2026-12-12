@@ -187,6 +187,7 @@ DERIVATION_LABELS: Final[dict[str, str]] = {
     "decoy-probe/v1": "support/_probe.py",
     "decoy-publication-result/v1": "publication/_descriptor.py",
     "decoy-resume-key-check/v1": "internal/crypto.py",
+    "decoy-run-params/v1": "run_result/_params.py",
     "decoy-vault-key-check/v1": "internal/crypto.py",
     "fpe-sub-floor-synthetic/v1": "transforms/_text_mask_synthetic.py",
     "decoy.shuffle.unkeyed/v1": "execution/_strategies/_shuffle.py",

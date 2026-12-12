@@ -1,0 +1,5 @@
+### Added (run parameters in the run result, PIPE-PARAMS PP-E1, 2026-12-10)
+
+The run result takes two optional fields, `params` and `params_fingerprint`. Each parameter records its name, the layer that gave it (`cli`, `file` or `default`) and either its redacted location or the kind `secret_ref`; a secret-reference parameter records no scheme, locator or store. `bind_params` builds both from the resolved parameters and `build_run_result(params=...)` copies them. A location records only its file name or the remote placeholder, so an export leaves it unchanged. `params_fingerprint` is an opaque digest the record does not recompute. A run with no parameter writes neither key, so existing results are unchanged.
+
+New reason codes: `config/param.undeclared`, `config/param.missing`, `config/param.unused`, `config/param.duplicate`, `config/param.invalid_value`, `config/param.position_unsupported`, `config/param.secret_ref_default`, `config/param.file_unreadable`, `config/param.file_malformed`, `config/param.command_unsupported` and `warning/param.file_undeclared`.
