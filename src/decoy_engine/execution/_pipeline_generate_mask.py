@@ -370,6 +370,7 @@ def run_generate_and_mask_steps(
             caller_sources=sources,
             execution_plan_decision=execution_plan_decision,
             multi_table_split=split,
+            post_validation=publish.post_validation,
         )
 
         if fidelity_report:

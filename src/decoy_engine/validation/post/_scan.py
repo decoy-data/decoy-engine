@@ -52,6 +52,9 @@ class ScanContext:
     # Own-row counts recorded where faker and date_shift ran, keyed (table, column):
     # `(compared, identical)` for faker, `(eligible, unchanged)` for date_shift.
     own_row_counts: Mapping[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
+    # The row-ALIGNED source (quarantine-dropped rows removed) when `sources` holds the full
+    # pre-quarantine one; None means `sources` is already aligned. Read only for FK children.
+    aligned_sources: Mapping[str, pa.Table] | None = None
 
 
 @dataclass(frozen=True)

@@ -699,7 +699,7 @@ class TestLoaderBackedFullFrame:
 
 
 class TestChunkAndSplitDeclineForPostValidation:
-    def test_chunk_route_declines_with_the_post_validation_reason(self) -> None:
+    def test_chunk_route_declines_without_a_refusal_ledger_entry(self) -> None:
         from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
         from decoy_engine.execution._pipeline_chunk_route import decide_chunk_route
 
@@ -719,11 +719,10 @@ class TestChunkAndSplitDeclineForPostValidation:
                 prepared_tables=frozenset(),
                 post_validation=True,
             )
-            refused = refusal_for("chunked")
+            assert refusal_for("chunked") is None
         assert out == (None, False, {})
-        assert refused is not None and refused["code"] == "post_validation_requested"
 
-    def test_multi_table_split_declines_with_the_post_validation_reason(self) -> None:
+    def test_multi_table_split_declines_without_a_refusal_ledger_entry(self) -> None:
         from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
         from decoy_engine.execution._pipeline_multi_table import decide_multi_table_split
 
@@ -743,9 +742,8 @@ class TestChunkAndSplitDeclineForPostValidation:
                 vault_writer_present=False,
                 post_validation=True,
             )
-            refused = refusal_for("multi_table_split")
+            assert refusal_for("multi_table_split") is None
         assert split is None
-        assert refused is not None and refused["code"] == "post_validation_requested"
 
     def test_clean_faker_job_over_the_chunk_threshold_runs_full_frame_and_passes(
         self, tmp_path: Path
@@ -766,4 +764,10 @@ class TestChunkAndSplitDeclineForPostValidation:
         )
         assert "leakage" not in r.quality_metrics["quality_summary"]["failed_checks"]
         assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
-        assert "post_validation_requested" in r.quality_metrics["auto_chunk"]["reason"]
+        assert r.quality_metrics["auto_chunk"]["reason"] == "post_validation_requested"
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]
+
+    def test_plain_post_validation_job_has_no_declared_route_refusals(self, tmp_path: Path) -> None:
+        cfg, src = _hash_config(tmp_path, ["a@x.com", "b@x.com", "c@x.com"])
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]

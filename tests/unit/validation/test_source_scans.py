@@ -190,12 +190,22 @@ class TestLeakageFkChild:
         src = [f"k{i}" for i in range(10)]
         assert run_leakage(self._ctx(src, [f"m{i}" for i in range(10)])).failed is False
 
-    def test_differing_types_are_not_checked_without_failing(self) -> None:
+    def test_a_child_that_cannot_be_compared_fails_closed(self) -> None:
         ctx = self._ctx(["1", "2"], ["x", "y"])
         ctx = dataclasses.replace(ctx, sources={"t": pa.table({"a": pa.array([1, 2], pa.int64())})})
         outcome = run_leakage(ctx)
-        assert outcome.failed is False
+        assert outcome.failed is True
         assert outcome.warnings[0].code == "leak_check_column_not_checked"
+
+    def test_a_quarantined_row_does_not_make_the_child_uncomparable(self) -> None:
+        full = [f"k{i}" for i in range(4)]
+        aligned = full[:1] + full[2:]  # row 1 quarantined
+        ctx = self._ctx(full, list(aligned))  # every kept child still holds its own value
+        ctx = dataclasses.replace(ctx, aligned_sources={"t": pa.table({"a": aligned})})
+        outcome = run_leakage(ctx)
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 3
 
 
 class TestLeakageEmptySelections:

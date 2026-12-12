@@ -115,9 +115,11 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
         if mode is not _Mode.VALUE_SET:
             if (table_name, col_name) in fk_children:
                 # Its values come from the parent's masked key map, so no handler counted it:
-                # compare it position by position, as the value-reuse branch does.
-                counts = _positional_counts(src_table, out_table, col_name)
+                # compare it position by position against the row-aligned source.
+                aligned = (ctx.aligned_sources or {}).get(table_name, src_table)
+                counts = _positional_counts(aligned, out_table, col_name)
                 if counts is None:
+                    failed = True
                     warnings.append(
                         QualityWarning(
                             code=reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED,

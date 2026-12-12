@@ -29,7 +29,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.declared_casting._eligibility import declared_route_guard
-from decoy_engine.declared_casting._refusals import note, note_declined, refusal_for, refusal_text
+from decoy_engine.declared_casting._refusals import note_declined, refusal_for, refusal_text
 
 if TYPE_CHECKING:
     from decoy_engine.execution._chunked_input import SourceFacts
@@ -82,7 +82,8 @@ def decide_chunk_route(
         return None, False, {}
     if post_validation:
         # The own-row counts the leakage scan reads are recorded only by the full-frame handlers.
-        note("chunked", reasons.route.POST_VALIDATION_REQUESTED)
+        # An expected routing choice, not a declared-route refusal: it surfaces as the route reason
+        # in `auto_chunk_stamp`, never in the refusal ledger.
         return None, False, {}
     _decl = declared_route_guard("chunked", plan=plan)
     if not _decl.admitted:
@@ -129,6 +130,7 @@ def auto_chunk_stamp(
     table_kinds: dict[str, str],
     caller_sources: dict[str, pa.Table],
     decision: ExecutionPlan | None,
+    post_validation: bool = False,
 ) -> dict[str, Any]:
     """Build the `quality_metrics["auto_chunk"]` reproducibility block."""
     mask_names = [name for name, kind in table_kinds.items() if kind == "mask"]
@@ -140,6 +142,8 @@ def auto_chunk_stamp(
         chunk_count = -(-source_rows // chunk_size_rows)
     if route_chunked and decision is not None:
         reason = decision.reason
+    elif post_validation:
+        reason = str(reasons.route.POST_VALIDATION_REQUESTED)
     elif not auto_chunk:
         reason = "auto_chunk disabled; full-frame path forced by the kill switch"
     elif decision is not None:

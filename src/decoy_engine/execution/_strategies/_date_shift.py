@@ -500,6 +500,7 @@ def _shift_rows(
         col = partition.rest_source()
         if len(col) == 0:  # every row is a sentinel: nothing to shift
             out, errors = [], np.zeros(0, dtype=np.int64)
+            ctx.record_own_row(partition.column, 0, 0)
         else:
             out, errors = _shift_text(
                 partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace

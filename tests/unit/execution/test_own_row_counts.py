@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pytest
 
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._date_shift import _offsets
@@ -127,3 +129,27 @@ def test_positional_execution_result_still_fills_quarantine_access() -> None:
 
     result = ExecutionResult({}, (), 0.0, (), {}, {}, (), "token")  # type: ignore[arg-type]
     assert result.quarantine_access == "token"
+
+
+def test_a_failed_identity_read_leaves_the_column_without_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution import _when_gate
+    from decoy_engine.internal.cell_text import UnreadableCellError
+
+    def boom(*_a: Any) -> Any:
+        raise UnreadableCellError
+
+    monkeypatch.setattr(_when_gate, "identity_facts", boom)
+    ctx = _ctx()
+    df = pd.DataFrame({"a": ["x", "y"]})
+    run_with_when_gate(_Copy(), df, "a", _seed(), ctx)  # type: ignore[arg-type]
+    assert ("t", "a") not in ctx.own_row_counts  # the scan then fails it as not checked
+
+
+def test_a_date_shift_exit_before_counting_leaves_the_column_without_counts() -> None:
+    ctx = _ctx()
+    seed = dataclasses.replace(_seed(), strategy="date_shift")
+    df = pd.DataFrame({"d": ["2020-01-02", "2020-01-03"]})
+    run_with_when_gate(_Copy(), df, "d", seed, ctx)  # type: ignore[arg-type]
+    assert ("t", "d") not in ctx.own_row_counts

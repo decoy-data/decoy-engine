@@ -574,9 +574,11 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
-    # Every column books an entry, so "ran on no row" (an empty selection, all sentinels, no
-    # rows) reads as zero rows compared and not as a column the scan never saw.
-    _book_own_rows(ctx, column, 0, 0)
+    # (0, 0) is booked only where the strategy truly ran on no row: a frame with no rows here, an
+    # empty selection below, an all-sentinel date column in the handler. Any other exit leaves the
+    # column without counts, and the leakage scan fails it as not checked.
+    if len(df) == 0:
+        _book_own_rows(ctx, column, 0, 0)
     own_rows = plan.strategy == "faker"
     before = _faker_source_cells(df, column, ctx) if own_rows else None
     if plan.when is None:
@@ -601,6 +603,7 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     if not positions.size:
+        _book_own_rows(ctx, column, 0, 0)
         return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept

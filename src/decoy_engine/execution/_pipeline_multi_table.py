@@ -219,10 +219,6 @@ def decide_multi_table_split(
     `post_validation` keeps the job whole: the own-row counts the leakage scan reads are recorded
     only by the full-frame handlers."""
     if post_validation:
-        from decoy_engine import reasons
-        from decoy_engine.declared_casting._refusals import note
-
-        note("multi_table_split", reasons.route.POST_VALIDATION_REQUESTED)
         return None
     if not _job_gates_hold(
         config,

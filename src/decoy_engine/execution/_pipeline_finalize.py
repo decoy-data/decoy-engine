@@ -94,6 +94,7 @@ def stamp_execution_metrics(
     caller_sources: dict[str, pa.Table],
     execution_plan_decision: Any,
     multi_table_split: Any = None,
+    post_validation: bool = False,
 ) -> None:
     """Mutate `mask_quality_metrics` in place with the two performance-mode
     reproducibility stamps.
@@ -155,6 +156,7 @@ def stamp_execution_metrics(
                 table_kinds=table_kinds,
                 caller_sources=caller_sources,
                 decision=execution_plan_decision,
+                post_validation=post_validation,
             ),
             mask_quality_metrics,
         )
