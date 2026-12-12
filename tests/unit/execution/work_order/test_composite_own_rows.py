@@ -1,8 +1,8 @@
-"""A composite faker books own-row counts for each member, so the leakage scan can check it.
+"""The leakage scan counts own rows from the delivered cells, after the last writer.
 
-The bundle writes its members in place before the scalar booking point, so the adapter captures
-each member's source cells first (`run_composite_booked`). Without that booking the scan reports
-`no_own_row_counts` and a valid composite job fails under `post_validation`.
+A composite bundle writes its members in place, and a later writer (a joint_mask) can overwrite
+one of them. The counts are taken once from the final outputs, so neither case is missed and a
+valid composite job does not fail as `no_own_row_counts` under `post_validation`.
 """
 
 from __future__ import annotations
@@ -98,3 +98,65 @@ def test_a_composite_member_left_unchanged_fails_the_leak_scan(
         if w["code"] == reasons.warning.SOURCE_VALUE_LEAK
     ]
     assert [w["column"] for w in leaks] == ["last_name"]
+
+
+def _later_writer_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
+    """A composite on three members, then a joint_mask that also writes `last_name`.
+
+    Every source surname is "Smith" and the joint_mask reference holds one row with that surname,
+    so the delivered surnames are the source surnames.
+    """
+    src = pa.table(
+        {
+            "first_name": pa.array([f"Fn{i}" for i in range(ROWS)]),
+            "last_name": pa.array(["Smith"] * ROWS),
+            "email": pa.array([f"e{i}@src.example" for i in range(ROWS)]),
+            "extra": pa.array([f"x{i}" for i in range(ROWS)]),
+        }
+    )
+    pq.write_table(src, tmp_path / "t.parquet")
+    pq.write_table(
+        pa.table({"id": pa.array([1], pa.int64()), "extra": ["R"], "last_name": ["Smith"]}),
+        tmp_path / "ref.parquet",
+    )
+    members = [
+        {
+            "name": name,
+            "strategy": "faker",
+            "provider": "composite_name_email",
+            "deterministic": True,
+            "namespace": "ns",
+            "coherent_with": [m for m in MEMBERS if m != name],
+        }
+        for name in MEMBERS
+    ]
+    joint = {
+        "name": "extra",
+        "strategy": "joint_mask",
+        "provider_config": {
+            "key_by": "first_name",
+            "columns": ["extra", "last_name"],
+            "reference": f"customer:{tmp_path / 'ref.parquet'}",
+        },
+    }
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "sources": {
+            "t": {"type": "file", "path": str(tmp_path / "t.parquet"), "format": "parquet"}
+        },
+        "targets": {
+            "t": {"type": "file", "path": str(tmp_path / "o.parquet"), "format": "parquet"}
+        },
+        "tables": [{"name": "t", "columns": [*members, joint]}],
+    }
+    return PipelineConfig.model_validate(declare_rest(raw)).model_dump(), {"t": src}
+
+
+def test_a_later_writer_that_restores_source_values_fails_the_leak_scan(tmp_path: Path) -> None:
+    cfg, sources = _later_writer_job(tmp_path)
+    result = run_pipeline(cfg, sources, engine_version="later-writer", post_validation=True)
+    assert set(result.outputs["t"].column("last_name").to_pylist()) == {"Smith"}
+    assert "leakage" in [
+        c["code"] if isinstance(c, dict) else c for c in result.quality_metrics["failed_checks"]
+    ]

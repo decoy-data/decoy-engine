@@ -78,7 +78,7 @@ from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
-from decoy_engine.execution.work_order.own_rows import run_composite_booked
+from decoy_engine.execution.work_order.own_rows import final_own_row_counts
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.expressions._when_parser import validate_plan_when
 from decoy_engine.generation.pool._cache import PoolCache
@@ -361,7 +361,7 @@ class PandasExecutionAdapter:
             warnings=tuple(warnings),
             quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
             row_errors=tuple(row_error_records),
-            own_row_counts={k: (v[0], v[1]) for k, v in ctx.own_row_counts.items()},
+            own_row_counts=final_own_row_counts(plan, ctx.own_row_selection, sources, outputs),
         )
 
     def _dispatch_mask_node(
@@ -409,7 +409,7 @@ class PandasExecutionAdapter:
                 )
         if node.kind == "composite":
             with timed_strategy("composite", ",".join(node.columns)):
-                out, node_warnings = run_composite_booked(self._composite_handler, df, node, ctx)
+                out, node_warnings = self._composite_handler.run(df, node, ctx)
                 require_same_rows(
                     df.index,
                     out,

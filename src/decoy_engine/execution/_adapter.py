@@ -302,11 +302,10 @@ class StrategyContext:
     # D1c: rows a date operator emitted unchanged because they matched `preserve_values`,
     # summed per (table, column). A count only, never a value; empty unless a column opts in.
     date_preserved: dict[tuple[str, str], int] = field(default_factory=dict)
-    # Own-row counts the post-run leakage scan reads, keyed (table, column): `[compared, identical]`
-    # for faker (rows the strategy ran on whose masked cell equals the same row's source cell) and
-    # `[eligible, unchanged]` for date_shift (rows given a shift, those left on offset 0). Counts
-    # only, never a value, recorded where the strategy ran so the scan does not re-derive them.
-    own_row_counts: dict[tuple[str, str], list[int]] = field(default_factory=dict)
+    # Rows of each (table, column) the leak check compares with the column's own source cells: a
+    # bool mask over the table rows, set only by a handler that ran on fewer rows. The counts are
+    # taken once, after the last writer (`own_rows.final_own_row_counts`).
+    own_row_selection: dict[tuple[str, str], Any] = field(default_factory=dict)
     # D2a: the sequential route's per-run hash decisions. Set only by `run_sequential`; every
     # other caller leaves it None, so the hash handler stays the Python path there.
     seq_native: SeqNativeRun | None = None
@@ -358,13 +357,17 @@ class StrategyContext:
         key = (self.current_table, self.nested_outer_column or column)
         self.date_preserved[key] = self.date_preserved.get(key, 0) + count
 
-    def record_own_row(self, column: str, compared: int, identical: int) -> None:
-        """Add one batch of own-row counts for ``column`` (a nested child records none)."""
+    def record_own_rows(self, column: str, positions: Any, n_rows: int) -> None:
+        """Note the rows of ``column`` a handler ran on (positions in its frame; no nested child)."""
         if self.nested_outer_column:
             return
-        entry = self.own_row_counts.setdefault((self.current_table, column), [0, 0])
-        entry[0] += compared
-        entry[1] += identical
+        if self.gate_positions is not None:
+            positions, n_rows = self.gate_positions[positions], self.source_row_count or n_rows
+        mask = np.zeros(n_rows, dtype=bool)
+        mask[positions] = True
+        key = (self.current_table, column)
+        kept = self.own_row_selection.get(key, mask)
+        self.own_row_selection[key] = None if kept is None else kept | mask
 
     def date_preserve_metrics(self) -> dict[str, Any]:
         """The D1c aggregate preserved-row counts, or {} when no column preserved a row."""

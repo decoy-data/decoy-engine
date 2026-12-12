@@ -50,11 +50,6 @@ from decoy_engine.execution._gated_string_guard import (
 )
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.commits import stitch_rows
-from decoy_engine.execution.work_order.own_rows import (
-    _book_own_rows,
-    _faker_source_cells,
-    _record_faker_own_rows,
-)
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
@@ -530,19 +525,10 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
-    # (0, 0) is booked only where the strategy truly ran on no row: a frame with no rows here, an
-    # empty selection below, an all-sentinel date column in the handler. Any other exit leaves the
-    # column without counts, and the leakage scan fails it as not checked.
-    if len(df) == 0:
-        _book_own_rows(ctx, column, 0, 0)
-    own_rows = plan.strategy == "faker"
-    before = _faker_source_cells(df, column, ctx) if own_rows else None
     if plan.when is None:
         rows = df.index
         out, warnings = handler.run(df, column, plan, ctx)
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
-        if own_rows:
-            _record_faker_own_rows(ctx, column, before, out, None)
         return out, warnings
 
     # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
@@ -558,8 +544,10 @@ def run_with_when_gate(
     positions = selected_positions(mask)
     if selection is not None:
         selection.positions = positions
+    if not positions.size or plan.strategy == "faker":
+        # The leak check compares only the selected rows; a date handler records its own usable rows.
+        ctx.record_own_rows(column, positions, len(df))
     if not positions.size:
-        _book_own_rows(ctx, column, 0, 0)
         return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
@@ -595,6 +583,4 @@ def run_with_when_gate(
         stitch_rows(df, out_col, produced, positions)
         if out_col != column:
             release_written_output(ctx, out_col)
-    if own_rows:
-        _record_faker_own_rows(ctx, column, before, df, positions)
     return df, warnings

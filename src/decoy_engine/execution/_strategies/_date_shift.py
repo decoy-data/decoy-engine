@@ -267,6 +267,14 @@ class DateShiftStrategyHandler:
         return df, []
 
 
+def _note_compared_rows(
+    ctx: StrategyContext, partition: DatePartition, usable_idx: np.ndarray[Any, Any]
+) -> None:
+    """Tell the leak check which rows were given a shift (sentinel and unparseable rows are not)."""
+    rows = partition.compute_rows[usable_idx]
+    ctx.record_own_rows(partition.column, rows, len(partition.sentinels))
+
+
 def _offsets(
     values: list[Any],
     usable_idx: np.ndarray[Any, Any],
@@ -276,7 +284,6 @@ def _offsets(
     min_days: int,
     range_size: int,
     *,
-    column: str,
     sources: list[bytes] | None = None,
 ) -> list[int]:
     """The keyed day offset of every row (0 for a row not in ``usable_idx``).
@@ -298,8 +305,6 @@ def _offsets(
         )
         for i, d in zip(usable_idx, digests, strict=True):
             shifts[i] = min_days + (int.from_bytes(d[:8], "big") % range_size)
-    # Rows given a shift and those left on offset 0, for the leakage scan (counts only).
-    ctx.record_own_row(column, len(usable_idx), sum(1 for i in usable_idx if shifts[i] == 0))
     return shifts
 
 
@@ -394,9 +399,9 @@ def _shift_dates(
         namespace,
         min_days,
         range_size,
-        column=partition.column,
         sources=keyed,
     )
+    _note_compared_rows(ctx, partition, usable_idx)
     moved = shift_typed_days(partition=partition, offsets=np.array(shifts, dtype=np.int64))
     shifted = moved.take(pa.array(rows)).to_pylist()
     for i in usable_idx:
@@ -438,8 +443,8 @@ def _shift_text(
         namespace,
         min_days,
         range_size,
-        column=partition.column,
     )
+    _note_compared_rows(ctx, partition, np.flatnonzero(~unusable))
 
     fmt = domain.date_format
     typed = domain.shape is ColumnShape.TIMESTAMP_TZ
@@ -500,7 +505,7 @@ def _shift_rows(
         col = partition.rest_source()
         if len(col) == 0:  # every row is a sentinel: nothing to shift
             out, errors = [], np.zeros(0, dtype=np.int64)
-            ctx.record_own_row(partition.column, 0, 0)
+            _note_compared_rows(ctx, partition, np.zeros(0, dtype=np.int64))
         else:
             out, errors = _shift_text(
                 partition=partition, anchor_col=anchor_col, ctx=ctx, namespace=namespace
