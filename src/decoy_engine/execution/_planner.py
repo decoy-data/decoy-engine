@@ -195,7 +195,6 @@ def classify_job(
     ignore_size_threshold: bool = False,
     stream_required: bool = False,
     dispatcher_lane: bool = True,
-    chunked_declined: str | None = None,
 ) -> ExecutionPlan:
     """Classify a job into exactly one execution mode, without executing.
 
@@ -225,10 +224,6 @@ def classify_job(
     `dispatcher_lane` is False when the run's chunked lane is the legacy oracle (kill switch
     `chunked_dispatcher_enabled=False`). That lane converts every column to pandas, so a carried
     passthrough column gets no exemption from the dtype gate.
-
-    `chunked_declined` is a caller's reason to keep the job off the chunked mode (post-validation):
-    it stands in for the chunked admission result, and every other mode is judged as it would be
-    had chunked lost.
     """
     from decoy_engine.execution._pipeline import classify_table_kinds
     from decoy_engine.execution._runner import build_work_list
@@ -248,26 +243,22 @@ def classify_job(
     rejections: dict[str, str] = {}
     facts = dict(source_facts or {})
 
-    chunked_rejection = (
-        chunked_declined
-        or _chunked_rejection(
-            config,
-            mask_tables=mask_tables,
-            generate_tables=generate_tables,
-            work=work,
-            ordered_work=ordered_work,
-            substrate=substrate,
-            source_tables=source_tables,
-            auto_chunk_threshold_rows=auto_chunk_threshold_rows,
-            registry=registry,
-            source_facts=facts,
-            ignore_size_threshold=ignore_size_threshold or stream_required,
-            stream_required=stream_required,
-            carry_exempt=not has_fk and dispatcher_lane,
-            plan=plan,
-        )
-        or declared_rejection("chunked", plan=plan)
-    )  # F06: declared casting is full-frame only
+    chunked_rejection = _chunked_rejection(
+        config,
+        mask_tables=mask_tables,
+        generate_tables=generate_tables,
+        work=work,
+        ordered_work=ordered_work,
+        substrate=substrate,
+        source_tables=source_tables,
+        auto_chunk_threshold_rows=auto_chunk_threshold_rows,
+        registry=registry,
+        source_facts=facts,
+        ignore_size_threshold=ignore_size_threshold or stream_required,
+        stream_required=stream_required,
+        carry_exempt=not has_fk and dispatcher_lane,
+        plan=plan,
+    ) or declared_rejection("chunked", plan=plan)  # F06: declared casting is full-frame only
     if chunked_rejection is None:
         reason = (
             f"single mask table {mask_tables[0]!r} with only chunk-safe "
@@ -300,8 +291,6 @@ def classify_job(
         rejections["sequential_relationship"] = _NO_RELATIONSHIP_ROUTE
         rejections["out_of_core_relationship"] = _NO_RELATIONSHIP_ROUTE
         reason = "no faster execution mode admitted this job; pandas is the universal fallback."
-    if chunked_declined:
-        reason = chunked_declined  # the caller's reason leads; each route keeps its own rejection
     return ExecutionPlan(mode="pandas_fallback", rejections=rejections, reason=reason)
 
 

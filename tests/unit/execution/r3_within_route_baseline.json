@@ -3050,7 +3050,26 @@
       "source_nulls": 0
      }
     },
-    "quality_warnings": [],
+    "quality_warnings": [
+     {
+      "code": "sampled_values_withheld",
+      "column": "t.r",
+      "detail": {
+       "reason": "text_not_fresh",
+       "withheld_samples": 20
+      },
+      "provider": "post_validation"
+     },
+     {
+      "code": "sampled_values_withheld",
+      "column": "t.tr",
+      "detail": {
+       "reason": "text_not_fresh",
+       "withheld_samples": 20
+      },
+      "provider": "post_validation"
+     }
+    ],
     "sampled_values": {
      "t.h": [
       "de54eee97f680f372d7cc7abd6f3b2d57367b5687d2451fd8a1e4f7ba7a98ff2",
@@ -3073,50 +3092,6 @@
       "dd0f7aaaa9ca349dc1acdc9cbce113f682eb0441ebbd4601cf4e0491d1b14d92",
       "d9bbded136f9ab7c09d1c6a58b76ebbc1a4367494ba10c4ebdf7a02f539ccb1e",
       "259b1c269646e0b2811c1422c2ec10ada82c25fb19f2161ed99ca205c43d536e"
-     ],
-     "t.r": [
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED"
-     ],
-     "t.tr": [
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc"
      ]
     },
     "timing_per_phase": {
