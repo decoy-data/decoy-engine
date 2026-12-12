@@ -308,8 +308,10 @@ def composite_chain_shape(
 def mixed_type_chain_shape(policy: OrphanPolicy = OrphanPolicy.REMAP) -> Shape:
     """A.k (int64, admitted) -> B.k (decimal, declined) -> C.k (decimal).
 
-    The first hop's parent is native-eligible and the second hop's is not, so REMAP has to
-    pick a backend per hop."""
+    The first hop's parent is native-eligible and the second hop's is not, so the chain has to
+    pick a backend per hop. Only the second hop takes `policy`: REMAP judges the child key type
+    against its parent's and int64 under decimal128 is not a declared pair, so the first hop
+    preserves and holds no orphan (a preserved raw key cannot sit in a hashed text column)."""
     import decimal
 
     dec = pa.decimal128(5, 0)
@@ -324,12 +326,15 @@ def mixed_type_chain_shape(policy: OrphanPolicy = OrphanPolicy.REMAP) -> Shape:
             "C": table_seed({"k": hashed("ns_bc")}),
         }
     )
-    g = graph(edge("A", "k", "B", "k", "ns_ab", policy), edge("B", "k", "C", "k", "ns_bc", policy))
+    g = graph(
+        edge("A", "k", "B", "k", "ns_ab", OrphanPolicy.PRESERVE),
+        edge("B", "k", "C", "k", "ns_bc", policy),
+    )
     return Shape(
         plan,
         g,
         {
-            "A": pa.table({"k": pa.array([1, 2], pa.int64())}),
+            "A": pa.table({"k": pa.array([1, 2, 3], pa.int64())}),
             "B": pa.table({"k": d(1, 2, 3)}),
             "C": pa.table({"k": d(1, 2, 3, 4)}),
         },
