@@ -92,10 +92,10 @@ def config(
     return {"version": 2, "tables": list(tables), "post_scan": block}
 
 
-def detector_set(*sources: str) -> Any:
+def detector_set(*sources: str, model: str = "en_core_web_sm") -> Any:
     from decoy_engine import load_detectors
 
-    return load_detectors(("regex", *sources), ner_model="en_core_web_sm")
+    return load_detectors(("regex", *sources), ner_model=model)
 
 
 def run_post_mask(

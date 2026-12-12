@@ -13,6 +13,7 @@ import sys
 import pandas as pd
 
 import decoy_engine
+from decoy_engine.detection import resolve_ner_model
 
 
 def main() -> int:
@@ -20,7 +21,7 @@ def main() -> int:
     if not status.available:
         print(f"classifier unavailable: reason={status.reason} cause={status.cause}")
         return 1
-    found = decoy_engine.load_detectors(("classifier",), ner_model="en_core_web_sm")
+    found = decoy_engine.load_detectors(("classifier",), ner_model=resolve_ner_model(None))
     pack = found.classifier_pack
     if pack is None:
         print("classifier pack did not load")

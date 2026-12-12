@@ -35,15 +35,25 @@ def needs_ner(obj: Any) -> Any:
     return pytest.mark.ner(_skip_without_ner(obj))
 
 
+def model_marks(name: str) -> list[Any]:
+    """The marks `needs_model(name)` applies, for a `pytest.param` that gates one model per case."""
+    absent = not REQUIRE_NER and not (spacy_installed() and model_installed(name))
+    return [
+        pytest.mark.ner,
+        pytest.mark.skipif(absent, reason=f"spacy or {name} not installed (ner extra)"),
+    ]
+
+
 def needs_model(name: str) -> Any:
     """Like `needs_ner` for a model other than the default: skip where it is not installed.
 
     DECOY_REQUIRE_NER=1 (ner-gate installs every pinned wheel) turns the skip into a run.
     """
-    absent = not REQUIRE_NER and not (spacy_installed() and model_installed(name))
-    skip = pytest.mark.skipif(absent, reason=f"spacy or {name} not installed (ner extra)")
+    marks = model_marks(name)
 
     def mark(obj: Any) -> Any:
-        return pytest.mark.ner(skip(obj))
+        for m in reversed(marks):
+            obj = m(obj)
+        return obj
 
     return mark
