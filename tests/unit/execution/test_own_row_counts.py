@@ -206,5 +206,5 @@ def test_a_mask_of_the_wrong_length_is_refused_when_the_scope_closes() -> None:
 def test_positional_execution_result_still_fills_quarantine_access() -> None:
     from decoy_engine.execution._adapter import ExecutionResult
 
-    result = ExecutionResult({}, (), 0.0, (), {}, {}, (), "token")  # type: ignore[arg-type]
+    result = ExecutionResult({}, (), 0.0, (), {}, {}, (), "token", own_row_selection={})  # type: ignore[arg-type]
     assert result.quarantine_access == "token"

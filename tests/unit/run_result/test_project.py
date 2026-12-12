@@ -43,7 +43,9 @@ def run(config, *, execution_result=None, facts=None, delivery=None, run_failed=
 
 
 def done(*rows: int) -> ExecutionResult:
-    return ExecutionResult(outputs={n: pa.table({"x": list(range(r))}) for n, r in rows})
+    return ExecutionResult(
+        outputs={n: pa.table({"x": list(range(r))}) for n, r in rows}, own_row_selection={}
+    )
 
 
 def by_name(projected):
@@ -250,6 +252,7 @@ def test_row_errors_are_counted_per_table() -> None:
     result = ExecutionResult(
         outputs={n: pa.table({"x": [1]}) for n in "abc"},
         row_errors=(record("a", 0), record("a", 1), record("b", 0)),
+        own_row_selection={},
     )
     got = by_name(run(cfg("a", "b", "c"), execution_result=result))
     assert [got[n].row_errors for n in "abc"] == [2, 1, 0]

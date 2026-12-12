@@ -370,6 +370,7 @@ def run_fk_out_of_core(
             receipt = observed_commit(sink)
             committed = True
             return ExecutionResult(
+                own_row_selection={},  # an out-of-core run is never scanned after the fact
                 outputs={},
                 warnings=tuple(warnings),
                 quality_metrics=quality_metrics,
@@ -377,7 +378,11 @@ def run_fk_out_of_core(
                 **seal,
             )
         return ExecutionResult(
-            outputs=outputs, warnings=tuple(warnings), quality_metrics=quality_metrics, **seal
+            outputs=outputs,
+            warnings=tuple(warnings),
+            quality_metrics=quality_metrics,
+            own_row_selection={},
+            **seal,
         )
     except Exception as failure:
         if sink is not None and not committed:

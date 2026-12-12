@@ -174,6 +174,7 @@ from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
+from decoy_engine.execution.work_order.own_rows import OwnRowSelection, drop_rows, take_rows
 from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool._cache import PoolCache
@@ -291,7 +292,9 @@ def run_sequential(
     order = compile_work_order(build_work_list(plan, registry), graph)
     ordered = list(order.ordered)
     exact = ExactOutputs()
-    run_state = WorkOrderRun(order, exact)
+    own_rows = OwnRowSelection()
+    own_masks: dict[tuple[str, str], Any] = {}  # each table's, cut to the rows delivered
+    run_state = WorkOrderRun(order, exact, own_rows)
     node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
     nodes_by_table: dict[str, list[WorkNode]] = {}
     for node in ordered:
@@ -327,6 +330,7 @@ def run_sequential(
         column_shapes=plan_column_shapes(plan),
         source_snapshot_columns=group_anchor_cols,
         exact_outputs=exact,
+        own_rows=own_rows,
     )
 
     parent_map_cache: dict[_NodeKey, dict[_KeyTuple, _KeyTuple]] = {}
@@ -531,11 +535,15 @@ def run_sequential(
                     )
                 )
 
+                masks = {k: v for k, v in own_rows.rows.items() if k[0] == table}
+                if kept is not None:
+                    masks = take_rows(masks, {table: kept})
                 if table_records:  # reaching here means every record was covered
-                    note_quarantined(
-                        {table: out},
-                        quarantine_row_mask({table: out}, None, q_cfg, row_errors=table_records),
+                    removed = quarantine_row_mask(
+                        {table: out}, None, q_cfg, row_errors=table_records
                     )
+                    note_quarantined({table: out}, removed)
+                    masks = drop_rows(masks, removed)
                     filtered, entries, counts, _total = compute_quarantine(
                         {table: out}, None, q_cfg, row_errors=table_records
                     )
@@ -544,6 +552,7 @@ def run_sequential(
                     for trig, n in counts.items():
                         counts_by_trigger[trig] = counts_by_trigger.get(trig, 0) + n
 
+                own_masks |= masks
                 if _tsink is not None:
                     _tsink.write(table, out)
                     written_tables.append(table)
@@ -661,4 +670,5 @@ def run_sequential(
         row_errors=tuple(all_row_errors),
         quarantine_access=quarantine_token,
         publication_receipt=receipt,
+        own_row_selection=own_masks,
     )

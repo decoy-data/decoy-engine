@@ -186,7 +186,7 @@ class TestRunnerMergeAndSkip:
         sources = {"t": pa.table({"id": ["x", "y", "z"]})}
         return PostValidationRunner().run(
             plan=plan,  # type: ignore[arg-type]
-            execution_result=ExecutionResult(outputs=outputs, warnings=()),
+            execution_result=ExecutionResult(outputs=outputs, warnings=(), own_row_selection={}),
             sources=sources,
             profile=profile,
             registry=_REG,

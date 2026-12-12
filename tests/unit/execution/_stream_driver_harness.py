@@ -89,10 +89,16 @@ def run_stream_driver(
     if sink is not None:
         sink.commit()
         return ExecutionResult(
-            outputs={}, warnings=tuple(warnings), quality_metrics=quality_metrics
+            outputs={},
+            warnings=tuple(warnings),
+            quality_metrics=quality_metrics,
+            own_row_selection={},
         )
     return ExecutionResult(
-        outputs=outputs, warnings=tuple(warnings), quality_metrics=quality_metrics
+        outputs=outputs,
+        warnings=tuple(warnings),
+        quality_metrics=quality_metrics,
+        own_row_selection={},
     )
 
 

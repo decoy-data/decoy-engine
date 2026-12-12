@@ -154,6 +154,7 @@ def test_the_accumulator_keeps_no_execution_result_after_append() -> None:
                 ),
             ),
             boundary_conversion_ms=0.5,
+            own_row_selection={},
         )
         import weakref
 
@@ -178,6 +179,7 @@ def test_the_accumulator_dedups_equal_warnings_and_keeps_first_emission_order() 
             ExecutionResult(
                 outputs={},
                 warnings=warnings,
+                own_row_selection={},
             )
         )
     assert acc.warnings() == (a, b)

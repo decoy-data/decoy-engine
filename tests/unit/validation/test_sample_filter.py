@@ -47,7 +47,7 @@ def _run(
         ),
         declared_casting=declared,
     )
-    result = ExecutionResult(outputs={"t": pa.table({"c": out})})
+    result = ExecutionResult(outputs={"t": pa.table({"c": out})}, own_row_selection={})
     return PostValidationRunner().run(
         plan=plan,
         execution_result=result,
@@ -198,7 +198,7 @@ def test_missing_cast_dropped_tables_fails_closed_even_when_samples_are_skipped(
     with pytest.raises(ValueError, match="cast_dropped_tables"):
         PostValidationRunner().run(
             plan=plan,  # type: ignore[arg-type]
-            execution_result=ExecutionResult(outputs={}),
+            execution_result=ExecutionResult(outputs={}, own_row_selection={}),
             sources={},
             profile=SimpleNamespace(tables=()),  # type: ignore[arg-type]
             registry=get_default_registry(),

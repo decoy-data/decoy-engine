@@ -40,7 +40,9 @@ _EMPTY_PROFILE = SimpleNamespace(tables=())
 def _run(
     config: dict[str, Any], warnings: tuple[QualityWarning, ...] = ()
 ) -> QualitySummary | None:
-    result = ExecutionResult(outputs={"t": pa.table({"a": [1, 2]})}, warnings=warnings)
+    result = ExecutionResult(
+        outputs={"t": pa.table({"a": [1, 2]})}, warnings=warnings, own_row_selection={}
+    )
     return PostValidationRunner().run(
         plan=_EMPTY_PLAN,
         execution_result=result,

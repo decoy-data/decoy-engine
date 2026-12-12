@@ -91,10 +91,10 @@ class ExecutionResult:
     # never written to a document: the CLI prints it, the result document does not carry it.
     native_fallback_code: str | None = field(default=None, repr=False, compare=False)
     # Eligible rows per (table, column) for the post-run leakage scan, as bool masks over the
-    # table rows; the scan does the counting. Empty on a route that records none.
-    own_row_selection: dict[tuple[str, str], Any] = field(
-        default_factory=dict, repr=False, compare=False
-    )
+    # delivered rows; the scan does the counting. Required, so a route cannot build a result
+    # without saying so: `{}` means the route has no gated or date_shift column to report (a
+    # bounded route is never scanned), and a gated column with no selected row is an all-false mask.
+    own_row_selection: dict[tuple[str, str], Any] = field(repr=False, compare=False, kw_only=True)
 
     @property
     def output(self) -> pa.Table:

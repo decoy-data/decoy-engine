@@ -187,6 +187,7 @@ def run_sequential_route(
         table_kinds=table_kinds,
         row_errors=seq_result.row_errors,
         quarantine_access=seq_result.quarantine_access,
+        own_row_selection=seq_result.own_row_selection,
     )
 
 
@@ -456,6 +457,7 @@ def run_out_of_core_route(
         table_kinds=table_kinds,
         row_errors=ooc_result.row_errors,
         quarantine_access=ooc_result.quarantine_access,
+        own_row_selection=ooc_result.own_row_selection,
     )
 
 

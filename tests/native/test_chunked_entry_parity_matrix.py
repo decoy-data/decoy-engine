@@ -405,6 +405,7 @@ def _result_for(table: str) -> ExecutionResult:
             }
         },
         row_errors=(),
+        own_row_selection={},
     )
 
 
