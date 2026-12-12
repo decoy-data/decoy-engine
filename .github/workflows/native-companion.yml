@@ -437,6 +437,11 @@ jobs:
           tests/unit/strategies/test_bucket_perturb_shape.py
           -v --tb=short
 
+      # F31 native canary: a planted marker must not reach any text surface on the native lanes.
+      # It needs the companion and skips without it, so this job is its required lane.
+      - name: F31 native leak canary (companion-present case, must not skip)
+        run: python scripts/ci/pytest_must_not_skip.py --require-companion -- tests/native/f31_canary/test_native_canary.py -v --tb=short
+
       # NATIVE-THREADS-DEFAULT A1: masked bytes equal at every thread count, kernels and a
       # run_pipeline mask. It needs the companion built from this change, so a skip here would
       # hide a thread-count byte difference.
