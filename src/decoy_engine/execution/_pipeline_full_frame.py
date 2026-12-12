@@ -191,7 +191,7 @@ def _run_full_frame(
             stream=decision.stream,
         )
         # Membership scans read the source from before post-mask quarantine drops rows.
-        full_sources = step.sources
+        full_sources = step.sources if cast_run is None else cast_run.full_sources(step.sources)
         if cast_run is not None and decision.route_chunked:
             # The lane rendered each chunk; finalize still needs companion rows aligned to it.
             step = dataclasses.replace(

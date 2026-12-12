@@ -211,6 +211,9 @@ class CastBatch:
     positions: list[int]
     offset: int
     raw: pa.Table | None
+    # The typed rows before any quarantine drop: the view a membership scan needs. Same object as
+    # `table` when nothing was dropped.
+    full: pa.Table | None = None
 
 
 class DeclaredCastRun:
@@ -277,13 +280,17 @@ class DeclaredCastRun:
         raw = src if any(c.policy == "quarantine" for c in cols) else None
         dropped = [i for i, p in enumerate(positions) if ledger.is_quarantined(table, p)]
         if not dropped:
-            return CastBatch(typed, positions, offset, raw)
+            return CastBatch(typed, positions, offset, raw, typed)
         if record:
             self._write_rows(table, [positions[i] for i in dropped], raw, offset)
         gone = set(dropped)
         keep = [i for i in range(src.num_rows) if i not in gone]
         return CastBatch(
-            typed.take(pa.array(keep, pa.int64())), [positions[i] for i in keep], offset, raw
+            typed.take(pa.array(keep, pa.int64())),
+            [positions[i] for i in keep],
+            offset,
+            raw,
+            typed,
         )
 
     def format_batch(
@@ -336,6 +343,16 @@ class DeclaredCastRun:
             if table in sources:
                 self._whole[table] = self.cast_batch(table, materialize_source(sources[table]))
                 out[table] = self._whole[table].table
+        return out
+
+    def full_sources(self, sources: Mapping[str, Any]) -> dict[str, Any]:
+        """``sources`` with each whole-table cast batch swapped for its rows from before any
+        quarantine drop (typed, parse and format drops both kept): the one view a membership scan
+        reads, so a dropped row's value still counts as source."""
+        out = dict(sources)
+        for table, batch in self._whole.items():
+            if table in out and batch.full is not None:
+                out[table] = batch.full
         return out
 
     def post_mask(

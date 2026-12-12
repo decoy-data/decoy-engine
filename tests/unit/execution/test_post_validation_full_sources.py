@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pytest
 
 from decoy_engine.declared_casting import LocalProtectedQuarantineSink, ProtectedQuarantineRuntime
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -27,13 +28,15 @@ from tests.acceptance._f06_support import (
 )
 
 
-def _format_drop_hides_leak(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
+def _drop_hides_leak(tmp_path: Path, second_n: str) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     """`code` truncates to 3: row0 "AAAAA" publishes "AAA", which is row1's SOURCE value.
 
-    Row1's `n` (1000) does not fit the 3-wide declared format, so post-mask quarantine drops
-    row1. The post-drop source no longer holds "AAA"; the pre-quarantine source still does.
+    Row1's `n` is dropped by quarantine: "1000" does not fit the 3-wide declared format (a
+    format drop after masking), "bad" does not parse as an integer (a parse drop before
+    masking). Either way the post-drop source no longer holds "AAA"; the pre-quarantine
+    source still does.
     """
-    path = write_csv(tmp_path / "t.csv", ["code", "n"], [["AAAAA", "1"], ["AAA", "1000"]])
+    path = write_csv(tmp_path / "t.csv", ["code", "n"], [["AAAAA", "1"], ["AAA", second_n]])
     cols = [
         column(
             "code",
@@ -53,22 +56,51 @@ def _format_drop_hides_leak(tmp_path: Path) -> tuple[dict[str, Any], dict[str, p
     raw = config(
         cols, source_path=path, table="t", top={"protected_quarantine": PROTECTED_QUARANTINE}
     )
-    return raw, {"t": text_table(code=["AAAAA", "AAA"], n=["1", "1000"])}
+    return raw, {"t": text_table(code=["AAAAA", "AAA"], n=["1", second_n])}
 
 
-def test_a_format_drop_does_not_hide_a_substitution_leak(tmp_path: Path) -> None:
-    raw, sources = _format_drop_hides_leak(tmp_path)
+def _run_with_quarantine(
+    tmp_path: Path, raw: dict[str, Any], sources: dict[str, pa.Table]
+) -> dict[str, Any]:
     sink = LocalProtectedQuarantineSink(
         tmp_path / "q", key_provider=SecretKeyProvider(secret=b"q" * 32)
     )
     runtime = ProtectedQuarantineRuntime(sink=sink, owner="tenant-1", run_id="run-A")
-    result = run(raw, sources, post_validation=True, quarantine_runtime=runtime)
+    return run(raw, sources, post_validation=True, quarantine_runtime=runtime)
+
+
+def _warnings(result: Any) -> list[dict[str, Any]]:
+    return result.quality_metrics["quality_summary"]["quality_warnings"]
+
+
+@pytest.mark.parametrize("second_n", ["1000", "bad"], ids=["format_drop", "parse_drop"])
+def test_a_quarantine_drop_does_not_hide_a_substitution_leak(tmp_path: Path, second_n: str) -> None:
+    raw, sources = _drop_hides_leak(tmp_path, second_n)
+    result = _run_with_quarantine(tmp_path, raw, sources)
     out = result.outputs["t"]
-    assert out.num_rows == 1, "the format drop did not happen; the fixture proves nothing"
+    assert out.num_rows == 1, "the drop did not happen; the fixture proves nothing"
     assert out.column("code").to_pylist() == ["AAA"]
     assert "leakage" in result.quality_metrics["quality_summary"]["failed_checks"]
-    codes = [
-        (w["code"], w["column"])
-        for w in result.quality_metrics["quality_summary"]["quality_warnings"]
+    assert ("source_value_leak", "code") in [(w["code"], w["column"]) for w in _warnings(result)]
+
+
+def test_a_format_drop_keeps_the_shuffle_fixed_point_warning(tmp_path: Path) -> None:
+    """Positional checks read the row-aligned source, so a dropped row cannot skip them."""
+    path = write_csv(tmp_path / "t.csv", ["s", "n"], [["X", "1"], ["X", "1000"]])
+    cols = [
+        column("s", "shuffle", namespace="s_ns", deterministic=True),
+        column(
+            "n",
+            logical_type="integer",
+            parse_format=INT64,
+            error_policy="quarantine",
+            output_format=zero_pad(3),
+        ),
     ]
-    assert ("source_value_leak", "code") in codes
+    raw = config(
+        cols, source_path=path, table="t", top={"protected_quarantine": PROTECTED_QUARANTINE}
+    )
+    result = _run_with_quarantine(tmp_path, raw, {"t": text_table(s=["X", "X"], n=["1", "1000"])})
+    assert result.outputs["t"].num_rows == 1, "the format drop did not happen"
+    fixed = [w for w in _warnings(result) if w["code"] == "value_reuse_fixed_point"]
+    assert [w["detail"]["fixed_point_count"] for w in fixed] == [1]

@@ -205,11 +205,15 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
             # Positional fixed-point check: a value-reuse strategy is expected to
             # re-emit source values, so only a row that did NOT move is notable.
             # Rare self-maps warn (documented allowance); never a hard fail.
-            if len(out_vals) != len(src_vals):
+            # Positional, so it reads the row-aligned source, never the full membership view.
+            aligned_vals = column_values(
+                (ctx.aligned_sources or {}).get(table_name, src_table), col_name
+            )
+            if len(out_vals) != len(aligned_vals):
                 continue
             fixed_points = sum(
                 1
-                for out_v, src_v in zip(out_vals, src_vals, strict=True)
+                for out_v, src_v in zip(out_vals, aligned_vals, strict=True)
                 if out_v is not None and src_v is not None and out_v == src_v
             )
             if fixed_points:
