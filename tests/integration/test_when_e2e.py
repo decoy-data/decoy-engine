@@ -12,19 +12,25 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pyarrow as pa
+import pytest
 
-from decoy_engine.execution import PandasExecutionAdapter
+from decoy_engine import release
+from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests.parity._d2b_shapes import passthrough
 
 
-def _seed_envelope(table: str, col: str, col_seed: ColumnSeed) -> SimpleNamespace:
+def _seed_envelope(
+    table: str, col: str, col_seed: ColumnSeed, *declared: tuple[str, ColumnSeed]
+) -> SimpleNamespace:
+    """A plan seeding `col` plus any `declared` (column, seed) pairs the job also lists."""
     return SimpleNamespace(
         seed_envelope=SeedEnvelope(
             job_seed=b"\x07" * 8,
-            per_table=((table, TableSeed(per_column=((col, col_seed),), per_group=())),),
+            per_table=((table, TableSeed(per_column=((col, col_seed), *declared), per_group=())),),
         )
     )
 
@@ -44,10 +50,9 @@ def _col(when: str | None) -> ColumnSeed:
     )
 
 
-def test_when_pipeline_e2e_only_denied_rows_redacted():
-    adapter = PandasExecutionAdapter()
-    result = adapter.run(
-        _seed_envelope("t", "email", _col("consent_status == 'denied'")),
+def _run_denied(plan: SimpleNamespace) -> pa.Table:
+    result = PandasExecutionAdapter().run(
+        plan,
         {
             "t": pa.table(
                 {
@@ -60,10 +65,30 @@ def test_when_pipeline_e2e_only_denied_rows_redacted():
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
     )
-    out = result.outputs["t"]
+    return result.outputs["t"]
+
+
+def test_when_pipeline_e2e_only_denied_rows_redacted():
+    plan = _seed_envelope(
+        "t",
+        "email",
+        _col("consent_status == 'denied'"),
+        ("consent_status", passthrough()),
+    )
+    out = _run_denied(plan)
     assert out.column("email").to_pylist() == ["a@x.com", "REDACTED", "REDACTED"]
     # Sidecar column untouched.
     assert out.column("consent_status").to_pylist() == ["granted", "denied", "denied"]
+
+
+def test_when_gate_column_left_undeclared_is_refused_at_ga(monkeypatch: pytest.MonkeyPatch):
+    # The same frame with the gate column not listed in the plan: the direct-call default is
+    # `error` at GA, so the run refuses instead of carrying the column.
+    monkeypatch.setattr(release, "RELEASE_PHASE", "ga")
+    plan = _seed_envelope("t", "email", _col("consent_status == 'denied'"))
+    with pytest.raises(ExecutionError) as err:
+        _run_denied(plan)
+    assert err.value.code == "undeclared_output_columns"
 
 
 def test_when_manifest_carries_when_field():

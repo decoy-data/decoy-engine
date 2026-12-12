@@ -39,7 +39,7 @@ test_cross_column_ordering.py.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 import pytest
@@ -50,6 +50,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 pytestmark = pytest.mark.usefixtures("copy_on_write")
 
@@ -94,10 +95,17 @@ def _plan(per_column: list[tuple[str, ColumnSeed]]) -> Any:
 def _run(
     columns: dict[str, pa.Array],
     per_column: list[tuple[str, ColumnSeed]],
+    unconfigured_column_policy: Literal["warn", "error"] | None = None,
 ) -> dict[str, list]:
     table = pa.table(columns)
-    result = PandasExecutionAdapter().run_single(
-        _plan(per_column), table, registry=_REG, relationship_graph=_GRAPH, namespace_registry=_NS
+    # `run_single` takes no policy, so go through `run` with the one table the plan names.
+    result = PandasExecutionAdapter().run(
+        _plan(per_column),
+        {"t": table},
+        registry=_REG,
+        relationship_graph=_GRAPH,
+        namespace_registry=_NS,
+        unconfigured_column_policy=unconfigured_column_policy,
     )
     return {col: result.output.column(col).to_pylist() for col in result.output.column_names}
 
@@ -138,6 +146,7 @@ class TestFinding1WriterMapMissesJointMaskOutputs:
                 ("city", _col("joint_mask", provider_config=_joint_cfg("pid"))),
                 ("a_out", _col("derived", provider_config=(("expression", 'concat(zip, "!")'),))),
             ],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         # The derived output must equal the MASKED zip plus "!", i.e. it read the
         # joint_mask output from the live frame under an ordering edge. Pre-fix,
@@ -257,6 +266,7 @@ class TestFinding1bMultiEntryWriterGroupStaleRead:
                 ),
                 ("a_out", _col("derived", provider_config=(("expression", 'concat(zip, "!")'),))),
             ],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         # The derived output must equal the MASKED FINAL zip, not an intermediate
         # from a different-namespace writer. Pre-fix a_out read the city node's
@@ -283,6 +293,7 @@ class TestFinding1bMultiEntryWriterGroupStaleRead:
                     _col("joint_mask", provider_config=_joint_cfg("pid"), namespace="ns_city"),
                 ),
             ],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )["zip"]
         assert city_ns_zip != out["zip"]
 
@@ -303,6 +314,7 @@ class TestFinding3bGatedMultiOutputWritesBackAllColumns:
                 ("pid", _col("passthrough")),
                 ("city", _col("joint_mask", provider_config=_joint_cfg("pid"))),
             ],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         oracle_tuple = (oracle["zip"][0], oracle["city"][0], oracle["state"][0])
 
@@ -322,6 +334,7 @@ class TestFinding3bGatedMultiOutputWritesBackAllColumns:
                     _col("joint_mask", provider_config=_joint_cfg("pid"), when="keep == 1"),
                 ),
             ],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         # Selected row (keep == 1): EVERY configured output is masked. Pre-fix
         # only the dispatch column ("city") was written back, so zip and state
