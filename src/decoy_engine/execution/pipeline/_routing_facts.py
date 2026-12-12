@@ -133,13 +133,4 @@ def build_routing_facts(
         )
     else:
         graph = RelationshipGraph(edges=(), ordering=())
-    # Advisory fail-fast: an undeclared REMAP key pair is refused here, over the post-cast types,
-    # before routing. The mints refuse it again (`RemapPairing`), so a miss is a late refusal.
-    from decoy_engine.declared_casting._boundary import typed_key_schema
-    from decoy_engine.execution._fk_keys import refuse_unpaired_remap_keys
-
-    key_schemas = {**(source_loader_schemas or {}), **schemas}
-    refuse_unpaired_remap_keys(
-        graph.edges, {t: typed_key_schema(plan, t, s) for t, s in key_schemas.items()}
-    )
     return RoutingFacts(declared, profile, plan, graph, ns_registry, caller_sources)

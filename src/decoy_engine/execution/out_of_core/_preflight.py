@@ -15,7 +15,6 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._fk_keys import refuse_unpaired_remap_keys
 from decoy_engine.execution._guards import check_ingest_dates
 from decoy_engine.execution.out_of_core import _mask_group_c
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -106,11 +105,6 @@ def run_preflight(
                 code=reasons.runtime.OUT_OF_CORE_SOURCE_MISSING,
                 message="out-of-core FK route requires every parent and child source.",
             )
-    # Advisory fail-fast over the staged sources' types; the joiners refuse again (`RemapPairing`).
-    refuse_unpaired_remap_keys(
-        relationship_graph.edges,
-        {t: src.schema for t, src in sources.items() if getattr(src, "schema", None) is not None},
-    )
     # The source dates: a table by its cells, a lazy source from its footer and a column-only scan.
     check_ingest_dates(plan, sources, registry)
     # Last: it may scan a stats-less source, so run it only once the cheap gates passed.

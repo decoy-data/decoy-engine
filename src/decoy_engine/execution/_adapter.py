@@ -195,9 +195,6 @@ class StrategyContext:
     # `ExecutionResult.quality_metrics['code_set_corpora']` at the end of the
     # job. Same mutate-in-place pattern as `row_errors` above.
     code_set_corpora: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
-    # table -> the schema it is joined under (after any declared cast); REMAP judges its key
-    # pairs from it (`remap_pairing_of`). The route fills it as it loads each table.
-    source_schemas: dict[str, pa.Schema] = field(default_factory=dict)
     # Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: the table the
     # in-flight scalar handler dispatch belongs to. Mutated via
     # `object.__setattr__` (frozen dataclass, same escape hatch as `mask_key`'s
@@ -310,6 +307,9 @@ class StrategyContext:
     # closed at run with `tokenize_requires_vault`. Additive; leaves every
     # existing construction byte-identical.
     vault_writer: TokenVaultWriter | None = None
+    # table -> the schema it is joined under (after any declared cast); REMAP judges its key
+    # pairs from it (`remap_pairing_of`). Keyword-only so no positional caller shifts.
+    source_schemas: dict[str, pa.Schema] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
         # A frozen dataclass forbids attribute assignment; object.__setattr__ is

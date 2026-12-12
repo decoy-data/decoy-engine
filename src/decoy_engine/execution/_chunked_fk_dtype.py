@@ -37,7 +37,10 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.execution._chunked_fk_dtype_safety import arrow_type_is_fk_hash_safe
+from decoy_engine.execution._chunked_fk_dtype_safety import (
+    arrow_type_is_fk_hash_safe,
+    declared_fk_arrow_type,
+)
 from decoy_engine.execution._chunked_fk_vocab import (
     _DECIMAL_UNPROVABLE_FAMILY,
     CHUNK_SAFE_STRATEGIES,
@@ -45,6 +48,7 @@ from decoy_engine.execution._chunked_fk_vocab import (
     _dtype_family,
 )
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.remap_pairing import remap_type_holds
 
 
 def _arrow_dtype_family(arrow_type: pa.DataType) -> str:
@@ -230,6 +234,19 @@ def reject_mismatched_chunked_fk_declared_dtype(
         # relies on the family check above only, unchanged.
         if column in hash_fk_key_columns:
             _reject_unsafe_hash_fk_key_real_type(table, column, real_type)
+            # The gate judged the DECLARED pair; the real type must key like the declared one,
+            # so a real pair is the judged pair on both sides of the edge.
+            declared_type = declared_fk_arrow_type(declared_dtype)
+            if declared_type is None or not remap_type_holds(declared_type, real_type):
+                raise ExecutionError(
+                    code=reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH,
+                    message=(
+                        f"Column {table}.{column} declares FK key dtype {declared_dtype!r} "
+                        f"but the real chunk data is {real_type}, which is not the type the "
+                        "REMAP key pair was judged over. Declare the column's actual dtype, "
+                        "or use run_pipeline / run_sequential."
+                    ),
+                )
 
     # Predicate 12 also runs for hash FK keys with NO declared dtype: `dtype`
     # is optional in config, so those never enter the loop above, yet an unsafe

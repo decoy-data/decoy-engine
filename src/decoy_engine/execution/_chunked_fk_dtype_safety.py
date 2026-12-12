@@ -141,6 +141,43 @@ def arrow_type_is_fk_hash_safe(arrow_type: pa.DataType) -> bool:
     return False
 
 
+def declared_fk_arrow_type(dtype: str) -> pa.DataType | None:
+    """The Arrow type an operator-DECLARED dtype string names, or None when unparseable."""
+    raw = dtype.strip()
+    lowered = raw.lower()
+
+    simple = _DECLARED_SIMPLE_SAFE_ALIASES.get(lowered)
+    if simple is not None:
+        return simple
+
+    ts_match = _TIMESTAMP_DECLARED_RE.match(raw)
+    if ts_match is not None:
+        unit = ts_match.group("unit").lower()
+        tz = ts_match.group("tz")
+        try:
+            return pa.timestamp(unit, tz=tz) if tz else pa.timestamp(unit)
+        except Exception:
+            return None
+
+    width_match = _DECIMAL_WITH_WIDTH_DECLARED_RE.match(raw)
+    if width_match is not None:
+        width, precision, scale = width_match.groups()
+        try:
+            return getattr(pa, f"decimal{width}")(int(precision), int(scale))  # type: ignore[no-any-return]
+        except Exception:
+            return None
+
+    bare_match = _DECIMAL_BARE_WIDTH_DECLARED_RE.match(raw)
+    if bare_match is not None:
+        precision, scale = bare_match.groups()
+        try:
+            return pa.decimal128(int(precision), int(scale))
+        except Exception:
+            return None
+
+    return None  # unrecognized / unprovable (e.g. bare "decimal", "binary")
+
+
 def declared_fk_hash_dtype_is_safe(dtype: str) -> bool:
     """True iff the operator-DECLARED dtype string names a type in predicate
     12's exact cross-route-safe set. Returns False for anything unparseable
@@ -148,40 +185,5 @@ def declared_fk_hash_dtype_is_safe(dtype: str) -> bool:
     posture as the bare-decimal sentinel the coarse family check already
     uses).
     """
-    raw = dtype.strip()
-    lowered = raw.lower()
-
-    simple = _DECLARED_SIMPLE_SAFE_ALIASES.get(lowered)
-    if simple is not None:
-        return arrow_type_is_fk_hash_safe(simple)
-
-    ts_match = _TIMESTAMP_DECLARED_RE.match(raw)
-    if ts_match is not None:
-        unit = ts_match.group("unit").lower()
-        tz = ts_match.group("tz")
-        try:
-            constructed = pa.timestamp(unit, tz=tz) if tz else pa.timestamp(unit)
-        except Exception:
-            return False
-        return arrow_type_is_fk_hash_safe(constructed)
-
-    width_match = _DECIMAL_WITH_WIDTH_DECLARED_RE.match(raw)
-    if width_match is not None:
-        width, precision, scale = width_match.groups()
-        try:
-            ctor = getattr(pa, f"decimal{width}")
-            constructed = ctor(int(precision), int(scale))
-        except Exception:
-            return False
-        return arrow_type_is_fk_hash_safe(constructed)
-
-    bare_match = _DECIMAL_BARE_WIDTH_DECLARED_RE.match(raw)
-    if bare_match is not None:
-        precision, scale = bare_match.groups()
-        try:
-            constructed = pa.decimal128(int(precision), int(scale))
-        except Exception:
-            return False
-        return arrow_type_is_fk_hash_safe(constructed)
-
-    return False  # unrecognized / unprovable (e.g. bare "decimal", "binary")
+    constructed = declared_fk_arrow_type(dtype)
+    return constructed is not None and arrow_type_is_fk_hash_safe(constructed)

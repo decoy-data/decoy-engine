@@ -9,7 +9,7 @@ and types, never a value. `execution._fk_keys` re-exports every name here.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -24,10 +24,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "RemapPairing",
-    "refuse_unpaired_remap_keys",
-    "refuse_unpaired_remap_loader",
     "remap_key_classes",
     "remap_pairing_of",
+    "remap_type_holds",
 ]
 
 
@@ -91,43 +90,9 @@ def remap_key_classes(
     return RemapPairing(edge.child_table, edge.child_columns, known_child)
 
 
-def refuse_unpaired_remap_keys(
-    edges: Iterable[RelationshipEdge],
-    schemas: Mapping[str, pa.Schema],
-) -> None:
-    """Fail fast on a REMAP edge whose key types are not a declared pair, before a row is read.
-
-    Advisory: the mints demand a `RemapPairing`, so a missed call costs a late refusal, never a
-    wrong value. An edge whose parent or child schema (or key column) is unknown is skipped here.
-    """
-    from decoy_engine.relationships._graph import OrphanPolicy
-
-    for edge in edges:
-        if edge.orphan_policy is not OrphanPolicy.REMAP:
-            continue
-        parent_schema, child_schema = schemas.get(edge.parent_table), schemas.get(edge.child_table)
-        if parent_schema is None or child_schema is None:
-            continue
-        if not all(c in parent_schema.names for c in edge.parent_columns) or not all(
-            c in child_schema.names for c in edge.child_columns
-        ):
-            continue
-        remap_key_classes(
-            edge,
-            [(edge.parent_table, [parent_schema.field(c).type for c in edge.parent_columns])],
-            [child_schema.field(c).type for c in edge.child_columns],
-        )
-
-
-def refuse_unpaired_remap_loader(
-    edges: Iterable[RelationshipEdge], source_loader: Callable[[str], pa.Table]
-) -> None:
-    """The advisory check over the schemas a table-at-a-time loader returns, REMAP tables only."""
-    from decoy_engine.relationships._graph import OrphanPolicy
-
-    remap = [e for e in edges if e.orphan_policy is OrphanPolicy.REMAP]
-    tables = {t for e in remap for t in (e.parent_table, e.child_table)}
-    refuse_unpaired_remap_keys(remap, {t: source_loader(t).schema for t in sorted(tables)})
+def remap_type_holds(judged: pa.DataType, real: pa.DataType) -> bool:
+    """True when a column's real type keys like the type its REMAP pair was judged over."""
+    return remap_key_class(judged, real) is not None
 
 
 def remap_pairing_of(

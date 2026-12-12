@@ -58,7 +58,6 @@ from decoy_engine.execution._fk_keys import (
     fk_nullable_int_array,
     lossless_fk_int_values,
     lossless_int_columns,
-    refuse_unpaired_remap_loader,
     remap_pairing_of,
     to_pandas_fk_safe,
 )
@@ -488,9 +487,11 @@ class PandasExecutionAdapter:
         `quarantine_config` (S2, default None) enforces the same per-row D8
         fail-loud/quarantine rule `run()` enforces, per table, before that
         table's write/eviction. Implemented in execution/_sequential.py; see
-        docs/relationships-memory-scaling.md."""
+        docs/relationships-memory-scaling.md.
+
+        A REMAP key pair is judged when the child table is joined. A `TransactionalSink` then
+        publishes nothing; a plain callable sink may already hold earlier tables."""
         validate_plan_when(plan)
-        refuse_unpaired_remap_loader(relationship_graph.edges, source_loader)
         return _run_sequential(
             self,
             plan,

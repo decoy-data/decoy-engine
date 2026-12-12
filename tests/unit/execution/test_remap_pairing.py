@@ -75,3 +75,42 @@ def test_mint_refuses_keys_that_were_not_judged() -> None:
             child_columns=["k"],
         )
     assert caught.value.code == CODE
+
+
+_TYPES = [
+    pa.bool_(),
+    pa.int8(),
+    pa.int32(),
+    pa.int64(),
+    pa.uint16(),
+    pa.uint64(),
+    pa.float32(),
+    pa.float64(),
+    pa.string(),
+    pa.large_string(),
+    pa.timestamp("s"),
+    pa.timestamp("ns"),
+    pa.timestamp("us", tz="UTC"),
+    pa.timestamp("ns", tz="UTC"),
+    pa.timestamp("us", tz="Europe/Paris"),
+    pa.date32(),
+    pa.decimal128(10, 2),
+    pa.decimal128(12, 2),
+    pa.decimal128(10, 3),
+    pa.decimal32(5, 2),
+    pa.decimal64(9, 2),
+    pa.binary(),
+]
+
+
+def test_pair_rule_is_an_equivalence() -> None:
+    """The chunked route proves declared-with-declared and real-with-declared on each table, so
+    real parent pairs with real child only if the rule is symmetric and transitive."""
+    from decoy_engine.internal.remap_pairing import remap_type_holds
+
+    for a in _TYPES:
+        for b in _TYPES:
+            assert remap_type_holds(a, b) == remap_type_holds(b, a), (a, b)
+            for c in _TYPES:
+                if remap_type_holds(a, b) and remap_type_holds(b, c):
+                    assert remap_type_holds(a, c), (a, b, c)

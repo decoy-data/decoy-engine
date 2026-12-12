@@ -72,8 +72,6 @@ from decoy_engine.internal.pandas_compat import (
 )
 from decoy_engine.internal.remap_pairing import (
     RemapPairing,
-    refuse_unpaired_remap_keys,
-    refuse_unpaired_remap_loader,
     remap_key_classes,
     remap_pairing_of,
 )
@@ -513,8 +511,6 @@ __all__ = [
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",
-    "refuse_unpaired_remap_keys",
-    "refuse_unpaired_remap_loader",
     "remap_key_classes",
     "remap_pairing_of",
     "to_pandas_fk_safe",

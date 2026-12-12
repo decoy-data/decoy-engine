@@ -1,7 +1,7 @@
 """REMAP refuses an undeclared key pair at every entry point, and judges every parent.
 
-The early checks are advisory; the proof both mints demand (`RemapPairing`) is the rule. Each
-entry here is called without `run_pipeline`, so only the entry's own check and the choke apply.
+The proof both mints demand (`RemapPairing`) is the only rule: there is no early check. Each entry
+here is called without `run_pipeline`, so only the choke applies, when the child table is joined.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def _adapter_run_sequential(pair: str, tmp_path: Path) -> list[str]:
             sink=lambda table, out: writes.append(table),
         )
     finally:
-        assert writes == []  # the advisory check refuses before the parent is written
+        assert "orders" not in writes  # the choke refuses when the child resolves
     return writes
 
 
@@ -132,8 +132,7 @@ def _module_run_sequential(pair: str, tmp_path: Path) -> list[str]:
             sink=lambda table, out: writes.append(table),
         )
     finally:
-        # No advisory check here: the choke refuses when the child resolves, so the child is
-        # never written.
+        # The choke refuses when the child resolves, so the child is never written.
         assert "orders" not in writes
     return writes
 
@@ -192,9 +191,9 @@ def test_refused_pair_every_entry(entry: str, pair: str, tmp_path: Path) -> None
     _assert_value_free(caught.value)
 
 
-def test_choke_admits_a_declared_pair_without_the_early_check(tmp_path: Path) -> None:
-    """Module `run_sequential` has no early check: an admitted pair must still run, so the
-    choke's types come from the loaded tables (`ctx.source_schemas`)."""
+def test_choke_admits_a_declared_pair_over_the_loaded_tables(tmp_path: Path) -> None:
+    """An admitted pair must run: the choke's types come from the loaded tables
+    (`ctx.source_schemas`)."""
     plan = _plan(_col(), {"customers": "k", "orders": "k"})
     graph = RelationshipGraph(edges=(_edge(),), ordering=())
     sources = {
@@ -213,6 +212,47 @@ def test_choke_admits_a_declared_pair_without_the_early_check(tmp_path: Path) ->
         sink=lambda table, out: writes.append(table),
     )
     assert sorted(writes) == ["customers", "orders"]
+
+
+def _counting_loader(sources: dict[str, pa.Table]) -> tuple[Any, list[str]]:
+    loads: list[str] = []
+
+    def load(table: str) -> pa.Table:
+        loads.append(table)
+        return sources[table]
+
+    return load, loads
+
+
+def _run_one_shot(entry: str) -> list[str]:
+    """An admitted int/int REMAP job whose loader hands each table out once, and counts."""
+    plan = _plan(_col(), {"customers": "k", "orders": "k"})
+    graph = RelationshipGraph(edges=(_edge(),), ordering=())
+    sources = {
+        "customers": pa.table({"k": pa.array([1, 2], pa.int64())}),
+        "orders": pa.table({"k": pa.array([1, 9], pa.int64())}),
+    }
+    load, loads = _counting_loader(sources)
+    written: list[str] = []
+    kwargs: dict[str, Any] = {
+        "config": {},
+        "registry": _REG,
+        "relationship_graph": graph,
+        "namespace_registry": _NS,
+        "sink": lambda table, out: written.append(table),
+    }
+    if entry == "adapter.run_sequential":
+        PandasExecutionAdapter().run_sequential(plan, load, **kwargs)
+    else:
+        run_sequential(PandasExecutionAdapter(), plan, load, **kwargs)
+    assert sorted(written) == ["customers", "orders"]
+    return loads
+
+
+@pytest.mark.parametrize("entry", ["adapter.run_sequential", "module.run_sequential"])
+def test_run_sequential_reads_each_table_once(entry: str) -> None:
+    """The loader contract is one call per table: a one-shot loader must not be read twice."""
+    assert sorted(_run_one_shot(entry)) == ["customers", "orders"]
 
 
 # --- multi-parent: every parent is judged, in either order ---------------------------------------

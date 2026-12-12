@@ -226,3 +226,100 @@ def test_the_choke_admits_identical_declared_decimals() -> None:
     writes: list[str] = []
     _sequential(2, 2, writes)
     assert sorted(writes) == ["child", "parent"]
+
+
+# --- a transform that replaces a composite key component: judged over the joined type ------------
+
+
+def _derived_key_job(root: Path, derived_from: pa.Array, parent_k: pa.Array) -> dict[str, Any]:
+    """Composite REMAP edge (k, j). The child declares only `n`; its transforms drop the text `k`
+    and derive a new `k` from `n`, so the joined `k` is `n`'s type, not the source column's."""
+    root.mkdir(parents=True, exist_ok=True)
+    tables = {
+        "parent": pa.table({"k": parent_k, "j": pa.array(["a"] * len(parent_k))}),
+        "child": pa.table(
+            {
+                "n": derived_from,
+                "k": pa.array(["text"] * len(derived_from)),
+                "j": pa.array(["a"] * len(derived_from)),
+            }
+        ),
+    }
+    for name, table in tables.items():
+        pq.write_table(table, root / f"{name}.parquet")
+    key = {"strategy": "hash", "namespace": "k_ns"}
+    config = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            n: {"type": "file", "format": "parquet", "path": str(root / f"{n}.parquet")}
+            for n in tables
+        },
+        "tables": [
+            {
+                "name": "parent",
+                "columns": [
+                    {"name": "k", **key},
+                    {"name": "j", "strategy": "hash", "namespace": "j_ns"},
+                ],
+            },
+            {
+                "name": "child",
+                "columns": [{"name": "n", "strategy": "passthrough"}],
+                "transforms": [
+                    {"op": "drop_column", "columns": ["k"]},
+                    {"op": "derive", "column": "k", "expression": "n"},
+                ],
+            },
+        ],
+        "targets": {
+            n: {"type": "file", "format": "parquet", "path": str(root / f"{n}.out.parquet")}
+            for n in tables
+        },
+        "relationships": [
+            {
+                "parent": {"table": "parent", "columns": ["k", "j"]},
+                "children": [{"table": "child", "columns": ["k", "j"]}],
+                "orphan_policy": "remap",
+                "namespace": "k_ns",
+            }
+        ],
+    }
+    return PipelineConfig.model_validate(config).model_dump()
+
+
+def _run_derived(root: Path, mode: str, derived_from: pa.Array, parent_k: pa.Array) -> Path:
+    config = _derived_key_job(root, derived_from, parent_k)
+    published = root / "published"
+    run_pipeline(
+        config,
+        sources={n: LazySource(path=root / f"{n}.parquet") for n in ("parent", "child")},
+        engine_version="key-one-e3",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        execution_mode=mode,
+        sink=ParquetTransactionalSink(published),
+    )
+    return published
+
+
+@pytest.mark.parametrize("mode", ["sequential", "out_of_core", "auto"])
+def test_transform_replaced_composite_key_is_admitted(tmp_path: Path, mode: str) -> None:
+    """Integer parent component, child `k` derived from an integer `n`: the joined pair is
+    integer/integer, so the job runs. The source column it replaced was text."""
+    published = _run_derived(
+        tmp_path, mode, pa.array([5, 6], pa.int64()), pa.array([1, 2], pa.int64())
+    )
+    assert sorted(p.name for p in published.glob("*.parquet")) == [
+        "child.parquet",
+        "parent.parquet",
+    ]
+
+
+@pytest.mark.parametrize("mode", ["sequential", "out_of_core"])
+def test_transform_derived_text_key_under_an_integer_parent_is_refused(
+    tmp_path: Path, mode: str
+) -> None:
+    with pytest.raises(ExecutionError) as caught:
+        _run_derived(tmp_path, mode, pa.array(["5", "6"]), pa.array([1, 2], pa.int64()))
+    assert caught.value.code == CODE
+    assert not list((tmp_path / "published").glob("*.parquet"))
