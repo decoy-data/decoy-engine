@@ -59,11 +59,6 @@ from decoy_engine.execution._output_projection import (
 from decoy_engine.execution._publication_observer import observed_abort, observed_commit
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution.out_of_core import _join as _join_ooc
-from decoy_engine.execution.out_of_core._batch_join import (
-    RemapMintTally,
-    bind_remap_mint_tally,
-    unbind_remap_mint_tally,
-)
 from decoy_engine.execution.out_of_core._budget import (
     check_temp_disk_budget,
     resolve_temp_disk_budget,
@@ -76,6 +71,11 @@ from decoy_engine.execution.out_of_core._memory_estimate import (
 )
 from decoy_engine.execution.out_of_core._multi_parent import resolve_incoming
 from decoy_engine.execution.out_of_core._preflight import run_preflight
+from decoy_engine.execution.out_of_core._remap_mint import (
+    RemapMintTally,
+    bind_remap_mint_tally,
+    unbind_remap_mint_tally,
+)
 from decoy_engine.execution.out_of_core._rewrite_pass import (  # noqa: F401 -- patch seams
     _iter_source_batches,
     _stream_table,

@@ -19,6 +19,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.execution._positional_keys import (
     column_draw_identity,
     context_draw_identity,
@@ -32,6 +33,7 @@ from decoy_engine.generation.pool import (
     computed_selection_namespace,
     derive_pool_indices,
     derive_positional_indices,
+    faker_key_bytes,
     int_from_index,
     uuid_from_hex,
 )
@@ -116,7 +118,7 @@ def computed_mask_draw(
     sources give equal outputs on both sides of a key. `positional` keys on the row's full-table
     number under `seed` (the job seed) and never reads a source value. A null source row stays null
     in both. Index draws go through the shared `derive_pool_indices` (deterministic) and `positional_pool_indices`;
-    the uuid draw keys the same canonical source through `kernel.hash_array`. The key namespace is
+    the uuid draw keys the same `faker_key_bytes`. The key namespace is
     the column's plus the provider, so a computed draw never shares index material with a pool.
     """
     try:
@@ -126,7 +128,10 @@ def computed_mask_draw(
         nonnull = source.iloc[np.flatnonzero(~na_mask)]
         if spec.family == FAMILY_UUID:
             if mode == "deterministic":
-                tokens = hash_array(nonnull.tolist(), seed=seed, namespace=keyed_ns, truncate=32)
+                digests = DeriveContext.for_column(seed, keyed_ns).derive_sources(
+                    keyed_ns, [faker_key_bytes(v) for v in nonnull.tolist()]
+                )
+                tokens = pa.array([d.hex()[:32] for d in digests], type=pa.string())
             else:
                 keys = positional_key_array(
                     row_offset, n, code=_COMPUTED_DOMAIN_CODE, gate_positions=gate_positions

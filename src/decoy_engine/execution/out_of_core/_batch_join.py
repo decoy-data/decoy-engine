@@ -57,8 +57,6 @@ Known divergences (documented; the first two are pinned in tests):
 from __future__ import annotations
 
 import contextlib
-from contextvars import ContextVar, Token
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -67,7 +65,12 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, promoted_text_type
 from decoy_engine._duckdb_read import fetch_scalar
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE, NULL_FK_KEY, fk_key_value
+from decoy_engine.execution._fk_keys import (
+    FK_KEY_DTYPE_UNSUPPORTED_CODE,
+    NULL_FK_KEY,
+    fk_key_value,
+    fk_remap_source,
+)
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._join import (
@@ -83,9 +86,15 @@ from decoy_engine.execution.out_of_core._join import (
     fk_output_array,
 )
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
-from decoy_engine.execution.out_of_core._relation import _column_seed
+from decoy_engine.execution.out_of_core._relation import ParentKeyRelation, _column_seed
+from decoy_engine.execution.out_of_core._remap_mint import (
+    ACTIVE_MINTS,
+    parent_key_domains,
+    remap_input_type,
+)
 from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child, read_footer
 from decoy_engine.fileaccess import scratch_native, scratch_native_iter
+from decoy_engine.internal.key_domain import KeyDomain
 from decoy_engine.relationships._graph import OrphanPolicy
 from decoy_engine.safe_output import attach_output_metadata
 
@@ -152,12 +161,14 @@ class ChildFkBatchJoiner:
             masked_types = tuple(
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
+            self._parents = parent_key_domains(parent_relation, len(edge.child_columns))
             self._output_types = _resolve_output_types(
                 edge=edge,
                 masked_types=masked_types,
                 child_key_types=child_key_types,
                 remap_seeds=remap_seeds,
                 text_widths=text_widths,
+                parents=self._parents,
             )
             self._observed_types: tuple[set[pa.DataType], ...] = tuple(
                 set() for _ in edge.child_columns
@@ -368,6 +379,7 @@ class ChildFkBatchJoiner:
             self._job_seed,
             child_table=self._edge.child_table,
             child_columns=self._edge.child_columns,
+            parents=self._parents,
         )
 
     def _replace_fk_columns(
@@ -399,6 +411,7 @@ def _resolve_output_types(
     child_key_types: tuple[pa.DataType, ...],
     remap_seeds: tuple[ColumnSeed, ...] | None,
     text_widths: tuple[TextWidthState | None, ...] = (),
+    parents: tuple[KeyDomain | None, ...] = (),
 ) -> tuple[pa.DataType, ...]:
     """Fix one output type per FK component from schema-level candidates.
 
@@ -432,32 +445,14 @@ def _resolve_output_types(
             candidates.add(
                 _python_roundtrip_type(
                     masked_output_type(
-                        remap_seeds[idx], _fk_key_value_roundtrip_type(child_key_types[idx])
+                        remap_seeds[idx],
+                        remap_input_type(child_key_types[idx], parents[idx] if parents else None),
                     )
                 )
             )
         state = text_widths[idx] if idx < len(text_widths) else None
         resolved.append(promoted_text_type(_fixed_component_type(candidates), state))
     return tuple(resolved)
-
-
-@dataclass
-class RemapMintTally:
-    """Rows `mint_remap_values` hashed in Python during one run, per `(child table, column)`."""
-
-    rows: dict[tuple[str, str], int] = field(default_factory=dict)
-
-
-_ACTIVE_MINTS: ContextVar[RemapMintTally | None] = ContextVar("remap_mint_tally", default=None)
-
-
-def bind_remap_mint_tally(tally: RemapMintTally) -> Token[RemapMintTally | None]:
-    """Make `tally` the run's mint counter; hand the token back to `unbind_remap_mint_tally`."""
-    return _ACTIVE_MINTS.set(tally)
-
-
-def unbind_remap_mint_tally(token: Token[RemapMintTally | None]) -> None:
-    _ACTIVE_MINTS.reset(token)
 
 
 def mint_remap_values(
@@ -467,19 +462,20 @@ def mint_remap_values(
     *,
     child_table: str,
     child_columns: Sequence[str],
+    parents: Sequence[KeyDomain | None],
 ) -> tuple[pa.Array, ...]:
     """REMAP values for one batch of raw child keys, shared by every joiner.
 
-    Each key is normalized like the oracle's child keys (`fk_key_value`) and masked by the
-    parent strategy. A tz-naive timestamp key is built by the seam at its own unit (separate
+    Each key is normalized like the oracle's child keys and minted in its parent column's domain
+    (`fk_remap_source`), then masked by the parent strategy. A tz-naive timestamp key is built by the seam at its own unit (separate
     from the output type); every other key keeps inference, so no caller gains a refusal it
     did not have (the whole-child path accepts keys the joiners refuse up front).
     """
     try:
         remapped = []
-        for column, seed in zip(keys, seeds, strict=True):
+        for column, seed, domain in zip(keys, seeds, parents, strict=True):
             normalized = [
-                None if fk_key_value(value) is NULL_FK_KEY else fk_key_value(value)
+                None if fk_key_value(value) is NULL_FK_KEY else fk_remap_source(value, domain)
                 for value in column.to_pylist()
             ]
             dtype = column.type
@@ -488,7 +484,7 @@ def mint_remap_values(
             remapped.append(mask_column(strategy_input, seed, job_seed))
         # The one place every joiner hashes child keys in Python; the run's disposition reads it.
         # Counted per child column, so each REMAP entry carries its own rows.
-        tally = _ACTIVE_MINTS.get()
+        tally = ACTIVE_MINTS.get()
         if tally is not None:
             for name, column in zip(child_columns, keys, strict=True):
                 target = (child_table, name)
@@ -568,14 +564,17 @@ def _remap_values(
     source_child: pa.Table,
     *,
     mask_key: bytes | None = None,
+    parents: Sequence[KeyDomain | None] | None = None,
 ) -> tuple[pa.Array, ...]:
     """Whole-child REMAP minting: the single-shot oracle the per-batch joiner tests compare
-    against. `mask_key` (DE-02) defaults to `job_seed` when absent (byte-identical)."""
+    against. `mask_key` (DE-02) defaults to `job_seed` when absent (byte-identical). `parents`
+    is the domain of each parent key column (default: unknown)."""
     try:
         mask_key = mask_key if mask_key is not None else plan.seed_envelope.job_seed
         remapped: list[pa.Array] = []
-        for parent_column, child_column in zip(
-            edge.parent_columns, edge.child_columns, strict=True
+        domains = parents if parents is not None else [None] * len(edge.parent_columns)
+        for parent_column, child_column, domain in zip(
+            edge.parent_columns, edge.child_columns, domains, strict=True
         ):
             parent_seed = _column_seed(plan, edge.parent_table, parent_column)
             if parent_seed is None:
@@ -590,6 +589,7 @@ def _remap_values(
                 mask_key,
                 child_table=edge.child_table,
                 child_columns=[child_column],
+                parents=[domain],
             )
         return tuple(remapped)
     except BaseException:

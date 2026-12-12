@@ -1,5 +1,4 @@
-"""KEY-ONE E3 review: the keyed faker's key for floats and naive timestamps, and the pinned
-Unicode data of the derive-input canonicalizer.
+"""KEY-ONE E3 review: the one faker key boundary (`faker_key_bytes`) and the pinned Unicode data.
 
 The hash strategies keep refusing floats and naive timestamps; only the faker key path reads them.
 """
@@ -8,56 +7,67 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from decoy_engine.generation.pool._canonicalize import (
     PINNED_UNICODE_VERSION,
     _canonicalize_source,
-    faker_key_values,
+    _encode_int,
+    faker_key_bytes,
 )
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._sampler import derive_pool_indices
+from tests.native.test_derive_index_kat import _build_case_array, _fixture
 
 ROOT = Path(__file__).resolve().parents[4]
 KEY = bytes(range(32))
 
 
-def _key(value: Any) -> Any:
-    return faker_key_values([value])[0]
-
-
 @pytest.mark.parametrize(
-    ("value", "expected"),
+    ("value", "expected_hex"),
     [
-        (1.5, "f64:3ff8000000000000"),
-        (-1.5, "f64:bff8000000000000"),
-        (np.float32(0.5), "f64:3fe0000000000000"),
-        (float("nan"), "f64:7ff8000000000000"),
-        (-float("nan"), "f64:7ff8000000000000"),
-        (float("inf"), "f64:7ff0000000000000"),
-        (float("-inf"), "f64:fff0000000000000"),
-        (1e300, "f64:7e37e43c8800759c"),
-        (0.0, 0),
-        (-0.0, 0),
-        (3.0, 3),
-        (-7.0, -7),
-        (float(2**53), 2**53),
-        (float(2**54), "f64:4350000000000000"),
-        (datetime(2024, 1, 2, 3, 4, 5), "ts:2024-01-02T03:04:05"),
-        (datetime(2024, 1, 2, 3, 4, 5, 250000), "ts:2024-01-02T03:04:05.250000"),
-        (pd.Timestamp("2024-01-02 03:04:05"), "ts:2024-01-02T03:04:05"),
+        (1.5, "ff013ff8000000000000"),
+        (-1.5, "ff01bff8000000000000"),
+        (np.float32(0.5), "ff013fe0000000000000"),
+        (float("nan"), "ff017ff8000000000000"),
+        (-float("nan"), "ff017ff8000000000000"),
+        (float("inf"), "ff017ff0000000000000"),
+        (float("-inf"), "ff01fff0000000000000"),
+        (0.0, "0000000100"),
+        (-0.0, "0000000100"),
+        (3.0, "0000000103"),
+        (-7.0, "00000001f9"),
+        (float(2**54), _encode_int(2**54).hex()),
+        (1e300, _encode_int(int(1e300)).hex()),
+        (datetime(2024, 1, 2, 3, 4, 5), "ff02" + _encode_int(1704164645 * 10**9).hex()),
+        (pd.Timestamp("2024-01-02 03:04:05"), "ff02" + _encode_int(1704164645 * 10**9).hex()),
+        (
+            pd.Timestamp("2024-01-02 03:04:05.000000007"),
+            "ff02" + _encode_int(1704164645 * 10**9 + 7).hex(),
+        ),
     ],
 )
-def test_key_encoding_is_pinned(value: Any, expected: Any) -> None:
-    """The exact key of each float and naive timestamp. A change here moves every fake keyed on
-    such a column, so the table is a frozen contract."""
-    assert _key(value) == expected
-    assert type(_key(value)) is type(expected)
+def test_faker_key_bytes_is_pinned(value: Any, expected_hex: str) -> None:
+    """The exact derivation input of each float and naive timestamp (a frozen contract)."""
+    assert faker_key_bytes(value).hex() == expected_hex
+
+
+def test_one_instant_at_any_precision_is_one_key() -> None:
+    at_s = pd.Timestamp("2024-01-02 03:04:05").as_unit("s")
+    at_ns = pd.Timestamp("2024-01-02 03:04:05").as_unit("ns")
+    assert (
+        faker_key_bytes(at_s)
+        == faker_key_bytes(at_ns)
+        == faker_key_bytes(datetime(2024, 1, 2, 3, 4, 5))
+    )
 
 
 @pytest.mark.parametrize(
@@ -65,15 +75,71 @@ def test_key_encoding_is_pinned(value: Any, expected: Any) -> None:
     [
         True,
         False,
+        0,
         7,
+        -128,
+        2**70,
         "text",
+        "",
+        "f64:3ff8000000000000",
+        "ts:2024-01-02T03:04:05",
         date(2024, 1, 2),
+        Decimal("1.50"),
         datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
-        None,
     ],
 )
-def test_every_other_value_passes_through_unchanged(value: Any) -> None:
-    assert _key(value) is value
+def test_old_domains_keep_their_canonical_bytes(value: Any) -> None:
+    assert faker_key_bytes(value) == _canonicalize_source(value)
+
+
+def test_no_text_spelling_collides_with_a_float_or_timestamp_key() -> None:
+    """A float or naive timestamp key starts with 0xFF, which no UTF-8 text can start with, so the
+    literal text spellings the old encoding used no longer alias."""
+    for value, spelling in (
+        (1.5, "f64:3ff8000000000000"),
+        (datetime(2024, 1, 2, 3, 4, 5), "ts:2024-01-02T03:04:05"),
+    ):
+        key = faker_key_bytes(value)
+        assert key[0] == 0xFF
+        with pytest.raises(UnicodeDecodeError):
+            key.decode("utf-8")
+        assert key != faker_key_bytes(spelling)
+        series = pd.Series([value])
+        text = pd.Series([spelling])
+        for pool in (2**56, 10**6):
+            assert (
+                derive_pool_indices(series, seed=KEY, namespace="t.c", pool_size=pool)[0]
+                != derive_pool_indices(text, seed=KEY, namespace="t.c", pool_size=pool)[0]
+            )
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.one_of(
+        st.text(),
+        st.booleans(),
+        st.integers(min_value=-(2**4000), max_value=2**4000),
+        st.dates(),
+        st.datetimes(timezones=st.just(timezone.utc)),
+        st.decimals(allow_nan=False, allow_infinity=False),
+    )
+)
+def test_no_old_domain_key_starts_with_the_new_tag(value: Any) -> None:
+    key = faker_key_bytes(value)
+    assert key == _canonicalize_source(value)
+    assert key[:1] != b"\xff"
+
+
+def test_kat_bytes_equal_the_canonical_source_of_every_case() -> None:
+    """The compiled kernel keys the KAT domains from its own canonicalizer; `faker_key_bytes` must
+    equal the recorded canonical hex for every case, so native and Python hash the same bytes."""
+    for case in _fixture()["cases"]:
+        values = _build_case_array(case).to_pylist()
+        for value, recorded in zip(values, case["expected_canonical_source_hex"], strict=True):
+            if value is None:
+                assert recorded is None
+                continue
+            assert faker_key_bytes(value).hex() == recorded, case["name"]
 
 
 def test_the_hash_canonicalizer_still_refuses_floats_and_naive_timestamps() -> None:
@@ -92,8 +158,7 @@ def _indices(values: list[Any], dtype: Any = None) -> list[int]:
 
 
 def test_float_source_picks_by_value() -> None:
-    """A float column that failed with float_canonicalization_unsupported now keys by value:
-    repeats agree, -0.0 is 0.0, an integral float keys like the integer, order does not matter."""
+    """Repeats agree, -0.0 is 0.0, an integral float keys like the integer, order is free."""
     out = _indices([1.5, 2.25, 1.5, 0.0, -0.0, 3.0, float("nan")])
     assert out[0] == out[2] != out[1]
     assert out[3] == out[4]
@@ -101,11 +166,16 @@ def test_float_source_picks_by_value() -> None:
     assert _indices([2.25, 1.5]) == [out[1], out[0]]
 
 
-def test_naive_timestamp_source_picks_by_wall_clock_value() -> None:
+def test_integral_floats_beyond_2_pow_53_key_like_the_integer() -> None:
+    for exponent in (53, 54, 62):
+        assert _indices([float(2**exponent)]) == _indices([2**exponent], dtype="int64")
+    assert _indices([float(2**64)], dtype=object) == _indices([2**64], dtype=object)
+
+
+def test_naive_timestamp_source_picks_by_value() -> None:
     values = [datetime(2024, 1, 1, 10), datetime(2024, 1, 2), datetime(2024, 1, 1, 10)]
     out = _indices(values, dtype="datetime64[ns]")
     assert out[0] == out[2] != out[1]
-    # The same wall clock as an object column of datetimes keys alike: no zone enters the key.
     assert _indices(values, dtype=object) == out
     aware = _indices([datetime(2024, 1, 1, 10, tzinfo=timezone.utc)], dtype=object)
     assert aware != out[:1]
@@ -125,8 +195,6 @@ COMPOSED = "\U000105c9"
 
 
 def test_canonicalizer_normalizes_with_the_pinned_unicode_data() -> None:
-    """The interpreter's own `unicodedata` leaves the pair alone on Python 3.12 and older; the
-    canonicalizer composes it, as the native normalizer does."""
     assert _canonicalize_source(NEW_COMPOSITION) == COMPOSED.encode("utf-8")
     assert _canonicalize_source(NEW_COMPOSITION) == _canonicalize_source(COMPOSED)
     assert _canonicalize_source("café") == "café".encode()
@@ -134,8 +202,7 @@ def test_canonicalizer_normalizes_with_the_pinned_unicode_data() -> None:
 
 def test_pinned_unicode_version_matches_the_native_crate_tables() -> None:
     """One Unicode version for both routes: the Python pin equals the table version the parity
-    pin records for the locked normalization crate (that pin is checked against the crate's own
-    tables.rs where the cargo registry is present)."""
+    pin records for the locked normalization crate."""
     lock = (ROOT / "decoy-engine-native" / "Cargo.lock").read_text(encoding="utf-8")
     locked = re.search(r'name = "unicode-normalization"\nversion = "([^"]+)"', lock)
     assert locked is not None

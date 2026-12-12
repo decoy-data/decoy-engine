@@ -64,6 +64,9 @@ class ParentKeyRelation:
     # Conservative upper bound on the widest materialized SLIM sorter row
     # (row_nr + match token + masked components); `decide_route`'s per-edge cap check.
     max_sort_payload_row_bytes: int = 0
+    # The source type of each parent key column (None when the source has no schema). REMAP mints
+    # an orphan in this domain, so it keys like a parent row with the same value.
+    source_key_types: tuple[pa.DataType | None, ...] = ()
 
     @property
     def masked_key_column(self) -> str:
@@ -97,6 +100,7 @@ def build_parent_key_relation(
         schema = _parent_source_schema(parent)
         key_seeds: list[ColumnSeed] = []
         masked_types: list[pa.DataType] = []
+        source_types: list[pa.DataType | None] = []
         for parent_col in edge.parent_columns:
             seed = _column_seed(plan, edge.parent_table, parent_col)
             if seed is None:
@@ -116,6 +120,7 @@ def build_parent_key_relation(
                 )
             source_type = schema.field(parent_col).type if schema is not None else None
             masked_types.append(masked_output_type(seed, source_type))
+            source_types.append(source_type)
             key_seeds.append(seed)
         # DE-02: the keyed-mask IKM; None falls back to job_seed (byte-identical). Boxed for the
         # closure (`_opaque`).
@@ -156,6 +161,7 @@ def build_parent_key_relation(
             batch_rows=batch_rows,
             masked_batch_fn=masked_batch_fn,
             masked_types=tuple(masked_types),
+            source_key_types=tuple(source_types),
         )
     except BaseException:
         del mask_key
@@ -254,6 +260,10 @@ def build_parent_key_relation_aligned(
         batch_rows=batch_rows,
         masked_batch_fn=masked_batch_fn,
         masked_types=masked_types,
+        source_key_types=tuple(
+            None if source_schema is None else source_schema.field(col).type
+            for col in edge.parent_columns
+        ),
     )
 
 
@@ -443,6 +453,7 @@ def _build_relation(
     batch_rows: int,
     masked_batch_fn: MaskedBatchFn,
     masked_types: tuple[pa.DataType, ...],
+    source_key_types: tuple[pa.DataType | None, ...] = (),
 ) -> ParentKeyRelation:
     masked_columns = tuple(
         "__decoy_masked_key" if idx == 0 else f"__decoy_masked_key_{idx}"
@@ -552,6 +563,7 @@ def _build_relation(
             path=out_path,
             masked_key_columns=masked_columns,
             max_sort_payload_row_bytes=width_tracker.max_sort_payload_row_bytes,
+            source_key_types=source_key_types,
         )
     return relation
 

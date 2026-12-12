@@ -30,10 +30,11 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
-from decoy_engine.generation.pool._canonicalize import faker_key_series
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._errors import GenerationError, raise_uniqueness_impossible
+from decoy_engine.generation.pool._keyed_draw import native_key_array
 from decoy_engine.generation.pool._value_pool import pool_pick
 
 if TYPE_CHECKING:
@@ -72,12 +73,13 @@ def compiled_index_kernel() -> IndexDerivationKernel | None:
 
 def reference_index_kernel() -> IndexDerivationKernel:
     """The pure-Python reference derivation: byte-identical to the former per-row
-    loop by construction (same `_canonicalize_source` + `derive_index`)."""
+    loop by construction (`faker_key_bytes`, which is `_canonicalize_source` for every
+    old domain, + `derive_index`)."""
     global _REFERENCE_INDEX_KERNEL
     if _REFERENCE_INDEX_KERNEL is None:
         from decoy_engine.execution.native._index_ext import reference_index_derivation
 
-        _REFERENCE_INDEX_KERNEL = reference_index_derivation()
+        _REFERENCE_INDEX_KERNEL = reference_index_derivation(faker_key_bytes)
     return _REFERENCE_INDEX_KERNEL
 
 
@@ -199,17 +201,10 @@ def derive_pool_indices(
     admitted Arrow types identically to the per-row path (the index KAT).
     """
     try:
-        # The keyed faker accepts floats and naive timestamps the hash strategies refuse.
-        nonnull_source = faker_key_series(nonnull_source)
         raw_values = nonnull_source.tolist()
         compiled = compiled_index_kernel()
         if compiled is not None:
-            try:
-                arrow_values: pa.Array | None = pa.Array.from_pandas(nonnull_source)
-            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError, OverflowError):
-                # A magnitude past int64 or a mixed-type object column cannot become
-                # one native Arrow array; the reference handles it over raw values.
-                arrow_values = None
+            arrow_values = native_key_array(nonnull_source)
             if arrow_values is not None:
                 try:
                     return derive_validated_indices(

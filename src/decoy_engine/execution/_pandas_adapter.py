@@ -63,6 +63,7 @@ from decoy_engine.execution._fk_keys import (
 from decoy_engine.execution._fk_resolve import (
     cascade_row_errors,
     gather_errored_parent_keys,
+    parent_key_domains,
     resolve_fk_keys,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
@@ -573,7 +574,8 @@ class PandasExecutionAdapter:
             if len(child_cols) > 1
             else child_frame[child_cols[0]].isna().to_numpy()
         )
-        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
+        parent_domains = parent_key_domains(edge, frames, source_snapshots)
+        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n, parent_domains)
 
         remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(

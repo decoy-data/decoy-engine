@@ -30,6 +30,7 @@ from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.execution._strategies._faker_positional import computed_mask_draw
 from decoy_engine.generation.pool import computed_draw_spec
 from decoy_engine.generation.pool._cache import PoolCache
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.kernel._canonicalize import canonicalize_derive_source, encode_int
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -862,3 +863,41 @@ class TestRelationshipRoutes:
         cfg = self._config(tmp_path, key_provider_name=None, column=column)
         with pytest.raises(ConfigError, match="out_of_core_faker_pool_unsupported"):
             self._run(cfg, execution_mode="out_of_core")
+
+
+class TestKeyedFloatAndNaiveSources:
+    """KEY-ONE E3 review: every computed draw keys floats and naive timestamps by `faker_key_bytes`.
+
+    The uuid draw sent the source straight to `kernel.hash_array`, which refuses both."""
+
+    SOURCES = {
+        "fraction": pd.Series([1.5, 2.0, 1.5]),
+        "inf": pd.Series([float("inf"), float("nan")]),
+        "naive_ts": pd.Series(
+            pd.to_datetime(["2024-01-01 10:00", "2024-01-02 00:00", "2024-01-01 10:00"])
+        ),
+        "int": pd.Series([1, 2, 1]),
+    }
+    FAMILIES = (("uuid", None), ("random_int_range", INT_KW), ("random_choice", CHOICE_KW))
+
+    @pytest.mark.parametrize("name", ["uuid"])
+    def test_uuid_draw_accepts_floats_and_naive_timestamps(self, name: str) -> None:
+        for source in self.SOURCES.values():
+            out = _draw(name, None, source)
+            assert all(v is None or UUID_V4.match(str(v)) for v in out)
+
+    def test_integral_float_keys_like_the_integer(self) -> None:
+        assert _draw("uuid", None, pd.Series([2.0])) == _draw("uuid", None, pd.Series([2]))
+
+    @pytest.mark.parametrize(("name", "kwargs"), FAMILIES)
+    @pytest.mark.parametrize("label", list(SOURCES))
+    def test_every_family_equals_its_reference_over_the_faker_key(
+        self, name: str, kwargs: dict | None, label: str
+    ) -> None:
+        source = self.SOURCES[label]
+        out = _draw(name, kwargs, source)
+        # Equal source values draw equal outputs; the reference is the bytes the boundary makes.
+        keys = [faker_key_bytes(v) for v in source.tolist() if not pd.isna(v)]
+        by_key: dict[bytes, Any] = {}
+        for key, value in zip(keys, [o for o in out if o is not None], strict=True):
+            assert by_key.setdefault(key, value) == value

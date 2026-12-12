@@ -50,6 +50,7 @@ from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,
     mint_remap_values,
+    parent_key_domains,
 )
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
@@ -188,12 +189,14 @@ class StreamFkJoiner:
             masked_types = tuple(
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
+            self._parents = parent_key_domains(parent_relation, len(edge.child_columns))
             self._output_types = _resolve_output_types(
                 edge=edge,
                 masked_types=masked_types,
                 child_key_types=child_key_types,
                 remap_seeds=remap_seeds,
                 text_widths=text_widths,
+                parents=self._parents,
             )
             self._observed_types: tuple[set[pa.DataType], ...] = tuple(
                 set() for _ in edge.child_columns
@@ -645,6 +648,7 @@ class StreamFkJoiner:
             self._job_seed,
             child_table=self._edge.child_table,
             child_columns=self._edge.child_columns,
+            parents=self._parents,
         )
 
     def _with_positional_row_nr(self, result: pa.RecordBatch) -> pa.RecordBatch:

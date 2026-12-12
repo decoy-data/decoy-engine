@@ -10,7 +10,6 @@ divergence.
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -60,7 +59,6 @@ _ORDERED = "a\u0316\u0897"
 # under THROWAWAY_KEY_PROVIDER; the real companion is unavailable here so these skip-guarded
 # tokens are unverified against the kernel.
 _SENSITIVE_NATIVE_TOKEN = "8db248d3f22ce7e8d7faa6ccb6a4ac7d25345afb124f6a09a85c6e827ba1e7e9"
-_SENSITIVE_PYTHON_14_TOKEN = "376687f6c8fada32210019cf0c8063b7021044377c37949395cbae20efc58bc5"
 
 
 class RecordingRealKernel:
@@ -231,12 +229,12 @@ def test_post_python_version_sequence_is_hashed_with_the_native_normalization() 
     assert got == [_SENSITIVE_NATIVE_TOKEN, _SENSITIVE_NATIVE_TOKEN]
 
 
-def test_the_python_seq_path_keeps_the_older_normalization(
+def test_the_python_seq_path_normalizes_like_the_native_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert tuple(int(p) for p in unicodedata.unidata_version.split(".")) < (16, 0, 0)
+    # Re-decided 2026-12-12 (KEY-ONE E3 review): the Python path uses the pinned Unicode 17.0.0
+    # data, the version the native crate carries.
     table = pa.table({"s": pa.array([_SENSITIVE], pa.string())})
     hide_companion(monkeypatch)
     python = run_seq(table, (("s", column_seed()),)).outputs["t"].column("s").to_pylist()
-    assert python != [_SENSITIVE_NATIVE_TOKEN]
-    assert python == [_SENSITIVE_PYTHON_14_TOKEN] or unicodedata.unidata_version != "14.0.0"
+    assert python == [_SENSITIVE_NATIVE_TOKEN]

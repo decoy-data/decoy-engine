@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -417,7 +417,13 @@ class _ReferenceIndexDerivation:
     Reuses the shipped normalization (`_array_to_pylist`), null policy
     (`_is_missing`), canonicalizer, and `derive_index`, so output is
     byte-identical by construction while carrying the native contract's
-    mask_key naming and fail-closed guard."""
+    mask_key naming and fail-closed guard.
+
+    `canonicalize` is the source-to-bytes rule (default `_canonicalize_source`); the keyed faker
+    passes `faker_key_bytes`, the one boundary that also keys floats and naive timestamps."""
+
+    def __init__(self, canonicalize: Callable[[Any], bytes] = _canonicalize_source) -> None:
+        self._canonicalize = canonicalize
 
     def derive_position_index_batch(
         self,
@@ -467,12 +473,13 @@ class _ReferenceIndexDerivation:
             first = next((i for i, v in enumerate(pylist) if not _is_missing(v)), None)
             if first is None:
                 return pa.array(out, type=pa.uint64())
+            canonicalize = self._canonicalize
             out[first] = derive_index(
-                mask_key, namespace, _canonicalize_source(pylist[first]), pool_size=pool_size
+                mask_key, namespace, canonicalize(pylist[first]), pool_size=pool_size
             )
             rest = [i for i in range(first + 1, len(pylist)) if not _is_missing(pylist[i])]
             digests = DeriveContext.for_column(mask_key, namespace).derive_sources(
-                namespace, (_canonicalize_source(pylist[i]) for i in rest)
+                namespace, (canonicalize(pylist[i]) for i in rest)
             )
             for i, digest in zip(rest, digests, strict=True):
                 out[i] = int.from_bytes(digest[:8], "big") % pool_size
@@ -482,9 +489,11 @@ class _ReferenceIndexDerivation:
             raise
 
 
-def reference_index_derivation() -> IndexDerivationKernel:
+def reference_index_derivation(
+    canonicalize: Callable[[Any], bytes] = _canonicalize_source,
+) -> IndexDerivationKernel:
     """Return the pure-Python index-derivation reference kernel."""
-    return _ReferenceIndexDerivation()
+    return _ReferenceIndexDerivation(canonicalize)
 
 
 def _uint64_keys(positions: object) -> np.ndarray:

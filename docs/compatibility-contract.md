@@ -861,19 +861,14 @@ for the crypto-crown-jewel mutation ledger (superseding the retired
 Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
 wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
 
-**Known nuance: text normalization differs by compute path.** The determinism
-guarantee holds within one hash compute path, not necessarily across the two.
-Before hashing, text is normalized with Unicode NFC, and the compiled companion
-(Rust) and the pure-Python path can carry different Unicode versions. For a value
-containing a codepoint assigned in a Unicode version newer than the running
-Python's, the companion and Python paths can derive different tokens; the
-companion result is canonical. This is not a derivation change (`derive` is
-unchanged), so it is not gated by `SEED_PROTOCOL_VERSION`. Plain text is
-identical on both paths. The practical risk is join-stability for such rare text
-when a dataset is masked partly on a Python-only install and partly on a
-companion-present one. Documented for users in `docs/strategies.md` (hash). To
-remove the difference entirely, align the Python runtime's Unicode version with
-the companion's.
+**Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
+text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
+tables, and the Python path normalizes with `unicodedata2==17.0.1`, which carries the same
+data, instead of the interpreter's own `unicodedata`. Both paths derive the same token for
+every text value. This is not a derivation change (`derive` is unchanged), so it is not
+gated by `SEED_PROTOCOL_VERSION`. Output changes only for text with a character assigned
+after the interpreter's own Unicode version (13.0 on Python 3.10, 14.0 on 3.11, 15.0 on
+3.12): data masked on a Python-only install before this change is re-keyed for such text.
 
 The sequential FK route (`run_sequential`, the bounded route for relationship-bearing
 jobs) also hashes on the companion when it is installed. It uses the same kernel as the

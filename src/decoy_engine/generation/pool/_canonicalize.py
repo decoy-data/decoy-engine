@@ -17,9 +17,9 @@ Per-dtype rules (S5 spec §5.1, stabilised at v2; unchanged through v3):
 | int (any width, incl. numpy) | length-prefixed signed two's complement, `(bit_length+8)//8` bytes (reserves a sign byte; NOT minimal, see `_encode_int`) |
 | bool | b"\\x00" / b"\\x01" |
 | datetime (tz-aware) | ISO 8601 UTC with "+00:00" offset, UTF-8 |
-| datetime (tz-naive) | HARD ERROR (timezone_naive_datetime); the keyed faker alone reads them through `faker_key_values` below |
+| datetime (tz-naive) | HARD ERROR (timezone_naive_datetime); the keyed faker alone keys them through `faker_key_bytes` below |
 | date | ISO 8601 YYYY-MM-DD UTF-8 |
-| float | HARD ERROR (float_canonicalization_unsupported) per PO call; the keyed faker alone reads floats through `faker_key_values` below |
+| float | HARD ERROR (float_canonicalization_unsupported) per PO call; the keyed faker alone keys floats through `faker_key_bytes` below |
 | Decimal | UTF-8 of canonical string form |
 | null | HARD ERROR (null_canonicalization_unreachable; nulls preserve upstream) |
 
@@ -32,19 +32,19 @@ rule into the determinism envelope.
 
 from __future__ import annotations
 
-import math
 import numbers
 import struct
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-import pandas as pd
 import pyarrow as pa
 import unicodedata2
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.fk_tokens import epoch_nanoseconds
+from decoy_engine.internal.key_domain import KeyDomain, key_domain
 
 # The Unicode data both routes normalize with. The native companion's normalization crate is
 # locked to this version (tests/parity/test_phase_d_d1a_hash_native.py); the stdlib
@@ -147,73 +147,34 @@ def canonicalize_date_days(days: Any) -> pa.Array:
     return pa.array(days, type=pa.int32()).cast(pa.date32()).cast(pa.string())
 
 
-# Largest magnitude below which every integer is an exact float, so an integral float below it
-# keys exactly like the integer of the same value.
-_EXACT_INT_FLOAT = 2**53
+# The derivation input of the value-keyed faker draw. A new domain starts with 0xFF, which never
+# starts valid UTF-8 (text, date, Decimal and timezone-aware keys) and would need a ~4 GiB body to
+# start an integer key (`u32be(length) + body`), so no old key can equal a new one.
+_TAG_FLOAT = b"\xff\x01"
+_TAG_NAIVE_TIMESTAMP = b"\xff\x02"
+_QUIET_NAN = bytes.fromhex("7ff8000000000000")
 
 
-def _faker_key_value(value: Any) -> Any:
-    """One source value as the keyed faker reads it: floats and naive timestamps get a key.
+def faker_key_bytes(value: Any) -> bytes:
+    """The derivation input of one non-null source value for every value-keyed faker draw.
 
-    The hash strategies refuse both, and `_canonicalize_source` still does. The default faker
-    rule must accept every source type a position-keyed job accepted, so its key path alone
-    maps them to a value `_canonicalize_source` takes:
+    The only function that decides faker key bytes. Every domain the hash strategies accept keeps
+    its `_canonicalize_source` bytes, which stay frozen and keep refusing floats and naive
+    timestamps. The faker alone also keys:
 
-    - An integral float of magnitude up to 2**53 (a null-padded integer column arrives as
-      float) becomes the integer of that value, so it keys like the integer column does.
-      -0.0 is 0.0.
-    - Any other float becomes `f64:` plus the 16 hex digits of its big-endian IEEE-754 double
-      bits, with every NaN as the one quiet NaN. Float32 widens exactly.
-    - A timezone-naive datetime becomes `ts:` plus its wall-clock ISO 8601 text with no zone,
-      so it is never read as UTC and never moves with a local zone.
-
-    Everything else passes through unchanged. The result is plain int or str, so the compiled
-    kernel and the reference canonicalize the same value to the same bytes.
+    - a float with an integer value (-0.0 is 0), as the integer, so `2.0` and `2` share a fake;
+    - any other float as `FF 01` plus its big-endian binary64 bytes, every NaN as one quiet NaN;
+    - a timezone-naive datetime as `FF 02` plus the integer key of its epoch nanoseconds, so one
+      instant at second, microsecond or nanosecond precision is one key.
     """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, numbers.Real) and not isinstance(value, numbers.Integral):
+    domain = key_domain(value)
+    if domain is KeyDomain.FLOAT:
         number = float(value)
-        if math.isnan(number):
-            return "f64:7ff8000000000000"
-        if number.is_integer() and abs(number) <= _EXACT_INT_FLOAT:
-            return int(number)
-        return "f64:" + struct.pack(">d", number).hex()
-    if isinstance(value, datetime) and value.tzinfo is None:
-        return "ts:" + value.isoformat()
-    return value
-
-
-def faker_key_values(values: list[Any]) -> list[Any]:
-    """`_faker_key_value` over a list; the keyed faker's only entry to float and naive keys."""
-    return [_faker_key_value(v) for v in values]
-
-
-# `pd.api.types.infer_dtype` answers that never hold a float or a naive datetime.
-_PLAIN_KEY_KINDS = frozenset({"string", "integer", "boolean", "date", "decimal", "bytes"})
-
-
-def _may_hold_faker_only_keys(source: pd.Series) -> bool:
-    kind = source.dtype.kind
-    if kind in "iub":
-        return False
-    if kind == "f":
-        return True
-    if kind == "M":
-        return getattr(source.dt, "tz", None) is None
-    return pd.api.types.infer_dtype(source, skipna=True) not in _PLAIN_KEY_KINDS
-
-
-def faker_key_series(source: pd.Series) -> pd.Series:
-    """`source` with each float and naive datetime replaced by its key value, else `source` itself.
-
-    Both kernels then see plain int or str values, so the compiled and the reference route hash the
-    same bytes. A column without such values takes no row loop.
-    """
-    if not _may_hold_faker_only_keys(source):
-        return source
-    raw = source.tolist()
-    keyed = faker_key_values(raw)
-    if all(k is r for k, r in zip(keyed, raw, strict=True)):
-        return source
-    return pd.Series(keyed, dtype=object)
+        if number != number:
+            return _TAG_FLOAT + _QUIET_NAN
+        if number.is_integer():
+            return _encode_int(int(number))
+        return _TAG_FLOAT + struct.pack(">d", number)
+    if domain is KeyDomain.TS_NAIVE:
+        return _TAG_NAIVE_TIMESTAMP + _encode_int(epoch_nanoseconds(value))
+    return _canonicalize_source(value)

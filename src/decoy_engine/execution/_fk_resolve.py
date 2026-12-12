@@ -30,13 +30,16 @@ before and after the extraction.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
+
+import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.key_domain import KeyDomain, column_key_domain
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 if TYPE_CHECKING:
@@ -190,6 +193,25 @@ def resolve_fk_keys(
     if policy is OrphanPolicy.WARN:
         warnings.append(orphan_fk_warning(edge, len(orphan_positions)))
     return masked, warnings, cascade
+
+
+def parent_key_domains(
+    edge: RelationshipEdge,
+    frames: Mapping[str, pd.DataFrame],
+    source_snapshots: Mapping[tuple[str, str], pd.Series],
+) -> list[KeyDomain | None]:
+    """The key domain of each parent column of `edge`, read from its source values.
+
+    The pre-mask snapshot when the parent column was masked, else the frame column (unmasked,
+    so still the source). REMAP mints orphans in these domains.
+    """
+    domains: list[KeyDomain | None] = []
+    for col in edge.parent_columns:
+        snapshot = source_snapshots.get((edge.parent_table, col))
+        domains.append(
+            column_key_domain(snapshot if snapshot is not None else frames[edge.parent_table][col])
+        )
+    return domains
 
 
 def gather_errored_parent_keys(

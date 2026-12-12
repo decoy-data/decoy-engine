@@ -193,6 +193,7 @@ def merge_parent_relations(
             join_key_column=first.join_key_column,
             masked_key_columns=masked_columns,
             max_sort_payload_row_bytes=max(r.max_sort_payload_row_bytes for r in relations),
+            source_key_types=first.source_key_types,
         )
     return merged
 
