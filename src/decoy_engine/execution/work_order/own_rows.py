@@ -62,3 +62,18 @@ def _record_faker_own_rows(
     except (CellNotComparableError, UnreadableCellError, ValueError, pa.ArrowException):
         return
     _book_own_rows(ctx, column, facts.comparable, facts.identical)
+
+
+def run_composite_booked(
+    handler: Any, df: pd.DataFrame, node: Any, ctx: StrategyContext
+) -> tuple[pd.DataFrame, list[Any]]:
+    """Run a composite bundle and book own-row counts for each member column it delivers.
+
+    The bundle writes its members in place, so each member's source cells are captured before
+    the run. The leakage scan reads the counts as it does for a scalar faker.
+    """
+    before = {c: _faker_source_cells(df, c, ctx) for c in node.columns}
+    out, warnings = handler.run(df, node, ctx)
+    for column, cells in before.items():
+        _record_faker_own_rows(ctx, column, cells, out, None)
+    return out, warnings
