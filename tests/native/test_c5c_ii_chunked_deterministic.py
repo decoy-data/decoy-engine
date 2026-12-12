@@ -22,6 +22,7 @@ from decoy_engine.execution._chunked_input import fixed_schema_chunks_from_resid
 from decoy_engine.execution._faker_degenerate_pin import pin_degenerate_to_string
 from decoy_engine.execution.native import _chunked_entry
 from decoy_engine.providers_v2 import get_default_registry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -54,7 +55,7 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 DET_ADMITTED = [*SIGNED, *UNSIGNED, pa.bool_()]
-GS = {"unconfigured_column_policy": "warn"}
+GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
 
 
 @contextmanager
