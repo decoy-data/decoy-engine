@@ -1,7 +1,7 @@
 """The leakage scan decides which rows of a faker or date_shift column it compares.
 
 Each case passes a real route result to the public `PostValidationRunner.run`, leakage scan only.
-A gated column is "not checked" (a warning, no failure), a date_shift column's declared
+A gated column takes the value-set path, a date_shift column's declared
 `preserve_values` rows are left out, and every other column compares all its rows.
 """
 
@@ -63,16 +63,17 @@ def _codes(summary: Any, code: str) -> list[Any]:
     return [w for w in summary.quality_warnings if w.code == code]
 
 
-def _when_gated_only(summary: Any, column_name: str = "c") -> None:
-    assert "leakage" not in summary.failed_checks
-    assert not _codes(summary, reasons.warning.SOURCE_VALUE_LEAK)
-    [note] = _codes(summary, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
-    assert note.column == column_name and note.detail["reason"] == "when_gated"
+def _gated_takes_the_value_set_path(summary: Any, column_name: str = "c") -> None:
+    """A gated column is not row-judged: nothing was selected, so every source value reappears."""
+    assert "leakage" in summary.failed_checks
+    assert not _codes(summary, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
+    [leak] = _codes(summary, reasons.warning.SOURCE_VALUE_LEAK)
+    assert leak.column == column_name
 
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("route", ["pandas", "unified"])
-def test_a_gated_faker_with_no_selected_row_is_not_checked_on_both_full_frame_routes(
+def test_a_gated_faker_with_no_selected_row_takes_the_value_set_path_on_both_full_frame_routes(
     tmp_path: Path, route: str
 ) -> None:
     source = two_col(37, lambda _: "k")
@@ -81,11 +82,11 @@ def test_a_gated_faker_with_no_selected_row_is_not_checked_on_both_full_frame_ro
     result = case.run(lane=False) if route == "pandas" else lane_run(case)
     assert result.outputs["t"]["c"].equals(source["c"])  # nothing was selected, nothing changed
     plan = ws.plan([("c", ws.seed("faker", when=_GATE))])
-    _when_gated_only(_scan(plan, result, {"t": source}))
+    _gated_takes_the_value_set_path(_scan(plan, result, {"t": source}))
 
 
 @NEEDS_COMPANION
-def test_each_native_chunk_result_of_a_gated_faker_is_not_checked(tmp_path: Path) -> None:
+def test_each_native_chunk_result_of_a_gated_faker_takes_the_value_set_path(tmp_path: Path) -> None:
     n = 53
     source = src([None if i % 7 == 3 else f"src_{i % 5}" for i in range(n)], ["k"] * n)
     chunks = split(source, 11)
@@ -93,7 +94,7 @@ def test_each_native_chunk_result_of_a_gated_faker_is_not_checked(tmp_path: Path
     assert run.sink and len(run.sink) == len(chunks)
     plan = ws.plan([("c", ws.seed("faker", when=_GATE))], table=TABLE)
     for result, chunk in zip(run.sink, chunks, strict=True):
-        _when_gated_only(_scan(plan, result, {TABLE: chunk}))
+        _gated_takes_the_value_set_path(_scan(plan, result, {TABLE: chunk}))
 
 
 _DATES = [dt.date(2024, 1, 5), dt.date(2024, 2, 6), dt.date(2024, 3, 7)]
@@ -178,7 +179,7 @@ def _quarantine_cfg(tmp_path: Path, *, gated: bool) -> dict[str, Any]:
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("gated", [True, False])
-def test_a_sibling_losing_rows_in_output_quarantine_does_not_fail_a_unified_faker(
+def test_a_sibling_losing_rows_in_output_quarantine_is_judged_row_by_row_for_an_ungated_faker(
     tmp_path: Path, gated: bool
 ) -> None:
     ids = [str(i) for i in range(len(_AGES))]
@@ -197,6 +198,7 @@ def test_a_sibling_losing_rows_in_output_quarantine_does_not_fail_a_unified_fake
     # The scan ran inside the job, on the real compiled plan with the sibling's cast declaration.
     quality = result.quality_metrics["quality_summary"]
     codes = [w["code"] for w in quality["quality_warnings"] if w["column"] == "name"]
-    assert "leakage" not in quality["failed_checks"]
-    assert reasons.warning.SOURCE_VALUE_LEAK not in codes
-    assert (reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED in codes) is gated
+    assert not [c for c in codes if c == reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED]
+    # An ungated faker is row-judged and clean. A gated one takes the value-set path.
+    assert (reasons.warning.SOURCE_VALUE_LEAK in codes) is gated
+    assert ("leakage" in quality["failed_checks"]) is gated

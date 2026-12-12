@@ -124,22 +124,17 @@ def test_a_parent_left_unchanged_is_still_reported_with_three_orphans(
     assert [w["detail"]["leaked_count"] for w in leaks] == [3]
 
 
-def test_a_gated_parent_is_not_checked_with_orphan_remap(
+def test_a_gated_parent_takes_the_value_set_path_with_orphan_remap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The parent is gated, so the scan skips it as `when_gated`; the orphan scratch frame
-    # changes nothing about that, even with the source cells put back.
+    # The parent is gated, so the scan does not row-judge it. The rows the gate skipped keep
+    # their source value, which the value-set check reports; no warning-only skip is emitted.
     keep_source(monkeypatch, DateShiftStrategyHandler)
     result = _run(*_remap_job(tmp_path, 3, parent_when=True))
-    assert not [
+    assert [
         w for w in _quality_codes(result, reasons.warning.SOURCE_VALUE_LEAK) if w["column"] == "id"
     ]
-    [note] = [
-        w
-        for w in _quality_codes(result, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
-        if w["column"] == "id"
-    ]
-    assert note["detail"]["reason"] == "when_gated"
+    assert not _quality_codes(result, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
 
 
 def keep_source(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
@@ -242,14 +237,16 @@ def test_a_leak_that_quarantine_removed_is_not_reported(
     assert "leakage" not in _failed(result)
 
 
-def test_a_gated_column_is_not_checked_through_quarantine(
+def test_a_gated_column_takes_the_value_set_path_through_quarantine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The same job with a `when:` gate: the column is skipped, so it neither fails nor errors.
+    # The same job with a `when:` gate: the column is not row-judged, so copied cells fail the
+    # value-set check, as on main.
     _copy_rows(monkeypatch, {0, 1})
     result = _run(*_quarantine_job(tmp_path, {0, 1}, gated=True))
     assert result.outputs["t"].num_rows == 58
-    assert "leakage" not in _failed(result)
+    assert "leakage" in _failed(result)
+    assert not _quality_codes(result, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
 
 
 # --- FK children: not row-judged, they take the value-set path as on main ------------------------

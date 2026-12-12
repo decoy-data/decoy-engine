@@ -71,18 +71,29 @@ def filter_samples(
     """The samples a column may keep, and one count-only note per column that lost them.
 
     ``sources`` is the FULL pre-quarantine source. Keys are looked up from the real
-    (table, column) pairs of the plan, never by splitting ``table.column``; a key that two pairs
-    flatten to is judged on the union of both, so the result does not depend on their order.
+    (table, column) pairs of the plan, never by splitting ``table.column``; a key that two columns
+    flatten to is judged on the union of both, whether or not the plan names them.
     """
     pairs: dict[str, list[tuple[str, str, str]]] = {}
     for table, column, strategy in masked_columns(plan):
         key = f"{table}.{column}"
         if key in sampled:
             pairs.setdefault(key, []).append((table, column, strategy))
+    # Every source column a key flattens to, plan column or not: a sample equal to any of them
+    # is a source value.
+    holders: dict[str, list[pa.ChunkedArray]] = {}
+    for table, src_table in sources.items():
+        for column in src_table.column_names:
+            key = f"{table}.{column}"
+            if key in sampled:
+                holders.setdefault(key, []).append(src_table.column(column))
     kept: dict[str, list[Any]] = {}
     notes: list[QualityWarning] = []
     for key, values in sampled.items():
         source_values: set[Any] = set()
+        for held in holders.get(key, ()):
+            if not _unhashable(held.type):
+                source_values.update(v for v in held.to_pylist() if v is not None)
         why: str | None = None
         for table, column, strategy in pairs.get(key, ()):
             src_table, out_table = sources.get(table), outputs.get(table)
@@ -99,8 +110,6 @@ def filter_samples(
                 dropped_tables,
                 (table, column) in formatted_columns,
             )
-            if why is None:
-                source_values.update(v for v in src_col.to_pylist() if v is not None)
         if why is not None:
             notes.append(
                 QualityWarning(

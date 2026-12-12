@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pyarrow as pa
+import pytest
 
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -140,16 +141,16 @@ class TestLeakageRowLevel:
         assert outcome.failed is True
         assert outcome.warnings[0].detail["leaked_count"] == 5
 
-    def test_a_faker_column_that_cannot_be_compared_is_not_checked_and_passes(self) -> None:
-        outcome = run_leakage(_counted("faker", None))
-        assert outcome.failed is False
-        assert outcome.warnings[0].code == "leak_check_column_not_checked"
-        assert outcome.warnings[0].detail["reason"] == "not_comparable"
-
-    def test_a_date_shift_column_that_cannot_be_compared_is_not_checked_and_passes(self) -> None:
-        outcome = run_leakage(_counted("date_shift", None))
-        assert outcome.failed is False
-        assert outcome.warnings[0].detail["reason"] == "not_comparable"
+    @pytest.mark.parametrize("strategy", ["faker", "date_shift"])
+    def test_a_column_that_cannot_be_compared_row_by_row_takes_the_value_set_path(
+        self, strategy: str
+    ) -> None:
+        # The output has fewer rows than its source, so no row pairing exists. The source value
+        # "x" is copied into the output, which main's value-set check fails.
+        outcome = run_leakage(_counted(strategy, None))
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 1
 
     def test_date_shift_with_some_zero_shifts_passes(self) -> None:
         assert run_leakage(_counted("date_shift", {("t", "a"): (4, 1)})).failed is False

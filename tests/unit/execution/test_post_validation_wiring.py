@@ -656,6 +656,30 @@ class TestDottedNameCollision:
         )
         assert kept["a.b.c"] == ["SYNTH"]  # the source value is stripped despite the collision
 
+    def test_an_undeclared_colliding_source_column_still_strips_its_value(self) -> None:
+        # Only a."b.c" is masked. The undeclared a.b."c" flattens to the same key and holds
+        # "XXX", a source value that must not reach the samples either.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string())}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]
+
 
 # --------------------------------------------------------------------------
 # Loader-backed job forced to full_frame: real outputs, not silent empties
