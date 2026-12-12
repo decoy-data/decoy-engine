@@ -487,10 +487,9 @@ class PandasExecutionAdapter:
         `quarantine_config` (S2, default None) enforces the same per-row D8
         fail-loud/quarantine rule `run()` enforces, per table, before that
         table's write/eviction. Implemented in execution/_sequential.py; see
-        docs/relationships-memory-scaling.md.
-
-        A REMAP key pair is judged when the child table is joined. A `TransactionalSink` then
-        publishes nothing; a plain callable sink may already hold earlier tables."""
+        docs/relationships-memory-scaling.md. A REMAP key pair is judged when the child table
+        is joined: a `TransactionalSink` then publishes nothing, while a callable sink may
+        already hold earlier tables."""
         validate_plan_when(plan)
         return _run_sequential(
             self,

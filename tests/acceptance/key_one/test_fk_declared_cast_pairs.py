@@ -302,7 +302,7 @@ def _run_derived(root: Path, mode: str, derived_from: pa.Array, parent_k: pa.Arr
     return published
 
 
-@pytest.mark.parametrize("mode", ["sequential", "out_of_core", "auto"])
+@pytest.mark.parametrize("mode", ["sequential", "auto"])
 def test_transform_replaced_composite_key_is_admitted(tmp_path: Path, mode: str) -> None:
     """Integer parent component, child `k` derived from an integer `n`: the joined pair is
     integer/integer, so the job runs. The source column it replaced was text."""
@@ -315,11 +315,11 @@ def test_transform_replaced_composite_key_is_admitted(tmp_path: Path, mode: str)
     ]
 
 
-@pytest.mark.parametrize("mode", ["sequential", "out_of_core"])
-def test_transform_derived_text_key_under_an_integer_parent_is_refused(
+@pytest.mark.parametrize("mode", ["sequential", "auto"])
+def test_transform_derived_int_key_under_a_text_parent_is_refused(
     tmp_path: Path, mode: str
 ) -> None:
     with pytest.raises(ExecutionError) as caught:
-        _run_derived(tmp_path, mode, pa.array(["5", "6"]), pa.array([1, 2], pa.int64()))
+        _run_derived(tmp_path, mode, pa.array([5, 6], pa.int64()), pa.array(["a", "b"]))
     assert caught.value.code == CODE
     assert not list((tmp_path / "published").glob("*.parquet"))

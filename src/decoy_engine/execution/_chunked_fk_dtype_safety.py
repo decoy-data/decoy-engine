@@ -163,7 +163,7 @@ def declared_fk_arrow_type(dtype: str) -> pa.DataType | None:
     if width_match is not None:
         width, precision, scale = width_match.groups()
         try:
-            return getattr(pa, f"decimal{width}")(int(precision), int(scale))  # type: ignore[no-any-return]
+            return getattr(pa, f"decimal{width}")(int(precision), int(scale))
         except Exception:
             return None
 

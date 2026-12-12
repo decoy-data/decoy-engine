@@ -16,6 +16,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.generation.pool._errors import GenerationError
 from tests.acceptance.key_one._helpers import fk_output
 
 CODE = "out_of_core_fk_key_dtype_unsupported"
@@ -54,13 +55,24 @@ REFUSED: dict[str, tuple[pa.Array, pa.Array]] = {
 }
 
 
+# The pair is judged when the child is joined. On the out-of-core route the parent is masked first,
+# so a parent whose own key hashing refuses its source type (float, naive datetime) fails there,
+# before anything is published, with that check's code instead of the pair code.
+OUT_OF_CORE_PARENT_REFUSES: dict[tuple[str, str], tuple[type[Exception], str]] = {
+    ("float/int", "out_of_core"): (GenerationError, "float_canonicalization_unsupported"),
+    ("float/decimal", "out_of_core"): (GenerationError, "float_canonicalization_unsupported"),
+    ("naive/aware", "out_of_core"): (GenerationError, "timezone_naive_datetime"),
+}
+
+
 @pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("pair", list(REFUSED))
 def test_refused_pair(tmp_path: Path, pair: str, mode: str) -> None:
     parent, child = REFUSED[pair]
-    with pytest.raises(ExecutionError) as caught:
+    error_type, code = OUT_OF_CORE_PARENT_REFUSES.get((pair, mode), (ExecutionError, CODE))
+    with pytest.raises(error_type) as caught:
         fk_output(tmp_path, parent, child, mode)
-    assert caught.value.code == CODE
+    assert caught.value.code == code
     message = str(caught.value)
     assert str(SECRET) not in message and SECRET_TEXT not in message and "9876" not in message
     assert not (tmp_path / "published").exists()
