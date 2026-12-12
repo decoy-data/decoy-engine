@@ -529,6 +529,8 @@ class ExecutionAdapter(Protocol):
         # the generate-echo tables exempt from the mask plan's declared surface.
         unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
         generate_output_tables: frozenset[str] = frozenset(),
+        # Per table, derive targets the transforms left in the frame: declared outputs.
+        transform_outputs: Mapping[str, frozenset[str]] | None = None,
         # DE-02: the keyed-mask secret source, injected at run time and NEVER
         # serialized into the plan. None -> the no-secret job_seed fallback.
         key_provider: KeyProvider | None = None,
