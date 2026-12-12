@@ -33,6 +33,10 @@ _SEED = b"\x00" * 8
 # The pandas route in these comparisons is keyed by the shared throwaway secret, so the
 # internal helpers (which default to job_seed) are given that same key explicitly.
 _KEY = THROWAWAY_KEY_PROVIDER.mask_key()
+# These plans leave payload columns undeclared on purpose; state `warn` instead of leaning on the
+# pre-GA default, which flips to `error` at GA.
+_UNDECLARED_PAYLOAD_POLICY = "warn"
+
 _REG = get_default_registry()
 _NS = NamespaceRegistry(bindings=())
 
@@ -231,6 +235,7 @@ def test_child_fail_join_matches_pandas_fk_output(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
     assert out.to_pydict() == pandas.outputs["orders"].to_pydict()
 
@@ -270,6 +275,7 @@ def test_run_fk_out_of_core_matches_pandas_outputs(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -277,6 +283,7 @@ def test_run_fk_out_of_core_matches_pandas_outputs(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert out.outputs["customers"].to_pydict() == pandas.outputs["customers"].to_pydict()
@@ -398,6 +405,7 @@ def test_run_fk_out_of_core_sink_writes_interleaved_in_topo_order(tmp_path, monk
         relationship_graph=graph,
         sink=RecordingSink(),
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert events == [
@@ -422,6 +430,7 @@ def test_run_fk_out_of_core_sink_output_matches_in_memory_output(tmp_path) -> No
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work-mem",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
     run_fk_out_of_core(
         plan,
@@ -431,6 +440,7 @@ def test_run_fk_out_of_core_sink_output_matches_in_memory_output(tmp_path) -> No
         relationship_graph=graph,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work-sink",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
 
     for table_name in ("customers", "orders", "line_items"):
@@ -542,6 +552,7 @@ def test_run_fk_out_of_core_chain_matches_pandas(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -549,6 +560,7 @@ def test_run_fk_out_of_core_chain_matches_pandas(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert {name: table.to_pydict() for name, table in out.outputs.items()} == {
@@ -757,7 +769,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
-        unconfigured_column_policy="warn",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -765,7 +777,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
-        unconfigured_column_policy="warn",
+        unconfigured_column_policy=_UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert {name: table.to_pydict() for name, table in out.outputs.items()} == {
