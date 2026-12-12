@@ -36,12 +36,15 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.release import is_pre_ga
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    import pyarrow as pa
 
     from decoy_engine.plan._types import Plan
 
@@ -174,3 +177,22 @@ def enforce_frames_projection(
             enforce_output_projection(table, frame.columns, plan, policy, extra_known=extra)
         )
     return warnings
+
+
+def sequential_carry_candidates(
+    plan: Plan,
+    table: str,
+    frame_columns: Iterable[Any],
+    source_schema: pa.Schema,
+    policy: UnconfiguredColumnPolicy | None,
+) -> list[str]:
+    """The source columns the sequential assembler may carry as stored.
+
+    Under `warn` every source field, as before. Where undeclared columns are refused, the frame's
+    columns plus any stored pandas index level the plan declares, so an undeclared index is never
+    emitted and a declared one is never lost.
+    """
+    if effective_policy(policy) != "error":
+        return list(source_schema.names)
+    declared_index = stored_index_fields(source_schema) & known_output_columns(plan, table)
+    return [*(str(c) for c in frame_columns), *sorted(declared_index)]

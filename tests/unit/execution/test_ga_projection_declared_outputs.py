@@ -95,7 +95,7 @@ def test_an_ordinary_column_named_like_the_index_field_is_refused() -> None:
 
 def test_under_explicit_warn_the_sequential_route_still_carries_the_stored_index() -> None:
     from decoy_engine.execution import PandasExecutionAdapter
-    from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+    from decoy_engine.relationships import NamespaceBinding, NamespaceRegistry
 
     emitted: dict[str, pa.Table] = {}
     result = PandasExecutionAdapter().run_sequential(
@@ -111,3 +111,21 @@ def test_under_explicit_warn_the_sequential_route_still_carries_the_stored_index
     assert emitted["t"].column_names == ["a", "g"]
     assert emitted["t"].column("g").to_pylist() == [10, 20, 30]
     assert result.warnings
+
+
+def test_a_declared_passthrough_index_level_is_kept_under_error() -> None:
+    plan = ws.plan([("a", ws.seed("redact")), ("g", ws.seed("passthrough"))])
+    out = ws.run_sequential(plan, _indexed(a=["x", "y", "z"]), bound=(("a",),), policy="error")
+    assert out.column_names == ["a", "g"]
+    assert out.column("g").to_pylist() == [10, 20, 30]
+
+
+def test_a_derive_target_is_not_reported_as_undeclared_under_warn(tmp_path: Path) -> None:
+    table = pa.table({"id": pa.array([-2, 1, 3]), "s": ["a", "b", "c"]})
+    cfg = single_table_config(
+        tmp_path, table, transforms=[{"op": "derive", "column": "d", "expression": "abs(id)"}]
+    )
+    cfg["global_settings"]["unconfigured_column_policy"] = "warn"
+    result = run_pipeline(cfg, {"t": table}, engine_version=ENGINE_VERSION)
+    assert result.outputs["t"].column("d").to_pylist() == [2, 1, 3]
+    assert [w for w in result.warnings if w.code == "undeclared_output_columns"] == []
