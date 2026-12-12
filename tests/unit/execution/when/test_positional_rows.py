@@ -49,7 +49,7 @@ SOURCES = {"stored_dup": _dup_source, "stepped": _stepped_source}
 
 # Captured on main at 8ee461e0f with the same fixtures and a plain `redact` on `email`:
 # (field names, field types, values by column). The sequential route carries a stored index field
-# (V2-LOG `SEQ-INDEX-PASSTHROUGH`); the full-frame route drops it.
+# on main (V2-LOG `SEQ-INDEX-PASSTHROUGH`); RG-GA-1b0 made it drop it, as full-frame does.
 FROZEN: dict[tuple[str, str], tuple[list[str], list[str], dict[str, list[Any]]]] = {
     ("stored_dup", "single"): (
         ["email", "note", "val"],
@@ -57,14 +57,9 @@ FROZEN: dict[tuple[str, str], tuple[list[str], list[str], dict[str, list[Any]]]]
         {"email": ["REDACTED"] * 2, "note": ["n0", "n1"], "val": [10, 20]},
     ),
     ("stored_dup", "sequential"): (
-        ["email", "note", "val", "__index_level_0__"],
-        ["string", "string", "int64", "int64"],
-        {
-            "email": ["REDACTED"] * 2,
-            "note": ["n0", "n1"],
-            "val": [10, 20],
-            "__index_level_0__": [7, 7],
-        },
+        ["email", "note", "val"],
+        ["string", "string", "int64"],
+        {"email": ["REDACTED"] * 2, "note": ["n0", "n1"], "val": [10, 20]},
     ),
     ("stepped", "single"): (
         ["email", "note", "val"],

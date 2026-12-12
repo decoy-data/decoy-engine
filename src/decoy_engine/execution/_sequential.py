@@ -168,6 +168,7 @@ from decoy_engine.execution._transactional_sink import (
     TransactionalSink,
     _CallableSinkAdapter,
 )
+from decoy_engine.execution._transforms_gate import surviving_derived_targets
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline._validation_point import judge_table, judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
@@ -499,9 +500,11 @@ def run_sequential(
                     table_from_pandas_keeping_source_types(
                         frames[table],
                         src,
+                        # The frame's columns, as in full-frame: a stored pandas index lives in
+                        # `kept_index`, not the frame, so the assembler drops it from the output.
                         untouched_columns(
                             nodes_by_table.get(table, ()),
-                            src.column_names,
+                            frames[table].columns,
                             registry,
                             graph.edges,
                             table,
@@ -527,7 +530,11 @@ def run_sequential(
                 # is no generate-echo table to exempt here.
                 warnings.extend(
                     enforce_output_projection(
-                        table, out.column_names, plan, unconfigured_column_policy
+                        table,
+                        out.column_names,
+                        plan,
+                        unconfigured_column_policy,
+                        extra_known=surviving_derived_targets(config, table),
                     )
                 )
 

@@ -12,7 +12,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.config import generate_columns_of, post_scan_resident_reason
+from decoy_engine.config import (
+    DERIVED_ORIGIN,
+    final_bindings,
+    generate_columns_of,
+    parse_ops,
+    post_scan_resident_reason,
+)
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reasons import ReasonCode
 from decoy_engine.validators import resident_route_reason
@@ -25,7 +31,9 @@ __all__ = [
     "post_scan_resident_for",
     "reject_any_per_table_transforms",
     "reject_per_table_transforms",
+    "surviving_derived_targets",
     "transform_bearing_mask_tables",
+    "transform_declared_outputs",
 ]
 
 
@@ -50,6 +58,25 @@ def transform_bearing_mask_tables(config: Mapping[str, Any]) -> frozenset[str]:
         and isinstance(entry.get("name"), str)
         and _is_transform_bearing_mask(entry)
     )
+
+
+def surviving_derived_targets(config: Mapping[str, Any], table: str) -> frozenset[str]:
+    """Columns bound to a derived value after the table's ordered ops.
+
+    The one reading of the transform lineage (`final_bindings`) for "which derive targets
+    reach the output": a dropped-then-derived name survives, a derived-then-dropped name is
+    gone. Admission and the output-projection check both read it here.
+    """
+    ops = parse_ops((find_table_config(config, table) or {}).get("transforms") or [])
+    return frozenset(col for col, origin in final_bindings([], ops) if origin == DERIVED_ORIGIN)
+
+
+def transform_declared_outputs(config: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """Per mask table, the derive targets the output projection counts as declared outputs."""
+    return {
+        table: surviving_derived_targets(config, table)
+        for table in sorted(transform_bearing_mask_tables(config))
+    }
 
 
 def reject_per_table_transforms(config: Mapping[str, Any], *, table: str, route: str) -> None:

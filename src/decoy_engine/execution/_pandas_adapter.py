@@ -173,6 +173,7 @@ class PandasExecutionAdapter:
         namespace_registry: NamespaceRegistry,
         unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
         generate_output_tables: frozenset[str] = frozenset(),
+        transform_outputs: Mapping[str, frozenset[str]] | None = None,
         key_provider: KeyProvider | None = None,
         row_offset: int = 0,
         code_set_records: Mapping[tuple[str, str], object] | None = None,
@@ -323,7 +324,11 @@ class PandasExecutionAdapter:
             if t not in generate_output_tables:
                 warnings.extend(
                     enforce_output_projection(
-                        t, frames[t].columns, plan, unconfigured_column_policy
+                        t,
+                        frames[t].columns,
+                        plan,
+                        unconfigured_column_policy,
+                        extra_known=(transform_outputs or {}).get(t, frozenset()),
                     )
                 )
 
