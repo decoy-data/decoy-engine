@@ -35,7 +35,7 @@ from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import declare_rest
-from tests.perf_fixtures.fk_relational import build_fk_relational
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY, build_fk_relational
 
 _AGE = ["2020-01-10", "2020-01-20", "2020-01-30", "2020-02-10", "2020-02-20", "badX"]
 # `age` is a date column read by date_shift: it is the format_error source of these fixtures.
@@ -389,6 +389,7 @@ def test_quarantine_enabled_but_no_triggers_runs_clean() -> None:
         relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
         namespace_registry=fx.namespace_registry,
         quarantine_config={"enabled": True, "triggers": []},
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     assert set(seq.outputs)  # completed, no fail-closed ValueError
 
@@ -600,7 +601,12 @@ def test_multi_table_quarantine_keeps_both_tables_entries(tmp_path: Path) -> Non
 
 def _full_frame(adapter, plan, sources, graph, ns, registry):
     return adapter.run(
-        plan, sources, registry=registry, relationship_graph=graph, namespace_registry=ns
+        plan,
+        sources,
+        registry=registry,
+        relationship_graph=graph,
+        namespace_registry=ns,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
 
@@ -617,6 +623,7 @@ def test_byte_parity_with_full_frame(policy) -> None:
         registry=fx.registry,
         relationship_graph=graph,
         namespace_registry=fx.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     assert set(seq.outputs) == set(full.outputs)
     for table in full.outputs:
@@ -634,6 +641,7 @@ def test_fail_policy_aborts(tmp_path: Path) -> None:
             registry=fx.registry,
             relationship_graph=fx.graph(OrphanPolicy.FAIL),
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
     assert exc.value.code == "orphan_fk_violation"
 
@@ -660,6 +668,7 @@ def test_callable_sink_streams_each_table_once(tmp_path: Path) -> None:
         relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
         namespace_registry=fx.namespace_registry,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     assert set(seen) == set(fx.sources)
     assert res.outputs == {}
@@ -695,6 +704,7 @@ def test_keyed_mask_differs_from_unkeyed(tmp_path: Path) -> None:
         registry=fx.registry,
         relationship_graph=graph,
         namespace_registry=fx.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     keyed = adapter.run_sequential(
         fx.plan,
@@ -704,6 +714,7 @@ def test_keyed_mask_differs_from_unkeyed(tmp_path: Path) -> None:
         relationship_graph=graph,
         namespace_registry=fx.namespace_registry,
         key_provider=SecretKeyProvider(b"a-strong-32B+-managed-secret-value!!", key_version="v1"),
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     # The masked parent key column must change under a real secret.
     assert not keyed.outputs["parent"].equals(unkeyed.outputs["parent"])
@@ -812,6 +823,7 @@ def test_result_reports_conversion_and_timings(tmp_path: Path) -> None:
         registry=fx.registry,
         relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
         namespace_registry=fx.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     # boundary_conversion_ms is accumulated from real (small, positive) Arrow
     # <-> pandas conversions: strictly > 0 (catches a dropped kwarg / None),

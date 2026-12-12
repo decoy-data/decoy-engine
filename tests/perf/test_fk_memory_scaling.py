@@ -24,7 +24,7 @@ import pytest
 
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.relationships._graph import OrphanPolicy
-from tests.perf_fixtures.fk_relational import build_fk_relational
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY, build_fk_relational
 
 pytestmark = pytest.mark.perf
 
@@ -44,6 +44,7 @@ def _mask(fixture, policy):
         registry=fixture.registry,
         relationship_graph=fixture.graph(policy),
         namespace_registry=fixture.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
 
