@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -88,7 +88,7 @@ def run(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
-    unconfigured_column_policy: str | None = None,
+    unconfigured_column_policy: Literal["warn", "error"] | None = None,
 ) -> pa.Table:
     """`run` over one table with `nm` bound to each column tuple in `bound` of table `t`."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
@@ -152,7 +152,7 @@ def run_sequential(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
-    unconfigured_column_policy: str | None = None,
+    unconfigured_column_policy: Literal["warn", "error"] | None = None,
 ) -> pa.Table:
     """`run_sequential` over one table `t`, collected through a callable sink."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
