@@ -146,6 +146,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
     table: str,
     declared_fk_dtypes: dict[str, str],
     hash_fk_key_columns: frozenset[str] | set[str] = frozenset(),
+    remap_fk_key_columns: frozenset[str] | set[str] | None = None,
 ) -> None:
     """Fail closed when a chunk's REAL FK key dtype family disagrees with the
     dtype the config DECLARED for that column (DE-10 residual, LOW), and --
@@ -176,7 +177,12 @@ def reject_mismatched_chunked_fk_declared_dtype(
     FK key elsewhere on the same table) still gets the family check above, just
     not this narrower exact-dtype rule -- predicate 12 is specific to the
     hash-only cascade-safety fix, not every chunk-safe strategy.
+
+    `remap_fk_key_columns` (from `_chunked_fk_runtime.fk_remap_key_columns_for_table`) scopes
+    the REMAP key pair check to hash columns on at least one REMAP edge. `None` holds every
+    hash FK key to it.
     """
+    remap_columns = hash_fk_key_columns if remap_fk_key_columns is None else remap_fk_key_columns
     for column, declared_dtype in declared_fk_dtypes.items():
         if column not in chunk.column_names:
             continue
@@ -235,9 +241,12 @@ def reject_mismatched_chunked_fk_declared_dtype(
         if column in hash_fk_key_columns:
             _reject_unsafe_hash_fk_key_real_type(table, column, real_type)
             # The gate judged the DECLARED pair; the real type must key like the declared one,
-            # so a real pair is the judged pair on both sides of the edge.
+            # so a real pair is the judged pair on both sides of the edge. Only a REMAP edge
+            # judges a pair.
             declared_type = declared_fk_arrow_type(declared_dtype)
-            if declared_type is None or not remap_type_holds(declared_type, real_type):
+            if column in remap_columns and (
+                declared_type is None or not remap_type_holds(declared_type, real_type)
+            ):
                 raise ExecutionError(
                     code=reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH,
                     message=(

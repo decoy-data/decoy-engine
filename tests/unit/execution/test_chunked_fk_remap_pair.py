@@ -91,6 +91,20 @@ def test_real_chunk_type_must_hold_the_judged_type() -> None:
     assert caught.value.code == reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH
 
 
+def test_parent_of_a_fail_edge_is_not_held_to_the_remap_pair() -> None:
+    # decimal64 hashes but is not a REMAP key class; a `fail` edge never remaps its keys.
+    both = base._fk_config(
+        parent_dtype="decimal64(9, 2)", child_dtype="decimal64(9, 2)", orphan_policy="fail"
+    )
+    parent = pa.table({"id": pa.array([Decimal(_VALUE)], type=pa.decimal64(9, 2))})
+    (masked,) = list(_chunked(both, [parent], "customers", parent.schema))
+    assert masked.column("id").to_pylist() != [Decimal(_VALUE)]
+    remap = base._fk_config(parent_dtype="decimal64(9, 2)", child_dtype="decimal64(9, 2)")
+    with pytest.raises(ExecutionError) as caught:
+        next(iter(_chunked(remap, [parent], "customers", parent.schema)))
+    assert caught.value.code == reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH
+
+
 def test_identical_pair_keeps_referential_integrity() -> None:
     both = base._fk_config(parent_dtype="decimal128(10, 2)", child_dtype="decimal128(10, 2)")
     parent, child = _decimals(10, "id"), _decimals(10, "customer_id")

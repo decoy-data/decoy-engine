@@ -37,6 +37,7 @@ from ._chunked_fk_dtype import (
 from ._chunked_fk_runtime import (
     fk_hash_strategy_columns_for_table,
     fk_passthrough_columns_for_table,
+    fk_remap_key_columns_for_table,
 )
 from ._chunked_profile import profile_input
 from ._guards import reject_gated_hash_on_integer
@@ -75,6 +76,7 @@ class OraclePreflightState:
     guard_passthrough_fk_columns: Any = None
     declared_fk_dtypes: Any = None
     hash_fk_key_columns: Any = None
+    remap_fk_key_columns: Any = None
     # `run_mask_chunked` only (revision 9): which passthrough columns never enter pandas.
     carry: Any = None
     # The plan's work order, compiled once in preflight; the mixed route splits it per table.
@@ -336,6 +338,7 @@ def _oracle_preflight_admitted(
     # Predicate 12's real stage is scoped to hash-strategy FK columns, not every
     # chunk-safe strategy the family guard covers.
     hash_fk_key_columns = fk_hash_strategy_columns_for_table(config, table)
+    remap_fk_key_columns = fk_remap_key_columns_for_table(config, table)
     if adapter is None:
         adapter = PandasExecutionAdapter()
     # The chunked route always ingests through pandas, so the guard always applies.
@@ -372,6 +375,7 @@ def _oracle_preflight_admitted(
         guard_passthrough_fk_columns=guard_passthrough_fk_columns,
         declared_fk_dtypes=declared_fk_dtypes,
         hash_fk_key_columns=hash_fk_key_columns,
+        remap_fk_key_columns=remap_fk_key_columns,
         carry=carry,
         work_order=compiled_order[0],
     )

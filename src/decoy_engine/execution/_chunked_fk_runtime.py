@@ -99,6 +99,26 @@ def fk_hash_strategy_columns_for_table(config: dict[str, Any], table: str) -> se
     return hash_columns
 
 
+def fk_remap_key_columns_for_table(config: dict[str, Any], table: str) -> set[str]:
+    """Every FK endpoint column on `table` that takes part in at least one REMAP edge.
+
+    Only these columns are held to the REMAP key pair rule: a relationship whose policy is
+    `fail`, `warn` or `preserve` never mints a remapped key, so its endpoints are judged by
+    hash safety alone.
+    """
+    columns: set[str] = set()
+    for rel_entry in config.get("relationships") or []:
+        if not isinstance(rel_entry, dict) or rel_entry.get("orphan_policy") != "remap":
+            continue
+        parent_info = rel_entry.get("parent") or {}
+        if isinstance(parent_info, dict) and parent_info.get("table") == table:
+            columns.update(c for c in parent_info.get("columns") or [] if isinstance(c, str))
+        for child_info in rel_entry.get("children") or []:
+            if isinstance(child_info, dict) and child_info.get("table") == table:
+                columns.update(c for c in child_info.get("columns") or [] if isinstance(c, str))
+    return columns
+
+
 def fk_passthrough_columns_for_table(config: dict[str, Any], table: str) -> set[str]:
     """Every FK-relevant column on `table` admitted onto the chunked route
     under a `passthrough` strategy -- the MEDIUM #4 / BLOCKER #2 gap set (see

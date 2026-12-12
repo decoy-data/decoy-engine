@@ -92,6 +92,7 @@ def oracle_chunk_step(
             table=table,
             declared_fk_dtypes=state.declared_fk_dtypes,
             hash_fk_key_columns=state.hash_fk_key_columns,
+            remap_fk_key_columns=state.remap_fk_key_columns,
         )
     # These source columns must stay a chunk-stable string on every chunk,
     # not just the first (the iterable's dtype can drift).
