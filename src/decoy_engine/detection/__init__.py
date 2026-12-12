@@ -21,7 +21,13 @@ from decoy_engine.detection._span_overlap import resolve_span_overlaps
 from decoy_engine.detection.detectors import REGISTERED_DETECTORS, Span
 from decoy_engine.detection.domains import DOMAIN_BY_DETECTOR, Domain, domain_for
 from decoy_engine.detection.name_hints.loader import load_name_hint_terms
-from decoy_engine.detection.ner import NerUnavailableError
+from decoy_engine.detection.ner import (
+    DEFAULT_NER_MODEL,
+    NER_MODEL_WHEELS,
+    NerSurface,
+    NerUnavailableError,
+    resolve_ner_model,
+)
 from decoy_engine.detection.types import (
     CustomDetectorSpec,
     DetectionSignal,
@@ -31,8 +37,10 @@ from decoy_engine.detection.types import (
 )
 
 __all__ = [
+    "DEFAULT_NER_MODEL",
     "DOMAIN_BY_DETECTOR",
     "NAME_HINT_GATED_DETECTORS",
+    "NER_MODEL_WHEELS",
     "REGISTERED_DETECTORS",
     "ClippedSpan",
     "CustomDetectorSpec",
@@ -44,6 +52,7 @@ __all__ = [
     "ModelStatus",
     "ModelUnavailableError",
     "NerRate",
+    "NerSurface",
     "NerUnavailableError",
     "RateBucket",
     "Span",
@@ -57,5 +66,6 @@ __all__ = [
     "ner_status",
     "qualified",
     "refuse",
+    "resolve_ner_model",
     "resolve_span_overlaps",
 ]

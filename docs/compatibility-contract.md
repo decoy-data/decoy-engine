@@ -1540,6 +1540,13 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   refused at load, before any row is read, where it used to run on sm's 0.211. A model that is
   absent or incompatible keeps its own earlier reason. `text_redact` and `text_mask` `ner` columns
   read no rate and are not refused for any model name.
+  SCAN-ML-MD M-A (2026-12): `decoy_engine.detection` also exports `DEFAULT_NER_MODEL`,
+  `NER_MODEL_WHEELS`, `NerSurface` and `resolve_ner_model`, so a caller reads the default and the
+  wheel pins from the engine instead of copying them. Additive; no value changes. The default stays
+  `en_core_web_sm`. A user who wants md names `en_core_web_md` (`pre_scan.ner_model`,
+  `post_scan.ner_model`, `provider_config.ner.model`); a post-scan dismissal is keyed by the model
+  that made the finding. The four names carry no stability tier yet: they stay at the package
+  default (internal) until the release freeze locks them.
 - **CLI:** verb names, flag names, and the exit-code contract (0 ok, 1
   validation/usage, 2 deprecated-shim, 3 runtime).
 - **Config:** the `pipeline.yaml` schema. An old config must keep validating and
