@@ -38,6 +38,7 @@ def _run(
     *,
     counts: dict[tuple[str, str], tuple[int, int]] | None = None,
     dropped: frozenset[str] = frozenset(),
+    formatted: frozenset[tuple[str, str]] = frozenset(),
 ) -> Any:
     plan = SimpleNamespace(
         seed_envelope=SeedEnvelope(
@@ -59,6 +60,7 @@ def _run(
             "post_validation_skip": [n for n, _ in SCANS if n not in {"leakage", "sampled_values"}],
         },
         cast_dropped_tables=dropped,
+        cast_formatted_columns=formatted,
     )
 
 
@@ -118,3 +120,17 @@ def test_fresh_text_strategy_keeps_samples_minus_source_values() -> None:
         counts={("t", "c"): (2, 1)},
     )
     assert summary.sampled_values == {"t.c": ["Cy"]}
+
+
+def test_column_rendered_by_a_declared_format_is_withheld_with_its_reason() -> None:
+    summary = _run(
+        "faker",
+        pa.array(["Al", "Bo"]),
+        pa.array(["Cy", "Di"]),
+        counts={("t", "c"): (2, 0)},
+        formatted=frozenset({("t", "c")}),
+    )
+    assert summary.sampled_values == {}
+    notes = _withheld(summary)
+    assert len(notes) == 1
+    assert notes[0].detail["reason"] == "output_formatted"

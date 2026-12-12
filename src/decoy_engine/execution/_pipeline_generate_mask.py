@@ -77,6 +77,8 @@ class GenerateMaskStepResult:
     inputs_streamed: bool
     # Generation-side `QualityWarning`s (the fidelity gate), ahead of `mask_warnings` in the result.
     generate_warnings: tuple[Any, ...] = ()
+    # True when the mask ran chunked or split by table: no handler recorded own-row counts.
+    mask_bounded: bool = False
     # Own-row counts the full-frame mask recorded (see `ExecutionResult.own_row_counts`).
     mask_own_row_counts: dict[tuple[str, str], tuple[int, int]] = dataclasses.field(
         default_factory=dict
@@ -390,6 +392,7 @@ def run_generate_and_mask_steps(
         mask_quality_metrics=mask_quality_metrics,
         mask_row_errors=mask_row_errors,
         mask_own_row_counts=mask_own_row_counts,
+        mask_bounded=split is not None or route_chunked,
         fidelity_reports=fidelity_reports,
         sources=sources,
         inputs_streamed=bool(sources) and all(isinstance(v, LazySource) for v in sources.values()),

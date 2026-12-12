@@ -250,6 +250,7 @@ _PINNED_RUN_CALLS = frozenset(
         "declared_date_shift_columns",
         "ctx.code_set_corpora_metrics",
         "ctx.date_preserve_metrics",
+        "ctx.own_row_counts.items",
         "source_snapshot_columns",
         "dict",
         "drain_row_errors",

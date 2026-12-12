@@ -106,3 +106,24 @@ def test_date_shift_offsets_record_eligible_and_unchanged_rows() -> None:
         column="d",
     )
     assert ctx.own_row_counts[("t", "d")] == [3, 3]
+
+
+def test_every_column_books_an_entry_even_when_no_row_is_selected() -> None:
+    ctx = _ctx()
+    df = pd.DataFrame({"a": ["x", "y"], "g": ["no", "no"]})
+    run_with_when_gate(_Copy(), df, "a", _seed("g == 'yes'"), ctx)  # type: ignore[arg-type]
+    assert ctx.own_row_counts[("t", "a")] == [0, 0]
+
+
+def test_a_zero_row_frame_books_an_entry() -> None:
+    ctx = _ctx()
+    df = pd.DataFrame({"a": pd.Series([], dtype=object)})
+    run_with_when_gate(_Fresh(), df, "a", _seed(), ctx)  # type: ignore[arg-type]
+    assert ctx.own_row_counts[("t", "a")] == [0, 0]
+
+
+def test_positional_execution_result_still_fills_quarantine_access() -> None:
+    from decoy_engine.execution._adapter import ExecutionResult
+
+    result = ExecutionResult({}, (), 0.0, (), {}, {}, (), "token")  # type: ignore[arg-type]
+    assert result.quarantine_access == "token"

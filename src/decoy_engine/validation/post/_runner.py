@@ -64,6 +64,7 @@ class PostValidationRunner:
         config: dict[str, Any],
         full_sources: Mapping[str, pa.Table] | None = None,
         cast_dropped_tables: Collection[str] = (),
+        cast_formatted_columns: Collection[tuple[str, str]] = (),
     ) -> QualitySummary | None:
         """Scan the masked output if `post_validation` is on, else return None.
 
@@ -130,6 +131,8 @@ class PostValidationRunner:
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         summary = _merge(outcomes, execution_result.warnings, elapsed_ms)
+        if not summary.sampled_values:
+            return summary
         # Samples leave here only through the filter, so no caller can forward them unfiltered.
         kept, withheld = filter_samples(
             summary.sampled_values,
@@ -137,6 +140,7 @@ class PostValidationRunner:
             outputs=execution_result.outputs,
             sources=sources if full_sources is None else full_sources,
             dropped_tables=cast_dropped_tables,
+            formatted_columns=cast_formatted_columns,
         )
         return replace(
             summary,

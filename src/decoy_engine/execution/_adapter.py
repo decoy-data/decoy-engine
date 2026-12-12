@@ -77,9 +77,6 @@ class ExecutionResult:
     # table-attributed by the adapter's drain point. Additive; default empty
     # tuple leaves every existing ExecutionResult construction unchanged.
     row_errors: tuple[RowErrorRecord, ...] = ()
-    # Own-row counts for the post-run leakage scan, keyed (table, column): `(compared, identical)`
-    # for faker, `(eligible, unchanged)` for date_shift. Empty on a route that records none.
-    own_row_counts: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
     # F06: the serializable, value-free token that opens this run's protected quarantine
     # artifact. None when no row was quarantined. Hidden from repr and never serialized into
     # evidence, because possessing it is the read right.
@@ -92,6 +89,9 @@ class ExecutionResult:
     # none it needs is available; a registered code only. Hidden from repr, not compared and
     # never written to a document: the CLI prints it, the result document does not carry it.
     native_fallback_code: str | None = field(default=None, repr=False, compare=False)
+    # Own-row counts for the post-run leakage scan, keyed (table, column): `(compared, identical)`
+    # for faker, `(eligible, unchanged)` for date_shift. Empty on a route that records none.
+    own_row_counts: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
 
     @property
     def output(self) -> pa.Table:

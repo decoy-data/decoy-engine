@@ -32,6 +32,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._planner import AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT
 from decoy_engine.generation.pool import QualityWarning
 from decoy_engine.internal.pandas_compat import arrow_to_frame_pair
@@ -243,6 +244,8 @@ def compute_post_validation(
     post_validation_sample_size: int,
     post_validation_enforce: bool,
     cast_dropped_tables: frozenset[str] = frozenset(),
+    cast_formatted_columns: frozenset[tuple[str, str]] = frozenset(),
+    mask_bounded: bool = False,
 ) -> None:
     """A1: opt-in, default-OFF post-execution scan suite wired into the run path.
 
@@ -282,6 +285,13 @@ def compute_post_validation(
     """
     if not post_validation:
         return
+    if mask_bounded:
+        # Routing declines the chunked and split lanes for an opted-in job; one that got here
+        # anyway has no own-row counts, so the scan would pass or fail on nothing.
+        raise ExecutionError(
+            code=reasons.runtime.STREAMING_UNAVAILABLE,
+            message="post_validation cannot read a chunked or split run; routing should have declined it.",
+        )
     from decoy_engine.validation.post import PostValidationRunner
 
     aligned_sources = _align_sources_to_output(sources, quarantine_row_mask)
@@ -291,6 +301,7 @@ def compute_post_validation(
         sources=aligned_sources,
         full_sources=sources,
         cast_dropped_tables=cast_dropped_tables,
+        cast_formatted_columns=cast_formatted_columns,
         profile=profile,
         registry=registry,
         relationship_graph=relationship_graph,

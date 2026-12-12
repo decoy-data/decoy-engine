@@ -551,6 +551,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         table_kinds=ctx.table_kinds,
         prepared_tables=ctx.prepared.prepared,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
+        post_validation=ctx.post_validation,
     )
     ooc_declined = out_of_core_declined(
         ctx.config,

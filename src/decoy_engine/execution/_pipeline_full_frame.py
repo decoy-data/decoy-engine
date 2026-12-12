@@ -288,6 +288,10 @@ def _run_full_frame(
             cast_dropped_tables=(
                 cast_run.rows_dropped_tables() if cast_run is not None else frozenset()
             ),
+            cast_formatted_columns=(
+                cast_run.formatted_columns() if cast_run is not None else frozenset()
+            ),
+            mask_bounded=step.mask_bounded,
         )
         # Before the cast run seals and before the commit: a block commits nothing. An executor
         # called outside `execute_route` has no bound gate.

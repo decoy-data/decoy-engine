@@ -696,3 +696,74 @@ class TestLoaderBackedFullFrame:
         # pk_uniqueness hard-fails. Empty outputs would leave failed_checks empty.
         assert r.quality_metrics["quality_summary"]["failed_checks"] == ("pk_uniqueness",)
         assert [c["code"] for c in r.quality_metrics["failed_checks"]] == ["pk_uniqueness"]
+
+
+class TestChunkAndSplitDeclineForPostValidation:
+    def test_chunk_route_declines_with_the_post_validation_reason(self) -> None:
+        from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
+        from decoy_engine.execution._pipeline_chunk_route import decide_chunk_route
+
+        with collect_refusals():
+            out = decide_chunk_route(
+                {},
+                plan=None,  # type: ignore[arg-type]
+                registry=None,  # type: ignore[arg-type]
+                graph=None,  # type: ignore[arg-type]
+                substrate="pandas",
+                caller_sources={},
+                auto_chunk_threshold_rows=1,
+                explain_plan=False,
+                auto_chunk=True,
+                has_mask_table=True,
+                table_kinds={},
+                prepared_tables=frozenset(),
+                post_validation=True,
+            )
+            refused = refusal_for("chunked")
+        assert out == (None, False, {})
+        assert refused is not None and refused["code"] == "post_validation_requested"
+
+    def test_multi_table_split_declines_with_the_post_validation_reason(self) -> None:
+        from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
+        from decoy_engine.execution._pipeline_multi_table import decide_multi_table_split
+
+        with collect_refusals():
+            split = decide_multi_table_split(
+                {},
+                plan=None,  # type: ignore[arg-type]
+                registry=None,  # type: ignore[arg-type]
+                graph=None,  # type: ignore[arg-type]
+                substrate="pandas",
+                caller_sources={},
+                table_kinds={},
+                auto_chunk=True,
+                auto_chunk_threshold_rows=1,
+                dispatcher_enabled=True,
+                split_enabled=True,
+                vault_writer_present=False,
+                post_validation=True,
+            )
+            refused = refusal_for("multi_table_split")
+        assert split is None
+        assert refused is not None and refused["code"] == "post_validation_requested"
+
+    def test_clean_faker_job_over_the_chunk_threshold_runs_full_frame_and_passes(
+        self, tmp_path: Path
+    ) -> None:
+        cfg, src = _single_mask_config(
+            tmp_path,
+            column="email",
+            strategy="faker",
+            provider_config={},
+            values=[f"user{i}@x.com" for i in range(20)],
+        )
+        r = run_pipeline(
+            cfg,
+            sources=src,
+            engine_version=_ENGINE_VERSION,
+            post_validation=True,
+            auto_chunk_threshold_rows=1,
+        )
+        assert "leakage" not in r.quality_metrics["quality_summary"]["failed_checks"]
+        assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        assert "post_validation_requested" in r.quality_metrics["auto_chunk"]["reason"]

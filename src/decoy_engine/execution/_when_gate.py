@@ -83,6 +83,13 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 
+def _book_own_rows(ctx: StrategyContext, column: str, compared: int, identical: int) -> None:
+    """Add own-row counts to the context; a hand-built test double without the hook books none."""
+    book = getattr(ctx, "record_own_row", None)
+    if book is not None:
+        book(column, compared, identical)
+
+
 def _faker_source_cells(df: pd.DataFrame, column: str, ctx: StrategyContext) -> Any:
     """The column's source cells before a faker run: exact Arrow integers when the frame widened
     them, else a copy of the frame column. None when the column is not in the frame."""
@@ -119,7 +126,7 @@ def _record_faker_own_rows(
         facts = identity_facts(src, out)
     except (CellNotComparableError, UnreadableCellError, ValueError, pa.ArrowException):
         return
-    ctx.record_own_row(column, facts.comparable, facts.identical)
+    _book_own_rows(ctx, column, facts.comparable, facts.identical)
 
 
 def _remap_gated_row_errors(
@@ -567,6 +574,9 @@ def run_with_when_gate(
     passing-through a misconfigured gate.
     """
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
+    # Every column books an entry, so "ran on no row" (an empty selection, all sentinels, no
+    # rows) reads as zero rows compared and not as a column the scan never saw.
+    _book_own_rows(ctx, column, 0, 0)
     own_rows = plan.strategy == "faker"
     before = _faker_source_cells(df, column, ctx) if own_rows else None
     if plan.when is None:
@@ -591,8 +601,6 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     if not positions.size:
-        if own_rows:
-            ctx.record_own_row(column, 0, 0)
         return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept

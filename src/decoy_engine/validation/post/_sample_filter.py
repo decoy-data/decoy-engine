@@ -8,7 +8,8 @@ keeps its samples only when that assumption can be shown from facts the run alre
 2. the type is hashable and not text, or the strategy is on `FRESH_TEXT_STRATEGIES`, whose text
    output is new by construction (a text column under any other strategy, such as `date_shift`
    on text or `top_code`, can echo a source cell as text);
-3. no row of the table was removed by a parse or format quarantine, because a dropped row's
+3. the column is not rendered by a declared `output_format` afterwards (`output_formatted`);
+4. no row of the table was removed by a parse or format quarantine, because a dropped row's
    source value is then missing from the source the filter reads.
 
 Any other column drops its samples and adds one count-only note. A kept column still loses any
@@ -38,10 +39,17 @@ def _unhashable(kind: pa.DataType) -> bool:
 
 
 def _withheld_reason(
-    strategy: str, table: str, src: pa.DataType, out: pa.DataType, dropped: Collection[str]
+    strategy: str,
+    table: str,
+    src: pa.DataType,
+    out: pa.DataType,
+    dropped: Collection[str],
+    formatted: bool = False,
 ) -> str | None:
     if table in dropped:
         return "rows_removed"
+    if formatted:
+        return "output_formatted"  # the declared format renders the cell after the strategy
     if src != out:
         return "types_differ"
     if _unhashable(out):
@@ -58,6 +66,7 @@ def filter_samples(
     outputs: Mapping[str, pa.Table],
     sources: Mapping[str, pa.Table],
     dropped_tables: Collection[str] = (),
+    formatted_columns: Collection[tuple[str, str]] = (),
 ) -> tuple[dict[str, list[Any]], tuple[QualityWarning, ...]]:
     """The samples a column may keep, and one count-only note per column that lost them.
 
@@ -83,7 +92,12 @@ def filter_samples(
                 continue
             src_col, out_col = src_table.column(column), out_table.column(column)
             why = why or _withheld_reason(
-                strategy, table, src_col.type, out_col.type, dropped_tables
+                strategy,
+                table,
+                src_col.type,
+                out_col.type,
+                dropped_tables,
+                (table, column) in formatted_columns,
             )
             if why is None:
                 source_values.update(v for v in src_col.to_pylist() if v is not None)

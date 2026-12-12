@@ -27,8 +27,9 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.declared_casting._eligibility import declared_route_guard
-from decoy_engine.declared_casting._refusals import note_declined, refusal_for, refusal_text
+from decoy_engine.declared_casting._refusals import note, note_declined, refusal_for, refusal_text
 
 if TYPE_CHECKING:
     from decoy_engine.execution._chunked_input import SourceFacts
@@ -57,6 +58,7 @@ def decide_chunk_route(
     prepared_tables: frozenset[str],
     stream: StreamVerdict | None = None,
     dispatcher_enabled: bool = True,
+    post_validation: bool = False,
 ) -> tuple[ExecutionPlan | None, bool, Mapping[str, SourceFacts]]:
     """Auto-chunk go/no-go + explain surfacing.
 
@@ -77,6 +79,10 @@ def decide_chunk_route(
     threshold does not apply, and the footers are captured.
     """
     if not (explain_plan or (auto_chunk and has_mask_table)):
+        return None, False, {}
+    if post_validation:
+        # The own-row counts the leakage scan reads are recorded only by the full-frame handlers.
+        note("chunked", reasons.route.POST_VALIDATION_REQUESTED)
         return None, False, {}
     _decl = declared_route_guard("chunked", plan=plan)
     if not _decl.admitted:

@@ -34,8 +34,12 @@ from __future__ import annotations
 
 from enum import Enum
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.cell_identity import CellNotComparableError, identity_facts
+from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.validation.post._scan import (
     ScanContext,
     ScanOutcome,
@@ -76,6 +80,22 @@ def _row_leaks(mode: _Mode, compared: int, identical: int) -> int:
     return identical if exceeds else 0
 
 
+def _positional_counts(
+    src_table: pa.Table, out_table: pa.Table, column: str
+) -> tuple[int, int] | None:
+    """`(comparable, identical)` of one column read by position, or None when it cannot be."""
+    if column not in src_table.column_names or column not in out_table.column_names:
+        return None
+    src, out = src_table.column(column), out_table.column(column)
+    if src.type != out.type or len(src) != len(out):
+        return None
+    try:
+        facts = identity_facts(src, out)
+    except (CellNotComparableError, UnreadableCellError, ValueError, pa.ArrowException):
+        return None
+    return facts.comparable, facts.identical
+
+
 def run_leakage(ctx: ScanContext) -> ScanOutcome:
     failed = False
     warnings: list[QualityWarning] = []
@@ -94,8 +114,21 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
         mode = _LEAK_MODE.get(strategy, _Mode.VALUE_SET)
         if mode is not _Mode.VALUE_SET:
             if (table_name, col_name) in fk_children:
-                continue  # its values come from the parent's masked key map, not the strategy
-            counts = ctx.own_row_counts.get((table_name, col_name))
+                # Its values come from the parent's masked key map, so no handler counted it:
+                # compare it position by position, as the value-reuse branch does.
+                counts = _positional_counts(src_table, out_table, col_name)
+                if counts is None:
+                    warnings.append(
+                        QualityWarning(
+                            code=reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED,
+                            provider=strategy,
+                            column=col_name,
+                            detail={"table": table_name, "reason": "fk_child_not_comparable"},
+                        )
+                    )
+                    continue
+            else:
+                counts = ctx.own_row_counts.get((table_name, col_name))
             if counts is None:
                 failed = True
                 warnings.append(

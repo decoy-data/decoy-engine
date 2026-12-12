@@ -161,6 +161,53 @@ class TestLeakageRowLevel:
         assert run_leakage(ctx).failed is True
 
 
+class TestLeakageFkChild:
+    """An FK child under a row-level strategy is compared by position (no handler counted it)."""
+
+    @staticmethod
+    def _ctx(src: list[str], out: list[str]) -> ScanContext:
+        ctx = _ctx(
+            (("a", _seed("faker")),), output=pa.table({"a": out}), source=pa.table({"a": src})
+        )
+        edge = SimpleNamespace(child_table="t", child_columns=("a",))
+        return dataclasses.replace(ctx, relationship_graph=SimpleNamespace(edges=(edge,)))  # type: ignore[arg-type]
+
+    def test_orphans_kept_above_the_ratio_report_a_leak_count_only(self) -> None:
+        src = [f"k{i}" for i in range(10)]
+        out = src[:3] + [f"m{i}" for i in range(3, 10)]  # 3 of 10 kept by the PRESERVE policy
+        outcome = run_leakage(self._ctx(src, out))
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+    def test_every_child_on_one_unchanged_parent_key_is_a_leak(self) -> None:
+        src = ["k0"] * 10
+        outcome = run_leakage(self._ctx(src, list(src)))
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 10
+
+    def test_clean_child_passes(self) -> None:
+        src = [f"k{i}" for i in range(10)]
+        assert run_leakage(self._ctx(src, [f"m{i}" for i in range(10)])).failed is False
+
+    def test_differing_types_are_not_checked_without_failing(self) -> None:
+        ctx = self._ctx(["1", "2"], ["x", "y"])
+        ctx = dataclasses.replace(ctx, sources={"t": pa.table({"a": pa.array([1, 2], pa.int64())})})
+        outcome = run_leakage(ctx)
+        assert outcome.failed is False
+        assert outcome.warnings[0].code == "leak_check_column_not_checked"
+
+
+class TestLeakageEmptySelections:
+    def test_date_shift_that_ran_on_no_row_passes_without_a_warning(self) -> None:
+        outcome = run_leakage(_counted("date_shift", {("t", "a"): (0, 0)}))
+        assert outcome.failed is False
+        assert outcome.warnings == ()
+
+    def test_faker_that_ran_on_no_row_passes(self) -> None:
+        assert run_leakage(_counted("faker", {("t", "a"): (0, 0)})).failed is False
+
+
 class TestLeakageValueReuse:
     """B1: value-reuse strategies (shuffle/categorical) re-emit source values by
     design; set-membership must NOT hard-fail them. A positional fixed-point is a
