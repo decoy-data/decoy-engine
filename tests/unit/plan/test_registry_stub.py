@@ -70,6 +70,13 @@ def test_registry_contains_exactly_documented_names() -> None:
             # GEN-PROVIDERS E3: the sex-keyed first names composite_person draws from (2)
             "person_first_name_female",
             "person_first_name_male",
+            # Edge-case providers (6).
+            "edge_case_string",
+            "edge_case_unicode",
+            "edge_case_integer",
+            "edge_case_float",
+            "edge_case_date",
+            "edge_case_datetime",
         }
     )
     assert expected == get_default_registry().known_providers()

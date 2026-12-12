@@ -64,11 +64,16 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
             "seed_instance is in the Faker adapter (providers_v2/_faker_adapter.py:224: "
             'fake.seed_instance(int.from_bytes(spec.seed, "big"))); the Mimesis adapter '
             "seeds a fresh Generic(locale, seed=int.from_bytes(spec.seed)) per batch "
-            "(providers_v2/mimesis/_adapter.py:167)."
+            "(providers_v2/mimesis/_adapter.py:167); the edge-case adapter seeds "
+            'np.random.default_rng(int.from_bytes(spec.seed, "big")) per batch and orders its '
+            "fixed catalogue by one rng.permutation per block "
+            "(providers_v2/edge_cases/_adapter.py::_rng; the generator is unseeded only when a library "
+            "caller passes no spec.seed, and the pool builder always passes one)."
         ),
         mirror_call_sites=(
             "providers_v2/_faker_adapter.py::FakerAdapter.generate_batch",
             "providers_v2/mimesis/_adapter.py::MimesisAdapter._generic",
+            "providers_v2/edge_cases/_adapter.py::_rng",
         ),
     ),
     # -- Providers_v2: synthetic-identifier adapters -------------------------

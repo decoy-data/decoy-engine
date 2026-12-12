@@ -9,15 +9,19 @@ the warning detail holds the row position only.
 from __future__ import annotations
 
 import math
+from datetime import date, datetime, timezone
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._canonical import (
     MASK_CELL_BYTES,
     MASK_MAX_DEPTH,
+    StrictJsonError,
     strict_json_read,
+    strict_json_write,
 )
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
@@ -34,7 +38,7 @@ _FAULTS: dict[str, tuple[str, str]] = {
     "out_of_range": ("mask_error", "a selected number is too long to read as an integer"),
     "child_non_finite": (
         "mask_error",
-        "a nested child returned a value that is not a finite number",
+        "a nested child returned a value that cannot be written as JSON",
     ),
 }
 
@@ -152,14 +156,59 @@ def leaf_frame(name: str, leaves: list[Any]) -> pd.DataFrame:
     return pd.DataFrame({name: leaves})
 
 
-def written_leaf(value: Any) -> tuple[Any, bool]:
-    """A child output as JSON-writable, and whether it is finite.
+def _plain(value: Any, depth: int = 0) -> Any:
+    """``value`` as plain JSON data (None, bool, int, float, str, list, dict), or ``TypeError``.
 
-    A pandas null (``None``, ``NaN``, ``pd.NA``) becomes ``None``, written as JSON ``null``. An
-    infinite float is not written: the second item is ``False`` and the caller fails the row.
+    A pandas null becomes ``None``. A float that is not finite is refused. A NumPy scalar is read
+    as its Python value. A date becomes ISO 8601 text and a timezone-aware datetime UTC ISO text,
+    the form the pool canonicalizer keys on.
+    A list or tuple, and a dict with text keys, are converted member by member, to the same
+    nesting depth a cell may have. Any other type, such as a decimal, UUID, time, duration, bytes
+    or a naive datetime, is refused.
     """
-    if isinstance(value, float) and math.isinf(value):
+    if depth > MASK_MAX_DEPTH:
+        raise TypeError("nested child output is too deep")
+    if isinstance(value, np.generic):
+        if isinstance(value, (np.datetime64, np.timedelta64, np.void)):
+            raise TypeError("unsupported NumPy scalar")
+        value = value.item()
+    if (
+        value is None
+        or value is pd.NA
+        or value is pd.NaT
+        or (isinstance(value, float) and math.isnan(value))
+    ):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TypeError("non-finite float")
+        return value
+    if isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            raise TypeError("naive datetime")
+        return value.astimezone(timezone.utc).isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (list, tuple)):
+        return [_plain(member, depth + 1) for member in value]
+    if isinstance(value, dict) and all(isinstance(key, str) for key in value):
+        return {key: _plain(member, depth + 1) for key, member in value.items()}
+    raise TypeError("unsupported child output type")
+
+
+def written_leaf(value: Any) -> tuple[Any, bool]:
+    """A child output as JSON-writable, and whether it can be written.
+
+    The one gate for what a nested child may put in a cell: ``_plain`` converts it, then the
+    engine's strict JSON writer is the check. So an integer too long to print, or a datetime the
+    UTC conversion cannot hold, is not written either. When it cannot be written the second item
+    is ``False`` and the caller fails the row with a fixed reason.
+    """
+    try:
+        plain = _plain(value)
+        strict_json_write(plain)
+    except (StrictJsonError, ValueError, OverflowError, TypeError, RecursionError):
         return value, False
-    if value is None or value is pd.NA or (isinstance(value, float) and math.isnan(value)):
-        return None, True
-    return value, True
+    return plain, True

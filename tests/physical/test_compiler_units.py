@@ -467,7 +467,19 @@ def test_registry_fingerprint_changes_with_capability_matrix(tmp_path: Path) -> 
 _FINGERPRINT_BEFORE_DRAW = "59125c9a0376ff4262b8064e9d2408256b0deb34d785b92690193d96e5450024"
 
 
-_ADDED_BY_24P_E3 = frozenset({"person_first_name_female", "person_first_name_male"})
+_ADDED_BY_24P_E3 = frozenset(
+    {
+        "person_first_name_female",
+        "person_first_name_male",
+        # EDGE-CASES.1: the six edge-case providers are one more reviewed addition.
+        "edge_case_string",
+        "edge_case_unicode",
+        "edge_case_integer",
+        "edge_case_float",
+        "edge_case_date",
+        "edge_case_datetime",
+    }
+)
 
 # Faker-backed entries carry `backend_version`, which is the installed Faker version. FAKER-MIGRATE
 # S2 moved the pin from 40.23.0 to 40.54.0, so that one field moved on every Faker entry.
@@ -479,14 +491,14 @@ _LOCALES_ADDED_BY_FAKER_40_54 = frozenset({"mk_MK", "si_LK", "sr_BA"})
 
 
 def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path: Path) -> None:
-    """The one-time move of `plan_hash` and `activation_hash` comes from five reviewed causes.
+    """The one-time move of `plan_hash` and `activation_hash` comes from six reviewed causes.
 
     The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
     2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). The registry also
     gained `person_first_name_female` and `person_first_name_male` (GEN-PROVIDERS 24p E3, plan
-    section E3). The Faker pin moved to 40.54.0 (FAKER-MIGRATE S2), which changes
+    section E3), and the six edge-case providers (EDGE-CASES.1). The Faker pin moved to 40.54.0 (FAKER-MIGRATE S2), which changes
     `backend_version` on every Faker-backed entry and adds three locales (`mk_MK`, `si_LK`,
-    `sr_BA`) to the providers that list every Faker locale. Rebuilding the fingerprint from the shipped registry without the two new names,
+    `sr_BA`) to the providers that list every Faker locale. Rebuilding the fingerprint from the shipped registry without the eight new names,
     with `draw` dropped, `lorem_text` set back to not poolable and the Faker `backend_version`
     set back to 40.23.0 and the three new locales removed, gives the digest main
     produced before all three changes, so no other provider fact moved."""

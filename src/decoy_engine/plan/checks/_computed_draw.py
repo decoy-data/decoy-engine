@@ -22,7 +22,7 @@ from decoy_engine.plan._checks import check_non_poolable_provider_with_pool_back
 from decoy_engine.plan.checks._generate_columns import _located
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
-__all__ = ["check_computed_draws", "check_pool_routing"]
+__all__ = ["check_computed_draws", "check_edge_case_cardinality", "check_pool_routing"]
 
 
 def _is_computed(provider: Any) -> bool:
@@ -72,7 +72,37 @@ def check_computed_draws(config: dict[str, Any]) -> None:
             raise _located(str(code), site.config_path, where)
 
 
+def check_edge_case_cardinality(config: dict[str, Any]) -> None:
+    """Refuse match and scale cardinality on an edge-case provider.
+
+    Its pool repeats a fixed catalogue, so a target drawn from pool slots can land on fewer distinct
+    values than asked, and a target above the catalogue size can never be met. Deterministic columns
+    skip the cardinality modes at run time, so they are not refused here.
+    """
+    from decoy_engine.contracts.value_keyed import resolve_deterministic
+    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.providers_v2.edge_cases import EdgeCaseAdapter
+
+    registry = get_default_registry()
+    for site in strategy_sites(config):
+        provider = site.provider
+        if site.strategy != "faker" or not (isinstance(provider, str) and registry.has(provider)):
+            continue
+        if not isinstance(registry.get_adapter(provider), EdgeCaseAdapter):
+            continue
+        if site.cardinality_mode in (
+            "match_source_cardinality",
+            "scale_source_cardinality",
+        ) and not resolve_deterministic(site.entry):
+            path = f"tables.{site.table}.columns.{site.column}.cardinality_mode"
+            where = f"table {site.table!r}, column {site.column!r}" + (
+                f", rule {site.rule}" if site.rule is not None else ""
+            )
+            raise _located(str(reasons.runtime.CARDINALITY_TARGET_EXCEEDS_POOL), path, where)
+
+
 def check_pool_routing(config: dict[str, Any]) -> None:
     """The pool-routing refusals as one group, so both compile entry points run the same order."""
     check_non_poolable_provider_with_pool_backend(config)
     check_computed_draws(config)
+    check_edge_case_cardinality(config)

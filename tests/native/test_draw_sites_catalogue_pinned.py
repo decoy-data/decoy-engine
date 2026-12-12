@@ -86,7 +86,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NATIVE-THREADS-DEFAULT S2d: mask.faker_nondeterministic and mask.faker_computed_position
 # move to the position_keyed_aes family (derivation text, API, call shape); FAMILIES gains that name.
 # S2e: mask.categorical_nondeterministic moves too (call site, derivation text, API, call shape).
-_CATALOGUE_DIGEST = "b3f3ead6b0259d5069758a46129f63d9143a57d06c7546527e64fd092cc765ff"
+# Re-pinned for EDGE-CASES.1: gen.pool_build_faker gains the edge-case adapter mirror call site and notes.
+_CATALOGUE_DIGEST = "1e22713dbc94b50e323806dd1e531d9f2d87f4fcdc9f823a7e9ba800d1902c16"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -171,7 +172,7 @@ _ENTRY_DIGESTS = [
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
     "916ebf46efe090c9bffbef46663ff183797ad0adb588e13e0a560bc3a6e2fbed",  # mask.faker
-    "cb0c2d260f36b7d2f4e2d1f0755896e082e01822075e5073b6c76ceb08316b60",  # gen.pool_build_faker
+    "00b08d04dd566c1ef513515f0fb60741b4189c9b4235b9b683dbd5da502cc72a",  # gen.pool_build_faker
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context

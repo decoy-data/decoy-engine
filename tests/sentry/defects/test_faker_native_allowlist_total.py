@@ -182,7 +182,12 @@ class _Stub:
 def _with_stub(name: str, *, backend: str) -> ProviderRegistry:
     default = get_default_registry()
     caps = default.get_capabilities("person_email").model_copy(
-        update={"backend_type": backend, "backend_version": "stub"}
+        # A poolable decoy_native provider classifies python_only, so the stub is not poolable.
+        update={
+            "backend_type": backend,
+            "backend_version": "stub",
+            "poolable": backend != "decoy_native",
+        }
     )
     stub = _Stub()
     stub.backend_type = backend

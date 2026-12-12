@@ -60,7 +60,9 @@ def test_the_table_names_every_decoy_native_identifier() -> None:
     native = {
         p
         for p in registry.known_providers()
+        # The edge-case providers are locale-independent catalogues, not identifiers.
         if registry.get_capabilities(p).backend_type == "decoy_native"
+        and not p.startswith("edge_case_")
     }
     assert native == set(MODULES) == set(EXPECTED)
 

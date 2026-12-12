@@ -58,7 +58,10 @@ from tests.unit.generation.kinds._support import SEED, cfg, generate, one, table
 FIXTURE = Path(__file__).resolve().parents[3] / "fixtures" / "gen_providers" / "scalar-digests.json"
 ROWS = 1000
 REGISTRY = get_default_registry()
-SCALARS = sorted(p for p in REGISTRY.known_providers() if not p.startswith("composite_"))
+# The edge-case providers are masking-only; the generate type refuses them (see their own tests).
+SCALARS = sorted(
+    p for p in REGISTRY.known_providers() if not p.startswith(("composite_", "edge_case_"))
+)
 VALIDATORS = {
     "synthetic_ssn": SsnValidator,
     "synthetic_ein": EinValidator,

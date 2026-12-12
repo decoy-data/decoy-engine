@@ -533,6 +533,7 @@ dps-marginal/v3         post-scan-integrity/v2    canary-span-report/v1
 flagged-redacted/v1     phase-result/v1           phase-event/v1
 decoy.evidence.statement/v1    decoy.trust-policy/v1    decoy.required-catalog/v1
 policy-expansion/v1     secret-provider/v1
+edge_case/v1
 ```
 
 **Tags added with the freeze batch (FREEZE-S7a, 2026-11-20).** Every `"<name>/vN"` literal in engine source
@@ -545,7 +546,7 @@ the engine does not write to a file itself; `dps-marginal/v3` has a writer that 
 `phase-result/v1` and `phase-event/v1` are frozen because the wire form `to_wire` builds carries the tag; no
 engine code calls `to_wire` yet, so they have no engine writer either. `policy-expansion/v1` is the `schema` field
 `expansion_to_dict` writes (the policy fingerprint excludes it), and `secret-provider/v1` is the `api_version` field of
-`SecretDescriptor.to_dict()`; both are pinned at the constant. The other nine are read from a written
+`SecretDescriptor.to_dict()`; both are pinned at the constant. `edge_case/v1` is the `backend_version` of the edge-case provider adapter (`providers_v2/edge_cases/_adapter.py`); it is stored in each column's seed record in a serialized plan (`plan/_serialize.py`) and hashed into the runtime lock's providers digest (`support/_runtime_lock.py`), and a column that declares a different `backend_version` is refused (`plan/_seed_envelope.py`). It is not a derivation input. Changing the catalogue order rule bumps it. The other nine are read from a written
 artifact by a sentry. The census reads Python string and bytes constants under `src/decoy_engine`. Tags formatted in
 the middle or built by concatenation, and tags in Rust or YAML files, are out of its scope (`S7A-KL-2`). A tag that never leaves the process is internal
 (`decoy_engine.contracts.stability.INTERNAL_TAGS`, with a reason), and a
