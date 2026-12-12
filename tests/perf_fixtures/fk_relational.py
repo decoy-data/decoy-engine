@@ -40,6 +40,7 @@ from decoy_engine.relationships._graph import (
     RelationshipGraph,
 )
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 # Namespaces for the two FK edges in a 3-table chain. The parent key column and
 # the child FK column that references it must share a namespace so the keyed mask
@@ -100,7 +101,7 @@ DEFAULT_PAYLOAD_STRATEGY = "hash"
 # `make_plan`'s default seeds no payload columns while the tables carry `width` of them, so those
 # columns are undeclared on purpose. Every run of that plan states `warn` explicitly instead of
 # leaning on the pre-GA default, which flips to `error` at GA.
-UNDECLARED_PAYLOAD_POLICY: Final = "warn"
+UNDECLARED_PAYLOAD_POLICY: Final = UNDECLARED_ON_PURPOSE
 
 # Bounded category pool for the `categorical` strategy. Arbitrary labels: the
 # strategy remaps ANY source value onto this pool via

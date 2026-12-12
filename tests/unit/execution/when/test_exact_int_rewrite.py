@@ -13,6 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 BIG = 2**60
@@ -49,9 +50,19 @@ def test_faker_keys_from_the_rewritten_integers_or_fails_closed(
     joint = ws.joint(ref, ["city", "n"], when="k == 'a' or k == 'c'")
     run = ws.run_sequential if sequential else ws.run
     rewritten = [7, None, 7, 5]
-    oracle = ws.run(ws.plan([("n", _faker())]), _table(rewritten), bound=(("n",),))
+    oracle = ws.run(
+        ws.plan([("n", _faker())]),
+        _table(rewritten),
+        bound=(("n",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     try:
-        out = run(ws.plan([("city", joint), ("n", _faker())]), _table(SRC_N), bound=(("n",),))
+        out = run(
+            ws.plan([("city", joint), ("n", _faker())]),
+            _table(SRC_N),
+            bound=(("n",),),
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
     except Exception as exc:
         assert getattr(exc, "code", None) == "float_canonicalization_unsupported", type(
             exc

@@ -18,6 +18,7 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._redact import RedactHandler
 from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.plan import ColumnSeed
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.native._c8_i_support import (
     chunk_by_sizes,
     run_native,
@@ -462,11 +463,12 @@ def test_a_composite_nodes_provider_output_is_snapshotted_for_a_when() -> None:
     )
     out = (
         PandasExecutionAdapter()
-        .run_single(
+        .run(
             plan,
-            table,
+            {"t": table},
             registry=reg,
             relationship_graph=RelationshipGraph(edges=(), ordering=()),
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
             namespace_registry=NamespaceRegistry(
                 bindings=(NamespaceBinding("nm", (("t", ("first_name",)),)),)
             ),
@@ -579,11 +581,12 @@ def test_a_derived_column_reads_the_live_frame_in_mains_queue_order() -> None:
     )
     out = (
         PandasExecutionAdapter()
-        .run_single(
+        .run(
             plan,
-            table,
+            {"t": table},
             registry=reg,
             relationship_graph=graph,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
             namespace_registry=NamespaceRegistry(
                 bindings=(NamespaceBinding("nm", (("t", ("first_name",)),)),)
             ),
@@ -597,7 +600,7 @@ def test_a_derived_column_reads_the_live_frame_in_mains_queue_order() -> None:
 
 
 def _run_name_email(plan: Any, table: pa.Table, graph: Any, *columns: str) -> pa.Table:
-    """`run_single` with `nm` bound to each named column of `t`."""
+    """`run` with `nm` bound to each named column of `t`."""
     from decoy_engine.execution import PandasExecutionAdapter
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
@@ -605,11 +608,12 @@ def _run_name_email(plan: Any, table: pa.Table, graph: Any, *columns: str) -> pa
     bindings = (NamespaceBinding("nm", tuple(("t", (c,)) for c in columns)),)
     return (
         PandasExecutionAdapter()
-        .run_single(
+        .run(
             plan,
-            table,
+            {"t": table},
             registry=get_default_registry(),
             relationship_graph=graph,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
             namespace_registry=NamespaceRegistry(bindings=bindings),
         )
         .output
