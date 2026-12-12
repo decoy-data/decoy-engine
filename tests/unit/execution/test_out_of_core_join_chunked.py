@@ -33,6 +33,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
 
 _SEED = b"\x00" * 8
 _REG = get_default_registry()
@@ -212,7 +213,7 @@ def test_cross_batch_orphan_policies_match_pandas(tmp_path, monkeypatch, policy)
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
-        unconfigured_column_policy="warn",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -220,7 +221,7 @@ def test_cross_batch_orphan_policies_match_pandas(tmp_path, monkeypatch, policy)
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
-        unconfigured_column_policy="warn",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert out.outputs["orders"].to_pydict() == pandas.outputs["orders"].to_pydict()

@@ -196,10 +196,13 @@ def test_committed_real_entries_are_not_renamed_synthetic_files() -> None:
 
 
 def _seed_corpus(dest: Path) -> Path:
-    """A throwaway copy of the committed corpus (manifest plus every file it lists)."""
+    """A throwaway synthetic-only copy of the committed corpus, so a test can capture the current
+    version once whether or not the committed corpus already holds its real entries."""
     dest.mkdir()
-    shutil.copyfile(MANIFEST, dest / "manifest.json")
-    for a in _artifacts():
+    synthetic = [a for a in _artifacts() if a.get("synthetic", False)]
+    manifest = {**json.loads(MANIFEST.read_text(encoding="utf-8")), "artifacts": synthetic}
+    (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    for a in synthetic:
         shutil.copyfile(HERE / a["path"], dest / a["path"])
     return dest
 
@@ -252,7 +255,7 @@ def test_real_capture_keeps_existing_entries_and_bytes(tmp_path: Path) -> None:
             assert after[name] == blob, name
     kept = json.loads(before["manifest.json"])["artifacts"]
     assert json.loads(after["manifest.json"])["artifacts"][: len(kept)] == kept
-    with pytest.raises(SystemExit):  # the same version cannot be captured twice
+    with pytest.raises(SystemExit, match="already exist"):  # one capture per version
         regenerate.main(["--real", "--out", str(out)])
     assert _snapshot_bytes(out) == after
 
@@ -291,6 +294,44 @@ def test_default_regeneration_refuses_a_corpus_with_real_entries(tmp_path: Path)
     out = _seed_corpus(tmp_path / "corpus")
     regenerate.main(["--real", "--out", str(out)])
     before = _snapshot_bytes(out)
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="would not re-emit"):
         regenerate.main(["--out", str(out)])
     assert _snapshot_bytes(out) == before
+
+
+def test_default_regeneration_refuses_a_second_synthetic_record_of_a_known_tag(
+    tmp_path: Path,
+) -> None:
+    """Same tag, another path and producer version: regeneration would drop its record."""
+    out = _seed_corpus(tmp_path / "corpus")
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    older = next(a for a in manifest["artifacts"] if a["tag"] == "distribution-snapshot/v1")
+    extra = {
+        **older,
+        "path": "distribution-snapshot-v1__0.0.1.json",
+        "produced_by_engine_version": "0.0.1",
+    }
+    shutil.copyfile(out / older["path"], out / extra["path"])
+    manifest["artifacts"].append(extra)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit, match="would not re-emit"):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before
+
+
+def test_real_capture_refuses_an_existing_file_that_is_not_in_the_manifest(tmp_path: Path) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    stray = out / regenerate._real_names()["distribution-snapshot/v2"]
+    stray.write_bytes(b"not from the manifest")
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit, match="already exist"):
+        regenerate.main(["--real", "--out", str(out)])
+    assert _snapshot_bytes(out) == before
+
+
+def test_real_capture_without_a_manifest_creates_nothing(tmp_path: Path) -> None:
+    out = tmp_path / "missing"
+    with pytest.raises(SystemExit, match="no manifest.json"):
+        regenerate.main(["--real", "--out", str(out)])
+    assert not out.exists()

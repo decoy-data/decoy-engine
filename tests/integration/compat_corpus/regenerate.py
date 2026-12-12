@@ -147,22 +147,33 @@ def _snapshot_record(out: Path, doc: dict, tag: str, name: str, *, synthetic: bo
     }
 
 
-def _real_artifacts(out: Path) -> list[dict]:
-    """The shipped paths: the public vault factory with the test secret, and the fit-path v2 snapshot."""
+def _real_names() -> dict[str, str]:
+    """The versioned file name of each real artifact, by tag. Writer and preflight both read this."""
     version = decoy_engine.__version__
+    return {
+        "decoy-vault/v3": f"decoy-vault-v3__{version}.vault",
+        "distribution-snapshot/v2": f"distribution-snapshot-v2__{version}.json",
+    }
+
+
+def _real_artifacts(out: Path, names: dict[str, str]) -> list[dict]:
+    """The shipped paths: the public vault factory with the test secret, and the fit-path v2 snapshot."""
     writer = vault_writer_for_config({}, key_provider=_REAL_SECRET)
     vault = _vault_record(
-        out, writer, f"decoy-vault-v3__{version}.vault", _REAL_SECRET.mask_key(), synthetic=False
+        out, writer, names["decoy-vault/v3"], _REAL_SECRET.mask_key(), synthetic=False
     )
     doc = distribution_snapshot_document(_snapshot_frame(), joint_columns=[("state", "active")])
     snapshot = _snapshot_record(
-        out,
-        doc,
-        "distribution-snapshot/v2",
-        f"distribution-snapshot-v2__{version}.json",
-        synthetic=False,
+        out, doc, "distribution-snapshot/v2", names["distribution-snapshot/v2"], synthetic=False
     )
     return [vault, snapshot]
+
+
+# The files default regeneration writes, by tag. The v2 vault is carried forward, not written.
+_SYNTHETIC_NAMES = {
+    "decoy-vault/v3": "decoy-vault-v3__synthetic.vault",
+    "distribution-snapshot/v1": "distribution-snapshot-v1__synthetic.json",
+}
 
 
 def _synthetic_artifacts(out: Path, frozen_v2: dict) -> list[dict]:
@@ -173,7 +184,7 @@ def _synthetic_artifacts(out: Path, frozen_v2: dict) -> list[dict]:
         _vault_record(
             out,
             vault_writer(_SYNTHETIC_MASK_KEY),
-            "decoy-vault-v3__synthetic.vault",
+            _SYNTHETIC_NAMES["decoy-vault/v3"],
             _SYNTHETIC_MASK_KEY,
             synthetic=True,
         ),
@@ -182,13 +193,10 @@ def _synthetic_artifacts(out: Path, frozen_v2: dict) -> list[dict]:
             out,
             snap,
             "distribution-snapshot/v1",
-            "distribution-snapshot-v1__synthetic.json",
+            _SYNTHETIC_NAMES["distribution-snapshot/v1"],
             synthetic=True,
         ),
     ]
-
-
-_SYNTHETIC_TAGS = ("decoy-vault/v3", "decoy-vault/v2", "distribution-snapshot/v1")
 
 
 def _read_manifest(out: Path) -> dict | None:
@@ -196,43 +204,48 @@ def _read_manifest(out: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _frozen_vault_v2_artifact(out: Path) -> dict:
+def _frozen_vault_v2_record(out: Path) -> dict:
     """The v2 entry, carried forward as it is: no engine writes v2, so it cannot be minted again.
 
-    Read from the corpus in `out`, else from this directory's committed corpus, whose file is
-    then copied byte for byte.
+    Read from the corpus in `out`, else from this directory's committed corpus.
     """
     manifest = _read_manifest(out) or _read_manifest(HERE)
-    assert manifest is not None, "no corpus manifest to carry the frozen v2 vault from"
-    (kept,) = [a for a in manifest["artifacts"] if a["tag"] == "decoy-vault/v2"]
-    if not (out / kept["path"]).exists():
-        shutil.copyfile(HERE / kept["path"], out / kept["path"])
-    return kept
+    found = [a for a in (manifest or {}).get("artifacts", []) if a.get("tag") == "decoy-vault/v2"]
+    if len(found) != 1:
+        raise SystemExit("refusing to regenerate: need exactly one frozen decoy-vault/v2 record")
+    return found[0]
 
 
-def _preflight_synthetic(out: Path) -> None:
-    """Refuse before any write when the corpus holds an entry default regeneration would drop."""
+def _preflight_synthetic(out: Path, frozen_v2: dict) -> None:
+    """Refuse before any write unless every entry is one regeneration replaces or carries forward.
+
+    An entry is replaced when it is the synthetic record of a tag at the exact path regeneration
+    writes, and carried forward when it equals the frozen v2 record. Anything else (a real entry,
+    an unknown tag, the same tag at another path, a duplicate) would lose its manifest record.
+    """
     manifest = _read_manifest(out)
     if manifest is None:
         return
-    foreign = [
-        a
-        for a in manifest["artifacts"]
-        if a.get("synthetic") is not True or a["tag"] not in _SYNTHETIC_TAGS
-    ]
+    replaced = {(tag, name) for tag, name in _SYNTHETIC_NAMES.items()}
+    seen: list[tuple[object, object]] = []
+    foreign = 0
+    for a in manifest["artifacts"]:
+        key = (a.get("tag"), a.get("path"))
+        ok = (a.get("synthetic") is True and key in replaced) or a == frozen_v2
+        foreign += 0 if ok and key not in seen else 1
+        seen.append(key)
     if foreign:
         raise SystemExit(
-            f"refusing to regenerate: {out.name}/manifest.json holds {len(foreign)} entries "
-            "that are real or unknown; default regeneration would drop them. Use --real to append."
+            f"refusing to regenerate: {out.name}/manifest.json holds {foreign} entries that "
+            "regeneration would not re-emit (real, unknown, other path or duplicate). "
+            "Use --real to append."
         )
 
 
-def _preflight_real(out: Path, manifest: dict) -> None:
+def _preflight_real(out: Path, manifest: dict, names: dict[str, str]) -> None:
     """Refuse a capture that would reuse a published path (existing files are never overwritten)."""
-    version = decoy_engine.__version__
-    taken = {a["path"] for a in manifest["artifacts"]}
-    names = {f"decoy-vault-v3__{version}.vault", f"distribution-snapshot-v2__{version}.json"}
-    clash = sorted(names & (taken | {p.name for p in out.iterdir()}))
+    taken = {a["path"] for a in manifest["artifacts"]} | {p.name for p in out.iterdir()}
+    clash = sorted(set(names.values()) & taken)
     if clash:
         raise SystemExit(f"refusing to capture: {clash} already exist in the corpus")
 
@@ -246,8 +259,9 @@ def capture_real(out: Path) -> None:
     manifest = _read_manifest(out)
     if manifest is None:
         raise SystemExit(f"refusing to capture: {out} holds no manifest.json to append to")
-    _preflight_real(out, manifest)
-    manifest["artifacts"] = [*manifest["artifacts"], *_real_artifacts(out)]
+    names = _real_names()
+    _preflight_real(out, manifest, names)
+    manifest["artifacts"] = [*manifest["artifacts"], *_real_artifacts(out, names)]
     _write_manifest(out, manifest)
 
 
@@ -258,8 +272,11 @@ def regenerate_synthetic(out: Path) -> None:
     # Plan YAML (plan_from_yaml) and Profile JSON (profile_from_json) have real
     # cross-version readers but are in-process artifacts today; add them here
     # once the platform persists plans/profiles to disk for cross-version reuse.
-    _preflight_synthetic(out)
-    frozen_v2 = _frozen_vault_v2_artifact(out)  # may fail: do it before the first artifact write
+    frozen_v2 = _frozen_vault_v2_record(out)
+    _preflight_synthetic(out, frozen_v2)  # every refusal comes before the first write
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / frozen_v2["path"]).exists():
+        shutil.copyfile(HERE / frozen_v2["path"], out / frozen_v2["path"])
     manifest = {
         "corpus_version": 2,
         "note": (
@@ -284,7 +301,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
     (capture_real if args.real else regenerate_synthetic)(out)
 
 
