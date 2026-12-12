@@ -22,6 +22,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
@@ -402,7 +403,7 @@ def test_dispatch_and_snapshots_use_the_compiled_order(
         assert result.mode
     else:
         run = ws.run if entry == "run_single" else ws.run_sequential
-        out = run(plan, table, graph, bound=bound)
+        out = run(plan, table, graph, bound=bound, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         if fixture == "case_21":
             assert out.column("ref").to_pylist() == ["X", "X"]
             assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]
@@ -432,7 +433,12 @@ def test_exact_integer_registration_reads_compiled_writes(
         provider_config=(("pool_size", 64),),
     )
     run = ws.run if entry == "run_single" else ws.run_sequential
-    run(ws.plan([("n", faker)]), table, bound=(("n",),))
+    run(
+        ws.plan([("n", faker)]),
+        table,
+        bound=(("n",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert traps.registered and ("t", "n") in traps.registered[-1]
     ref = ws.reference(tmp_path / "r.parquet", city=["JC"], n=[7])
     writer_first = ws.plan([("city", ws.joint(ref, ["city", "n"])), ("n", faker)])
@@ -445,7 +451,7 @@ def test_exact_integer_registration_reads_compiled_writes(
         }
     )
     try:
-        run(writer_first, t2, bound=(("n",),))
+        run(writer_first, t2, bound=(("n",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     except Exception:
         pass
     assert not traps.registered or ("t", "n") not in traps.registered[-1]

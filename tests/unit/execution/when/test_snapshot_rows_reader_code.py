@@ -20,6 +20,7 @@ from decoy_engine.execution._exact_int_sources import gated_context
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 JOINT_CODE = "joint_mask_key_by_snapshot_misaligned"
@@ -60,7 +61,12 @@ def _shorten_key_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_valid_gated_joint_mask_selection_passes(tmp_path: Any) -> None:
     ref = ws.reference(tmp_path / "c.parquet", city=["C0", "C1"], state=["S0", "S1"])
-    out = ws.run(_joint_plan(ref), _table(["go", "go", "no", "no"]), bound=(("k",),))
+    out = ws.run(
+        _joint_plan(ref),
+        _table(["go", "go", "no", "no"]),
+        bound=(("k",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.num_rows == 4
 
 

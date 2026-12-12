@@ -23,6 +23,7 @@ from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import compile_work_order
 from decoy_engine.plan.column_access import _declarations as ca
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
@@ -89,7 +90,11 @@ def test_both_carry_callers_treat_the_secondary_output_as_touched(aux_declared: 
 
 
 def test_gated_stitch_and_exact_selection_cover_the_secondary_output(aux_declared: None) -> None:
-    out = ws.run(_plan(when="flag == 'y'", reader=False), _table())
+    out = ws.run(
+        _plan(when="flag == 'y'", reader=False),
+        _table(),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.column("owner").to_pylist() == ["OWN", "o1", "OWN", "o3"]
     assert out.column("aux").to_pylist() == ["AUX", "a1", "AUX", "a3"]
 
@@ -97,7 +102,7 @@ def test_gated_stitch_and_exact_selection_cover_the_secondary_output(aux_declare
 def test_the_compiled_record_carries_the_secondary_output(aux_declared: None) -> None:
     order = compile_work_order(build_work_list(_plan(), ws.REG), ws.NO_GRAPH)
     assert "aux" in order.ops[("t", ("owner",))].writes
-    out = ws.run(_plan(), _table())
+    out = ws.run(_plan(), _table(), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert out.column("z_reader").to_pylist() == ["AUX!"] * 4
 
 
