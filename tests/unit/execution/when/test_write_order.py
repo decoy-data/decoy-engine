@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 N = 4
@@ -38,7 +39,12 @@ def test_coherent_member_reads_generated_email() -> None:
             ("summary", ws.derived('concat(email, "!")')),
         ]
     )
-    out = ws.run(seed_plan, table, bound=(("first_name", "summary"),))
+    out = ws.run(
+        seed_plan,
+        table,
+        bound=(("first_name", "summary"),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     emails = out.column("email").to_pylist()
     summary = out.column("summary").to_pylist()
     assert summary == [e + "!" for e in emails]
@@ -71,7 +77,12 @@ def _surname_run(child: str) -> tuple[pa.Table, pa.Table]:
             (child, ws.seed("passthrough")),
         ]
     )
-    return table, ws.run(seed_plan, table, ws.fk_graph("last_name", child))
+    return table, ws.run(
+        seed_plan,
+        table,
+        ws.fk_graph("last_name", child),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
 
 
 A_REF = ["O2?", "O0?", "O3?", "O1?"]
@@ -114,7 +125,12 @@ def test_fk_child_bypasses_derived_creator() -> None:
     seed_plan = ws.plan([("first_name", ws.bundle()), ("email", ws.derived('concat(other, "#")'))])
     oracle = ws.bundle_oracle(FIRST)
     for run in (ws.run, ws.run_sequential):
-        out = run(seed_plan, table, ws.fk_graph("first_name", "email"))
+        out = run(
+            seed_plan,
+            table,
+            ws.fk_graph("first_name", "email"),
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
         assert out.column("email").to_pylist() == oracle["email"]
         assert out.column("last_name").to_pylist() == oracle["last_name"]
 
@@ -150,7 +166,7 @@ def test_indirect_creator_reads_after_bundle() -> None:
     table = _indirect_table(source).drop_columns(["z_view"])
     oracle = ws.bundle_oracle(FIRST)
     for run in (ws.run, ws.run_sequential):
-        out = run(_indirect_plan(), table)
+        out = run(_indirect_plan(), table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         assert out.column("summary").to_pylist() == [s + "!" for s in oracle["last_name"]]
         assert out.column("email").to_pylist() == [s + "!@x.test" for s in oracle["last_name"]]
     assert ws.classify(_indirect_plan(), table).mode == "pandas_fallback"
@@ -160,7 +176,11 @@ def test_a_source_email_equal_to_the_bundle_email_changes_nothing() -> None:
     """4b. The source email already equals the bundle's email on every row: main's order still
     ends on the derived email, so the output is the same as for any other source email."""
     oracle = ws.bundle_oracle(FIRST)
-    out = ws.run(_indirect_plan(), _indirect_table(oracle["email"]).drop_columns(["z_view"]))
+    out = ws.run(
+        _indirect_plan(),
+        _indirect_table(oracle["email"]).drop_columns(["z_view"]),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.column("email").to_pylist() == [s + "!@x.test" for s in oracle["last_name"]]
 
 
@@ -168,7 +188,9 @@ def test_a_source_email_equal_to_the_bundle_email_changes_nothing() -> None:
 def test_a_reader_sees_the_email_it_follows(run: object) -> None:
     """4c. `z_view` reads `email`: it runs after the derived email and reads its value."""
     table = _indirect_table([f"u{i}@x.test" for i in range(N)])
-    out = run(_indirect_plan(with_view=True), table)  # type: ignore[operator]
+    out = run(  # type: ignore[operator]
+        _indirect_plan(with_view=True), table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     emails = out.column("email").to_pylist()
     assert emails == [s + "!@x.test" for s in ws.bundle_oracle(FIRST)["last_name"]]
     assert out.column("z_view").to_pylist() == [e + "!" for e in emails]
@@ -182,7 +204,7 @@ def test_a_real_value_cycle_still_raises_on_every_entry_point() -> None:
     cyclic = ws.plan([("a", ws.derived('concat(b, "!")')), ("b", ws.derived('concat(a, "?")'))])
     for entry in (ws.run, ws.run_sequential):
         with pytest.raises(ExecutionError) as err:
-            entry(cyclic, table, bound=(("a",),))
+            entry(cyclic, table, bound=(("a",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         assert err.value.code == "cyclic_work_ordering"
     with pytest.raises(ExecutionError) as err:
         ws.classify(cyclic, table)
@@ -200,7 +222,8 @@ def test_a_zero_match_creator_leaves_its_target_absent() -> None:
     )
     creator = ("email", ws.derived('concat(last_name, "@x.test")', when="flag == 'y'"))
     for run in (ws.run, ws.run_sequential):
-        assert "email" not in run(ws.plan([creator]), table).column_names
+        out = run(ws.plan([creator]), table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+        assert "email" not in out.column_names
 
 
 def test_a_bundle_output_the_zero_match_creator_never_made_is_refused_as_on_main() -> None:
@@ -218,7 +241,11 @@ def test_a_bundle_output_the_zero_match_creator_never_made_is_refused_as_on_main
     creator = ("email", ws.derived('concat(last_name, "@x.test")', when="flag == 'y'"))
     for run in (ws.run, ws.run_sequential):
         with pytest.raises(ExecutionError) as err:
-            run(ws.plan([("first_name", ws.bundle()), creator]), table)
+            run(
+                ws.plan([("first_name", ws.bundle()), creator]),
+                table,
+                unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+            )
         assert err.value.code == "composite_output_column_missing"
 
 
@@ -241,7 +268,7 @@ def _two_joint_writers(tmp_path: Path, first: str, second: str) -> pa.Table:
             (second, ws.joint(ref2, [second, "shared"])),
         ]
     )
-    return ws.run(seed_plan, table)
+    return ws.run(seed_plan, table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
 
 
 def test_equal_priority_writer_spelling_swap(tmp_path: Path) -> None:
@@ -279,7 +306,9 @@ def test_zip_city_state_matches_current_output(tmp_path: Path) -> None:
             "state": pa.array(["zip-state", "zip-state"]),
         }
     )
-    assert ws.run(seed_plan, table).equals(expected, check_metadata=False)
+    assert ws.run(seed_plan, table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).equals(
+        expected, check_metadata=False
+    )
 
 
 def test_fk_preserves_state_written_by_joint_mask(tmp_path: Path) -> None:
@@ -297,7 +326,12 @@ def test_fk_preserves_state_written_by_joint_mask(tmp_path: Path) -> None:
     seed_plan = ws.plan(
         [("city", ws.joint(ref, ["city", "state"])), ("state", ws.seed("passthrough"))]
     )
-    out = ws.run(seed_plan, table, ws.fk_graph("p", "state"))
+    out = ws.run(
+        seed_plan,
+        table,
+        ws.fk_graph("p", "state"),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.column("state").to_pylist() == ["PA"]
 
 
@@ -323,7 +357,11 @@ def test_bundle_with_an_undeclared_key_is_refused(monkeypatch: pytest.MonkeyPatc
         }
     )
     with pytest.raises(ExecutionError) as exc:
-        ws.run(ws.plan([("first_name", ws.bundle())]), table)
+        ws.run(
+            ws.plan([("first_name", ws.bundle())]),
+            table,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
     assert exc.value.code == "composite_output_column_missing"
 
 
@@ -363,7 +401,12 @@ def test_fk_child_distinguishes_parent_and_joint_writes(tmp_path: Path) -> None:
 
     for email in (ws.derived('concat(other, "#")'), ws.seed("passthrough")):
         for run in (ws.run, ws.run_sequential):
-            out = run(ws.plan(seeds(email)), _email_fixture(), graph)
+            out = run(
+                ws.plan(seeds(email)),
+                _email_fixture(),
+                graph,
+                unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+            )
             assert out.column("email").to_pylist() == oracle["email"]
             assert out.column("city").to_pylist() == ["CITY"] * N
 
@@ -388,7 +431,13 @@ def test_self_fk_reads_shared_tenant_before_commit() -> None:
         [("id", ws.derived('concat(label, "!")')), ("label", ws.seed("passthrough"))],
         groups=(("manager__tenant", group),),
     )
-    out = ws.run(seed_plan, table, graph, bound=(("tenant", "id"),))
+    out = ws.run(
+        seed_plan,
+        table,
+        graph,
+        bound=(("tenant", "id"),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.column("tenant").to_pylist() == ["A", "A", "B", "B"]
     assert out.column("id").to_pylist() == ["a1!", "a2!", "b1!", "b2!"]
     assert out.column("manager").to_pylist() == ["a2!", "a1!", "b2!", "b1!"]
@@ -407,13 +456,18 @@ def test_bundle_keys_on_resolved_fk_child() -> None:
         ]
     )
     out = ws.run(
-        seed_plan, table, ws.fk_graph("last_name", "a_ref"), bound=(("a_ref", "first_name"),)
+        seed_plan,
+        table,
+        ws.fk_graph("last_name", "a_ref"),
+        bound=(("a_ref", "first_name"),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     assert out.column("a_ref").to_pylist() == A_REF
     expected = ws.run(
         ws.plan([("first_name", ws.bundle(coherent_with=("a_ref",)))]),
         table,
         bound=(("a_ref", "first_name"),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     for column in ("first_name", "email"):
         assert out.column(column).to_pylist() == expected.column(column).to_pylist()
@@ -449,6 +503,7 @@ def test_multi_parent_fk_uses_one_child_tuple(first_declared: str) -> None:
         table,
         graph,
         bound=(("first_name",), ("second",)),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     assert out.column("email").to_pylist() == oracle
 
@@ -473,6 +528,8 @@ def test_fk_composite_provider_snapshots_child_ref(run: object) -> None:
         ]
     )
     graph = ws.fk_graph("parent", "ref")
-    out = run(seed_plan, table, graph, bound=(("ref",),))  # type: ignore[operator]
+    out = run(  # type: ignore[operator]
+        seed_plan, table, graph, bound=(("ref",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     assert out.column("ref").to_pylist() == ["X", "X"]
     assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]

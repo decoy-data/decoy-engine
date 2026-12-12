@@ -19,6 +19,7 @@ import pytest
 
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._when_gate import run_with_when_gate
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 ROUTES = {"single": ws.run, "sequential": ws.run_sequential}
@@ -26,7 +27,9 @@ TABLE = pa.table({"flag": ["y", "n", "y", "n"], "g": ["a", "a", "b", "b"]})
 
 
 def _run(route: str, plan: Any) -> pa.Table:
-    return ROUTES[route](plan, TABLE, bound=(("g",),))
+    return ROUTES[route](
+        plan, TABLE, bound=(("g",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))
@@ -57,7 +60,9 @@ _WIDE = pa.table(
 
 
 def _run_wide(route: str, plan: Any) -> pa.Table:
-    return ROUTES[route](plan, _WIDE, bound=(("g",),))
+    return ROUTES[route](
+        plan, _WIDE, bound=(("g",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))

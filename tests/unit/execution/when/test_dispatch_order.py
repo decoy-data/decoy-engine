@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 N = 4
@@ -33,7 +34,7 @@ def test_overlapping_derived_and_joint_gates(tmp_path: Path) -> None:
             ("city", ws.joint(ref, ["city", "state"], when="f2 == 'y'")),
         ]
     )
-    out = ws.run(seed_plan, table)
+    out = ws.run(seed_plan, table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert out.column("state").to_pylist() == ["c0!", "JS", "JC!", "s3"]
     assert out.column("city").to_pylist() == ["c0", "JC", "JC", "c3"]
 
@@ -49,7 +50,11 @@ def test_truncate_reads_generated_surname() -> None:
         }
     )
     trunc = ws.seed("truncate", provider_config=(("length", 3), ("keep", "head")))
-    out = ws.run(ws.plan([("first_name", ws.bundle()), ("last_name", trunc)]), table)
+    out = ws.run(
+        ws.plan([("first_name", ws.bundle()), ("last_name", trunc)]),
+        table,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     oracle = ws.bundle_oracle(FIRST)["last_name"]
     assert out.column("last_name").to_pylist() == [s[:3] for s in oracle]
 
@@ -74,8 +79,18 @@ def test_date_shift_uses_original_group_key() -> None:
             ("date_format", "%Y-%m-%d"),
         ),
     )
-    base = ws.run(ws.plan([("d", ds)]), table, bound=(("d",),))
-    masked = ws.run(ws.plan([("d", ds), ("grp", ws.seed("redact"))]), table, bound=(("d",),))
+    base = ws.run(
+        ws.plan([("d", ds)]),
+        table,
+        bound=(("d",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
+    masked = ws.run(
+        ws.plan([("d", ds), ("grp", ws.seed("redact"))]),
+        table,
+        bound=(("d",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert set(masked.column("grp").to_pylist()) == {"REDACTED"}
     assert masked.column("d").to_pylist() == base.column("d").to_pylist()
     assert len(set(base.column("d").to_pylist())) > 1  # the shifts differ per group
@@ -121,7 +136,7 @@ def test_three_writers_share_one_order(tmp_path: Path) -> None:
                 ("last_name", ws.derived('concat(drv, "?")')),
             ]
         )
-        out = ws.run(seed_plan, table)
+        out = ws.run(seed_plan, table, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         assert out.column("last_name").to_pylist() == expected, key_column
         assert out.column(key_column).to_pylist() == ["J"] * N
 

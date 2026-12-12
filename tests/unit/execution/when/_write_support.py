@@ -12,6 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from decoy_engine.execution import PandasExecutionAdapter
+from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
 from decoy_engine.plan import ColumnSeed, GroupSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import (
@@ -20,6 +21,7 @@ from decoy_engine.relationships._graph import (
     RelationshipGraph,
 )
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 REG = get_default_registry()
 NO_GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -87,17 +89,21 @@ def run(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
+    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
 ) -> pa.Table:
-    """`run_single` with `nm` bound to each column tuple in `bound` of table `t`."""
+    """`run` over one table with `nm` bound to each column tuple in `bound` of table `t`."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
+    # `run_single` takes no policy, so go through `run` with the one table the plan names.
+    ((name, _),) = seed_plan.seed_envelope.per_table
     return (
         PandasExecutionAdapter()
-        .run_single(
+        .run(
             seed_plan,
-            table,
+            {name: table},
             registry=REG,
             relationship_graph=graph,
             namespace_registry=NamespaceRegistry(bindings=bindings),
+            unconfigured_column_policy=unconfigured_column_policy,
         )
         .output
     )
@@ -113,7 +119,11 @@ def bundle_oracle(first_names: list[str]) -> dict[str, list[Any]]:
             "email": pa.array([f"src{i}@x.test" for i in range(n)]),
         }
     )
-    out = run(plan([("first_name", bundle())]), table)
+    out = run(
+        plan([("first_name", bundle())]),
+        table,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     return {c: out.column(c).to_pylist() for c in ("first_name", "last_name", "email")}
 
 
@@ -122,7 +132,7 @@ def run_sequential(
     table: pa.Table,
     graph: Any = NO_GRAPH,
     bound: tuple[tuple[str, ...], ...] = (("first_name",),),
-    policy: Any = None,
+    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
 ) -> pa.Table:
     """`run_sequential` over one table `t`, collected through a callable sink."""
     bindings = (NamespaceBinding("nm", tuple(("t", cols) for cols in bound)),)
@@ -135,7 +145,7 @@ def run_sequential(
         relationship_graph=graph,
         namespace_registry=NamespaceRegistry(bindings=bindings),
         sink=lambda name, out: emitted.__setitem__(name, out),
-        unconfigured_column_policy=policy,
+        unconfigured_column_policy=unconfigured_column_policy,
     )
     return emitted["t"]
 
