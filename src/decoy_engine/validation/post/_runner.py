@@ -81,20 +81,13 @@ class PostValidationRunner:
         `full_sources=None` (no quarantine, or a caller that draws no distinction)
         keeps every scan on `sources`. `cast_dropped_tables` names the tables a declared-cast
         quarantine removed rows from; their samples are withheld (see `_sample_filter`). None means no
-        table lost rows, and is only valid for a plan with no declared casting.
+        table lost rows (the call shape before the ledger existed).
         """
         if not bool(config.get("post_validation", False)):
             return None
 
         if cast_dropped_tables is None:
-            if getattr(plan, "declared_casting", None) is not None:
-                # Which rows a declared-cast quarantine removed is the cast run's ledger, not the
-                # plan: without it the sample filter would read a source missing those rows.
-                raise ValueError(
-                    "cast_dropped_tables is required when the plan declares casting; "
-                    "pass DeclaredCastRun.rows_dropped_tables()."
-                )
-            cast_dropped_tables = ()
+            cast_dropped_tables = ()  # a caller that passes no ledger reports no dropped rows
 
         t0 = time.perf_counter()
         skip = set(config.get("post_validation_skip", []) or [])

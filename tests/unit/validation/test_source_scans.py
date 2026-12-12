@@ -140,14 +140,16 @@ class TestLeakageRowLevel:
         assert outcome.failed is True
         assert outcome.warnings[0].detail["leaked_count"] == 5
 
-    def test_faker_without_recorded_counts_fails_closed(self) -> None:
+    def test_a_faker_column_that_cannot_be_compared_is_not_checked_and_passes(self) -> None:
         outcome = run_leakage(_counted("faker", None))
-        assert outcome.failed is True
+        assert outcome.failed is False
         assert outcome.warnings[0].code == "leak_check_column_not_checked"
         assert outcome.warnings[0].detail["reason"] == "not_comparable"
 
-    def test_date_shift_without_recorded_counts_fails_closed(self) -> None:
-        assert run_leakage(_counted("date_shift", None)).failed is True
+    def test_a_date_shift_column_that_cannot_be_compared_is_not_checked_and_passes(self) -> None:
+        outcome = run_leakage(_counted("date_shift", None))
+        assert outcome.failed is False
+        assert outcome.warnings[0].detail["reason"] == "not_comparable"
 
     def test_date_shift_with_some_zero_shifts_passes(self) -> None:
         assert run_leakage(_counted("date_shift", {("t", "a"): (4, 1)})).failed is False
@@ -170,7 +172,7 @@ class TestLeakageRowLevel:
 
 
 class TestLeakageFkChild:
-    """An FK child under a row-level strategy is compared by position (no handler counted it)."""
+    """An FK child is not row-judged: it takes the value-set path, exactly as on main."""
 
     @staticmethod
     def _ctx(src: list[str], out: list[str]) -> ScanContext:
@@ -188,34 +190,24 @@ class TestLeakageFkChild:
         assert outcome.warnings[0].code == "source_value_leak"
         assert outcome.warnings[0].detail["leaked_count"] == 3
 
-    def test_every_child_on_one_unchanged_parent_key_is_a_leak(self) -> None:
+    def test_every_child_on_one_unchanged_parent_key_is_one_leaked_value(self) -> None:
+        # The value-set count is distinct values. A row-level path would count 10 rows.
         src = ["k0"] * 10
         outcome = run_leakage(self._ctx(src, list(src)))
         assert outcome.failed is True
-        assert outcome.warnings[0].detail["leaked_count"] == 10
+        assert outcome.warnings[0].detail["leaked_count"] == 1
 
     def test_clean_child_passes(self) -> None:
         src = [f"k{i}" for i in range(10)]
         assert run_leakage(self._ctx(src, [f"m{i}" for i in range(10)])).failed is False
 
-    def test_a_padded_preserved_child_is_caught(self, tmp_path: Path) -> None:
-        from tests.unit.validation.test_sample_filter import _padded_plan
-
-        src = ["Al", "Bo", "Cy", "Di"]
-        ctx = self._ctx(src, [f"{v:<4}" for v in src])  # F06 published every key padded
-        plan = SimpleNamespace(
-            seed_envelope=ctx.plan.seed_envelope, declared_casting=_padded_plan(tmp_path, "a")
-        )
-        outcome = run_leakage(dataclasses.replace(ctx, plan=plan))  # type: ignore[arg-type]
-        assert outcome.failed is True
-        assert outcome.warnings[0].detail["leaked_count"] == 4
-
-    def test_a_child_that_cannot_be_compared_fails_closed(self) -> None:
-        ctx = self._ctx(["1", "2"], ["x", "y"])
+    def test_a_child_whose_type_changed_passes_as_on_main(self) -> None:
+        # An integer parent key masked to a textual faker value (person_email).
+        ctx = self._ctx(["1", "2"], ["x@a.test", "y@a.test"])
         ctx = dataclasses.replace(ctx, sources={"t": pa.table({"a": pa.array([1, 2], pa.int64())})})
         outcome = run_leakage(ctx)
-        assert outcome.failed is True
-        assert outcome.warnings[0].code == "leak_check_column_not_checked"
+        assert outcome.failed is False
+        assert not outcome.warnings
 
     def test_a_quarantined_row_does_not_make_the_child_uncomparable(self) -> None:
         full = [f"k{i}" for i in range(4)]

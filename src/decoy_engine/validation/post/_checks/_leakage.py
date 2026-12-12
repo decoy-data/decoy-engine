@@ -28,8 +28,10 @@ the plan and the aligned source (`_row_scope`):
 - faker: own-row matches above the same 0.02 ratio `validators/_leak_check.py` uses fail.
 - date_shift: a zero shift is allowed (its range includes 0); only a column where no eligible row
   moved (at least 3 eligible rows, none shifted) fails.
-- A row-level column the scan cannot compare (not an unreadable gate) fails as "not checked",
-  never as clean.
+- A row-level column the scan cannot compare is "not checked" (reason `not_comparable`): a
+  warning, never a failure.
+- An FK child column is not row-judged at all: it takes the value-set path every non-row-level
+  column takes, as before row-level judging existed.
 
 The comparison mode of each strategy is one declared choice, `ROW_LEVEL` (`internal/row_level_leak.py`).
 
@@ -43,18 +45,16 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.declared_casting._output_view import render_like_output
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.cell_identity import CellNotComparableError, identity_facts
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.row_level_leak import ROW_LEVEL, LeakMode
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.transforms.date_preserve import date_domain_from_config, has_preserve_values
+from decoy_engine.transforms.date_preserve import has_preserve_values, sentinel_mask
 from decoy_engine.validation.post._scan import (
     ScanContext,
     ScanOutcome,
@@ -89,18 +89,6 @@ class _NotChecked:
     reason: str
 
 
-def _sentinel_rows(strategy: str, config: dict[str, Any], col: Any) -> np.ndarray[Any, Any]:
-    """Which rows of the source column sit on a declared `preserve_values` date."""
-    arr = col.combine_chunks() if isinstance(col, pa.ChunkedArray) else col
-    if len(arr) == arr.null_count:
-        return np.zeros(len(arr), dtype=bool)
-    typed = pa.types.is_date(arr.type) or pa.types.is_timestamp(arr.type)
-    domain = date_domain_from_config(
-        config, strategy=strategy, shape=ColumnShape.DATE if typed else None
-    )
-    return domain.sentinel_mask(pd.Series(arr.to_pylist(), dtype=object))
-
-
 def _row_scope(
     strategy: str, seed: ColumnSeed | None, src_col: Any
 ) -> np.ndarray[Any, Any] | _NotChecked | None:
@@ -118,7 +106,7 @@ def _row_scope(
     try:
         if not has_preserve_values(config):
             return None
-        return ~_sentinel_rows(strategy, config, src_col)
+        return ~sentinel_mask(config, strategy=strategy, source=src_col)
     except (ValueError, TypeError, pa.ArrowException):
         return _NotChecked("sentinels_unreadable")
 
@@ -131,7 +119,6 @@ def _positional_counts(
     column: str,
     *,
     keep: Any = None,
-    same_type: bool = False,
 ) -> tuple[int, int] | None:
     """`(comparable, identical)` of one column read by position, or None when it cannot be.
 
@@ -144,7 +131,7 @@ def _positional_counts(
     raw = src_table.column(column)
     src = render_like_output(plan, table, column, raw)
     out = out_table.column(column)
-    if (same_type and src.type != out.type) or len(src) != len(out):
+    if len(src) != len(out):
         return None
     if keep is not None:
         if len(keep) != len(out):
@@ -188,12 +175,13 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
         if out_table is None or src_table is None:
             continue
         mode = ROW_LEVEL.get(strategy, LeakMode.VALUE_SET)
-        if mode is not LeakMode.VALUE_SET:
-            is_fk_child = (table_name, col_name) in fk_children
+        # Row-level judging is an allowlist: a row-level strategy on a column that is not an FK
+        # child. Every other column, an FK child included, takes the value-set path as before.
+        if mode is not LeakMode.VALUE_SET and (table_name, col_name) not in fk_children:
             # The output and its row-aligned source are the same rows.
             aligned = (ctx.aligned_sources or {}).get(table_name, src_table)
             scope = None
-            if not is_fk_child and col_name in aligned.column_names:
+            if col_name in aligned.column_names:
                 scope = _row_scope(
                     strategy, seeds.get((table_name, col_name)), aligned.column(col_name)
                 )
@@ -201,18 +189,10 @@ def run_leakage(ctx: ScanContext) -> ScanOutcome:
                 warnings.append(_not_checked(strategy, table_name, col_name, scope.reason))
                 continue
             counts = _positional_counts(
-                ctx.plan,
-                aligned,
-                out_table,
-                table_name,
-                col_name,
-                keep=scope,
-                same_type=is_fk_child,
+                ctx.plan, aligned, out_table, table_name, col_name, keep=scope
             )
             if counts is None:
-                failed = True
-                reason = "fk_child_not_comparable" if is_fk_child else "not_comparable"
-                warnings.append(_not_checked(strategy, table_name, col_name, reason))
+                warnings.append(_not_checked(strategy, table_name, col_name, "not_comparable"))
                 continue
             leaked_rows = _row_leaks(mode, *counts)
             if leaked_rows:

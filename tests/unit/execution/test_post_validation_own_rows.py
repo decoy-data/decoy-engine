@@ -250,3 +250,40 @@ def test_a_gated_column_is_not_checked_through_quarantine(
     result = _run(*_quarantine_job(tmp_path, {0, 1}, gated=True))
     assert result.outputs["t"].num_rows == 58
     assert "leakage" not in _failed(result)
+
+
+# --- FK children: not row-judged, they take the value-set path as on main ------------------------
+
+
+def test_a_date_shift_fk_child_on_a_preserved_parent_date_is_judged_by_value_set(
+    tmp_path: Path,
+) -> None:
+    cfg, sources = _remap_job(tmp_path, 0)
+    day = "2020-01-10"
+    cfg["tables"][0]["columns"][0]["provider_config"]["preserve_values"] = [day]
+    sources["child"] = pa.table({"pid": [day] * 3})
+    result = _run(cfg, sources)
+    leaks = [
+        w for w in _quality_codes(result, reasons.warning.SOURCE_VALUE_LEAK) if w["column"] == "pid"
+    ]
+    # Distinct values, as main counts them: a row-level path would report all three rows.
+    assert [w["detail"]["leaked_count"] for w in leaks] == [1]
+    assert not _quality_codes(result, reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED)
+
+
+def test_an_integer_key_masked_to_email_text_is_clean_on_an_fk_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.unit.execution import test_c5c_a_nullable_int_faker as job
+
+    seen: list[Any] = []
+
+    def run_checked(cfg: dict[str, Any], sources: dict[str, pa.Table], **kw: Any) -> Any:
+        seen.append(run_pipeline(cfg, sources, post_validation=True, **kw))
+        return seen[-1]
+
+    monkeypatch.setattr(job, "run_pipeline", run_checked)
+    job._fk_child_job(tmp_path, [1, None, 3], [5, None, 7])
+    [result] = seen
+    assert "leakage" not in _failed(result)
+    assert not [w for w in _quality_codes(result, "leak") if w["column"] == "pid"]

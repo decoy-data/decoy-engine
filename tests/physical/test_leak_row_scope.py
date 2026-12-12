@@ -189,16 +189,14 @@ def test_a_sibling_losing_rows_in_output_quarantine_does_not_fail_a_unified_fake
         auto_chunk=False,
         unified_slice_enabled=True,
         quarantine_runtime=_runtime(tmp_path / "q"),
+        post_validation=True,
+        post_validation_skip=[n for n, _ in SCANS if n != "leakage"],
     )
     out = result.outputs["people"]
     assert 0 < out.num_rows < source.num_rows  # the render dropped rows
-    kept = pa.array([i in set(out.column("id").to_pylist()) for i in ids])
-    plan = ws.plan(
-        [("name", ws.seed("faker", **({"when": "id == 'NOPE'"} if gated else {})))],
-        table="people",
-    )
-    summary = _scan(plan, result, {"people": source.filter(kept)})
-    if gated:
-        _when_gated_only(summary, "name")
-    else:
-        _no_leak_note(summary)
+    # The scan ran inside the job, on the real compiled plan with the sibling's cast declaration.
+    quality = result.quality_metrics["quality_summary"]
+    codes = [w["code"] for w in quality["quality_warnings"] if w["column"] == "name"]
+    assert "leakage" not in quality["failed_checks"]
+    assert reasons.warning.SOURCE_VALUE_LEAK not in codes
+    assert (reasons.warning.LEAK_CHECK_COLUMN_NOT_CHECKED in codes) is gated
