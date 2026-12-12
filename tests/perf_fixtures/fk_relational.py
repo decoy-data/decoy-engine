@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 import pyarrow as pa
@@ -96,6 +96,11 @@ PAYLOAD_STRATEGIES = ("hash", "fpe", "faker", "categorical")
 # the smallest behavior change; see `fk_memory_probe.py --help` for the same
 # note at the CLI surface.
 DEFAULT_PAYLOAD_STRATEGY = "hash"
+
+# `make_plan`'s default seeds no payload columns while the tables carry `width` of them, so those
+# columns are undeclared on purpose. Every run of that plan states `warn` explicitly instead of
+# leaning on the pre-GA default, which flips to `error` at GA.
+UNDECLARED_PAYLOAD_POLICY: Final = "warn"
 
 # Bounded category pool for the `categorical` strategy. Arbitrary labels: the
 # strategy remaps ANY source value onto this pool via

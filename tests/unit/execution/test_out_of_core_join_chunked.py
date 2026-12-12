@@ -212,6 +212,7 @@ def test_cross_batch_orphan_policies_match_pandas(tmp_path, monkeypatch, policy)
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy="warn",
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -219,12 +220,13 @@ def test_cross_batch_orphan_policies_match_pandas(tmp_path, monkeypatch, policy)
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy="warn",
     )
 
     assert out.outputs["orders"].to_pydict() == pandas.outputs["orders"].to_pydict()
     assert out.outputs["customers"].to_pydict() == pandas.outputs["customers"].to_pydict()
-    # DE-03: `orders.amount` is an undeclared payload column, so the pre-GA warn
-    # default emits an `undeclared_output_columns` warning on every route. It is
+    # DE-03: `orders.amount` is an undeclared payload column, so the explicit warn
+    # policy emits an `undeclared_output_columns` warning on every route. It is
     # orthogonal to orphan-policy parity (which is what this test pins), so
     # filter it out before asserting on the orphan warning set.
     orphan_warnings = [w for w in out.warnings if w.code != "undeclared_output_columns"]

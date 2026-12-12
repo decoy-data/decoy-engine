@@ -5,7 +5,13 @@ later engine can still read them (compatibility-contract section 3.1/3.2). This
 script writes the artifacts and a manifest recording how to read each one back.
 
 Run it ONLY to mint a new baseline deliberately:
-    python tests/integration/compat_corpus/regenerate.py
+    python tests/integration/compat_corpus/regenerate.py [--out DIR]
+    python tests/integration/compat_corpus/regenerate.py --real --out DIR
+
+`--real` appends version-named artifacts written by the production writers (the
+`vault_writer_for_config` factory and `distribution_snapshot_document`) to the corpus in DIR and
+keeps every existing file and entry. Default regeneration rewrites the synthetic baseline and
+refuses a corpus that holds anything else, before it writes a byte.
 
 Pre-GA there are no released artifacts, so the baseline is SYNTHETIC: it exists
 to prove the harness actually catches a reader regression (the test bites). At
@@ -21,15 +27,21 @@ do it only when intentionally re-baselining.
 
 from __future__ import annotations
 
+import argparse
 import json
+import shutil
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
-from tests.unit.vault._support import vault_writer
 
 import decoy_engine
+from decoy_engine import distribution_snapshot_document, vault_writer_for_config
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION
 from decoy_engine.generation.statistical import load_spec
+from decoy_engine.generation.statistical._spec import _load_snapshot
+from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.quality.snapshot import compute_distribution_snapshot
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +52,10 @@ HERE = Path(__file__).resolve().parent
 _SYNTHETIC_MASK_KEY = bytes.fromhex(
     "c0ffee0badc0de01c0ffee0badc0de02c0ffee0badc0de03c0ffee0badc0de04"
 )
+
+# The real capture's secret: a made-up test value (>= 32 bytes), keyed through the same factory the
+# CLI uses. The vault key the manifest records is the mask key derived from it.
+_REAL_SECRET = SecretKeyProvider(b"decoy-compat-corpus-test-secret-0001", key_version="v1")
 
 # (namespace, masked, source) triples: the re-identification rows a vault holds.
 _SYNTHETIC_ENTRIES = [
@@ -68,7 +84,7 @@ def _snapshot_frame() -> pd.DataFrame:
 # The col_cfgs the round-trip test feeds to load_spec (snapshot_file injected
 # at test time). One per reader branch; categorical paths set
 # allow_real_categories so the privacy gate does not mask a reader regression.
-_SNAPSHOT_COL_CFGS = [
+_SNAPSHOT_COL_CFGS: list[dict[str, Any]] = [
     {"name": "salary", "source_column": "salary"},
     {"name": "state", "source_column": "state", "allow_real_categories": True},
     {
@@ -80,38 +96,37 @@ _SNAPSHOT_COL_CFGS = [
 ]
 
 
-def _vault_artifact() -> dict:
-    vault_path = HERE / "decoy-vault-v3__synthetic.vault"
-    writer = vault_writer(_SYNTHETIC_MASK_KEY)
+def _vault_record(out: Path, writer: Any, name: str, key: bytes, *, synthetic: bool) -> dict:
     writer.add(_SYNTHETIC_ENTRIES)
-    written = writer.write(vault_path)
-    expected = {f"{ns}\x1f{masked}": source for ns, masked, source in _SYNTHETIC_ENTRIES}
-    print(f"wrote {vault_path.name} ({written} entries)")
+    written = writer.write(out / name)
+    print(f"wrote {name} ({written} entries)")
     return {
         "tag": "decoy-vault/v3",
         "kind": "vault",
-        "synthetic": True,
+        "synthetic": synthetic,
         "produced_by_engine_version": decoy_engine.__version__,
         "seed_protocol_version": SEED_PROTOCOL_VERSION,
-        "path": vault_path.name,
-        "mask_key_hex": _SYNTHETIC_MASK_KEY.hex(),
+        "path": name,
+        "mask_key_hex": key.hex(),
         "entries_written": written,
         # key is "namespace\x1fmasked" -> source (JSON has no tuple keys).
-        "expected_mapping": expected,
+        "expected_mapping": {f"{ns}\x1f{m}": src for ns, m, src in _SYNTHETIC_ENTRIES},
     }
 
 
-def _distribution_snapshot_artifact() -> dict:
-    snap = compute_distribution_snapshot(_snapshot_frame(), joint_columns=[("state", "active")])
-    snap_path = HERE / "distribution-snapshot-v1__synthetic.json"
-    snap_path.write_text(json.dumps(snap, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+def _snapshot_record(out: Path, doc: dict, tag: str, name: str, *, synthetic: bool) -> dict:
+    """Write `doc`, then record what the production reader makes of every reader branch.
 
-    # Capture the expected StatisticalSpec fields from the REAL reader at mint
-    # time, so the round-trip test pins the reader contract, not a re-json.loads.
-    expected_specs = []
+    `load_spec` takes the parsed snapshot (the compiler reads the file once), so the capture
+    reads it the same way before it records the expected specs.
+    """
+    path = out / name
+    path.write_text(json.dumps(doc, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    _digest, loaded = _load_snapshot(str(path))
+    specs = []
     for cfg in _SNAPSHOT_COL_CFGS:
-        spec = load_spec({**cfg, "snapshot_file": str(snap_path)})
-        expected_specs.append(
+        spec = load_spec(dict(cfg), snapshot=loaded)
+        specs.append(
             {
                 "col_cfg": cfg,
                 "kind": spec.kind,
@@ -120,34 +135,131 @@ def _distribution_snapshot_artifact() -> dict:
                 "has_joint": spec.joint is not None,
             }
         )
-    print(f"wrote {snap_path.name} ({len(expected_specs)} specs)")
+    print(f"wrote {name} ({len(specs)} specs)")
     return {
-        "tag": "distribution-snapshot/v1",
+        "tag": tag,
         "kind": "distribution_snapshot",
-        "synthetic": True,
+        "synthetic": synthetic,
         "produced_by_engine_version": decoy_engine.__version__,
-        # The snapshot schema is protocol-independent (it embeds no
-        # SEED_PROTOCOL_VERSION); recorded for attribution symmetry only.
         "seed_protocol_version": SEED_PROTOCOL_VERSION,
-        "path": snap_path.name,
-        "expected_specs": expected_specs,
+        "path": name,
+        "expected_specs": specs,
     }
 
 
-def _frozen_vault_v2_artifact() -> dict:
-    """The v2 entry, carried forward as it is: no engine writes v2, so it cannot be minted again."""
-    old = json.loads((HERE / "manifest.json").read_text(encoding="utf-8"))["artifacts"]
-    (kept,) = [a for a in old if a["tag"] == "decoy-vault/v2"]
+def _real_artifacts(out: Path) -> list[dict]:
+    """The shipped paths: the public vault factory with the test secret, and the fit-path v2 snapshot."""
+    version = decoy_engine.__version__
+    writer = vault_writer_for_config({}, key_provider=_REAL_SECRET)
+    vault = _vault_record(
+        out, writer, f"decoy-vault-v3__{version}.vault", _REAL_SECRET.mask_key(), synthetic=False
+    )
+    doc = distribution_snapshot_document(_snapshot_frame(), joint_columns=[("state", "active")])
+    snapshot = _snapshot_record(
+        out,
+        doc,
+        "distribution-snapshot/v2",
+        f"distribution-snapshot-v2__{version}.json",
+        synthetic=False,
+    )
+    return [vault, snapshot]
+
+
+def _synthetic_artifacts(out: Path, frozen_v2: dict) -> list[dict]:
+    from tests.unit.vault._support import vault_writer  # test helper: synthetic path only
+
+    snap = compute_distribution_snapshot(_snapshot_frame(), joint_columns=[("state", "active")])
+    return [
+        _vault_record(
+            out,
+            vault_writer(_SYNTHETIC_MASK_KEY),
+            "decoy-vault-v3__synthetic.vault",
+            _SYNTHETIC_MASK_KEY,
+            synthetic=True,
+        ),
+        frozen_v2,
+        _snapshot_record(
+            out,
+            snap,
+            "distribution-snapshot/v1",
+            "distribution-snapshot-v1__synthetic.json",
+            synthetic=True,
+        ),
+    ]
+
+
+_SYNTHETIC_TAGS = ("decoy-vault/v3", "decoy-vault/v2", "distribution-snapshot/v1")
+
+
+def _read_manifest(out: Path) -> dict | None:
+    path = out / "manifest.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def _frozen_vault_v2_artifact(out: Path) -> dict:
+    """The v2 entry, carried forward as it is: no engine writes v2, so it cannot be minted again.
+
+    Read from the corpus in `out`, else from this directory's committed corpus, whose file is
+    then copied byte for byte.
+    """
+    manifest = _read_manifest(out) or _read_manifest(HERE)
+    assert manifest is not None, "no corpus manifest to carry the frozen v2 vault from"
+    (kept,) = [a for a in manifest["artifacts"] if a["tag"] == "decoy-vault/v2"]
+    if not (out / kept["path"]).exists():
+        shutil.copyfile(HERE / kept["path"], out / kept["path"])
     return kept
 
 
-def main() -> None:
+def _preflight_synthetic(out: Path) -> None:
+    """Refuse before any write when the corpus holds an entry default regeneration would drop."""
+    manifest = _read_manifest(out)
+    if manifest is None:
+        return
+    foreign = [
+        a
+        for a in manifest["artifacts"]
+        if a.get("synthetic") is not True or a["tag"] not in _SYNTHETIC_TAGS
+    ]
+    if foreign:
+        raise SystemExit(
+            f"refusing to regenerate: {out.name}/manifest.json holds {len(foreign)} entries "
+            "that are real or unknown; default regeneration would drop them. Use --real to append."
+        )
+
+
+def _preflight_real(out: Path, manifest: dict) -> None:
+    """Refuse a capture that would reuse a published path (existing files are never overwritten)."""
+    version = decoy_engine.__version__
+    taken = {a["path"] for a in manifest["artifacts"]}
+    names = {f"decoy-vault-v3__{version}.vault", f"distribution-snapshot-v2__{version}.json"}
+    clash = sorted(names & (taken | {p.name for p in out.iterdir()}))
+    if clash:
+        raise SystemExit(f"refusing to capture: {clash} already exist in the corpus")
+
+
+def _write_manifest(out: Path, manifest: dict) -> None:
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print("wrote manifest.json")
+
+
+def capture_real(out: Path) -> None:
+    manifest = _read_manifest(out)
+    if manifest is None:
+        raise SystemExit(f"refusing to capture: {out} holds no manifest.json to append to")
+    _preflight_real(out, manifest)
+    manifest["artifacts"] = [*manifest["artifacts"], *_real_artifacts(out)]
+    _write_manifest(out, manifest)
+
+
+def regenerate_synthetic(out: Path) -> None:
     # NOTE: masked CSV/Parquet output is intentionally NOT frozen here -- the
     # engine never reads its own masked output back, so there is no decoy-owned
     # reader to regress (freezing it would only re-test pandas/pyarrow).
     # Plan YAML (plan_from_yaml) and Profile JSON (profile_from_json) have real
     # cross-version readers but are in-process artifacts today; add them here
     # once the platform persists plans/profiles to disk for cross-version reuse.
+    _preflight_synthetic(out)
+    frozen_v2 = _frozen_vault_v2_artifact(out)  # may fail: do it before the first artifact write
     manifest = {
         "corpus_version": 2,
         "note": (
@@ -157,14 +269,23 @@ def main() -> None:
             "At GA, capture a real (synthetic=False) artifact of each read-back "
             "kind, not just the vault."
         ),
-        "artifacts": [
-            _vault_artifact(),
-            _frozen_vault_v2_artifact(),
-            _distribution_snapshot_artifact(),
-        ],
+        "artifacts": _synthetic_artifacts(out, frozen_v2),
     }
-    (HERE / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print("wrote manifest.json")
+    _write_manifest(out, manifest)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument("--real", action="store_true", help="append real, version-named artifacts")
+    parser.add_argument(
+        "--out", type=Path, default=HERE, help="corpus directory (default: this one)"
+    )
+    args = parser.parse_args(argv)
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    (capture_real if args.real else regenerate_synthetic)(out)
 
 
 if __name__ == "__main__":

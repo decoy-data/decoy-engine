@@ -17,9 +17,12 @@ To re-baseline or capture a real artifact, see regenerate.py in this directory.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
+from tests.integration.compat_corpus import regenerate
 
 from decoy_engine.release import is_pre_ga
 from decoy_engine.vault import VaultError, load_vault
@@ -45,11 +48,14 @@ def test_manifest_exists() -> None:
     )
 
 
-@pytest.mark.parametrize("artifact", _artifacts(), ids=lambda a: a["tag"])
-def test_corpus_artifact_round_trips(artifact: dict) -> None:
-    """Every locked artifact must still read back to its recorded content."""
+def _artifact_id(artifact: dict) -> str:
+    return f"{artifact['tag']}{'' if artifact.get('synthetic', False) else '@real'}"
+
+
+def _assert_round_trips(artifact: dict, base: Path) -> None:
+    """Read one artifact back through the production reader and compare with its record."""
     if artifact["kind"] == "vault":
-        path = HERE / artifact["path"]
+        path = base / artifact["path"]
         mask_key = bytes.fromhex(artifact["mask_key_hex"])
         got = _vault_mapping_as_manifest_keys(path, mask_key)
         assert got == artifact["expected_mapping"], (
@@ -68,7 +74,7 @@ def test_corpus_artifact_round_trips(artifact: dict) -> None:
         from decoy_engine.generation.statistical import load_spec
         from decoy_engine.generation.statistical._spec import _load_snapshot
 
-        path = HERE / artifact["path"]
+        path = base / artifact["path"]
         _digest, snapshot = _load_snapshot(str(path))
         for rec in artifact["expected_specs"]:
             cfg = {**rec["col_cfg"], "snapshot_file": str(path)}
@@ -86,6 +92,12 @@ def test_corpus_artifact_round_trips(artifact: dict) -> None:
             assert spec.stats, ctx  # the sampler needs non-empty stats
     else:  # pragma: no cover - guards against an unrecorded artifact kind
         pytest.fail(f"no round-trip check implemented for artifact kind {artifact['kind']!r}")
+
+
+@pytest.mark.parametrize("artifact", _artifacts(), ids=_artifact_id)
+def test_corpus_artifact_round_trips(artifact: dict) -> None:
+    """Every locked artifact must still read back to its recorded content."""
+    _assert_round_trips(artifact, HERE)
 
 
 def test_corpus_has_real_artifacts_at_ga() -> None:
@@ -152,3 +164,133 @@ def test_harness_bites_on_v2_corruption(tmp_path: Path) -> None:
     with pytest.raises(VaultError) as exc:
         load_vault(tampered, bytes.fromhex(art["mask_key_hex"]))
     assert exc.value.code == "vault_key_mismatch"
+
+
+def test_every_read_back_kind_has_a_real_artifact() -> None:
+    """At GA each read-back kind (vault, distribution snapshot) needs a real entry."""
+    if is_pre_ga():
+        pytest.skip("pre-GA: real artifacts are captured at the release prep")
+    kinds = {a["kind"] for a in _artifacts()}
+    real = {a["kind"] for a in _artifacts() if not a.get("synthetic", False)}
+    assert kinds == real, f"kinds with no real artifact: {sorted(kinds - real)}"
+
+
+def _real_entry_problems(base: Path, artifacts: list[dict]) -> list[str]:
+    """Why a real entry is not what it says: an unversioned name, or bytes of a synthetic file."""
+    synthetic_blobs = {
+        (base / a["path"]).read_bytes() for a in artifacts if a.get("synthetic", False)
+    }
+    problems = []
+    for a in artifacts:
+        if a.get("synthetic", False):
+            continue
+        if f"__{a['produced_by_engine_version']}." not in a["path"]:
+            problems.append(f"{a['path']}: name does not carry the version that wrote it")
+        if (base / a["path"]).read_bytes() in synthetic_blobs:
+            problems.append(f"{a['path']}: bytes equal a synthetic artifact")
+    return problems
+
+
+def test_committed_real_entries_are_not_renamed_synthetic_files() -> None:
+    assert _real_entry_problems(HERE, _artifacts()) == []
+
+
+def _seed_corpus(dest: Path) -> Path:
+    """A throwaway copy of the committed corpus (manifest plus every file it lists)."""
+    dest.mkdir()
+    shutil.copyfile(MANIFEST, dest / "manifest.json")
+    for a in _artifacts():
+        shutil.copyfile(HERE / a["path"], dest / a["path"])
+    return dest
+
+
+def _snapshot_bytes(base: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(base.iterdir())}
+
+
+def test_real_capture_uses_the_production_writers(tmp_path: Path, monkeypatch) -> None:
+    """`--real` goes through the public vault factory and the fit-path snapshot writer."""
+    calls: dict[str, list[Any]] = {"vault": [], "snapshot": []}
+    real_factory = regenerate.vault_writer_for_config
+    real_document = regenerate.distribution_snapshot_document
+
+    def spy_factory(config, **kwargs):
+        calls["vault"].append((config, kwargs))
+        return real_factory(config, **kwargs)
+
+    def spy_document(df, **kwargs):
+        calls["snapshot"].append(kwargs)
+        return real_document(df, **kwargs)
+
+    monkeypatch.setattr(regenerate, "vault_writer_for_config", spy_factory)
+    monkeypatch.setattr(regenerate, "distribution_snapshot_document", spy_document)
+    out = _seed_corpus(tmp_path / "corpus")
+    regenerate.main(["--real", "--out", str(out)])
+
+    assert len(calls["vault"]) == 1 and len(calls["snapshot"]) == 1
+    assert calls["vault"][0][1]["key_provider"] is regenerate._REAL_SECRET
+    entries = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"]
+    real = [a for a in entries if not a["synthetic"]]
+    assert {a["kind"] for a in real} == {"vault", "distribution_snapshot"}
+    for a in real:
+        _assert_round_trips(a, out)
+    vault = next(a for a in real if a["kind"] == "vault")
+    assert vault["mask_key_hex"] == regenerate._REAL_SECRET.mask_key().hex()
+    snap = next(a for a in real if a["kind"] == "distribution_snapshot")
+    doc = json.loads((out / snap["path"]).read_text(encoding="utf-8"))
+    assert doc["schema_version"] == "distribution-snapshot/v2"
+    assert _real_entry_problems(out, entries) == []
+
+
+def test_real_capture_keeps_existing_entries_and_bytes(tmp_path: Path) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    before = _snapshot_bytes(out)
+    regenerate.main(["--real", "--out", str(out)])
+    after = _snapshot_bytes(out)
+    for name, blob in before.items():
+        if name != "manifest.json":
+            assert after[name] == blob, name
+    kept = json.loads(before["manifest.json"])["artifacts"]
+    assert json.loads(after["manifest.json"])["artifacts"][: len(kept)] == kept
+    with pytest.raises(SystemExit):  # the same version cannot be captured twice
+        regenerate.main(["--real", "--out", str(out)])
+    assert _snapshot_bytes(out) == after
+
+
+def test_renamed_synthetic_bytes_are_refused(tmp_path: Path) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    regenerate.main(["--real", "--out", str(out)])
+    entries = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"]
+    real_vault = next(a for a in entries if not a["synthetic"] and a["kind"] == "vault")
+    shutil.copyfile(HERE / "decoy-vault-v3__synthetic.vault", out / real_vault["path"])
+    assert _real_entry_problems(out, entries) == [
+        f"{real_vault['path']}: bytes equal a synthetic artifact"
+    ]
+    real_vault["path"] = "decoy-vault-v3__synthetic-copy.vault"
+    shutil.copyfile(HERE / "decoy-vault-v3__synthetic.vault", out / real_vault["path"])
+    assert len(_real_entry_problems(out, entries)) == 2
+
+
+def test_default_regeneration_reads_v1_snapshot_and_keeps_frozen_v2(tmp_path: Path) -> None:
+    out = tmp_path / "corpus"
+    out.mkdir()
+    regenerate.main(["--out", str(out)])
+    got = {a["tag"]: a for a in json.loads((out / "manifest.json").read_text())["artifacts"]}
+    committed = {a["tag"]: a for a in _artifacts()}
+    assert got["decoy-vault/v2"] == committed["decoy-vault/v2"]
+    assert (out / got["decoy-vault/v2"]["path"]).read_bytes() == (
+        HERE / committed["decoy-vault/v2"]["path"]
+    ).read_bytes()
+    snap = got["distribution-snapshot/v1"]
+    assert snap["expected_specs"] == committed["distribution-snapshot/v1"]["expected_specs"]
+    for a in got.values():
+        _assert_round_trips(a, out)
+
+
+def test_default_regeneration_refuses_a_corpus_with_real_entries(tmp_path: Path) -> None:
+    out = _seed_corpus(tmp_path / "corpus")
+    regenerate.main(["--real", "--out", str(out)])
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before

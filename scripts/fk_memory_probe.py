@@ -107,6 +107,7 @@ import pyarrow.parquet as pq  # noqa: E402
 from _fk_probe_disk_sampler import _DiskPeakSampler  # noqa: E402
 from tests.perf_fixtures.fk_relational import (  # noqa: E402
     PAYLOAD_STRATEGIES,
+    UNDECLARED_PAYLOAD_POLICY,
     build_fk_relational,
     lazy_loader,
     lazy_sources,
@@ -349,6 +350,7 @@ def _run_full(
         registry=fixture.registry,
         relationship_graph=fixture.graph(policy),
         namespace_registry=fixture.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     mask_s = time.perf_counter() - mask_t0
     _, tm_peak = tracemalloc.get_traced_memory()
@@ -401,6 +403,7 @@ def _run_sequential(
         namespace_registry=NamespaceRegistry(bindings=()),
         sink=sink,
         config={},
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     mask_s = time.perf_counter() - mask_t0
     _, tm_peak = tracemalloc.get_traced_memory()
@@ -605,6 +608,7 @@ def _run_out_of_core(
                 batch_rows=batch_rows,
                 key_provider=_PROBE_KEY,
                 config={},
+                unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
             )
         finally:
             mask_s = time.perf_counter() - mask_t0

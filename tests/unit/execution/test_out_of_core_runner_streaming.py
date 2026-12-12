@@ -25,6 +25,7 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests.perf_fixtures.fk_relational import (
+    UNDECLARED_PAYLOAD_POLICY,
     lazy_sources,
     make_graph,
     make_plan,
@@ -83,6 +84,7 @@ def test_lazy_source_sink_run_matches_resident_run_and_oracle(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work-mem",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     target = tmp_path / "published"
     streamed = run_fk_out_of_core(
@@ -93,6 +95,7 @@ def test_lazy_source_sink_run_matches_resident_run_and_oracle(tmp_path) -> None:
         relationship_graph=graph,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work-lazy",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -100,6 +103,7 @@ def test_lazy_source_sink_run_matches_resident_run_and_oracle(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     for name in ("parent", "child", "grandchild"):
@@ -108,8 +112,8 @@ def test_lazy_source_sink_run_matches_resident_run_and_oracle(tmp_path) -> None:
         assert in_memory.outputs[name].to_pydict() == pandas.outputs[name].to_pydict()
 
     # WARN totals ride through the stream identically on both paths. DE-03: the
-    # fk_relational fixture's wide payload columns are undeclared, so the pre-GA
-    # warn default also emits `undeclared_output_columns` warnings on both paths;
+    # fk_relational fixture's wide payload columns are undeclared, so the explicit
+    # warn policy also emits `undeclared_output_columns` warnings on both paths;
     # filter to the orphan warnings for the orphan-total assertions.
     orphans_per_edge = rows // 50  # orphan_frac=0.02 plants every 50th row
     orphan_warnings = [w for w in streamed.warnings if w.code == "orphan_fk"]
@@ -159,6 +163,7 @@ def test_streaming_runner_reads_lazy_sources_in_bounded_batches(tmp_path, monkey
         relationship_graph=make_graph(OrphanPolicy.FAIL),
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert masked_sizes

@@ -18,7 +18,7 @@ import pytest
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests.parity import _strict_compare as sc
-from tests.perf_fixtures.fk_relational import build_fk_relational
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY, build_fk_relational
 
 # Every dimension of the D0 comparator: schema incl. nullability, field metadata, type width,
 # column and row order, cell values, null versus NaN. `Table.equals` alone ignores metadata.
@@ -34,7 +34,12 @@ def _loader(sources: dict[str, pa.Table]):
 
 def _full_frame(adapter, plan, sources, graph, ns, registry):
     return adapter.run(
-        plan, sources, registry=registry, relationship_graph=graph, namespace_registry=ns
+        plan,
+        sources,
+        registry=registry,
+        relationship_graph=graph,
+        namespace_registry=ns,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
 
@@ -47,6 +52,7 @@ def _sequential(adapter, plan, sources, graph, ns, registry, sink=None):
         relationship_graph=graph,
         namespace_registry=ns,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
 
@@ -150,6 +156,7 @@ def test_sink_is_non_transactional_on_abort():
             relationship_graph=fx.graph(OrphanPolicy.FAIL),
             namespace_registry=fx.namespace_registry,
             sink=sink,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
     assert exc.value.code == "orphan_fk_violation"
     # The parent (FK-topo first) was emitted before the child aborted on its

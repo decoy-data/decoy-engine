@@ -757,6 +757,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy="warn",
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -764,6 +765,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy="warn",
     )
 
     assert {name: table.to_pydict() for name, table in out.outputs.items()} == {
@@ -771,7 +773,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
     }
     if policy is OrphanPolicy.WARN:
         # DE-03: the composite child carries undeclared payload columns, so the
-        # pre-GA warn default adds an `undeclared_output_columns` warning that is
+        # explicit warn policy adds an `undeclared_output_columns` warning that is
         # orthogonal to the orphan-policy parity this test pins -- filter it out.
         orphan_warnings = [w for w in out.warnings if w.code != "undeclared_output_columns"]
         assert len(orphan_warnings) == 1
