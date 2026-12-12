@@ -86,6 +86,16 @@ class PostValidationRunner:
         if not bool(config.get("post_validation", False)):
             return None
 
+        if cast_dropped_tables is None:
+            if getattr(plan, "declared_casting", None) is not None:
+                # Which rows a declared-cast quarantine removed is the cast run's ledger, not the
+                # plan: without it the sample filter would read a source missing those rows.
+                raise ValueError(
+                    "cast_dropped_tables is required when the plan declares casting; "
+                    "pass DeclaredCastRun.rows_dropped_tables()."
+                )
+            cast_dropped_tables = ()
+
         t0 = time.perf_counter()
         skip = set(config.get("post_validation_skip", []) or [])
         ctx = ScanContext(
@@ -138,15 +148,6 @@ class PostValidationRunner:
         summary = _merge(outcomes, execution_result.warnings, elapsed_ms)
         if not summary.sampled_values:
             return summary
-        if cast_dropped_tables is None:
-            if getattr(plan, "declared_casting", None) is not None:
-                # Which rows a declared-cast quarantine removed is the cast run's ledger, not the
-                # plan: without it the sample filter would read a source missing those rows.
-                raise ValueError(
-                    "cast_dropped_tables is required when the plan declares casting; "
-                    "pass DeclaredCastRun.rows_dropped_tables()."
-                )
-            cast_dropped_tables = ()
         # Samples leave here only through the filter, so no caller can forward them unfiltered.
         kept, withheld = filter_samples(
             summary.sampled_values,

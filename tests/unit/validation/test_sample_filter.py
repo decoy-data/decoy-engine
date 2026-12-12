@@ -187,3 +187,27 @@ def test_missing_cast_dropped_tables_fails_closed_when_the_plan_declares_casting
             dropped=None,
             declared=_padded_plan(tmp_path),
         )
+
+
+def test_missing_cast_dropped_tables_fails_closed_even_when_samples_are_skipped(
+    tmp_path: Path,
+) -> None:
+    import pytest
+
+    from decoy_engine.validation.post import PostValidationRunner
+
+    plan = SimpleNamespace(
+        seed_envelope=SeedEnvelope(job_seed=b"\x00" * 8, per_table=()),
+        declared_casting=_padded_plan(tmp_path),
+    )
+    with pytest.raises(ValueError, match="cast_dropped_tables"):
+        PostValidationRunner().run(
+            plan=plan,  # type: ignore[arg-type]
+            execution_result=ExecutionResult(outputs={}),
+            sources={},
+            profile=SimpleNamespace(tables=()),  # type: ignore[arg-type]
+            registry=get_default_registry(),
+            relationship_graph=RelationshipGraph(edges=(), ordering=()),
+            namespace_registry=NamespaceRegistry(bindings=()),
+            config={"post_validation": True, "post_validation_skip": ["sampled_values"]},
+        )
