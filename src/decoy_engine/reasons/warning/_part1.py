@@ -37,6 +37,7 @@ __all__ = [
     "POOL_DOMINATES_CACHE",
     "POST_SCAN_OUTPUT_UNREADABLE",
     "REFERENCE_PARENT_POOL_EMPTY",
+    "SAMPLED_VALUES_WITHHELD",
     "SCAN_BASELINE_MISSING",
     "SCAN_CRASHED",
     "SCAN_HEADER_SUSPECT",
@@ -162,6 +163,11 @@ SCAN_BASELINE_MISSING = _catalog.warning("EvidenceManifest")(
     "scan_baseline_missing",
     "The scan baseline file could not be read, so the evidence manifest has no fingerprint for it.",
     since="1.30.0",
+)
+SAMPLED_VALUES_WITHHELD = _d(
+    "sampled_values_withheld",
+    "A column's sampled output values were withheld because they could echo a source value.",
+    since=UNRELEASED,
 )
 SCAN_CRASHED = _d("scan_crashed", "Scan crashed.")
 SCAN_HEADER_SUSPECT = _d(

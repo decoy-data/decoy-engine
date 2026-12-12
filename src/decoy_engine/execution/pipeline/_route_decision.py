@@ -40,4 +40,5 @@ def decide_split(
         # stay aligned with its rendered output.
         split_enabled=ctx.multi_table_dispatch_enabled and ctx.plan.declared_casting is None,
         vault_writer_present=ctx.vault_writer is not None,
+        post_validation=ctx.post_validation,
     )

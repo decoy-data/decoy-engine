@@ -513,7 +513,9 @@ class TestConfigRoundTripPrivacyCombined:
         )
         summary = skipped.quality_metrics["quality_summary"]
         assert "leakage" not in summary["failed_checks"]
-        assert "t.code" in summary["sampled_values"]  # the rest of the suite still ran
+        # The rest of the suite still ran: the sampled_values scan sampled the truncate column and
+        # the filter withheld its text samples (truncate is not a fresh-text strategy).
+        assert any(w["code"] == "sampled_values_withheld" for w in summary["quality_warnings"])
 
         # sample_size caps the per-column evidence.
         hcfg, hsrc = _hash_config(tmp_path, [f"u{i}@x.com" for i in range(10)])
@@ -556,8 +558,10 @@ class TestConfigRoundTripPrivacyCombined:
         # The shuffle column is entirely source-equal -> its entry is dropped
         # (no synthetic evidence to show), rather than surfacing an empty list.
         assert "t.name" not in sampled
-        # The leaking truncate keeps only its non-source prefix.
-        assert sampled.get("t.code") == ["BBB"]
+        # truncate is not a fresh-text strategy, so its text samples are withheld outright.
+        assert "t.code" not in sampled
+        notes = r.quality_metrics["quality_summary"]["quality_warnings"]
+        assert any(w["code"] == "sampled_values_withheld" for w in notes)
 
     def test_fidelity_and_post_validation_both_on(self, tmp_path: Path) -> None:
         # Both are full-frame-forcing report attachments; both must appear.
@@ -628,19 +632,100 @@ class TestDottedNameCollision:
         # whichever colliding column iterated LAST (here a.b."c" = {"XXX"}) and let
         # "AAA" survive. The union-over-collisions fix strips it regardless of the
         # `sources` insertion order.
-        from decoy_engine.execution._pipeline_finalize import (
-            _filter_sampled_values_source_equality,
-        )
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
 
         sources = {
             "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
             "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string())}),
         }
-        quality_summary: dict[str, Any] = {"sampled_values": {"a.b.c": ["AAA", "SYNTH"]}}
-        _filter_sampled_values_source_equality(quality_summary, sources)
-        kept = quality_summary["sampled_values"]["a.b.c"]
-        assert "AAA" not in kept  # the source value is stripped despite the collision
-        assert kept == ["SYNTH"]  # a genuinely synthetic value still survives
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(
+                    ("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),
+                    ("a.b", TableSeed(per_column=(("c", _seed("faker")),), per_group=())),
+                ),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["AAA", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]  # the source value is stripped despite the collision
+
+    def test_an_undeclared_colliding_source_column_still_strips_its_value(self) -> None:
+        # Only a."b.c" is masked. The undeclared a.b."c" flattens to the same key and holds
+        # "XXX", a source value that must not reach the samples either.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string())}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]
+
+    def test_a_dictionary_encoded_colliding_source_column_still_strips_its_value(self) -> None:
+        # The undeclared a.b."c" is dictionary-encoded. Its values are decoded and stripped too.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array(["XXX"], type=pa.string()).dictionary_encode()}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, _ = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert kept["a.b.c"] == ["SYNTH"]
+
+    def test_a_nested_colliding_source_column_withholds_the_samples(self) -> None:
+        # A colliding source column the filter cannot read withholds the key, never passes it.
+        from types import SimpleNamespace
+
+        from decoy_engine.plan._types import SeedEnvelope, TableSeed
+        from decoy_engine.validation.post._sample_filter import filter_samples
+        from tests.unit.validation.test_sample_filter import _seed
+
+        sources = {
+            "a": pa.table({"b.c": pa.array(["AAA"], type=pa.string())}),
+            "a.b": pa.table({"c": pa.array([["XXX"]], type=pa.list_(pa.string()))}),
+        }
+        plan = SimpleNamespace(
+            seed_envelope=SeedEnvelope(
+                job_seed=b"\x00" * 8,
+                per_table=(("a", TableSeed(per_column=(("b.c", _seed("faker")),), per_group=())),),
+            )
+        )
+        kept, notes = filter_samples(
+            {"a.b.c": ["XXX", "SYNTH"]}, plan=plan, outputs=sources, sources=sources
+        )
+        assert "a.b.c" not in kept
+        assert [n.detail["reason"] for n in notes] == ["not_hashable"]
 
 
 # --------------------------------------------------------------------------
@@ -682,3 +767,76 @@ class TestLoaderBackedFullFrame:
         # pk_uniqueness hard-fails. Empty outputs would leave failed_checks empty.
         assert r.quality_metrics["quality_summary"]["failed_checks"] == ("pk_uniqueness",)
         assert [c["code"] for c in r.quality_metrics["failed_checks"]] == ["pk_uniqueness"]
+
+
+class TestChunkAndSplitDeclineForPostValidation:
+    def test_explain_plan_keeps_its_decision_and_names_the_post_validation_reason(
+        self, tmp_path: Path
+    ) -> None:
+        cfg, src = _hash_config(tmp_path, [f"u{i}@x.com" for i in range(20)])
+        r = run_pipeline(
+            cfg,
+            sources=src,
+            engine_version=_ENGINE_VERSION,
+            post_validation=True,
+            explain_plan=True,
+            auto_chunk_threshold_rows=1,
+        )
+        assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        plan = r.quality_metrics["execution_plan"]
+        assert plan["reason"] == "post_validation_requested"
+        assert plan["rejections"]["chunked"] == "post_validation_requested"
+        # The routes the planner judged keep their own reasons.
+        assert plan["rejections"]["sequential_relationship"]
+        assert plan["rejections"]["out_of_core_relationship"]
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]
+
+    def test_multi_table_split_declines_without_a_refusal_ledger_entry(self) -> None:
+        from decoy_engine.declared_casting._refusals import collect_refusals, refusal_for
+        from decoy_engine.execution._pipeline_multi_table import decide_multi_table_split
+
+        with collect_refusals():
+            split = decide_multi_table_split(
+                {},
+                plan=None,  # type: ignore[arg-type]
+                registry=None,  # type: ignore[arg-type]
+                graph=None,  # type: ignore[arg-type]
+                substrate="pandas",
+                caller_sources={},
+                table_kinds={},
+                auto_chunk=True,
+                auto_chunk_threshold_rows=1,
+                dispatcher_enabled=True,
+                split_enabled=True,
+                vault_writer_present=False,
+                post_validation=True,
+            )
+            assert refusal_for("multi_table_split") is None
+        assert split is None
+
+    def test_clean_faker_job_over_the_chunk_threshold_runs_full_frame_and_passes(
+        self, tmp_path: Path
+    ) -> None:
+        cfg, src = _single_mask_config(
+            tmp_path,
+            column="email",
+            strategy="faker",
+            provider_config={},
+            values=[f"user{i}@x.com" for i in range(20)],
+        )
+        r = run_pipeline(
+            cfg,
+            sources=src,
+            engine_version=_ENGINE_VERSION,
+            post_validation=True,
+            auto_chunk_threshold_rows=1,
+        )
+        assert "leakage" not in r.quality_metrics["quality_summary"]["failed_checks"]
+        assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        assert r.quality_metrics["auto_chunk"]["reason"] == "post_validation_requested"
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]
+
+    def test_plain_post_validation_job_has_no_declared_route_refusals(self, tmp_path: Path) -> None:
+        cfg, src = _hash_config(tmp_path, ["a@x.com", "b@x.com", "c@x.com"])
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        assert "declared_route_refusals" not in r.quality_metrics["execution"]

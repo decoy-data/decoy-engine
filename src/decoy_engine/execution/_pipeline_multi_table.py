@@ -202,6 +202,7 @@ def decide_multi_table_split(
     vault_writer_present: bool,
     source_facts: Mapping[str, SourceFacts] | None = None,
     stream: StreamVerdict | None = None,
+    post_validation: bool = False,
 ) -> MultiTableSplit | None:
     """The per-table split of a multi-table job, or `None` when the job stays whole.
 
@@ -214,7 +215,12 @@ def decide_multi_table_split(
 
     `stream` (a run that requires streaming, FK edges admitted by the complete compatibility
     gate): each table is classified on the job restricted to it without its FK graph, and the
-    size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified."""
+    size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified.
+
+    `post_validation` keeps the job whole: the scans compare each whole output table with its
+    whole source, which a split run does not hold."""
+    if post_validation:
+        return None
     if not _job_gates_hold(
         config,
         plan=plan,

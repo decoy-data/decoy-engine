@@ -80,9 +80,6 @@
     "decoy_engine/execution/_pandas_adapter.py::PandasExecutionAdapter.run::update::0": {
       "reason": "set.update on a set held in a dict of sets"
     },
-    "decoy_engine/execution/_pipeline_finalize.py::_filter_sampled_values_source_equality::update::0": {
-      "reason": "set.update on a set held in a dict of sets"
-    },
     "decoy_engine/execution/_pipeline_generate_mask.py::run_generate_and_mask_steps::update::0": {
       "reason": "dict.update on a plain dict"
     },
@@ -418,6 +415,9 @@
     },
     "decoy_engine/validation/post/_runner.py::_merge::update::5": {
       "reason": "dict.update on a plain dict"
+    },
+    "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0": {
+      "reason": "set.update on a local set of source values"
     },
     "decoy_engine/vault/_reader.py::_pull_all::update::0": {
       "reason": "dict.update on a plain dict",

@@ -154,6 +154,7 @@ approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0", decision = "owner 2026-12-12 re-home: set.update moved from _pipeline_finalize to validation/post/_sample_filter.py; same site" },
 ]
 
 [[sentry]]
