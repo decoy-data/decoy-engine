@@ -117,9 +117,9 @@ def fk_remap_key_columns_for_table(config: dict[str, Any], table: str) -> set[st
         if policy is not OrphanPolicy.REMAP:
             continue
         if parent_table == table:
-            columns.update(parent_cols)
+            columns |= set(parent_cols)
         if child_table == table:
-            columns.update(child_cols)
+            columns |= set(child_cols)
     return columns
 
 
