@@ -26,6 +26,7 @@ from decoy_engine.execution.out_of_core._memory_estimate import memory_limit_for
 from decoy_engine.execution.out_of_core._reorder_budget import F_DUCKDB
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity.test_out_of_core_fk_parity import _build_chain, _build_single_edge
 
 _REG = get_default_registry()
@@ -75,6 +76,7 @@ def test_t11_joiner_and_build_caps_match_reorder_budgets_not_batch_model(
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(tmp_path / "out"),
         temp_dir=tmp_path / "work",
         budget_bytes=_BUDGET_BYTES,
@@ -115,6 +117,7 @@ def test_t11_reorder_path_never_consults_resolve_phase_memory_limits(
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work",
         budget_bytes=_BUDGET_BYTES,

@@ -23,6 +23,7 @@ from decoy_engine.execution.out_of_core._stream_driver import stream_table
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
     from decoy_engine.execution._transactional_sink import TransactionalSink
     from decoy_engine.execution.out_of_core._relation import ParentKeyRelation
     from decoy_engine.generation.pool._events import QualityWarning
@@ -45,6 +46,7 @@ def run_stream_driver(
     merge_fan_in: int = _DEFAULT_MERGE_FAN_IN,
     mask_key: bytes | None = None,
     code_set_corpora: dict[tuple[str, str], dict[str, Any]] | None = None,
+    unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
 ) -> ExecutionResult:
     """Run every table in `sources` through the reorder driver, topo-ordered.
 
@@ -82,6 +84,7 @@ def run_stream_driver(
             warnings=warnings,
             mask_key=mask_key,
             code_set_corpora=code_set_corpora,
+            unconfigured_column_policy=unconfigured_column_policy,
         )
     quality_metrics: dict[str, Any] = (
         {"code_set_corpora": list(code_set_corpora.values())} if code_set_corpora else {}

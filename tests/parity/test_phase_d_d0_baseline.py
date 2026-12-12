@@ -31,6 +31,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _strict_compare as sc
 from tests.parity._kernel_witness import ExpectedMask, KernelWitness, force_companion_unavailable
 from tests.parity._strict_compare import _cell_token
@@ -230,8 +231,10 @@ def test_success_case_strict_baseline(case: Case) -> None:
     # Admitted AND successful on both routes: a formerly-successful case may
     # never silently become a rejection.
     assert _gate_admits(plan, graph) is True
-    oracle = _run_oracle(plan, sources, graph).outputs
-    ooc = _run_ooc(plan, sources, graph).outputs
+    oracle = _run_oracle(
+        plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    ).outputs
+    ooc = _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).outputs
     for table, want in (("parent", case.parent), ("child", case.child)):
         _assert_table(oracle[table], want.oracle_schema, _ORACLE_META, want.oracle_cells)
         _assert_table(ooc[table], want.ooc_schema, _OOC_META, want.ooc_cells)
@@ -250,7 +253,9 @@ def test_success_case_native_witness_negative_baseline(
     witness = KernelWitness()
     # Spies are scoped to the OOC call only; the oracle runs outside the block.
     with witness.observe():
-        ooc = _run_ooc(plan, sources, graph).outputs
+        ooc = _run_ooc(
+            plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+        ).outputs
     # Every expected-masked column was observed (the empty child masks nothing,
     # yet the parent's 3 rows are still masked, so its entrypoint IS observed).
     witness.assert_covered(sources, case.masked)
@@ -271,9 +276,9 @@ def test_orphan_fail_both_raise_same_code() -> None:
     )
     assert _gate_admits(plan, graph) is True
     with pytest.raises(ExecutionError) as oracle_exc:
-        _run_oracle(plan, sources, graph)
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     with pytest.raises(ExecutionError) as ooc_exc:
-        _run_ooc(plan, sources, graph)
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert type(oracle_exc.value) is type(ooc_exc.value) is ExecutionError
     assert oracle_exc.value.code == "orphan_fk_violation"
     assert ooc_exc.value.code == "orphan_fk_violation"
@@ -290,13 +295,15 @@ def test_dtype_reject_is_the_single_sanctioned_ooc_rejection() -> None:
         parent_nan_row=None,
     )
     assert _gate_admits(plan, graph) is True
-    oracle = _run_oracle(plan, sources, graph).outputs
+    oracle = _run_oracle(
+        plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    ).outputs
     assert sc.schema_signature(oracle["child"]) == "fk:string,payload:string"
     assert oracle["child"].column("fk").to_pylist() == list(_H)
     # Reject-rather-than-drift: a typed ExecutionError with the exact code. A
     # failed assertion is an AssertionError and would not satisfy this raises().
     with pytest.raises(ExecutionError) as ooc_exc:
-        _run_ooc(plan, sources, graph)
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert type(ooc_exc.value) is ExecutionError
     assert ooc_exc.value.code == "out_of_core_fk_key_dtype_unsupported"
 
@@ -308,7 +315,9 @@ def test_dtype_reject_is_the_single_sanctioned_ooc_rejection() -> None:
 def _real_ooc_parent() -> pa.Table:
     case = _SUCCESS_CASES[0]  # D0-ok-hash
     plan, sources, graph = case.build()
-    return _run_ooc(plan, sources, graph).outputs["parent"]
+    return _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).outputs[
+        "parent"
+    ]
 
 
 def _pin_ooc_parent(table: pa.Table) -> None:
@@ -356,7 +365,9 @@ def test_baseline_pin_tolerates_a_changed_pandas_key_value_on_the_oracle() -> No
     # The pandas key's bytes differ across pandas versions: intentionally not pinned.
     case = _SUCCESS_CASES[0]
     plan, sources, graph = case.build()
-    real = _run_oracle(plan, sources, graph).outputs["parent"]
+    real = _run_oracle(
+        plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    ).outputs["parent"]
     mutated = real.replace_schema_metadata({b"pandas": b'{"other": "version"}'})
     _assert_table(mutated, case.parent.oracle_schema, _ORACLE_META, case.parent.oracle_cells)
     # ...but a second schema-level key alongside it is not.

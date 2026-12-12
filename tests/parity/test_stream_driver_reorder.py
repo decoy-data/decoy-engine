@@ -36,6 +36,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.parity.test_out_of_core_fk_parity import (
     _assert_value_equal,
@@ -46,8 +47,10 @@ from tests.parity.test_out_of_core_fk_parity import (
     _chain_case,
     _fanout_case,
     _gate_admits,
-    _run_oracle,
     _single_edge_case,
+)
+from tests.parity.test_out_of_core_fk_parity import (
+    _run_oracle as _run_oracle_base,
 )
 from tests.unit.execution._stream_driver_harness import run_stream_driver as _run_stream_driver
 
@@ -56,8 +59,18 @@ _NS = NamespaceRegistry(bindings=())
 _SEED = b"\x55" * 8
 # Keyed masking has no job_seed fallback; both routes (and the direct driver, whose `mask_key`
 # would otherwise default to the job_seed) must run under the same admitted secret.
-run_fk_out_of_core = partial(_run_fk_out_of_core, key_provider=THROWAWAY_KEY_PROVIDER)
-run_stream_driver = partial(_run_stream_driver, mask_key=THROWAWAY_KEY_PROVIDER.mask_key())
+# Its payload columns are carried on purpose, so every leg (oracle, batch join, driver) says so.
+run_fk_out_of_core = partial(
+    _run_fk_out_of_core,
+    key_provider=THROWAWAY_KEY_PROVIDER,
+    unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+)
+run_stream_driver = partial(
+    _run_stream_driver,
+    mask_key=THROWAWAY_KEY_PROVIDER.mask_key(),
+    unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+)
+_run_oracle = partial(_run_oracle_base, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
 
 
 def _col(strategy: str, *, namespace: str | None = None) -> ColumnSeed:
