@@ -36,6 +36,7 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.relationships import OrphanPolicy, normalize_orphan_policy_lookup
 
 # Mirrors `_fk_keys._EXACT_FLOAT_INT_BOUND`: IEEE-754 double precision (53-bit
 # mantissa) is the largest magnitude every integer up to and including it can
@@ -107,15 +108,18 @@ def fk_remap_key_columns_for_table(config: dict[str, Any], table: str) -> set[st
     hash safety alone.
     """
     columns: set[str] = set()
-    for rel_entry in config.get("relationships") or []:
-        if not isinstance(rel_entry, dict) or rel_entry.get("orphan_policy") != "remap":
+    for (
+        parent_table,
+        parent_cols,
+        child_table,
+        child_cols,
+    ), policy in normalize_orphan_policy_lookup(config).items():
+        if policy is not OrphanPolicy.REMAP:
             continue
-        parent_info = rel_entry.get("parent") or {}
-        if isinstance(parent_info, dict) and parent_info.get("table") == table:
-            columns.update(c for c in parent_info.get("columns") or [] if isinstance(c, str))
-        for child_info in rel_entry.get("children") or []:
-            if isinstance(child_info, dict) and child_info.get("table") == table:
-                columns.update(c for c in child_info.get("columns") or [] if isinstance(c, str))
+        if parent_table == table:
+            columns.update(parent_cols)
+        if child_table == table:
+            columns.update(child_cols)
     return columns
 
 
