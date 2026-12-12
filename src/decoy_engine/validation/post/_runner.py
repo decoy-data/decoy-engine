@@ -64,7 +64,7 @@ class PostValidationRunner:
         namespace_registry: NamespaceRegistry,
         config: dict[str, Any],
         full_sources: Mapping[str, pa.Table] | None = None,
-        cast_dropped_tables: Collection[str],
+        cast_dropped_tables: Collection[str] | None = None,
     ) -> QualitySummary | None:
         """Scan the masked output if `post_validation` is on, else return None.
 
@@ -80,7 +80,8 @@ class PostValidationRunner:
         whose value still appears in a retained masked row must not hide that leak.
         `full_sources=None` (no quarantine, or a caller that draws no distinction)
         keeps every scan on `sources`. `cast_dropped_tables` names the tables a declared-cast
-        quarantine removed rows from; their samples are withheld (see `_sample_filter`).
+        quarantine removed rows from; their samples are withheld (see `_sample_filter`). None means no
+        table lost rows, and is only valid for a plan with no declared casting.
         """
         if not bool(config.get("post_validation", False)):
             return None
@@ -137,6 +138,15 @@ class PostValidationRunner:
         summary = _merge(outcomes, execution_result.warnings, elapsed_ms)
         if not summary.sampled_values:
             return summary
+        if cast_dropped_tables is None:
+            if getattr(plan, "declared_casting", None) is not None:
+                # Which rows a declared-cast quarantine removed is the cast run's ledger, not the
+                # plan: without it the sample filter would read a source missing those rows.
+                raise ValueError(
+                    "cast_dropped_tables is required when the plan declares casting; "
+                    "pass DeclaredCastRun.rows_dropped_tables()."
+                )
+            cast_dropped_tables = ()
         # Samples leave here only through the filter, so no caller can forward them unfiltered.
         kept, withheld = filter_samples(
             summary.sampled_values,

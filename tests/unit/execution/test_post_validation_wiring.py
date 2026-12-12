@@ -715,6 +715,9 @@ class TestChunkAndSplitDeclineForPostValidation:
         plan = r.quality_metrics["execution_plan"]
         assert plan["reason"] == "post_validation_requested"
         assert plan["rejections"]["chunked"] == "post_validation_requested"
+        # The routes the planner judged keep their own reasons.
+        assert plan["rejections"]["sequential_relationship"]
+        assert plan["rejections"]["out_of_core_relationship"]
         assert "declared_route_refusals" not in r.quality_metrics["execution"]
 
     def test_multi_table_split_declines_without_a_refusal_ledger_entry(self) -> None:

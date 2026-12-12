@@ -38,7 +38,7 @@ def _run(
     out: pa.Array,
     *,
     counts: dict[tuple[str, str], tuple[int, int]] | None = None,
-    dropped: frozenset[str] = frozenset(),
+    dropped: frozenset[str] | None = frozenset(),
     declared: Any = None,
 ) -> Any:
     plan = SimpleNamespace(
@@ -160,3 +160,30 @@ def test_public_runner_call_withholds_a_column_the_plan_renders(tmp_path: Path) 
     notes = _withheld(summary)
     assert len(notes) == 1
     assert notes[0].detail["reason"] == "output_formatted"
+
+
+def test_old_call_without_cast_dropped_tables_works_on_a_plan_without_declared_casting() -> None:
+    summary = _run(
+        "faker",
+        pa.array(["Al", "Bo"]),
+        pa.array(["Cy", "Di"]),
+        counts={("t", "c"): (2, 0)},
+        dropped=None,
+    )
+    assert summary.sampled_values == {"t.c": ["Cy", "Di"]}
+
+
+def test_missing_cast_dropped_tables_fails_closed_when_the_plan_declares_casting(
+    tmp_path: Path,
+) -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="cast_dropped_tables"):
+        _run(
+            "faker",
+            pa.array(["Al"]),
+            pa.array(["Cy  "]),
+            counts={("t", "c"): (1, 0)},
+            dropped=None,
+            declared=_padded_plan(tmp_path),
+        )

@@ -32,7 +32,6 @@ def _run(execution_result: ExecutionResult, config: dict[str, Any]) -> QualitySu
         relationship_graph=_GRAPH,
         namespace_registry=_NS,
         config=config,
-        cast_dropped_tables=frozenset(),
     )
 
 
