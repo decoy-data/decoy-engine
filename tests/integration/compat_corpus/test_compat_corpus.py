@@ -335,3 +335,30 @@ def test_real_capture_without_a_manifest_creates_nothing(tmp_path: Path) -> None
     with pytest.raises(SystemExit, match="no manifest.json"):
         regenerate.main(["--real", "--out", str(out)])
     assert not out.exists()
+
+
+def _seed_replacing_v2(tmp_path: Path, entry: dict) -> Path:
+    """A seeded corpus whose v2 record is swapped for `entry` (the v2 file stays)."""
+    out = _seed_corpus(tmp_path / "corpus")
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    kept = [a for a in manifest["artifacts"] if a["tag"] != "decoy-vault/v2"]
+    manifest["artifacts"] = [*kept, entry]
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"synthetic": False},  # a real v2 entry
+        {"path": "decoy-vault-v3__synthetic.vault"},  # v2 at a synthetic writer destination
+    ],
+    ids=["real-v2", "v2-at-synthetic-destination"],
+)
+def test_default_regeneration_refuses_a_changed_v2_entry(tmp_path: Path, change: dict) -> None:
+    v2 = next(a for a in _artifacts() if a["tag"] == "decoy-vault/v2")
+    out = _seed_replacing_v2(tmp_path, {**v2, **change})
+    before = _snapshot_bytes(out)
+    with pytest.raises(SystemExit, match="would not re-emit"):
+        regenerate.main(["--out", str(out)])
+    assert _snapshot_bytes(out) == before

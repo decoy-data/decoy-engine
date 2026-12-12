@@ -30,7 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -204,36 +204,42 @@ def _read_manifest(out: Path) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _frozen_vault_v2_record(out: Path) -> dict:
+def _frozen_vault_v2_record() -> dict:
     """The v2 entry, carried forward as it is: no engine writes v2, so it cannot be minted again.
 
-    Read from the corpus in `out`, else from this directory's committed corpus.
+    Always read from this directory's committed corpus, never from the corpus being checked.
     """
-    manifest = _read_manifest(out) or _read_manifest(HERE)
-    found = [a for a in (manifest or {}).get("artifacts", []) if a.get("tag") == "decoy-vault/v2"]
-    if len(found) != 1:
-        raise SystemExit("refusing to regenerate: need exactly one frozen decoy-vault/v2 record")
-    return found[0]
+    manifest = _read_manifest(HERE) or {}
+    (kept,) = [a for a in manifest.get("artifacts", []) if a.get("tag") == "decoy-vault/v2"]
+    return kept
+
+
+def _allowed_entries(frozen_v2: dict) -> list[Callable[[dict], bool]]:
+    """The complete set of manifest records default regeneration may find and discard or keep.
+
+    One matcher per record it emits (synthetic, at the path from `_SYNTHETIC_NAMES`; the producer
+    version is what a re-mint changes) plus the frozen v2 record, which must match in every field.
+    """
+    emitted = [
+        (lambda a, t=tag, n=name: (a.get("tag"), a.get("synthetic"), a.get("path")) == (t, True, n))
+        for tag, name in _SYNTHETIC_NAMES.items()
+    ]
+    return [*emitted, lambda a: a == frozen_v2]
 
 
 def _preflight_synthetic(out: Path, frozen_v2: dict) -> None:
-    """Refuse before any write unless every entry is one regeneration replaces or carries forward.
-
-    An entry is replaced when it is the synthetic record of a tag at the exact path regeneration
-    writes, and carried forward when it equals the frozen v2 record. Anything else (a real entry,
-    an unknown tag, the same tag at another path, a duplicate) would lose its manifest record.
-    """
+    """Refuse before any write unless every existing entry is one allowed record, each used once."""
     manifest = _read_manifest(out)
     if manifest is None:
         return
-    replaced = {(tag, name) for tag, name in _SYNTHETIC_NAMES.items()}
-    seen: list[tuple[object, object]] = []
+    unused = _allowed_entries(frozen_v2)
     foreign = 0
-    for a in manifest["artifacts"]:
-        key = (a.get("tag"), a.get("path"))
-        ok = (a.get("synthetic") is True and key in replaced) or a == frozen_v2
-        foreign += 0 if ok and key not in seen else 1
-        seen.append(key)
+    for entry in manifest["artifacts"]:
+        hit = next((m for m in unused if m(entry)), None)
+        if hit is None:
+            foreign += 1
+        else:
+            unused.remove(hit)
     if foreign:
         raise SystemExit(
             f"refusing to regenerate: {out.name}/manifest.json holds {foreign} entries that "
@@ -272,7 +278,7 @@ def regenerate_synthetic(out: Path) -> None:
     # Plan YAML (plan_from_yaml) and Profile JSON (profile_from_json) have real
     # cross-version readers but are in-process artifacts today; add them here
     # once the platform persists plans/profiles to disk for cross-version reuse.
-    frozen_v2 = _frozen_vault_v2_record(out)
+    frozen_v2 = _frozen_vault_v2_record()
     _preflight_synthetic(out, frozen_v2)  # every refusal comes before the first write
     out.mkdir(parents=True, exist_ok=True)
     if not (out / frozen_v2["path"]).exists():
