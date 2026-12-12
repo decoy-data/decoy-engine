@@ -28,6 +28,7 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.generation.pool import PoolBuilder, PoolCache
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -322,7 +323,9 @@ def test_vetoed_tables_report_planned_native_and_executed_oracle(
 
 
 def test_unconfigured_admitted_reports_planned_and_executed_native_backends() -> None:
-    config = make_config([redact("r"), truncate("t")])
+    config = make_config(
+        [redact("r"), truncate("t")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+    )
     _, sink, evidence = _run(config, ["r", "t", "p"], below_gate=True)
     agg = aggregate_chunked_route_evidence(sink)
     assert evidence.native_admitted is True and evidence.reroute_reason is None
@@ -362,7 +365,7 @@ def test_fk_table_runs_on_the_oracle_and_lists_its_configured_columns() -> None:
 
 
 def test_unconfigured_columns_are_not_listed_in_the_evidence() -> None:
-    config = make_config([redact("r")])
+    config = make_config([redact("r")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS)
     _, sink, _ = _run(config, ["r", "p"], below_gate=True)
     agg = aggregate_chunked_route_evidence(sink)
     assert set(_columns(agg)) == {"r"}

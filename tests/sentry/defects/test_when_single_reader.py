@@ -22,8 +22,13 @@ from decoy_engine.errors import ValidationError
 from decoy_engine.execution._when_gate import _aliased_frame
 from decoy_engine.expressions._when_parser import alias_reads, parse_when
 from decoy_engine.plan.column_access._declarations import _READS_UNKNOWN, SURFACE_DECLARATIONS
-from tests.native._chunked_entry_support import make_config, passthrough, redact
-from tests.native._rev9_support import run_entry_below_gate, run_public_below_gate, same_column
+from tests.native._chunked_entry_support import passthrough, redact
+from tests.native._rev9_support import (
+    config_of,
+    run_entry_below_gate,
+    run_public_below_gate,
+    same_column,
+)
 
 _WHEN = SURFACE_DECLARATIONS["surface:when"]
 
@@ -96,8 +101,8 @@ def test_two_column_when_carries_both_reads_and_matches_the_oracle(configured: b
         )
         for left in ([1, 5, 0], [9, 1, 5], [0, 6, 3])
     ]
-    expected = run_public_below_gate(make_config(cols), chunks)
-    out, sink, _ = run_entry_below_gate(make_config(cols), chunks)
+    expected = run_public_below_gate(config_of(cols, configured=configured), chunks)
+    out, sink, _ = run_entry_below_gate(config_of(cols, configured=configured), chunks)
     listed = [r.quality_metrics["chunked_route"]["pandas_read_passthrough"] for r in sink]
     assert listed == [["left", "right"]] * 3
     for got, want in zip(out, expected, strict=True):
