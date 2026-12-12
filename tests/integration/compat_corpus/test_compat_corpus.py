@@ -171,7 +171,7 @@ def test_harness_bites_on_v2_corruption(tmp_path: Path) -> None:
 def test_every_read_back_kind_has_a_real_artifact() -> None:
     """At GA each read-back kind (vault, distribution snapshot) needs a real entry."""
     if is_pre_ga():
-        pytest.skip("pre-GA: real artifacts are captured at the release prep")
+        pytest.skip("pre-GA: synthetic baseline is sufficient; capture real artifacts at GA")
     kinds = {a["kind"] for a in _artifacts()}
     real = {a["kind"] for a in _artifacts() if not a.get("synthetic", False)}
     assert kinds == real, f"kinds with no real artifact: {sorted(kinds - real)}"
