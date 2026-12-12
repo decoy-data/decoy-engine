@@ -29,7 +29,7 @@ from decoy_engine.publication._descriptor import (
     descriptor_digest,
     encode_descriptor,
 )
-from decoy_engine.publication._members import Member
+from decoy_engine.publication._members import Member, measure_checkpoint
 from decoy_engine.publication._publish import (
     check_request,
     failed_receipt,
@@ -107,6 +107,7 @@ __all__ = [
     "failed_receipt",
     "is_hex64",
     "is_operation_id",
+    "measure_checkpoint",
     "publish_tables",
     "publish_unit",
     "raise_for_outcome",

@@ -26,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
+from pyarrow import ArrowException
 
 from decoy_engine._canonical import UNIT_PATH_MAX_DEPTH, attempt, check_unit_path, check_unit_paths
+from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import (
     RESERVED_MEMBER_NAMES,
     STAGE_MARKER,
@@ -37,7 +39,14 @@ from decoy_engine.fileaccess import (
 from decoy_engine.publication._descriptor import Artifact
 from decoy_engine.publication._types import ROLES, Role, has_row_count
 
-__all__ = ["Member", "check_member_paths", "measure_members", "stage_file_path", "stage_is_closed"]
+__all__ = [
+    "Member",
+    "check_member_paths",
+    "measure_checkpoint",
+    "measure_members",
+    "stage_file_path",
+    "stage_is_closed",
+]
 
 
 def stage_file_path(root: str, relpath: str) -> Path:
@@ -103,26 +112,31 @@ def _digest(fd: int, size: int) -> str:
         return hashlib.sha256(mapped).hexdigest()
 
 
-def _measure_one(directory: StageDir, member: Member) -> Artifact:
-    """Size, SHA-256 and, for a Parquet table, the footer row count of one staged file.
+def _measure_fd(fd: int, member: Member) -> Artifact:
+    """Size, SHA-256 and, for a Parquet table, the footer row count of one open file. The caller
+    owns ``fd``.
 
     The file is mapped read-only and hashed in one call, so a large table costs page cache, not
     a heap copy."""
-    name = member.path.rsplit("/", 1)[-1]
     parquet = has_row_count(member.path, member.role)
-    fd = directory.open_file(name)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or (parquet and st.st_size == 0):  # no Parquet table
+        raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+    sha256 = _digest(fd, st.st_size)
+    rows = None
+    if parquet:
+        with os.fdopen(os.dup(fd), "rb") as fh:
+            rows = pq.ParquetFile(fh).metadata.num_rows
+    return Artifact(path=member.path, role=member.role, rows=rows, sha256=sha256, size=st.st_size)
+
+
+def _measure_one(directory: StageDir, member: Member) -> Artifact:
+    """Measure one staged file, opened through ``directory`` (never through a link)."""
+    fd = directory.open_file(member.path.rsplit("/", 1)[-1])
     try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or (parquet and st.st_size == 0):  # no Parquet table
-            raise OSError(errno.EINVAL, os.strerror(errno.EINVAL))
-        sha256 = _digest(fd, st.st_size)
-        rows = None
-        if parquet:
-            with os.fdopen(os.dup(fd), "rb") as fh:
-                rows = pq.ParquetFile(fh).metadata.num_rows
+        return _measure_fd(fd, member)
     finally:
         os.close(fd)
-    return Artifact(path=member.path, role=member.role, rows=rows, sha256=sha256, size=st.st_size)
 
 
 def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact]:
@@ -132,6 +146,27 @@ def measure_members(stage: StageDir, members: Iterable[Member]) -> list[Artifact
         _measure_one(_open_dir(stage, opened, member.path.split("/")[:-1]), member)
         for member in members
     ]
+
+
+def measure_checkpoint(fd: int, name: str) -> Artifact:
+    """Size, SHA-256 and, for a ``*.parquet`` file, the footer row count of the open file ``fd``,
+    by the same measurer a publication unit uses (``_measure_fd``). ``name`` is the file's base
+    name: ``*.parquet`` selects the row count, any other name carries ``rows=None``. This function
+    opens nothing; the caller opens the file through its own file access and keeps ownership of
+    ``fd``, which is not closed here. A file that cannot be measured (not a regular file, an
+    empty or unreadable Parquet, a bad name) raises ``ValueError`` with a fixed message: no path,
+    errno text or footer detail. The refusal is raised outside the handler, so no exception
+    context rides with it."""
+    measured: Artifact | None = None
+    try:
+        measured = _measure_fd(fd, Member(path=name, role="table"))
+    except MemoryError:
+        raise
+    except (OSError, ValueError, ArrowException, DecoyError):
+        measured = None
+    if measured is None:
+        raise ValueError("checkpoint file cannot be measured")
+    return measured
 
 
 def stage_is_closed(stage: StageDir, paths: Iterable[str]) -> bool:
