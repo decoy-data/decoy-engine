@@ -282,6 +282,11 @@ def _publish(stage: Path, out: Path, names: list[str]) -> None:
     """Move staged files into `out`, the manifest last: its replace is the commit point."""
     for name in [*names, "manifest.json"]:
         os.replace(stage / name, out / name)
+
+
+def _report(names: list[str]) -> None:
+    """Progress output, only after the commit: a closed pipe must not undo a published corpus."""
+    for name in [*names, "manifest.json"]:
         print(f"wrote {name}")
 
 
@@ -305,6 +310,7 @@ def capture_real(out: Path) -> None:
             for name in names.values():  # preflight proved these were absent: a retry is allowed
                 (out / name).unlink(missing_ok=True)
             raise
+    _report(list(names.values()))
 
 
 def regenerate_synthetic(out: Path) -> None:
@@ -323,6 +329,7 @@ def regenerate_synthetic(out: Path) -> None:
         manifest = {**_MANIFEST_HEADER, "artifacts": _synthetic_artifacts(stage)}
         _write_staged_manifest(stage, manifest)
         _publish(stage, out, list(_SYNTHETIC_NAMES.values()))
+    _report(list(_SYNTHETIC_NAMES.values()))
 
 
 def main(argv: Sequence[str] | None = None) -> None:

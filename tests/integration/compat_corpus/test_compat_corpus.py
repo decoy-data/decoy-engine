@@ -478,3 +478,33 @@ def test_real_capture_failure_keeps_manifest_and_allows_retry(tmp_path: Path, mo
     assert _snapshot_bytes(out) == before
     regenerate.main(["--real", "--out", str(out)])
     assert set(regenerate._real_names().values()) <= set(_snapshot_bytes(out))
+
+
+def test_real_capture_print_failure_after_commit_keeps_the_artifacts(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A closed pipe after the manifest replace must not roll back what the manifest references."""
+    out = _seed_corpus(tmp_path / "corpus")
+    committed = {"done": False}
+    real_replace = regenerate.os.replace
+
+    def replace(src: object, dst: object) -> None:
+        real_replace(src, dst)  # type: ignore[arg-type]
+        committed["done"] = Path(str(dst)).name == "manifest.json"
+
+    def closed_pipe(*args: object, **kwargs: object) -> None:
+        if committed["done"]:
+            raise BrokenPipeError("pipe closed")
+
+    with monkeypatch.context() as m:
+        m.setattr(regenerate, "os", SimpleNamespace(replace=replace))
+        m.setattr(regenerate, "print", closed_pipe, raising=False)
+        with pytest.raises(BrokenPipeError):
+            regenerate.main(["--real", "--out", str(out)])
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["artifacts"]
+    real = [a for a in manifest if not a["synthetic"]]
+    assert {a["path"] for a in real} == set(regenerate._real_names().values())
+    for a in real:
+        _assert_round_trips(a, out)
+    with pytest.raises(SystemExit, match="already exist"):
+        regenerate.main(["--real", "--out", str(out)])
