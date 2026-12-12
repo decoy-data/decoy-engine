@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.execution._chunked_fk_dtype_safety import (
     declared_fk_arrow_type,
     declared_fk_hash_dtype_is_safe,
@@ -29,7 +30,7 @@ from decoy_engine.execution._chunked_fk_vocab import (
 )
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.remap_pairing import remap_key_classes
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 
@@ -415,17 +416,18 @@ def _remap_pair_undeclared(e: FkEdge) -> bool:
 
 
 def _remap_pair_undeclared_error(e: FkEdge) -> PlanCompileError:
-    return PlanCompileError(
-        code=reasons.plan.CHUNKED_FK_CHILD_KEY_DTYPE_MISMATCH,
-        path=e.child_path("dtype"),
-        message=(
-            f"{e.label}"
-            f"child dtype {e.child_cfg.get('dtype')!r} and parent dtype "
-            f"{e.parent_cfg.get('dtype')!r} are not a declared REMAP key pair. Chunked "
-            "self-masking keys the child by its own value, so it needs the same key "
-            "pair rule every other route applies."
+    at = config_root_position("tables", Name(e.child_table), "columns", Name(e.child_col), "dtype")
+    refusal = config_refusal(
+        at,
+        Problem.MISMATCH,
+        names=(Name(e.parent_table), Name(e.parent_col)),
+        hint=(
+            "the child dtype and the parent key dtype are not a declared REMAP key pair: they "
+            "must be one type class, and decimals, zone-aware timestamps and dates must be the "
+            "identical type (same precision, scale, unit and zone)"
         ),
     )
+    return refusal_error(reasons.plan.CHUNKED_FK_CHILD_KEY_DTYPE_MISMATCH, refusal)
 
 
 def _provider_config(cfg: dict[str, Any]) -> Any:
