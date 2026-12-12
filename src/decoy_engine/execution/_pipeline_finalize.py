@@ -208,8 +208,7 @@ def compute_fidelity_reports(
 def _align_sources_to_output(
     sources: Mapping[str, pa.Table],
     quarantine_row_mask: Mapping[str, set[int]],
-    own_row_selection: Mapping[tuple[str, str], Any] | None = None,
-) -> tuple[Mapping[str, pa.Table], Mapping[tuple[str, str], Any]]:
+) -> Mapping[str, pa.Table]:
     """Drop the quarantined rows from `sources` so it lines up with the output.
 
     Quarantine filters rows out of the output but leaves `sources` (the pre-mask
@@ -217,12 +216,11 @@ def _align_sources_to_output(
     a mismatch and hard-fail on a job where quarantine merely did its job. The
     post-mask output and its source are 1:1 by row on the full-frame path, so the
     same per-table row indices quarantine removed from the output apply to the
-    source. The eligible-row masks are cut with the same `keep` array, so a mask and its source
-    cannot disagree about which rows are left. Returns both unchanged when nothing was quarantined.
+    source. Returns `sources` unchanged when nothing was quarantined. The result's eligible-row
+    masks are cut by `own_rows.drop_rows` with the same removed indices, where the result is built.
     """
-    selection = dict(own_row_selection or {})
     if not quarantine_row_mask:
-        return sources, selection
+        return sources
     aligned: dict[str, pa.Table] = {}
     for name, table in sources.items():
         bad = quarantine_row_mask.get(name)
@@ -231,9 +229,7 @@ def _align_sources_to_output(
             continue
         keep = pa.array([i not in bad for i in range(table.num_rows)], type=pa.bool_())
         aligned[name] = table.filter(keep)
-        for key in [k for k in selection if k[0] == name]:
-            selection[key] = selection[key][keep.to_numpy(zero_copy_only=False)]
-    return aligned, selection
+    return aligned
 
 
 def compute_post_validation(
@@ -252,7 +248,6 @@ def compute_post_validation(
     post_validation_enforce: bool,
     cast_dropped_tables: frozenset[str] = frozenset(),
     mask_bounded: bool = False,
-    own_row_selection: Mapping[tuple[str, str], Any] | None = None,
 ) -> None:
     """A1: opt-in, default-OFF post-execution scan suite wired into the run path.
 
@@ -301,15 +296,12 @@ def compute_post_validation(
         )
     from decoy_engine.validation.post import PostValidationRunner
 
-    aligned_sources, aligned_selection = _align_sources_to_output(
-        sources, quarantine_row_mask, own_row_selection
-    )
+    aligned_sources = _align_sources_to_output(sources, quarantine_row_mask)
     summary = PostValidationRunner().run(
         plan=plan,
         execution_result=execution_result,
         sources=aligned_sources,
         full_sources=sources,
-        own_row_selection=aligned_selection,
         cast_dropped_tables=cast_dropped_tables,
         profile=profile,
         registry=registry,

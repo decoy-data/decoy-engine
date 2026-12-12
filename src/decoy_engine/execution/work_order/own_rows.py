@@ -15,6 +15,9 @@ from typing import Any
 
 import numpy as np
 
+from decoy_engine import reasons
+from decoy_engine.execution._errors import ExecutionError
+
 
 class OwnRowSelection:
     """The per-run eligible-row masks, keyed (table, column), and the scope that gates writes."""
@@ -29,6 +32,18 @@ class OwnRowSelection:
             self._scope = None
         else:
             self._scope = (op.table, frozenset(op.writes), bool(op.wildcard), n_rows)
+
+    def end_node(self) -> None:
+        """Close the scope; a mask whose length is not the scope's row count never leaves it."""
+        scope, self._scope = self._scope, None
+        if scope is None:
+            return
+        table, _writes, _wildcard, n_rows = scope
+        if any(t == table and len(m) != n_rows for (t, _c), m in self.rows.items()):
+            raise ExecutionError(
+                code=reasons.runtime.HANDLER_ROW_COUNT_CHANGED,
+                message=f"an eligible-row mask for table {table!r} does not match its row count.",
+            )
 
     def record(self, column: str, positions: Any, n_rows: int) -> None:
         scope = self._scope
@@ -52,3 +67,17 @@ def take_rows(
         (table, column): mask[list(kept[table])] if table in kept else mask
         for (table, column), mask in selection.items()
     }
+
+
+def drop_rows(
+    selection: Mapping[tuple[str, str], Any], removed: Mapping[str, set[int]]
+) -> dict[tuple[str, str], Any]:
+    """The selection with the rows quarantine removed cut out, as the output and source are."""
+    out = dict(selection)
+    for (table, column), mask in selection.items():
+        bad = removed.get(table)
+        if bad:
+            keep = np.ones(len(mask), dtype=bool)
+            keep[list(bad)] = False
+            out[(table, column)] = mask[keep]
+    return out

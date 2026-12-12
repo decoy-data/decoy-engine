@@ -65,7 +65,6 @@ class PostValidationRunner:
         config: dict[str, Any],
         full_sources: Mapping[str, pa.Table] | None = None,
         cast_dropped_tables: Collection[str] | None = None,
-        own_row_selection: Mapping[tuple[str, str], Any] | None = None,
     ) -> QualitySummary | None:
         """Scan the masked output if `post_validation` is on, else return None.
 
@@ -108,7 +107,7 @@ class PostValidationRunner:
             relationship_graph=relationship_graph,
             namespace_registry=namespace_registry,
             sample_size=int(config.get("post_validation_sample_size", 100)),
-            own_row_selection=own_row_selection or {},
+            own_row_selection=execution_result.own_row_selection,
         )
         # Value-membership scans read the full pre-quarantine source; every other
         # scan keeps the aligned `sources`. Same context object when the caller

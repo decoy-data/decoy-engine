@@ -28,7 +28,7 @@ from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import active_gate
-from decoy_engine.execution.work_order.own_rows import take_rows
+from decoy_engine.execution.work_order.own_rows import drop_rows, take_rows
 from decoy_engine.generation.pool import PoolCache
 
 if TYPE_CHECKING:
@@ -267,6 +267,7 @@ def _run_full_frame(
             quality_metrics=quality_metrics,
             table_kinds=ctx.table_kinds,
             row_errors=step.mask_row_errors,
+            own_row_selection=drop_rows(step.mask_own_row_selection, quarantine_removed),
         )
 
         # A1: opt-in post-execution scan suite. Runs only on this full-frame finalize
@@ -278,7 +279,6 @@ def _run_full_frame(
             plan=ctx.plan,
             sources=step.sources,
             quarantine_row_mask=quarantine_removed,
-            own_row_selection=step.mask_own_row_selection,
             profile=ctx.profile,
             registry=ctx.registry,
             relationship_graph=ctx.graph,

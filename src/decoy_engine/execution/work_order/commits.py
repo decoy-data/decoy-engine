@@ -67,13 +67,18 @@ class WorkOrderRun:
     ) -> list[QualityWarning]:
         """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection."""
         self.selection = Selection()
-        if self.own_rows is not None:
-            self.own_rows.begin_node(self.order.ops[node.key], len(frames[node.table]))
+        own = self.own_rows
+        if own is not None:
+            own.begin_node(self.order.ops[node.key], len(frames[node.table]))
         store = self.exact_outputs
         if store is None:
-            return call(node, frames, *args, **kwargs)
-        store.begin_node(self.order.ops[node.key], len(frames[node.table]))
-        try:
-            return call(node, frames, *args, **kwargs)
-        finally:
-            store.end_node()
+            warnings = call(node, frames, *args, **kwargs)
+        else:
+            store.begin_node(self.order.ops[node.key], len(frames[node.table]))
+            try:
+                warnings = call(node, frames, *args, **kwargs)
+            finally:
+                store.end_node()
+        if own is not None:
+            own.end_node()
+        return warnings

@@ -8,7 +8,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._adapter import StrategyContext
@@ -185,15 +184,23 @@ def test_take_rows_cuts_each_mask_with_its_tables_kept_rows() -> None:
     assert cut[("u", "b")].tolist() == [True, True]
 
 
-def test_align_cuts_the_masks_with_the_same_keep_array_as_the_source() -> None:
-    from decoy_engine.execution._pipeline_finalize import _align_sources_to_output
+def test_drop_rows_cuts_the_masks_with_the_quarantine_indices() -> None:
+    from decoy_engine.execution.work_order.own_rows import drop_rows
 
-    src = pa.table({"a": ["w", "x", "y", "z"]})
-    sel = {("t", "a"): np.array([True, True, False, True])}
-    aligned, picked = _align_sources_to_output({"t": src}, {"t": {1}}, sel)
-    assert aligned["t"].column("a").to_pylist() == ["w", "y", "z"]
-    assert picked[("t", "a")].tolist() == [True, False, True]
-    assert aligned["t"].num_rows == len(picked[("t", "a")])
+    sel = {("t", "a"): np.array([True, True, False, True]), ("u", "b"): np.array([True, False])}
+    cut = drop_rows(sel, {"t": {1}})
+    assert cut[("t", "a")].tolist() == [True, False, True]
+    assert cut[("u", "b")].tolist() == [True, False]  # a table nothing was removed from
+
+
+def test_a_mask_of_the_wrong_length_is_refused_when_the_scope_closes() -> None:
+    from decoy_engine.execution._errors import ExecutionError
+
+    ctx = _scoped(n_rows=4)
+    assert ctx.own_rows is not None
+    ctx.own_rows.rows[("t", "a")] = np.zeros(3, dtype=bool)  # a producer that skipped record()
+    with pytest.raises(ExecutionError):
+        ctx.own_rows.end_node()
 
 
 def test_positional_execution_result_still_fills_quarantine_access() -> None:
