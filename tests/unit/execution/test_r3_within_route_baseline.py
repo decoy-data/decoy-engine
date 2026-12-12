@@ -30,6 +30,7 @@ import pytest
 
 from tests.unit.execution import _r3_project as proj
 from tests.unit.execution import _r3_scenarios as sc
+from tests.unit.execution.boundary._compare import assert_same_result
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -118,7 +119,7 @@ def test_route_output_is_unchanged(name: str, tmp_path: Path) -> None:
     if name in EXPECTED_LANE_MARKER:
         key, present = EXPECTED_LANE_MARKER[name]
         assert (key in got["quality_metrics"]) is present, f"{name}: lane marker {key!r}"
-    assert got == baseline[name]
+    assert_same_result(got, baseline[name])
 
 
 def test_volatile_fields_are_structure_only_and_enumerated(tmp_path: Path) -> None:
