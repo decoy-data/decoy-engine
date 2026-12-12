@@ -591,3 +591,91 @@ def test_non_deterministic_mode_unchanged() -> None:
         pool, 50, mode=CardinalityMode.REUSE, seed=_JOB_SEED, deterministic=False
     )
     assert list(a) == list(b)
+
+
+# ---------------------------------------------------------------------------
+# The public index helper admits one set of types on every install.
+# ---------------------------------------------------------------------------
+
+_AWARE = datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+_ADMITTED_ARRAYS: dict[str, pa.Array] = {
+    "utf8": pa.array(["a", "b"], type=pa.utf8()),
+    "large_utf8": pa.array(["a", "b"], type=pa.large_utf8()),
+    "bool": pa.array([True, False]),
+    **{
+        str(t): pa.array([1, 2], type=t)
+        for t in (
+            pa.int8(),
+            pa.int16(),
+            pa.int32(),
+            pa.int64(),
+            pa.uint8(),
+            pa.uint16(),
+            pa.uint32(),
+            pa.uint64(),
+        )
+    },
+    "aware_timestamp": pa.array([_AWARE], type=pa.timestamp("us", tz="UTC")),
+}
+_REFUSED_VALUES: dict[str, Any] = {
+    "float64": pa.array([1.5]),
+    "naive_timestamp": pa.array([datetime(2024, 1, 2)], type=pa.timestamp("us")),
+    "date32": pa.array([datetime(2024, 1, 2).date()], type=pa.date32()),
+    "decimal128": pa.array([Decimal("1.50")], type=pa.decimal128(10, 2)),
+    "python_list": ["a", "b"],
+}
+
+
+def _indices(values: Any) -> list[int]:
+    from decoy_engine.generation.pool import derive_validated_indices
+
+    return derive_validated_indices(
+        values, mask_key=_MASK_KEY, namespace=_NS, pool_size=1000
+    ).tolist()
+
+
+@pytest.mark.parametrize("name", list(_ADMITTED_ARRAYS))
+def test_index_helper_admits_the_same_types(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An admitted type gives equal indices with the companion and with it hidden."""
+    from decoy_engine.generation.pool import _sampler
+
+    values = _ADMITTED_ARRAYS[name]
+    with_companion = _indices(values)
+    monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
+    assert _indices(values) == with_companion
+
+
+@pytest.mark.parametrize("name", list(_REFUSED_VALUES))
+def test_index_helper_refuses_the_same_types(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A type the compiled kernel does not admit raises one code, with the companion and without."""
+    from decoy_engine.generation.pool import _sampler
+
+    def refusal() -> str:
+        with pytest.raises(GenerationError) as caught:
+            _indices(_REFUSED_VALUES[name])
+        return caught.value.code
+
+    with_companion = refusal()
+    monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
+    assert refusal() == with_companion == "native_type_not_admitted"
+
+
+@pytest.mark.skipif(_COMPILED is None, reason="needs the native companion")
+@pytest.mark.parametrize(
+    "name", [*_ADMITTED_ARRAYS, *(k for k in _REFUSED_VALUES if k != "python_list")]
+)
+def test_the_compiled_kernel_admits_exactly_the_mirrored_types(name: str) -> None:
+    """The Python mirror of the compiled kernel's admitted set matches the kernel itself."""
+    from decoy_engine.execution.native._requirements import is_admitted_native_hash_type
+
+    values = _ADMITTED_ARRAYS.get(name)
+    values = values if values is not None else _REFUSED_VALUES[name]
+    try:
+        _COMPILED.derive_index_batch(  # type: ignore[union-attr]
+            values, mask_key=_MASK_KEY, namespace=_NS, pool_size=1000
+        )
+        accepted = True
+    except GenerationError as exc:
+        assert exc.code == "native_type_not_admitted"
+        accepted = False
+    assert accepted is is_admitted_native_hash_type(values.type)

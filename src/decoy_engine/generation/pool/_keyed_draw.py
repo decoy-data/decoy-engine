@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
 import pyarrow as pa
+
+from decoy_engine import reasons
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
+from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.key_domain import column_key_domain
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+
+_FAKER_REFERENCE_KERNEL: IndexDerivationKernel | None = None
 
 
 def native_key_array(source: pd.Series) -> pa.Array | None:
@@ -31,4 +43,25 @@ def native_key_array(source: pd.Series) -> pa.Array | None:
         return None
 
 
-__all__ = ["native_key_array"]
+def faker_reference_kernel() -> IndexDerivationKernel:
+    """The reference derivation over `faker_key_bytes`, for the keyed faker's own draw only.
+
+    It also keys floats and naive timestamps, which the public strict reference refuses."""
+    global _FAKER_REFERENCE_KERNEL
+    if _FAKER_REFERENCE_KERNEL is None:
+        from decoy_engine.execution.native._index_ext import reference_index_derivation
+
+        _FAKER_REFERENCE_KERNEL = reference_index_derivation(faker_key_bytes)
+    return _FAKER_REFERENCE_KERNEL
+
+
+def refuse_mixed_key_column(source: pd.Series) -> None:
+    """One class per key column: an Arrow array of mixed classes would key by its first value."""
+    if column_key_domain(source) is None:
+        raise GenerationError(
+            code=reasons.runtime.KEY_COLUMN_MIXED_TYPES,
+            message="a key column holds values of more than one key class",
+        )
+
+
+__all__ = ["faker_reference_kernel", "native_key_array", "refuse_mixed_key_column"]

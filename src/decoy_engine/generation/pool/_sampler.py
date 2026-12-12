@@ -30,11 +30,17 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
-from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
-from decoy_engine.generation.pool._errors import GenerationError, raise_uniqueness_impossible
-from decoy_engine.generation.pool._keyed_draw import native_key_array
+from decoy_engine.generation.pool._errors import (
+    GenerationError,
+    native_type_not_admitted_error,
+    raise_uniqueness_impossible,
+)
+from decoy_engine.generation.pool._keyed_draw import (
+    faker_reference_kernel as _faker_reference_kernel,
+)
+from decoy_engine.generation.pool._keyed_draw import native_key_array, refuse_mixed_key_column
 from decoy_engine.generation.pool._value_pool import pool_pick
 
 if TYPE_CHECKING:
@@ -73,13 +79,12 @@ def compiled_index_kernel() -> IndexDerivationKernel | None:
 
 def reference_index_kernel() -> IndexDerivationKernel:
     """The pure-Python reference derivation: byte-identical to the former per-row
-    loop by construction (`faker_key_bytes`, which is `_canonicalize_source` for every
-    old domain, + `derive_index`)."""
+    loop by construction (same `_canonicalize_source` + `derive_index`)."""
     global _REFERENCE_INDEX_KERNEL
     if _REFERENCE_INDEX_KERNEL is None:
         from decoy_engine.execution.native._index_ext import reference_index_derivation
 
-        _REFERENCE_INDEX_KERNEL = reference_index_derivation(faker_key_bytes)
+        _REFERENCE_INDEX_KERNEL = reference_index_derivation()
     return _REFERENCE_INDEX_KERNEL
 
 
@@ -121,6 +126,12 @@ def validated_index_array(idx: Any, *, expected_len: int, pool_size: int) -> np.
     return idx_np
 
 
+def _is_admitted_array(values: Any) -> bool:
+    from decoy_engine.execution.native._requirements import is_admitted_native_hash_type
+
+    return isinstance(values, pa.Array) and is_admitted_native_hash_type(values.type)
+
+
 def derive_validated_indices(
     values: Any,
     *,
@@ -134,11 +145,16 @@ def derive_validated_indices(
     The pool sampler, the faker positional path and windowed_date offsets all draw through here.
 
     Uses `kernel` when given, else the compiled kernel when the native companion is present and
-    the byte-identical reference otherwise. The pool size is refused first, as `derive_index`
-    does, and the kernel's own result is validated before any caller indexes with it.
+    the byte-identical reference otherwise. Without a `kernel` the values must be an Arrow array of
+    a type the compiled kernel admits (`is_admitted_native_hash_type`), whichever kernel runs, so an
+    install without the companion refuses what an install with it refuses. The pool size is
+    refused first, as `derive_index` does, and the kernel's own result is validated before any
+    caller indexes with it.
     """
     try:
         check_pool_size(pool_size)
+        if kernel is None and not _is_admitted_array(values):
+            raise native_type_not_admitted_error()
         chosen = kernel or compiled_index_kernel() or reference_index_kernel()
         # Only a run that resolved a count passes one; other callers keep the kernel's default.
         budget = run_native_threads_budget()
@@ -201,6 +217,7 @@ def derive_pool_indices(
     admitted Arrow types identically to the per-row path (the index KAT).
     """
     try:
+        refuse_mixed_key_column(nonnull_source)
         raw_values = nonnull_source.tolist()
         compiled = compiled_index_kernel()
         if compiled is not None:
@@ -225,7 +242,7 @@ def derive_pool_indices(
             mask_key=seed,
             namespace=namespace,
             pool_size=pool_size,
-            kernel=reference_index_kernel(),
+            kernel=_faker_reference_kernel(),
         )
     except BaseException:
         del seed

@@ -764,6 +764,7 @@ class SamplerWitness:
         )
         mp.setattr(_sampler, "compiled_index_kernel", lambda: self._compiled)
         mp.setattr(_sampler, "reference_index_kernel", lambda: self._reference)
+        mp.setattr(_sampler, "_faker_reference_kernel", lambda: self._reference)
 
     def sample(self, pool: Any, source: pd.Series, namespace: str, seed: bytes) -> pd.Series:
         from decoy_engine.generation.pool._cardinality import CardinalityMode

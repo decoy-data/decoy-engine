@@ -47,6 +47,7 @@ __all__ = [
     "INDEX_BATCH_TYPE_MISMATCH",
     "INVALID_SEED_LENGTH",
     "KEYED_STRATEGY_REQUIRES_SECRET",
+    "KEY_COLUMN_MIXED_TYPES",
     "KEY_VERSION_INVALID",
     "MASK_KEY_DERIVATION_FAILED",
     "MASK_KEY_REQUIRED",
@@ -330,6 +331,7 @@ INDEX_BATCH_NULL_MASK_MISMATCH = _d(
 INDEX_BATCH_OUT_OF_BOUNDS = _d("index_batch_out_of_bounds", "Index batch out of bounds.")
 INDEX_BATCH_TYPE_MISMATCH = _d("index_batch_type_mismatch", "Index batch type mismatch.")
 INVALID_SEED_LENGTH = _d("invalid_seed_length", "Invalid seed length.")
+KEY_COLUMN_MIXED_TYPES = _d("key_column_mixed_types", "Key column mixed types.")
 NATIVE_TYPE_NOT_ADMITTED = _d("native_type_not_admitted", "Native type not admitted.")
 NULL_CANONICALIZATION_UNREACHABLE = _d(
     "null_canonicalization_unreachable", "Null canonicalization unreachable."

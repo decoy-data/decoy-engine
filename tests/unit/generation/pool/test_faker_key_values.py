@@ -181,10 +181,10 @@ def test_naive_timestamp_source_picks_by_value() -> None:
     assert aware != out[:1]
 
 
-def test_mixed_object_column_of_floats_ints_and_strings_keys() -> None:
-    out = _indices([1.5, 7, "x", 1.5])
-    assert out[0] == out[3]
-    assert out[1] == _indices([7])[0]
+def test_mixed_object_column_of_floats_ints_and_strings_is_refused() -> None:
+    with pytest.raises(GenerationError) as caught:
+        _indices([1.5, 7, "x", 1.5])
+    assert caught.value.code == "key_column_mixed_types"
 
 
 # --- Pinned Unicode data (native vs Python route) --------------------------------------------
