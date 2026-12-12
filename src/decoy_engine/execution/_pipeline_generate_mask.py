@@ -78,6 +78,8 @@ class GenerateMaskStepResult:
     inputs_streamed: bool
     # Generation-side `QualityWarning`s (the fidelity gate), ahead of `mask_warnings` in the result.
     generate_warnings: tuple[Any, ...] = ()
+    # True when the mask ran chunked or split by table: no whole output is resident to scan.
+    mask_bounded: bool = False
 
 
 def run_generate_and_mask_steps(
@@ -364,6 +366,7 @@ def run_generate_and_mask_steps(
             caller_sources=sources,
             execution_plan_decision=execution_plan_decision,
             multi_table_split=split,
+            post_validation=publish.post_validation,
         )
 
         if fidelity_report:
@@ -385,6 +388,7 @@ def run_generate_and_mask_steps(
         mask_warnings=mask_warnings,
         mask_quality_metrics=mask_quality_metrics,
         mask_row_errors=mask_row_errors,
+        mask_bounded=split is not None or route_chunked,
         fidelity_reports=fidelity_reports,
         sources=sources,
         inputs_streamed=bool(sources) and all(isinstance(v, LazySource) for v in sources.values()),

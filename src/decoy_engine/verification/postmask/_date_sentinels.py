@@ -23,14 +23,12 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.internal.cell_identity import Column, IdentityFacts, IdentityFailure
 from decoy_engine.profiling import passes_through
 from decoy_engine.transforms.date_preserve import (
     STRATEGIES,
-    DateDomain,
-    date_domain_from_config,
     has_preserve_values,
+    sentinel_mask,
 )
 
 if TYPE_CHECKING:
@@ -49,33 +47,7 @@ class DeclaredSentinels:
 
     def mask(self, source: Column) -> np.ndarray[Any, Any]:
         """Which rows of the source column are on a declared date."""
-        if (
-            len(source) == source.null_count
-            if isinstance(source, pa.Array | pa.ChunkedArray)
-            else source.isna().all()
-        ):
-            return np.zeros(len(source), dtype=bool)  # no cell to read: no shape to guess
-        if isinstance(source, pa.ChunkedArray):
-            source = source.combine_chunks()
-        typed = isinstance(source, pa.Array) and (
-            pa.types.is_date(source.type) or pa.types.is_timestamp(source.type)
-        )
-        series = (
-            pd.Series(source.to_pylist(), dtype=object) if isinstance(source, pa.Array) else source
-        )
-        if not typed:
-            typed = bool(pd.api.types.is_datetime64_any_dtype(series.dtype)) or _holds_dates(series)
-        shape = ColumnShape.DATE if typed else None
-        domain = self._domain(shape)
-        return domain.sentinel_mask(series.reset_index(drop=True))
-
-    def _domain(self, shape: ColumnShape | None) -> DateDomain:
-        return date_domain_from_config(self.config, strategy=self.strategy, shape=shape)
-
-
-def _holds_dates(series: pd.Series) -> bool:
-    cells = series.dropna()
-    return len(cells) > 0 and not isinstance(cells.iloc[0], str)
+        return sentinel_mask(self.config, strategy=self.strategy, source=source)
 
 
 def declared_sentinels(config: Mapping[str, Any]) -> dict[tuple[str, str], DeclaredSentinels]:

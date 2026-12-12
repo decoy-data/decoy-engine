@@ -1,14 +1,12 @@
 """Execution-mode planner: classify a job; the chunked mode also routes.
 
-`classify_job` classifies a validated job into exactly one execution mode
-and records WHY every faster mode was rejected, following the EXPLAIN
-surface of SQL planners (PostgreSQL `EXPLAIN`, Spark's query-plan
-`explain()`): the decision is computed and reported without executing
-the job, so operators can audit routing. Established-methodology
-source: database EXPLAIN plans separate plan selection from plan
-execution, and cost-based planners switch access paths on cardinality
-(PostgreSQL's seq-scan-vs-index cost switch); the size threshold below
-is that pattern applied to chunked streaming.
+`classify_job` classifies a validated job into exactly one execution mode and records WHY every
+faster mode was rejected, following the EXPLAIN surface of SQL planners (PostgreSQL `EXPLAIN`,
+Spark's query-plan `explain()`): the decision is computed and reported without executing the job,
+so operators can audit routing. Established-methodology source: database EXPLAIN plans separate
+plan selection from plan execution, and cost-based planners switch access paths on cardinality
+(PostgreSQL's seq-scan-vs-index cost switch); the size threshold below is that pattern applied to
+chunked streaming.
 
 Modes, fastest first (the order defines "faster" for rejection
 recording):
@@ -195,6 +193,7 @@ def classify_job(
     ignore_size_threshold: bool = False,
     stream_required: bool = False,
     dispatcher_lane: bool = True,
+    chunked_declined: str | None = None,
 ) -> ExecutionPlan:
     """Classify a job into exactly one execution mode, without executing.
 
@@ -204,19 +203,16 @@ def classify_job(
     the only valid masking substrate), passed explicitly so the planner never
     reads the environment itself.
 
-    `source_tables` are the caller-loaded Arrow frames (what
-    `run_pipeline` receives as `sources`). When provided, the chunked
-    classification additionally applies the RUNTIME gates: the source
-    must exist, hold at least `auto_chunk_threshold_rows` rows, and
-    carry only chunk-stable dtypes. When None (a static, pre-load
-    classification) those gates are skipped and `chunked` means
-    admissible-by-contract only.
+    `source_tables` are the caller-loaded Arrow frames (what `run_pipeline` receives as `sources`).
+    When provided, the chunked classification additionally applies the RUNTIME gates: the source
+    must exist, hold at least `auto_chunk_threshold_rows` rows, and carry only chunk-stable
+    dtypes. When None (a static, pre-load classification) those gates are skipped and `chunked`
+    means admissible-by-contract only.
 
-    Pure and deterministic: every admissibility check is a static read
-    of the compiled plan / config (the chunked gate reuses
-    `check_chunked_compatibility`); `source_tables`
-    contributes only Arrow metadata (row/null counts, schema types); a `LazySource`
-    contributes its footer facts (the `source_facts` snapshot, else one footer read).
+    Pure and deterministic: every admissibility check is a static read of the compiled plan /
+    config (the chunked gate reuses `check_chunked_compatibility`); `source_tables` contributes
+    only Arrow metadata; a `LazySource` contributes its footer facts (the `source_facts`
+    snapshot, else one footer read).
 
     `ignore_size_threshold` drops the row-count gate. `stream_required` (a run that requires
     streaming) also drops it, plus the auto-route `fpe_join_group` and frame-scoped `when` vetoes.
@@ -243,22 +239,26 @@ def classify_job(
     rejections: dict[str, str] = {}
     facts = dict(source_facts or {})
 
-    chunked_rejection = _chunked_rejection(
-        config,
-        mask_tables=mask_tables,
-        generate_tables=generate_tables,
-        work=work,
-        ordered_work=ordered_work,
-        substrate=substrate,
-        source_tables=source_tables,
-        auto_chunk_threshold_rows=auto_chunk_threshold_rows,
-        registry=registry,
-        source_facts=facts,
-        ignore_size_threshold=ignore_size_threshold or stream_required,
-        stream_required=stream_required,
-        carry_exempt=not has_fk and dispatcher_lane,
-        plan=plan,
-    ) or declared_rejection("chunked", plan=plan)  # F06: declared casting is full-frame only
+    chunked_rejection = (
+        chunked_declined
+        or _chunked_rejection(
+            config,
+            mask_tables=mask_tables,
+            generate_tables=generate_tables,
+            work=work,
+            ordered_work=ordered_work,
+            substrate=substrate,
+            source_tables=source_tables,
+            auto_chunk_threshold_rows=auto_chunk_threshold_rows,
+            registry=registry,
+            source_facts=facts,
+            ignore_size_threshold=ignore_size_threshold or stream_required,
+            stream_required=stream_required,
+            carry_exempt=not has_fk and dispatcher_lane,
+            plan=plan,
+        )
+        or declared_rejection("chunked", plan=plan)
+    )  # F06: declared casting is full-frame only
     if chunked_rejection is None:
         reason = (
             f"single mask table {mask_tables[0]!r} with only chunk-safe "
@@ -291,6 +291,7 @@ def classify_job(
         rejections["sequential_relationship"] = _NO_RELATIONSHIP_ROUTE
         rejections["out_of_core_relationship"] = _NO_RELATIONSHIP_ROUTE
         reason = "no faster execution mode admitted this job; pandas is the universal fallback."
+    reason = chunked_declined or reason  # the caller's reason leads
     return ExecutionPlan(mode="pandas_fallback", rejections=rejections, reason=reason)
 
 
@@ -313,14 +314,12 @@ def _chunked_rejection(
 ) -> str | None:
     """None when the job is admissible for chunked streaming; else why not.
 
-    Reuses `check_chunked_compatibility` (the real compile-time gate) for
-    the single-mask-table case so the planner and the chunked entrypoint
-    cannot disagree on strategy admissibility. On top of it sit the gates
-    the per-table check cannot see: job shape (generate tables elsewhere,
-    more than one mask table), the pandas-substrate pin, composite bundle
-    work, the fpe join-group warning, and -- when `source_tables` is
-    provided -- the size threshold and chunk-stable-dtype runtime gates.
-    All are fail-closed: any miss keeps the job on the full-frame path.
+    Reuses `check_chunked_compatibility` (the real compile-time gate) for the single-mask-table
+    case so the planner and the chunked entrypoint cannot disagree on strategy admissibility. On
+    top of it sit the gates the per-table check cannot see: job shape (generate tables elsewhere,
+    more than one mask table), the pandas-substrate pin, composite bundle work, the fpe join-group
+    warning, and -- when `source_tables` is provided -- the size threshold and chunk-stable-dtype
+    runtime gates. All are fail-closed: any miss keeps the job on the full-frame path.
     """
     from decoy_engine.execution._chunked import check_chunked_compatibility
     from decoy_engine.execution._transforms_gate import PER_TABLE_TRANSFORMS_PRESENT

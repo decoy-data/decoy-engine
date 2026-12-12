@@ -64,6 +64,15 @@ __all__ = [
 ]
 
 
+# One rule for "too many own-row matches", shared with validation/post/_checks/_leakage.py.
+DEFAULT_MAX_IDENTICAL_RATIO = 0.02
+
+
+def identical_ratio_exceeds(identical: int, compared: int, max_ratio: float) -> bool:
+    """True when own-row matches are a larger share of compared rows than ``max_ratio``."""
+    return compared > 0 and identical / compared > max_ratio
+
+
 def _is_identical(src: Any, out: Any) -> bool:
     """Canonical cell-identity compare (D3). Caller guarantees `src is not None`."""
     if out is None:
@@ -102,7 +111,11 @@ class LeakCheckFold:
         params: dict[str, Any] = entry.get("params") or {}
         self._max_ratio = float(
             numeric_param(
-                params, "max_identical_ratio", kind=float, default=0.02, validator="leak_check"
+                params,
+                "max_identical_ratio",
+                kind=float,
+                default=DEFAULT_MAX_IDENTICAL_RATIO,
+                validator="leak_check",
             )
         )
         self._min_rows = int(
@@ -251,7 +264,9 @@ class LeakCheckFold:
                     failing_row_count=identical,
                 )
             )
-        if col.kind == "transformative" and ratio > self._max_ratio:
+        if col.kind == "transformative" and identical_ratio_exceeds(
+            identical, compared, self._max_ratio
+        ):
             found.append(
                 ValidatorFinding(
                     validator="leak_check",

@@ -254,7 +254,6 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
         "legacy_lane",
         "quarantine_enabled",
         "fidelity_report",
-        "post_validation",
         "post_scan_integrity",
     ],
 )
@@ -278,6 +277,27 @@ def test_each_eligibility_reason_keeps_the_run_resident_and_the_sink_untouched(
     assert result.quality_metrics["execution"]["outputs_streamed"] is False
     if isinstance(sink, b6a.RecordingSink):
         assert sink.calls == []
+
+
+def test_post_validation_keeps_a_lane_eligible_run_on_the_full_frame_route(
+    tmp_path: Path,
+) -> None:
+    """post_validation used to be a resident-output reason of the chunked lane. The lane is now
+    declined for it (the leakage scan reads counts only the full-frame handlers record), so the
+    run never reaches the lane: it runs full-frame, resident, and leaves the sink untouched."""
+    cfg, kwargs, sink = _resident_case("post_validation", tmp_path)
+    src = pa.table(
+        {
+            "h": pa.array([f"u{i}@x.example" for i in range(support.ROWS)]),
+            "r": pa.array([f"s{i}" for i in range(support.ROWS)]),
+        }
+    )
+    result = b6a.run_streamed(cfg, src, sink, **kwargs)
+    assert set(result.outputs) == {"t"}
+    assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    assert result.quality_metrics["execution"]["outputs_streamed"] is False
+    assert "output" not in result.quality_metrics.get("auto_chunk", {})
+    assert sink.calls == []
 
 
 def test_an_eligible_run_records_streamed_with_a_reason(tmp_path: Path) -> None:

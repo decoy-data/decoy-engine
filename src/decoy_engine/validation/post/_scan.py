@@ -49,6 +49,9 @@ class ScanContext:
     relationship_graph: RelationshipGraph
     namespace_registry: NamespaceRegistry
     sample_size: int = 100  # rows per column for the sampled_values evidence (R18)
+    # The row-ALIGNED source (quarantine-dropped rows removed) when `sources` holds the full
+    # pre-quarantine one; None means `sources` is already aligned. Read by the row-level checks.
+    aligned_sources: Mapping[str, pa.Table] | None = None
 
 
 @dataclass(frozen=True)

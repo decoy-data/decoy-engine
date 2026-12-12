@@ -284,6 +284,10 @@ def _run_full_frame(
             post_validation_skip=ctx.post_validation_skip,
             post_validation_sample_size=ctx.post_validation_sample_size,
             post_validation_enforce=ctx.post_validation_enforce,
+            cast_dropped_tables=(
+                cast_run.rows_dropped_tables() if cast_run is not None else frozenset()
+            ),
+            mask_bounded=step.mask_bounded,
         )
         # Before the cast run seals and before the commit: a block commits nothing. An executor
         # called outside `execute_route` has no bound gate.

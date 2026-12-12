@@ -32,6 +32,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._planner import AUTO_CHUNK_THRESHOLD_ROWS_DEFAULT
 from decoy_engine.generation.pool import QualityWarning
 from decoy_engine.internal.pandas_compat import arrow_to_frame_pair
@@ -93,6 +94,7 @@ def stamp_execution_metrics(
     caller_sources: dict[str, pa.Table],
     execution_plan_decision: Any,
     multi_table_split: Any = None,
+    post_validation: bool = False,
 ) -> None:
     """Mutate `mask_quality_metrics` in place with the two performance-mode
     reproducibility stamps.
@@ -154,6 +156,7 @@ def stamp_execution_metrics(
                 table_kinds=table_kinds,
                 caller_sources=caller_sources,
                 decision=execution_plan_decision,
+                post_validation=post_validation,
             ),
             mask_quality_metrics,
         )
@@ -228,58 +231,6 @@ def _align_sources_to_output(
     return aligned
 
 
-def _filter_sampled_values_source_equality(
-    quality_summary: dict[str, Any],
-    sources: Mapping[str, pa.Table],
-) -> None:
-    """Strip any sampled value equal to a source value in the same column (R18).
-
-    `sampled_values` is read from the masked OUTPUT of non-passthrough columns, on
-    the assumption the output is synthetic. That holds for substitution strategies
-    but not universally: a value-reuse strategy (shuffle, categorical) re-emits
-    source values by design, and a leaking substitution echoes one by accident, so
-    an output-only read can carry source PII into the manifest. This per-column
-    source-equality filter removes any sampled value that also appears in that
-    column's source. A column whose sampled values are all source-equal (e.g. a
-    shuffle column) drops its entry entirely rather than surfacing an empty list:
-    it has no synthetic evidence to show. Filters against the full pre-quarantine
-    source (not the row-aligned one) so a value that moved out of a quarantined
-    row's position still cannot slip through.
-    """
-    sampled: dict[str, list[Any]] = quality_summary.get("sampled_values") or {}
-    if not sampled:
-        return
-    # Build the key -> source-value-set map from the REAL (table, column) pairs in
-    # `sources`, never by splitting the "table.column" key. But `f"{table}.{col}"`
-    # is not injective: table "a.b"/column "c" and table "a"/column "b.c" both
-    # flatten to "a.b.c", so a plain assignment would let whichever pair iterates
-    # LAST overwrite the other, and a sample could then be filtered against the
-    # WRONG column and a source value survive. Accumulate the UNION of every
-    # colliding column's source values instead, so a sampled value is stripped
-    # when it equals a source value in ANY pair that maps to its key -- the result
-    # no longer depends on `sources` insertion order, and no source value slips
-    # through a dotted-name collision.
-    needed = set(sampled)
-    source_by_key: dict[str, set[Any]] = {}
-    for table_name, table in sources.items():
-        for col in table.column_names:
-            key = f"{table_name}.{col}"
-            if key in needed:
-                source_by_key.setdefault(key, set()).update(
-                    v for v in table.column(col).to_pylist() if v is not None
-                )
-    filtered: dict[str, list[Any]] = {}
-    for key, values in sampled.items():
-        source_values = source_by_key.get(key)
-        if source_values is None:
-            filtered[key] = values  # no resolvable source column: leave untouched
-            continue
-        kept = [v for v in values if v not in source_values]
-        if kept:
-            filtered[key] = kept
-    quality_summary["sampled_values"] = filtered
-
-
 def compute_post_validation(
     execution_result: ExecutionResult,
     *,
@@ -294,6 +245,8 @@ def compute_post_validation(
     post_validation_skip: list[str],
     post_validation_sample_size: int,
     post_validation_enforce: bool,
+    cast_dropped_tables: frozenset[str] = frozenset(),
+    mask_bounded: bool = False,
 ) -> None:
     """A1: opt-in, default-OFF post-execution scan suite wired into the run path.
 
@@ -318,10 +271,8 @@ def compute_post_validation(
 
     Privacy (R18): `sampled_values` is read from the masked output, but a
     value-reuse strategy or a leaking substitution can echo a source value into
-    it, so this wiring runs a per-column source-equality filter over the runner's
-    output before it reaches `quality_metrics` (see
-    `_filter_sampled_values_source_equality`); no source PII survives into the
-    manifest.
+    it, so `PostValidationRunner.run` filters the samples before it returns them (see
+    `validation.post._sample_filter`); no source PII survives into the manifest.
 
     Quarantine alignment: when quarantine removed rows, the output has fewer rows
     than `sources`. Positional / row-count scans (null_audit) run against the
@@ -335,6 +286,13 @@ def compute_post_validation(
     """
     if not post_validation:
         return
+    if mask_bounded:
+        # Routing declines the chunked and split lanes for an opted-in job; one that got here
+        # anyway has no whole output to scan, so the scan would pass or fail on nothing.
+        raise ExecutionError(
+            code=reasons.runtime.STREAMING_UNAVAILABLE,
+            message="post_validation cannot read a chunked or split run; routing should have declined it.",
+        )
     from decoy_engine.validation.post import PostValidationRunner
 
     aligned_sources = _align_sources_to_output(sources, quarantine_row_mask)
@@ -343,6 +301,7 @@ def compute_post_validation(
         execution_result=execution_result,
         sources=aligned_sources,
         full_sources=sources,
+        cast_dropped_tables=cast_dropped_tables,
         profile=profile,
         registry=registry,
         relationship_graph=relationship_graph,
@@ -359,7 +318,6 @@ def compute_post_validation(
     # The orchestrator owns attachment: the runner returns a value and never writes
     # into the mutable dict the frozen ExecutionResult holds.
     quality_summary = dataclasses.asdict(summary)
-    _filter_sampled_values_source_equality(quality_summary, sources)
     qm["quality_summary"] = quality_summary
     qm["failed_checks"] = [
         {"code": name, "message": f"post-validation scan {name!r} hard-failed"}

@@ -250,6 +250,10 @@ class DeclaredCastRun:
             t for t, cols in self._tables.items() if any(c.policy == "quarantine" for c in cols)
         )
 
+    def rows_dropped_tables(self) -> frozenset[str]:
+        """Tables a parse or format quarantine removed at least one row from."""
+        return frozenset(table for table, _row in self._ledger.quarantined_rows())
+
     def format_tables(self) -> frozenset[str]:
         """Tables with at least one output format, i.e. those that need a post-mask stage."""
         return frozenset(t for t, cols in self._tables.items() if any(c.fmt for c in cols))
