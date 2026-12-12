@@ -474,3 +474,45 @@ def test_non_str_or_empty_put_return_fails_closed(bad: Any) -> None:
         _run(df, vault=_BadReturnVault(bad))
     assert getattr(exc.value, "code", "") == "tokenize_vault_error"
     assert "secret-value" not in str(exc.value)
+
+
+# --- explicit full_frame: a token vault keeps a multi-table job whole -------
+
+
+@pytest.mark.parametrize("post_validation", [False, True])
+def test_explicit_full_frame_with_token_vault_does_not_split(
+    tmp_path: Any, post_validation: bool
+) -> None:
+    """A big hash table beside a small tokenize table would split per table when the gate
+    reads only `vault_writer`; the group call carries no token vault, so the tokenize table
+    failed TOKENIZE_REQUIRES_VAULT. Either writer keeps the job whole."""
+    from decoy_engine.execution import run_pipeline
+    from decoy_engine.keyprovider import SecretKeyProvider
+    from tests.unit.execution import _multi_table_support as mt
+
+    tok_table = pa.table({"pan": pa.array([f"41{i % 3}" for i in range(mt.SMALL)])})
+    cfg, sources = mt.build_job(
+        tmp_path,
+        {
+            "big": (mt.std_columns("big_ns"), mt.string_table(mt.BIG, "b")),
+            "tok": (
+                [{"name": "pan", "strategy": "tokenize", "namespace": "pan_ns"}],
+                tok_table,
+            ),
+        },
+    )
+    vault = FakeVault()
+    res = run_pipeline(
+        cfg,
+        sources=sources,
+        token_vault_writer=vault,
+        key_provider=SecretKeyProvider(secret=bytes(range(32)), key_version="v1"),
+        post_validation=post_validation,
+        **mt.kw(execution_mode="full_frame"),
+    )
+    pans = res.outputs["tok"].column("pan").to_pylist()
+    assert all(t.startswith("tok_") for t in pans)
+    assert pans[0] == pans[3]  # same plaintext, same token
+    assert {p for _ns, p, _t in vault.puts} == {"410", "411", "412"}
+    assert len(res.outputs["big"]) == mt.BIG
+    assert res.quality_metrics["execution"]["execution_mode"] == "full_frame"

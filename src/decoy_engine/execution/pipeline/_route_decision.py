@@ -39,6 +39,7 @@ def decide_split(
         # F06: a declared job keeps one route for the whole job, so every table's companion rows
         # stay aligned with its rendered output.
         split_enabled=ctx.multi_table_dispatch_enabled and ctx.plan.declared_casting is None,
-        vault_writer_present=ctx.vault_writer is not None,
+        # Either writer keeps the job whole: the group call threads no token vault.
+        vault_writer_present=ctx.vault_writer is not None or ctx.token_vault_writer is not None,
         post_validation=ctx.post_validation,
     )
