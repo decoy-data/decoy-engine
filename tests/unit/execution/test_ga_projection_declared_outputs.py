@@ -91,3 +91,23 @@ def test_an_ordinary_column_named_like_the_index_field_is_refused() -> None:
         ws.run_sequential(ws.plan([("a", ws.seed("redact"))]), table, bound=(("a",),))
     assert refused.value.code == CODE
     assert "__index_level_0__" in refused.value.message
+
+
+def test_under_explicit_warn_the_sequential_route_still_carries_the_stored_index() -> None:
+    from decoy_engine.execution import PandasExecutionAdapter
+    from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+
+    emitted: dict[str, pa.Table] = {}
+    result = PandasExecutionAdapter().run_sequential(
+        ws.plan([("a", ws.seed("redact"))]),
+        lambda name: _indexed(a=["x", "y", "z"]),
+        config={},
+        registry=ws.REG,
+        relationship_graph=ws.NO_GRAPH,
+        namespace_registry=NamespaceRegistry(bindings=(NamespaceBinding("nm", (("t", ("a",)),)),)),
+        sink=lambda name, out: emitted.__setitem__(name, out),
+        unconfigured_column_policy="warn",
+    )
+    assert emitted["t"].column_names == ["a", "g"]
+    assert emitted["t"].column("g").to_pylist() == [10, 20, 30]
+    assert result.warnings

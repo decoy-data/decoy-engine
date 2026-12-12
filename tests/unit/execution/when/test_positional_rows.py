@@ -19,6 +19,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order.rows import positional_frame
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
 from tests.unit.execution.when import _write_support as ws
 
 ROUTES: dict[str, Callable[..., pa.Table]] = {
@@ -49,7 +50,7 @@ SOURCES = {"stored_dup": _dup_source, "stepped": _stepped_source}
 
 # Captured on main at 8ee461e0f with the same fixtures and a plain `redact` on `email`:
 # (field names, field types, values by column). The sequential route carries a stored index field
-# on main (V2-LOG `SEQ-INDEX-PASSTHROUGH`); RG-GA-1b0 made it drop it, as full-frame does.
+# (V2-LOG `SEQ-INDEX-PASSTHROUGH`); the full-frame route drops it.
 FROZEN: dict[tuple[str, str], tuple[list[str], list[str], dict[str, list[Any]]]] = {
     ("stored_dup", "single"): (
         ["email", "note", "val"],
@@ -57,9 +58,14 @@ FROZEN: dict[tuple[str, str], tuple[list[str], list[str], dict[str, list[Any]]]]
         {"email": ["REDACTED"] * 2, "note": ["n0", "n1"], "val": [10, 20]},
     ),
     ("stored_dup", "sequential"): (
-        ["email", "note", "val"],
-        ["string", "string", "int64"],
-        {"email": ["REDACTED"] * 2, "note": ["n0", "n1"], "val": [10, 20]},
+        ["email", "note", "val", "__index_level_0__"],
+        ["string", "string", "int64", "int64"],
+        {
+            "email": ["REDACTED"] * 2,
+            "note": ["n0", "n1"],
+            "val": [10, 20],
+            "__index_level_0__": [7, 7],
+        },
     ),
     ("stepped", "single"): (
         ["email", "note", "val"],
@@ -80,7 +86,9 @@ def test_emission_matches_main_for_a_stored_or_stepped_index(source: str, route:
     """D1. Full Arrow schema (names, order, types), values in row order and any carried index
     field equal main's output, on both routes, for a repeated label and a stepped range."""
     names, types, values = FROZEN[(source, route)]
-    out = ROUTES[route](ws.plan([("email", ws.seed("redact"))]), SOURCES[source]())
+    # `run_single` takes no policy; only the sequential route states `warn` here.
+    policy = {"policy": UNDECLARED_PAYLOAD_POLICY} if route == "sequential" else {}
+    out = ROUTES[route](ws.plan([("email", ws.seed("redact"))]), SOURCES[source](), **policy)
     assert out.schema.names == names
     assert [str(f.type) for f in out.schema] == types
     assert {c: out.column(c).to_pylist() for c in out.column_names} == values

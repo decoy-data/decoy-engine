@@ -152,6 +152,7 @@ from decoy_engine.execution._fk_keys import lossless_int_columns, to_pandas_fk_s
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
+    effective_policy,
     enforce_output_projection,
 )
 from decoy_engine.execution._publication_observer import (
@@ -500,11 +501,14 @@ def run_sequential(
                     table_from_pandas_keeping_source_types(
                         frames[table],
                         src,
-                        # The frame's columns, as in full-frame: a stored pandas index lives in
-                        # `kept_index`, not the frame, so the assembler drops it from the output.
+                        # Where undeclared columns are refused, the frame's columns, as in
+                        # full-frame: a stored pandas index lives in `kept_index`, not the frame,
+                        # so the assembler drops it. Under `warn` it stays carried, as before.
                         untouched_columns(
                             nodes_by_table.get(table, ()),
-                            frames[table].columns,
+                            frames[table].columns
+                            if effective_policy(unconfigured_column_policy) == "error"
+                            else src.column_names,
                             registry,
                             graph.edges,
                             table,

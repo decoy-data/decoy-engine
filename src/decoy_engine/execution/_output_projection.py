@@ -33,7 +33,7 @@ The warn path surfaces through the engine's structured warnings channel
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
@@ -94,6 +94,13 @@ def resolve_unconfigured_column_policy(
     return "warn" if is_pre_ga() else "error"
 
 
+def effective_policy(policy: UnconfiguredColumnPolicy | None) -> UnconfiguredColumnPolicy:
+    """The policy a route enforces: the threaded value, else the release-phase default."""
+    if policy is not None:
+        return policy
+    return "warn" if is_pre_ga() else "error"
+
+
 def enforce_output_projection(
     table: str,
     output_columns: Iterable[str],
@@ -119,7 +126,7 @@ def enforce_output_projection(
     direct adapter call with no threaded policy still fails closed at GA without
     silently leaking pre-GA.
     """
-    resolved = policy if policy is not None else ("warn" if is_pre_ga() else "error")
+    resolved = effective_policy(policy)
     declared = known_output_columns(plan, table) | extra_known
     undeclared = sorted(set(output_columns) - declared)
     if not undeclared:
@@ -144,3 +151,26 @@ def enforce_output_projection(
             detail={"table": table, "undeclared_columns": undeclared},
         )
     ]
+
+
+def enforce_frames_projection(
+    frames: Mapping[str, Any],
+    plan: Plan,
+    policy: UnconfiguredColumnPolicy | None,
+    exempt: frozenset[str],
+    declared_by_transform: Mapping[str, frozenset[str]] | None,
+) -> list[QualityWarning]:
+    """`enforce_output_projection` over every resident frame of a full-frame run.
+
+    `exempt` names the generate-echo tables (declared by their generate config, not the mask
+    plan). `declared_by_transform` is each table's surviving derive targets.
+    """
+    warnings: list[QualityWarning] = []
+    for table, frame in frames.items():
+        if table in exempt:
+            continue
+        extra = (declared_by_transform or {}).get(table, frozenset())
+        warnings.extend(
+            enforce_output_projection(table, frame.columns, plan, policy, extra_known=extra)
+        )
+    return warnings
