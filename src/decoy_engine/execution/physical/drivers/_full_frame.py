@@ -12,7 +12,7 @@ drop.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
@@ -65,6 +65,10 @@ class FullFrameAdapter:
             scope=ExecutionScope.FULL_FRAME_JOB,
             tables=tuple(sources),
         )
+        # Sent only when given: a delegate with an explicit `run` signature may not take it.
+        extra: dict[str, Any] = (
+            {} if transform_outputs is None else {"transform_outputs": transform_outputs}
+        )
         return self._adapter.run(
             plan,
             sources,
@@ -74,7 +78,7 @@ class FullFrameAdapter:
             namespace_registry=namespace_registry,
             unconfigured_column_policy=unconfigured_column_policy,
             generate_output_tables=generate_output_tables,
-            transform_outputs=transform_outputs,
+            **extra,
             key_provider=key_provider,
             row_offset=row_offset,
             code_set_records=code_set_records,

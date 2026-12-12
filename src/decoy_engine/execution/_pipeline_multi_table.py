@@ -37,7 +37,7 @@ from decoy_engine.execution import _chunked_input, _pipeline_auto_chunk
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._transforms_gate import transform_declared_outputs
+from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.validators import job_has_checks
 
 if TYPE_CHECKING:
@@ -435,7 +435,7 @@ def run_multi_table_split(
             namespace_registry=namespace_registry,
             unconfigured_column_policy=unconfigured_column_policy,
             generate_output_tables=generate_output_tables,
-            transform_outputs=transform_declared_outputs(config),
+            **transform_output_kwargs(config),
             key_provider=key_provider,
             # Whole-frame group: pin degenerate deterministic-Faker output (C5c-ii option A).
             pin_degenerate_faker=True,

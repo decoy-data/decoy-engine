@@ -34,6 +34,7 @@ __all__ = [
     "surviving_derived_targets",
     "transform_bearing_mask_tables",
     "transform_declared_outputs",
+    "transform_output_kwargs",
 ]
 
 
@@ -77,6 +78,13 @@ def transform_declared_outputs(config: Mapping[str, Any]) -> dict[str, frozenset
         table: surviving_derived_targets(config, table)
         for table in sorted(transform_bearing_mask_tables(config))
     }
+
+
+def transform_output_kwargs(config: Mapping[str, Any]) -> dict[str, Any]:
+    """The `transform_outputs` keyword for `adapter.run`, or nothing when no table has one, so a
+    job without transforms calls the adapter with the keywords it always sent."""
+    declared = {t: cols for t, cols in transform_declared_outputs(config).items() if cols}
+    return {"transform_outputs": declared} if declared else {}
 
 
 def reject_per_table_transforms(config: Mapping[str, Any], *, table: str, route: str) -> None:

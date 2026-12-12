@@ -129,3 +129,43 @@ def test_a_derive_target_is_not_reported_as_undeclared_under_warn(tmp_path: Path
     result = run_pipeline(cfg, {"t": table}, engine_version=ENGINE_VERSION)
     assert result.outputs["t"].column("d").to_pylist() == [2, 1, 3]
     assert [w for w in result.warnings if w.code == "undeclared_output_columns"] == []
+
+
+class _OldSignatureAdapter:
+    """A delegate whose `run` accepts only the keywords the full-frame driver sent before."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def run(
+        self,
+        plan: Any,
+        sources: Any,
+        *,
+        registry: Any,
+        pool_cache: Any = None,
+        relationship_graph: Any,
+        namespace_registry: Any,
+        unconfigured_column_policy: Any = None,
+        generate_output_tables: Any = frozenset(),
+        key_provider: Any = None,
+        row_offset: int = 0,
+        code_set_records: Any = None,
+    ) -> str:
+        self.calls += 1
+        return "ran"
+
+
+def test_the_full_frame_driver_sends_the_old_keywords_when_no_transform_outputs_exist() -> None:
+    from decoy_engine.execution.physical.drivers import FullFrameAdapter
+
+    delegate = _OldSignatureAdapter()
+    driver = FullFrameAdapter(delegate)  # type: ignore[arg-type]
+    result = driver.run(
+        object(),  # type: ignore[arg-type]
+        {},
+        registry=object(),  # type: ignore[arg-type]
+        relationship_graph=object(),  # type: ignore[arg-type]
+        namespace_registry=object(),  # type: ignore[arg-type]
+    )
+    assert result == "ran" and delegate.calls == 1
