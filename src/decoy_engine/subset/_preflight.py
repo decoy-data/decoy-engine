@@ -46,17 +46,8 @@ from decoy_engine.subset._types import (
     SeedSpec,
     SubsetEdge,
     SubsetSource,
+    dtype_family,
 )
-
-
-def _dtype_family(dtype: pl.DataType) -> str:
-    """The dtype's family name only (`Enum`, `Int64`, `List`).
-
-    A full dtype repr can carry cell values: `pl.Enum` lists its categories and
-    fixed-category Categorical does the same. Every dtype put into a refusal
-    message goes through here so the message stays value-free.
-    """
-    return type(dtype).__name__
 
 
 def _key_dtypes_compatible(pdt: pl.DataType, cdt: pl.DataType) -> bool:
@@ -194,8 +185,8 @@ def run_subset_preflight(
                     PreflightFailure(
                         code=reasons.subset.SUBSET_RELATIONSHIP_KEY_FLOAT_UNSUPPORTED,
                         relationship=edge.edge_id,
-                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} ({_dtype_family(pdt)}) or "
-                        f"child {edge.child_table}.{ccol} ({_dtype_family(cdt)}) is a float dtype; float FK "
+                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} ({dtype_family(pdt)}) or "
+                        f"child {edge.child_table}.{ccol} ({dtype_family(cdt)}) is a float dtype; float FK "
                         "keys are unsupported (determinism envelope hard-errors on float; "
                         "float join keys are a correctness hazard)",
                     )
@@ -207,8 +198,8 @@ def run_subset_preflight(
                     PreflightFailure(
                         code=reasons.subset.SUBSET_RELATIONSHIP_TYPE_MISMATCH,
                         relationship=edge.edge_id,
-                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} is {_dtype_family(pdt)} but "
-                        f"child {edge.child_table}.{ccol} is {_dtype_family(cdt)}; cast the columns to a common "
+                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} is {dtype_family(pdt)} but "
+                        f"child {edge.child_table}.{ccol} is {dtype_family(cdt)}; cast the columns to a common "
                         "type upstream (e.g. '007' vs 7 never joins)",
                     )
                 )

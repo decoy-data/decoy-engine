@@ -84,12 +84,12 @@ def test_float_key_message_omits_enum_categories(tmp_path, enum_side) -> None:
 
 
 def test_unsupported_format_message_omits_format_string(tmp_path) -> None:
-    from decoy_engine.subset._api import plan_subset
+    from decoy_engine.subset import FanOutPolicy, plan_subset
 
     url_canary = "https://user:DECOY_CANARY_F31_7Q4Z@example.invalid/x"
     orders_path = make_parquet(tmp_path, "orders", {"customer_id": [1, 2]})
     sources = {
-        "customers": SubsetSource(path=str(tmp_path / "c.csv"), format=url_canary),  # type: ignore[arg-type]
+        "customers": SubsetSource(path=str(tmp_path / "c.csv"), format=url_canary),
         "orders": SubsetSource(path=orders_path, format="parquet"),
     }
     relationships = (rel("customers", ("id",), "orders", ("customer_id",)),)
@@ -102,7 +102,7 @@ def test_unsupported_format_message_omits_format_string(tmp_path) -> None:
             sources=sources,
             relationships=relationships,
             seeds=(),
-            policy="fail",  # type: ignore[arg-type]
+            policy=FanOutPolicy(),
             job_seed=b"x" * 32,
             engine_version="0",
         )
@@ -261,3 +261,23 @@ def test_edgeless_seed_table_with_parquet_passes(tmp_path) -> None:
     seeds = (SeedSpec(table="standalone", mode="sample", key_columns=("id",), fraction=1.0),)
     report = run_subset_preflight(sources=sources, relationships=(), seeds=seeds)
     assert report.passed is True
+
+
+def test_seed_dtype_label_groups_match_polars_predicates() -> None:
+    """`_dtype_label` derives from `dtype_family`; its groups must track polars."""
+    import polars as pl
+
+    from decoy_engine.subset._seed import _dtype_label
+
+    for dt in (pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64):
+        assert _dtype_label(dt()) == "integer"
+    for dt in (pl.Float32, pl.Float64):
+        assert _dtype_label(dt()) == "float"
+    assert _dtype_label(pl.Enum([_CANARY])) == "enum"
+    assert _dtype_label(pl.Categorical()) == "string"
+    assert _dtype_label(pl.String()) == "string"
+    assert _dtype_label(pl.Boolean()) == "boolean"
+    assert _dtype_label(pl.Date()) == "date"
+    assert _dtype_label(pl.Datetime("us", "UTC")) == "datetime"
+    assert _dtype_label(pl.List(pl.Int64)) == "other"
+    assert _dtype_label(pl.Decimal(10, 2)) == "other"

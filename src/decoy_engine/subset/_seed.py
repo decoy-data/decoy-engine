@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import operator
+import re
 from collections.abc import Mapping
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -41,7 +42,7 @@ from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.subset._errors import SubsetConfigError
 from decoy_engine.subset._keys import RI
-from decoy_engine.subset._types import Predicate, SeedSpec
+from decoy_engine.subset._types import Predicate, SeedSpec, dtype_family
 
 _OPS = {
     "eq": operator.eq,
@@ -306,22 +307,27 @@ def _select_filter(spec: SeedSpec, kf: pl.DataFrame) -> frozenset[int]:
     return frozenset(kf.filter(expr)[RI].to_list())
 
 
+_INTEGER_FAMILY = re.compile(r"U?Int\d+")
+_FLOAT_FAMILY = re.compile(r"Float\d+")
+_LABEL_BY_FAMILY = {
+    "Enum": "enum",
+    "Boolean": "boolean",
+    "String": "string",
+    "Categorical": "string",
+    "Date": "date",
+    "Datetime": "datetime",
+}
+
+
 def _dtype_label(dtype: pl.DataType) -> str:
-    """A closed, value-free name for `dtype`; an Enum's repr lists its categories."""
-    if isinstance(dtype, pl.Enum):
-        return "enum"
-    if dtype == pl.Boolean:
-        return "boolean"
-    if dtype.is_integer():
+    """A closed, value-free name for `dtype`, grouped from its family name."""
+    family = dtype_family(dtype)
+    if family in _LABEL_BY_FAMILY:
+        return _LABEL_BY_FAMILY[family]
+    if _INTEGER_FAMILY.fullmatch(family):
         return "integer"
-    if dtype.is_float():
+    if _FLOAT_FAMILY.fullmatch(family):
         return "float"
-    if dtype == pl.String or isinstance(dtype, pl.Categorical):
-        return "string"
-    if dtype == pl.Date:
-        return "date"
-    if isinstance(dtype, pl.Datetime):
-        return "datetime"
     return "other"
 
 
