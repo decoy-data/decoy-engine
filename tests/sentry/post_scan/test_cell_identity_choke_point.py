@@ -25,6 +25,8 @@ SCOPE = (
     "internal/cell_text.py",
     "internal/cell_atoms.py",
     "internal/own_value.py",
+    "generation/pool/_own_value.py",
+    "generation/pool/_own_range.py",
 )
 AUTHORITY = "internal/cell_identity.py"
 # The canary compares its own canonical text form; that helper is the one exception.
@@ -270,6 +272,8 @@ def test_the_scope_reaches_every_comparison_path() -> None:
         "internal/cell_text.py",
         "internal/cell_atoms.py",
         "internal/own_value.py",
+        "generation/pool/_own_value.py",
+        "generation/pool/_own_range.py",
     ):
         assert rel in scanned
 

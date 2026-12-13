@@ -1,0 +1,376 @@
+"""NO-OWN-VALUE S0c: the exclusion map and the keyed draw (AT-X1 to AT-X6).
+
+Synthetic values only. No assertion message carries a cell value or a key.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pytest
+
+import decoy_engine.generation.pool as pool
+from decoy_engine import reasons
+from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.generation.pool._own_value import (
+    OWN_SUFFIX,
+    IntRange,
+    SlotSet,
+    keyed_slots,
+    nth_allowed_run,
+    nth_allowed_slot,
+)
+from decoy_engine.plan import PlanCompileError
+from decoy_engine.plan.checks import check_computed_draws
+from decoy_engine.providers_v2 import get_default_registry
+
+NO_ALT = reasons.runtime.OWN_VALUE_NO_ALTERNATIVE
+FORCED = reasons.runtime.OWN_VALUE_FORCED_SWAP
+UNPROVEN = reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN
+
+
+def _col(*cells: object) -> pd.Series:
+    arr = np.empty(len(cells), dtype=object)
+    for i, cell in enumerate(cells):
+        arr[i] = cell
+    return pd.Series(arr, dtype=object)
+
+
+class Stub:
+    """A `draw` that returns planned indices and records every call."""
+
+    def __init__(self, first: list[int], seconds: dict[int, list[int]] | None = None) -> None:
+        self.first = np.asarray(first, dtype=np.int64)
+        self.seconds = seconds or {}
+        self.calls: list[tuple[list[int], str, int]] = []
+
+    def __call__(self, positions: Any, suffix: str, size: int) -> Any:
+        self.calls.append((np.asarray(positions).tolist(), suffix, size))
+        if suffix == "":
+            return self.first[np.asarray(positions)]
+        return np.asarray(self.seconds[size], dtype=np.int64)
+
+
+def _refusal(code: str, **kw: Any) -> GenerationError:
+    with pytest.raises(GenerationError) as exc:
+        keyed_slots(**kw)
+    assert exc.value.code == code
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+    return exc.value
+
+
+# -- AT-X1 -----------------------------------------------------------------------------------
+
+
+def _excluded_sets(m: int, rng: np.random.Generator) -> list[list[int]]:
+    sets: list[list[int]] = [[], [int(rng.integers(m))], [0], [m - 1]]
+    if m >= 3:
+        start = int(rng.integers(m - 2))
+        sets.append(list(range(start, start + 2)))
+    if m >= 2:
+        sets.append(list(range(m - 1)))
+        sets.append(list(range(1, m)))
+    sets.append(sorted(rng.choice(m, size=int(rng.integers(0, m)), replace=False).tolist()))
+    return sets
+
+
+def _runs(slots: list[int]) -> tuple[list[int], list[int]]:
+    starts: list[int] = []
+    stops: list[int] = []
+    for s in slots:
+        if stops and stops[-1] == s:
+            stops[-1] = s + 1
+        else:
+            starts.append(s)
+            stops.append(s + 1)
+    return starts, stops
+
+
+def test_at_x1_the_map_is_one_to_one_onto_the_allowed_slots_in_order() -> None:
+    rng = np.random.default_rng(7)
+    for m in range(1, 65):
+        for gone in _excluded_sets(m, rng):
+            allowed = [s for s in range(m) if s not in gone]
+            index = np.arange(m - len(gone), dtype=np.int64)
+            got = nth_allowed_slot(index, np.asarray(gone, dtype=np.int64))
+            assert got.tolist() == allowed
+            starts, stops = _runs(gone)
+            assert nth_allowed_run(index, starts, stops).tolist() == allowed
+
+
+def test_at_x1_a_huge_run_is_not_expanded() -> None:
+    got = nth_allowed_run(np.array([0, 5, 6]), [3], [3 + 2**50])
+    assert got.tolist() == [0, 5 + 2**50, 6 + 2**50]
+
+
+# -- AT-X2 -----------------------------------------------------------------------------------
+
+LETTERS = ["a", "b", "c", "d", "a", "e", "f", "b"]  # a holds slots 0 and 4, b holds 1 and 7
+
+
+def test_at_x2_a_first_pick_that_is_allowed_is_kept_and_an_own_one_moves() -> None:
+    values = SlotSet.of(LETTERS)
+    source = _col("a", "c", "a", "d")
+    draw = Stub([0, 2, 3, 3], {7: [0, 1], 6: [2]})
+    got = keyed_slots(source, values, draw=draw)
+    # "a" drew slot 3 ("d") on row 2: allowed, kept. Row 0 drew its own slot 0 and takes allowed
+    # rank 2 of 1,2,3,5,6,7. Rows 1 and 3 drew their own slot and take ranks 0 and 1.
+    assert got.tolist() == [3, 0, 3, 1]
+    assert draw.calls[0] == ([0, 1, 2, 3], "", 8)
+    assert draw.calls[1:] == [([1, 3], OWN_SUFFIX, 7), ([0], OWN_SUFFIX, 6)]
+
+
+@pytest.mark.parametrize("letter", ["a", "b", "c", "f"])
+def test_at_x2_every_second_draw_value_reaches_each_allowed_slot_once(letter: str) -> None:
+    values = SlotSet.of(LETTERS)
+    own = [i for i, x in enumerate(LETTERS) if x == letter]
+    allowed = [i for i in range(len(LETTERS)) if i not in own]
+    reached = []
+    for j in range(len(allowed)):
+        draw = Stub([own[0]], {len(allowed): [j]})
+        reached.append(int(keyed_slots(_col(letter), values, draw=draw)[0]))
+    assert reached == allowed
+
+
+def test_at_x2_no_second_call_when_no_row_is_own() -> None:
+    values = SlotSet.of(LETTERS)
+    draw = Stub([1, 2, 3])
+    got = keyed_slots(_col("a", "a", "a"), values, draw=draw)
+    assert got.tolist() == [1, 2, 3]
+    assert len(draw.calls) == 1
+
+
+def test_at_x2_an_arrow_source_and_a_typed_series_give_the_same_slots() -> None:
+    values = SlotSet.of(LETTERS)
+    for source in (pa.array(["a", "c", "a", "d"]), pd.Series(["a", "c", "a", "d"], dtype="string")):
+        got = keyed_slots(source, values, draw=Stub([0, 2, 3, 3], {7: [0, 1], 6: [2]}))
+        assert got.tolist() == [3, 0, 3, 1]
+
+
+def test_at_x2_a_group_excludes_every_spelling_and_returns_the_lists() -> None:
+    values = SlotSet.of(LETTERS)
+    draw = Stub([1], {3: [0]})  # first pick is "b", a group spelling of the key
+    got, forbidden = keyed_slots(_col("a"), values, draw=draw, source_groups=[["b", "c"]])
+    assert forbidden[0].tolist() == [0, 1, 2, 4, 7]
+    assert got.tolist() == [3]
+    assert draw.calls[1] == ([0], OWN_SUFFIX, 3)
+
+
+def test_the_draw_must_stay_inside_the_set() -> None:
+    values = SlotSet.of(LETTERS)
+    with pytest.raises(ValueError):
+        keyed_slots(_col("a"), values, draw=Stub([8]))
+
+
+# -- AT-X3 -----------------------------------------------------------------------------------
+
+
+def test_at_x3_one_key_refuses_before_any_draw() -> None:
+    draw = Stub([0])
+    err = _refusal(NO_ALT, source=_col("ZQ9"), values=SlotSet.of(["ZQ1", "ZQ1"]), draw=draw)
+    assert draw.calls == []
+    assert "ZQ" not in err.message
+
+
+def test_at_x3_two_keys_and_a_held_cell_refuse_a_forced_swap() -> None:
+    values = SlotSet.of(["ZQ1", "ZQ2", "ZQ1"])
+    draw = Stub([0])
+    err = _refusal(FORCED, source=_col("ZQ1"), values=values, draw=draw, table="t", column="c")
+    assert draw.calls == []
+    assert "same composite_person group as the first name" in err.message
+    assert err.message.startswith("t.c: ")
+    assert "ZQ" not in err.message
+    assert keyed_slots(_col("other"), values, draw=Stub([2])).tolist() == [2]
+
+
+def test_at_x3_the_comparison_refusal_says_to_write_the_labels_in_their_type() -> None:
+    values = SlotSet.of(["True", "1", "0"])
+    err = _refusal(UNPROVEN, source=_col(True), values=values, draw=Stub([0]))
+    assert "write the labels in the column's own type" in err.message.lower()
+
+
+def test_at_x3_an_unreadable_cell_is_unproven_and_value_free() -> None:
+    values = SlotSet.of(["a", "b", "c"])
+    draw = Stub([0])
+    err = _refusal(UNPROVEN, source=_col(b"\xff\xfe"), values=values, draw=draw)
+    assert draw.calls == []
+    assert "xff" not in err.message.lower()
+
+
+# -- AT-X4 -----------------------------------------------------------------------------------
+
+
+def _oracle(r: IntRange, source: object) -> list[int]:
+    f = float(source)  # type: ignore[arg-type]
+    return [i for i in range(r.count) if float(r.lo + i * r.step) != f]
+
+
+@pytest.mark.parametrize("source", [15, 15.0, "15", Decimal("15"), np.int64(15)])
+def test_at_x4_every_spelling_of_a_slot_value_is_own(source: object) -> None:
+    r = IntRange(0, 5, 10)
+    draw = Stub([3], {9: [3]})
+    got = keyed_slots(_col(source), r, draw=draw)
+    assert got.tolist() == [4]
+    assert draw.calls[1] == ([0], OWN_SUFFIX, 9)
+
+
+@pytest.mark.parametrize("source", [16, 1000, -5, "15.5"])
+def test_at_x4_an_off_step_or_out_of_range_source_has_no_match(source: object) -> None:
+    got = keyed_slots(_col(source), IntRange(0, 5, 10), draw=Stub([3]))
+    assert got.tolist() == [3]
+
+
+def test_at_x4_a_one_key_range_has_no_alternative() -> None:
+    draw = Stub([0])
+    r = IntRange(10**18, 1, 5)
+    assert r.distinct == 1
+    _refusal(NO_ALT, source=_col(10**18), values=r, draw=draw)
+    assert draw.calls == []
+
+
+@pytest.mark.parametrize(
+    "sources",
+    [
+        [b"1000000000000000000"],
+        [b"1000000000000000128"],
+        [b"1000000000000000000", b"1000000000000000128"],
+    ],
+)
+def test_at_x4_two_float_keys_force_a_swap_for_a_held_endpoint(sources: list[bytes]) -> None:
+    r = IntRange(10**18, 1, 129)
+    assert r.distinct == 2
+    draw = Stub([0] * len(sources))
+    err = _refusal(FORCED, source=_col(*sources), values=r, draw=draw)
+    assert draw.calls == []
+    assert "1000000" not in err.message
+
+
+def test_at_x4_a_partial_interval_maps_the_first_and_last_allowed_rank() -> None:
+    r = IntRange(10**18, 1, 513)
+    assert r.distinct >= 3
+    source = b"1000000000000000128"
+    allowed = _oracle(r, source)
+    assert 0 < len(allowed) < r.count
+    own_slot = 128
+    assert own_slot not in allowed
+    for rank in (0, len(allowed) - 1):
+        draw = Stub([own_slot], {len(allowed): [rank]})
+        got = keyed_slots(_col(source), r, draw=draw)
+        assert int(got[0]) == allowed[rank]
+
+
+def test_at_x4_a_huge_range_stays_within_a_fixed_step_budget() -> None:
+    r = IntRange(0, 1, 2**56)
+    assert not r.small
+    draw = Stub([12345], {2**56 - 1: [12345]})
+    got = keyed_slots(_col(12345), r, draw=draw)
+    assert got.tolist() == [12346]
+    assert draw.calls[1] == ([0], OWN_SUFFIX, 2**56 - 1)
+    lo, hi = r._bounds(float(2**55))
+    assert hi - lo >= 2
+    draw = Stub([2**55 + 1], {2**56 - (hi - lo): [0]})
+    assert keyed_slots(_col(2**55), r, draw=draw).tolist() == [0]
+
+
+def test_at_x4_a_bool_can_match_a_range_slot_outside_its_key() -> None:
+    _refusal(UNPROVEN, source=_col(True), values=IntRange(0, 1, 5), draw=Stub([0]))
+
+
+# -- AT-X5 -----------------------------------------------------------------------------------
+
+
+def test_at_x5_the_suffix_cannot_be_a_provider_or_a_written_namespace() -> None:
+    assert OWN_SUFFIX == "/computed:own-value"
+    assert not get_default_registry().has("own-value")
+    column = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "namespace": "people" + OWN_SUFFIX,
+    }
+    config = {"version": 2, "tables": [{"name": "t", "columns": [column]}]}
+    with pytest.raises(PlanCompileError) as exc:
+        check_computed_draws(config)
+    assert exc.value.code == "computed_draw_namespace_reserved"
+
+
+# -- AT-X6 -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("source", [[True], [False], [True, False]])
+def test_at_x6_a_bool_against_numeric_text_labels_refuses_before_a_draw(
+    source: list[bool],
+) -> None:
+    draw = Stub([0] * len(source))
+    _refusal(UNPROVEN, source=_col(*source), values=SlotSet.of(["True", "1", "0"]), draw=draw)
+    assert draw.calls == []
+
+
+def test_at_x6_a_decimal_against_a_repr_label_refuses() -> None:
+    draw = Stub([0])
+    values = SlotSet.of(["1", "Decimal('1')", "2"])
+    _refusal(UNPROVEN, source=_col(Decimal("1")), values=values, draw=draw)
+    assert draw.calls == []
+
+
+@pytest.mark.parametrize("labels", [["True", True, "N", "U"], [True, "True", "N", "U"]])
+def test_at_x6_one_representative_per_key_is_not_enough(labels: list[object]) -> None:
+    draw = Stub([0])
+    _refusal(UNPROVEN, source=_col(1), values=SlotSet.of(labels), draw=draw)
+    assert draw.calls == []
+
+
+@pytest.mark.parametrize("slot", [0, 1, 2])
+def test_at_x6_a_bool_against_unrelated_text_labels_delivers_every_slot(slot: int) -> None:
+    values = SlotSet.of(["Y", "N", "U"])
+    assert keyed_slots(_col(True), values, draw=Stub([slot])).tolist() == [slot]
+
+
+def _text(*cells: str) -> list[object]:
+    return [np.str_(c) for c in cells]  # not `str`, so the all-text fast path is off
+
+
+@pytest.mark.parametrize(
+    ("labels", "source", "first"),
+    [
+        (["a", "b", "1", "1.0", "c"], "1", 2),
+        (["a", "b", "1", "1.0", "c"], "1.0", 3),
+        (["a", "b", "TX", "tx", "c"], "TX", 2),
+        (["a", "b", "TX", "tx", "c"], "tx", 2),
+        (["a", "b", "c"], "zz", 1),
+    ],
+)
+def test_at_x6_the_text_fast_path_matches_the_full_pass(
+    labels: list[str], source: str, first: int
+) -> None:
+    def run(label_cells: list[object], cell: object) -> tuple[list[int], str]:
+        draw = Stub([first], {len(labels) - 2: [0], len(labels) - 1: [0]})
+        try:
+            got = keyed_slots(_col(cell), SlotSet.of(label_cells), draw=draw)
+        except GenerationError as exc:
+            return [], exc.code
+        return got.tolist(), ""
+
+    assert run(list(labels), source) == run(_text(*labels), np.str_(source))
+
+
+# -- a large set -----------------------------------------------------------------------------
+
+
+def test_a_large_set_excludes_pair_by_pair() -> None:
+    labels = [f"n{i}" for i in range(80)] + ["1.0", "1.0"]
+    values = SlotSet.of(labels)
+    assert not values.small
+    allowed = list(range(80))
+    draw = Stub([81], {len(allowed): [0]})
+    assert keyed_slots(_col("1"), values, draw=draw).tolist() == [allowed[0]]
+    assert keyed_slots(_col("1"), values, draw=Stub([5])).tolist() == [5]
+
+
+def test_the_exports_are_public() -> None:
+    assert pool.keyed_slots is keyed_slots and pool.nth_allowed_slot is nth_allowed_slot
+    assert {"keyed_slots", "nth_allowed_slot"} <= set(pool.__all__)

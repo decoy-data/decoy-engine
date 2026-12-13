@@ -24,6 +24,7 @@ from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
 
 __all__ = [
+    "SMALL_DOMAIN_MAX",
     "CanonicalKey",
     "DomainKeys",
     "canonical_domain",
@@ -36,6 +37,8 @@ __all__ = [
 Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
 CanonicalKey: TypeAlias = float | str
 _UNREAD = object()
+# At or below this many canonical keys a replacement set is checked against the pair rules in full.
+SMALL_DOMAIN_MAX = 64
 
 
 def validator_identical(src: Any, out: Any) -> bool:
