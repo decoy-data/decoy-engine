@@ -162,7 +162,21 @@ def test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize(tmp_path: Pat
     with pytest.raises(pa.ArrowInvalid) as caught:
         lazy.to_table()
     assert str(caught.value) == DUPLICATE_REFUSAL
-    assert lazy.to_table(columns=["b"]).column_names == ["b"]  # the duplicate is not requested
+    with pytest.raises(pa.ArrowInvalid) as projected:  # the reader refuses whatever is projected
+        lazy.to_table(columns=["b"])
+    assert str(projected.value) == DUPLICATE_REFUSAL
+
+
+def test_r7_a_missing_projected_column_is_still_refused(tmp_path: Path) -> None:
+    from decoy_engine.profile._readers import LazySource
+
+    path = tmp_path / "unique.parquet"
+    pq.write_table(pa.table({"a": [1], "b": [2]}), path)
+    lazy = LazySource(path=path)
+    assert lazy.to_table(columns=["b"]).column_names == ["b"]
+    with pytest.raises(pa.ArrowInvalid) as missing:  # a present and an absent column, as on main
+        lazy.to_table(columns=["b", "missing"])
+    assert str(missing.value) != DUPLICATE_REFUSAL
 
 
 def test_r7_strict_policy_gets_the_typed_read_error_with_the_field_key(tmp_path: Path) -> None:
@@ -183,10 +197,15 @@ def test_r7_strict_policy_gets_the_typed_read_error_with_the_field_key(tmp_path:
         lazy = LazySource(Path("dup.parquet"), RootedFileAccess(roots), "source.events_path")
         with pytest.raises(FileAccessReadError) as caught:
             lazy.to_table()
+        pq.write_table(pa.table({"a": [1], "b": [2]}), root / "unique.parquet")
+        unique = LazySource(Path("unique.parquet"), RootedFileAccess(roots), "source.events_path")
+        with pytest.raises(FileAccessReadError) as absent:
+            unique.to_table(columns=["b", "missing"])
     finally:
         os.close(fd)
     assert caught.value.field_key == "source.events_path"
     assert "duplicate" not in str(caught.value)
+    assert absent.value.field_key == "source.events_path"
 
 
 # ------------------------------------------------------------------ R6 cloud Parquet descriptor
