@@ -52,10 +52,12 @@ def test_a_cli_evidence_v1_manifest_stores_reads_and_exports() -> None:
     assert "/srv/" not in str(payload)
 
 
-def test_the_new_corpus_entry_is_the_old_manifest_with_only_the_tag_changed() -> None:
+def test_the_new_corpus_entry_is_the_old_manifest_with_only_the_tag_and_its_hash_changed() -> None:
     old = corpus("evidence-cli-local-1.json")
     new = corpus("evidence-cli-evidence-v1.json")
     assert old.pop("schema_version") == OLD_TAG and new.pop("schema_version") == NEW_TAG
+    # The manifest hash covers the tag, so it moves with it.
+    assert old.pop("manifest_hash") != new.pop("manifest_hash")
     assert old == new
 
 
