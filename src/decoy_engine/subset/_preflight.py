@@ -125,7 +125,7 @@ def run_subset_preflight(
                 PreflightFailure(
                     code=reasons.subset.SUBSET_REQUIRES_PARQUET,
                     relationship=f"<{table}>",
-                    message=f"table {table!r} source is {fmt!r}; FK-aware subsetting operates "
+                    message=f"table {table!r} source is not Parquet; FK-aware subsetting operates "
                     "on Parquet datasets - convert to Parquet for subsetting",
                 )
             )

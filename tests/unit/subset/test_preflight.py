@@ -40,14 +40,18 @@ def test_type_mismatch_fails_closed(tmp_path) -> None:
 _CANARY = "DECOY_CANARY_F31_7Q4Z"
 
 
-def _enum_parent_vs_child(tmp_path, child_data, child_dtype):
+def _enum_edge_report(tmp_path, enum_side, other_data, other_dtype):
+    """One FK edge with the Enum key on `enum_side` ("parent" or "child")."""
     import polars as pl
 
-    customers_path = make_parquet(
-        tmp_path, "customers", {"id": [_CANARY]}, schema={"id": pl.Enum([_CANARY])}
-    )
+    enum_data, enum_dtype = [_CANARY], pl.Enum([_CANARY])
+    if enum_side == "parent":
+        p_data, p_dtype, c_data, c_dtype = enum_data, enum_dtype, other_data, other_dtype
+    else:
+        p_data, p_dtype, c_data, c_dtype = other_data, other_dtype, enum_data, enum_dtype
+    customers_path = make_parquet(tmp_path, "customers", {"id": p_data}, schema={"id": p_dtype})
     orders_path = make_parquet(
-        tmp_path, "orders", {"customer_id": child_data}, schema={"customer_id": child_dtype}
+        tmp_path, "orders", {"customer_id": c_data}, schema={"customer_id": c_dtype}
     )
     sources = {
         "customers": SubsetSource(path=customers_path, format="parquet"),
@@ -57,24 +61,52 @@ def _enum_parent_vs_child(tmp_path, child_data, child_dtype):
     return run_subset_preflight(sources=sources, relationships=relationships)
 
 
-def test_type_mismatch_message_omits_enum_categories(tmp_path) -> None:
+@pytest.mark.parametrize("enum_side", ["parent", "child"])
+def test_type_mismatch_message_omits_enum_categories(tmp_path, enum_side) -> None:
     import polars as pl
 
-    report = _enum_parent_vs_child(tmp_path, [1], pl.Int64)
+    report = _enum_edge_report(tmp_path, enum_side, [1], pl.Int64)
     failure = report.failures[0]
     assert failure.code == "subset_relationship_type_mismatch"
     assert _CANARY not in failure.message
     assert "Enum" in failure.message
 
 
-def test_float_key_message_omits_enum_categories(tmp_path) -> None:
+@pytest.mark.parametrize("enum_side", ["parent", "child"])
+def test_float_key_message_omits_enum_categories(tmp_path, enum_side) -> None:
     import polars as pl
 
-    report = _enum_parent_vs_child(tmp_path, [1.0], pl.Float64)
+    report = _enum_edge_report(tmp_path, enum_side, [1.0], pl.Float64)
     failure = report.failures[0]
     assert failure.code == "subset_relationship_key_float_unsupported"
     assert _CANARY not in failure.message
     assert "Enum" in failure.message
+
+
+def test_unsupported_format_message_omits_format_string(tmp_path) -> None:
+    from decoy_engine.subset._api import plan_subset
+
+    url_canary = "https://user:DECOY_CANARY_F31_7Q4Z@example.invalid/x"
+    orders_path = make_parquet(tmp_path, "orders", {"customer_id": [1, 2]})
+    sources = {
+        "customers": SubsetSource(path=str(tmp_path / "c.csv"), format=url_canary),  # type: ignore[arg-type]
+        "orders": SubsetSource(path=orders_path, format="parquet"),
+    }
+    relationships = (rel("customers", ("id",), "orders", ("customer_id",)),)
+    report = run_subset_preflight(sources=sources, relationships=relationships)
+    assert report.failures[0].code == "subset_requires_parquet"
+    assert "convert to Parquet for subsetting" in report.failures[0].message
+    assert "DECOY_CANARY" not in report.failures[0].message
+    with pytest.raises(SubsetPreflightError) as exc_info:
+        plan_subset(
+            sources=sources,
+            relationships=relationships,
+            seeds=(),
+            policy="fail",  # type: ignore[arg-type]
+            job_seed=b"x" * 32,
+            engine_version="0",
+        )
+    assert "DECOY_CANARY" not in str(exc_info.value)
 
 
 def test_half_declared_composite_fails_via_relationships_from_config() -> None:
