@@ -28,7 +28,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.generation.pool._computed_draw import COMPUTED_NAMESPACE_MARKER
 from decoy_engine.generation.pool._errors import raise_own_value_refusal
-from decoy_engine.generation.pool._own_range import IntRange
+from decoy_engine.generation.pool._own_range import IntRange, float_of
 from decoy_engine.generation.pool._own_runs import (
     EMPTY,
     Analysis,
@@ -38,9 +38,12 @@ from decoy_engine.generation.pool._own_runs import (
     nth_allowed_run,
     nth_allowed_slot,
     object_series,
+    per_pair,
     runs_of_slots,
 )
-from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.cell_atoms import CellNotComparableError, is_null
+from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
+from decoy_engine.internal.identical_rows import spellings
 from decoy_engine.internal.own_value import (
     SMALL_DOMAIN_MAX,
     DomainKeys,
@@ -137,16 +140,26 @@ class _SlotAnalysis:
         )
 
     def agrees(self) -> bool:
-        """Key equality and the pair rules give the same answer for every cell and label."""
+        """Key equality and the pair rules give the same answer for every cell and label.
+
+        Only a cell that either rule could join to a label is checked against it: the lookups
+        are by text, by float and by key, and a cell the index cannot place is checked against
+        every label. A cell outside every lookup is own to no label under both rules."""
         domain = self.values.domain
         if all(type(c) is str for c in self.cells) and all(type(x) is str for x in domain.labels):
             return True  # text against text: both rules read the same canonical text
-        keys = [canonical_key(c) for c in self.cells]
-        frame = object_series(self.cells)
+        index = _CellIndex(self.cells)
         for label in domain.labels:
             label_key = canonical_key(label)
-            got = own_value_rows(frame, object_series([label] * len(self.cells)))
-            want = np.fromiter((k == label_key for k in keys), dtype=bool, count=len(keys))
+            ids = index.near(label, label_key)
+            if not ids:
+                continue
+            got = own_value_rows(
+                object_series([self.cells[i] for i in ids]), object_series([label] * len(ids))
+            )
+            want = np.fromiter(
+                (index.keys[i] == label_key for i in ids), dtype=bool, count=len(ids)
+            )
             if not np.array_equal(got, want):
                 return False
         return True
@@ -158,8 +171,12 @@ class _SlotAnalysis:
         if self.values.small:
             have = self.cls[codes]
             return (have >= 0) & (have == self.values.slot_key[first])
-        rows = object_series(self.cells).iloc[codes].reset_index(drop=True)
-        return own_value_rows(rows, self.values.take(first))
+        cells = object_series(self.cells)
+        return per_pair(
+            codes,
+            first,
+            lambda c, f: own_value_rows(cells.iloc[c].reset_index(drop=True), self.values.take(f)),
+        )
 
     def excluded(self, code: int) -> Runs:
         domain = self.values.domain
@@ -172,13 +189,82 @@ class _SlotAnalysis:
         return runs_of_slots(np.flatnonzero(same).astype(np.int64))
 
 
+class _CellIndex:
+    """Lookups from a text, a float or a key to the distinct cells that could join a label."""
+
+    def __init__(self, cells: list[object]) -> None:
+        self.keys = [canonical_key(c) for c in cells]
+        self.by_text: dict[str, list[int]] = {}
+        self.by_float: dict[float, list[int]] = {}
+        self.by_key: dict[object, list[int]] = {}
+        self.loose: list[int] = []  # cells the authority refuses to read: compared with all
+        for i, cell in enumerate(cells):
+            self.by_key.setdefault(self.keys[i], []).append(i)
+            number = float_of(cell)
+            if number is not None:
+                self.by_float.setdefault(number, []).append(i)
+            try:
+                texts = {str(cell), cell_text(cell)}
+                if not isinstance(cell, (str, bytes, bytearray, memoryview)):
+                    texts |= spellings(cell)
+            except (CellNotComparableError, UnreadableCellError):
+                self.loose.append(i)
+                continue
+            for text in texts:
+                self.by_text.setdefault(text, []).append(i)
+
+    def near(self, label: object, label_key: object) -> list[int]:
+        """The ids of every cell either rule could call the same as `label`, sorted."""
+        found = set(self.loose) | set(self.by_key.get(label_key, ()))
+        if not isinstance(label, str):  # no export spellings to look up: compare with all
+            return list(range(len(self.keys)))
+        found |= set(self.by_text.get(label, ()))
+        number = float_of(label)
+        if number is not None:
+            found |= set(self.by_float.get(number, ()))
+        return sorted(found)
+
+
+class _Cells:
+    """Distinct cells in first-seen order. Two cells share a code only when they match on type,
+    text and Python equality together, a key finer than any rule that compares them, so the
+    code of a cell never stands for a cell the authority reads differently."""
+
+    def __init__(self, cells: list[object]) -> None:
+        self.cells = cells
+        self.index: dict[tuple[type, str, Any], int] = {}
+
+    @staticmethod
+    def key(cell: object) -> tuple[type, str, Any] | None:
+        try:
+            key = (type(cell), str(cell), cell)
+            hash(key)
+        except TypeError:  # an unhashable cell is its own code on every row
+            return None
+        return key
+
+    def known(self) -> None:
+        for at, cell in enumerate(self.cells):
+            key = self.key(cell)
+            if key is not None:
+                self.index.setdefault(key, at)
+
+    def code(self, cell: object) -> int:
+        if is_null(cell):
+            raise ValueError("keyed_slots: the source holds a null")
+        key = self.key(cell)
+        at = None if key is None else self.index.get(key)
+        if at is None:
+            at = len(self.cells)
+            self.cells.append(cell)
+            if key is not None:
+                self.index[key] = at
+        return at
+
+
 # -- the keyed draw ---------------------------------------------------------------------------
 
 ValueSet: TypeAlias = SlotSet | IntRange
-
-
-def _is_missing(cell: object) -> bool:
-    return cell is None or (pd.api.types.is_scalar(cell) and bool(pd.isna(cell)))
 
 
 def _distinct(source: Column) -> tuple[Ints, list[object]]:
@@ -193,25 +279,17 @@ def _distinct(source: Column) -> tuple[Ints, list[object]]:
         )
     if source.dtype != object:
         return _distinct(pa.Array.from_pandas(source))
-    seen: dict[tuple[type, Any], int] = {}
-    out = np.empty(len(source), dtype=np.int64)
-    cells: list[object] = []
-    for i, cell in enumerate(source.tolist()):
-        if _is_missing(cell):
-            raise ValueError("keyed_slots: the source holds a null")
-        try:
-            at = seen.get((type(cell), cell))
-        except TypeError:  # an unhashable cell counts once per row
-            at = None
-        if at is None:
-            at = len(cells)
-            cells.append(cell)
-            try:
-                seen[(type(cell), cell)] = at
-            except TypeError:
-                pass
-        out[i] = at
-    return out, cells
+    registry = _Cells([])
+    out = np.fromiter(
+        (registry.code(c) for c in source.tolist()), dtype=np.int64, count=len(source)
+    )
+    return out, registry.cells
+
+
+def _rows_of(column: Column, rows: Ints) -> Column:
+    if isinstance(column, pd.Series):
+        return column.iloc[rows].reset_index(drop=True)
+    return column.take(pa.array(rows))
 
 
 def _checked(raw: Any, n: int, size: int) -> Ints:
@@ -340,8 +418,15 @@ def keyed_slots(
             slots[at[pick]] = runs_of[key].nth(second[pick])
     # The last word is the identity authority on the typed source, not the cell list built above:
     # a cell read differently there (float32, odd text) can leave an exclusion short. Refuse then.
+    # One check per distinct (cell, slot) pair, on the first typed row that holds the cell.
     typed = source.reset_index(drop=True) if isinstance(source, pd.Series) else source
-    if bool(np.any(own_value_rows(typed, values.take(slots)))):
+    first_row = np.zeros(len(cells), dtype=np.int64)
+    first_row[codes[::-1]] = position[::-1]
+
+    def still_own(c: Ints, s: Ints) -> Ints:
+        return own_value_rows(_rows_of(typed, first_row[c]), values.take(s))
+
+    if bool(np.any(per_pair(codes, slots, still_own))):
         raise_own_value_refusal(
             reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN, table=table, column=column
         )
@@ -357,29 +442,10 @@ def _group_codes(
     """Per row, the sorted distinct codes of its own cell and every spelling in its group.
 
     Group cells that are not in `cells` are appended to it, so one analysis serves them all."""
-    index: dict[tuple[type, Any], int] = {}
-    for at, cell in enumerate(cells):
-        try:
-            index.setdefault((type(cell), cell), at)
-        except TypeError:
-            continue
+    registry = _Cells(cells)
+    registry.known()
     out: list[tuple[int, ...]] = []
     for code, group in zip(codes.tolist(), groups, strict=True):
-        found = {code}
-        for cell in group:
-            if _is_missing(cell):
-                raise ValueError("keyed_slots: a source group holds a null")
-            try:
-                known = index.get((type(cell), cell))
-            except TypeError:
-                known = None
-            at = len(cells) if known is None else known
-            if known is None:
-                cells.append(cell)
-                try:
-                    index[(type(cell), cell)] = at
-                except TypeError:
-                    pass
-            found.add(at)
+        found = {code, *(registry.code(cell) for cell in group)}
         out.append(tuple(sorted(found)))
     return out

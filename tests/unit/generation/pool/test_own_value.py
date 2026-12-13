@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 import decoy_engine.generation.pool as pool
+import decoy_engine.generation.pool._own_value as own_module
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._own_value import (
@@ -400,3 +401,97 @@ def test_a_pick_the_authority_still_flags_is_refused_not_delivered(
 
     monkeypatch.setattr(_own_range._RangeAnalysis, "own_first", lambda self, c, f: f < 0)
     _refusal(UNPROVEN, source=_col("15"), values=IntRange(0, 5, 10), draw=Stub([3]))
+
+
+# -- review round 1 ----------------------------------------------------------------------------
+
+
+def test_a_signalling_nan_is_a_null_and_refuses_cleanly() -> None:
+    with pytest.raises(ValueError):
+        keyed_slots(_col(Decimal("sNaN")), SlotSet.of(LETTERS), draw=Stub([0]))
+    with pytest.raises(ValueError):
+        keyed_slots(
+            _col("a"), SlotSet.of(LETTERS), draw=Stub([0]), source_groups=[[Decimal("sNaN")]]
+        )
+
+
+@pytest.mark.parametrize("fillers", [0, 70])
+def test_cells_the_authority_keeps_apart_do_not_share_a_code(fillers: int) -> None:
+    utc = pd.Timestamp("2020-01-01 00:00", tz="UTC")
+    paris = pd.Timestamp("2020-01-01 01:00", tz="Europe/Paris")  # the same instant
+    assert utc == paris
+    label = "2020-01-01 01:00:00+01:00"
+    labels = ["x", "y", label] + [f"f{i}" for i in range(fillers)]
+    values = SlotSet.of(labels)
+    first = [2, 2]
+    got = keyed_slots(_col(utc, paris), values, draw=Stub(first, {len(labels) - 1: [0]}))
+    assert got[0] == 2  # not own to the UTC cell
+    assert got[1] != 2  # own to the Paris cell, moved
+
+
+def test_decimals_of_different_scale_do_not_share_a_code() -> None:
+    codes, cells = own_module._distinct(_col(Decimal("1.0"), Decimal("1.00")))
+    assert codes.tolist() == [0, 1] and len(cells) == 2
+
+
+@pytest.mark.parametrize(
+    "args",
+    [(0, 0, 5), (0, -1, 5), (0, 1, 0), (0, 1, 2**56 + 1), (9 * 10**18, 10**6, 2**40), (0.5, 1, 3)],
+)
+def test_an_int_range_outside_the_contract_is_refused_at_construction(args: tuple) -> None:
+    with pytest.raises(ValueError) as exc:
+        IntRange(*args)
+    assert "IntRange" in str(exc.value)
+
+
+def test_an_int_range_take_never_wraps() -> None:
+    r = IntRange(2**63 - 2**41, 2, 2**40)
+    top = r.take(np.array([2**40 - 1]))
+    assert int(top.iloc[0]) == 2**63 - 2**41 + 2 * (2**40 - 1)
+
+
+class _Counter:
+    def __init__(self) -> None:
+        self.rows = 0
+        self.real = own_module.own_value_rows
+
+    def __call__(self, src: Any, out: Any) -> Any:
+        self.rows += len(src)
+        return self.real(src, out)
+
+
+def test_agreement_is_a_lookup_not_a_cross_product(monkeypatch: pytest.MonkeyPatch) -> None:
+    n = 50_000
+    labels = [f"L{i}" for i in range(50)]
+    counter = _Counter()
+    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    source = pd.Series(np.arange(n, dtype=np.int64))
+    draw = Stub((np.arange(n) % 50).tolist())
+    keyed_slots(source, SlotSet.of(labels), draw=draw)
+    # The old pass compared every cell with every label: 50 * n rows. Cells hold distinct pairs
+    # in the final check (n of them) and nothing else here.
+    assert counter.rows <= 2 * n
+
+
+def test_the_final_check_runs_once_per_distinct_pair(monkeypatch: pytest.MonkeyPatch) -> None:
+    counter = _Counter()
+    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    source = pd.Series(np.arange(20_000, dtype=np.int64) % 20)
+    keyed_slots(source, SlotSet.of(LETTERS), draw=Stub((np.arange(20_000) % 8).tolist()))
+    assert counter.rows <= 20 * 8
+
+
+def test_a_huge_range_costs_a_bounded_number_of_float_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = [0]
+    real = IntRange._float_at
+
+    def counted(self: IntRange, i: int) -> float:
+        calls[0] += 1
+        return real(self, i)
+
+    monkeypatch.setattr(IntRange, "_float_at", counted)
+    r = IntRange(0, 1, 2**56)
+    keyed_slots(_col(12345), r, draw=Stub([12345], {2**56 - 1: [0]}))
+    assert calls[0] <= (65 + 1) * 2 * 57 + 4 * 57

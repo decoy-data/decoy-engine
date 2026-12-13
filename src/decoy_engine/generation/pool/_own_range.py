@@ -16,15 +16,18 @@ from decoy_engine.generation.pool._own_runs import (
     Runs,
     merged,
     object_series,
+    per_pair,
 )
 from decoy_engine.internal.own_value import SMALL_DOMAIN_MAX, canonical_key, own_value_rows
 
-__all__ = ["IntRange"]
+__all__ = ["IntRange", "float_of"]
 
 _CLASS_CAP = SMALL_DOMAIN_MAX + 1
+_COUNT_MAX = 2**56
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
 
 
-def _float_of(cell: object) -> float | None:
+def float_of(cell: object) -> float | None:
     """The validator's float of a cell, or None when it has none or it is NaN."""
     try:
         number = float(cell)  # type: ignore[arg-type]
@@ -61,6 +64,18 @@ class IntRange:
     lo: int
     step: int
     count: int
+
+    def __post_init__(self) -> None:
+        ints = all(type(x) is int for x in (self.lo, self.step, self.count))
+        top = self.lo + (self.count - 1) * self.step if ints else 0
+        if not (
+            ints
+            and self.step > 0
+            and 0 < self.count <= _COUNT_MAX
+            and self.lo >= _INT64_MIN
+            and top <= _INT64_MAX
+        ):
+            raise ValueError("IntRange: step, count or bounds are outside the argument contract")
 
     @property
     def size(self) -> int:
@@ -103,11 +118,10 @@ class IntRange:
             return -1
         return (number - self.lo) // self.step
 
-    def values_at(self, slots: Ints) -> Ints:
-        return self.lo + slots * self.step
-
     def take(self, slots: Ints) -> pd.Series:
-        return pd.Series(self.values_at(slots))
+        """The values of `slots`: the one way output values are built. Slots are below `count`, and
+        the constructor kept the top value inside int64, so nothing wraps."""
+        return pd.Series(self.lo + np.asarray(slots, dtype=np.int64) * self.step)
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _RangeAnalysis(self, cells)
@@ -157,7 +171,7 @@ class _RangeAnalysis:
             return a, b
 
         keys = [canonical_key(c) for c in self.cells]
-        self.auth_a, self.auth_b = interval([_float_of(c) for c in self.cells])
+        self.auth_a, self.auth_b = interval([float_of(c) for c in self.cells])
         self.key_a, self.key_b = interval([k if isinstance(k, float) else None for k in keys])
         pick = self._candidates(list(range(n)))
         self.cand = np.full(n, -1, dtype=np.int64)
@@ -179,8 +193,12 @@ class _RangeAnalysis:
         if self.values.small:
             a, b, c = self.auth_a[codes], self.auth_b[codes], self.cand[codes]
             return ((first >= a) & (first < b)) | (first == c)
-        rows = object_series(self.cells).iloc[codes].reset_index(drop=True)
-        return own_value_rows(rows, pd.Series(self.values.values_at(first)))
+        cells = object_series(self.cells)
+        return per_pair(
+            codes,
+            first,
+            lambda c, f: own_value_rows(cells.iloc[c].reset_index(drop=True), self.values.take(f)),
+        )
 
     def excluded(self, code: int) -> Runs:
         found = self.cache.get(code)
@@ -190,7 +208,7 @@ class _RangeAnalysis:
             a, b, c = int(self.auth_a[code]), int(self.auth_b[code]), int(self.cand[code])
             slot = c
         else:
-            number = _float_of(self.cells[code])
+            number = float_of(self.cells[code])
             a, b = (0, 0) if number is None else self.values._bounds(number)
             slot = self._candidates([code]).get(code, -1)
         parts = [Runs(np.array([a]), np.array([b]))] if a < b else []
