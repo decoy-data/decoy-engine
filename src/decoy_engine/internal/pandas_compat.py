@@ -11,7 +11,6 @@ every pre-existing baseline digest.
 from __future__ import annotations
 
 import importlib
-import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final, NoReturn, cast
@@ -133,60 +132,42 @@ _UNREPRESENTABLE: Final = (pa.ArrowException, ValueError, OverflowError)
 
 _Mapper = Callable[[pa.DataType], pd.api.extensions.ExtensionDtype | None]
 
-_UINT64_DICTIONARY = "a dictionary with unsigned 64-bit indices is not converted to pandas"
 
-
-def _is_uint64_dictionary(arrow_type: pa.DataType) -> bool:
+def _has_uint64_index(arrow_type: pa.DataType) -> bool:
     return pa.types.is_dictionary(arrow_type) and arrow_type.index_type == pa.uint64()
 
 
-def _metadata_extension_names(schema: pa.Schema) -> set[str]:
-    """The columns whose stored pandas dtype is an extension dtype that reads Arrow itself
-    (pyarrow's rule for `numpy_type`; a string dtype never claims a dictionary column)."""
-    try:
-        columns = json.loads((schema.metadata or {})[b"pandas"])["columns"]
-    except (KeyError, ValueError, TypeError):
-        return set()
-    names: set[str] = set()
-    for column in columns if isinstance(columns, list) else []:
-        try:
-            name = column.get("field_name", column.get("name"))
-            dtype = pd.api.types.pandas_dtype(column["numpy_type"])
-        except (AttributeError, KeyError, TypeError, ValueError):  # reads as plain numpy
-            continue
-        if isinstance(dtype, pd.api.extensions.ExtensionDtype) and not isinstance(
-            dtype, pd.StringDtype
-        ):
-            if hasattr(dtype, "__from_arrow__") and isinstance(name, str):
-                names.add(name)
-    return names
+def _signed_index_array(array: pa.Array) -> pa.Array:
+    """`array` with its uint64 dictionary index recast to int64."""
+    # A safe cast: an index of 2**63 or more raises `ArrowInvalid`, never wraps to a missing code.
+    return pa.DictionaryArray.from_arrays(
+        array.indices.cast(pa.int64()), array.dictionary, ordered=array.type.ordered
+    )
 
 
-def _refuse_unconvertible(
+def _signed_dictionary_indices(
     data: pa.Table | pa.Array | pa.ChunkedArray,
-    types_mapper: _Mapper | None = None,
-    *,
-    ignore_metadata: bool = False,
-) -> None:
-    """Raise before a `to_pandas` call that pyarrow 24 refused and pyarrow 26 converts.
+) -> pa.Table | pa.Array | pa.ChunkedArray:
+    """`data` with each top-level uint64 dictionary index recast to int64.
 
-    pyarrow 24 raised `ArrowTypeError` from its categorical writer for a dictionary column with
-    unsigned 64-bit indices, and pyarrow 26 converts it. The refusal is kept for exactly that case,
-    so a source refused on the 3.10 stack is refused on 3.12. A column that `types_mapper` or the
-    stored pandas dtype sends to an extension dtype never reached that writer and still converts,
-    as does a dictionary nested in a list or struct. The text is fixed and quotes no value. Each
-    conversion site calls this inside its own handler, so the sentry sees every `to_pandas`."""
+    pandas keeps no Arrow index type, so the result is the same on every pyarrow. pyarrow before
+    26 refuses unsigned 64-bit indices in its categorical writer and 26 converts them; one signed
+    index gives both stacks the same path. Values and nulls are untouched, and a dictionary nested
+    in a list or struct already converts on both, so there is no recursion. Data with no such
+    column is returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast
+    is classified like any conversion failure."""
     if isinstance(data, pa.Table):
-        stored = set() if ignore_metadata else _metadata_extension_names(data.schema)
-        fields = [(f.type, f.name in stored) for f in data.schema]
-    elif isinstance(data, pa.Array | pa.ChunkedArray):
-        fields = [(data.type, False)]
-    else:
-        return
-    for arrow_type, stored_extension in fields:
-        if _is_uint64_dictionary(arrow_type) and not stored_extension:
-            if types_mapper is None or types_mapper(arrow_type) is None:
-                raise pa.ArrowTypeError(_UINT64_DICTIONARY)
+        for position, field in enumerate(data.schema):
+            if _has_uint64_index(field.type):
+                column = _signed_dictionary_indices(data.column(position))
+                data = data.set_column(position, field.with_type(column.type), column)
+        return data
+    if not isinstance(data, pa.Array | pa.ChunkedArray) or not _has_uint64_index(data.type):
+        return data
+    if isinstance(data, pa.ChunkedArray):
+        kind = pa.dictionary(pa.int64(), data.type.value_type, data.type.ordered)
+        return pa.chunked_array([_signed_index_array(c) for c in data.chunks], type=kind)
+    return _signed_index_array(data)
 
 
 # The callback is told the failing column, or None when no single column reproduces the failure.
@@ -230,8 +211,7 @@ def _first_failing_column(
     failing: list[tuple[str, ClassifiedFailure | None]] = []
     for position, name in enumerate(table.column_names):
         try:
-            _refuse_unconvertible(table.column(position), types_mapper)
-            table.column(position).to_pandas(types_mapper=types_mapper)
+            _signed_dictionary_indices(table.column(position)).to_pandas(types_mapper=types_mapper)
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -374,8 +354,9 @@ def _convert(
     for attempt in range(2):
         converted = current if ignore_metadata else _label_free_meta(_projected_meta(current))
         try:
-            _refuse_unconvertible(converted, types_mapper, ignore_metadata=ignore_metadata)
-            frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
+            frame = _signed_dictionary_indices(converted).to_pandas(
+                types_mapper=types_mapper, ignore_metadata=ignore_metadata
+            )
             if ignore_metadata:
                 converted = converted.replace_schema_metadata(None)
             return _named_by_field(frame, converted, on_unrepresentable), record
@@ -423,8 +404,7 @@ def arrow_to_series(
     current = array
     for attempt in range(2):
         try:
-            _refuse_unconvertible(current, types_mapper)
-            series = current.to_pandas(types_mapper=types_mapper)
+            series = _signed_dictionary_indices(current).to_pandas(types_mapper=types_mapper)
             if attempt:
                 series.attrs[WIDENED_ATTR] = {name: str(array.type)}
             return series
@@ -442,8 +422,7 @@ def arrow_to_series(
     twin = failure.fresh if failure is not None else None
     if twin is not None:
         try:
-            _refuse_unconvertible(array, types_mapper)
-            array.to_pandas(types_mapper=types_mapper)
+            _signed_dictionary_indices(array).to_pandas(types_mapper=types_mapper)
         except _UNREPRESENTABLE as exc:
             retry_failure = _classify(exc)
             retry_original = exc
