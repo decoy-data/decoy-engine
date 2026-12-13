@@ -29,12 +29,14 @@ SCOPE = (
     "generation/pool/_own_range.py",
 )
 AUTHORITY = "internal/cell_identity.py"
+# The shortcut lists sit beside the authority and are pinned by test_cell_codes_allowlist.
+AUTHORITY_FILES = (AUTHORITY, "internal/cell_codes.py")
 # The canary compares its own canonical text form; that helper is the one exception.
 CANARY = "verification/canary/_canonical.py"
 CANARY_HELPER = "def canonical_cells"
 
 METHODS = {"equals", "eq", "ne", "compare", "isin", "duplicated", "drop_duplicates", "unique"}
-METHODS |= {"value_counts", "nunique", "factorize"}
+METHODS |= {"value_counts", "nunique", "factorize", "dictionary_encode"}
 CALLS = {
     "numpy.equal",
     "numpy.not_equal",
@@ -244,7 +246,7 @@ def _scanned() -> list[tuple[str, str]]:
     found = []
     for path in files(*SCOPE):
         rel = path.relative_to(SRC).as_posix()
-        if rel == AUTHORITY:
+        if rel in AUTHORITY_FILES:
             continue
         package = ".".join(["decoy_engine", *Path(rel).parent.parts])
         excused = False

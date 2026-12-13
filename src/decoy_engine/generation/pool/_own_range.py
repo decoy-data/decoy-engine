@@ -119,9 +119,15 @@ class IntRange:
         return (number - self.lo) // self.step
 
     def take(self, slots: Ints) -> pd.Series:
-        """The values of `slots`: the one way output values are built. Slots are below `count`, and
-        the constructor kept the top value inside int64, so nothing wraps."""
-        return pd.Series(self.lo + np.asarray(slots, dtype=np.int64) * self.step)
+        """The values of `slots`: the one way output values are built.
+
+        The constructor kept `lo` and the top value inside int64. A range wider than half of
+        int64 can still overflow `slots * step`, so it is built from Python integers."""
+        at = np.asarray(slots, dtype=np.int64)
+        if (self.count - 1) * self.step <= _INT64_MAX:
+            return pd.Series(self.lo + at * self.step)
+        exact = [self.lo + i * self.step for i in at.tolist()]
+        return pd.Series(np.array(exact, dtype=np.int64))
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _RangeAnalysis(self, cells)

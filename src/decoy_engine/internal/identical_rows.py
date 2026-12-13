@@ -15,19 +15,13 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine.internal.cell_atoms import CellNotComparableError, unboxed
-from decoy_engine.internal.cell_identity import (
-    _candidates,
-    _form,
-    cells_same,
-    identity_facts,
-    read_cells,
-)
+from decoy_engine.internal.cell_atoms import CellNotComparableError
+from decoy_engine.internal.cell_identity import cells_same, identity_facts, read_cells
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.cell_typed import common_pair, typed_array, valid_mask
 from decoy_engine.internal.pandas_compat import unwidened
 
-__all__ = ["identical_rows", "row_of", "spellings"]
+__all__ = ["identical_rows", "row_of"]
 
 pc: Any = importlib.import_module("pyarrow.compute")
 Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
@@ -39,13 +33,6 @@ def row_of(column: Column, i: int) -> Column:
     if isinstance(column, pd.Series):
         return column.iloc[i : i + 1]
     return column.slice(i, 1)
-
-
-def spellings(x: object) -> frozenset[str]:
-    """The texts a non-text cell is the same value as (its export spellings), for a lookup index.
-
-    Raises `CellNotComparableError` for a cell the authority refuses."""
-    return frozenset(_candidates(x, _form(unboxed(x), set())))
 
 
 def _typed_rows(src: Column, out: Column) -> np.ndarray | None:

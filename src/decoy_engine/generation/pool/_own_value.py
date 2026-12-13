@@ -28,7 +28,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.generation.pool._computed_draw import COMPUTED_NAMESPACE_MARKER
 from decoy_engine.generation.pool._errors import raise_own_value_refusal
-from decoy_engine.generation.pool._own_range import IntRange, float_of
+from decoy_engine.generation.pool._own_range import IntRange
 from decoy_engine.generation.pool._own_runs import (
     EMPTY,
     Analysis,
@@ -41,9 +41,9 @@ from decoy_engine.generation.pool._own_runs import (
     per_pair,
     runs_of_slots,
 )
-from decoy_engine.internal.cell_atoms import CellNotComparableError, is_null
-from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
-from decoy_engine.internal.identical_rows import spellings
+from decoy_engine.internal.cell_atoms import is_null
+from decoy_engine.internal.cell_codes import cell_key, join_keys, row_codes
+from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.own_value import (
     SMALL_DOMAIN_MAX,
     DomainKeys,
@@ -142,14 +142,10 @@ class _SlotAnalysis:
     def agrees(self) -> bool:
         """Key equality and the pair rules give the same answer for every cell and label.
 
-        Only a cell that either rule could join to a label is checked against it: the lookups
-        are by text, by float and by key, and a cell the index cannot place is checked against
-        every label. A cell outside every lookup is own to no label under both rules."""
-        domain = self.values.domain
-        if all(type(c) is str for c in self.cells) and all(type(x) is str for x in domain.labels):
-            return True  # text against text: both rules read the same canonical text
+        A cell and label are compared when their join keys meet or their canonical keys are
+        equal. A cell or label with no join keys is compared with every counterpart."""
         index = _CellIndex(self.cells)
-        for label in domain.labels:
+        for label in self.values.domain.labels:
             label_key = canonical_key(label)
             ids = index.near(label, label_key)
             if not ids:
@@ -190,100 +186,36 @@ class _SlotAnalysis:
 
 
 class _CellIndex:
-    """Lookups from a text, a float or a key to the distinct cells that could join a label."""
+    """Lookups from a join key or a canonical key to the cells that could meet a label."""
 
     def __init__(self, cells: list[object]) -> None:
         self.keys = [canonical_key(c) for c in cells]
-        self.by_text: dict[str, list[int]] = {}
-        self.by_float: dict[float, list[int]] = {}
         self.by_key: dict[object, list[int]] = {}
-        self.loose: list[int] = []  # cells the authority refuses to read: compared with all
+        self.by_join: dict[object, list[int]] = {}
+        self.loose: list[int] = []  # no join keys: compared with every label
         for i, cell in enumerate(cells):
             self.by_key.setdefault(self.keys[i], []).append(i)
-            number = float_of(cell)
-            if number is not None:
-                self.by_float.setdefault(number, []).append(i)
-            try:
-                texts = {str(cell), cell_text(cell)}
-                if not isinstance(cell, (str, bytes, bytearray, memoryview)):
-                    texts |= spellings(cell)
-            except (CellNotComparableError, UnreadableCellError):
+            joined = join_keys(cell)
+            if joined is None:
                 self.loose.append(i)
                 continue
-            for text in texts:
-                self.by_text.setdefault(text, []).append(i)
+            for key in joined:
+                self.by_join.setdefault(key, []).append(i)
 
     def near(self, label: object, label_key: object) -> list[int]:
-        """The ids of every cell either rule could call the same as `label`, sorted."""
-        found = set(self.loose) | set(self.by_key.get(label_key, ()))
-        if not isinstance(label, str):  # no export spellings to look up: compare with all
+        """The ids of every cell that could be the same as `label`, sorted."""
+        joined = join_keys(label)
+        if joined is None:
             return list(range(len(self.keys)))
-        found |= set(self.by_text.get(label, ()))
-        number = float_of(label)
-        if number is not None:
-            found |= set(self.by_float.get(number, ()))
+        found = set(self.loose) | set(self.by_key.get(label_key, ()))
+        for key in joined:
+            found.update(self.by_join.get(key, ()))
         return sorted(found)
-
-
-class _Cells:
-    """Distinct cells in first-seen order. Two cells share a code only when they match on type,
-    text and Python equality together, a key finer than any rule that compares them, so the
-    code of a cell never stands for a cell the authority reads differently."""
-
-    def __init__(self, cells: list[object]) -> None:
-        self.cells = cells
-        self.index: dict[tuple[type, str, Any], int] = {}
-
-    @staticmethod
-    def key(cell: object) -> tuple[type, str, Any] | None:
-        try:
-            key = (type(cell), str(cell), cell)
-            hash(key)
-        except TypeError:  # an unhashable cell is its own code on every row
-            return None
-        return key
-
-    def known(self) -> None:
-        for at, cell in enumerate(self.cells):
-            key = self.key(cell)
-            if key is not None:
-                self.index.setdefault(key, at)
-
-    def code(self, cell: object) -> int:
-        if is_null(cell):
-            raise ValueError("keyed_slots: the source holds a null")
-        key = self.key(cell)
-        at = None if key is None else self.index.get(key)
-        if at is None:
-            at = len(self.cells)
-            self.cells.append(cell)
-            if key is not None:
-                self.index[key] = at
-        return at
 
 
 # -- the keyed draw ---------------------------------------------------------------------------
 
 ValueSet: TypeAlias = SlotSet | IntRange
-
-
-def _distinct(source: Column) -> tuple[Ints, list[object]]:
-    """Per-row codes into the list of distinct typed cells. Nulls are not allowed."""
-    if isinstance(source, (pa.Array, pa.ChunkedArray)):
-        whole = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-        if whole.null_count:
-            raise ValueError("keyed_slots: the source holds a null")
-        coded = whole.dictionary_encode()
-        return coded.indices.to_numpy(zero_copy_only=False).astype(np.int64), (
-            coded.dictionary.to_pylist()
-        )
-    if source.dtype != object:
-        return _distinct(pa.Array.from_pandas(source))
-    registry = _Cells([])
-    out = np.fromiter(
-        (registry.code(c) for c in source.tolist()), dtype=np.int64, count=len(source)
-    )
-    return out, registry.cells
 
 
 def _rows_of(column: Column, rows: Ints) -> Column:
@@ -363,8 +295,10 @@ def keyed_slots(
         raise_own_value_refusal(
             reasons.runtime.OWN_VALUE_NO_ALTERNATIVE, table=table, column=column
         )
-    codes, cells = _distinct(source)
-    row_codes = _group_codes(codes, cells, source_groups) if source_groups is not None else None
+    coded = row_codes(source)
+    codes, cells = coded.codes, list(coded.cells)
+    n_source = len(cells)
+    by_row = _group_codes(codes, cells, source_groups) if source_groups is not None else None
     unproven = False
     try:
         analysis = values.analyze(cells)
@@ -382,11 +316,11 @@ def keyed_slots(
     slots = _checked(draw(position, "", size), rows, size)
     pair_rows: Ints
     pair_codes: Ints
-    if row_codes is None:
+    if by_row is None:
         pair_rows, pair_codes = position, codes
     else:
-        pair_rows = np.repeat(position, [len(c) for c in row_codes]).astype(np.int64)
-        pair_codes = np.fromiter((c for group in row_codes for c in group), dtype=np.int64)
+        pair_rows = np.repeat(position, [len(c) for c in by_row]).astype(np.int64)
+        pair_codes = np.fromiter((c for group in by_row for c in group), dtype=np.int64)
     own_pair = np.asarray(analysis.own_first(pair_codes, slots[pair_rows]), dtype=bool)
     own = np.zeros(rows, dtype=bool)
     np.logical_or.at(own, pair_rows, own_pair)
@@ -394,7 +328,7 @@ def keyed_slots(
     runs_of: dict[tuple[int, ...], Runs] = {}
 
     def row_runs(i: int) -> tuple[tuple[int, ...], Runs]:
-        key = row_codes[i] if row_codes is not None else (int(codes[i]),)
+        key = by_row[i] if by_row is not None else (int(codes[i]),)
         if key not in runs_of:
             runs_of[key] = merged([analysis.excluded(c) for c in key])
         return key, runs_of[key]
@@ -418,19 +352,29 @@ def keyed_slots(
             slots[at[pick]] = runs_of[key].nth(second[pick])
     # The last word is the identity authority on the typed source, not the cell list built above:
     # a cell read differently there (float32, odd text) can leave an exclusion short. Refuse then.
-    # One check per distinct (cell, slot) pair, on the first typed row that holds the cell.
+    # One check per distinct (cell, slot) pair, on the first typed row that holds the cell, and
+    # on every group spelling too.
     typed = source.reset_index(drop=True) if isinstance(source, pd.Series) else source
-    first_row = np.zeros(len(cells), dtype=np.int64)
-    first_row[codes[::-1]] = position[::-1]
 
     def still_own(c: Ints, s: Ints) -> Ints:
-        return own_value_rows(_rows_of(typed, first_row[c]), values.take(s))
+        out = np.zeros(len(c), dtype=bool)
+        typed_rows = c < n_source
+        if typed_rows.any():
+            out[typed_rows] = own_value_rows(
+                _rows_of(typed, coded.first_row[c[typed_rows]]), values.take(s[typed_rows])
+            )
+        if not typed_rows.all():
+            loose = c[~typed_rows]
+            out[~typed_rows] = own_value_rows(
+                object_series([cells[i] for i in loose]), values.take(s[~typed_rows])
+            )
+        return out
 
-    if bool(np.any(per_pair(codes, slots, still_own))):
+    if bool(np.any(per_pair(pair_codes, slots[pair_rows], still_own))):
         raise_own_value_refusal(
             reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN, table=table, column=column
         )
-    if row_codes is None:
+    if by_row is None:
         return slots
     forbidden = [row_runs(i)[1].slots() for i in range(rows)]
     return slots, forbidden
@@ -441,11 +385,26 @@ def _group_codes(
 ) -> list[tuple[int, ...]]:
     """Per row, the sorted distinct codes of its own cell and every spelling in its group.
 
-    Group cells that are not in `cells` are appended to it, so one analysis serves them all."""
-    registry = _Cells(cells)
-    registry.known()
+    A group cell joins an existing code only on `cell_key`; any other cell gets a new code.
+    New cells are appended to `cells`, so one analysis serves them all."""
+    index: dict[object, int] = {}
+    for at, cell in enumerate(cells):
+        key = cell_key(cell)
+        if key is not None:
+            index.setdefault(key, at)
     out: list[tuple[int, ...]] = []
     for code, group in zip(codes.tolist(), groups, strict=True):
-        found = {code, *(registry.code(cell) for cell in group)}
+        found = {code}
+        for cell in group:
+            if is_null(cell):
+                raise ValueError("keyed_slots: a source group holds a null")
+            key = cell_key(cell)
+            at = None if key is None else index.get(key)
+            if at is None:
+                at = len(cells)
+                cells.append(cell)
+                if key is not None:
+                    index[key] = at
+            found.add(at)
         out.append(tuple(sorted(found)))
     return out

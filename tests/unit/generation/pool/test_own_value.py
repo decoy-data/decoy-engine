@@ -25,10 +25,13 @@ from decoy_engine.generation.pool._own_value import (
     nth_allowed_run,
     nth_allowed_slot,
 )
+from decoy_engine.internal.cell_codes import RowCodes
+from decoy_engine.internal.cell_identity import read_cells
 from decoy_engine.internal.own_value import own_value_rows
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan.checks import check_computed_draws
 from decoy_engine.providers_v2 import get_default_registry
+from tests.unit.generation.pool._shared_columns import shared_columns, unshared_columns
 
 NO_ALT = reasons.runtime.OWN_VALUE_NO_ALTERNATIVE
 FORCED = reasons.runtime.OWN_VALUE_FORCED_SWAP
@@ -332,32 +335,23 @@ def test_at_x6_a_bool_against_unrelated_text_labels_delivers_every_slot(slot: in
     assert keyed_slots(_col(True), values, draw=Stub([slot])).tolist() == [slot]
 
 
-def _text(*cells: str) -> list[object]:
-    return [np.str_(c) for c in cells]  # not `str`, so the all-text fast path is off
-
-
 @pytest.mark.parametrize(
-    ("labels", "source", "first"),
+    ("labels", "source", "first", "want"),
     [
-        (["a", "b", "1", "1.0", "c"], "1", 2),
-        (["a", "b", "1", "1.0", "c"], "1.0", 3),
-        (["a", "b", "TX", "tx", "c"], "TX", 2),
-        (["a", "b", "TX", "tx", "c"], "tx", 2),
-        (["a", "b", "c"], "zz", 1),
+        (["a", "b", "1", "1.0", "c"], "1", 2, [0]),
+        (["a", "b", "1", "1.0", "c"], "1.0", 3, [0]),
+        (["a", "b", "TX", "tx", "c"], "TX", 2, [0]),
+        (["a", "b", "TX", "tx", "c"], "tx", 2, [0]),
+        (["a", "b", "c"], "zz", 1, [1]),
     ],
 )
-def test_at_x6_the_text_fast_path_matches_the_full_pass(
-    labels: list[str], source: str, first: int
+def test_at_x6_text_cases_agree(
+    labels: list[str], source: str, first: int, want: list[int]
 ) -> None:
-    def run(label_cells: list[object], cell: object) -> tuple[list[int], str]:
-        draw = Stub([first], {len(labels) - 2: [0], len(labels) - 1: [0]})
-        try:
-            got = keyed_slots(_col(cell), SlotSet.of(label_cells), draw=draw)
-        except GenerationError as exc:
-            return [], exc.code
-        return got.tolist(), ""
-
-    assert run(list(labels), source) == run(_text(*labels), np.str_(source))
+    draw = Stub([first], {len(labels) - 2: [0], len(labels) - 1: [0]})
+    pool = SlotSet.of(labels)
+    got = keyed_slots(_col(source), pool, draw=draw)
+    assert not own_value_rows(_col(source), pool.take(got)).any()
 
 
 # -- a large set -----------------------------------------------------------------------------
@@ -429,11 +423,6 @@ def test_cells_the_authority_keeps_apart_do_not_share_a_code(fillers: int) -> No
     assert got[1] != 2  # own to the Paris cell, moved
 
 
-def test_decimals_of_different_scale_do_not_share_a_code() -> None:
-    codes, cells = own_module._distinct(_col(Decimal("1.0"), Decimal("1.00")))
-    assert codes.tolist() == [0, 1] and len(cells) == 2
-
-
 @pytest.mark.parametrize(
     "args",
     [(0, 0, 5), (0, -1, 5), (0, 1, 0), (0, 1, 2**56 + 1), (9 * 10**18, 10**6, 2**40), (0.5, 1, 3)],
@@ -495,3 +484,86 @@ def test_a_huge_range_costs_a_bounded_number_of_float_reads(
     r = IntRange(0, 1, 2**56)
     keyed_slots(_col(12345), r, draw=Stub([12345], {2**56 - 1: [0]}))
     assert calls[0] <= (65 + 1) * 2 * 57 + 4 * 57
+
+
+# -- the redesign: shortcuts only on the allowlist ---------------------------------------------
+
+
+def _first_zero(rows: Any, suffix: str, size: int) -> Any:
+    return np.zeros(len(rows), dtype=np.int64)
+
+
+def test_c1_merged_zone_midnights_never_clear_an_own_value() -> None:
+    utc = pd.Timestamp("2020-01-01", tz="UTC")
+    london = utc.tz_convert("Europe/London")
+    src = _col(utc, london)
+    pool = SlotSet.of([repr(london), "x", "y"])
+    try:
+        slots = keyed_slots(src, pool, draw=_first_zero)
+    except GenerationError as exc:
+        assert exc.code == UNPROVEN
+        return
+    assert not own_value_rows(src, pool.take(slots)).any()
+
+
+def test_c2_a_float32_group_spelling_is_not_delivered() -> None:
+    labels = SlotSet.of(["0.100000001", "x", "y"])
+    try:
+        slots, forbidden = keyed_slots(
+            _col("0.1"), labels, draw=_first_zero, source_groups=[[np.float32(0.1)]]
+        )
+    except GenerationError as exc:
+        assert exc.code == UNPROVEN
+        return
+    assert int(slots[0]) not in forbidden[0].tolist()
+    assert not own_value_rows(_col(np.float32(0.1)), labels.take(slots)).any()
+
+
+def test_c3_an_unused_dictionary_entry_does_not_force_a_swap() -> None:
+    src = pa.DictionaryArray.from_arrays(pa.array([0]), pa.array(["outside", "A"]))
+    got = keyed_slots(src, SlotSet.of(["A", "B"]), draw=_first_zero)
+    assert got.tolist() == [0]
+    cat = pd.Series(pd.Categorical(["outside"], categories=["outside", "A"]))
+    assert keyed_slots(cat, SlotSet.of(["A", "B"]), draw=_first_zero).tolist() == [0]
+
+
+def test_c4_a_step_past_int64_takes_exact_values() -> None:
+    r = IntRange(-(2**63), 2**63, 2)
+    assert r.take(np.array([0, 1])).tolist() == [-(2**63), 0]
+
+
+def _off(column: Any) -> RowCodes:
+    n = len(column)
+    return RowCodes(np.arange(n), np.arange(n), read_cells(column))
+
+
+def _outcome(column: Any, values: SlotSet) -> Any:
+    def draw(rows: Any, suffix: str, size: int) -> Any:
+        n = len(rows)
+        return (np.arange(n) % size if suffix == "" else np.zeros(n)).astype(np.int64)
+
+    try:
+        return keyed_slots(column, values, draw=draw).tolist()
+    except GenerationError as exc:
+        return exc.code
+
+
+@pytest.mark.parametrize("name", list(shared_columns()))
+def test_a_shortcut_changes_time_never_the_result(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    column = shared_columns()[name]
+    labels = SlotSet.of(["1", "1.0", "TX", "0.1", "5", "2020-01-01", "x", "y", "z"])
+    on = _outcome(column, labels)
+    monkeypatch.setattr(own_module, "row_codes", _off)
+    assert _outcome(column, labels) == on
+
+
+@pytest.mark.parametrize("name", list(unshared_columns()))
+def test_a_source_off_the_list_checks_every_row(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    column = unshared_columns()[name]
+    counter = _Counter()
+    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    labels = SlotSet.of([f"L{i}" for i in range(70)])  # a large set: no agreement pass
+    keyed_slots(column, labels, draw=Stub(list(range(len(column)))))
+    assert counter.rows >= len(column)
