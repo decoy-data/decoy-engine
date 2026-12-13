@@ -245,8 +245,6 @@ PARQUET_UNSTORABLE = frozenset(
         "cat_dense_union_null",
         "cat_dictionary_string_view_nonull",
         "cat_dictionary_string_view_null",
-        "cat_fixed_shape_tensor_null",
-        "cat_fixed_size_list_null",
         "cat_month_day_nano_interval_nonull",
         "cat_month_day_nano_interval_null",
         "cat_ree_float_nonull",
@@ -262,18 +260,30 @@ PARQUET_UNSTORABLE = frozenset(
     }
 )
 
-# List views are the one stack-dependent entry: pyarrow 24 cannot write them to Parquet and
-# pyarrow 26 can. They are listed apart, so the set above stays exact on both stacks.
-# Their pins in pins/base_profiles.json were re-recorded (PF-1): they recorded a profile failure
-# (unhashable list cells in `nunique`), and list views now profile on every stack.
-LIST_VIEW_CASES = frozenset(
-    {
-        "cat_large_list_view_nonull",
-        "cat_large_list_view_null",
-        "cat_list_view_nonull",
-        "cat_list_view_null",
-    }
-)
+# Three behaviours depend on the Parquet writer of the stack, so each is listed apart and the
+# set above stays exact on every stack. Each group is all or none: one writer capability decides
+# it, and the test asks the writer instead of naming a version.
+# - List views: pyarrow 24 cannot write them, pyarrow 26 can. Their pins in
+#   pins/base_profiles.json were re-recorded (PF-1): they recorded a profile failure (unhashable
+#   list cells in `nunique`), and list views now profile on every stack.
+# - Fixed-size list and fixed-shape tensor columns that hold a null: pyarrow 26 can write them.
+#   The base walk was pinned where no file existed for them, so their file-backed profile has no
+#   pin on any stack and only their resident profile is compared (`NO_FILE_PIN`).
+# - A second-resolution timestamp at its minimum: pyarrow 26 refuses it.
+STACK_DEPENDENT: dict[str, frozenset[str]] = {
+    "list_view": frozenset(
+        {
+            "cat_large_list_view_nonull",
+            "cat_large_list_view_null",
+            "cat_list_view_nonull",
+            "cat_list_view_null",
+        }
+    ),
+    "fixed_size_null": frozenset({"cat_fixed_shape_tensor_null", "cat_fixed_size_list_null"}),
+    "timestamp_s_min": frozenset({"shape_timestamp_s_min"}),
+}
+STACK_DEPENDENT_CASES = frozenset().union(*STACK_DEPENDENT.values())
+NO_FILE_PIN = STACK_DEPENDENT["fixed_size_null"]
 
 
 def _parity_table(case: str) -> pa.Table:
@@ -289,22 +299,22 @@ def _parquet_refuses(case: str) -> bool:
     return False
 
 
-_UNSTORABLE_HERE = PARQUET_UNSTORABLE | {c for c in LIST_VIEW_CASES if _parquet_refuses(c)}
+_UNSTORABLE_HERE = PARQUET_UNSTORABLE | {c for c in STACK_DEPENDENT_CASES if _parquet_refuses(c)}
 
 _PARITY_PARAMS = [
     pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
     for kind in ("local", "resident")
     for ratio in ("whole", "capped")
     for case in sorted(PARITY)
-    if kind == "resident" or case not in _UNSTORABLE_HERE
+    if kind == "resident" or case not in _UNSTORABLE_HERE | NO_FILE_PIN
 ]
 
 
 def test_at3_parquet_unstorable_set_is_exact() -> None:
     refused = {case for case in PARITY if _parquet_refuses(case)}
-    list_views = refused & LIST_VIEW_CASES
-    assert list_views in (set(), set(LIST_VIEW_CASES))  # one writer capability, all four or none
-    assert refused - LIST_VIEW_CASES == PARQUET_UNSTORABLE
+    for name, group in STACK_DEPENDENT.items():
+        assert refused & group in (set(), set(group)), name  # one writer capability: all or none
+    assert refused - STACK_DEPENDENT_CASES == PARQUET_UNSTORABLE
 
 
 @pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)

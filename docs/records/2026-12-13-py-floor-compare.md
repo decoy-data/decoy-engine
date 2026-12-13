@@ -60,12 +60,12 @@ After the last change (the uint64 dictionary guard moved to each conversion site
 
 These are outside groups A, B, C, `tests/native` and `core-companion-present`. They were found by running `tests/unit/profile` on both stacks. 3.10 is clean.
 
-7. `test_at3_parquet_unstorable_set_is_exact` (3.12): `cat_fixed_size_list_null` and `cat_fixed_shape_tensor_null` are now storable, and `shape_timestamp_s_min` is now refused. Class (a), the same kind of pin as the list views.
-8. `test_bounded_profile_base_boundary.py` (10 cases: `at8`, `at3b`, `at3c`): "no pinned base profile for case". The case key hashes the table's IPC bytes, and these tables carry pandas metadata that differs on the 3.12 stack. Class (a).
-9. `test_duplicate_header_readers.py::test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize` (3.12): the test expects our `duplicate field names` text and gets pyarrow's `Multiple matches for FieldRef.Name(a)`. Class (b) candidate: the refusal text of a lazy source with a duplicate column comes from pyarrow on 3.12.
+7. `test_at3_parquet_unstorable_set_is_exact` (3.12): `cat_fixed_size_list_null` and `cat_fixed_shape_tensor_null` are now storable, and `shape_timestamp_s_min` is now refused. Class (a), the same kind of pin as the list views. Fix (PF-1b): the three behaviours are grouped as stack-dependent cases (list views, fixed-size nulls, the second-resolution minimum). Each group must be all refused or all storable, as the writer of the stack says, and the exact set holds for the rest. No version check.
+8. `test_bounded_profile_base_boundary.py` (10 cases: `at8`, `at3b`, `at3c`): "no pinned base profile for case". The case key hashed the table's IPC bytes, and the pandas footer of these tables carries `creator` (library and version of the writer: pyarrow 24 or 26), which differs on the 3.12 stack. Class (a): the key named the stack, not the case. Fix (PF-1b): the key now drops the `creator` entry before hashing. The 21 pins whose table carries the footer moved to their new keys with their values unchanged (894 entries before and after); no entry was added.
+9. `test_duplicate_header_readers.py::test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize` (3.12): the test expects the `duplicate field names` text and got pyarrow's `Multiple matches for FieldRef.Name(a)`. Class (b): on 3.10 the refusal text came from pyarrow by chance. Fix (PF-1b, engine): `LazySource.to_table` checks the footer schema for a repeated field name (among the requested columns) before pyarrow is asked, and raises `pyarrow.ArrowInvalid` with a fixed text that carries no field name. Both stacks now give the same refusal.
 
 ## Open items
 
-- Differences 7 to 9 need a decision or a fix in a next slice.
+- Differences 7 to 9 are fixed in PF-1b (branch `test/pf-1b-py312-diffs`).
 - Difference 6 is a stale golden on main, separate from the 3.12 floor: 27 route-corpus golden cases (`tests/fileaccess/test_char_route_corpus.py::test_route_corpus_job_matches_golden` and the two policy variants in `test_policy_routes.py`, 9 cases each) and `tests/fileaccess/test_secret_census_dedicated.py::test_a_closure_cell_is_cleared_by_its_enclosing_frame`.
 - `pyarrow 26` on the 3.12 stack printed `terminate called without an active exception` at interpreter exit in a probe script that wrote a list view to Parquet. It did not fail any test.
