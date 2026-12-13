@@ -82,6 +82,9 @@ __all__ = [
     "OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT",
     "OUT_OF_CORE_TEXT_REDACT_UNPREPARED",
     "OUT_OF_CORE_VAULT_CONFIG_REQUIRED",
+    "OWN_VALUE_COMPARISON_UNPROVEN",
+    "OWN_VALUE_FORCED_SWAP",
+    "OWN_VALUE_NO_ALTERNATIVE",
     "PARENT_LOOKUP_KEY_MISSING",
     "PARENT_LOOKUP_KEY_NOT_UNIQUE",
     "PINNED_RELATIONAL_OPTION_UNSUPPORTED",
@@ -363,6 +366,24 @@ GENERATE_FORMULA_EVALUATION_FAILED = _d(
 # with the same text: pinned execute raises it for a plan that never went through pinned compile.
 _d = _catalog.runtime("GenerationError")
 
+# NO-OWN-VALUE S0b. Run-time refusals of a masking draw that could only deliver the row's own
+# source value. Each summary is the whole text beside the table and column names: none names a
+# label, key, bound or count of the data.
+OWN_VALUE_COMPARISON_UNPROVEN = _d(
+    "own_value_comparison_unproven",
+    "A small replacement set could not be compared with the source column, so no draw was made.",
+    since=UNRELEASED,
+)
+OWN_VALUE_FORCED_SWAP = _d(
+    "own_value_forced_swap",
+    "A replacement set of two values would force each source value to swap with the other.",
+    since=UNRELEASED,
+)
+OWN_VALUE_NO_ALTERNATIVE = _d(
+    "own_value_no_alternative",
+    "A replacement set has no value other than the source value, so no draw was made.",
+    since=UNRELEASED,
+)
 CATEGORICAL_CONDITION_COLUMN_UNAVAILABLE = _d(
     "categorical_condition_column_unavailable",
     "Generate categorical column conditions on a column that has not been generated.",
