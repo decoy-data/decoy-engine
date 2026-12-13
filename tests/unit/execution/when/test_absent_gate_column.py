@@ -26,6 +26,7 @@ from decoy_engine.execution.work_order import compile_work_order
 from decoy_engine.execution.work_order import rows as rows_module
 from decoy_engine.plan import GroupSeed
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 CODE = "when_expression_error"
@@ -79,6 +80,7 @@ def run_driver(seed_plan: Any, table: pa.Table) -> pa.Table:
         relationship_graph=ws.NO_GRAPH,
         namespace_registry=NO_NAMESPACES,
         sink=lambda name, out: emitted.__setitem__(name, out),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     return emitted["t"]
 
@@ -90,12 +92,15 @@ def run_adapter(seed_plan: Any, table: pa.Table) -> pa.Table:
         registry=ws.REG,
         relationship_graph=ws.NO_GRAPH,
         namespace_registry=NO_NAMESPACES,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     return result.output
 
 
 def run_seq(seed_plan: Any, table: pa.Table) -> pa.Table:
-    return ws.run_sequential(seed_plan, table, bound=())
+    return ws.run_sequential(
+        seed_plan, table, bound=(), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
 
 ROUTES: dict[str, Callable[[Any, pa.Table], pa.Table]] = {
@@ -146,7 +151,7 @@ def test_gate_evaluated_matches_dispatch(kind: str, monkeypatch: pytest.MonkeyPa
     order = order_of(seed_plan, graph)
     op = next(o for o in order.ops.values() if column in o.node.columns)
     spies = Spies(monkeypatch)
-    ws.run(seed_plan, PEOPLE, graph)
+    ws.run(seed_plan, PEOPLE, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert op.gated is (kind in {"scalar", "passthrough"})
     assert (spies.evaluations > 0) is op.gated
 
@@ -184,7 +189,9 @@ def test_gate_not_evaluated_on_fk_and_composite_runs_as_main(
     run = ws.run if route == "single" else ws.run_sequential
     with_gate, graph = build("c > 0")
     without_gate, _ = build(None)
-    assert run(with_gate, PEOPLE, graph).equals(run(without_gate, PEOPLE, graph))
+    assert run(with_gate, PEOPLE, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).equals(
+        run(without_gate, PEOPLE, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +310,12 @@ def test_ungated_date_shift_grouped_by_a_stored_integer_index_runs(route: str) -
     dates = ["2020-01-01", "2020-02-01", "2020-03-01"]
     table = _indexed(pd.Index([1, 1, 2], name="g"), d=dates, a_first=list("xyz"))
     run = ws.run if route == "single" else ws.run_sequential
-    out = run(ws.plan([("d", seed), ("a_first", ws.seed("redact"))]), table, bound=(("d",),))
+    out = run(
+        ws.plan([("d", seed), ("a_first", ws.seed("redact"))]),
+        table,
+        bound=(("d",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.num_rows == 3
 
 
@@ -405,6 +417,7 @@ def _sequential(seed_plan: Any, tables: dict[str, pa.Table], sink: Any) -> None:
         relationship_graph=ws.NO_GRAPH,
         namespace_registry=NO_NAMESPACES,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
 
 
@@ -436,6 +449,7 @@ def test_full_frame_run_returns_no_output() -> None:
             registry=ws.REG,
             relationship_graph=ws.NO_GRAPH,
             namespace_registry=NO_NAMESPACES,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
     assert err.value.code == CODE
 
