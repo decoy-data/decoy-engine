@@ -30,6 +30,7 @@ from decoy_engine.execution.out_of_core._reorder_budget import (
 )
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity.test_out_of_core_fk_parity import (
     _REG,
     _assert_value_equal,
@@ -76,6 +77,7 @@ def _run(
             budget_bytes=budget,
             temp_disk_budget_bytes=_DISK,
             out_of_core_reorder_threshold_rows=0,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
     finally:
         ChildFkBatchJoiner.__init__ = orig_batch  # type: ignore[method-assign]
@@ -110,7 +112,7 @@ def test_t5_demoted_parent_matches_reorder_control_and_oracle(tmp_path: Path) ->
     assert demoted_saw["batch"] and not demoted_saw["reorder"]
     assert control_saw["reorder"] and not control_saw["batch"]
 
-    oracle = _run_oracle(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     for name in ("parent", "child"):
         demoted = pq.read_table(demoted_dir / f"{name}.parquet")
         control = pq.read_table(control_dir / f"{name}.parquet")

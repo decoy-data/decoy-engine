@@ -29,6 +29,7 @@ from decoy_engine.execution.native._operator_params import _resolve_truncate_kee
 from decoy_engine.keyprovider import SecretKeyProvider, key_provider_from_ref
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_native_or_oracle_chunked_below_gate
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -567,7 +568,7 @@ def test_resolve_truncate_keep_matches_truncate_handler(cfg: dict, expected: str
 
 def test_uncovered_column_reroutes_to_oracle() -> None:
     config = {
-        "global_settings": {"seed": 42},
+        "global_settings": {"seed": 42, **UNDECLARED_ON_PURPOSE_SETTINGS},
         "tables": [{"name": "w", "columns": [{"name": "p", "strategy": "passthrough"}]}],
     }
     source = pa.table({"p": [1, 2], "unconfigured": ["x", "y"]})

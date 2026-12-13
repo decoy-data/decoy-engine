@@ -15,6 +15,17 @@ from typing import Any, Literal
 
 from decoy_engine.subset._errors import invalid_knob
 
+
+def dtype_family(dtype: object) -> str:
+    """The dtype's family name only (`Enum`, `Int64`, `List`), never its parameters.
+
+    A full dtype repr can carry cell values: `pl.Enum` lists its categories and
+    fixed-category Categorical does the same. This is the one extractor every
+    message-bound dtype name in the subset package derives from.
+    """
+    return dtype.__name__ if isinstance(dtype, type) else type(dtype).__name__
+
+
 EdgeDirection = Literal["both", "downward", "upward", "none"]
 SeedMode = Literal["sample", "filter", "keys", "head"]
 PredicateOp = Literal["eq", "ne", "lt", "le", "gt", "ge", "in", "is_null", "is_not_null"]

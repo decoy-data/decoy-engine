@@ -713,3 +713,22 @@ class TestReasonComposition:
         # Non-empty stamped reason (the `reason = None` mutation blanks it); the
         # exact prose is left to the prose-equivalent class in the ledger.
         assert isinstance(plan.reason, str) and plan.reason
+
+
+def test_a_caller_decline_of_chunked_leads_the_plan_reason(tmp_path) -> None:
+    """`chunked_declined` skips the admission check and its code becomes the plan reason, so a
+    direct classify_job caller sees why a job that would admit chunked ran full-frame."""
+    cfg, sources = _scalar_chunk_safe_job(tmp_path)
+    inputs = _planner_inputs(cfg, substrate="pandas", source_tables=sources)
+    admitted = classify_job(cfg, **inputs, source_tables=sources, ignore_size_threshold=True)
+    assert admitted.mode == "chunked"
+    declined = classify_job(
+        cfg,
+        **inputs,
+        source_tables=sources,
+        ignore_size_threshold=True,
+        chunked_declined="post_validation_requested",
+    )
+    assert declined.mode == "pandas_fallback"
+    assert declined.reason == "post_validation_requested"
+    assert declined.rejections["chunked"] == "post_validation_requested"

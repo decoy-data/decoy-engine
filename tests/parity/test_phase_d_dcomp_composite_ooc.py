@@ -26,6 +26,7 @@ from decoy_engine.execution._pipeline_routing_signals import out_of_core_admissi
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _d2b_shapes as s
 from tests.parity import _dcomp_ooc_shapes as o
 from tests.parity import _dcomp_shapes as d
@@ -392,7 +393,10 @@ def test_g5_zero_row_parent_is_typed_double_by_the_oracle_and_string_out_of_core
         child_refs=[-1, -1],
         parent_nan_row=None,
     )
-    control_oracle, control_ooc = _run_oracle(plan, sources, graph), _run_ooc(plan, sources, graph)
+    control_oracle, control_ooc = (
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE),
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE),
+    )
     assert sc.schema_signature(control_oracle.outputs["parent"]) == "pk:double,payload:string"
     assert sc.schema_signature(control_ooc.outputs["parent"]) == "pk:string,payload:string"
 
@@ -478,12 +482,16 @@ def test_g9_warning_order_across_tables_is_route_dependent_while_the_warning_set
         child_refs=[0, -1],
         parent_nan_row=None,
     )
-    assert _order(_run_oracle(plan, sources, graph).warnings) == [
+    assert _order(
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).warnings
+    ) == [
         ("orphan_fk", "fk"),
         ("undeclared_output_columns", "parent"),
         ("undeclared_output_columns", "child"),
     ]
-    assert _order(_run_ooc(plan, sources, graph).warnings) == [
+    assert _order(
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).warnings
+    ) == [
         ("undeclared_output_columns", "parent"),
         ("undeclared_output_columns", "child"),
         ("orphan_fk", "fk"),

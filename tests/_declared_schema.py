@@ -6,12 +6,16 @@ Tests whose chunks carry columns the config does not list build the schema by ha
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.profile import declared_columns
+
+# A fixture that carries columns its plan does not declare says so with these names.
+UNDECLARED_ON_PURPOSE: Final = "warn"
+UNDECLARED_ON_PURPOSE_SETTINGS: Final = {"unconfigured_column_policy": UNDECLARED_ON_PURPOSE}
 
 
 def declared_schema(config: Mapping[str, Any], table: str) -> pa.Schema:

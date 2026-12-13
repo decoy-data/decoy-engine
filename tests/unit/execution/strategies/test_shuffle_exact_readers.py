@@ -13,6 +13,7 @@ import pytest
 
 from decoy_engine.execution.native._determinism_protocol import provider_for
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _d2b_shapes as s
 from tests.unit.execution.strategies import _shuffle_exact_support as sup
 from tests.unit.execution.when import _write_support as ws
@@ -62,7 +63,9 @@ def test_at7b_a_bundle_writing_the_column_leaves_no_source_value(route: str) -> 
         {"t": s.table_seed({"first_name": ws.bundle(), "email": sup.shuffle_seed()})}
     )
     names = NamespaceRegistry(bindings=(NamespaceBinding("nm", (("t", ("first_name",)),)),))
-    out = sup.run(s.Shape(plan, s.graph(), {"t": table}), route, names).outputs["t"]
+    out = sup.run(
+        s.Shape(plan, s.graph(), {"t": table}, UNDECLARED_ON_PURPOSE), route, names
+    ).outputs["t"]
     assert not any("@x.test" in str(v) for v in out.column("email").to_pylist())
 
 

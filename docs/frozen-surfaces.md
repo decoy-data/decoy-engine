@@ -51,6 +51,7 @@ pinning test says `accepted-known-limit: <id>`, and the id is listed under
 | `decoy-run-result/v1` | contract 3.1 | `src/decoy_engine/run_result/_model.py` | `tests/unit/run_result/test_model_shapes.py`, `tests/unit/run_result/test_model.py`, `tests/integration/compat_corpus/run_result/`, `tests/snapshots/frozen_schemas/run-result.schema.json` |
 | `decoy-record/v1` | contract 3.1 | `src/decoy_engine/records/_envelope.py` | `tests/unit/records/test_corpus.py`, `tests/integration/compat_corpus/records/` |
 | `sample-run/v1` | contract 3.1 | `src/decoy_engine/records/_kinds.py` | `tests/unit/records/test_corpus.py`, `tests/unit/records/test_kinds.py` |
+| `cli-evidence/v1` | contract 3.1 | `src/decoy_engine/records/_kinds.py` | `tests/unit/records/test_evidence_v1_tag.py`, `tests/unit/records/test_kinds.py` |
 | `decoy-library-export/v1` | contract 3.1 | `src/decoy_engine/records/_export.py` | `tests/unit/records/test_corpus.py`, `tests/unit/records/test_export.py` |
 | `decoy-job-log/v1` | contract 3.1 | `src/decoy_engine/records/_joblog.py` | `tests/unit/records/test_corpus.py`, `tests/unit/records/test_joblog.py` |
 | `scan-set/v1` | contract 3.1 | `src/decoy_engine/profiling/scan_set.py`, `src/decoy_engine/profiling/_scan_core.py` | `tests/unit/profiling/test_scan_set.py` |

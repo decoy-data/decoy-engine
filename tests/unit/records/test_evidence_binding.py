@@ -14,14 +14,14 @@ from decoy_engine import records
 from decoy_engine.records import RecordError, canonical_bytes
 from decoy_engine.records._payloads import EvidencePayload
 from decoy_engine.records._read_model import read_model_of
-from tests.unit.records._helpers import PRODUCER, T0, corpus, make, raw_of, seal
+from tests.unit.records._helpers import PRODUCER, T0, evidence_corpus, make, raw_of, seal
 
 PROJECT = "evidence-cli-local-1-project.json"
 CANARY = "CANARY-7f3a"
 
 
 def _manifest(**edit: Any) -> dict[str, Any]:
-    manifest = deepcopy(corpus("evidence-cli-local-1.json"))
+    manifest = deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     manifest.update(edit)
     return manifest
 
@@ -135,7 +135,7 @@ def test_eb_canary_never_reaches_a_default_export() -> None:
 
 
 def test_eb_corpus_project_sample_reads_under_both_models() -> None:
-    sample = corpus(PROJECT)
+    sample = evidence_corpus(PROJECT)
     assert sample["path_base"] == "project" and sample["project_manifest"] == "evidence/run-1.json"
     assert EvidencePayload.model_validate(sample).path_base == "project"
     env = make("evidence", sample, labels={})
@@ -146,7 +146,7 @@ def test_eb_corpus_project_sample_reads_under_both_models() -> None:
     "name", ["evidence-cli-local-1.json", "evidence-cli-local-1-legacy.json", PROJECT]
 )
 def test_eb_readmodel_reads_every_sample(name: str) -> None:
-    sample = corpus(name)
+    sample = evidence_corpus(name)
     got = read_model_of(EvidencePayload).model_validate(sample)
     assert got.manifest_hash == sample["manifest_hash"]  # type: ignore[attr-defined]
     assert ("path_base" in got.model_fields_set) == ("path_base" in sample)
@@ -154,7 +154,7 @@ def test_eb_readmodel_reads_every_sample(name: str) -> None:
 
 def test_eb_older_samples_stay_without_the_pair() -> None:
     for name in ("evidence-cli-local-1.json", "evidence-cli-local-1-legacy.json"):
-        sample = corpus(name)
+        sample = evidence_corpus(name)
         assert "path_base" not in sample and "project_manifest" not in sample
         env = make("evidence", sample, labels={})
         assert "path_base" not in env.payload

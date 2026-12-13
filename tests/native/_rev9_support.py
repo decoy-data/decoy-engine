@@ -28,7 +28,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS, declared_schema
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
     run_mask_pipeline_chunked_below_gate,
@@ -314,13 +314,19 @@ def stream(shape: Shape, pos: int, *, with_hash: bool = False, name: str = "x") 
     return chunks
 
 
+def config_of(cols: list[dict[str, Any]], *, configured: bool) -> dict[str, Any]:
+    """`make_config(cols)`; when the test leaves a carried column unconfigured, that is its
+    subject, so the config states the opt-in."""
+    return make_config(cols, global_settings=None if configured else UNDECLARED_ON_PURPOSE_SETTINGS)
+
+
 def config_for(*, configured: bool, with_hash: bool = False, name: str = "x") -> dict[str, Any]:
     cols = [redact("s")]
     if with_hash:
         cols.append(hash_col("h"))
     if configured:
         cols.append(passthrough(name))
-    return make_config(cols)
+    return config_of(cols, configured=configured)
 
 
 @contextmanager

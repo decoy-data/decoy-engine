@@ -42,6 +42,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.profile import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 _REG = get_default_registry()
 _JOB_SEED = b"\x33" * 8
@@ -297,6 +298,7 @@ def test_wide_fk_key_falls_back_to_batch_join_and_completes(
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work",
         budget_bytes=_BUDGET_BYTES,
@@ -349,6 +351,7 @@ def test_matched_6mib_key_under_hash_selects_reorder_and_completes(
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work",
         budget_bytes=_BUDGET_BYTES,
@@ -398,6 +401,7 @@ def test_narrow_fk_key_still_routes_through_reorder(
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work",
         budget_bytes=_BUDGET_BYTES,

@@ -19,7 +19,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order.rows import positional_frame
-from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution.when import _write_support as ws
 
 ROUTES: dict[str, Callable[..., pa.Table]] = {
@@ -86,9 +86,11 @@ def test_emission_matches_main_for_a_stored_or_stepped_index(source: str, route:
     """D1. Full Arrow schema (names, order, types), values in row order and any carried index
     field equal main's output, on both routes, for a repeated label and a stepped range."""
     names, types, values = FROZEN[(source, route)]
-    # `run_single` takes no policy; only the sequential route states `warn` here.
-    policy = {"policy": UNDECLARED_PAYLOAD_POLICY} if route == "sequential" else {}
-    out = ROUTES[route](ws.plan([("email", ws.seed("redact"))]), SOURCES[source](), **policy)
+    out = ROUTES[route](
+        ws.plan([("email", ws.seed("redact"))]),
+        SOURCES[source](),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.schema.names == names
     assert [str(f.type) for f in out.schema] == types
     assert {c: out.column(c).to_pylist() for c in out.column_names} == values
@@ -211,8 +213,15 @@ def test_every_snapshot_reader_gives_the_range_index_values(
     seed_plan, bound = _readers(tmp_path)[reader]
     bound = (("d",),) if reader.startswith("ungated_date") else (("k",),)
     run = ROUTES[route]
-    want = run(seed_plan, _table(None), bound=bound)
-    got = run(seed_plan, _table(INDEXES[index]), bound=bound)
+    want = run(
+        seed_plan, _table(None), bound=bound, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
+    got = run(
+        seed_plan,
+        _table(INDEXES[index]),
+        bound=bound,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     for column in want.column_names:
         assert got.column(column).to_pylist() == want.column(column).to_pylist(), column
     if "__index_level_0__" in got.column_names:
@@ -248,8 +257,12 @@ def test_gated_joint_mask_on_duplicate_index(route: str, tmp_path: Path) -> None
         return pa.Table.from_pandas(frame, preserve_index=True)
 
     run = ROUTES[route]
-    want = run(seed_plan, table(None), bound=(("k",),))
-    got = run(seed_plan, table([7, 7]), bound=(("k",),))
+    want = run(
+        seed_plan, table(None), bound=(("k",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
+    got = run(
+        seed_plan, table([7, 7]), bound=(("k",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     assert got.column("city").to_pylist()[0] == "c0"
     assert got.column("city").to_pylist()[1] in {"C0", "C1"}
     for column in want.column_names:

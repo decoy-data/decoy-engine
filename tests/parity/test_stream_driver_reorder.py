@@ -36,6 +36,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.parity.test_out_of_core_fk_parity import (
     _assert_value_equal,
@@ -228,8 +229,10 @@ def test_reorder_matches_pandas_oracle_single_edge(tmp_path: Any) -> None:
         child_refs=[0, 1, -1, 2, None, 0],
         parent_nan_row=None,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    driver_res = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    driver_res = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     for table in oracle.outputs:
         _assert_value_equal(
             oracle.outputs[table], driver_res.outputs[table], f"single_edge:{table}"
@@ -301,18 +304,32 @@ def test_orphan_policies_match_oracle(policy: OrphanPolicy, tmp_path: Any) -> No
         parent_nan_row=None,
     )
     if policy is OrphanPolicy.FAIL:
-        oracle = _run_oracle(plan, sources, graph)
+        oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         driver_res = run_stream_driver(
-            plan, sources, graph, temp_dir=tmp_path, batch_rows=2, run_bytes_cap=256, merge_fan_in=2
+            plan,
+            sources,
+            graph,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+            temp_dir=tmp_path,
+            batch_rows=2,
+            run_bytes_cap=256,
+            merge_fan_in=2,
         )
         for table in oracle.outputs:
             _assert_value_equal(
                 oracle.outputs[table], driver_res.outputs[table], f"{policy}:{table}"
             )
         return
-    oracle = _run_oracle(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     driver_res = run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=2, run_bytes_cap=256, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=2,
+        run_bytes_cap=256,
+        merge_fan_in=2,
     )
     for table in oracle.outputs:
         _assert_value_equal(oracle.outputs[table], driver_res.outputs[table], f"{policy}:{table}")
@@ -328,8 +345,10 @@ def test_empty_child_matches_oracle(tmp_path: Any) -> None:
         child_refs=[],
         parent_nan_row=None,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    driver_res = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    driver_res = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
     for table in oracle.outputs:
         _assert_value_equal(
             oracle.outputs[table], driver_res.outputs[table], f"empty_child:{table}"
@@ -347,9 +366,15 @@ def test_fail_policy_orphan_raises_same_as_oracle(tmp_path: Any) -> None:
         parent_nan_row=None,
     )
     with pytest.raises(ExecutionError):
-        _run_oracle(plan, sources, graph)
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     with pytest.raises(ExecutionError):
-        run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+        run_stream_driver(
+            plan,
+            sources,
+            graph,
+            temp_dir=tmp_path,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -413,12 +438,19 @@ def _overlapping_remap_fixture() -> tuple[Any, dict[str, pa.Table], Relationship
 
 def test_combined_multi_edge_remap_overlap_and_multi_run(tmp_path: Any) -> None:
     plan, sources, graph = _overlapping_remap_fixture()
-    oracle = _run_oracle(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     # batch_rows (payload boundary) deliberately differs from the sorter's own
     # merge output batching; run_bytes_cap/merge_fan_in are small enough (per
     # a calibration run) to force multiple BoundedExternalSorter flushes.
     driver_res = run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=4, run_bytes_cap=600, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=4,
+        run_bytes_cap=600,
+        merge_fan_in=2,
     )
     for table in oracle.outputs:
         _assert_value_equal(oracle.outputs[table], driver_res.outputs[table], f"combined:{table}")
@@ -443,7 +475,14 @@ def test_combined_case_forces_multiple_sorter_runs(tmp_path: Any, monkeypatch: A
     monkeypatch.setattr(BoundedExternalSorter, "_flush", spy_flush)
     plan, sources, graph = _overlapping_remap_fixture()
     run_stream_driver(
-        plan, sources, graph, temp_dir=tmp_path, batch_rows=4, run_bytes_cap=600, merge_fan_in=2
+        plan,
+        sources,
+        graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        temp_dir=tmp_path,
+        batch_rows=4,
+        run_bytes_cap=600,
+        merge_fan_in=2,
     )
     assert len(flush_calls) > 1, "expected more than one BoundedExternalSorter flush"
 
@@ -651,7 +690,9 @@ def test_route_evidence_uses_run_ordered_join_not_batch_join(
         child_refs=[0, 1, -1],
         parent_nan_row=None,
     )
-    result = run_stream_driver(plan, sources, graph, temp_dir=tmp_path)
+    result = run_stream_driver(
+        plan, sources, graph, temp_dir=tmp_path, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
     assert ordered_calls, "run_ordered_join was never called"
     assert not iter_calls, "iter_join_rows must never run on the reorder route"

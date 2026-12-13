@@ -30,6 +30,7 @@ from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._fk_keys import _rebuilds_with_source_type
 from decoy_engine.io.bounded_reader import SourceDateUnrepresentableError
 from decoy_engine.io.source_dates import _span
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -318,9 +319,7 @@ def test_far_unconfigured_date_is_refused_on_each_route(name: str, route: str) -
         columns.append(force_oracle(FORCE))
         chunk = with_force(chunk)
     with pytest.raises(SourceDateUnrepresentableError) as caught:
-        run_one(
-            make_config(columns, global_settings={"unconfigured_column_policy": "warn"}), [chunk]
-        )
+        run_one(make_config(columns, global_settings=dict(UNDECLARED_ON_PURPOSE_SETTINGS)), [chunk])
     text = str(caught.value)
     assert "source_date_unrepresentable" in text
     assert f"table '{TABLE}' column '{name}'" in text

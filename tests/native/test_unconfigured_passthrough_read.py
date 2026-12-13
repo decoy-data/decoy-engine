@@ -19,7 +19,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.plan import compile_plan
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS, declared_schema
 from tests.native._b8_support import (
     assert_same_as_oracle,
     run_mask_chunked_below_gate,
@@ -58,7 +58,7 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
 CODE = "chunked_passthrough_value_unrepresentable"
 _T64 = BY_NAME["time64ns_unaligned"]
 _S = pa.array(["a", "b", "c"])
-_WARN = {"unconfigured_column_policy": "warn"}
+_WARN = UNDECLARED_ON_PURPOSE_SETTINGS
 
 
 def _chunks(name: str, *, extra: dict[str, pa.Array] | None = None) -> list[pa.Table]:
@@ -406,7 +406,7 @@ def _profile_and_run(config: dict[str, Any], table: pa.Table) -> Any:
 def test_composite_outputs_are_never_carried(case: str) -> None:
     build, written, values = _CASES[case]
     columns = build("<composite>")
-    base = {"global_settings": {"seed": 7, "unconfigured_column_policy": "warn"}}
+    base = {"global_settings": {"seed": 7, **UNDECLARED_ON_PURPOSE_SETTINGS}}
     compile_config = {**base, "tables": [{"name": "t", "columns": columns}]}
     n = 3
     src = pa.table({k: pa.array([f"{v}{i}" for i in range(n)]) for k, v in values.items()})
@@ -430,9 +430,10 @@ def test_composite_outputs_are_never_carried(case: str) -> None:
     assert not (set(written) & carry.carried)
     assert read_set(columns, written, get_default_registry()) == frozenset(written)
     # (iv) end to end through the carry, the generated value survives reattachment
-    full = _run(profile, compile_config, df, "t").outputs["t"]
+    policy = compile_config["global_settings"]["unconfigured_column_policy"]
+    full = _run(profile, compile_config, df, "t", policy).outputs["t"]
     adapter_in = carry.adapter_input(src)
-    produced = _run(profile, compile_config, adapter_in.to_pandas(), "t").outputs["t"]
+    produced = _run(profile, compile_config, adapter_in.to_pandas(), "t", policy).outputs["t"]
     out = carry.reattach(produced, src)
     for name in written:
         assert out.column(name).to_pylist() == full.column(name).to_pylist(), name

@@ -210,6 +210,7 @@ def _lane_decision(
         prepared_tables=ctx.prepared.prepared,
         stream=verdict,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
+        post_validation=ctx.post_validation,
     )
     split = None
     if len(mask_tables) == 1:
@@ -234,6 +235,7 @@ def _lane_decision(
             split_enabled=ctx.multi_table_dispatch_enabled,
             vault_writer_present=ctx.vault_writer is not None,
             stream=verdict,
+            post_validation=ctx.post_validation,
         )
         if split is None:
             raise _refusal("the multi-table split does not apply to this job")

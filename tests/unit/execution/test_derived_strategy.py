@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pyarrow as pa
 
@@ -28,6 +28,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 _REG = get_default_registry()
 _GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -338,11 +339,23 @@ def _derived(expression: str) -> ColumnSeed:
     return _col("derived", provider_config=(("expression", expression),))
 
 
-def _run_table(table: pa.Table, per_column: list[tuple[str, ColumnSeed]]) -> pa.Table:
+def _run_table(
+    table: pa.Table,
+    per_column: list[tuple[str, ColumnSeed]],
+    unconfigured_column_policy: Literal["warn", "error"] | None = None,
+) -> pa.Table:
     plan = _plan([("t", TableSeed(per_column=tuple(per_column), per_group=()))])
+    # `run_single` takes no policy, so go through `run` with the one table the plan names.
     return (
         PandasExecutionAdapter()
-        .run_single(plan, table, registry=_REG, relationship_graph=_GRAPH, namespace_registry=_NS)
+        .run(
+            plan,
+            {"t": table},
+            registry=_REG,
+            relationship_graph=_GRAPH,
+            namespace_registry=_NS,
+            unconfigured_column_policy=unconfigured_column_policy,
+        )
         .output
     )
 
@@ -358,7 +371,11 @@ def test_expression_never_reads_an_undeclared_column_through_a_positional_alias(
     table = _float_table(
         {"id": [1.0, 2.0], "first name": [999.0, 888.0], "_1": [5.0, 6.0], "d": [0.0, 0.0]}
     )
-    out = _run_table(table, [("_1", _col("passthrough")), ("d", _derived("_1 + 0"))])
+    out = _run_table(
+        table,
+        [("_1", _col("passthrough")), ("d", _derived("_1 + 0"))],
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     assert out.column("d").to_pylist() == [5.0, 6.0]
 
 
@@ -397,7 +414,9 @@ def _t6b_out(undeclared_values: list[float]) -> list[object]:
     table = _float_table({"_2": [5.0, 6.0], "x": [1.0, 2.0], "_1": undeclared_values})
     table = table.append_column("d", pa.array([0.0, 0.0]))
     out = _run_table(
-        table, [("_2", _col("passthrough")), ("x", _col("passthrough")), ("d", _derived("_2 + 0"))]
+        table,
+        [("_2", _col("passthrough")), ("x", _col("passthrough")), ("d", _derived("_2 + 0"))],
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     return out.column("d").to_pylist()
 
@@ -414,7 +433,11 @@ def test_t6b_case_a_output_ignores_undeclared_values() -> None:
         table = _float_table(
             {"id": [1.0, 2.0], "first name": undeclared, "_1": [5.0, 6.0], "d": [0.0, 0.0]}
         )
-        out = _run_table(table, [("_1", _col("passthrough")), ("d", _derived("_1 + 0"))])
+        out = _run_table(
+            table,
+            [("_1", _col("passthrough")), ("d", _derived("_1 + 0"))],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
         assert out.column("d").to_pylist() == [5.0, 6.0]
 
 
@@ -423,7 +446,11 @@ def test_t6b_undeclared_sibling_without_collision_does_not_influence(sibling: st
     # CHARACTERIZATION (main output unaffected).
     for values in ([999.0, 888.0], [1.0, 2.0]):
         table = _float_table({"total": [3.0, 4.0], sibling: values, "d": [0.0, 0.0]})
-        out = _run_table(table, [("total", _col("passthrough")), ("d", _derived("total * 2"))])
+        out = _run_table(
+            table,
+            [("total", _col("passthrough")), ("d", _derived("total * 2"))],
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        )
         assert out.column("d").to_pylist() == [6.0, 8.0]
 
 

@@ -115,7 +115,9 @@ def test_under_explicit_warn_the_sequential_route_still_carries_the_stored_index
 
 def test_a_declared_passthrough_index_level_is_kept_under_error() -> None:
     plan = ws.plan([("a", ws.seed("redact")), ("g", ws.seed("passthrough"))])
-    out = ws.run_sequential(plan, _indexed(a=["x", "y", "z"]), bound=(("a",),), policy="error")
+    out = ws.run_sequential(
+        plan, _indexed(a=["x", "y", "z"]), bound=(("a",),), unconfigured_column_policy="error"
+    )
     assert out.column_names == ["a", "g"]
     assert out.column("g").to_pylist() == [10, 20, 30]
 

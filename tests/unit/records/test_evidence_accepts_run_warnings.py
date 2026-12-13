@@ -34,7 +34,7 @@ from decoy_engine.execution._residency_warning import (
 from decoy_engine.generation.pool._events import QualityWarning
 from tests._declared_schema import file_schemas
 from tests.unit.execution.test_out_of_core_routing import _fk_ooc_config, _sources
-from tests.unit.records._helpers import corpus, make
+from tests.unit.records._helpers import evidence_corpus, make
 
 _BASELINE = Path(__file__).parents[1] / "execution" / "r3_within_route_baseline.json"
 _ALL_SHAPES = tuple(_SHAPE_FLAGS)
@@ -46,7 +46,7 @@ def _as_manifest_warning(w: QualityWarning) -> dict[str, Any]:
 
 
 def _accepted(warnings: list[QualityWarning]) -> None:
-    manifest = deepcopy(corpus("evidence-cli-local-1.json"))
+    manifest = deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     manifest["warnings"] = [_as_manifest_warning(w) for w in warnings]
     make("evidence", manifest, labels={})  # raises RecordError when the model refuses
 

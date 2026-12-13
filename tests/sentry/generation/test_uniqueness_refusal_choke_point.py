@@ -1,5 +1,8 @@
 """AT-10 (GEN-UNIQUE): `uniqueness_impossible` is raised only by `raise_uniqueness_impossible`.
 
+NO-OWN-VALUE S0b extends the same rule: `own_value_no_alternative`, `own_value_forced_swap` and
+`own_value_comparison_unproven` are raised only by `raise_own_value_refusal`.
+
 The refusal builder takes names and counts and nothing else, so no caller can format a generated
 or parent value into the message. Two checks keep that true:
 
@@ -21,18 +24,26 @@ SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 BUILDER = "raise_uniqueness_impossible"
 BUILDER_FILE = "generation/pool/_errors.py"
 CALLERS = ("generation/pool/_sampler.py", "generation/_unique.py")
-CODE_NAMES = ("UNIQUENESS_IMPOSSIBLE", "uniqueness_impossible")
+OWN_VALUE_BUILDER = "raise_own_value_refusal"
+# Code symbol (upper case) -> the one function allowed to build the error with it.
+FAMILIES = {
+    "UNIQUENESS_IMPOSSIBLE": BUILDER,
+    "OWN_VALUE_NO_ALTERNATIVE": OWN_VALUE_BUILDER,
+    "OWN_VALUE_FORCED_SWAP": OWN_VALUE_BUILDER,
+    "OWN_VALUE_COMPARISON_UNPROVEN": OWN_VALUE_BUILDER,
+}
 
 
-def _mentions_code(node: ast.AST) -> bool:
+def _mentions_code(node: ast.AST) -> str | None:
+    """The watched code symbol the node names (registry constant or literal text), if any."""
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Attribute) and sub.attr.upper() == CODE_NAMES[0]:
-            return True
-        if isinstance(sub, ast.Name) and sub.id.upper() == CODE_NAMES[0]:
-            return True
-        if isinstance(sub, ast.Constant) and sub.value == CODE_NAMES[1]:
-            return True
-    return False
+        if isinstance(sub, ast.Attribute) and sub.attr.upper() in FAMILIES:
+            return sub.attr.upper()
+        if isinstance(sub, ast.Name) and sub.id.upper() in FAMILIES:
+            return sub.id.upper()
+        if isinstance(sub, ast.Constant) and str(sub.value).upper() in FAMILIES:
+            return str(sub.value).upper()
+    return None
 
 
 def _callee(call: ast.Call) -> str:
@@ -49,8 +60,8 @@ def _error_names(tree: ast.AST) -> frozenset[str]:
     return frozenset(names)
 
 
-def refusal_constructions(source: str) -> list[tuple[int, str]]:
-    """(line, enclosing function) of each GenerationError built with the uniqueness code."""
+def refusal_constructions(source: str) -> list[tuple[int, str, str]]:
+    """(line, enclosing function, code symbol) of each GenerationError built with a watched code."""
     tree = ast.parse(source)
     error_names = _error_names(tree)
     owner: dict[int, str] = {}
@@ -58,12 +69,15 @@ def refusal_constructions(source: str) -> list[tuple[int, str]]:
         if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for child in ast.walk(fn):
                 owner[id(child)] = fn.name
-    out: list[tuple[int, str]] = []
+    out: list[tuple[int, str, str]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and _callee(node) in error_names:
             code_args = [kw.value for kw in node.keywords if kw.arg == "code"] + list(node.args[:1])
-            if any(_mentions_code(a) for a in code_args):
-                out.append((node.lineno, owner.get(id(node), "")))
+            for arg in code_args:
+                symbol = _mentions_code(arg)
+                if symbol:
+                    out.append((node.lineno, owner.get(id(node), ""), symbol))
+                    break
     return out
 
 
@@ -77,15 +91,18 @@ def test_only_the_builder_constructs_the_refusal():
     bad = []
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
-        for line, fn in refusal_constructions(path.read_text(encoding="utf-8")):
-            if (rel, fn) != (BUILDER_FILE, BUILDER):
-                bad.append(f"{rel}:{line} builds the uniqueness refusal in {fn or '<module>'}")
+        for line, fn, symbol in refusal_constructions(path.read_text(encoding="utf-8")):
+            if (rel, fn) != (BUILDER_FILE, FAMILIES[symbol]):
+                bad.append(f"{rel}:{line} builds {symbol.lower()} in {fn or '<module>'}")
     assert bad == []
 
 
 def test_the_builder_is_found_so_the_scan_cannot_go_empty():
     text = (SRC / BUILDER_FILE).read_text(encoding="utf-8")
-    assert [fn for _, fn in refusal_constructions(text)] == [BUILDER]
+    found = {(fn, symbol) for _, fn, symbol in refusal_constructions(text)}
+    assert {fn for fn, _ in found} == {BUILDER, OWN_VALUE_BUILDER}
+    # All four watched codes have a producer, so a rename of one cannot hide it from the scan.
+    assert {symbol for _, symbol in found} == set(FAMILIES)
 
 
 @pytest.mark.parametrize("rel", CALLERS)
@@ -124,3 +141,17 @@ def test_scanner_catches_an_aliased_constructor():
 
 def test_scanner_ignores_other_codes():
     assert not refusal_constructions("raise GenerationError(code=reasons.runtime.DTYPE_UNSAFE)")
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "raise GenerationError(code=reasons.runtime.OWN_VALUE_NO_ALTERNATIVE, message='x')",
+        "raise GenerationError(code='own_value_forced_swap', message=m)",
+        "raise GenerationError(code=OWN_VALUE_COMPARISON_UNPROVEN)",
+        "raise errors.GenerationError(reasons.runtime.OWN_VALUE_FORCED_SWAP, 'x')",
+    ],
+)
+def test_scanner_catches_a_direct_own_value_refusal(snippet):
+    # NO-OWN-VALUE S0b: a bypass of `raise_own_value_refusal` must be seen.
+    assert refusal_constructions(snippet)
