@@ -9,7 +9,7 @@ import pytest
 
 from decoy_engine import records
 from decoy_engine.records import RecordError
-from tests.unit.records._helpers import corpus, make, sample_payload
+from tests.unit.records._helpers import evidence_corpus, make, sample_payload
 
 MANIFESTS = ["evidence-cli-local-1.json", "evidence-cli-local-1-legacy.json"]
 
@@ -17,7 +17,7 @@ MANIFESTS = ["evidence-cli-local-1.json", "evidence-cli-local-1-legacy.json"]
 @pytest.mark.parametrize("name", MANIFESTS)
 def test_the_cli_manifest_corpus_validates_and_is_stored_unchanged(name: str) -> None:
     """A1-evidence-model: the payload is the manifest, key for key."""
-    manifest = corpus(name)
+    manifest = evidence_corpus(name)
     env = make("evidence", manifest)
     assert env.payload == manifest
     decoded = records.decode(records.encode(env))
@@ -26,7 +26,7 @@ def test_the_cli_manifest_corpus_validates_and_is_stored_unchanged(name: str) ->
 
 
 def test_evidence_model_refuses_a_manifest_field_it_does_not_declare() -> None:
-    manifest = corpus("evidence-cli-local-1.json")
+    manifest = evidence_corpus("evidence-cli-local-1.json")
     manifest["free_text"] = "note"
     with pytest.raises(RecordError) as caught:
         make("evidence", manifest)
@@ -34,9 +34,9 @@ def test_evidence_model_refuses_a_manifest_field_it_does_not_declare() -> None:
 
 
 def test_evidence_read_ignores_a_later_optional_field() -> None:
-    manifest = deepcopy(corpus("evidence-cli-local-1.json"))
+    manifest = deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     manifest["output_fingerprints"]["claims"]["compression"] = "zstd"
-    raw = make("evidence", corpus("evidence-cli-local-1.json")).to_dict()
+    raw = make("evidence", evidence_corpus("evidence-cli-local-1.json")).to_dict()
     raw["payload"] = manifest
     from decoy_engine.records import canonical_bytes
     from tests.unit.records._helpers import seal
@@ -84,7 +84,7 @@ def test_canonical_form_matches_the_cli_manifest_hash(name: str) -> None:
     """A1-canonical-shared: same bytes, so the same hash, including non-ASCII names."""
     from decoy_engine.records._canonical import sha256_tag
 
-    manifest = corpus(name)
+    manifest = evidence_corpus(name)
     body = {k: v for k, v in manifest.items() if k != "manifest_hash"}
     assert records.canonical_bytes(body) == _cli_manifest_hash(manifest)
     assert sha256_tag(records.canonical_bytes(body)) == manifest["manifest_hash"]

@@ -78,7 +78,20 @@ def _payload_body(spec: KindSpec, payload: Any) -> dict[str, Any]:
     model = spec.write_model
     if model is None:
         raise RecordError(reasons.runtime.RECORD_KIND_RESERVED)
-    return project(validated(payload, model, ("payload",)))
+    parsed = validated(payload, model, ("payload",))
+    _inner_tag_matches(spec, parsed)
+    return project(parsed)
+
+
+def _inner_tag_matches(spec: KindSpec, parsed: BaseModel) -> None:
+    """A payload that carries its own ``schema_version`` repeats the envelope tag it is stored under.
+
+    One writer tag per kind: the model accepts the older spelling so an aliased record reads, and
+    this check keeps a new record from being stamped with it. The error names the field only.
+    """
+    inner = getattr(parsed, "schema_version", None)
+    if inner is not None and inner != spec.payload_schema:
+        raise RecordError(reasons.runtime.RECORD_INVALID, (("payload", "schema_version"),))
 
 
 def project(parsed: BaseModel) -> dict[str, Any]:
@@ -235,11 +248,17 @@ def _typed(spec: KindSpec, raw: dict[str, Any], envelope: Any) -> DecodedRecord 
     if wanted is None or model is None:
         raise RecordError(reasons.runtime.RECORD_KIND_RESERVED)
     if spec.is_read_alias(raw["payload_schema"]):
-        view = validated(raw["payload"], model, ("payload",))
-        return DecodedRecord(raw=raw, envelope=envelope, view=view)
+        return _decoded(raw, envelope, model, raw["payload_schema"])
     if found is None or found[0] != wanted[0] or found[1] < wanted[1]:
         raise RecordError(reasons.runtime.RECORD_CORRUPT)
     if found[1] > wanted[1]:
         return RecordNeedsNewer(spec.kind, raw["id"], raw["payload_schema"], "payload", raw)
+    return _decoded(raw, envelope, model, spec.payload_schema)
+
+
+def _decoded(raw: dict[str, Any], envelope: Any, model: type[BaseModel], tag: str) -> DecodedRecord:
     view = validated(raw["payload"], model, ("payload",))
+    inner = getattr(view, "schema_version", None)
+    if inner is not None and inner != tag:
+        raise RecordError(reasons.runtime.RECORD_INVALID, (("payload", "schema_version"),))
     return DecodedRecord(raw=raw, envelope=envelope, view=view)
