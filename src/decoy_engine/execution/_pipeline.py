@@ -88,7 +88,7 @@ from decoy_engine.execution._planner import (
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
 from decoy_engine.execution.pipeline._native_notice import with_native_notice
-from decoy_engine.execution.pipeline._run_tuning import RunTuning, resolve_run_tuning
+from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
 from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
@@ -283,17 +283,14 @@ def run_pipeline(
     this oracle call to the SAME registry snapshot as its own coordinator-side call. `None` (every
     real caller) resolves against the live registry.
     `resident_fallback`: a plain `auto` run reads whole each lazy source it cannot keep lazy.
-    `tuning` (experimental): a `RunTuning` that holds the six rollout switches
-    (`chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`, `unified_slice_enabled`,
-    `use_byte_estimate_routing`, `use_probe_routing`, `resident_fallback`) in one object. Passing
-    it with any of those keywords set away from its default raises `TypeError`.
+    `tuning` (experimental): the six rollout switches as one `RunTuning`; mixing it with them is a `TypeError`.
     `stream_tables` (only with `execution_mode="stream"`): a frozenset of mask table names. Admission
     still reads the whole config; only the named tables are read, masked and handed to the sink, and
     `sources` holds just those tables. The out-of-core route masks every table, so a narrowed run
     that needs it is refused. `stream_precheck(config)` is the config-only refusal of a declared
     casting job, called before any source is profiled.
     """
-    tuning = resolve_run_tuning(
+    tuned = tuning_keywords(
         tuning,
         chunked_dispatcher_enabled=chunked_dispatcher_enabled,
         multi_table_dispatch_enabled=multi_table_dispatch_enabled,
@@ -347,25 +344,20 @@ def run_pipeline(
                 chunk_size_rows=chunk_size_rows,
                 auto_chunk_threshold_rows=auto_chunk_threshold_rows,
                 native_threads=native_threads,
-                chunked_dispatcher_enabled=tuning.chunked_dispatcher,
-                multi_table_dispatch_enabled=tuning.multi_table_dispatch,
                 out_of_core_threshold_rows=out_of_core_threshold_rows,
                 full_frame_reject_rows=full_frame_reject_rows,
                 out_of_core_budget_bytes=out_of_core_budget_bytes,
                 out_of_core_threads=out_of_core_threads,
-                use_byte_estimate_routing=tuning.byte_estimate_routing,
-                use_probe_routing=tuning.probe_routing,
                 key_provider=key_provider,
                 out_of_core_reorder_threshold_rows=out_of_core_reorder_threshold_rows,
-                unified_slice_enabled=tuning.unified_slice,
                 provider_snapshot=_provider_snapshot,
                 prepare_sources=prepare_transform_sources,
                 quarantine_runtime=quarantine_runtime,
                 secret_scope=secret_scope,
                 base_dir=base_dir,
                 subset_stage=stage,
-                resident_fallback=tuning.resident_fallback,
                 stream_tables=stream_tables,
+                **tuned,
             )
         ctx = with_stream_tables(
             _ctx.with_quarantine_path(ctx, quarantine_path, base_dir), stream_tables

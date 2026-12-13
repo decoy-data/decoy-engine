@@ -69,3 +69,9 @@ def resolve_run_tuning(tuning: RunTuning | None, **old_keywords: object) -> RunT
             f"{', '.join(f'`{kw}`' for kw in changed)}, not both"
         )
     return tuning
+
+
+def tuning_keywords(tuning: RunTuning | None, **old_keywords: object) -> dict[str, bool]:
+    """The six switches as `build_run_context` keywords, resolved from `tuning=` or the old keywords."""
+    resolved = resolve_run_tuning(tuning, **old_keywords)
+    return {kw: getattr(resolved, field) for field, kw in _OLD_KEYWORDS.items()}
