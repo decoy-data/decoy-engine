@@ -60,6 +60,7 @@ from decoy_engine.plan._types import ColumnSeed, GroupSeed, SeedEnvelope, TableS
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 _REG = get_default_registry()
@@ -99,7 +100,13 @@ def _plan(per_table: tuple[tuple[str, TableSeed], ...]) -> Any:
     return SimpleNamespace(seed_envelope=SeedEnvelope(job_seed=_JOB_SEED, per_table=per_table))
 
 
-def _run_oracle(plan: Any, sources: dict[str, pa.Table], graph: RelationshipGraph):
+def _run_oracle(
+    plan: Any,
+    sources: dict[str, pa.Table],
+    graph: RelationshipGraph,
+    *,
+    unconfigured_column_policy: str | None = None,
+):
     return PandasExecutionAdapter().run(
         plan,
         sources,
@@ -107,10 +114,17 @@ def _run_oracle(plan: Any, sources: dict[str, pa.Table], graph: RelationshipGrap
         relationship_graph=graph,
         namespace_registry=_NS,
         key_provider=THROWAWAY_KEY_PROVIDER,
+        unconfigured_column_policy=unconfigured_column_policy,
     )
 
 
-def _run_ooc(plan: Any, sources: dict[str, pa.Table], graph: RelationshipGraph):
+def _run_ooc(
+    plan: Any,
+    sources: dict[str, pa.Table],
+    graph: RelationshipGraph,
+    *,
+    unconfigured_column_policy: str | None = None,
+):
     return run_fk_out_of_core(
         plan,
         sources,
@@ -118,6 +132,7 @@ def _run_ooc(plan: Any, sources: dict[str, pa.Table], graph: RelationshipGraph):
         registry=_REG,
         relationship_graph=graph,
         key_provider=THROWAWAY_KEY_PROVIDER,
+        unconfigured_column_policy=unconfigured_column_policy,
     )
 
 
@@ -166,6 +181,7 @@ def _assert_parity_or_faithful_rejection(
     label: str,
     *,
     expect_reject_code: str | None = None,
+    unconfigured_column_policy: str | None = None,
 ) -> str:
     """Run both routes and enforce the invariant. Returns an outcome tag.
 
@@ -176,7 +192,9 @@ def _assert_parity_or_faithful_rejection(
     oracle_exc: BaseException | None = None
     oracle_res = None
     try:
-        oracle_res = _run_oracle(plan, sources, graph)
+        oracle_res = _run_oracle(
+            plan, sources, graph, unconfigured_column_policy=unconfigured_column_policy
+        )
     except BaseException as exc:
         oracle_exc = exc
 
@@ -189,7 +207,9 @@ def _assert_parity_or_faithful_rejection(
     ooc_exc: BaseException | None = None
     ooc_res = None
     try:
-        ooc_res = _run_ooc(plan, sources, graph)
+        ooc_res = _run_ooc(
+            plan, sources, graph, unconfigured_column_policy=unconfigured_column_policy
+        )
     except BaseException as exc:
         ooc_exc = exc
 
@@ -450,7 +470,9 @@ def test_single_edge_fk_parity(
     case: tuple[Any, dict[str, pa.Table], RelationshipGraph, str],
 ) -> None:
     plan, sources, graph, label = case
-    _assert_parity_or_faithful_rejection(plan, sources, graph, label)
+    _assert_parity_or_faithful_rejection(
+        plan, sources, graph, label, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -798,8 +820,8 @@ def test_nan_parent_key_preserved_as_missing(strategy: str) -> None:
         child_refs=[0, 1, 2, None],
         parent_nan_row=3,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    ooc = _run_ooc(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    ooc = _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     parent_pk = ooc.outputs["parent"].column("pk").to_pylist()
     if strategy != "passthrough":
         # redact/truncate route the NaN through the kernel, which must emit null
@@ -827,8 +849,8 @@ def test_int_float_decimal_normalize_equal_match(child_kind: str) -> None:
         child_refs=[0, 1, 2, 0],
         parent_nan_row=None,
     )
-    oracle = _run_oracle(plan, sources, graph)
-    ooc = _run_ooc(plan, sources, graph)
+    oracle = _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    ooc = _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     parent_masked = oracle.outputs["parent"].column("pk").to_pylist()
     child_masked = ooc.outputs["child"].column("fk").to_pylist()
     # Every child row matched a parent, so its masked FK is the parent's token.
@@ -1362,7 +1384,13 @@ def test_orphan_policies_parity(policy: OrphanPolicy) -> None:
         child_refs=[0, -1, 1, None, 2, -1],
         parent_nan_row=None,
     )
-    outcome = _assert_parity_or_faithful_rejection(plan, sources, graph, f"orphan-{policy.name}")
+    outcome = _assert_parity_or_faithful_rejection(
+        plan,
+        sources,
+        graph,
+        f"orphan-{policy.name}",
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
     if policy is OrphanPolicy.FAIL:
         assert outcome == "both-raised"
     else:
@@ -1381,9 +1409,9 @@ def test_fail_policy_both_raise_same_code() -> None:
         parent_nan_row=None,
     )
     with pytest.raises(ExecutionError) as oracle_exc:
-        _run_oracle(plan, sources, graph)
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     with pytest.raises(ExecutionError) as ooc_exc:
-        _run_ooc(plan, sources, graph)
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert oracle_exc.value.code == "orphan_fk_violation"
     assert ooc_exc.value.code == "orphan_fk_violation"
 
@@ -1540,6 +1568,7 @@ def test_non_fk_int_payload_reject_parity(strategy: str, payload: list[int | Non
         graph,
         f"{strategy}:{payload}",
         expect_reject_code="null_bearing_int_unsupported" if reject else None,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     assert outcome == ("both-raised" if reject else "parity")
 

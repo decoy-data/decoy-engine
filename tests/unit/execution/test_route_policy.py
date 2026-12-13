@@ -36,6 +36,7 @@ from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity.test_out_of_core_fk_parity import _build_chain, _build_single_edge
 from tests.unit.execution.test_isolated_run import _mask_config, _mask_sources
 
@@ -133,6 +134,7 @@ def test_t2_reorder_route_output_matches_batch_join_exactly(tmp_path: Path) -> N
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(batch_join_dir),
         temp_dir=tmp_path / "work-batch-join",
     )
@@ -143,6 +145,7 @@ def test_t2_reorder_route_output_matches_batch_join_exactly(tmp_path: Path) -> N
         config={},
         registry=_REG,
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         sink=ParquetTransactionalSink(reorder_dir),
         temp_dir=tmp_path / "work-reorder",
         budget_bytes=_BUDGET_BYTES,
@@ -269,6 +272,7 @@ def test_t7_too_small_budget_raises_and_aborts_sink(tmp_path: Path) -> None:
             config={},
             registry=_REG,
             relationship_graph=graph,
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
             sink=ParquetTransactionalSink(target),
             temp_dir=tmp_path / "work",
             # Big enough that the ordinary batch-model build cap (`parent`'s own
