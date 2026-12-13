@@ -208,7 +208,7 @@ class _CellIndex:
             return list(range(len(self.keys)))
         found = set(self.loose) | set(self.by_key.get(label_key, ()))
         for key in joined:
-            found.update(self.by_join.get(key, ()))
+            found |= set(self.by_join.get(key, ()))
         return sorted(found)
 
 

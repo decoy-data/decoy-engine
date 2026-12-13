@@ -303,7 +303,7 @@ def join_keys(cell: object) -> frozenset[Hashable] | None:
             exact_form = getattr(form, "exact", None)
             if exact_form is not None:
                 keys.add(("n", exact_form))
-            keys.update(("t", s) for s in _candidates(cell, form))
+            keys |= {("t", s) for s in _candidates(cell, form)}
         return frozenset(keys)
     except (CellNotComparableError, UnreadableCellError, TypeError):
         return None
