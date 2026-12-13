@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, NoReturn, TypeVar
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -152,10 +153,15 @@ def _outside(ints: Any, low: int, high: int) -> Any:
 
 
 def _resolve_zone(zone: str) -> Any | None:
-    """The tzinfo that pyarrow gives pandas for this zone, or None when it does not resolve."""
+    """The tzinfo pandas reads this zone name with, or None when it does not resolve.
+
+    Asked of pandas, never of pyarrow: pyarrow 24 hands pandas a pytz zone and pyarrow 26 a zoneinfo
+    zone, and the two disagree on the offset before a zone's first rule (New York local mean time is
+    -4:56 in pytz and -4:56:02 in zoneinfo), which moves a cell at the nanosecond edge across the
+    line. pandas 2 resolves a name the same way on both stacks."""
     try:
-        return pa.lib.string_to_tzinfo(zone)
-    except (KeyError, pa.ArrowInvalid):
+        return pd.DatetimeTZDtype(unit="ns", tz=zone).tz
+    except (KeyError, ValueError):
         return None
 
 

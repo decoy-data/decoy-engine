@@ -132,6 +132,31 @@ _UNREPRESENTABLE: Final = (pa.ArrowException, ValueError, OverflowError)
 
 _Mapper = Callable[[pa.DataType], pd.api.extensions.ExtensionDtype | None]
 
+_UINT64_DICTIONARY = "a dictionary with unsigned 64-bit indices is not converted to pandas"
+
+
+def _is_uint64_dictionary(arrow_type: pa.DataType) -> bool:
+    return pa.types.is_dictionary(arrow_type) and arrow_type.index_type == pa.uint64()
+
+
+def _to_pandas(data: pa.Table | pa.Array | pa.ChunkedArray, **kwargs: Any) -> Any:
+    """The one `to_pandas` call of this module.
+
+    pyarrow 24 raised `ArrowTypeError` for a column that is a dictionary with unsigned 64-bit
+    indices, and the source read refused the column on that. pyarrow 26 converts it. The refusal is
+    kept here, so a source refused on the 3.10 stack is refused on the 3.12 stack. A dictionary
+    nested in a list or struct converted on both and still does. The text is fixed and quotes no
+    value."""
+    types: list[pa.DataType] = []
+    if isinstance(data, pa.Table):
+        types = list(data.schema.types)
+    elif isinstance(data, pa.Array | pa.ChunkedArray):
+        types = [data.type]
+    if any(_is_uint64_dictionary(t) for t in types):
+        raise pa.ArrowTypeError(_UINT64_DICTIONARY)
+    return data.to_pandas(**kwargs)
+
+
 # The callback is told the failing column, or None when no single column reproduces the failure.
 _OnUnrepresentable = Callable[[str | None], NoReturn]
 
@@ -173,7 +198,7 @@ def _first_failing_column(
     failing: list[tuple[str, ClassifiedFailure | None]] = []
     for position, name in enumerate(table.column_names):
         try:
-            table.column(position).to_pandas(types_mapper=types_mapper)
+            _to_pandas(table.column(position), types_mapper=types_mapper)
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -316,7 +341,9 @@ def _convert(
     for attempt in range(2):
         converted = current if ignore_metadata else _label_free_meta(_projected_meta(current))
         try:
-            frame = converted.to_pandas(types_mapper=types_mapper, ignore_metadata=ignore_metadata)
+            frame = _to_pandas(
+                converted, types_mapper=types_mapper, ignore_metadata=ignore_metadata
+            )
             if ignore_metadata:
                 converted = converted.replace_schema_metadata(None)
             return _named_by_field(frame, converted, on_unrepresentable), record
@@ -364,7 +391,7 @@ def arrow_to_series(
     current = array
     for attempt in range(2):
         try:
-            series = current.to_pandas(types_mapper=types_mapper)
+            series = _to_pandas(current, types_mapper=types_mapper)
             if attempt:
                 series.attrs[WIDENED_ATTR] = {name: str(array.type)}
             return series
@@ -382,7 +409,7 @@ def arrow_to_series(
     twin = failure.fresh if failure is not None else None
     if twin is not None:
         try:
-            array.to_pandas(types_mapper=types_mapper)
+            _to_pandas(array, types_mapper=types_mapper)
         except _UNREPRESENTABLE as exc:
             retry_failure = _classify(exc)
             retry_original = exc
