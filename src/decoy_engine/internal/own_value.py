@@ -11,7 +11,7 @@ agree with the keys before it is drawn from (a later slice owns that pass).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
@@ -19,10 +19,11 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine.internal.cell_codes import exact_pairs
+from decoy_engine.internal.cell_codes import exact_pairs, lane_column
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
+from decoy_engine.internal.row_select import take_rows
 
 __all__ = [
     "SMALL_DOMAIN_MAX",
@@ -179,3 +180,40 @@ def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
     if pairs is None:
         return _whole(source, drawn)
     return _whole(pairs.source, pairs.drawn)[pairs.back]
+
+
+def object_series(cells: Sequence[object]) -> pd.Series:
+    """The cells as an object column, each kept as the Python object it is."""
+    arr = np.empty(len(cells), dtype=object)
+    for i, cell in enumerate(cells):
+        arr[i] = cell
+    return pd.Series(arr, dtype=object)
+
+
+def own_value_spellings(groups: Sequence[Sequence[object]], drawn: Column) -> np.ndarray:
+    """True per row where `drawn`, the real delivered column, is own for any spelling in the
+    row's group.
+
+    A column on the lane allowlist has a declared type, so a row selection reads as the whole
+    does. Any other column is asked whole: one spelling column per group position, the same
+    length as `drawn`, so its zone and type are inferred exactly as the validator will infer
+    them. A missing spelling is None, which is a null and never own.
+
+    Raises:
+        ValueError: There is not one group per row."""
+    n = len(drawn)
+    if len(groups) != n:
+        raise ValueError("own_value_spellings: one group per row")
+    own = np.zeros(n, dtype=bool)
+    sizes = [len(g) for g in groups]
+    if not any(sizes):
+        return own
+    if lane_column(drawn) is not None:
+        rows = np.repeat(np.arange(n), sizes)
+        cells = object_series([c for g in groups for c in g])
+        np.logical_or.at(own, rows, own_value_rows(cells, take_rows(drawn, rows)))
+        return own
+    for j in range(max(sizes)):
+        column = object_series([g[j] if j < len(g) else None for g in groups])
+        own |= _whole(column, drawn)
+    return own

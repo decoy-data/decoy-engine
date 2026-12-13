@@ -27,11 +27,18 @@ from decoy_engine.generation.pool._own_value import (
     nth_allowed_run,
     nth_allowed_slot,
 )
-from decoy_engine.internal.own_value import own_value_rows
+from decoy_engine.internal.cell_codes import row_codes
+from decoy_engine.internal.cell_identity import read_cells
+from decoy_engine.internal.own_value import own_value_rows, own_value_spellings
+from decoy_engine.internal.row_select import take_rows
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan.checks import check_computed_draws
 from decoy_engine.providers_v2 import get_default_registry
-from tests.unit.generation.pool._shared_columns import unshared_columns
+from tests.unit.generation.pool._shared_columns import (
+    signed_zero_dictionaries,
+    unshared_columns,
+    wide_dictionaries,
+)
 
 NO_ALT = reasons.runtime.OWN_VALUE_NO_ALTERNATIVE
 FORCED = reasons.runtime.OWN_VALUE_FORCED_SWAP
@@ -538,7 +545,7 @@ def test_a_source_off_the_list_checks_every_row(name: str, monkeypatch: pytest.M
     counter = _Counter()
     monkeypatch.setattr(authority_module, "_whole", counter)
     labels = SlotSet.of([f"L{i}" for i in range(70)])  # a large set: no agreement pass
-    keyed_slots(column, labels, draw=Stub(list(range(len(column)))))
+    keyed_slots(column, labels, draw=Stub([i % 70 for i in range(len(column))]))
     assert counter.rows >= len(column)
 
 
@@ -716,3 +723,86 @@ def test_property_no_delivered_value_is_own_under_the_forbidden_list_oracle(
                     one = own_value_rows(_col(cell), pool_set.take(np.array([slot])))[0]
                     if one:
                         assert slot in got[1][i].tolist() or slot not in slots.tolist()[i : i + 1]
+
+
+# -- redesign 3: rows are selected only from a column on the allowlist ---------------------------
+
+
+def test_c3_chunked_dictionaries_are_not_merged() -> None:
+    src = signed_zero_dictionaries()
+    out = pa.array(["[-0.0]", "[-0.0]"])
+    want = authority_module._whole(src, out).tolist()
+    assert want == [False, True]
+    assert own_value_rows(src, out).tolist() == want
+
+
+def test_c3_a_group_spelling_is_read_against_the_delivered_column() -> None:
+    paris = pd.Timestamp("2020-01-01", tz="Europe/Paris")
+    utc = pd.Timestamp("2020-01-02", tz="UTC")
+    text = "2020-01-02 01:00:00+01:00"
+    pool_set = SlotSet.of([paris, utc, *[f"label{i}" for i in range(70)]])
+    src = _col("outside", "outside")
+    with pytest.raises(GenerationError) as exc:
+        keyed_slots(src, pool_set, draw=lambda rows, suffix, size: rows, source_groups=[[], [text]])
+    assert exc.value.code == UNPROVEN
+    delivered = pool_set.take(np.array([0, 1]))
+    assert own_value_spellings([[], [text]], delivered).tolist() == [False, True]
+
+
+def test_c3_a_chunked_dictionary_too_wide_to_join_still_draws() -> None:
+    labels = wide_dictionaries()
+    assert len(row_codes(labels).codes) == 140
+    pool_set = SlotSet.of(labels)
+    for slots in ([5, 4, 3], [139, 0, 70, 69], list(range(140))[::-1]):
+        got = pool_set.take(np.array(slots))
+        want = [read_cells(labels)[i] for i in slots]
+        assert read_cells(got) == want
+    n = 140
+    pick = lambda rows, suffix, size: (np.asarray(rows) + 1) % (size if suffix else n)
+    assert len(keyed_slots(labels, pool_set, draw=pick)) == n
+    assert len(keyed_slots(_col(*range(n)), pool_set, draw=pick)) == n
+
+
+def _representations() -> dict[str, Any]:
+    named = pd.Series([3, 1, 2], name="n")
+    named.attrs["k"] = "v"
+    chunked = pa.chunked_array([["a", "b"], ["c"], ["d", "e"]])
+    return {
+        "object": _col("x", 1, None, "x"),
+        "named int64": named,
+        "categorical": pd.Series(pd.Categorical(["a", "b", "a"])),
+        "arrow dtype": pd.Series(
+            pd.arrays.ArrowExtensionArray(signed_zero_dictionaries()), dtype=None
+        ),
+        "flat int64": pa.array([5, 6, 7, 8]),
+        "flat dictionary": pa.DictionaryArray.from_arrays(
+            pa.array([0, 1, 0]), pa.array(["a", "b"])
+        ),
+        "one chunk": pa.chunked_array([["a", "b", "c"]]),
+        "three chunks": chunked,
+        "signed zero": signed_zero_dictionaries(),
+        "wide": wide_dictionaries(),
+    }
+
+
+@pytest.mark.parametrize("name", list(_representations()))
+@pytest.mark.parametrize("which", ["empty", "repeated", "reversed", "interleaved"])
+def test_take_rows_keeps_the_representation(name: str, which: str) -> None:
+    column = _representations()[name]
+    n = len(column)
+    rows = {
+        "empty": [],
+        "repeated": [n - 1, n - 1, 0],
+        "reversed": list(range(n))[::-1],
+        "interleaved": [
+            i for pair in zip(range(0, n, 2), range(n - 1, -1, -2), strict=False) for i in pair
+        ],
+    }[which]
+    got = take_rows(column, np.array(rows, dtype=np.int64))
+    assert type(got) is type(column) or isinstance(got, pa.ChunkedArray)
+    if isinstance(column, pd.Series):
+        assert got.dtype == column.dtype and got.name == column.name and got.attrs == column.attrs
+    else:
+        assert got.type == column.type
+    cells = read_cells(column)
+    assert [repr(c) for c in read_cells(got)] == [repr(cells[i]) for i in rows]

@@ -38,7 +38,6 @@ from decoy_engine.generation.pool._own_runs import (
     merged,
     nth_allowed_run,
     nth_allowed_slot,
-    object_series,
     runs_of_slots,
 )
 from decoy_engine.internal.cell_atoms import is_null
@@ -49,8 +48,11 @@ from decoy_engine.internal.own_value import (
     DomainKeys,
     canonical_domain,
     canonical_key,
+    object_series,
     own_value_rows,
+    own_value_spellings,
 )
+from decoy_engine.internal.row_select import take_rows
 
 __all__ = [
     "OWN_SUFFIX",
@@ -122,9 +124,7 @@ class SlotSet:
         return _SlotAnalysis(self, cells)
 
     def take(self, slots: Ints) -> Column:
-        if isinstance(self.slot_values, pd.Series):
-            return self.slot_values.iloc[slots].reset_index(drop=True)
-        return self.slot_values.take(pa.array(slots))
+        return take_rows(self.slot_values, slots)
 
 
 class _SlotAnalysis:
@@ -215,12 +215,6 @@ class _CellIndex:
 # -- the keyed draw ---------------------------------------------------------------------------
 
 ValueSet: TypeAlias = SlotSet | IntRange
-
-
-def _rows_of(column: Column, rows: Ints) -> Column:
-    if isinstance(column, pd.Series):
-        return column.iloc[rows].reset_index(drop=True)
-    return column.take(pa.array(rows))
 
 
 def _checked(raw: Any, n: int, size: int) -> Ints:
@@ -382,11 +376,10 @@ def _own_now(
 ) -> Ints:
     """Rows whose delivered value is the source cell, or any spelling in its group, under either
     leak check. Asks about the real columns, whole and in delivery order."""
-    own = np.array(own_value_rows(source, values.take(slots)), dtype=bool)
+    delivered = values.take(slots)
+    own = np.array(own_value_rows(source, delivered), dtype=bool)
     if groups is not None:
-        rows = np.repeat(np.arange(len(slots)), [len(g) for g in groups])
-        cells = object_series([c for g in groups for c in g])
-        np.logical_or.at(own, rows, own_value_rows(cells, values.take(slots[rows])))
+        own |= own_value_spellings(groups, delivered)
     return own
 
 
@@ -395,7 +388,7 @@ def _source_rows(source: Column, first_row: Ints) -> Callable[[int, int], Column
     it as it reads the column. A group cell has no typed row and is read as it came."""
 
     def rows(code: int, k: int) -> Column:
-        return _rows_of(source, np.full(k, first_row[code], dtype=np.int64))
+        return take_rows(source, np.full(k, first_row[code], dtype=np.int64))
 
     return rows
 

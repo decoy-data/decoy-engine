@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any, Protocol, TypeAlias
 
 import numpy as np
-import pandas as pd
 
 __all__ = [
     "EMPTY",
@@ -17,7 +16,6 @@ __all__ = [
     "merged",
     "nth_allowed_run",
     "nth_allowed_slot",
-    "object_series",
     "runs_of_slots",
 ]
 
@@ -99,13 +97,6 @@ def merged(parts: Sequence[Runs]) -> Runs:
     head = np.concatenate(([True], begin[1:] > reach[:-1]))
     at = np.flatnonzero(head)
     return Runs(begin[at], np.maximum.reduceat(end, at))
-
-
-def object_series(cells: Sequence[object]) -> pd.Series:
-    arr = np.empty(len(cells), dtype=object)
-    for i, cell in enumerate(cells):
-        arr[i] = cell
-    return pd.Series(arr, dtype=object)
 
 
 class Analysis(Protocol):

@@ -11,7 +11,8 @@ Two jobs, kept apart:
   delivered column afterwards.
 
 The registries below are the dispatch tables. The sentry reads names from them, so an entry cannot
-be added or widened without a sentry row.
+be added or widened without a sentry row. Anything not on them is read whole, as the caller gave it:
+no chunk is combined, no dictionary unified, no column converted.
 """
 
 from __future__ import annotations
@@ -31,7 +32,8 @@ from decoy_engine.internal.cell_atoms import (
 )
 from decoy_engine.internal.cell_identity import _candidates, _form, read_cells
 from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
-from decoy_engine.internal.pandas_compat import unwidened
+from decoy_engine.internal.pandas_compat import widened_type
+from decoy_engine.internal.row_select import take_rows
 
 __all__ = [
     "ARROW_EXACT",
@@ -43,10 +45,10 @@ __all__ = [
     "Pairs",
     "RowCodes",
     "cell_key",
-    "exact_codes",
     "exact_pairs",
     "has_null",
     "join_keys",
+    "lane_column",
     "row_codes",
 ]
 
@@ -57,30 +59,29 @@ Ints: TypeAlias = "np.ndarray[Any, Any]"
 @dataclass(frozen=True)
 class Exact:
     """One kind of column whose rows may share a code. `accepts` tests an Arrow type (for
-    `ARROW_EXACT`) or a pandas Series (for `PANDAS_EXACT`). `raw` returns the stored values, so
-    equal raw values mean equal stored cells."""
+    `ARROW_EXACT`) or a pandas Series (for `PANDAS_EXACT`). `stored` returns a flat Arrow array
+    of the stored values, so equal stored values mean equal cells for both leak checks."""
 
     name: str
     accepts: Callable[[Any], bool]
-    raw: Callable[[Any], Any]
-
-
-def _one_array(column: Any) -> pa.Array:
-    """The one way into the Arrow encoders: a chunked column becomes one array."""
-    return column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
+    stored: Callable[[Any], pa.Array]
 
 
 def _itself(array: pa.Array) -> pa.Array:
     return array
 
 
-def _indices(array: pa.Array) -> pa.Array:
-    return array.indices
-
-
 def _bits(array: pa.Array) -> pa.Array:
     """The float's bits as an integer, so -0.0 and 0.0 and NaN payloads stay apart."""
     return array.view(pa.int32() if array.type.bit_width == 32 else pa.int64())
+
+
+def _days(array: pa.Array) -> pa.Array:
+    return array.view(pa.int32())
+
+
+def _ticks(array: pa.Array) -> pa.Array:
+    return array.view(pa.int64())
 
 
 def _is_text(kind: pa.DataType) -> bool:
@@ -92,54 +93,61 @@ def _is_float_32_64(kind: pa.DataType) -> bool:
 
 
 ARROW_EXACT: tuple[Exact, ...] = (
-    Exact("arrow-dictionary", pa.types.is_dictionary, _indices),
     Exact("arrow-integer", pa.types.is_integer, _itself),
     Exact("arrow-boolean", pa.types.is_boolean, _itself),
     Exact("arrow-string", _is_text, _itself),
-    Exact("arrow-date32", pa.types.is_date32, _itself),
-    Exact("arrow-timestamp", pa.types.is_timestamp, _itself),
     Exact("arrow-decimal128", pa.types.is_decimal128, _itself),
     Exact("arrow-float", _is_float_32_64, _bits),
+    Exact("arrow-date32", pa.types.is_date32, _days),
+    Exact("arrow-timestamp", pa.types.is_timestamp, _ticks),
 )
-
-
-def _is_category(column: pd.Series) -> bool:
-    return isinstance(column.dtype, pd.CategoricalDtype)
-
-
-def _category_codes(column: pd.Series) -> Ints:
-    return np.asarray(column.cat.codes, dtype=np.int64)
 
 
 def _is_declared(column: pd.Series) -> bool:
     kind = column.dtype
-    if isinstance(kind, (pd.DatetimeTZDtype, pd.ArrowDtype)):
-        return True
-    return bool(getattr(kind, "kind", "") in ("b", "i", "u", "M", "f") and kind.itemsize <= 8)
+    if isinstance(kind, pd.DatetimeTZDtype):
+        ok = True
+    else:
+        ok = bool(
+            isinstance(kind, np.dtype)
+            and kind.kind in ("b", "i", "u", "M", "f")
+            and kind.itemsize <= 8
+            and (kind.kind != "f" or kind.itemsize in (4, 8))
+        )
+    return ok and widened_type(column) is None and not bool(column.isna().any())
 
 
-def _declared_raw(column: pd.Series) -> pa.Array | None:
-    array = _one_array(pa.Array.from_pandas(column))
-    return _arrow_raw(array)
+def _declared_stored(column: pd.Series) -> pa.Array:
+    kind = column.dtype
+    if isinstance(kind, pd.DatetimeTZDtype) or kind.kind == "M":
+        return pa.array(column.astype("int64").to_numpy())
+    array = pa.array(column.to_numpy())
+    return _bits(array) if kind.kind == "f" else array
 
 
 def _is_all_exact_str(column: pd.Series) -> bool:
     if not (pd.api.types.is_object_dtype(column.dtype) or isinstance(column.dtype, pd.StringDtype)):
         return False
+    if widened_type(column) is not None:
+        return False
     return all(type(c) is str for c in column.tolist())
 
 
-def _dict_codes(column: pd.Series) -> Ints:
+def _dict_codes(column: pd.Series) -> pa.Array:
     """Codes by whole-string equality in a Python dict: no hash table that stops at a NUL."""
     seen: dict[str, int] = {}
-    return np.fromiter(
-        (seen.setdefault(c, len(seen)) for c in column.tolist()), dtype=np.int64, count=len(column)
+    return pa.array(
+        np.fromiter(
+            (seen.setdefault(c, len(seen)) for c in column.tolist()),
+            dtype=np.int64,
+            count=len(column),
+        )
     )
 
 
+# A new name here widens the fast lane and needs owner sign-off.
 PANDAS_EXACT: tuple[Exact, ...] = (
-    Exact("pandas-category", _is_category, _category_codes),
-    Exact("pandas-declared", _is_declared, _declared_raw),
+    Exact("pandas-declared", _is_declared, _declared_stored),
     Exact("pandas-object-text", _is_all_exact_str, _dict_codes),
 )
 EXACT_NAMES: tuple[str, ...] = tuple(e.name for e in (*ARROW_EXACT, *PANDAS_EXACT))
@@ -162,21 +170,6 @@ PAIR_TYPES: tuple[type, ...] = (
 KEY_TYPES: tuple[type, ...] = (str, int, bool)
 
 
-def _arrow_raw(array: pa.Array) -> pa.Array | None:
-    for entry in ARROW_EXACT:
-        if entry.accepts(array.type):
-            return entry.raw(array)
-    return None
-
-
-def _codes(raw: Any) -> Ints:
-    """Dense codes of raw stored values: the only dictionary encoding in the own-value code."""
-    if isinstance(raw, np.ndarray):
-        return raw
-    encoded = _one_array(raw).dictionary_encode()
-    return np.asarray(encoded.indices.to_numpy(zero_copy_only=False), dtype=np.int64)
-
-
 def has_null(column: Column) -> bool:
     """True when any cell is null."""
     if isinstance(column, (pa.Array, pa.ChunkedArray)):
@@ -186,34 +179,31 @@ def has_null(column: Column) -> bool:
     return bool(column.isna().any())
 
 
-def exact_codes(column: Column) -> tuple[Column, Ints | None]:
-    """The column as the authority reads it, and exact codes for its rows, or None.
-
-    None for any null, for a column with no registered element type, and when an encoder fails: a
-    shortcut that cannot be computed is not taken."""
-    column = unwidened(column)
+def lane_column(column: Column) -> tuple[Column, pa.Array] | None:
+    """The column as the lane may select from it, and its stored values. None off the allowlist:
+    more than one chunk, a null, or a type that is not in the registries."""
     try:
-        if has_null(column):
-            return column, None
-        if isinstance(column, (pa.Array, pa.ChunkedArray)):
-            raw = _arrow_raw(_one_array(column))
-        else:
+        if isinstance(column, pa.ChunkedArray):
+            if column.num_chunks != 1:
+                return None
+            column = column.chunk(0)
+        if isinstance(column, pa.Array):
+            entries = () if column.null_count else ARROW_EXACT
+            entry = next((e for e in entries if e.accepts(column.type)), None)
+        elif isinstance(column, pd.Series):
             entry = next((e for e in PANDAS_EXACT if e.accepts(column)), None)
-            raw = None if entry is None else entry.raw(column)
-        if raw is None:
-            return column, None
-        codes = _codes(raw)
-        if isinstance(column, pd.Series) and bool(np.any(codes < 0)):
-            return column, None  # a missing category
-        return column, codes
-    except (pa.ArrowException, OverflowError, ValueError, TypeError, AttributeError):
-        return column, None
+        else:
+            return None
+        return None if entry is None else (column, entry.stored(column))
+    except (pa.ArrowException, OverflowError, ValueError, TypeError):
+        return None
 
 
-def _rows_of(column: Column, rows: Ints) -> Column:
-    if isinstance(column, pd.Series):
-        return column.iloc[rows].reset_index(drop=True)
-    return column.take(pa.array(rows))
+def _codes(stored: pa.Array) -> Ints:
+    """The only encoder in the own-value code. Input: a flat integer, boolean, text or decimal
+    array from `lane_column`."""
+    encoded = stored.dictionary_encode()
+    return np.asarray(encoded.indices.to_numpy(zero_copy_only=False), dtype=np.int64)
 
 
 @dataclass(frozen=True)
@@ -227,20 +217,15 @@ class Pairs:
 
 
 def exact_pairs(source: Column, drawn: Column) -> Pairs | None:
-    """Distinct pairs of two real columns, or None unless both have exact codes."""
-    if len(source) == 0:
+    """Distinct pairs of two real columns, or None unless both are on the allowlist."""
+    left, right = lane_column(source), lane_column(drawn)
+    if left is None or right is None or len(source) == 0:
         return None
-    source, left = exact_codes(source)
-    drawn, right = exact_codes(drawn)
-    if left is None or right is None:
-        return None
-    _, a = np.unique(left, return_inverse=True)
-    _, b = np.unique(right, return_inverse=True)
-    width = int(b.max()) + 1
-    joined = a.reshape(-1).astype(np.int64) * width + b.reshape(-1)
+    a, b = _codes(left[1]), _codes(right[1])
+    joined = a * (int(b.max()) + 1) + b
     _, first, back = np.unique(joined, return_index=True, return_inverse=True)
-    rows = first.astype(np.int64)
-    return Pairs(_rows_of(source, rows), _rows_of(drawn, rows), back.reshape(-1))
+    first = first.astype(np.int64)
+    return Pairs(take_rows(left[0], first), take_rows(right[0], first), back.reshape(-1))
 
 
 @dataclass(frozen=True)
@@ -254,27 +239,32 @@ class RowCodes:
 
 
 def row_codes(column: Column) -> RowCodes:
-    """Compact codes for the rows. Rows share a code only on an exact entry, or for an object cell
-    whose `cell_key` says equal means the same cell; any other row has a code of its own."""
-    column, codes = exact_codes(column)
-    if codes is None:
+    """Compact codes for the rows. Rows share a code only on the allowlist, or for an object cell
+    whose `cell_key` says equal means the same cell; any other row has a code of its own and the
+    column is read as it came."""
+    found = lane_column(column)
+    if found is not None:
+        column, codes = found[0], _codes(found[1])
+    elif isinstance(column, pd.Series) and pd.api.types.is_object_dtype(column.dtype):
         n = len(column)
-        codes = np.arange(n, dtype=np.int64)
-        if isinstance(column, pd.Series) and pd.api.types.is_object_dtype(column.dtype):
-            seen: dict[Hashable, int] = {}
-            fresh = iter(range(n, 2 * n))
-            codes = np.fromiter(
-                (
-                    seen.setdefault(k, i) if (k := cell_key(c)) is not None else next(fresh)
-                    for i, c in enumerate(column.tolist())
-                ),
-                dtype=np.int64,
-                count=n,
-            )
+        seen: dict[Hashable, int] = {}
+        fresh = iter(range(n, 2 * n))
+        codes = np.fromiter(
+            (
+                seen.setdefault(k, i) if (k := cell_key(c)) is not None else next(fresh)
+                for i, c in enumerate(column.tolist())
+            ),
+            dtype=np.int64,
+            count=n,
+        )
+    else:
+        n = len(column)
+        every = np.arange(n, dtype=np.int64)
+        return RowCodes(every, every, read_cells(column))
     _, first_row, back = np.unique(codes, return_index=True, return_inverse=True)
     first_row = first_row.astype(np.int64)
     return RowCodes(
-        back.reshape(-1).astype(np.int64), first_row, read_cells(_rows_of(column, first_row))
+        back.reshape(-1).astype(np.int64), first_row, read_cells(take_rows(column, first_row))
     )
 
 

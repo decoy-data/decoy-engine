@@ -31,7 +31,7 @@ SCOPE = (
 )
 AUTHORITY = "internal/cell_identity.py"
 # The shortcut lists sit beside the authority and are pinned by test_cell_codes_allowlist.
-AUTHORITY_FILES = (AUTHORITY, "internal/cell_codes.py")
+AUTHORITY_FILES = (AUTHORITY, "internal/cell_codes.py", "internal/row_select.py")
 # The canary compares its own canonical text form; that helper is the one exception.
 CANARY = "verification/canary/_canonical.py"
 CANARY_HELPER = "def canonical_cells"

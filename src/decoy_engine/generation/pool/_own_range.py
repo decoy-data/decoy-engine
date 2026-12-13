@@ -15,9 +15,13 @@ from decoy_engine.generation.pool._own_runs import (
     Ints,
     Runs,
     merged,
-    object_series,
 )
-from decoy_engine.internal.own_value import SMALL_DOMAIN_MAX, canonical_key, own_value_rows
+from decoy_engine.internal.own_value import (
+    SMALL_DOMAIN_MAX,
+    canonical_key,
+    object_series,
+    own_value_rows,
+)
 
 __all__ = ["IntRange", "float_of"]
 

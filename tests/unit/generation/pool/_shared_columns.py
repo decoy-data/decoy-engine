@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -25,14 +26,10 @@ def exact_fixtures() -> dict[str, list[pd.Series | pa.Array | pa.ChunkedArray]]:
     """Registry entry name to the columns that must get exact codes."""
     one_ulp = np.nextafter(np.float32(1), np.float32(2))
     return {
-        "arrow-dictionary": [
-            pa.DictionaryArray.from_arrays(
-                pa.array([0, 1, 0, 2, 1, 0, 3]), pa.array(["1", "1.0", "TX", "1"])
-            )
-        ],
         "arrow-integer": [
             pa.array([1, 5, 1, -(2**63), 2**63 - 1, 2**63 - 1, 5, 1], pa.int64()),
-            pa.chunked_array([[1, 2], [1, 3]], type=pa.int64()),
+            pa.chunked_array([[1, 5, 1, 2]], type=pa.int64()),
+            pa.array([1, 5, 1, 255], pa.uint8()),
         ],
         "arrow-boolean": [pa.array([True, False, True, True, False])],
         "arrow-string": [
@@ -60,10 +57,6 @@ def exact_fixtures() -> dict[str, list[pd.Series | pa.Array | pa.ChunkedArray]]:
                 pa.float64(),
             ),
         ],
-        "pandas-category": [
-            pd.Series(pd.Categorical(["1", "TX", "1", "0.1", "TX"])),
-            pd.Series(pd.Categorical(["outside"], categories=["outside", "A"])),
-        ],
         "pandas-declared": [
             pd.Series([1, 5, 1, 5, 2**63 - 1, 1]),
             pd.Series([True, False, True]),
@@ -74,10 +67,7 @@ def exact_fixtures() -> dict[str, list[pd.Series | pa.Array | pa.ChunkedArray]]:
                     ["2020-01-01 01:00", "2020-01-01 01:00", "2020-01-02 00:00"]
                 ).tz_localize(ZONE)
             ),
-            pd.Series([1, 5, 1, 2], dtype=pd.ArrowDtype(pa.int64())),
-            pd.Series(
-                pd.arrays.ArrowExtensionArray(pa.chunked_array([[1, 2], [1, 3]], type=pa.int64()))
-            ),
+            pd.Series([1, 5, 1, 2], dtype=np.float32),
         ],
         "pandas-object-text": [
             _object("1", "TX", "1", "0.1", "TX", "acct\0A", "acct\0B"),
@@ -86,9 +76,50 @@ def exact_fixtures() -> dict[str, list[pd.Series | pa.Array | pa.ChunkedArray]]:
     }
 
 
-def no_code_columns() -> dict[str, pd.Series | pa.Array]:
+def dictionary_chunk(entries: list[object]) -> pa.DictionaryArray:
+    """One dictionary chunk whose indices are `0..n-1` over `entries` (int8 indices)."""
+    return pa.DictionaryArray.from_arrays(
+        pa.array(range(len(entries)), type=pa.int8()), pa.array(entries)
+    )
+
+
+def signed_zero_dictionaries() -> pa.ChunkedArray:
+    """Two one-row dictionary chunks holding `[0.0]` and `[-0.0]`."""
+    return pa.chunked_array([dictionary_chunk([[0.0]]), dictionary_chunk([[-0.0]])])
+
+
+def wide_dictionaries() -> pa.ChunkedArray:
+    """Two chunks of 70 labels each: their union does not fit int8 indices."""
+    return pa.chunked_array(
+        [
+            dictionary_chunk([f"a{i}" for i in range(70)]),
+            dictionary_chunk([f"b{i}" for i in range(70)]),
+        ]
+    )
+
+
+def no_code_columns() -> dict[str, Any]:
     utc = pd.Timestamp("2020-01-01", tz="UTC")
     return {
+        "multi-chunk int64": pa.chunked_array([[1, 2], [1, 3]], type=pa.int64()),
+        "multi-chunk string": pa.chunked_array([["a", "b"], ["a", "c"]]),
+        "flat dictionary": pa.DictionaryArray.from_arrays(
+            pa.array([0, 1, 0]), pa.array(["1", "1.0"])
+        ),
+        "signed-zero dictionaries": signed_zero_dictionaries(),
+        "wide dictionaries": wide_dictionaries(),
+        "categorical": pd.Series(pd.Categorical(["1", "TX", "1"])),
+        "arrow dtype flat": pd.Series([1, 5, 1], dtype=pd.ArrowDtype(pa.int64())),
+        "arrow dtype chunked": pd.Series(
+            pd.arrays.ArrowExtensionArray(pa.chunked_array([[1, 2], [1, 3]], type=pa.int64()))
+        ),
+        "nullable Int64": pd.Series([1, 2, 1], dtype="Int64"),
+        "decimal256": pa.array([Decimal("1.5"), Decimal("1.5")], pa.decimal256(40, 2)),
+        "date64": pa.array([dt.date(2020, 1, 1)] * 2, pa.date64()),
+        "duration": pa.array([1, 1], pa.duration("s")),
+        "binary": pa.array([b"a", b"a"], pa.binary()),
+        "list": pa.array([[1], [1]], pa.list_(pa.int64())),
+        "struct": pa.array([{"a": 1}, {"a": 1}], pa.struct([("a", pa.int64())])),
         "mixed-zone timestamps": _object(utc, utc.tz_convert("Europe/London")),
         "mixed-scale decimals": _object(Decimal("1.0"), Decimal("1.00"), Decimal("1.0")),
         "object ints": _object(1, 2, 1),

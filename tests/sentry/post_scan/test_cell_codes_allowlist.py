@@ -17,35 +17,35 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.internal import cell_codes
+from decoy_engine.internal import cell_codes, own_value
 from decoy_engine.internal.cell_codes import (
     ARROW_EXACT,
     EXACT_NAMES,
     KEY_TYPES,
     PAIR_TYPES,
     PANDAS_EXACT,
-    exact_codes,
     join_keys,
+    lane_column,
     row_codes,
 )
 from decoy_engine.internal.own_value import _whole, own_value_rows
 from tests.sentry.post_scan._scan import SRC
 from tests.unit.generation.pool._shared_columns import (
+    ZONE,
     exact_fixtures,
     no_code_columns,
     shared_columns,
 )
 
+# A new name widens the fast lane and needs owner sign-off. The list may only shrink.
 PINNED_NAMES = (
-    "arrow-dictionary",
     "arrow-integer",
     "arrow-boolean",
     "arrow-string",
-    "arrow-date32",
-    "arrow-timestamp",
     "arrow-decimal128",
     "arrow-float",
-    "pandas-category",
+    "arrow-date32",
+    "arrow-timestamp",
     "pandas-declared",
     "pandas-object-text",
 )
@@ -96,7 +96,7 @@ def test_every_entry_has_a_fixture_and_every_fixture_gets_codes() -> None:
     for name, columns in fixtures.items():
         assert columns, name
         for column in columns:
-            assert exact_codes(column)[1] is not None, name
+            assert lane_column(column) is not None, name
 
 
 def _as_object(column: Any) -> pd.Series:
@@ -146,57 +146,152 @@ COARSER = {
         pa.array([np.float32(1), np.nextafter(np.float32(1), np.float32(2))], pa.float32()),
         2,
     ),
-    "dictionary indices with equal text": (
-        pa.DictionaryArray.from_arrays(pa.array([0, 1]), pa.array(["a", "b"])),
+    "pandas float signed zero": (pd.Series([0.0, -0.0]), 2),
+    "zoned pandas column": (
+        pd.Series(pd.to_datetime(["2020-01-01 01:00", "2020-01-01 02:00"]).tz_localize(ZONE)),
         2,
     ),
-    "unused dictionary entry": (
-        pa.DictionaryArray.from_arrays(pa.array([0, 0]), pa.array(["a", "b"])),
-        1,
-    ),
 }
+
+
+def _codes_of(column: Any) -> Any:
+    found = lane_column(column)
+    return None if found is None else cell_codes._codes(found[1])
 
 
 @pytest.mark.parametrize("name", list(COARSER))
 def test_a_coarser_key_would_merge_rows_the_codes_keep_apart(name: str) -> None:
     column, distinct = COARSER[name]
-    codes = exact_codes(column)[1]
+    codes = _codes_of(column)
     assert codes is not None
     assert len(set(codes.tolist())) == distinct
 
 
-@pytest.mark.parametrize("name", list(no_code_columns()))
-def test_a_column_off_the_registry_gets_no_codes(name: str) -> None:
-    assert exact_codes(no_code_columns()[name])[1] is None
-
-
-def test_an_encoder_that_fails_gives_no_codes(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(raw: Any) -> Any:
+def test_an_encoder_that_fails_gives_no_lane(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(array: Any) -> Any:
         raise pa.ArrowInvalid("x")
 
-    monkeypatch.setattr(cell_codes, "_codes", boom)
-    assert exact_codes(pa.array([1, 2]))[1] is None
+    entry = cell_codes.Exact("boom", pa.types.is_integer, boom)
+    monkeypatch.setattr(cell_codes, "ARROW_EXACT", (entry,))
+    assert lane_column(pa.array([1, 2])) is None
 
 
-def test_a_chunked_pandas_arrow_column_gets_codes() -> None:
+def test_a_chunked_pandas_arrow_column_gets_one_code_per_row() -> None:
     chunks = pa.chunked_array([[1, 2], [1, 3]], type=pa.int64())
     column = pd.Series(pd.arrays.ArrowExtensionArray(chunks))
-    assert row_codes(column).codes.tolist() == [0, 1, 0, 2]
+    assert row_codes(column).codes.tolist() == [0, 1, 2, 3]
 
 
-def test_only_cell_codes_encodes_and_no_pool_module_dedupes_cells() -> None:
-    codes_tree = ast.parse((SRC / "internal/cell_codes.py").read_text())
-    names = [
-        n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
-        for n in ast.walk(codes_tree)
-        if isinstance(n, ast.Call)
-    ]
-    assert names.count("dictionary_encode") == 1
-    assert "factorize" not in names
-    for path in (SRC / "generation/pool").glob("_own_*.py"):
-        text = path.read_text()
-        for banned in ("per_pair", "factorize", "dictionary_encode", "np.unique("):
-            assert banned not in text, (path.name, banned)
+def _partner(n: int) -> pa.Array:
+    return pa.array([f"p{i}" for i in range(n)])
+
+
+class _Recorder:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.encoded: list[Any] = []
+        self.whole: list[tuple[Any, Any]] = []
+        real_codes, real_whole = cell_codes._codes, own_value._whole
+
+        def codes(stored: Any) -> Any:
+            self.encoded.append(stored)
+            return real_codes(stored)
+
+        def whole(source: Any, drawn: Any) -> Any:
+            self.whole.append((source, drawn))
+            return real_whole(source, drawn)
+
+        monkeypatch.setattr(cell_codes, "_codes", codes)
+        monkeypatch.setattr(own_value, "_whole", whole)
+
+
+@pytest.mark.parametrize("name", list(no_code_columns()))
+def test_a_column_off_the_list_is_never_encoded_and_reaches_whole_as_given(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    column = no_code_columns()[name]
+    assert lane_column(column) is None
+    recorder = _Recorder(monkeypatch)
+    partner = _partner(len(column))
+    own_value_rows(column, partner)
+    own_value_rows(partner, column)
+    row_codes(column)
+    assert recorder.encoded == []
+    assert recorder.whole[0][0] is column and recorder.whole[1][1] is column
+
+
+def test_only_stored_values_are_coded(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = _Recorder(monkeypatch)
+    for column in shared_columns().values():
+        row_codes(column)
+        own_value_rows(column, column)
+    assert recorder.encoded
+    for stored in recorder.encoded:
+        assert isinstance(stored, pa.Array)
+        kind = stored.type
+        assert (
+            pa.types.is_integer(kind)
+            or pa.types.is_boolean(kind)
+            or pa.types.is_string(kind)
+            or pa.types.is_large_string(kind)
+            or pa.types.is_decimal128(kind)
+        )
+
+
+_SCANNED = ("internal/cell_codes.py", "internal/own_value.py")
+_BANNED_ATTRS = {
+    "combine_chunks",
+    "concat_arrays",
+    "unify_dictionaries",
+    "factorize",
+    "iloc",
+    "cat",
+}
+
+
+def _scanned_trees() -> list[tuple[str, ast.Module]]:
+    paths = [SRC / name for name in _SCANNED] + sorted((SRC / "generation/pool").glob("_own_*.py"))
+    return [(p.name, ast.parse(p.read_text())) for p in paths]
+
+
+def test_structure_one_encoder_and_no_combining_or_copying() -> None:
+    encodes = 0
+    for name, tree in _scanned_trees():
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                inside = node
+                while inside in parents and not isinstance(inside, ast.FunctionDef):
+                    inside = parents[inside]
+                in_codes = isinstance(inside, ast.FunctionDef) and inside.name == "_codes"
+                if node.attr == "dictionary_encode":
+                    assert in_codes, name
+                    encodes += 1
+                else:
+                    assert node.attr not in _BANNED_ATTRS, (name, node.attr)
+                    assert node.attr != "indices" or in_codes, (name, node.attr)
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "take"
+            ):
+                owner = node.func.value
+                owner_name = owner.id if isinstance(owner, ast.Name) else getattr(owner, "attr", "")
+                assert owner_name == "values", (name, owner_name)
+    assert encodes == 1
+
+
+def test_own_now_holds_one_take() -> None:
+    for name, tree in _scanned_trees():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_own_now":
+                takes = [
+                    c
+                    for c in ast.walk(node)
+                    if isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Attribute)
+                    and c.func.attr == "take"
+                ]
+                assert len(takes) == 1, name
 
 
 PAIR_CELLS = [
