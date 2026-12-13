@@ -112,14 +112,28 @@ def test_any_other_inner_tag_is_refused(tag: str) -> None:
     assert caught.value.code == "record_invalid"
 
 
-def test_a_stored_record_whose_inner_tag_differs_from_its_outer_tag_is_refused() -> None:
+@pytest.mark.parametrize(
+    ("outer", "inner"),
+    [
+        (NEW_TAG, OLD_TAG),
+        # The grammar reads `family-N` and `family/vN` as one family and major, so the check
+        # must compare the stored tag, not the kind's write tag.
+        ("cli-evidence-1", NEW_TAG),
+        (OLD_TAG, NEW_TAG),
+    ],
+)
+def test_a_stored_record_whose_inner_tag_differs_from_its_outer_tag_is_refused(
+    outer: str, inner: str
+) -> None:
     from tests.unit.records._helpers import seal
 
     raw = _new_record()
-    raw["payload"]["schema_version"] = OLD_TAG
+    raw["payload_schema"] = outer
+    raw["payload"]["schema_version"] = inner
     with pytest.raises(RecordError) as caught:
         records.decode(canonical_bytes(seal(raw)))
     assert caught.value.code == "record_invalid"
+    assert caught.value.fields == ("payload.schema_version",)
 
 
 @pytest.mark.parametrize("tag", [OLD_TAG, NEW_TAG])
