@@ -14,6 +14,7 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -99,7 +100,12 @@ def test_adapter_frame_has_the_source_column_names_and_order(
     # A hash column with the companion missing forces the oracle route, so the adapter
     # still runs; the unconfigured columns x, ts and z reach it as source-named columns.
     with companion_missing(monkeypatch):
-        _out, _sink, ev = run_entry_below_gate(make_config([redact("s"), hash_col("h")]), chunks)
+        _out, _sink, ev = run_entry_below_gate(
+            make_config(
+                [redact("s"), hash_col("h")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+            ),
+            chunks,
+        )
     assert ev[0].native_admitted is False
     assert ev[0].reroute_reason == "crypto_extension_unavailable"
     assert seen == [chunks[0].column_names] * 3
@@ -142,7 +148,7 @@ def test_timing_records_have_the_oracles_structure(
 ) -> None:
     if case == "forced_oracle":
         config = make_config(
-            [redact("s"), hash_col("h")], global_settings={"unconfigured_column_policy": "warn"}
+            [redact("s"), hash_col("h")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
         )
         chunks = _hash_chunks()
     else:
