@@ -338,6 +338,13 @@ def keyed_slots(
         for key in dict.fromkeys(keys):
             pick = np.fromiter((k == key for k in keys), dtype=bool, count=len(keys))
             slots[at[pick]] = runs_of[key].nth(second[pick])
+    # The last word is the identity authority on the typed source, not the cell list built above:
+    # a cell read differently there (float32, odd text) can leave an exclusion short. Refuse then.
+    typed = source.reset_index(drop=True) if isinstance(source, pd.Series) else source
+    if bool(np.any(own_value_rows(typed, values.take(slots)))):
+        raise_own_value_refusal(
+            reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN, table=table, column=column
+        )
     if row_codes is None:
         return slots
     forbidden = [row_runs(i)[1].slots() for i in range(rows)]
