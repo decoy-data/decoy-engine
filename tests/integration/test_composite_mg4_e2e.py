@@ -84,7 +84,13 @@ def _composite_col(
     return out
 
 
-def _run(profile: Profile, config: dict[str, Any], df: pd.DataFrame, table_name: str):
+def _run(
+    profile: Profile,
+    config: dict[str, Any],
+    df: pd.DataFrame,
+    table_name: str,
+    unconfigured_column_policy: str | None = None,
+):
     plan = compile_plan(config, profile, decoy_engine_version=_VERSION, sources=NO_SOURCES)
     ns_registry = build_namespace_registry(config, profile)
     if profile.relationships:
@@ -102,6 +108,7 @@ def _run(profile: Profile, config: dict[str, Any], df: pd.DataFrame, table_name:
         registry=get_default_registry(),
         relationship_graph=graph,
         namespace_registry=ns_registry,
+        unconfigured_column_policy=unconfigured_column_policy,
     )
 
 

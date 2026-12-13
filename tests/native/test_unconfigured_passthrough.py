@@ -32,7 +32,7 @@ from decoy_engine.execution.native._real_type_admission import real_type_rejecti
 # A vault writer goes through the internal entry: the public one refuses it (B-6 B0).
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE, declared_schema
 from tests.native._b8_support import (
     FORCE,
     _run_mask_chunked_below_gate,
@@ -130,7 +130,8 @@ def _all_chunks() -> list[pa.Table]:
 @NEEDS_COMPANION
 def test_warn_policy_routes_native_with_no_reroute_reason() -> None:
     run = run_one(
-        make_config(_admissible_columns(), global_settings=policy_settings("warn")), _all_chunks()
+        make_config(_admissible_columns(), global_settings=policy_settings(UNDECLARED_ON_PURPOSE)),
+        _all_chunks(),
     )
     assert run.ev[0].native_admitted is True
     assert run.ev[0].reroute_reason is None
@@ -271,7 +272,7 @@ def test_plan_native_route_warn_still_vetoes_a_missing_configured_column() -> No
         table=TABLE,
         engine_version=ENGINE_VERSION,
         first_schema=schema,
-        unconfigured_policy="warn",
+        unconfigured_policy=UNDECLARED_ON_PURPOSE,
         registry=get_default_registry(),
         siblings=NO_SOURCES,
     )
@@ -280,7 +281,7 @@ def test_plan_native_route_warn_still_vetoes_a_missing_configured_column() -> No
 
 
 def test_legacy_entry_keeps_the_veto() -> None:
-    config = make_config([redact("r")])
+    config = make_config([redact("r")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE))
     ev: list[Any] = []
     list(
         run_native_or_oracle_chunked_below_gate(
@@ -418,7 +419,7 @@ def test_native_route_computes_the_warning_with_no_sink_given() -> None:
         called.append(args)
         return real(*args, **kw)
 
-    config = make_config([redact("r")], global_settings=policy_settings("warn"))
+    config = make_config([redact("r")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE))
     chunks = [_chunk(4, 0).select(["r", "u"]), _chunk(3, 1).select(["r", "u"])]
     mp = pytest.MonkeyPatch()
     try:
@@ -490,7 +491,9 @@ def test_real_type_rejection_reasons_are_unchanged_for_every_hash_source_type(
 def test_cross_check_downgrades_when_the_two_unconfigured_sets_disagree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = make_config([redact("r"), truncate("t")], global_settings=policy_settings("warn"))
+    config = make_config(
+        [redact("r"), truncate("t")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE)
+    )
     chunks = [_chunk(4, 0).select(["r", "t", "u"]), _chunk(3, 1).select(["r", "t", "u"])]
     monkeypatch.setattr(
         _chunked_entry, "known_output_columns", lambda plan, table: frozenset({"r"})
@@ -540,7 +543,7 @@ def _outcome(config: dict[str, Any], chunks: list[pa.Table]) -> tuple[str | None
 def _both_outcomes(
     columns: list[dict[str, Any]], chunks: list[pa.Table]
 ) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    gs = policy_settings("warn")
+    gs = policy_settings(UNDECLARED_ON_PURPOSE)
     native = _outcome(make_config(columns, global_settings=gs), chunks)
     forced = _outcome(
         make_config([*columns, force_oracle(FORCE)], global_settings=gs),
@@ -584,14 +587,16 @@ def test_null_bearing_int_is_carried_when_unconfigured_and_refused_when_truncate
     for out, src in zip(native.out, chunks, strict=True):
         assert out.column("ncol").equals(src.column("ncol"))
     # configured truncate: refused as B1 pins, on both routes
-    config = make_config([redact("r"), truncate("ncol")], global_settings=policy_settings("warn"))
+    config = make_config(
+        [redact("r"), truncate("ncol")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE)
+    )
     with pytest.raises(Exception) as native_exc:
         run_one(config, chunks)
     with pytest.raises(Exception) as oracle_exc:
         run_one(
             make_config(
                 [redact("r"), truncate("ncol"), force_oracle(FORCE)],
-                global_settings=policy_settings("warn"),
+                global_settings=policy_settings(UNDECLARED_ON_PURPOSE),
             ),
             [with_force(c) for c in chunks],
         )
@@ -608,7 +613,7 @@ def test_later_all_null_chunk_of_a_type_with_no_cast_from_null(name: str) -> Non
         pa.table({"s": pa.array(list("abcde")), "x": arr}),
         pa.table({"s": pa.array(list("abcde")), "x": pa.nulls(5)}),
     ]
-    gs = policy_settings("warn")
+    gs = policy_settings(UNDECLARED_ON_PURPOSE)
     results: list[tuple[str, int]] = []
     for config, src in (
         (make_config([redact("s")], global_settings=gs), chunks),
@@ -643,7 +648,8 @@ def test_admitted_table_evidence() -> None:
     chunks = _stream((4, 4, 3), ["r", "t", "p", "u"])
     run = run_one(
         make_config(
-            [redact("r"), truncate("t"), passthrough("p")], global_settings=policy_settings("warn")
+            [redact("r"), truncate("t"), passthrough("p")],
+            global_settings=policy_settings(UNDECLARED_ON_PURPOSE),
         ),
         chunks,
     )
@@ -664,7 +670,9 @@ def test_admitted_table_evidence() -> None:
 
 def test_unconfigured_admission_does_not_change_the_yielded_columns() -> None:
     chunks = _stream((4, 4, 3), ["r", "u", "p"])
-    run = run_one(make_config([redact("r")], global_settings=policy_settings("warn")), chunks)
+    run = run_one(
+        make_config([redact("r")], global_settings=policy_settings(UNDECLARED_ON_PURPOSE)), chunks
+    )
     for out, src in zip(run.out, chunks, strict=True):
         assert identical(out.select(["u", "p"]), src.select(["u", "p"]))
         assert out.column_names == ["r", "u", "p"]
