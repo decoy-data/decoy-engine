@@ -22,7 +22,6 @@ import pyarrow as pa
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
-from decoy_engine.internal.pandas_missing import is_null_cell
 
 __all__ = [
     "CanonicalKey",
@@ -113,10 +112,16 @@ def canonical_domain(values: Iterable[object]) -> DomainKeys:
 
 
 def _listed(column: Column) -> list[object]:
+    """The cells as the validator receives them: the Arrow column's `to_pylist`.
+
+    A typed pandas column goes through Arrow first, so a `timedelta64` reads as a Python
+    `timedelta` and not a `pd.Timedelta`. An object column holds the objects as they are."""
     column = unwidened(column)
-    return (
-        column.to_pylist() if isinstance(column, (pa.Array, pa.ChunkedArray)) else column.tolist()
-    )
+    if isinstance(column, pd.Series) and column.dtype != object:
+        column = pa.array(column, from_pandas=True)
+    if isinstance(column, (pa.Array, pa.ChunkedArray)):
+        return column.to_pylist()
+    return column.tolist()
 
 
 def _validator_cells(column: Column) -> list[object]:
@@ -137,7 +142,7 @@ def _validator_rows(source: Column, drawn: Column) -> np.ndarray:
     mask = np.zeros(len(source), dtype=bool)
     pairs = zip(_validator_cells(source), _validator_cells(drawn), strict=True)
     for i, (src, out) in enumerate(pairs):
-        if src is _UNREAD or out is _UNREAD or is_null_cell(src) or is_null_cell(out):
+        if src is _UNREAD or out is _UNREAD or src is None or out is None:
             continue
         try:
             mask[i] = validator_identical(src, out)

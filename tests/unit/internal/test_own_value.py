@@ -190,3 +190,13 @@ def test_validator_identical_keeps_its_scalar_verdicts() -> None:
     assert not validator_identical("a", None)
     assert not validator_identical("a", "b")
     assert not validator_identical("a", 1)
+
+
+def test_at_i2_a_pandas_duration_reads_as_the_validator_reads_it() -> None:
+    day = pd.Series(pd.to_timedelta([1], unit="D")).astype("timedelta64[us]")
+    assert list(own_value_rows(day, pa.array(["1 day, 0:00:00"]))) == [True]
+
+
+def test_at_i2_a_valid_nan_is_not_a_null_for_the_validator_half() -> None:
+    src = pa.array(["nan", "nan"])
+    assert list(own_value_rows(src, pa.array([float("nan"), None], pa.float64()))) == [True, False]
