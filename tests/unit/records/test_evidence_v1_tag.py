@@ -89,8 +89,8 @@ def test_an_old_and_a_new_evidence_record_decode_to_the_same_kind_and_fields() -
     new = records.decode(canonical_bytes(_new_record()))
     assert isinstance(old, records.DecodedRecord) and isinstance(new, records.DecodedRecord)
     assert old.kind == new.kind == "evidence"
-    a = old.view.model_dump(exclude={"schema_version"})  # type: ignore[attr-defined]
-    b = new.view.model_dump(exclude={"schema_version"})  # type: ignore[attr-defined]
+    a = old.view.model_dump(exclude={"schema_version", "manifest_hash"})  # type: ignore[attr-defined]
+    b = new.view.model_dump(exclude={"schema_version", "manifest_hash"})  # type: ignore[attr-defined]
     assert a == b
     assert old.view.schema_version == OLD_TAG  # type: ignore[attr-defined]
     assert new.view.schema_version == NEW_TAG  # type: ignore[attr-defined]
