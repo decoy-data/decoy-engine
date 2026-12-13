@@ -128,6 +128,17 @@ on that keyword. A caller with a sink that needs resident outputs passes no sink
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
 
+**Pre-GA rename with PRE-FREEZE E1 (2026-12-13).** Two reason codes get clearer names. The old codes stay as
+tombstones that name their successor, so persisted evidence and log lines that carry them still read.
+
+| Old | New | Meaning |
+|---|---|---|
+| `route.legacy_lane` | `route.dispatcher_off` | the chunked dispatcher is turned off, so output stays resident |
+| `safe_output.legacy_withheld` | `safe_output.unchecked_withheld` | older log lines were withheld because their text was not checked |
+
+A run now reports `route.dispatcher_off` where it reported `route.legacy_lane`. A consumer that matches the old
+string must match the new one. `safe_output.legacy_withheld` has no engine emitter; the parked platform emits it.
+
 **Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
 None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
 and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.

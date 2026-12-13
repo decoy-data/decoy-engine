@@ -240,7 +240,7 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
         sink = None
     elif name == "sink_not_streaming":
         sink = lambda _table, _data: None
-    elif name == "legacy_lane":
+    elif name == "dispatcher_off":
         kwargs["chunked_dispatcher_enabled"] = False
     cfg, _src = _job(tmp_path, **extra)
     return cfg, kwargs, sink
@@ -251,7 +251,7 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
     [
         "no_sink",
         "sink_not_streaming",
-        "legacy_lane",
+        "dispatcher_off",
         "quarantine_enabled",
         "fidelity_report",
         "post_scan_integrity",
