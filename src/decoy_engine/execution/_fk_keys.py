@@ -47,7 +47,6 @@ contract now covers signed, unsigned, and narrower-than-int64 FK keys, not
 
 from __future__ import annotations
 
-import functools
 import numbers
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -475,46 +474,6 @@ def to_pandas_fk_safe(
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
         on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
-    )
-
-
-@functools.cache
-def _parquet_stores_list_views() -> bool:
-    """Whether this pyarrow's Parquet writer accepts both list view types.
-
-    Asked of the writer, never read from a version number: pyarrow 24 raises
-    `ArrowNotImplementedError`, pyarrow 26 stores them, so a source file holds one only there."""
-    import pyarrow.parquet as pq
-
-    for make in (getattr(pa, "list_view", None), getattr(pa, "large_list_view", None)):
-        if make is None:
-            return False
-        try:
-            pq.write_table(pa.table({"x": pa.array([], make(pa.int64()))}), pa.BufferOutputStream())
-        except pa.ArrowNotImplementedError:
-            return False
-    return True
-
-
-def _is_list_view(arrow_type: pa.DataType) -> bool:
-    types: Any = pa.types
-    return any(
-        (predicate := getattr(types, name, None)) is not None and predicate(arrow_type)
-        for name in ("is_list_view", "is_large_list_view")
-    )
-
-
-def _rebuilds_with_source_type(arrow_type: pa.DataType) -> bool:
-    """The nested types a Parquet source can hold and `pa.array(..., type=...)` rebuilds exactly
-    from pandas cells. A list view counts only where the Parquet writer stores one; unions are
-    left out: Parquet cannot store them."""
-    return bool(
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-        or pa.types.is_struct(arrow_type)
-        or pa.types.is_map(arrow_type)
-        or (_is_list_view(arrow_type) and _parquet_stores_list_views())
     )
 
 

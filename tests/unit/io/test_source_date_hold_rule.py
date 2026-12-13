@@ -171,6 +171,20 @@ def test_a_zone_that_does_not_resolve_refuses_by_non_null_count() -> None:
     assert _refusal(_col([None, None], pa.timestamp("us", "Nope/Zone"))).count == 0
 
 
+@pytest.mark.parametrize("zone", ["+0530", "-0800", "dateutil/Nope", "tzlocal()"])
+def test_a_zone_string_pyarrow_refuses_refuses_by_non_null_count(zone: str) -> None:
+    # pandas alone resolves `+0530` (as +05:00), `-0800` and `tzlocal()`, and raises TypeError for
+    # `dateutil/Nope`. pyarrow refuses all four, so the column could not be converted later.
+    error = _refusal(_col([0, None, 5], pa.timestamp("us", zone)))
+    assert error.count == 2
+    assert zone not in str(error)
+
+
+@pytest.mark.parametrize("zone", ["Europe/London", "+05:30", "UTC"])
+def test_a_zone_string_pyarrow_accepts_is_admitted(zone: str) -> None:
+    assert _admits(_col([0, None, 5], pa.timestamp("us", zone)))
+
+
 def test_a_resolving_zone_admits_an_empty_and_an_all_null_column() -> None:
     assert _admits(_col([], pa.timestamp("us", "America/New_York")))
     assert _admits(_col([None], pa.timestamp("us", "America/New_York")))
