@@ -12,6 +12,7 @@ import pytest
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 from tests._column_shapes import INT_DECL
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._chunked_bucket_perturb_support import bp_col
 from tests.native._chunked_date_shift_support import (
     FORCE,
@@ -62,7 +63,7 @@ def test_declared_integer_top_code_failed_cell_is_null_in_the_sink(policy: str) 
     }
     chunk = pa.table({"v": pa.array(["5", _SECRET, "120"], pa.string())})
     config = make_config(
-        [col, force_oracle(FORCE)], global_settings={"unconfigured_column_policy": "warn"}
+        [col, force_oracle(FORCE)], global_settings=dict(UNDECLARED_ON_PURPOSE_SETTINGS)
     )
     outcome = run_outcome(config, [with_force(chunk)])
     assert isinstance(outcome.error, RowErrorsFailedError), outcome.error
