@@ -42,6 +42,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
+from decoy_engine.internal.own_value import validator_cells
 from decoy_engine.internal.own_value import validator_identical as _is_identical
 from decoy_engine.validators._fold import CappedIndices, FoldResult, finding_index_cap, run_whole
 from decoy_engine.validators._params import numeric_param
@@ -191,8 +192,8 @@ class LeakCheckFold:
                     "cannot verify a strategy it does not know how to interpret; classify it "
                     "in decoy_engine.validators._scope (and its drift sentry) before use."
                 )
-            src_vals = source.column(col.column).to_pylist()
-            out_vals = span.output.column(col.column).to_pylist()
+            src_vals = validator_cells(source.column(col.column))
+            out_vals = validator_cells(span.output.column(col.column))
             for i, (src_val, out_val) in enumerate(zip(src_vals, out_vals, strict=True)):
                 if src_val is None:
                     continue  # null source: not a leak either way

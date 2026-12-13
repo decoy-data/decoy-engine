@@ -29,6 +29,7 @@ __all__ = [
     "canonical_domain",
     "canonical_key",
     "own_value_rows",
+    "validator_cells",
     "validator_identical",
 ]
 
@@ -111,17 +112,18 @@ def canonical_domain(values: Iterable[object]) -> DomainKeys:
     return DomainKeys(tuple(by_key), tuple(labels.values()), slots, size)
 
 
-def _listed(column: Column) -> list[object]:
-    """The cells as the validator receives them: the Arrow column's `to_pylist`.
+def validator_cells(column: pa.Array | pa.ChunkedArray) -> list[object]:
+    """The cells of an Arrow column as the `leak_check` validator reads them: the one reader."""
+    return column.to_pylist()
 
-    A typed pandas column goes through Arrow first, so a `timedelta64` reads as a Python
-    `timedelta` and not a `pd.Timedelta`. An object column holds the objects as they are."""
+
+def _listed(column: Column) -> list[object]:
+    """Arrow passes through. A pandas Series goes through `pa.Array.from_pandas` first, the null
+    rule the pipeline's own pandas-to-Arrow step uses, so the validator sees what it would see."""
     column = unwidened(column)
-    if isinstance(column, pd.Series) and column.dtype != object:
-        column = pa.array(column, from_pandas=True)
-    if isinstance(column, (pa.Array, pa.ChunkedArray)):
-        return column.to_pylist()
-    return column.tolist()
+    if isinstance(column, pd.Series):
+        column = pa.Array.from_pandas(column)
+    return validator_cells(column)
 
 
 def _validator_cells(column: Column) -> list[object]:
@@ -156,6 +158,10 @@ def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
 
     Nulls are never own. A pair the identity authority refuses is judged by the validator rule
     alone. Neither refusal escapes.
+
+    A pandas missing value (NaN, pd.NA, None) counts as null, as it does once the pipeline has
+    converted the column to Arrow. A caller that needs a valid NaN kept as a value must pass the
+    Arrow column.
 
     Raises:
         ValueError: The columns differ in length."""

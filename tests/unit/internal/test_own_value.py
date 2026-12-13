@@ -99,10 +99,10 @@ def test_at_i2_a_huge_integer_with_no_float_form_is_not_own() -> None:
     assert list(own_value_rows(_col(big, big), _col(big + 1, big))) == [False, True]
 
 
-def test_at_i2_a_refused_pair_is_judged_by_the_validator_rule_alone() -> None:
+def test_at_i2_a_pair_neither_reader_can_hold_is_false_and_leaves_neighbours_alone() -> None:
     record = np.zeros(1, dtype=[("a", "i4")])[0]
     mask = own_value_rows(_col(record, "x", "1"), _col(record, "y", "1.0"))
-    assert list(mask) == [True, False, True]
+    assert list(mask) == [False, False, True]
 
 
 def test_at_i2_length_mismatch_is_refused() -> None:
@@ -200,3 +200,16 @@ def test_at_i2_a_pandas_duration_reads_as_the_validator_reads_it() -> None:
 def test_at_i2_a_valid_nan_is_not_a_null_for_the_validator_half() -> None:
     src = pa.array(["nan", "nan"])
     assert list(own_value_rows(src, pa.array([float("nan"), None], pa.float64()))) == [True, False]
+
+
+def test_at_i2_an_object_column_holding_pd_na_is_null_to_the_validator() -> None:
+    assert list(own_value_rows(_col("<NA>"), _col(pd.NA))) == [False]
+
+
+def test_at_i2_a_pandas_nan_is_null_and_only_the_arrow_column_keeps_it() -> None:
+    # The pinned limit: pandas cannot tell NaN from null, so the Arrow column is the way to
+    # keep a valid NaN. Its docstring names this.
+    arrow = pa.array([float("nan"), None], pa.float64())
+    text = pa.array(["nan", "nan"])
+    assert list(own_value_rows(text, arrow)) == [True, False]
+    assert list(own_value_rows(text, arrow.to_pandas())) == [False, False]
