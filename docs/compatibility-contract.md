@@ -1841,6 +1841,7 @@ FileMeta
 FileSink
 FileSource
 PermanentError
+RunTuning
 SDK_VERSION
 TransientError
 WriteResult

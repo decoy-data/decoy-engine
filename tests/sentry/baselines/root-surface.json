@@ -101,6 +101,7 @@
  "RouteEvent": {"reason": "type-of:ProgressSink field, parameter or raises edge in the type closure"},
  "RunResult": {"reason": "contract:§3.1 run-result write model"},
  "RunResultRead": {"reason": "contract:§3.1 run-result read model"},
+ "RunTuning": {"reason": "type-of:run_pipeline field, parameter or raises edge in the type closure"},
  "SEED_PROTOCOL_VERSION": {"reason": "platform:api/engine_compat.py imported at api/engine_compat.py:69 (root)"},
  "ScanDeclaration": {"reason": "type-of:PreparedDeclaredSources field, parameter or raises edge in the type closure"},
  "ScanSet": {"reason": "cli:src/decoy/cli/scanning/_engine_call.py imported at src/decoy/cli/scanning/_engine_call.py:20"},
