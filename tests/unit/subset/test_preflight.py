@@ -37,6 +37,46 @@ def test_type_mismatch_fails_closed(tmp_path) -> None:
     assert "Int64" in failure.message
 
 
+_CANARY = "DECOY_CANARY_F31_7Q4Z"
+
+
+def _enum_parent_vs_child(tmp_path, child_data, child_dtype):
+    import polars as pl
+
+    customers_path = make_parquet(
+        tmp_path, "customers", {"id": [_CANARY]}, schema={"id": pl.Enum([_CANARY])}
+    )
+    orders_path = make_parquet(
+        tmp_path, "orders", {"customer_id": child_data}, schema={"customer_id": child_dtype}
+    )
+    sources = {
+        "customers": SubsetSource(path=customers_path, format="parquet"),
+        "orders": SubsetSource(path=orders_path, format="parquet"),
+    }
+    relationships = (rel("customers", ("id",), "orders", ("customer_id",)),)
+    return run_subset_preflight(sources=sources, relationships=relationships)
+
+
+def test_type_mismatch_message_omits_enum_categories(tmp_path) -> None:
+    import polars as pl
+
+    report = _enum_parent_vs_child(tmp_path, [1], pl.Int64)
+    failure = report.failures[0]
+    assert failure.code == "subset_relationship_type_mismatch"
+    assert _CANARY not in failure.message
+    assert "Enum" in failure.message
+
+
+def test_float_key_message_omits_enum_categories(tmp_path) -> None:
+    import polars as pl
+
+    report = _enum_parent_vs_child(tmp_path, [1.0], pl.Float64)
+    failure = report.failures[0]
+    assert failure.code == "subset_relationship_key_float_unsupported"
+    assert _CANARY not in failure.message
+    assert "Enum" in failure.message
+
+
 def test_half_declared_composite_fails_via_relationships_from_config() -> None:
     config = {
         "relationships": [
