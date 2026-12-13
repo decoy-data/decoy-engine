@@ -27,6 +27,7 @@ jobs = [
   "companion-wheel-macos-ok",
   "companion-rust-lint",
   "core-companion-present",
+  "core-companion-native-dir",
   "companion-fuzz-sanitizer",
   "core-companion-absent",
 ]

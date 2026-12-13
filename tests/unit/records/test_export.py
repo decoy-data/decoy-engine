@@ -15,7 +15,7 @@ from tests.unit.records._helpers import (
     PRODUCER,
     SHA_B,
     T0,
-    corpus,
+    evidence_corpus,
     make,
     raw_of,
     sample_payload,
@@ -32,7 +32,7 @@ def _read(lines: list[bytes]) -> list[Any]:
 
 
 def _chain() -> list[dict[str, Any]]:
-    evidence = raw_of(make("evidence", corpus("evidence-cli-local-1.json")))
+    evidence = raw_of(make("evidence", evidence_corpus("evidence-cli-local-1.json")))
     sample = make(links=[{"rel": "evidence", "id": evidence["id"]}])
     return [evidence, raw_of(sample)]
 

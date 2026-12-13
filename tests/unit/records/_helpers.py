@@ -15,6 +15,7 @@ PRODUCER = {"name": "decoy-cli", "version": "0.9.0", "engine_version": "0.20.0"}
 INVOCATION = "11111111-2222-4333-8444-555555555555"
 T0 = datetime(2026, 11, 8, 12, 0, 0, 123456, tzinfo=timezone.utc)
 SHA_A = "sha256:" + "a" * 64
+NEW_EVIDENCE = "cli-evidence/v1"
 SHA_B = "sha256:" + "b" * 64
 
 
@@ -60,3 +61,12 @@ def raw_of(env: records.RecordEnvelope) -> dict[str, Any]:
 
 def corpus(name: str) -> dict[str, Any]:
     return json.loads((CORPUS / name).read_text(encoding="utf-8"))
+
+
+def evidence_corpus(name: str) -> dict[str, Any]:
+    """An evidence manifest from the corpus as the writer stamps it now (``cli-evidence/v1``).
+
+    The ``cli-local-1`` files are read-only history; a test that builds a new record from one
+    of their bodies needs the current tag, since the codec holds the inner tag equal to the outer.
+    """
+    return {**corpus(name), "schema_version": NEW_EVIDENCE}

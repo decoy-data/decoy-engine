@@ -1,9 +1,12 @@
 """Which rows of two aligned columns hold the same value, one answer per row.
 
 `identity_facts` counts. The no-own-value draw needs the row mask. Each bit equals what
-`identity_facts` reports for that one pair alone, so a batch, a split or a neighbour never
-changes a row's answer. A pair the authority refuses (`CellNotComparableError`,
-`UnreadableCellError`) gets False and leaves every other row untouched.
+`identity_facts` reports for that one pair alone. For a typed column (one declared element type)
+a batch, a split or a neighbour never changes a row's answer. For an object column whose type
+Arrow must infer, a neighbour can: the validator half reads the column through Arrow, which takes
+the type, and the time zone, from the first values. Ask about the two real columns, in order. A pair the authority refuses
+(`CellNotComparableError`, `UnreadableCellError`) gets False and leaves every other row
+untouched.
 """
 
 from __future__ import annotations
