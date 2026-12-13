@@ -111,6 +111,8 @@ def test_an_unlisted_tag_is_withheld_from_a_default_export() -> None:
         frozenset({WRITE_TAG}),
         frozenset({"no-major"}),
         frozenset({"t-local-01"}),
+        frozenset({"t-evidence/v2"}),
+        frozenset({"t-evidence-1"}),
         frozenset({ALIAS, "bad tag"}),
     ],
 )
@@ -129,3 +131,16 @@ def test_accepts_is_canonical_or_exact_alias() -> None:
     spec = _spec()
     assert spec.accepts_tag(WRITE_TAG) and spec.accepts_tag(ALIAS)
     assert not spec.accepts_tag("t-local-2") and not spec.accepts_tag(None)
+
+
+def test_is_read_alias_is_exact_and_guards_non_strings() -> None:
+    spec = _spec()
+    assert spec.is_read_alias(ALIAS)
+    assert not spec.is_read_alias(WRITE_TAG)
+    assert not spec.is_read_alias("t-local-2")
+    assert not spec.is_read_alias(None) and not spec.is_read_alias(["t-local-1"])
+
+
+def test_a_later_major_of_the_write_tag_needs_a_newer_reader() -> None:
+    got = records.decode(records.encode(_record("t-evidence/v2")))
+    assert isinstance(got, records.RecordNeedsNewer)

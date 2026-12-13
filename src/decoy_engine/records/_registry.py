@@ -55,10 +55,15 @@ class KindSpec:
     canary_fixture: str | None = None
     read_aliases: frozenset[str] = frozenset()
 
+    def is_read_alias(self, tag: object) -> bool:
+        """Whether ``tag`` is one of this kind's exact read aliases (never a family match)."""
+        return isinstance(tag, str) and tag in self.read_aliases
+
     def accepts_tag(self, tag: object) -> bool:
-        """Whether ``tag`` is this kind's write tag or one of its exact read aliases. The one
-        check the decoder and the export strip share."""
-        return tag == self.payload_schema or (isinstance(tag, str) and tag in self.read_aliases)
+        """Whether ``tag`` is this kind's write tag or one of its exact read aliases. Export
+        shares this check; the decoder asks ``is_read_alias`` first because an alias skips the
+        family and minor checks."""
+        return tag == self.payload_schema or self.is_read_alias(tag)
 
     @property
     def reserved(self) -> bool:
@@ -80,11 +85,15 @@ class KindSpec:
             or self.canary_fixture
         ):
             raise ValueError("a reserved kind declares no paths, diff rule or canary")
-        if any(
-            not isinstance(a, str) or major_of(a) is None or a == self.payload_schema
-            for a in self.read_aliases
-        ):
-            raise ValueError("a read alias is a valid tag other than the write tag")
+        own = major_of(self.payload_schema)
+        for alias in self.read_aliases:
+            parsed = major_of(alias)
+            if parsed is None or alias == self.payload_schema:
+                raise ValueError("a read alias is a valid tag other than the write tag")
+            if own is not None and parsed[0] == own[0] and parsed[1] >= own[1]:
+                # Same family at the same or a later major is not older: it keeps its
+                # needs-newer handling.
+                raise ValueError("a read alias is older than the write tag")
         pointers = (*self.path_fields, *self.locator_fields, *self.name_fields)
         if any(not p.startswith("/payload/") for p in pointers):
             raise ValueError("path fields point into the payload")

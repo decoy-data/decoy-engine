@@ -234,7 +234,7 @@ def _typed(spec: KindSpec, raw: dict[str, Any], envelope: Any) -> DecodedRecord 
     model = spec.read_model
     if wanted is None or model is None:
         raise RecordError(reasons.runtime.RECORD_KIND_RESERVED)
-    if raw["payload_schema"] in spec.read_aliases:
+    if spec.is_read_alias(raw["payload_schema"]):
         view = validated(raw["payload"], model, ("payload",))
         return DecodedRecord(raw=raw, envelope=envelope, view=view)
     if found is None or found[0] != wanted[0] or found[1] < wanted[1]:
