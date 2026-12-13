@@ -578,7 +578,7 @@ kind or payload major this version does not know is returned as an opaque record
 dropped. A default export withholds such a record (its id goes in the header's `withheld_records`); `keep_paths` copies it byte for byte. `decoy-library-export/v1` is the JSON Lines export format and
 `decoy-job-log/v1` the header of a job log. Corpus samples are in `tests/integration/compat_corpus/records/`.
 
-The `evidence` payload (`cli-evidence/v1`) is written under that tag from PRE-FREEZE E4b on. A record stored under the older tag `cli-local-1` stays valid: the kind lists it as an exact read alias, so it keeps its bytes and id, still decodes and still exports with paths stripped. The alias is an exact string match, not a family match. The manifest's own `schema_version` must equal the tag on the envelope, so a new record carries `cli-evidence/v1` in both places, and `records.build("evidence")` refuses an inner `cli-local-1`. An engine older than E4b does not read a `cli-evidence/v1` record, so the CLI and platform pins move with the engine that writes it. The `cli-local-1` sample names below are stored corpus files; the `cli-evidence/v1` manifest sits beside them.
+The `evidence` payload (`cli-evidence/v1`) is written under that tag from PRE-FREEZE E4b on. A record stored under the older tag `cli-local-1` stays valid: the kind lists it as an exact read alias, so it keeps its bytes and id and still decodes. The alias makes it eligible for a default export, which strips its paths. A record whose payload does not fit the write model (for example one with an extra key) is still withheld and listed in `withheld_records`. The alias is an exact string match, not a family match. The manifest's own `schema_version` must equal the tag on the envelope, so a new record carries `cli-evidence/v1` in both places, and `records.build("evidence")` refuses an inner `cli-local-1`. A reader needs an engine with E4b to read a `cli-evidence/v1` record, so a CLI or platform that reads new records must pin that engine or a later one. The `cli-local-1` sample names below are stored corpus files; the `cli-evidence/v1` manifest sits beside them.
 
 The payload also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
 
@@ -1858,21 +1858,25 @@ unregister_faker_provider
 widened_columns
 ```
 
-### 3.7 What is not frozen in 1.x (the contract notice)
+### 3.7 What can change in 1.x (the contract notice)
 
-These are not promises. Each can change in a 1.x release, and none needs a deprecation window.
+**(a) What can change in a 1.x release, with no deprecation window.**
 
-- `execution_mode="sequential"` is deprecated. It still works in 1.x.
 - The per-route metrics blocks of the run result (the `quality_metrics` keys a route writes, such as
   `out_of_core_<strategy>` and `sequential_<strategy>`) are not a stable contract.
 - The reported route value may change. `chunked` may be added and `mixed` may be removed.
-- `when:` grammar: a new function uses call syntax and adds no reserved word. A new infix word needs a 2.0 or
-  one of the nine held words (`null`, `true`, `false`, `between`, `like`, `ilike`, `matches`, `startswith`,
-  `endswith`). Those nine stay case-sensitive.
+- New `when:` functions use call syntax and add no reserved word.
+
+**(b) What stays promised.**
+
+- The nine held `when:` words (`null`, `true`, `false`, `between`, `like`, `ilike`, `matches`, `startswith`,
+  `endswith`) stay reserved and case-sensitive. A new infix word needs a 2.0 or one of these nine.
+- `execution_mode="sequential"` is deprecated. It is still supported in 1.x, and its removal follows the
+  deprecation path of section 4.4.
 
 Reason code renames are listed in section 1, and the exit codes are in the CLI table named in
-section 3.4. The CLI repository's `docs/release/versioning.md` ("What is not frozen") holds the CLI half of this
-notice and follows these route names.
+section 3.4. The CLI repository's `docs/release/versioning.md` ("Public surface (the contract MAJOR protects)",
+items 6 and 7 of its list of what is not stable) holds the CLI half of this notice and follows these route names.
 
 ## 4. The rules for adding a feature without breaking anyone
 
