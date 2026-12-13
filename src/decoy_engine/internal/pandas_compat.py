@@ -145,24 +145,37 @@ def _signed_index_array(array: pa.Array) -> pa.Array:
     )
 
 
+def _needs_recast(arrow_type: pa.DataType, types_mapper: _Mapper | None) -> bool:
+    """A uint64 dictionary the caller's mapper does not claim. The mapper is asked about the source
+    type, so a mapper keyed by it (or `pd.ArrowDtype`) keeps its own conversion. A categorical
+    dtype still goes through the categorical writer, which needs the signed index."""
+    if not _has_uint64_index(arrow_type):
+        return False
+    claimed = None if types_mapper is None else types_mapper(arrow_type)
+    return claimed is None or isinstance(claimed, pd.CategoricalDtype)
+
+
 def _signed_dictionary_indices(
-    data: pa.Table | pa.Array | pa.ChunkedArray,
+    data: pa.Table | pa.Array | pa.ChunkedArray, types_mapper: _Mapper | None = None
 ) -> pa.Table | pa.Array | pa.ChunkedArray:
     """`data` with each top-level uint64 dictionary index recast to int64.
 
-    pandas keeps no Arrow index type, so the result is the same on every pyarrow. pyarrow before
-    26 refuses unsigned 64-bit indices in its categorical writer and 26 converts them; one signed
-    index gives both stacks the same path. Values and nulls are untouched, and a dictionary nested
-    in a list or struct already converts on both, so there is no recursion. Data with no such
-    column is returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast
-    is classified like any conversion failure."""
+    pandas keeps no Arrow index type in a categorical, so the result is the same on every pyarrow.
+    pyarrow before 26 refuses unsigned 64-bit indices in its categorical writer and 26 converts
+    them; one signed index gives both stacks the same path. A column that `types_mapper` claims for
+    the source type is left as it is. Values and nulls are untouched, and a dictionary nested in a
+    list or struct already converts on both, so there is no recursion. Data with no such column is
+    returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast is
+    classified like any conversion failure."""
     if isinstance(data, pa.Table):
         for position, field in enumerate(data.schema):
-            if _has_uint64_index(field.type):
+            if _needs_recast(field.type, types_mapper):
                 column = _signed_dictionary_indices(data.column(position))
                 data = data.set_column(position, field.with_type(column.type), column)
         return data
-    if not isinstance(data, pa.Array | pa.ChunkedArray) or not _has_uint64_index(data.type):
+    if not isinstance(data, pa.Array | pa.ChunkedArray) or not _needs_recast(
+        data.type, types_mapper
+    ):
         return data
     if isinstance(data, pa.ChunkedArray):
         kind = pa.dictionary(pa.int64(), data.type.value_type, data.type.ordered)
@@ -211,7 +224,9 @@ def _first_failing_column(
     failing: list[tuple[str, ClassifiedFailure | None]] = []
     for position, name in enumerate(table.column_names):
         try:
-            _signed_dictionary_indices(table.column(position)).to_pandas(types_mapper=types_mapper)
+            _signed_dictionary_indices(table.column(position), types_mapper).to_pandas(
+                types_mapper=types_mapper
+            )
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
@@ -354,7 +369,7 @@ def _convert(
     for attempt in range(2):
         converted = current if ignore_metadata else _label_free_meta(_projected_meta(current))
         try:
-            frame = _signed_dictionary_indices(converted).to_pandas(
+            frame = _signed_dictionary_indices(converted, types_mapper).to_pandas(
                 types_mapper=types_mapper, ignore_metadata=ignore_metadata
             )
             if ignore_metadata:
@@ -404,7 +419,11 @@ def arrow_to_series(
     current = array
     for attempt in range(2):
         try:
-            series = _signed_dictionary_indices(current).to_pandas(types_mapper=types_mapper)
+            signed = _signed_dictionary_indices(current, types_mapper)
+            series = signed.to_pandas(types_mapper=types_mapper)
+            if signed is not current:
+                # The rebuilt array has no field name; the source's name stays the Series name.
+                series.name = getattr(current, "_name", None)
             if attempt:
                 series.attrs[WIDENED_ATTR] = {name: str(array.type)}
             return series
@@ -422,7 +441,7 @@ def arrow_to_series(
     twin = failure.fresh if failure is not None else None
     if twin is not None:
         try:
-            _signed_dictionary_indices(array).to_pandas(types_mapper=types_mapper)
+            _signed_dictionary_indices(array, types_mapper).to_pandas(types_mapper=types_mapper)
         except _UNREPRESENTABLE as exc:
             retry_failure = _classify(exc)
             retry_original = exc

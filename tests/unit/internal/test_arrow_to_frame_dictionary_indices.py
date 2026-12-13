@@ -220,3 +220,44 @@ def test_c3_a_table_without_a_uint64_dictionary_is_returned_as_is() -> None:
         }
     )
     assert _signed_dictionary_indices(table) is table
+
+
+@pytest.mark.parametrize("source", ["table", "batch"])
+def test_c3_a_named_uint64_column_keeps_its_series_name(source: str) -> None:
+    def named(index_type: pa.DataType) -> pa.Array:
+        table = pa.table({"customer": _dictionary(index_type)})
+        return (table if source == "table" else table.to_batches()[0]).column(0)
+
+    got = arrow_to_series(named(pa.uint64()), on_unrepresentable=_refuse)
+    want = arrow_to_series(named(pa.int32()), on_unrepresentable=_refuse)
+    assert got.name == want.name == "customer"
+    pd.testing.assert_series_equal(got, want)
+    assert list(got.to_frame().columns) == ["customer"]
+
+
+def test_c3_a_named_uint64_column_keeps_its_frame_label() -> None:
+    table = pa.table({"customer": _dictionary(pa.uint64())})
+    twin = pa.table({"customer": _dictionary(pa.int32())})
+    got = arrow_to_frame(table, on_unrepresentable=_refuse)
+    pd.testing.assert_frame_equal(got, arrow_to_frame(twin, on_unrepresentable=_refuse))
+
+
+def test_c3_a_mapper_keyed_by_the_uint64_type_is_asked_about_the_source_type() -> None:
+    seen: list[pa.DataType] = []
+    claimed = pa.dictionary(pa.uint64(), pa.string())
+
+    def mapper(arrow_type: pa.DataType) -> pd.api.extensions.ExtensionDtype | None:
+        seen.append(arrow_type)
+        return pd.ArrowDtype(arrow_type) if arrow_type == claimed else None
+
+    table = pa.table({"u": _dictionary(pa.uint64()), "s": _dictionary(pa.int32())})
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, types_mapper=mapper)
+    assert claimed in seen
+    assert frame["u"].dtype == pd.ArrowDtype(claimed)
+    assert isinstance(frame["s"].dtype, pd.CategoricalDtype)
+
+
+def test_c3_arrow_dtype_mapper_keeps_the_uint64_index_type() -> None:
+    table = pa.table({"customer": _dictionary(pa.uint64())})
+    frame = arrow_to_frame(table, on_unrepresentable=_refuse, types_mapper=pd.ArrowDtype)
+    assert frame["customer"].dtype == pd.ArrowDtype(table.schema.field("customer").type)

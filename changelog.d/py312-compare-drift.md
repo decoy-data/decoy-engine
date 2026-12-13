@@ -1,4 +1,4 @@
-### Fixed (Python 3.12 stack keeps the Python 3.10 results, PF-1, 2026-12-13)
+### Fixed (Python 3.12 stack and 3.10 stack agree on two source reads, PF-1, 2026-12-13)
 
 On the Python 3.12.16 bundle stack (pyarrow 26) two source reads gave a different result from the 3.10 stack for the same input, and the zone fix keeps the 3.10 result. A zoned nanosecond timestamp near the 1677 or 2262 edge was refused as `source_date_unrepresentable`, because the zone offset came from pyarrow, which changed its time zone library between the two stacks. A dictionary column with unsigned 64-bit indices now converts on both stacks. On the 3.10 stack (pyarrow 24) it was refused as `source_column_unrepresentable`; pyarrow 26 converted it. The index is recast to int64 before the pandas conversion, so values and nulls are unchanged and both stacks give the result of a signed-index dictionary.
 
