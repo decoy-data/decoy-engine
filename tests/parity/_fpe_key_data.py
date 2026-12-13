@@ -70,7 +70,7 @@ def to_fpe(shape: Shape) -> Shape:
             values = [None if v is None else mapping[v] for v in src.column(column).to_pylist()]
             cols[column] = pa.array(values, pa.string())
         sources[table] = pa.table(cols)
-    return Shape(plan, shape.graph, sources)
+    return Shape(plan, shape.graph, sources, shape.unconfigured_column_policy)
 
 
 def key_columns(shape: Shape, strategy: str) -> set[tuple[str, str]]:

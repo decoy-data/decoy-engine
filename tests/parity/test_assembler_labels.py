@@ -32,7 +32,7 @@ from decoy_engine.plan._types import SeedEnvelope, TableSeed
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
-from tests._declared_schema import declare_rest
+from tests._declared_schema import UNDECLARED_ON_PURPOSE, declare_rest
 from tests.acceptance._f06_support import column as f06_column
 from tests.acceptance._f06_support import run as run_f06
 from tests.acceptance.test_f06_route_parity import _fk_cfg, _fk_sources
@@ -120,7 +120,7 @@ def test_a_swap_with_a_when_predicate_reads_the_field_name() -> None:
     """The gate `y == 20` is judged on the field `y` (the integers), not the column labelled `y`."""
     plan = ws.plan([("x", ws.seed("redact", when="y == 20"))])
     for run in (ws.run, ws.run_sequential):
-        out = run(plan, _swapped())
+        out = run(plan, _swapped(), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         assert out.column("x").to_pylist() == ["alpha", "REDACTED", "charlie"]
         assert out.column("y").to_pylist() == _KEEP
 
