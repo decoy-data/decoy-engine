@@ -42,6 +42,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
+from decoy_engine.internal.own_value import validator_identical as _is_identical
 from decoy_engine.validators._fold import CappedIndices, FoldResult, finding_index_cap, run_whole
 from decoy_engine.validators._params import numeric_param
 from decoy_engine.validators._scope import (
@@ -71,18 +72,6 @@ DEFAULT_MAX_IDENTICAL_RATIO = 0.02
 def identical_ratio_exceeds(identical: int, compared: int, max_ratio: float) -> bool:
     """True when own-row matches are a larger share of compared rows than ``max_ratio``."""
     return compared > 0 and identical / compared > max_ratio
-
-
-def _is_identical(src: Any, out: Any) -> bool:
-    """Canonical cell-identity compare (D3). Caller guarantees `src is not None`."""
-    if out is None:
-        return False  # value -> null is redaction, not a leak
-    if str(src) == str(out):
-        return True
-    try:
-        return float(src) == float(out)
-    except (TypeError, ValueError):
-        return False
 
 
 class _ColumnState:

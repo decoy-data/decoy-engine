@@ -1,0 +1,157 @@
+"""One meaning of "the row's own value" for a masking draw (NO-OWN-VALUE).
+
+A drawn value is the row's own value when either leak check would count the pair as identical:
+the post-run scan (`identical_rows`, the cell-identity authority) or the `leak_check` validator
+(`validator_identical`). `own_value_rows` is that union, so a draw that avoids it passes both.
+
+`canonical_key` maps a cell to a hashable key and `canonical_domain` groups the slots of a
+replacement set by key. Key equality is transitive. The union is not, so a small set must
+agree with the keys before it is drawn from (a later slice owns that pass).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any, TypeAlias
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+
+from decoy_engine.internal.cell_text import UnreadableCellError
+from decoy_engine.internal.identical_rows import identical_rows, row_of
+from decoy_engine.internal.pandas_compat import unwidened
+from decoy_engine.internal.pandas_missing import is_null_cell
+
+__all__ = [
+    "CanonicalKey",
+    "DomainKeys",
+    "canonical_domain",
+    "canonical_key",
+    "own_value_rows",
+    "validator_identical",
+]
+
+Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
+CanonicalKey: TypeAlias = float | str
+_UNREAD = object()
+
+
+def validator_identical(src: Any, out: Any) -> bool:
+    """Canonical cell-identity compare (D3). Caller guarantees `src is not None`."""
+    if out is None:
+        return False  # value -> null is redaction, not a leak
+    if str(src) == str(out):
+        return True
+    try:
+        return float(src) == float(out)
+    except (TypeError, ValueError):
+        return False
+
+
+def canonical_key(cell: object) -> CanonicalKey:
+    """The key of a non-null cell: its number when its text reads as one, else its text.
+
+    Bytes decode as strict UTF-8 first, so an ASCII endpoint keys like its integer label. NaN
+    and unparsable text keep their spelling. Equal keys are an equivalence, unlike the pair
+    rules.
+
+    Raises:
+        UnreadableCellError: Bytes that are not UTF-8. The text is fixed, so no cell reaches it."""
+    unreadable = False
+    text = ""
+    if isinstance(cell, (bytes, bytearray, memoryview)):
+        try:
+            text = bytes(cell).decode("utf-8")
+        except UnicodeDecodeError:
+            unreadable = True
+    else:
+        text = str(cell)
+    if unreadable:
+        raise UnreadableCellError
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    return text if number != number else number
+
+
+@dataclass(frozen=True)
+class DomainKeys:
+    """A replacement set grouped by canonical key.
+
+    `keys`: the distinct keys in first-seen order. `labels`: the distinct typed raw labels
+    (type and value, so `1`, `True` and `1.0` stay apart). `slots`: for each key the sorted
+    slot positions that hold it, with every duplicate slot kept as one draw weight. `size` is the
+    slot count."""
+
+    keys: tuple[CanonicalKey, ...]
+    labels: tuple[object, ...]
+    slots: dict[CanonicalKey, np.ndarray]
+    size: int
+
+    @property
+    def distinct(self) -> int:
+        return len(self.keys)
+
+
+def canonical_domain(values: Iterable[object]) -> DomainKeys:
+    """Group the slots of `values` by `canonical_key`. Raises as `canonical_key`."""
+    by_key: dict[CanonicalKey, list[int]] = {}
+    labels: dict[tuple[type, object], object] = {}
+    size = 0
+    for position, value in enumerate(values):
+        by_key.setdefault(canonical_key(value), []).append(position)
+        try:
+            labels.setdefault((type(value), value), value)
+        except TypeError:  # an unhashable label counts once per slot
+            labels[(type(value), position)] = value
+        size = position + 1
+    slots = {key: np.asarray(found, dtype=np.int64) for key, found in by_key.items()}
+    return DomainKeys(tuple(by_key), tuple(labels.values()), slots, size)
+
+
+def _listed(column: Column) -> list[object]:
+    column = unwidened(column)
+    return (
+        column.to_pylist() if isinstance(column, (pa.Array, pa.ChunkedArray)) else column.tolist()
+    )
+
+
+def _validator_cells(column: Column) -> list[object]:
+    try:
+        return _listed(column)
+    except (OverflowError, ValueError, pa.ArrowException):
+        pass
+    cells: list[object] = []
+    for i in range(len(column)):  # one unreadable cell must not decide the others
+        try:
+            cells.extend(_listed(row_of(column, i)))
+        except (OverflowError, ValueError, pa.ArrowException):
+            cells.append(_UNREAD)
+    return cells
+
+
+def _validator_rows(source: Column, drawn: Column) -> np.ndarray:
+    mask = np.zeros(len(source), dtype=bool)
+    pairs = zip(_validator_cells(source), _validator_cells(drawn), strict=True)
+    for i, (src, out) in enumerate(pairs):
+        if src is _UNREAD or out is _UNREAD or is_null_cell(src) or is_null_cell(out):
+            continue
+        try:
+            mask[i] = validator_identical(src, out)
+        except OverflowError:  # a huge integer with no float form is not equal to another
+            mask[i] = False
+    return mask
+
+
+def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
+    """True per row where `drawn` is that row's own `source` value under either leak check.
+
+    Nulls are never own. A pair the identity authority refuses is judged by the validator rule
+    alone. Neither refusal escapes.
+
+    Raises:
+        ValueError: The columns differ in length."""
+    return identical_rows(source, drawn) | _validator_rows(source, drawn)
