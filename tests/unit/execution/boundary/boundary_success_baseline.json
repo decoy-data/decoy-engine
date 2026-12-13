@@ -1,0 +1,1158 @@
+{
+ "ff_row_error_repaired": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": false,
+   "route_reason": "no_relationships"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": false,
+    "route_reason": "no_relationships"
+   }
+  },
+  "row_errors": [],
+  "sink_tables": {},
+  "table_kinds": {
+   "t": "mask"
+  },
+  "tables": {
+   "t": {
+    "field_metadata": {},
+    "metadata": {
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [],
+      "columns": [
+       {
+        "field_name": "d",
+        "metadata": null,
+        "name": "d",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       },
+       {
+        "field_name": "k",
+        "metadata": null,
+        "name": "k",
+        "numpy_type": "int64",
+        "pandas_type": "int64"
+       }
+      ],
+      "index_columns": []
+     }
+    },
+    "rows": {
+     "d": [
+      "2020-01-03",
+      "2020-01-01",
+      "2020-01-04",
+      "2020-01-06",
+      "2020-01-08",
+      "2020-01-06",
+      "2020-01-09",
+      "2020-01-05",
+      "2020-01-09",
+      "2020-01-12",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-13",
+      "2020-01-13",
+      "2020-01-18",
+      "2020-01-19",
+      "2020-01-21",
+      "2020-01-19",
+      "2020-01-22"
+     ],
+     "k": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+     ]
+    },
+    "schema": [
+     [
+      "d",
+      "string",
+      true
+     ],
+     [
+      "k",
+      "int64",
+      true
+     ]
+    ]
+   }
+  },
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
+ "ff_row_error_repaired_streamed": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": true,
+   "route_reason": "no_relationships"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "auto_chunk": {
+    "chunk_count": 3,
+    "chunk_size_rows": 8,
+    "input": {
+     "mode": "resident",
+     "reason": "resident_source"
+    },
+    "lane": "dispatcher",
+    "lane_reason": null,
+    "mode": "chunked",
+    "native_threads": 1,
+    "output": {
+     "byte_cut_row_groups": 0,
+     "held_back_chunks": 0,
+     "mode": "streamed",
+     "reason": "eligible",
+     "row_groups": 1,
+     "spilled_chunks": 0
+    },
+    "reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
+    "source_rows": 20,
+    "threshold_rows": 10
+   },
+   "chunked_route": {
+    "columns": [
+     {
+      "calls": 3,
+      "column": "d",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "rust_companion",
+      "strategy": "date_shift"
+     },
+     {
+      "calls": 3,
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "arrow_python",
+      "strategy": "passthrough"
+     }
+    ],
+    "decline_records": [
+     {
+      "code": "index_ext_unavailable",
+      "column": null,
+      "table": "t",
+      "table_wide": true
+     }
+    ],
+    "native_admitted": false,
+    "pandas_read_passthrough": [],
+    "reroute_reason": "index_extension_unavailable",
+    "strategy_branch_calls": {},
+    "table": "t"
+   },
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": true,
+    "route_reason": "no_relationships"
+   }
+  },
+  "row_errors": [],
+  "sink_tables": {
+   "t": {
+    "field_metadata": {},
+    "metadata": {},
+    "rows": {
+     "d": [
+      "2020-01-03",
+      "2020-01-01",
+      "2020-01-04",
+      "2020-01-06",
+      "2020-01-08",
+      "2020-01-06",
+      "2020-01-09",
+      "2020-01-05",
+      "2020-01-09",
+      "2020-01-12",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-11",
+      "2020-01-13",
+      "2020-01-13",
+      "2020-01-18",
+      "2020-01-19",
+      "2020-01-21",
+      "2020-01-19",
+      "2020-01-22"
+     ],
+     "k": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+     ]
+    },
+    "schema": [
+     [
+      "d",
+      "string",
+      true
+     ],
+     [
+      "k",
+      "int64",
+      true
+     ]
+    ]
+   }
+  },
+  "table_kinds": {
+   "t": "mask"
+  },
+  "tables": {},
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
+ "mixed_declines_at_run_time": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": false,
+   "route_reason": "mixed_runtime_declined:generation-shape-unsupported"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "auto_chunk": {
+    "chunk_count": null,
+    "chunk_size_rows": 7,
+    "mode": "full_frame",
+    "reason": "generate-kind table(s) people present; chunked execution masks existing data and has no generation mode; chunked_relationships_unsupported: configs with FK relationships cannot run chunked (resolving a child key reads the whole parent frame)",
+    "source_rows": 40,
+    "threshold_rows": 1
+   },
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": false,
+    "route_reason": "mixed_runtime_declined:generation-shape-unsupported"
+   },
+   "generation_route": {
+    "declines": [],
+    "route": "resident"
+   },
+   "post_scan_integrity": {
+    "keys": [
+     {
+      "baseline": "no_source",
+      "bounded": true,
+      "codes": [],
+      "columns": [
+       "id"
+      ],
+      "kind": "primary",
+      "output": {
+       "duplicate_excess": 0,
+       "null_key_rows": 0,
+       "rows": 5
+      },
+      "parent": [],
+      "source": {
+       "duplicate_excess": 0,
+       "null_key_rows": 0,
+       "rows": 0
+      },
+      "status": "checked",
+      "table": "people"
+     },
+     {
+      "baseline": "measured",
+      "bounded": true,
+      "codes": [],
+      "columns": [
+       "person_id"
+      ],
+      "kind": "foreign",
+      "output": {
+       "null_key_rows": 0,
+       "orphan_distinct_keys": 0,
+       "orphan_rows": 0,
+       "rows": 40
+      },
+      "parent": [
+       "people"
+      ],
+      "source": {
+       "null_key_rows": 0,
+       "orphan_distinct_keys": 0,
+       "orphan_rows": 0,
+       "rows": 40
+      },
+      "status": "checked",
+      "table": "accounts"
+     }
+    ],
+    "schema_version": "post-scan-integrity/v3",
+    "verdict": {
+     "blocking": false,
+     "codes": [],
+     "warnings": []
+    }
+   },
+   "unified_slice_decline": {
+    "code": "fk_relationship",
+    "column": null,
+    "strategy": null,
+    "table": "accounts",
+    "table_wide": true
+   }
+  },
+  "row_errors": [],
+  "table_kinds": {
+   "accounts": "mask",
+   "people": "generate"
+  },
+  "tables": {
+   "accounts": {
+    "field_metadata": {},
+    "metadata": {
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [],
+      "columns": [
+       {
+        "field_name": "person_id",
+        "metadata": null,
+        "name": "person_id",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       },
+       {
+        "field_name": "email",
+        "metadata": null,
+        "name": "email",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       },
+       {
+        "field_name": "note",
+        "metadata": null,
+        "name": "note",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       }
+      ],
+      "index_columns": []
+     }
+    },
+    "rows": {
+     "email": [
+      "c473d599f4dc0d303b72e655448c91959c7ba053b7428e2c3a392601778dbbf1",
+      "6807eb4dd116fe087900ee13ebfaec28b7d1165993208dbcb8d5701f4094ea33",
+      "96c4aa85c18841060bfb519b7c05a878c24b0d4fc5c2dfcbe04b650382b227c3",
+      "cbd9b6b1e9ecf3c2d3d15f9ceddb65f0c96d2e8fda4f5949bf717dd15ad02db8",
+      "e2e2807b7cd3c5d26f83e71bd25d0d4e8d2a0a6acb0ef57de08a762ab6470d74",
+      "9198229a97291b396699909050310ef1cd0063298094a70dfd330c2cce907bed",
+      "23150d5b445c3b22104ca1da87de2b8320932d54f3a67ae9c4bd47a44b616510",
+      "bd267d5ba6ba346dbd805f73896b9b03953c1af6cf73d36c292730f75631c83f",
+      "91f986a2e9af7fab7a3d204ce30c118808ddcfa77053279af7ffc0f823ddfda1",
+      "170219b901c634f3008073b59e9eaecf08592627e55debadefa905890d6da972",
+      "90a2f4e2f57d1f9518447d47184890445070341e0715ca92912a3e3618c5b00b",
+      "f58c68eb0d3616f0d3d76debf659d15705d2215b76703aeac7a924b077cd5d31",
+      "4e944acc8a8604e61764bda007da13f12585911fead8a945d1a567d2724d7c80",
+      "2b2c9143a2f17e958f5a96564c1f8ffa041b744a394c3bb62131ab6fe6ec6ef2",
+      "ddbf8659b93e0bf4e21aaac97800d01ec3422196fd40bb0af20c3373ceed7bb0",
+      "3867d8729143c4fc7a6c1e87b03586f48a550a7e02112d317eb4a678f2346fe4",
+      "3e7cd26976aece9cc3467014d9550dd8bc9ddf7544e6fc13b63b9b461b2ff626",
+      "872cccd36b699df54d7f8c0d985949d206939dc5716e9492a18e9722996e0c4a",
+      "6f5a7e7cac194780691a0e352b4d07f9807da7c9c721b5d0e82d82b7f40d32a9",
+      "812a0113acd01733e5c274d75fcd8614188d631aac5dd0dc67cee9fbd6d3aea2",
+      "94788a4011520e72c0ec76b6643ef44654bb6a694329e46dcf24f6e6975e0c4a",
+      "df9fa3c1ce372eb9e9818689dee3d2f696364f3496458946b4186bf2aaf49a7f",
+      "7ea61d094fb7c5f8a26375e1191e86521d0bc9ee0b89c76adc58d53c835d6ea3",
+      "390112bd58501ccc606a51683460c8ef0afb983701334a739c6e346b2d0bbc9d",
+      "5c70fa7120456a073eedea0ad22c27b8cc8e38cff4943e3bcb4bd0a006c9dce5",
+      "c7d74568b74619dc0275719b945de68530de4fc6b2e355c6c582248b616de35a",
+      "761cfaaa342d405d9aedf40c7faa934c7fd00514c58505178fedf0a727e9a562",
+      "e26cc1ca6ee60134e354178075c8e23c72fce8bc59047710d8ad82381e0078e5",
+      "320380d3e76d4ec7fbdb1c1a50ed7ac1f533a22c1061eec4ebce9cd19e22bf33",
+      "45382b2416ba813fd44f84938170f730c8b68e0b435635b45b1bfe00307e3988",
+      "7cb8059a88a14a2da8bc97816db45b7e3b6dcefb055b3be2e74bceca1ffa34a0",
+      "10b149fca242130512b724c01086b1822c7972f765611b0b150cf6fbcbefd79c",
+      "ce3f8a8ff7c1e7c85176def156f41f457bbadeb4cf741c057391648d73078290",
+      "b51235301f300b6b4a459ea7453a8d5bcbdebd76fca14ffea41396a2bce99ae1",
+      "4a3917261ca386c2c481b59db9e610239b093f436bfdae955e6f1624a582fd0e",
+      "65124c92482ee6fa8f577dfe37d9034936aa83a0c0fc05241297a03968f4e60f",
+      "296a21ef3b0c296bd1987908e98bf220d4e0695aa149f836dab40dd9bdab692f",
+      "38d94aae58f44e544e08a6f88a26923ce3227cbc9bb25b172c5edfad81720b08",
+      "ff76deaeef78b447238409e082247bb3196d0fbdbdf44e1673b1610d45334698",
+      "2e0ef302277d0cc88ac3ee27bfb41999889bd38d7e69af2f73c1037e631e4400"
+     ],
+     "note": [
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED"
+     ],
+     "person_id": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    "schema": [
+     [
+      "person_id",
+      "string",
+      true
+     ],
+     [
+      "email",
+      "string",
+      true
+     ],
+     [
+      "note",
+      "string",
+      true
+     ]
+    ]
+   },
+   "people": {
+    "field_metadata": {},
+    "metadata": {
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       },
+       {
+        "field_name": "tier",
+        "metadata": null,
+        "name": "tier",
+        "numpy_type": "object",
+        "pandas_type": "unicode"
+       }
+      ],
+      "index_columns": []
+     }
+    },
+    "rows": {
+     "id": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ],
+     "tier": [
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "schema": [
+     [
+      "id",
+      "string",
+      true
+     ],
+     [
+      "tier",
+      "string",
+      true
+     ]
+    ]
+   }
+  },
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
+ "mixed_success": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "mixed",
+   "loaded_fully_in_memory": true,
+   "outputs_streamed": false,
+   "route_reason": "mixed_generate_mask_chunked"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "mixed",
+    "loaded_fully_in_memory": true,
+    "outputs_streamed": false,
+    "route_reason": "mixed_generate_mask_chunked"
+   },
+   "generation_route": {
+    "declines": [],
+    "route": "resident"
+   },
+   "mixed_route": {
+    "edge": {
+     "child_column": "person_id",
+     "child_table": "accounts",
+     "orphan_policy": "preserve",
+     "parent_column": "id",
+     "parent_table": "people"
+    },
+    "mask_tables": {
+     "accounts": {
+      "auto_chunk": {
+       "lane": "dispatcher",
+       "lane_reason": null,
+       "native_threads": 1
+      },
+      "chunked_route": {
+       "columns": [
+        {
+         "calls": 6,
+         "column": "person_id",
+         "executed_backend": "pandas_oracle",
+         "planned_backend": "arrow_python",
+         "strategy": "passthrough"
+        },
+        {
+         "calls": 6,
+         "column": "email",
+         "executed_backend": "pandas_oracle",
+         "planned_backend": "rust_companion",
+         "strategy": "hash"
+        },
+        {
+         "calls": 6,
+         "column": "note",
+         "executed_backend": "pandas_oracle",
+         "planned_backend": "arrow_python",
+         "strategy": "redact"
+        }
+       ],
+       "decline_records": [
+        {
+         "code": "crypto_ext_unavailable",
+         "column": null,
+         "table": "accounts",
+         "table_wide": true
+        }
+       ],
+       "native_admitted": false,
+       "pandas_read_passthrough": [],
+       "reroute_reason": "crypto_extension_unavailable",
+       "strategy_branch_calls": {},
+       "table": "accounts"
+      }
+     }
+    },
+    "output": {
+     "mode": "resident",
+     "reason": "no_sink"
+    }
+   },
+   "post_scan_integrity": {
+    "keys": [
+     {
+      "baseline": "no_source",
+      "bounded": true,
+      "codes": [],
+      "columns": [
+       "id"
+      ],
+      "kind": "primary",
+      "output": {
+       "duplicate_excess": 0,
+       "null_key_rows": 0,
+       "rows": 5
+      },
+      "parent": [],
+      "source": {
+       "duplicate_excess": 0,
+       "null_key_rows": 0,
+       "rows": 0
+      },
+      "status": "checked",
+      "table": "people"
+     },
+     {
+      "baseline": "measured",
+      "bounded": true,
+      "codes": [],
+      "columns": [
+       "person_id"
+      ],
+      "kind": "foreign",
+      "output": {
+       "null_key_rows": 0,
+       "orphan_distinct_keys": 0,
+       "orphan_rows": 0,
+       "rows": 40
+      },
+      "parent": [
+       "people"
+      ],
+      "source": {
+       "null_key_rows": 0,
+       "orphan_distinct_keys": 0,
+       "orphan_rows": 0,
+       "rows": 40
+      },
+      "status": "checked",
+      "table": "accounts"
+     }
+    ],
+    "schema_version": "post-scan-integrity/v3",
+    "verdict": {
+     "blocking": false,
+     "codes": [],
+     "warnings": []
+    }
+   }
+  },
+  "row_errors": [],
+  "table_kinds": {
+   "accounts": "mask",
+   "people": "generate"
+  },
+  "tables": {
+   "accounts": {
+    "field_metadata": {},
+    "metadata": {},
+    "rows": {
+     "email": [
+      "c473d599f4dc0d303b72e655448c91959c7ba053b7428e2c3a392601778dbbf1",
+      "6807eb4dd116fe087900ee13ebfaec28b7d1165993208dbcb8d5701f4094ea33",
+      "96c4aa85c18841060bfb519b7c05a878c24b0d4fc5c2dfcbe04b650382b227c3",
+      "cbd9b6b1e9ecf3c2d3d15f9ceddb65f0c96d2e8fda4f5949bf717dd15ad02db8",
+      "e2e2807b7cd3c5d26f83e71bd25d0d4e8d2a0a6acb0ef57de08a762ab6470d74",
+      "9198229a97291b396699909050310ef1cd0063298094a70dfd330c2cce907bed",
+      "23150d5b445c3b22104ca1da87de2b8320932d54f3a67ae9c4bd47a44b616510",
+      "bd267d5ba6ba346dbd805f73896b9b03953c1af6cf73d36c292730f75631c83f",
+      "91f986a2e9af7fab7a3d204ce30c118808ddcfa77053279af7ffc0f823ddfda1",
+      "170219b901c634f3008073b59e9eaecf08592627e55debadefa905890d6da972",
+      "90a2f4e2f57d1f9518447d47184890445070341e0715ca92912a3e3618c5b00b",
+      "f58c68eb0d3616f0d3d76debf659d15705d2215b76703aeac7a924b077cd5d31",
+      "4e944acc8a8604e61764bda007da13f12585911fead8a945d1a567d2724d7c80",
+      "2b2c9143a2f17e958f5a96564c1f8ffa041b744a394c3bb62131ab6fe6ec6ef2",
+      "ddbf8659b93e0bf4e21aaac97800d01ec3422196fd40bb0af20c3373ceed7bb0",
+      "3867d8729143c4fc7a6c1e87b03586f48a550a7e02112d317eb4a678f2346fe4",
+      "3e7cd26976aece9cc3467014d9550dd8bc9ddf7544e6fc13b63b9b461b2ff626",
+      "872cccd36b699df54d7f8c0d985949d206939dc5716e9492a18e9722996e0c4a",
+      "6f5a7e7cac194780691a0e352b4d07f9807da7c9c721b5d0e82d82b7f40d32a9",
+      "812a0113acd01733e5c274d75fcd8614188d631aac5dd0dc67cee9fbd6d3aea2",
+      "94788a4011520e72c0ec76b6643ef44654bb6a694329e46dcf24f6e6975e0c4a",
+      "df9fa3c1ce372eb9e9818689dee3d2f696364f3496458946b4186bf2aaf49a7f",
+      "7ea61d094fb7c5f8a26375e1191e86521d0bc9ee0b89c76adc58d53c835d6ea3",
+      "390112bd58501ccc606a51683460c8ef0afb983701334a739c6e346b2d0bbc9d",
+      "5c70fa7120456a073eedea0ad22c27b8cc8e38cff4943e3bcb4bd0a006c9dce5",
+      "c7d74568b74619dc0275719b945de68530de4fc6b2e355c6c582248b616de35a",
+      "761cfaaa342d405d9aedf40c7faa934c7fd00514c58505178fedf0a727e9a562",
+      "e26cc1ca6ee60134e354178075c8e23c72fce8bc59047710d8ad82381e0078e5",
+      "320380d3e76d4ec7fbdb1c1a50ed7ac1f533a22c1061eec4ebce9cd19e22bf33",
+      "45382b2416ba813fd44f84938170f730c8b68e0b435635b45b1bfe00307e3988",
+      "7cb8059a88a14a2da8bc97816db45b7e3b6dcefb055b3be2e74bceca1ffa34a0",
+      "10b149fca242130512b724c01086b1822c7972f765611b0b150cf6fbcbefd79c",
+      "ce3f8a8ff7c1e7c85176def156f41f457bbadeb4cf741c057391648d73078290",
+      "b51235301f300b6b4a459ea7453a8d5bcbdebd76fca14ffea41396a2bce99ae1",
+      "4a3917261ca386c2c481b59db9e610239b093f436bfdae955e6f1624a582fd0e",
+      "65124c92482ee6fa8f577dfe37d9034936aa83a0c0fc05241297a03968f4e60f",
+      "296a21ef3b0c296bd1987908e98bf220d4e0695aa149f836dab40dd9bdab692f",
+      "38d94aae58f44e544e08a6f88a26923ce3227cbc9bb25b172c5edfad81720b08",
+      "ff76deaeef78b447238409e082247bb3196d0fbdbdf44e1673b1610d45334698",
+      "2e0ef302277d0cc88ac3ee27bfb41999889bd38d7e69af2f73c1037e631e4400"
+     ],
+     "note": [
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED"
+     ],
+     "person_id": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    "schema": [
+     [
+      "person_id",
+      "string",
+      true
+     ],
+     [
+      "email",
+      "string",
+      true
+     ],
+     [
+      "note",
+      "string",
+      true
+     ]
+    ]
+   },
+   "people": {
+    "field_metadata": {},
+    "metadata": {},
+    "rows": {
+     "id": [
+      "0",
+      "1",
+      "2",
+      "3",
+      "4"
+     ]
+    },
+    "schema": [
+     [
+      "id",
+      "string",
+      true
+     ]
+    ]
+   }
+  },
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ },
+ "stream_no_fk": {
+  "execution": {
+   "eviction": "none",
+   "execution_mode": "full_frame",
+   "loaded_fully_in_memory": false,
+   "outputs_streamed": true,
+   "route_reason": "chunked_admitted"
+  },
+  "execution_extra_keys": [],
+  "execution_plan": null,
+  "fidelity_reports": null,
+  "quality_metrics": {
+   "auto_chunk": {
+    "chunk_count": 3,
+    "chunk_size_rows": 8,
+    "input": {
+     "mode": "lazy",
+     "reason": "eligible",
+     "source_max_row_group_rows": 20,
+     "source_row_groups": 1
+    },
+    "lane": "dispatcher",
+    "lane_reason": null,
+    "mode": "chunked",
+    "native_threads": 1,
+    "output": {
+     "byte_cut_row_groups": 0,
+     "held_back_chunks": 0,
+     "mode": "streamed",
+     "reason": "eligible",
+     "row_groups": 3,
+     "spilled_chunks": 0
+    },
+    "reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, with chunk-stable dtypes; the run requires streaming, so the auto-chunk size threshold does not apply.",
+    "source_rows": 20,
+    "threshold_rows": 10
+   },
+   "chunked_route": {
+    "columns": [
+     {
+      "calls": 3,
+      "column": "p",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "arrow_python",
+      "strategy": "passthrough"
+     },
+     {
+      "calls": 3,
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "arrow_python",
+      "strategy": "redact"
+     },
+     {
+      "calls": 3,
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "arrow_python",
+      "strategy": "truncate"
+     },
+     {
+      "calls": 3,
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "planned_backend": "rust_companion",
+      "strategy": "hash"
+     }
+    ],
+    "decline_records": [
+     {
+      "code": "crypto_ext_unavailable",
+      "column": null,
+      "table": "t",
+      "table_wide": true
+     }
+    ],
+    "native_admitted": false,
+    "pandas_read_passthrough": [],
+    "reroute_reason": "crypto_extension_unavailable",
+    "strategy_branch_calls": {},
+    "table": "t"
+   },
+   "execution": {
+    "eviction": "none",
+    "execution_mode": "full_frame",
+    "loaded_fully_in_memory": false,
+    "outputs_streamed": true,
+    "route_reason": "chunked_admitted"
+   }
+  },
+  "row_errors": [],
+  "sink_tables": {
+   "t": {
+    "field_metadata": {},
+    "metadata": {},
+    "rows": {
+     "h": [
+      "de54eee97f680f372d7cc7abd6f3b2d57367b5687d2451fd8a1e4f7ba7a98ff2",
+      "975c6862a5681040cf2de3e0b232667ebcc7b6b54c8489e3d53bbabe4b050be5",
+      "63688c8981ae2324e05af30db74d223638ecf5e3535c4264b874072975b94da5",
+      "3adcd2e85b9daf013984691d2a31a6022bf96127a555808a95f5b77d185f63d4",
+      "6331b922121d0bbf056f50f00096256e5ca515076840efa28fb316731d29c394",
+      "b309dbeb0903248c29b14b3ba942f19ae06a1a3199feea7a0268438b271efa5a",
+      "90a9d9f2d38984a3c2c8cc4bb9f4fef2379e93b86f5812a0a38cc5a2e8232e42",
+      "584f440be8e740907e1420c83cdbbb24c0d526617af587c8685d44a603809ec3",
+      "779dd1b1dee54e152983784daf05ad62280692254c535731885e321ba62fd40e",
+      "6b1136f02d81975bad4b5607577225dfcf6f82c83505e94bb6b0c40949ab22d0",
+      "290e9fb330429a85168b0b58b84a3e67b0b27fe01508ba96ac9054c145462027",
+      "0f1ec1a9fc537bb35d83c264eb3704002341b8b4bfab701d10404fb322793ab5",
+      "9ad7c0e697ec495ca7cae2c477b6da1912aca382d98d75ebc695eab1d2c244fa",
+      "aa1dceb0b83fc09670e0dfcad0d8b60600b89a006e1f65768fb1b9bb1a77b337",
+      "cd999137a726b020411c35bec4bd8c3804dff4bd4b5993bd99b9c87089ec850b",
+      "22906bf8bcb95a5b809c6d056284de8c09501a7bd62eef206cd10b7827a09bd5",
+      "c39703ac71d73d84d8759555b045ecb80a8d088360daafb495c6abdec0c98e27",
+      "dd0f7aaaa9ca349dc1acdc9cbce113f682eb0441ebbd4601cf4e0491d1b14d92",
+      "d9bbded136f9ab7c09d1c6a58b76ebbc1a4367494ba10c4ebdf7a02f539ccb1e",
+      "259b1c269646e0b2811c1422c2ec10ada82c25fb19f2161ed99ca205c43d536e"
+     ],
+     "p": [
+      "x0",
+      "x1",
+      "x2",
+      "x3",
+      "x4",
+      "x5",
+      "x6",
+      "x7",
+      "x8",
+      "x9",
+      "x10",
+      "x11",
+      "x12",
+      "x13",
+      "x14",
+      "x15",
+      "x16",
+      "x17",
+      "x18",
+      "x19"
+     ],
+     "r": [
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED",
+      "REDACTED"
+     ],
+     "tr": [
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc",
+      "abc"
+     ]
+    },
+    "schema": [
+     [
+      "p",
+      "string",
+      true
+     ],
+     [
+      "r",
+      "string",
+      true
+     ],
+     [
+      "tr",
+      "string",
+      true
+     ],
+     [
+      "h",
+      "string",
+      true
+     ]
+    ]
+   }
+  },
+  "table_kinds": {
+   "t": "mask"
+  },
+  "tables": {},
+  "volatile_structure": {
+   "boundary_conversion_ms": "float",
+   "timing_count_positive": true,
+   "timings": "tuple"
+  },
+  "warnings": []
+ }
+}

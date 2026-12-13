@@ -151,11 +151,14 @@ def two_tables(tmp: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
     return cfg, tables
 
 
-def bad_date_table(tmp: Path, *, quarantine: Path | None) -> tuple[dict[str, Any], pa.Table]:
+def bad_date_table(
+    tmp: Path, *, quarantine: Path | None, repaired: bool = False
+) -> tuple[dict[str, Any], pa.Table]:
     """One date_shift column with a single unparseable cell: a row error the job either
     fails on or, with quarantine on, routes to the quarantine file."""
     values = [f"2020-01-{1 + i % 28:02d}" for i in range(N)]
-    values[7] = "not-a-date"
+    if not repaired:
+        values[7] = "not-a-date"
     table = pa.table({"d": pa.array(values), "k": pa.array(range(N))})
     raw: dict[str, Any] = {
         "version": 2,
@@ -949,6 +952,7 @@ def f_row_error_fails_closed(tmp: Path) -> dict[str, Any]:
         _, exc = _attempt(lambda: _go(cfg, {"t": table}, sink=sink, unified_slice_enabled=False))
         doc = _trace(exc, sink, out)
         doc["record_count"] = len(getattr(exc, "records", ()) or ())
+        doc["records"] = _record_list(exc)
         return doc
 
 
@@ -967,7 +971,16 @@ def f_row_error_fails_closed_streamed(tmp: Path) -> dict[str, Any]:
         )
         doc = _trace(exc, sink, out)
         doc["record_count"] = len(getattr(exc, "records", ()) or ())
+        doc["records"] = _record_list(exc)
         return doc
+
+
+def _record_list(exc: BaseException | None) -> list[dict[str, Any]]:
+    """The ordered row-error records a failure carries: where each one is, never a value."""
+    return [
+        {"table": r.table, "column": r.column, "row_index": r.row_index, "trigger": r.trigger}
+        for r in (getattr(exc, "records", ()) or ())
+    ]
 
 
 def f_lazy_not_materialized_on_reject(tmp: Path) -> dict[str, Any]:

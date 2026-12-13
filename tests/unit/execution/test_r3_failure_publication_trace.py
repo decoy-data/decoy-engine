@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from tests.unit.execution import _r3_scenarios as sc
+from tests.unit.execution.boundary._compare import assert_same_result
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -46,7 +47,7 @@ def test_write_baseline(tmp_path: Path) -> None:
 def test_failure_and_publication_trace_is_unchanged(name: str, tmp_path: Path) -> None:
     baseline = _load()
     assert name in baseline, "baseline missing; it must come from the pre-extraction tree"
-    assert sc.failure_snapshot(name, tmp_path) == baseline[name]
+    assert_same_result(sc.failure_snapshot(name, tmp_path), baseline[name])
 
 
 # ---------------------------------------------------------------------------

@@ -348,6 +348,14 @@
   },
   "published_files": [],
   "record_count": 1,
+  "records": [
+   {
+    "column": "d",
+    "row_index": 7,
+    "table": "t",
+    "trigger": "format_error"
+   }
+  ],
   "sink_calls": [],
   "sink_dir_exists": false,
   "source_loader_calls": null
@@ -361,6 +369,14 @@
   },
   "published_files": [],
   "record_count": 1,
+  "records": [
+   {
+    "column": "d",
+    "row_index": 7,
+    "table": "t",
+    "trigger": "format_error"
+   }
+  ],
   "sink_calls": [
    "abort"
   ],
