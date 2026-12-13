@@ -533,7 +533,7 @@ cusip/v1  address/v1  locality/v1  person/v1  provider/v1
 composite/v1  custom/v1   ... (every disguise spec)
 subset-manifest/v1         decoy-run-result/v1
 decoy-record/v1            sample-run/v1         decoy-library-export/v1
-decoy-job-log/v1
+decoy-job-log/v1         cli-evidence/v1
 scan-set/v1             scan-diff/v1
 decoy-resume-run/v1    decoy-resume-table/v1
 lock/v1
@@ -583,13 +583,15 @@ samples (the v1 sample and its cross-minor variants) are in `tests/integration/c
 `decoy-record/v1` is the envelope of the local record library (`decoy_engine.records`): kind, payload tag, a
 content-addressed `id` (SHA-256 of the canonical envelope without `id`, parsed first so a reformatted file keeps
 its id), `payload_digest`, closed `labels`, typed `links`, and the payload. The kind registry owns each kind's payload
-tag and models: `evidence` (`cli-local-1`, the CLI manifest), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
+tag and models: `evidence` (`cli-evidence/v1`, the CLI manifest; the older `cli-local-1` is read as an exact alias), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
 (metadata of a `--sample N` run, never rows), `scan-set` (`scan-set/v1`, the engine's `ScanSetCore`), and the reserved `publication` and `checkpoint`. A record of a
 kind or payload major this version does not know is returned as an opaque record or as `RecordNeedsNewer`, never
 dropped. A default export withholds such a record (its id goes in the header's `withheld_records`); `keep_paths` copies it byte for byte. `decoy-library-export/v1` is the JSON Lines export format and
 `decoy-job-log/v1` the header of a job log. Corpus samples are in `tests/integration/compat_corpus/records/`.
 
-The `evidence` payload (`cli-local-1`) also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
+The `evidence` payload (`cli-evidence/v1`) is written under that tag from PRE-FREEZE E4b on. A record stored under the older tag `cli-local-1` stays valid: the kind lists it as an exact read alias, so it keeps its bytes and id and still decodes. The alias makes it eligible for a default export, which strips its paths. A record whose payload does not fit the write model (for example one with an extra key) is still withheld and listed in `withheld_records`. The alias is an exact string match, not a family match. The manifest's own `schema_version` must equal the tag on the envelope, so a new record carries `cli-evidence/v1` in both places, and `records.build("evidence")` refuses an inner `cli-local-1`. A reader needs an engine with E4b to read a `cli-evidence/v1` record, so a CLI or platform that reads new records must pin that engine or a later one. The `cli-local-1` sample names below are stored corpus files; the `cli-evidence/v1` manifest sits beside them.
+
+The payload also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
 
 It also accepts the optional `scan_baseline` member (SCAN-CHECKS B-1): the `FileFingerprint` shape (`path`, `fingerprint`, `fingerprint_method`, `size_bytes`) of the baseline file the pipeline points at, hashed at run start. The fingerprint is `null` when the file could not be read. Absent stays absent, so the `manifest_hash` of a run with no baseline is unchanged, and `scan_baseline/path` is a path field in a default export. A reader from before this change refuses the key, so the CLI writes it only after it pins the engine that reads it. The sample is `evidence-cli-local-1-baseline.json`.
 
@@ -1551,8 +1553,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   refused at load, before any row is read, where it used to run on sm's 0.211. A model that is
   absent or incompatible keeps its own earlier reason. `text_redact` and `text_mask` `ner` columns
   read no rate and are not refused for any model name.
-- **CLI:** verb names, flag names, and the exit-code contract (0 ok, 1
-  validation/usage, 2 deprecated-shim, 3 runtime).
+- **CLI:** verb names, flag names, and the exit-code contract. The CLI owns the exit-code
+  table (the "Exit codes" section of its README and `decoy explain exit-codes`); the engine
+  does not restate the integers.
 - **Config:** the `pipeline.yaml` schema. An old config must keep validating and
   running, or be deprecated through §4.4.
 
@@ -1866,6 +1869,26 @@ unregister_faker_provider
 widened_columns
 ```
 
+### 3.7 What can change in 1.x (the contract notice)
+
+**(a) What can change in a 1.x release, with no deprecation window.**
+
+- The per-route metrics blocks of the run result (the `quality_metrics` keys a route writes, such as
+  `out_of_core_<strategy>` and `sequential_<strategy>`) are not a stable contract.
+- The reported route value may change. `chunked` may be added and `mixed` may be removed.
+- New `when:` functions use call syntax and add no reserved word.
+
+**(b) What stays promised.**
+
+- The nine held `when:` words (`null`, `true`, `false`, `between`, `like`, `ilike`, `matches`, `startswith`,
+  `endswith`) stay reserved and case-sensitive. A new infix word needs a 2.0 or one of these nine.
+- `execution_mode="sequential"` is deprecated. It is still supported in 1.x, and its removal follows the
+  deprecation path of section 4.4.
+
+Reason code renames are listed in section 1, and the exit codes are in the CLI table named in
+section 3.4. The CLI repository's `docs/release/versioning.md` ("Public surface (the contract MAJOR protects)",
+items 6 and 7 of its list of what is not stable) holds the CLI half of this notice and follows these route names.
+
 ## 4. The rules for adding a feature without breaking anyone
 
 ### 4.1 Additive-only public surface
@@ -1893,7 +1916,7 @@ The `pre-scan scan` → `pre-scan analyze` rename is the template. To retire or 
 public surface:
 
 1. Keep the old surface working as a shim.
-2. Emit a `DeprecationWarning` to stderr (CLI: exit code 2 lane).
+2. Emit a `DeprecationWarning` to stderr (CLI: the exit code follows the CLI exit-code table, see section 3.4).
 3. Hold it for **at least one minor release.**
 4. Document the removal target version.
 5. Add a `CHANGELOG.md` entry (Keep-a-Changelog).

@@ -9,9 +9,9 @@ Arrow field name, a detector or validator name, a namespace), checks that the in
 (exception class and the site's `code:` prefix), and then checks every surface of the raised
 error and of the translated exception.
 
-Needs the compiled companion, so it lives in `tests/native`: the `core-companion-present` job
+Needs the compiled companion, so it lives in `tests/native`: the `core-companion-native-dir` job
 of `native-companion.yml` runs that whole directory with the companion built, and a companion
-that failed to load fails the earlier `--require-companion` steps of the same job. The module
+that failed to load fails the `--require-companion` steps of `core-companion-present`. The module
 skips without the companion for the companion-less regression lane. Locally, run it in the
 lock-faithful venv (`venv-native-lock`): the gate venvs do not install the companion.
 """
