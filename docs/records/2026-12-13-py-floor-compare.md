@@ -30,7 +30,7 @@ The A, B and C groups of the first compare (`run.sh`), `tests/native/`, and the 
 | `tests/native/` (not serial, `-n 4`) | 8483 passed, 4 failed, 9 skipped, 8 xfailed | 8479 passed, 9 skipped, 8 xfailed |
 | `tests/native/` (serial) | 3 passed | 3 passed |
 | A | 33 failed, 3184 passed | 29 failed, 3188 passed |
-| `core-companion-present` | see the end of this record | see the end of this record |
+| `core-companion-present` (21 steps) | 19 steps green; the `tests/native` step has the 4 list view failures; the Mimesis step fails | 20 steps green; the Mimesis step fails |
 
 The two named acceptance files, `tests/native/test_unconfigured_passthrough_types.py` and `tests/native/test_chunked_entry_rev9_shapes.py`, were run first on the unchanged tree: 44 failed and 874 passed on the 3.12 stack, 910 passed on the 3.10 stack. After the fixes below, 4 of the 44 still fail on 3.12 (the list view cases, difference 4) and 40 pass. The 3.10 stack still passes all of them.
 
@@ -51,6 +51,10 @@ The two named acceptance files, `tests/native/test_unconfigured_passthrough_type
 | AT-PF1b | The Europe/London, America/New_York and +05:30 `ts_ns` edge columns, run through `run_mask_chunked` (native and oracle routes, configured and unconfigured) and the public oracle entry, give identical output hashes on both stacks: 36 of 36 rows equal. The hash covers the int64 ticks of the valid cells, the null positions and the column type. Before the fix these raised on 3.12. |
 | AT-PF2 | Both files pass on the 3.10.20 stack (910 passed). |
 | AT-PF3 | Groups B and C exit 0 on both stacks and B reports the same 68 checks. Group A does not exit 0 on either stack (differences 3, 5 and 6). |
+
+The Mimesis step (`test_p5b_mimesis_real_runs_native_and_equals_full_frame`, "unexpected skip") fails on both stacks because the ad hoc venvs do not carry the Mimesis extra. It is a venv gap, not a stack difference.
+
+After the last change (the uint64 dictionary guard moved to each conversion site, so the source-read sentry sees every `to_pandas` call where it was), the final head ran `tests/sentry/source_read`, the import boundary and module size sentries, `tests/unit/internal`, `tests/unit/io` hold-rule tests and the two acceptance files: 3071 passed on the 3.10 stack, and on the 3.12 stack 3075 passed with only the 4 list view failures.
 
 ## Open items for the owner
 
