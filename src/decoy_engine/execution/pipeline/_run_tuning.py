@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ["RunTuning", "resolve_run_tuning"]
+__all__ = ["RunTuning", "resolve_run_tuning", "tuning_keywords"]
 
 
 @dataclass(frozen=True, slots=True)

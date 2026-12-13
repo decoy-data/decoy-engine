@@ -283,7 +283,7 @@ def run_pipeline(
     this oracle call to the SAME registry snapshot as its own coordinator-side call. `None` (every
     real caller) resolves against the live registry.
     `resident_fallback`: a plain `auto` run reads whole each lazy source it cannot keep lazy.
-    `tuning` (experimental): the six rollout switches as one `RunTuning`; mixing it with them is a `TypeError`.
+    `tuning` (experimental): the six switches as one `RunTuning`; also setting one away from its default is a `TypeError`.
     `stream_tables` (only with `execution_mode="stream"`): a frozenset of mask table names. Admission
     still reads the whole config; only the named tables are read, masked and handed to the sink, and
     `sources` holds just those tables. The out-of-core route masks every table, so a narrowed run
