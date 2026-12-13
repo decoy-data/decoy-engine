@@ -9,6 +9,36 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.16] - 2026-12-13
+
+### Fixed (post-run leak scans see rows a declared-type quarantine dropped, POST-CHECK-FIX-B, 2026-12-12)
+
+With `post_validation` on, the source-value leak scans now compare outputs with the source from before any quarantine drop. Before, a row dropped by a parse or format failure on another column left the scan, so its values could appear in other rows' output without a `source_value_leak` warning. The shuffle and categorical fixed-point count still reads the row-aligned source, so a dropped row no longer suppresses `value_reuse_fixed_point`.
+
+### Fixed (multi-table split declines when a token vault writer is present, POST-CHECK-FIX-A, 2026-12-12)
+
+A job with a token vault writer no longer runs on the multi-table split route. The split declines and the job runs whole, as it already did when a vault writer is present. The split's grouped call does not pass the token vault, so tokens written there were lost.
+
+### Changed (row-level leakage check compares own rows, LEAK-ROWLEVEL, 2026-12-12)
+
+The leakage check compares each faker and date_shift cell with its own source cell. It no longer asks whether a masked value appears anywhere in the source column. A column with a `when` gate, an FK child column, or a column the scan cannot compare row by row keeps the earlier check: any source value that reappears in the output fails. A date_shift column's declared `preserve_values` rows are left out of the comparison. Every other column compares all its rows.
+
+### Changed (post_validation keeps the run on the full-frame route, LEAK-ROWLEVEL, 2026-12-12)
+
+With `post_validation` on, the chunked lane and the multi-table split decline with `route/post_validation_requested`, and the job runs on the full-frame route. The scan compares each whole output with its whole source, which a chunked or split run does not hold. Jobs that turn on post validation use more memory and run slower than chunked or split runs. A job too large for memory is refused with a clear reason.
+
+### Added (sampled_values_withheld quality warning, LEAK-ROWLEVEL, 2026-12-12)
+
+`sampled_values` withholds the samples of a column whose output text can come from its own source. It records the quality warning `warning/sampled_values_withheld` with the detail `reason` set to `text_not_fresh` and `withheld_samples` set to the number of samples withheld.
+
+### Fixed (GA output projection for derive targets and stored index, RG-GA-1b0, 2026-12-12)
+
+At GA, where `unconfigured_column_policy` defaults to `error`, two valid jobs were refused with `undeclared_output_columns`. A `derive` transform target that is not listed in `columns` now counts as a declared output when no later transform drops it, so it is also no longer named in the `undeclared_output_columns` warning under `warn`. Where undeclared columns are refused, the sequential route no longer carries the stored pandas index as an output column, as the full-frame route already did, and still keeps an index level the plan declares. Under `warn` the sequential output is unchanged.
+
+### Changed (compat corpus capture and explicit fixture policy, RG-GA-1, 2026-12-12)
+
+`tests/integration/compat_corpus/regenerate.py` gains `--real --out DIR`. It appends version-named vault and v2 distribution snapshot files written by the production writers and keeps every existing entry. Default regeneration now refuses a corpus that holds real entries. The out-of-core and FK performance fixtures that carry undeclared payload columns now set `unconfigured_column_policy` to `warn` on purpose, so they no longer depend on the pre-GA default. No engine behavior changes.
+
 ## [0.28.15] - 2026-12-11
 
 ### Breaking for consumers

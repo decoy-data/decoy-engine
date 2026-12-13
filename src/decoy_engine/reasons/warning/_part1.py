@@ -167,7 +167,7 @@ SCAN_BASELINE_MISSING = _catalog.warning("EvidenceManifest")(
 SAMPLED_VALUES_WITHHELD = _d(
     "sampled_values_withheld",
     "A column's sampled output values were withheld because they could echo a source value.",
-    since=UNRELEASED,
+    since="1.43.0",
 )
 SCAN_CRASHED = _d("scan_crashed", "Scan crashed.")
 SCAN_HEADER_SUSPECT = _d(
