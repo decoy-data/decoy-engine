@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from itertools import pairwise
+from pathlib import Path
 
 from decoy_engine import reasons
 
@@ -62,3 +63,34 @@ def test_a_duplicate_identity_is_rejected_in_either_order() -> None:
     broken = replace(live, rules=())
     for catalog in ([live, broken], [broken, live]):
         assert "duplicate identity" in " ".join(reasons.check_integrity(catalog))
+
+
+# E1: two shipped codes were renamed. The old code stays a tombstone that names its successor.
+RENAMED = {
+    ("route", "legacy_lane"): ("route", "dispatcher_off"),
+    ("safe_output", "legacy_withheld"): ("safe_output", "unchecked_withheld"),
+}
+
+
+def test_a_renamed_code_is_a_tombstone_that_resolves_to_its_live_successor() -> None:
+    for old, new in RENAMED.items():
+        tombstone = reasons.find(*old)
+        successor = reasons.find(*new)
+        assert tombstone is not None and tombstone.deprecated_in is not None, old
+        assert tombstone.replaced_by == new, old
+        assert successor is not None and successor.deprecated_in is None, new
+    assert reasons.check_integrity() == []
+
+
+def test_only_the_retired_catalog_files_declare_a_renamed_code() -> None:
+    src = Path(__file__).resolve().parents[2] / "src"
+    declared = {
+        f"{path.relative_to(src)}:{name}"
+        for path in src.rglob("*.py")
+        for name in ("legacy_lane", "legacy_withheld")
+        if f'"{name}"' in path.read_text(encoding="utf-8")
+    }
+    assert declared == {
+        "decoy_engine/reasons/route/_retired.py:legacy_lane",
+        "decoy_engine/reasons/safe_output/_retired.py:legacy_withheld",
+    }

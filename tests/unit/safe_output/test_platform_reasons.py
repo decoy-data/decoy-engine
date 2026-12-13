@@ -21,6 +21,7 @@ from decoy_engine.reasons import (
     RetryClass,
     Severity,
 )
+from decoy_engine.reasons._types import UNRELEASED
 
 V = "1.5.0"
 PIN = Path(__file__).resolve().parents[2] / "fixtures" / "f29" / "reason-registry-release.json"
@@ -104,7 +105,8 @@ OWNERS = {
     "PlatformNotification": NOTIFICATION,
     "PlatformValidation": VALIDATION,
 }
-SAFE_OUTPUT = ("invalid", "legacy_withheld")
+# `legacy_withheld` is a tombstone since E1; `unchecked_withheld` replaced it.
+SAFE_OUTPUT = ("invalid", "legacy_withheld", "unchecked_withheld")
 
 # Rows the table marks "info" (kind control, severity info) with their outcome, and the warnings.
 INFO = {
@@ -136,8 +138,10 @@ def _new_specs() -> list[reasons.ReasonSpec]:
 def test_every_platform_code_declared_since_floor() -> None:
     new = _new_specs()
     assert {"platform", "safe_output"} <= set(reasons.namespaces())
-    assert len(new) == 71
-    assert [s.identity for s in new if s.since != V] == []
+    assert len(new) == 72
+    # `unchecked_withheld` is the one entry no release has shipped yet.
+    assert [s.identity for s in new if s.since not in (V, UNRELEASED)] == []
+    assert [s.code for s in new if s.since == UNRELEASED] == ["unchecked_withheld"]
 
 
 def test_identity_set_is_exact() -> None:
@@ -166,8 +170,13 @@ def test_identity_set_is_exact() -> None:
 
 def test_safe_output_profile() -> None:
     invalid = reasons.get("safe_output", "invalid")
-    withheld = reasons.get("safe_output", "legacy_withheld")
-    for spec, severity in ((invalid, Severity.ERROR), (withheld, Severity.WARNING)):
+    withheld = reasons.get("safe_output", "unchecked_withheld")
+    tombstone = reasons.get("safe_output", "legacy_withheld")
+    for spec, severity in (
+        (invalid, Severity.ERROR),
+        (withheld, Severity.WARNING),
+        (tombstone, Severity.WARNING),
+    ):
         (rule,) = spec.rules
         assert spec.kind is Kind.CONTROL and spec.owner == "SafeOutput"
         assert (rule.phase, rule.severity, rule.outcome, rule.retry) == (
@@ -177,6 +186,7 @@ def test_safe_output_profile() -> None:
             RetryClass.NEVER,
         )
     assert reasons.safe_output.INVALID == "invalid"
+    assert reasons.safe_output.UNCHECKED_WITHHELD == "unchecked_withheld"
     assert reasons.safe_output.LEGACY_WITHHELD == "legacy_withheld"
 
 
