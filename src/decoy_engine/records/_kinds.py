@@ -131,7 +131,9 @@ SCAN_SET = register_kind(
 EVIDENCE = register_kind(
     KindSpec(
         kind="evidence",
-        payload_schema="cli-local-1",
+        payload_schema="cli-evidence/v1",
+        read_aliases=frozenset({"cli-local-1"}),
+        inner_tag_field="schema_version",
         write_model=EvidencePayload,
         read_model=read_model_of(EvidencePayload),
         path_fields=_EVIDENCE_PATHS,

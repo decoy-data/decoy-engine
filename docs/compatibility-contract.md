@@ -128,6 +128,17 @@ on that keyword. A caller with a sink that needs resident outputs passes no sink
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
 
+**Pre-GA rename with PRE-FREEZE E1 (2026-12-13).** Two reason codes get clearer names. The old codes stay as
+tombstones that name their successor, so persisted evidence and log lines that carry them still read.
+
+| Old | New | Meaning |
+|---|---|---|
+| `route.legacy_lane` | `route.dispatcher_off` | the chunked dispatcher is turned off, so output stays resident |
+| `safe_output.legacy_withheld` | `safe_output.unchecked_withheld` | older log lines were withheld because their text was not checked |
+
+A run now reports `route.dispatcher_off` where it reported `route.legacy_lane`. A consumer that matches the old
+string must match the new one. `safe_output.legacy_withheld` has no engine emitter; the parked platform emits it.
+
 **Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
 None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
 and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.
@@ -522,7 +533,7 @@ cusip/v1  address/v1  locality/v1  person/v1  provider/v1
 composite/v1  custom/v1   ... (every disguise spec)
 subset-manifest/v1         decoy-run-result/v1
 decoy-record/v1            sample-run/v1         decoy-library-export/v1
-decoy-job-log/v1
+decoy-job-log/v1         cli-evidence/v1
 scan-set/v1             scan-diff/v1
 decoy-resume-run/v1    decoy-resume-table/v1
 lock/v1
@@ -572,7 +583,7 @@ samples (the v1 sample and its cross-minor variants) are in `tests/integration/c
 `decoy-record/v1` is the envelope of the local record library (`decoy_engine.records`): kind, payload tag, a
 content-addressed `id` (SHA-256 of the canonical envelope without `id`, parsed first so a reformatted file keeps
 its id), `payload_digest`, closed `labels`, typed `links`, and the payload. The kind registry owns each kind's payload
-tag and models: `evidence` (`cli-evidence/v1`, the CLI manifest; `cli-local-1` is an exact read alias), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
+tag and models: `evidence` (`cli-evidence/v1`, the CLI manifest; the older `cli-local-1` is read as an exact alias), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
 (metadata of a `--sample N` run, never rows), `scan-set` (`scan-set/v1`, the engine's `ScanSetCore`), and the reserved `publication` and `checkpoint`. A record of a
 kind or payload major this version does not know is returned as an opaque record or as `RecordNeedsNewer`, never
 dropped. A default export withholds such a record (its id goes in the header's `withheld_records`); `keep_paths` copies it byte for byte. `decoy-library-export/v1` is the JSON Lines export format and
