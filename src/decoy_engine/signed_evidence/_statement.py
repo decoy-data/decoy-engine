@@ -43,7 +43,7 @@ MAX_COMPONENT_CHARS = 255
 STATUSES = ("PASS", "FAIL", "INCONCLUSIVE", "NOT_APPLICABLE")
 SEVERITIES = ("info", "warning", "error")
 DISPOSITIONS = ("INCLUDED", "WITHHELD", "UNAVAILABLE")
-LEGACY_SCHEMA_VERSIONS = frozenset({"r3.1", "cli-local-1"})
+LEGACY_SCHEMA_VERSIONS = frozenset({"r3.1", "cli-local-1", "cli-evidence/v1"})
 
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}\Z")
 _CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}\Z")

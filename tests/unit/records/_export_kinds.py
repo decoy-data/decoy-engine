@@ -12,7 +12,16 @@ from pathlib import Path
 from typing import Any
 
 from decoy_engine import records
-from tests.unit.records._helpers import PRODUCER, T0, corpus, make, raw_of, sample_payload
+from tests.unit.records._helpers import (
+    PRODUCER,
+    T0,
+    corpus,
+    evidence_corpus,
+    make,
+    raw_of,
+    sample_payload,
+    seal,
+)
 
 PARITY = Path(__file__).resolve().parent / "export_parity"
 RUN_RESULT_CORPUS = (
@@ -26,10 +35,15 @@ DEV_VERSION = "0.4.0.dev3+g1a2b3c"
 
 
 def evidence_record() -> dict[str, Any]:
-    """The evidence corpus as stored (``data\\out\\ledger.txt``) with a fixed-width pad."""
-    payload = corpus("evidence-cli-local-1.json")
+    """The evidence corpus as an old cli-local-1 record stored (``data\\out\\ledger.txt``) with a fixed-width pad."""
+    payload = evidence_corpus("evidence-cli-local-1.json")
     payload["output_fingerprints"]["ledger"]["layout"]["columns"][0]["pad"] = " "
-    return raw_of(make("evidence", payload))
+    raw = raw_of(make("evidence", payload))
+    # The golden line was captured when the writer stamped cli-local-1; the record stays that old
+    # envelope, so the parity row also covers the read-alias export path.
+    raw["payload_schema"] = "cli-local-1"
+    raw["payload"]["schema_version"] = "cli-local-1"
+    return seal(raw)
 
 
 def scan_set_record() -> dict[str, Any]:
