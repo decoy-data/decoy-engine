@@ -1,0 +1,3 @@
+### Changed (the 1.x contract notice, PRE-FREEZE D-E, 2026-12-13)
+
+`docs/compatibility-contract.md` gains section 3.7, the list of what is not frozen in 1.x: `execution_mode="sequential"` is deprecated but still works, the per-route metrics blocks are not a stable contract, the reported route value may change (`chunked` may be added, `mixed` may be removed), and a new `when:` function uses call syntax and adds no reserved word. The two exit-code lines now point to the CLI exit-code table, and the evidence payload text names `cli-evidence/v1` with `cli-local-1` as an exact read alias. Docs only; no behavior changes.
