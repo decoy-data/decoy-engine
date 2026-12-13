@@ -283,7 +283,8 @@ def test_at_x4_a_huge_range_stays_within_a_fixed_step_budget() -> None:
     assert got.tolist() == [12346]
     assert draw.calls[1] == ([0], OWN_SUFFIX, 2**56 - 1)
     lo, hi = r._bounds(float(2**55))
-    assert hi - lo >= 2
+    # The seven slots 2**55-2 .. 2**55+4 all round to the one float 2**55.
+    assert (lo - 2**55, hi - 2**55) == (-2, 5)
     draw = Stub([2**55 + 1], {2**56 - (hi - lo): [0]})
     assert keyed_slots(_col(2**55), r, draw=draw).tolist() == [0]
 
