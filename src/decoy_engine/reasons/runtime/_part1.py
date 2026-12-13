@@ -512,20 +512,21 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
 _d = _catalog.runtime("GenerationError")
 
 # NO-OWN-VALUE S0b. Run-time refusals of a masking draw that could only deliver the row's own
-# source value. Each summary is the whole text beside the table and column names: none names a
-# label, key, bound or count of the data.
+# source value. Each summary is the whole description beside the table and column names: none
+# names a label, key, bound or count of the data. The builder in `generation/pool/_errors.py`
+# renders the summary, so the wording lives here only.
 OWN_VALUE_COMPARISON_UNPROVEN = _d(
     "own_value_comparison_unproven",
-    "A small replacement set could not be compared with the source column, so no draw was made.",
+    "A small replacement set could not be compared with the source column, so the draw was refused.",
     since=UNRELEASED,
 )
 OWN_VALUE_FORCED_SWAP = _d(
     "own_value_forced_swap",
-    "A replacement set of two values would force each source value to swap with the other.",
+    "A replacement set of two values would force each source value to swap with the other, so the draw was refused.",
     since=UNRELEASED,
 )
 OWN_VALUE_NO_ALTERNATIVE = _d(
     "own_value_no_alternative",
-    "A replacement set has no value other than the source value, so no draw was made.",
+    "A replacement set offers no alternative to the source value, so the draw was refused.",
     since=UNRELEASED,
 )

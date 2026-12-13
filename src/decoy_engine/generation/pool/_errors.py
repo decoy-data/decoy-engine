@@ -128,21 +128,17 @@ def native_type_not_admitted_error() -> GenerationError:
     )
 
 
-# Fixed text per own-value refusal (NO-OWN-VALUE section 4.3 and 4.7). Never built from a value.
-_OWN_VALUE_TEXT: dict[str, tuple[str, str]] = {
+# Fixed remedy per own-value refusal (NO-OWN-VALUE section 4.3 and 4.7). Never built from a value.
+# The description of each refusal is its registry summary, so the text exists in one place.
+_OWN_VALUE_REMEDY: dict[str, str] = {
     reasons.runtime.OWN_VALUE_NO_ALTERNATIVE: (
-        "the replacement set has no value other than the source value",
-        "Add more replacement values, or use redact for a constant.",
+        "Add more replacement values, or use redact for a constant."
     ),
     reasons.runtime.OWN_VALUE_FORCED_SWAP: (
-        "the replacement set has two values, so each row could only swap to the other one",
         "For a sex column, put it in the same composite_person group as the first name so sex "
-        "follows the masked name. Set sex_values if the column uses other labels.",
+        "follows the masked name. Set sex_values if the column uses other labels."
     ),
-    reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN: (
-        "the replacement set could not be compared with the source column",
-        "Write the labels in the column's own type.",
-    ),
+    reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN: "Write the labels in the column's own type.",
 }
 
 
@@ -156,11 +152,11 @@ def raise_own_value_refusal(
     The error is raised with no cause and a suppressed context. Each branch names its own
     registry symbol, so the reason-code sentry sees every producer.
     """
-    if code not in _OWN_VALUE_TEXT:
+    if code not in _OWN_VALUE_REMEDY:
         raise ValueError("code is not an own-value refusal")
-    what, remedy = _OWN_VALUE_TEXT[code]
+    summary = reasons.REASONS[("runtime", code)].summary
     where = f"{table}.{column}" if table is not None and column is not None else "masking draw"
-    message = f"{where}: {what}. {remedy}"
+    message = f"{where}: {summary} {_OWN_VALUE_REMEDY[code]}"
     if code == reasons.runtime.OWN_VALUE_NO_ALTERNATIVE:
         raise GenerationError(
             code=reasons.runtime.OWN_VALUE_NO_ALTERNATIVE, message=message

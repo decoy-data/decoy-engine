@@ -26,9 +26,9 @@ def test_codes_are_the_pending_runtime_identities():
         "own_value_forced_swap",
         "own_value_comparison_unproven",
     ]
+    # Pending status is left to the release-policy checks: a release stamp rewrites `since`.
     for code in CODES:
-        spec = reasons.REASONS[("runtime", code)]
-        assert spec.since == reasons.UNRELEASED
+        assert ("runtime", code) in reasons.REASONS
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -56,6 +56,12 @@ def test_context_is_not_chained_from_an_active_handler():
         assert err.__cause__ is None
         assert err.__suppress_context__ is True
         assert "MARKER" not in str(err)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_message_renders_the_registry_summary(code):
+    err = refuse(code, table="t", column="c")
+    assert reasons.REASONS[("runtime", code)].summary in err.message
 
 
 def test_forced_swap_gives_the_group_fix():
