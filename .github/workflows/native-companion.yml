@@ -349,6 +349,10 @@ jobs:
       # three tests skip. This is the one job that installs it, so it must run them.
       - name: GIL-release proof (companion-present case)
         run: pytest tests/native/test_gil_release.py -v --tb=short
+      # The route-corpus golden and the secret-census splice test take the companion values
+      # only when the compiled companion is installed; without it they check the Python path.
+      - name: Route corpus and secret census (companion-present case)
+        run: pytest tests/fileaccess/test_char_route_corpus.py tests/fileaccess/test_secret_census_dedicated.py -v --tb=short
       # The loader self-test/ABI-contract tests and the native-route parity + thread
       # plumbing tests (thread invariance, the native_threads route recorder) are also
       # companion-present-only; without the compiled kernel installed they skip, so they
