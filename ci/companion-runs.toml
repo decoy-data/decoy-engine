@@ -18,7 +18,7 @@ schema = 1
 
 [[cover]]
 path = "tests/native"
-job = "native-companion.yml:core-companion-present"
+job = "native-companion.yml:core-companion-native-dir"
 
 [[cover]]
 path = "tests/native/test_c6a_fpe_chunked.py"
