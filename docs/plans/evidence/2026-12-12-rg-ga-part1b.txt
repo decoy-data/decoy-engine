@@ -1,19 +1,22 @@
 RG-GA part 1b-7: scratch, remaining seed plans, sentry (tests only)
-Base: origin/main 25506939d. Node: dell (WSL2), VMRUN_LINUX=1.
+Base: origin/main 25506939d. Node: dell (WSL2), VMRUN_LINUX=1, pandas 2.3.3.
+Tested tree: parent eccf5b32 plus the fix-round-1 edits to the sentry file (this commit).
+GA phase = release.py flipped on the node copy only, phase asserted before pytest.
 
 Edited: tests/unit/execution/scratch/test_scratch_modes.py (_run),
 tests/unit/execution/test_row_dirs_routed.py (_run_small),
 tests/unit/execution/when/test_absent_gate_column.py (W seed-plan calls; _transform_run and
 the make_config chunk-stream test stay on the default).
-Added: tests/sentry/tooling/test_fixture_policy_is_explicit.py (20 cases).
+Added: tests/sentry/tooling/test_fixture_policy_is_explicit.py (22 cases).
 
-Focused run, 4 files, same selection both phases:
-  pre-GA: exit 0, 135 passed
-  GA (release.py flipped on the node copy only, phase asserted): exit 0, 135 passed
-Mutation on the final test file: ws.run forced to UNDECLARED_ON_PURPOSE inside the helper
-turned 3 sentry cases red (forwarding [None], [error]; GA omitted-policy refusal [run]).
-Restored; clean run 20 passed.
-tests/sentry/test_module_size.py: 1285 passed.
-mypy: no error in the new file; errors in the edited modules are on lines this slice did not touch.
-Logs: ~/scratch/rg-ga-1b7/1b-7-pre-ga.log, 1b-7-ga.log, 1b-7-mutation.log, 1b-7-mypy-size.log,
-1b-7-final.log.
+Focused 4 files plus tests/sentry/test_module_size.py (1422 tests), same selection both phases:
+  pre-GA: exit 0, 1422 passed   (c1-pre-ga.log)
+  GA:     exit 0, 1422 passed   (c1-ga.log)
+mypy on the sentry file: 0 errors (c1-mypy.log). Other touched modules keep errors on lines this
+slice did not edit.
+Mutations on the sentry file (each restored after the run):
+  run_seq_quarantined forced to "warn": 1 failed, 21 passed
+    (test_the_other_shape_runners_forward_the_policy[None]; c1-mutation.log)
+  ws.run forced to UNDECLARED_ON_PURPOSE: 3 failed, 19 passed
+    (forwarding [None], [error]; GA omitted-policy refusal [run]; c1-mutation-ws.log)
+Logs: ~/scratch/rg-ga-1b7/c1-*.log

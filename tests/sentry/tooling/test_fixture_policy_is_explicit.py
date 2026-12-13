@@ -20,18 +20,18 @@ import pytest
 
 from decoy_engine import release
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
-from decoy_engine.relationships._graph import RelationshipGraph
 from tests._declared_schema import UNDECLARED_ON_PURPOSE, UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.integration import test_composite_mg4_e2e as mg4
 from tests.native._chunked_entry_support import make_config
 from tests.native._rev9_support import config_for
 from tests.parity import _d2b_shapes as d2b
+from tests.parity import _dcomp_ooc_shapes as dco
+from tests.parity import _dcomp_shapes as dcs
 from tests.parity import test_out_of_core_fk_parity as fk_parity
+from tests.unit.execution.strategies import _shuffle_exact_support as shuffle_sup
 from tests.unit.execution.when import _write_support as ws
 
 KEY = "unconfigured_column_policy"
-NO_GRAPH = RelationshipGraph(edges=(), ordering=())
-MISSING = object()
 
 
 def test_the_canonical_opt_in_is_warn() -> None:
@@ -62,7 +62,7 @@ def test_runner_helpers_default_the_policy_to_none(helper: Callable[..., Any]) -
 
 
 def test_shape_defaults_the_policy_to_none() -> None:
-    shape = d2b.Shape(plan=None, graph=NO_GRAPH, sources={})
+    shape = d2b.Shape(plan=None, graph=ws.NO_GRAPH, sources={})
     assert shape.unconfigured_column_policy is None
 
 
@@ -73,8 +73,8 @@ class _Recorder:
         self.seen: list[Any] = []
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        self.seen.append(kwargs.get(KEY, MISSING))
-        return SimpleNamespace(output=None, outputs={})
+        self.seen.append(kwargs.get(KEY))
+        return SimpleNamespace(output=None, outputs={}, warnings=[], quality_metrics={})
 
 
 def _spy_adapter(monkeypatch: pytest.MonkeyPatch) -> tuple[_Recorder, _Recorder]:
@@ -126,11 +126,29 @@ def test_a_shape_forwards_its_policy_on_every_route(
     monkeypatch: pytest.MonkeyPatch, policy: str | None
 ) -> None:
     full, seq = _spy_adapter(monkeypatch)
-    shape = d2b.Shape(_seed_plan(), NO_GRAPH, {"t": _table()}, policy)
+    shape = d2b.Shape(_seed_plan(), ws.NO_GRAPH, {"t": _table()}, policy)
     d2b.run_full(shape)
     d2b.run_seq(shape)
     assert full.seen == [policy]
     assert seq.seen == [policy]
+
+
+@pytest.mark.parametrize("policy", [None, UNDECLARED_ON_PURPOSE])
+def test_the_other_shape_runners_forward_the_policy(
+    monkeypatch: pytest.MonkeyPatch, policy: str | None
+) -> None:
+    full, seq = _spy_adapter(monkeypatch)
+    ooc = _Recorder()
+    monkeypatch.setattr(dco, "run_fk_out_of_core", ooc)
+    shape = d2b.Shape(_seed_plan(), ws.NO_GRAPH, {"t": _table()}, policy)
+    dcs.run_seq_quarantined(shape, None)
+    assert seq.seen == [policy]
+    dco.run_ooc(shape)
+    assert ooc.seen == [policy]
+    shuffle_sup.run(shape, "full")
+    shuffle_sup.run(shape, "seq")
+    assert full.seen == [policy]
+    assert seq.seen == [policy, policy]
 
 
 @pytest.mark.parametrize("policy", [None, UNDECLARED_ON_PURPOSE])
@@ -143,7 +161,7 @@ def test_both_parity_legs_receive_the_same_policy(
     monkeypatch.setattr(fk_parity, "_gate_admits", lambda plan, graph: True)
     monkeypatch.setattr(fk_parity, "_assert_value_equal", lambda *a, **k: None)
     tag = fk_parity._assert_parity_or_faithful_rejection(
-        None, {}, NO_GRAPH, "sentry", unconfigured_column_policy=policy
+        None, {}, ws.NO_GRAPH, "sentry", unconfigured_column_policy=policy
     )
     assert tag == "parity"
     assert full.seen == [policy]
