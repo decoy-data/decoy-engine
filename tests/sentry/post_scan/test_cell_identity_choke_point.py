@@ -27,6 +27,7 @@ SCOPE = (
     "internal/own_value.py",
     "generation/pool/_own_value.py",
     "generation/pool/_own_range.py",
+    "generation/pool/_own_runs.py",
 )
 AUTHORITY = "internal/cell_identity.py"
 # The shortcut lists sit beside the authority and are pinned by test_cell_codes_allowlist.

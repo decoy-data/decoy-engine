@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeAlias
 
@@ -18,7 +18,6 @@ __all__ = [
     "nth_allowed_run",
     "nth_allowed_slot",
     "object_series",
-    "per_pair",
     "runs_of_slots",
 ]
 
@@ -114,11 +113,8 @@ class Analysis(Protocol):
 
     def agrees(self) -> bool: ...
     def matches(self) -> Ints: ...
-    def own_first(self, codes: Ints, first: Ints) -> Ints: ...
+    def own_first(self, codes: Ints, first: Ints) -> Ints:
+        """Small sets only. A large set is cleared by the authority on the delivered column."""
+        ...
+
     def excluded(self, code: int) -> Runs: ...
-
-
-def per_pair(codes: Ints, slots: Ints, decide: Callable[[Ints, Ints], Ints]) -> Ints:
-    """`decide(codes, slots)` once per distinct (code, slot) pair, spread back to every row."""
-    pairs, back = np.unique(np.stack([codes, slots], axis=1), axis=0, return_inverse=True)
-    return np.asarray(decide(pairs[:, 0], pairs[:, 1]), dtype=bool)[np.asarray(back).reshape(-1)]

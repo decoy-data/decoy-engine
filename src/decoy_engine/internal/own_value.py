@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine.internal.cell_codes import exact_pairs
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
@@ -84,13 +85,12 @@ def canonical_key(cell: object) -> CanonicalKey:
 class DomainKeys:
     """A replacement set grouped by canonical key.
 
-    `keys`: the distinct keys in first-seen order. `labels`: the distinct typed raw labels
-    (type and value, so `1`, `True` and `1.0` stay apart). `slots`: for each key the sorted
-    slot positions that hold it, with every duplicate slot kept as one draw weight. `size` is the
-    slot count."""
+    `keys`: the distinct keys in first-seen order. `slots`: for each key the sorted slot positions
+    that hold it, with every duplicate slot kept as one draw weight. `size` is the slot count.
+    The typed labels are not kept here: merging them by Python equality is wrong for zones and
+    decimal scale (`row_codes` in `cell_codes` lists them)."""
 
     keys: tuple[CanonicalKey, ...]
-    labels: tuple[object, ...]
     slots: dict[CanonicalKey, np.ndarray]
     size: int
 
@@ -102,17 +102,12 @@ class DomainKeys:
 def canonical_domain(values: Iterable[object]) -> DomainKeys:
     """Group the slots of `values` by `canonical_key`. Raises as `canonical_key`."""
     by_key: dict[CanonicalKey, list[int]] = {}
-    labels: dict[tuple[type, object], object] = {}
     size = 0
     for position, value in enumerate(values):
         by_key.setdefault(canonical_key(value), []).append(position)
-        try:
-            labels.setdefault((type(value), value), value)
-        except TypeError:  # an unhashable label counts once per slot
-            labels[(type(value), position)] = value
         size = position + 1
     slots = {key: np.asarray(found, dtype=np.int64) for key, found in by_key.items()}
-    return DomainKeys(tuple(by_key), tuple(labels.values()), slots, size)
+    return DomainKeys(tuple(by_key), slots, size)
 
 
 def validator_cells(column: pa.Array | pa.ChunkedArray) -> list[object]:
@@ -156,11 +151,21 @@ def _validator_rows(source: Column, drawn: Column) -> np.ndarray:
     return mask
 
 
+def _whole(source: Column, drawn: Column) -> np.ndarray:
+    """The answer for the two columns as given, row by row, both checks."""
+    return identical_rows(source, drawn) | _validator_rows(source, drawn)
+
+
 def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
     """True per row where `drawn` is that row's own `source` value under either leak check.
 
     Nulls are never own. A pair the identity authority refuses is judged by the validator rule
-    alone. Neither refusal escapes.
+    alone. Neither refusal escapes. A row's answer can depend on the other rows of an object
+    column: the validator reads such a column through Arrow, which infers one type for the whole
+    column. Ask about the two real columns, in delivery order.
+
+    When both columns have one declared element type (`exact_pairs`), each distinct pair of
+    cells is asked once and the answer is spread back to its rows. That is the same answer.
 
     A pandas missing value (NaN, pd.NA, None) counts as null, as it does once the pipeline has
     converted the column to Arrow. A caller that needs a valid NaN kept as a value must pass the
@@ -168,4 +173,9 @@ def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
 
     Raises:
         ValueError: The columns differ in length."""
-    return identical_rows(source, drawn) | _validator_rows(source, drawn)
+    if len(source) != len(drawn):
+        raise ValueError("own_value_rows: the columns differ in length")
+    pairs = exact_pairs(source, drawn)
+    if pairs is None:
+        return _whole(source, drawn)
+    return _whole(pairs.source, pairs.drawn)[pairs.back]

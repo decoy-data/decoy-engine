@@ -15,6 +15,8 @@ import pytest
 
 import decoy_engine.generation.pool as pool
 import decoy_engine.generation.pool._own_value as own_module
+import decoy_engine.internal.cell_codes as cc
+import decoy_engine.internal.own_value as authority_module
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._own_value import (
@@ -25,13 +27,11 @@ from decoy_engine.generation.pool._own_value import (
     nth_allowed_run,
     nth_allowed_slot,
 )
-from decoy_engine.internal.cell_codes import RowCodes
-from decoy_engine.internal.cell_identity import read_cells
 from decoy_engine.internal.own_value import own_value_rows
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan.checks import check_computed_draws
 from decoy_engine.providers_v2 import get_default_registry
-from tests.unit.generation.pool._shared_columns import shared_columns, unshared_columns
+from tests.unit.generation.pool._shared_columns import unshared_columns
 
 NO_ALT = reasons.runtime.OWN_VALUE_NO_ALTERNATIVE
 FORCED = reasons.runtime.OWN_VALUE_FORCED_SWAP
@@ -442,7 +442,7 @@ def test_an_int_range_take_never_wraps() -> None:
 class _Counter:
     def __init__(self) -> None:
         self.rows = 0
-        self.real = own_module.own_value_rows
+        self.real = authority_module._whole
 
     def __call__(self, src: Any, out: Any) -> Any:
         self.rows += len(src)
@@ -453,7 +453,7 @@ def test_agreement_is_a_lookup_not_a_cross_product(monkeypatch: pytest.MonkeyPat
     n = 50_000
     labels = [f"L{i}" for i in range(50)]
     counter = _Counter()
-    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    monkeypatch.setattr(authority_module, "_whole", counter)
     source = pd.Series(np.arange(n, dtype=np.int64))
     draw = Stub((np.arange(n) % 50).tolist())
     keyed_slots(source, SlotSet.of(labels), draw=draw)
@@ -464,7 +464,7 @@ def test_agreement_is_a_lookup_not_a_cross_product(monkeypatch: pytest.MonkeyPat
 
 def test_the_final_check_runs_once_per_distinct_pair(monkeypatch: pytest.MonkeyPatch) -> None:
     counter = _Counter()
-    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    monkeypatch.setattr(authority_module, "_whole", counter)
     source = pd.Series(np.arange(20_000, dtype=np.int64) % 20)
     keyed_slots(source, SlotSet.of(LETTERS), draw=Stub((np.arange(20_000) % 8).tolist()))
     assert counter.rows <= 20 * 8
@@ -532,38 +532,183 @@ def test_c4_a_step_past_int64_takes_exact_values() -> None:
     assert r.take(np.array([0, 1])).tolist() == [-(2**63), 0]
 
 
-def _off(column: Any) -> RowCodes:
-    n = len(column)
-    return RowCodes(np.arange(n), np.arange(n), read_cells(column))
-
-
-def _outcome(column: Any, values: SlotSet) -> Any:
-    def draw(rows: Any, suffix: str, size: int) -> Any:
-        n = len(rows)
-        return (np.arange(n) % size if suffix == "" else np.zeros(n)).astype(np.int64)
-
-    try:
-        return keyed_slots(column, values, draw=draw).tolist()
-    except GenerationError as exc:
-        return exc.code
-
-
-@pytest.mark.parametrize("name", list(shared_columns()))
-def test_a_shortcut_changes_time_never_the_result(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    column = shared_columns()[name]
-    labels = SlotSet.of(["1", "1.0", "TX", "0.1", "5", "2020-01-01", "x", "y", "z"])
-    on = _outcome(column, labels)
-    monkeypatch.setattr(own_module, "row_codes", _off)
-    assert _outcome(column, labels) == on
-
-
 @pytest.mark.parametrize("name", list(unshared_columns()))
 def test_a_source_off_the_list_checks_every_row(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     column = unshared_columns()[name]
     counter = _Counter()
-    monkeypatch.setattr(own_module, "own_value_rows", counter)
+    monkeypatch.setattr(authority_module, "_whole", counter)
     labels = SlotSet.of([f"L{i}" for i in range(70)])  # a large set: no agreement pass
     keyed_slots(column, labels, draw=Stub(list(range(len(column)))))
     assert counter.rows >= len(column)
+
+
+# -- redesign 2: one clearing call on the delivered column ---------------------------------------
+
+
+def _cleared(src: Any, pool_set: Any, picks: list[int], **kw: Any) -> Any:
+    """A refusal, or a delivery that the whole-column authority finds own-free."""
+    try:
+        got = keyed_slots(src, pool_set, draw=Stub(picks), **kw)
+    except GenerationError as exc:
+        assert exc.code == UNPROVEN
+        return None
+    slots = got[0] if isinstance(got, tuple) else got
+    assert not authority_module._whole(src, pool_set.take(slots)).any()
+    return got
+
+
+def test_c2_nul_text_keeps_two_codes_and_is_not_delivered() -> None:
+    from decoy_engine.internal.cell_codes import row_codes
+
+    src = _col("acct\0A", "acct\0B")
+    assert len(set(row_codes(src).codes.tolist())) == 2
+    _cleared(src, SlotSet.of(["acct\0B", "x", "y"]), [0, 0])
+
+
+def test_c2_delivery_order_decides_zone_inference() -> None:
+    text = "2020-01-02 01:00:00+01:00"
+    src = pd.Series(pd.Categorical(["outside", text], categories=[text, "outside"]))
+    utc = pd.Timestamp("2020-01-02", tz="UTC")
+    paris = pd.Timestamp("2020-01-01", tz="Europe/Paris")
+    _cleared(src, SlotSet.of([utc, paris, "unused"]), [1, 0])
+
+
+def test_c2_merged_zone_labels_are_not_merged_in_the_forbidden_list() -> None:
+    utc = pd.Timestamp("2020-01-02", tz="UTC")
+    paris = utc.tz_convert("Europe/Paris")
+    pool_set = SlotSet.of([utc, paris, "safe"])
+    group = paris.isoformat()
+    got = _cleared(_col("outside"), pool_set, [2], source_groups=[[group]])
+    if got is not None:
+        forbidden = got[1][0].tolist()
+        hit = own_value_rows(_col(group), pool_set.take(np.array([1])))[0]
+        assert (1 in forbidden) or not hit
+
+
+def test_c2_a_chunked_pandas_arrow_column_draws() -> None:
+    chunks = pa.chunked_array([[1, 2], [1, 3]], type=pa.int64())
+    src = pd.Series(pd.arrays.ArrowExtensionArray(chunks))
+    got = keyed_slots(src, SlotSet.of(["a", "b", "c"]), draw=Stub([0, 1, 0, 2]))
+    assert len(got) == 4
+
+
+def _corpus() -> list[tuple[Any, Any, list[int]]]:
+    utc = pd.Timestamp("2020-01-02", tz="UTC")
+    paris = utc.tz_convert("Europe/Paris")
+    return [
+        (_col("acct\0A", "acct\0B"), SlotSet.of(["acct\0B", "x", "y"]), [0, 0]),
+        (_col("1", "1.0"), SlotSet.of(["1", "1.0", "z"]), [0, 1]),
+        (_col(utc, paris), SlotSet.of([utc, paris, "safe"]), [1, 0]),
+        (pd.Series([1, 2, 3, 1]), SlotSet.of(["1", "2", "3", "q"]), [0, 1, 2, 0]),
+        (pd.Series(pd.Categorical(["a", "b"])), SlotSet.of(["a", "b", "c"]), [0, 1]),
+        (pa.array([0.1, 0.2], pa.float32()), SlotSet.of(["0.1", "0.2", "w"]), [0, 1]),
+    ]
+
+
+_SABOTAGE = [
+    ("row_codes", lambda c: cc.RowCodes(np.zeros(len(c), dtype=np.int64), np.array([0]), [None])),
+    ("canonical_key", lambda c: len(str(c))),
+    ("join_keys", lambda c: frozenset()),
+    ("join_keys", lambda c: None),
+]
+
+
+@pytest.mark.parametrize("target,wrong", _SABOTAGE)
+def test_a_wrong_candidate_function_never_delivers_an_own_value(
+    target: str, wrong: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in (own_module, cc):
+        if hasattr(module, target):
+            monkeypatch.setattr(module, target, wrong)
+    for src, pool_set, picks in _corpus():
+        try:
+            _cleared(src, pool_set, picks)
+        except Exception as exc:  # a crash is not a delivery
+            assert not isinstance(exc, AssertionError)
+
+
+def test_an_analysis_that_calls_nothing_own_still_ends_in_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Blind:
+        def agrees(self) -> bool:
+            return True
+
+        def matches(self) -> Any:
+            return np.zeros(1, dtype=bool)
+
+        def own_first(self, codes: Any, first: Any) -> Any:
+            return np.zeros(len(codes), dtype=bool)
+
+        def excluded(self, code: int) -> Any:
+            return own_module.EMPTY
+
+    monkeypatch.setattr(SlotSet, "analyze", lambda self, cells: Blind())
+    src = _col("a", "b")
+    with pytest.raises(GenerationError) as exc:
+        keyed_slots(src, SlotSet.of(["a", "b", "c"]), draw=Stub([0, 1]))
+    assert exc.value.code == UNPROVEN
+
+
+hyp = pytest.importorskip("hypothesis")
+st = hyp.strategies
+
+_ZONES = ("UTC", "Europe/Paris")
+CELLS = st.one_of(
+    st.text(alphabet="ab01\0 .-", max_size=4),
+    st.integers(-3, 3),
+    st.booleans(),
+    st.sampled_from([0.0, -0.0, 0.5, 1.0, float("inf")]),
+    st.sampled_from([np.float32(0.1), np.float32(1)]),
+    st.sampled_from([Decimal("1"), Decimal("1.0"), Decimal("1.00"), Decimal("0.5")]),
+    st.sampled_from([pd.Timestamp("2020-01-01"), pd.Timestamp("2020-01-02 01:00")]),
+    st.builds(
+        lambda day, zone: pd.Timestamp(f"2020-01-0{day}", tz=zone),
+        st.integers(1, 2),
+        st.sampled_from(_ZONES),
+    ),
+)
+
+
+def _spellings(cell: Any) -> list[Any]:
+    return [cell, str(cell), repr(cell), cell.isoformat() if hasattr(cell, "isoformat") else cell]
+
+
+@hyp.settings(max_examples=150, deadline=None)
+@hyp.given(
+    pool_cells=st.lists(CELLS, min_size=2, max_size=80),
+    source_cells=st.lists(CELLS, min_size=1, max_size=6),
+    seed=st.integers(0, 2**31),
+    grouped=st.booleans(),
+)
+def test_property_no_delivered_value_is_own_under_the_forbidden_list_oracle(
+    pool_cells: list[Any], source_cells: list[Any], seed: int, grouped: bool
+) -> None:
+    rng = np.random.default_rng(seed)
+    try:
+        pool_set = SlotSet.of(pool_cells)
+    except Exception:
+        return
+    n = pool_set.size
+    picks = rng.integers(0, n, len(source_cells)).tolist()
+    seconds = {m: rng.integers(0, m, len(source_cells)).tolist() for m in range(1, n + 1)}
+
+    def draw(positions: Any, suffix: str, size: int) -> Any:
+        base = picks if suffix == "" else seconds[size]
+        return np.asarray(base, dtype=np.int64)[np.asarray(positions)]
+
+    src = _col(*source_cells)
+    groups = [_spellings(c) for c in source_cells] if grouped else None
+    try:
+        got = keyed_slots(src, pool_set, draw=draw, source_groups=groups)
+    except (GenerationError, ValueError):
+        return
+    slots = got[0] if isinstance(got, tuple) else got
+    assert not authority_module._whole(src, pool_set.take(slots)).any()
+    if isinstance(got, tuple):
+        for i, group in enumerate(groups or []):
+            for cell in group:
+                for slot in range(n):
+                    one = own_value_rows(_col(cell), pool_set.take(np.array([slot])))[0]
+                    if one:
+                        assert slot in got[1][i].tolist() or slot not in slots.tolist()[i : i + 1]

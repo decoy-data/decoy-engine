@@ -8,7 +8,8 @@ keeps its first index, so a row that was never at risk keeps its output.
 "Own value" is `internal.own_value.own_value_rows`, the union of both leak checks. A small
 replacement set (at most `SMALL_DOMAIN_MAX` canonical keys) is first checked against the keys:
 the union is not transitive, so a set where key equality and the checks disagree is refused before
-anything is drawn. A large set excludes pair by pair.
+anything is drawn. A large set excludes pair by pair. Whatever the candidates were, every pick is
+then cleared by one call of `own_value_rows` on the real source and the delivered column.
 
 Two kinds of set exist: `SlotSet`, held in memory (a pool, an element tuple, a composite slot
 array), and `IntRange`, an integer range that is never expanded.
@@ -38,11 +39,10 @@ from decoy_engine.generation.pool._own_runs import (
     nth_allowed_run,
     nth_allowed_slot,
     object_series,
-    per_pair,
     runs_of_slots,
 )
 from decoy_engine.internal.cell_atoms import is_null
-from decoy_engine.internal.cell_codes import cell_key, join_keys, row_codes
+from decoy_engine.internal.cell_codes import cell_key, has_null, join_keys, row_codes
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.own_value import (
     SMALL_DOMAIN_MAX,
@@ -80,6 +80,7 @@ class SlotSet:
 
     slot_values: Column
     domain: DomainKeys
+    labels: list[object]
 
     @classmethod
     def of(cls, values: Column | Sequence[object]) -> SlotSet:
@@ -92,7 +93,7 @@ class SlotSet:
         else:
             cells = list(values)
             column = object_series(cells)
-        return cls(column, canonical_domain(cells))
+        return cls(column, canonical_domain(cells), row_codes(column).cells)
 
     @property
     def size(self) -> int:
@@ -130,6 +131,8 @@ class _SlotAnalysis:
     def __init__(self, values: SlotSet, cells: list[object]) -> None:
         self.values = values
         self.cells = cells
+        self.n_source = len(cells)
+        self.source_rows: Callable[[int, int], Column] | None = None
         self.cls = (
             np.array(
                 [values.key_order.get(canonical_key(c), -1) for c in cells],
@@ -145,7 +148,7 @@ class _SlotAnalysis:
         A cell and label are compared when their join keys meet or their canonical keys are
         equal. A cell or label with no join keys is compared with every counterpart."""
         index = _CellIndex(self.cells)
-        for label in self.values.domain.labels:
+        for label in self.values.labels:
             label_key = canonical_key(label)
             ids = index.near(label, label_key)
             if not ids:
@@ -164,24 +167,20 @@ class _SlotAnalysis:
         return self.cls >= 0
 
     def own_first(self, codes: Ints, first: Ints) -> Ints:
-        if self.values.small:
-            have = self.cls[codes]
-            return (have >= 0) & (have == self.values.slot_key[first])
-        cells = object_series(self.cells)
-        return per_pair(
-            codes,
-            first,
-            lambda c, f: own_value_rows(cells.iloc[c].reset_index(drop=True), self.values.take(f)),
-        )
+        """Small sets only: a large set is cleared by the authority on the delivered column."""
+        have = self.cls[codes]
+        return (have >= 0) & (have == self.values.slot_key[first])
 
     def excluded(self, code: int) -> Runs:
         domain = self.values.domain
         if self.values.small:
             at = int(self.cls[code])
             return runs_of_slots(domain.slots[domain.keys[at]]) if at >= 0 else EMPTY
-        same = own_value_rows(
-            object_series([self.cells[code]] * domain.size), self.values.slot_values
-        )
+        if self.source_rows is not None and code < self.n_source:
+            cell: Column = self.source_rows(code, domain.size)
+        else:
+            cell = object_series([self.cells[code]] * domain.size)
+        same = own_value_rows(cell, self.values.slot_values)
         return runs_of_slots(np.flatnonzero(same).astype(np.int64))
 
 
@@ -290,6 +289,10 @@ def keyed_slots(
         len(source_groups) != rows or not isinstance(values, SlotSet)
     ):
         raise ValueError("keyed_slots: source_groups needs one group per row and a SlotSet")
+    if isinstance(source, pd.Series):
+        source = source.reset_index(drop=True)
+    if has_null(source):
+        raise ValueError("keyed_slots: the source holds a null")
     size = values.size
     if values.distinct < 2:
         raise_own_value_refusal(
@@ -312,18 +315,24 @@ def keyed_slots(
     if values.small and values.distinct == 2 and bool(np.any(analysis.matches())):
         raise_own_value_refusal(reasons.runtime.OWN_VALUE_FORCED_SWAP, table=table, column=column)
 
+    if isinstance(analysis, _SlotAnalysis):
+        analysis.n_source = n_source
+        analysis.source_rows = _source_rows(source, coded.first_row)
     position = np.arange(rows, dtype=np.int64)
     slots = _checked(draw(position, "", size), rows, size)
-    pair_rows: Ints
-    pair_codes: Ints
-    if by_row is None:
-        pair_rows, pair_codes = position, codes
+    if values.small:
+        pair_rows: Ints
+        pair_codes: Ints
+        if by_row is None:
+            pair_rows, pair_codes = position, codes
+        else:
+            pair_rows = np.repeat(position, [len(c) for c in by_row]).astype(np.int64)
+            pair_codes = np.fromiter((c for group in by_row for c in group), dtype=np.int64)
+        own_pair = np.asarray(analysis.own_first(pair_codes, slots[pair_rows]), dtype=bool)
+        own = np.zeros(rows, dtype=bool)
+        np.logical_or.at(own, pair_rows, own_pair)
     else:
-        pair_rows = np.repeat(position, [len(c) for c in by_row]).astype(np.int64)
-        pair_codes = np.fromiter((c for group in by_row for c in group), dtype=np.int64)
-    own_pair = np.asarray(analysis.own_first(pair_codes, slots[pair_rows]), dtype=bool)
-    own = np.zeros(rows, dtype=bool)
-    np.logical_or.at(own, pair_rows, own_pair)
+        own = _own_now(source, source_groups, values, slots)
 
     runs_of: dict[tuple[int, ...], Runs] = {}
 
@@ -350,27 +359,12 @@ def keyed_slots(
         for key in dict.fromkeys(keys):
             pick = np.fromiter((k == key for k in keys), dtype=bool, count=len(keys))
             slots[at[pick]] = runs_of[key].nth(second[pick])
-    # The last word is the identity authority on the typed source, not the cell list built above:
-    # a cell read differently there (float32, odd text) can leave an exclusion short. Refuse then.
-    # One check per distinct (cell, slot) pair, on the first typed row that holds the cell, and
-    # on every group spelling too.
-    typed = source.reset_index(drop=True) if isinstance(source, pd.Series) else source
-
-    def still_own(c: Ints, s: Ints) -> Ints:
-        out = np.zeros(len(c), dtype=bool)
-        typed_rows = c < n_source
-        if typed_rows.any():
-            out[typed_rows] = own_value_rows(
-                _rows_of(typed, coded.first_row[c[typed_rows]]), values.take(s[typed_rows])
-            )
-        if not typed_rows.all():
-            loose = c[~typed_rows]
-            out[~typed_rows] = own_value_rows(
-                object_series([cells[i] for i in loose]), values.take(s[~typed_rows])
-            )
-        return out
-
-    if bool(np.any(per_pair(pair_codes, slots[pair_rows], still_own))):
+    # The last word: one call on the real source and the delivered column, whole, in delivery
+    # order. Everything above only picked candidates, so a wrong candidate ends here as a refusal.
+    # A large set that redrew no row was already cleared by this same call.
+    if (values.small or affected.size) and bool(
+        np.any(_own_now(source, source_groups, values, slots))
+    ):
         raise_own_value_refusal(
             reasons.runtime.OWN_VALUE_COMPARISON_UNPROVEN, table=table, column=column
         )
@@ -378,6 +372,32 @@ def keyed_slots(
         return slots
     forbidden = [row_runs(i)[1].slots() for i in range(rows)]
     return slots, forbidden
+
+
+def _own_now(
+    source: Column,
+    groups: Sequence[Sequence[object]] | None,
+    values: ValueSet,
+    slots: Ints,
+) -> Ints:
+    """Rows whose delivered value is the source cell, or any spelling in its group, under either
+    leak check. Asks about the real columns, whole and in delivery order."""
+    own = np.array(own_value_rows(source, values.take(slots)), dtype=bool)
+    if groups is not None:
+        rows = np.repeat(np.arange(len(slots)), [len(g) for g in groups])
+        cells = object_series([c for g in groups for c in g])
+        np.logical_or.at(own, rows, own_value_rows(cells, values.take(slots[rows])))
+    return own
+
+
+def _source_rows(source: Column, first_row: Ints) -> Callable[[int, int], Column]:
+    """`rows(code, k)`: the typed source cell of `code` repeated `k` times, so the authority reads
+    it as it reads the column. A group cell has no typed row and is read as it came."""
+
+    def rows(code: int, k: int) -> Column:
+        return _rows_of(source, np.full(k, first_row[code], dtype=np.int64))
+
+    return rows
 
 
 def _group_codes(

@@ -16,7 +16,6 @@ from decoy_engine.generation.pool._own_runs import (
     Runs,
     merged,
     object_series,
-    per_pair,
 )
 from decoy_engine.internal.own_value import SMALL_DOMAIN_MAX, canonical_key, own_value_rows
 
@@ -196,15 +195,9 @@ class _RangeAnalysis:
         return (self.auth_a < self.auth_b) | (self.cand >= 0)
 
     def own_first(self, codes: Ints, first: Ints) -> Ints:
-        if self.values.small:
-            a, b, c = self.auth_a[codes], self.auth_b[codes], self.cand[codes]
-            return ((first >= a) & (first < b)) | (first == c)
-        cells = object_series(self.cells)
-        return per_pair(
-            codes,
-            first,
-            lambda c, f: own_value_rows(cells.iloc[c].reset_index(drop=True), self.values.take(f)),
-        )
+        """Small sets only: a large range is cleared by the authority on the delivered column."""
+        a, b, c = self.auth_a[codes], self.auth_b[codes], self.cand[codes]
+        return ((first >= a) & (first < b)) | (first == c)
 
     def excluded(self, code: int) -> Runs:
         found = self.cache.get(code)
