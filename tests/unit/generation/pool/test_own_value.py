@@ -24,6 +24,7 @@ from decoy_engine.generation.pool._own_value import (
     nth_allowed_run,
     nth_allowed_slot,
 )
+from decoy_engine.internal.own_value import own_value_rows
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan.checks import check_computed_draws
 from decoy_engine.providers_v2 import get_default_registry
@@ -374,3 +375,28 @@ def test_a_large_set_excludes_pair_by_pair() -> None:
 def test_the_exports_are_public() -> None:
     assert pool.keyed_slots is keyed_slots and pool.nth_allowed_slot is nth_allowed_slot
     assert {"keyed_slots", "nth_allowed_slot"} <= set(pool.__all__)
+
+
+# -- the final check: the draw must agree with the identity authority on the typed source -------
+
+
+def test_a_float32_source_never_leaves_a_row_with_its_own_value() -> None:
+    labels = [f"n{i}" for i in range(70)] + ["0.1"]
+    source = pa.array([0.1], type=pa.float32())
+    try:
+        got = keyed_slots(source, SlotSet.of(labels), draw=Stub([70], {70: [0]}))
+    except GenerationError as exc:
+        assert exc.code == UNPROVEN
+        return
+    kept = pa.array([labels[int(got[0])]])
+    assert not bool(own_value_rows(source, kept)[0])
+
+
+def test_a_pick_the_authority_still_flags_is_refused_not_delivered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An exclusion that misses a slot the authority flags (simulated) must refuse, never deliver.
+    from decoy_engine.generation.pool import _own_range
+
+    monkeypatch.setattr(_own_range._RangeAnalysis, "own_first", lambda self, c, f: f < 0)
+    _refusal(UNPROVEN, source=_col("15"), values=IntRange(0, 5, 10), draw=Stub([3]))

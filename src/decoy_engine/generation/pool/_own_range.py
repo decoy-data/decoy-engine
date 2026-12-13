@@ -106,6 +106,9 @@ class IntRange:
     def values_at(self, slots: Ints) -> Ints:
         return self.lo + slots * self.step
 
+    def take(self, slots: Ints) -> pd.Series:
+        return pd.Series(self.values_at(slots))
+
     def analyze(self, cells: list[object]) -> Analysis:
         return _RangeAnalysis(self, cells)
 
