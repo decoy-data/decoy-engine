@@ -34,8 +34,9 @@ def test_companion_golden_output_hashes_equal_the_python_golden() -> None:
     evidence may differ, so a refreshed companion section cannot hide a value change."""
     document = json.loads(rc.GOLDEN.read_text())
     python, companion = document["no_companion"], document["companion"]
-    shared = sorted(set(python) & set(companion))
-    assert shared, "the golden has no job in both sections"
-    for name in shared:
+    jobs = set(rc.JOBS)
+    assert set(python) == jobs, sorted(set(python) ^ jobs)
+    assert set(companion) == jobs, sorted(set(companion) ^ jobs)
+    for name in sorted(jobs):
         for field in ("outputs", "published"):
             assert companion[name].get(field) == python[name].get(field), (name, field)
