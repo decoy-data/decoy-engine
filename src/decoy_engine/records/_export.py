@@ -220,7 +220,7 @@ def export_lines(
         reduced: tuple[dict[str, Any], bool, bool] | None = None
         if not keep_paths:
             spec = kind_spec(raw["kind"])
-            if spec is not None and raw["payload_schema"] == spec.payload_schema:
+            if spec is not None and spec.accepts_tag(raw["payload_schema"]):
                 reduced = _strip(spec, raw["payload"], _label_tables(raw))
             if reduced is None:
                 # This version cannot tell which fields are paths, so the record stays out.

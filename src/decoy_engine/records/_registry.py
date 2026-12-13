@@ -33,6 +33,9 @@ class KindSpec:
     paths: export cannot reduce them, so a record that holds one is listed as unstripped.
     ``name_fields`` use the same patterns for loose names; a last segment ``~keys`` selects the
     keys of the map it reaches.
+    ``read_aliases`` are exact older payload tags this kind reads with its current read model.
+    Writers stamp only ``payload_schema``; an alias is never a family, so ``t-local-2`` is not
+    read because ``t-local-1`` is.
     """
 
     kind: str
@@ -50,6 +53,12 @@ class KindSpec:
     claim_rule: Callable[[dict[str, Any]], dict[str, Any]] | None = None
     diff_rule: str | None = None
     canary_fixture: str | None = None
+    read_aliases: frozenset[str] = frozenset()
+
+    def accepts_tag(self, tag: object) -> bool:
+        """Whether ``tag`` is this kind's write tag or one of its exact read aliases. The one
+        check the decoder and the export strip share."""
+        return tag == self.payload_schema or (isinstance(tag, str) and tag in self.read_aliases)
 
     @property
     def reserved(self) -> bool:
@@ -61,7 +70,8 @@ class KindSpec:
         if (self.write_model is None) != (self.read_model is None):
             raise ValueError("a kind has both models or neither")
         if self.reserved and (
-            self.path_fields
+            self.read_aliases
+            or self.path_fields
             or self.locator_fields
             or self.name_fields
             or self.export_rule
@@ -70,6 +80,11 @@ class KindSpec:
             or self.canary_fixture
         ):
             raise ValueError("a reserved kind declares no paths, diff rule or canary")
+        if any(
+            not isinstance(a, str) or major_of(a) is None or a == self.payload_schema
+            for a in self.read_aliases
+        ):
+            raise ValueError("a read alias is a valid tag other than the write tag")
         pointers = (*self.path_fields, *self.locator_fields, *self.name_fields)
         if any(not p.startswith("/payload/") for p in pointers):
             raise ValueError("path fields point into the payload")
