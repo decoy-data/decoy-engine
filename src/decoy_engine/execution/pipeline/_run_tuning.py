@@ -56,7 +56,7 @@ def resolve_run_tuning(tuning: RunTuning | None, **old_keywords: object) -> RunT
         raise ValueError("resolve_run_tuning needs exactly the six old keywords")
     if tuning is None:
         return RunTuning(**{field: old_keywords[kw] for field, kw in _OLD_KEYWORDS.items()})  # type: ignore[arg-type]
-    if type(tuning) is not RunTuning:
+    if not isinstance(tuning, RunTuning):
         raise TypeError("`tuning` must be a RunTuning or None")
     changed = [
         kw

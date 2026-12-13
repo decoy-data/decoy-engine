@@ -16,7 +16,7 @@ import pytest
 
 import decoy_engine
 from decoy_engine.contracts import stability
-from decoy_engine.execution import _pipeline, run_pipeline
+from decoy_engine.execution import ExecutionError, _pipeline, run_pipeline
 from decoy_engine.execution.pipeline import RunTuning, route_summary
 from tests.unit.execution import _auto_chunk_support as support
 
@@ -32,6 +32,15 @@ SWITCHES: tuple[tuple[str, str, str, bool], ...] = (
     ("resident_fallback", "resident_fallback", "resident_fallback", True),
 )
 CONTEXT_KEYWORDS = tuple(row[2] for row in SWITCHES)
+# Written out by hand, not derived from SWITCHES, so a wrong mapping cannot agree with itself.
+DEFAULT_CONTEXT: dict[str, bool] = {
+    "chunked_dispatcher_enabled": True,
+    "multi_table_dispatch_enabled": True,
+    "unified_slice_enabled": True,
+    "use_byte_estimate_routing": True,
+    "use_probe_routing": True,
+    "resident_fallback": False,
+}
 
 
 def _job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
@@ -88,15 +97,16 @@ def test_at_e2a_tuning_field_equals_the_old_keyword(
     via_keyword, summary_keyword = _run(monkeypatch, tmp_path, **{keyword: value})
     via_tuning, summary_tuning = _run(monkeypatch, tmp_path, tuning=RunTuning(**{field: value}))
     baseline, _ = _run(monkeypatch, tmp_path)
-    assert via_keyword[context_keyword] is value
-    assert via_tuning == via_keyword
-    assert via_tuning != baseline
+    expected = {**DEFAULT_CONTEXT, context_keyword: value}
+    assert via_keyword == expected
+    assert via_tuning == expected
+    assert baseline == DEFAULT_CONTEXT
     assert summary_tuning == summary_keyword
 
 
 def test_at_e2a_no_tuning_runs_as_before(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     seen, _ = _run(monkeypatch, tmp_path, tuning=None)
-    assert seen == {row[2]: not row[3] for row in SWITCHES}
+    assert seen == DEFAULT_CONTEXT
 
 
 @pytest.mark.parametrize(("field", "keyword", "context_keyword", "value"), SWITCHES)
@@ -149,6 +159,31 @@ def test_tuning_of_the_wrong_type_is_refused(tmp_path: Path) -> None:
     cfg, sources = _job(tmp_path)
     with pytest.raises(TypeError, match="tuning"):
         run_pipeline(cfg, sources, tuning={"unified_slice": False}, **support.run_kwargs())  # type: ignore[arg-type]
+
+
+def test_a_run_tuning_subclass_instance_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Narrowed(RunTuning):
+        pass
+
+    seen, _ = _run(monkeypatch, tmp_path, tuning=Narrowed(probe_routing=False))
+    assert seen == {**DEFAULT_CONTEXT, "use_probe_routing": False}
+
+
+def test_a_non_bool_switch_is_refused_without_echoing_its_value(tmp_path: Path) -> None:
+    marker = "private-marker-7f3a"
+    cfg, sources = _job(tmp_path)
+    with pytest.raises(ExecutionError) as err:
+        run_pipeline(
+            cfg,
+            sources,
+            tuning=RunTuning(probe_routing=marker),  # type: ignore[arg-type]
+            **support.run_kwargs(),
+        )
+    assert "use_probe_routing" in str(err.value)
+    assert marker not in str(err.value)
+    assert marker not in repr(err.value)
 
 
 def test_at_e2c_run_tuning_is_in_the_experimental_tier() -> None:
