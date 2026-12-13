@@ -129,3 +129,26 @@ def test_a_cli_manifest_without_a_statement_schema_is_unsigned_legacy(tag: str) 
         parse_statement(manifest)
     assert caught.value.status == "UNSUPPORTED"
     assert caught.value.code == "LEGACY_INTEGRITY_ONLY"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "evidence-cli-local-1-legacy.json",
+        "evidence-cli-local-1-project.json",
+        "evidence-cli-local-1-baseline.json",
+        "evidence-cli-local-1-compiled.json",
+    ],
+)
+def test_every_cli_local_1_sample_decodes_and_exports_through_the_alias(name: str) -> None:
+    from tests.unit.records._helpers import seal
+
+    raw = _new_record()
+    raw["payload"] = corpus(name)
+    raw["payload_schema"] = OLD_TAG
+    sealed = seal(raw)
+    got = records.decode(canonical_bytes(sealed))
+    assert isinstance(got, records.DecodedRecord) and got.raw["payload_schema"] == OLD_TAG
+    header, (item,) = _export(got.raw)
+    assert header.withheld_records == () and header.record_count == 1
+    assert item.record.raw["payload_schema"] == OLD_TAG

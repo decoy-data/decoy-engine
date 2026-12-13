@@ -133,6 +133,7 @@ EVIDENCE = register_kind(
         kind="evidence",
         payload_schema="cli-evidence/v1",
         read_aliases=frozenset({"cli-local-1"}),
+        inner_tag_field="schema_version",
         write_model=EvidencePayload,
         read_model=read_model_of(EvidencePayload),
         path_fields=_EVIDENCE_PATHS,

@@ -54,6 +54,8 @@ class KindSpec:
     diff_rule: str | None = None
     canary_fixture: str | None = None
     read_aliases: frozenset[str] = frozenset()
+    # The payload field that repeats the envelope tag (evidence: ``schema_version``), or None.
+    inner_tag_field: str | None = None
 
     def is_read_alias(self, tag: object) -> bool:
         """Whether ``tag`` is one of this kind's exact read aliases (never a family match)."""
@@ -64,6 +66,13 @@ class KindSpec:
         shares this check; the decoder asks ``is_read_alias`` first because an alias skips the
         family and minor checks."""
         return tag == self.payload_schema or self.is_read_alias(tag)
+
+    def inner_tag_agrees(self, parsed: BaseModel, outer_tag: str) -> bool:
+        """Whether the payload's own tag field, if this kind declares one, equals ``outer_tag``.
+
+        The one check for build and decode, so a writer cannot stamp the older spelling and a
+        stored record cannot disagree with its envelope."""
+        return self.inner_tag_field is None or getattr(parsed, self.inner_tag_field) == outer_tag
 
     @property
     def reserved(self) -> bool:
@@ -76,6 +85,7 @@ class KindSpec:
             raise ValueError("a kind has both models or neither")
         if self.reserved and (
             self.read_aliases
+            or self.inner_tag_field
             or self.path_fields
             or self.locator_fields
             or self.name_fields
@@ -94,6 +104,8 @@ class KindSpec:
                 # Same family at the same or a later major is not older: it keeps its
                 # needs-newer handling.
                 raise ValueError("a read alias is older than the write tag")
+        if self.inner_tag_field is not None and not self.inner_tag_field.isidentifier():
+            raise ValueError("the inner tag field is a field name")
         pointers = (*self.path_fields, *self.locator_fields, *self.name_fields)
         if any(not p.startswith("/payload/") for p in pointers):
             raise ValueError("path fields point into the payload")
