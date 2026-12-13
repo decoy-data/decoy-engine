@@ -21,7 +21,6 @@ from decoy_engine.reasons import (
     RetryClass,
     Severity,
 )
-from decoy_engine.reasons._types import UNRELEASED
 
 V = "1.5.0"
 PIN = Path(__file__).resolve().parents[2] / "fixtures" / "f29" / "reason-registry-release.json"
@@ -139,9 +138,9 @@ def test_every_platform_code_declared_since_floor() -> None:
     new = _new_specs()
     assert {"platform", "safe_output"} <= set(reasons.namespaces())
     assert len(new) == 72
-    # `unchecked_withheld` is the one entry no release has shipped yet.
-    assert [s.identity for s in new if s.since not in (V, UNRELEASED)] == []
-    assert [s.code for s in new if s.since == UNRELEASED] == ["unchecked_withheld"]
+    # The original identities keep their release; `unchecked_withheld` is checked by the release
+    # policy (`since` is stamped at release prep), so it is left out here.
+    assert [s.identity for s in new if s.code != "unchecked_withheld" and s.since != V] == []
 
 
 def test_identity_set_is_exact() -> None:

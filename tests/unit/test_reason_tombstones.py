@@ -84,13 +84,13 @@ def test_a_renamed_code_is_a_tombstone_that_resolves_to_its_live_successor() -> 
 
 def test_only_the_retired_catalog_files_declare_a_renamed_code() -> None:
     src = Path(__file__).resolve().parents[2] / "src"
+    names = ("legacy_lane", "legacy_withheld", "LEGACY_LANE", "LEGACY_WITHHELD")
     declared = {
-        f"{path.relative_to(src)}:{name}"
+        path.relative_to(src).as_posix()
         for path in src.rglob("*.py")
-        for name in ("legacy_lane", "legacy_withheld")
-        if f'"{name}"' in path.read_text(encoding="utf-8")
+        if any(name in path.read_text(encoding="utf-8") for name in names)
     }
     assert declared == {
-        "decoy_engine/reasons/route/_retired.py:legacy_lane",
-        "decoy_engine/reasons/safe_output/_retired.py:legacy_withheld",
+        "decoy_engine/reasons/route/_retired.py",
+        "decoy_engine/reasons/safe_output/_retired.py",
     }
