@@ -47,6 +47,7 @@ __all__ = [
     "cell_key",
     "exact_pairs",
     "has_null",
+    "is_object_column",
     "join_keys",
     "lane_column",
     "row_codes",
@@ -126,7 +127,7 @@ def _declared_stored(column: pd.Series) -> pa.Array:
 
 
 def _is_all_exact_str(column: pd.Series) -> bool:
-    if not (pd.api.types.is_object_dtype(column.dtype) or isinstance(column.dtype, pd.StringDtype)):
+    if not (is_object_column(column) or isinstance(column.dtype, pd.StringDtype)):
         return False
     if widened_type(column) is not None:
         return False
@@ -170,11 +171,17 @@ PAIR_TYPES: tuple[type, ...] = (
 KEY_TYPES: tuple[type, ...] = (str, int, bool)
 
 
+def is_object_column(column: pd.Series) -> bool:
+    """True only for the NumPy object dtype. `is_object_dtype` asks an Arrow extension dtype for
+    its scalar type, which raises for string_view."""
+    return isinstance(column.dtype, np.dtype) and column.dtype == object
+
+
 def has_null(column: Column) -> bool:
     """True when any cell is null."""
     if isinstance(column, (pa.Array, pa.ChunkedArray)):
         return bool(column.null_count)
-    if pd.api.types.is_object_dtype(column.dtype):
+    if is_object_column(column):
         return any(is_null(c) for c in column.tolist())
     return bool(column.isna().any())
 
@@ -245,7 +252,7 @@ def row_codes(column: Column) -> RowCodes:
     found = lane_column(column)
     if found is not None:
         column, codes = found[0], _codes(found[1])
-    elif isinstance(column, pd.Series) and pd.api.types.is_object_dtype(column.dtype):
+    elif isinstance(column, pd.Series) and is_object_column(column):
         n = len(column)
         seen: dict[Hashable, int] = {}
         fresh = iter(range(n, 2 * n))

@@ -782,6 +782,13 @@ def _representations() -> dict[str, Any]:
         "three chunks": chunked,
         "signed zero": signed_zero_dictionaries(),
         "wide": wide_dictionaries(),
+        "string_view": pa.array(["a", "b", "c", "d"], type=pa.string_view()),
+        "string_view chunked": pa.chunked_array(
+            [pa.array(["a", "b"], type=pa.string_view()), pa.array(["c"], type=pa.string_view())]
+        ),
+        "string_view pandas": pd.Series(
+            pd.arrays.ArrowExtensionArray(pa.array(["a", "b", "c"], type=pa.string_view()))
+        ),
     }
 
 
@@ -806,3 +813,20 @@ def test_take_rows_keeps_the_representation(name: str, which: str) -> None:
         assert got.type == column.type
     cells = read_cells(column)
     assert [repr(c) for c in read_cells(got)] == [repr(cells[i]) for i in rows]
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_c4_a_string_view_pool_draws(chunked: bool) -> None:
+    labels = pa.array([f"s{i}" for i in range(5)], type=pa.string_view())
+    pool_values = pa.chunked_array([labels.slice(0, 2), labels.slice(2)]) if chunked else labels
+    src = pa.array(["outside", "s0", "s1"])
+    got = keyed_slots(src, SlotSet.of(pool_values), draw=Stub([4, 0, 1], {4: [0, 0]})).tolist()
+    assert got[0] == 4 and got[1] != 0 and got[2] != 1
+
+
+def test_c4_a_string_view_pandas_column_is_read_whole() -> None:
+    view = pa.array(["a"], type=pa.string_view())
+    series = pd.Series(pd.arrays.ArrowExtensionArray(view))
+    assert own_value_rows(series, pa.array(["outside"])).tolist() == [False]
+    assert own_value_rows(series, pa.array(["a"])).tolist() == [True]
+    assert row_codes(series).codes.tolist() == [0]

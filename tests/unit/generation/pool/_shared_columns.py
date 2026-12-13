@@ -100,7 +100,11 @@ def wide_dictionaries() -> pa.ChunkedArray:
 
 def no_code_columns() -> dict[str, Any]:
     utc = pd.Timestamp("2020-01-01", tz="UTC")
+    view = pa.array(["a", "b", "a"], type=pa.string_view())
     return {
+        "string_view arrow": view,
+        "string_view chunked": pa.chunked_array([view, view]),
+        "string_view pandas": pd.Series(pd.arrays.ArrowExtensionArray(view)),
         "multi-chunk int64": pa.chunked_array([[1, 2], [1, 3]], type=pa.int64()),
         "multi-chunk string": pa.chunked_array([["a", "b"], ["a", "c"]]),
         "flat dictionary": pa.DictionaryArray.from_arrays(

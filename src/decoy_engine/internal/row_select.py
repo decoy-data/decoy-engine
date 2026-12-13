@@ -19,6 +19,19 @@ Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
 Ints: TypeAlias = "np.ndarray[Any, Any]"
 
 
+def _flat_take(array: pa.Array, rows: Ints) -> pa.Array:
+    """Arrow `take`, with a cast round trip for a view type, which has no take kernel."""
+    index = pa.array(rows, pa.int64())
+    try:
+        return array.take(index)
+    except pa.ArrowNotImplementedError:
+        wide = pa.large_string() if pa.types.is_string_view(array.type) else None
+        wide = pa.large_binary() if pa.types.is_binary_view(array.type) else wide
+        if wide is None:
+            raise
+    return array.cast(wide).take(index).cast(array.type)
+
+
 def take_rows(column: Column, rows: Ints) -> Column:
     """Rows of `column` in the order given, in the same representation: the same pandas dtype,
     name and attrs, or the same Arrow type. A chunked column gives a chunked column.
@@ -38,7 +51,7 @@ def take_rows(column: Column, rows: Ints) -> Column:
             return out
         return column.iloc[rows].reset_index(drop=True)
     if isinstance(column, pa.Array):
-        return column.take(pa.array(rows, pa.int64()))
+        return _flat_take(column, rows)
     if rows.size == 0:
         return column.slice(0, 0)
     chunks = [c for c in column.chunks if len(c)]
@@ -50,7 +63,7 @@ def take_rows(column: Column, rows: Ints) -> Column:
     local = rows - (ends - sizes)[which]
     cut = np.flatnonzero(np.diff(which)) + 1
     pieces = [
-        chunks[which[a]].take(pa.array(local[a:b], pa.int64()))
+        _flat_take(chunks[which[a]], local[a:b])
         for a, b in zip([0, *cut], [*cut, len(rows)], strict=True)
     ]
     return pa.chunked_array(pieces, type=column.type)
