@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Hashable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeAlias
 
 import numpy as np
 import pandas as pd
@@ -85,7 +85,7 @@ _PAIR = {
     np.uint64,
 }
 _OBJECT_TYPES = (str, int, bool)
-_Column = pd.Series | pa.Array | pa.ChunkedArray
+_Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
 
 
 @dataclass(frozen=True)

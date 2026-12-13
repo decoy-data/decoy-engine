@@ -399,9 +399,9 @@ def _group_codes(
             if is_null(cell):
                 raise ValueError("keyed_slots: a source group holds a null")
             key = cell_key(cell)
-            at = None if key is None else index.get(key)
-            if at is None:
-                at = len(cells)
+            known = None if key is None else index.get(key)
+            at = len(cells) if known is None else known
+            if known is None:
                 cells.append(cell)
                 if key is not None:
                     index[key] = at
