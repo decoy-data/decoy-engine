@@ -1,0 +1,19 @@
+RG-GA part 1b-7: scratch, remaining seed plans, sentry (tests only)
+Base: origin/main 25506939d. Node: dell (WSL2), VMRUN_LINUX=1.
+
+Edited: tests/unit/execution/scratch/test_scratch_modes.py (_run),
+tests/unit/execution/test_row_dirs_routed.py (_run_small),
+tests/unit/execution/when/test_absent_gate_column.py (W seed-plan calls; _transform_run and
+the make_config chunk-stream test stay on the default).
+Added: tests/sentry/tooling/test_fixture_policy_is_explicit.py (20 cases).
+
+Focused run, 4 files, same selection both phases:
+  pre-GA: exit 0, 135 passed
+  GA (release.py flipped on the node copy only, phase asserted): exit 0, 135 passed
+Mutation on the final test file: ws.run forced to UNDECLARED_ON_PURPOSE inside the helper
+turned 3 sentry cases red (forwarding [None], [error]; GA omitted-policy refusal [run]).
+Restored; clean run 20 passed.
+tests/sentry/test_module_size.py: 1285 passed.
+mypy: no error in the new file; errors in the edited modules are on lines this slice did not touch.
+Logs: ~/scratch/rg-ga-1b7/1b-7-pre-ga.log, 1b-7-ga.log, 1b-7-mutation.log, 1b-7-mypy-size.log,
+1b-7-final.log.

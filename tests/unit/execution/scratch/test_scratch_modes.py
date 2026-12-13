@@ -38,6 +38,7 @@ from decoy_engine.fileaccess._scratch import ARENA_PREFIX, ARENA_RECLAIM_PREFIX
 from decoy_engine.plan._types import TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.fileaccess.protected_dir.test_protected_dir import _Strict
 from tests.fileaccess.support import fd_path
 from tests.parity.test_out_of_core_fk_parity import _plan as _seeded_plan
@@ -76,6 +77,7 @@ def _run(monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> list[dict[str, Any]]
         relationship_graph=graph,
         temp_disk_budget_bytes=1 << 40,
         config={},
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         **kwargs,
     )
     assert len(walks) == 2, walks  # non-vacuity: one walk per table
