@@ -292,8 +292,21 @@ def _parity_table(case: str) -> pa.Table:
 
 
 def _parquet_refuses(case: str) -> bool:
+    return _table_refused(_parity_table(case))
+
+
+# One minimal column per group: the writer capability the group follows, asked of the writer
+# without the catalogue, so a group cannot flip with its probe unchanged.
+_PROBES: dict[str, pa.Array] = {
+    "list_view": pa.array([[1]], pa.list_view(pa.int64())),
+    "fixed_size_null": pa.array([[1], None, [3]], pa.list_(pa.int64(), 1)),
+    "timestamp_s_min": pa.array([-(2**63), None, 7], pa.timestamp("s")),
+}
+
+
+def _table_refused(table: pa.Table) -> bool:
     try:
-        parquet_bytes(_parity_table(case))
+        parquet_bytes(table)
     except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
         return True
     return False
@@ -313,7 +326,8 @@ _PARITY_PARAMS = [
 def test_at3_parquet_unstorable_set_is_exact() -> None:
     refused = {case for case in PARITY if _parquet_refuses(case)}
     for name, group in STACK_DEPENDENT.items():
-        assert refused & group in (set(), set(group)), name  # one writer capability: all or none
+        probe_refused = _table_refused(pa.table({"x": _PROBES[name]}))
+        assert refused & group == (set(group) if probe_refused else set()), name
     assert refused - STACK_DEPENDENT_CASES == PARQUET_UNSTORABLE
 
 

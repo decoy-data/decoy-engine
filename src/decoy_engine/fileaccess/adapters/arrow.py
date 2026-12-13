@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
+from decoy_engine._field_names import repeated_names
 from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
 from decoy_engine.fileaccess._errors import guarded, guarded_iter
@@ -64,6 +65,29 @@ def ipc_read_path(handle: FileHandle) -> pa.Table:
 
 def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
     return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
+
+
+def _read_unique_table(path: str, columns: list[str] | None) -> pa.Table:
+    """Read one open file after its footer is checked, so the check and the read see one file.
+
+    A repeated field name among the requested columns is refused with a fixed text. It is
+    decided here, not by pyarrow, whose own text differs between versions and can name the field."""
+    with pq.ParquetFile(path) as parquet_file:
+        wanted = None if columns is None else set(columns)
+        names = [n for n in parquet_file.schema_arrow.names if wanted is None or n in wanted]
+        if repeated_names(names):
+            raise pa.ArrowInvalid(
+                "the file has duplicate field names and cannot be read as a table"
+            )
+        return parquet_file.read(columns=columns)
+
+
+def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> pa.Table:
+    """`read_table` that refuses a repeated field name; under a strict policy the refusal
+    becomes the typed `FileAccessReadError` like any other library failure."""
+    return guarded(
+        handle.display, _strict(handle), _read_unique_table, handle.library_path(), columns
+    )
 
 
 def _read_single_file(handle: FileHandle, read: Callable[[pa.NativeFile], _T]) -> _T:

@@ -151,13 +151,42 @@ def test_r5_local_parquet_schema_keeps_the_duplicate(tmp_path: Path) -> None:
     assert src.schema().names == KEPT
 
 
+DUPLICATE_REFUSAL = "the file has duplicate field names and cannot be read as a table"
+
+
 def test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize(tmp_path: Path) -> None:
     from decoy_engine.profile._readers import LazySource
 
     lazy = LazySource(path=_dup_parquet(tmp_path))
     assert lazy.schema.names == KEPT
-    with pytest.raises(pa.ArrowInvalid, match="duplicate field names"):
+    with pytest.raises(pa.ArrowInvalid) as caught:
         lazy.to_table()
+    assert str(caught.value) == DUPLICATE_REFUSAL
+    assert lazy.to_table(columns=["b"]).column_names == ["b"]  # the duplicate is not requested
+
+
+def test_r7_strict_policy_gets_the_typed_read_error_with_the_field_key(tmp_path: Path) -> None:
+    import os
+
+    from decoy_engine.fileaccess import FileAccessReadError, FileRole, Root, RootedFileAccess
+    from decoy_engine.fileaccess._openat2 import openat2_usable
+    from decoy_engine.profile._readers import LazySource
+
+    if not openat2_usable():
+        pytest.skip("rooted file access needs Linux openat2")
+    root = tmp_path / "root"
+    root.mkdir()
+    _dup_parquet(root)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        roots = [Root("main", fd, frozenset({FileRole.SOURCE}), frozenset({"read", "stat"}))]
+        lazy = LazySource(Path("dup.parquet"), RootedFileAccess(roots), "source.events_path")
+        with pytest.raises(FileAccessReadError) as caught:
+            lazy.to_table()
+    finally:
+        os.close(fd)
+    assert caught.value.field_key == "source.events_path"
+    assert "duplicate" not in str(caught.value)
 
 
 # ------------------------------------------------------------------ R6 cloud Parquet descriptor

@@ -41,7 +41,6 @@ import pyarrow.parquet as pq
 
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine._field_names import repeated_names
 from decoy_engine._safe_text import SafeText
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
@@ -371,19 +370,11 @@ class LazySource:
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
         """Read the file (or just `columns`) into memory. Fallback for small jobs only.
 
-        A file that repeats a field name is refused here, before pyarrow is asked: the text of
-        pyarrow's own refusal differs between versions and can name the field."""
-        wanted = None if columns is None else set(columns)
-        names = [n for n in self.schema.names if wanted is None or n in wanted]
-        if repeated_names(names):
-            raise pa.ArrowInvalid(
-                "the file has duplicate field names and cannot be read as a table"
-            )
+        A file that repeats a requested field name is refused inside the guarded read, before
+        pyarrow materializes it: pyarrow's own text differs between versions."""
         handle = self._handle()
         try:
-            return arrow_adapter.read_table(
-                handle, **({} if columns is None else {"columns": columns})
-            )
+            return arrow_adapter.read_unique_table(handle, columns)
         finally:
             handle.close()
 
