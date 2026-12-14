@@ -17,7 +17,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._errors import ExecutionError, ooc_ineligible, seq_ineligible
+from decoy_engine.execution._errors import (
+    RowThresholdCapacity,
+    UnpricedCapacity,
+    fk_capacity_refusal,
+    ooc_ineligible,
+    seq_ineligible,
+)
 
 # The size + out-of-core-admission signal helpers, and the S3 auto-chunk
 # routing layer, live in sibling modules to hold the 600-LOC orchestration
@@ -264,17 +270,10 @@ def lazy_transform_route(eligible: bool, route_reason: str, cyclic: bool) -> tup
     for a relationship job with a lazy transform-bearing mask table under `auto`."""
     if eligible and not cyclic:
         return "sequential", route_reason
-    raise ExecutionError(
-        code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
-        message=(
-            "FK job rejected before read: a table that declares transforms is not "
-            "resident when routing runs (a LazySource or loader-supplied source; the "
-            "isolated worker reads relationship sources lazily), so its transformed "
-            "size cannot be priced or probed and full-frame is not admitted, and no "
-            f"bounded route applies ({reasons.route.CROSS_TABLE_CYCLE if cyclic else route_reason}). "
-            "Make the job sequential-eligible, or force execution_mode='full_frame' "
-            "(or isolate=False when running isolated) to override at your own memory risk."
-        ),
+    raise fk_capacity_refusal(
+        UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "lazy_transform"),
+        sequential_reason=reasons.route.CROSS_TABLE_CYCLE if cyclic else route_reason,
+        ooc_code=None,
     )
 
 
@@ -412,9 +411,9 @@ def decide_execution_route(
     # "auto"
     # B1b (§13): flag-gated byte-estimate admission, scoped to
     # relationship-bearing PURE-MASK jobs. `use_byte_estimate_routing`
-    # defaults False, so this branch can never fire unless a caller opts
-    # in -- the row-count logic below it is untouched and unreachable-
-    # bypassed only when the flag is explicitly on AND the job is in scope.
+    # defaults True; a caller can turn it off, and then the row-count
+    # logic below it is the only size rule. The branch fires only when the
+    # flag is on AND the job is in scope.
     byte_estimate_in_scope = (
         use_byte_estimate_routing
         and has_relationships
@@ -474,19 +473,10 @@ def decide_execution_route(
         byte_estimate_full_frame_reason = (
             reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         )
-        raise ExecutionError(
-            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
-            message=(
-                "FK job rejected before read: the byte-level memory estimator "
-                "(docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §13) "
-                "predicts this job would not fit the full_frame budget within "
-                "margin, and no bounded route applies -- the job is not "
-                f"out-of-core-eligible ({out_of_core_reject_code or 'not a pure-mask FK recipe'}) "
-                f"and not sequential-eligible ({byte_estimate_full_frame_reason}). Reduce "
-                "the job size, make it out-of-core-eligible (supported "
-                "strategies + an acyclic single-parent FK graph), or force "
-                "execution_mode='full_frame' to override at your own memory risk."
-            ),
+        raise fk_capacity_refusal(
+            UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
+            sequential_reason=byte_estimate_full_frame_reason,
+            ooc_code=out_of_core_reject_code,
         )
     if out_of_core_ready:
         return "out_of_core", reasons.route.OUT_OF_CORE_LARGE_FK
@@ -522,36 +512,11 @@ def decide_execution_route(
         # both directions, so we fail toward an operator-visible choice with a
         # distinct code rather than silently rejecting a source that might be
         # fine, and point at the exact-count fix (Parquet) or the escape hatch.
-        if not largest_table_rows_exact:
-            raise ExecutionError(
-                code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
-                message=(
-                    f"FK job rejected before read: the largest mask table's row "
-                    f"count is a CSV size estimate (~{rows:,} rows), at or above "
-                    f"the full-frame reject threshold ({full_frame_reject_rows:,}); "
-                    f"full-frame FK masking at this scale would risk an "
-                    f"out-of-memory kill and no bounded route applies -- the job "
-                    f"is not out-of-core-eligible "
-                    f"({out_of_core_reject_code or 'not a pure-mask FK recipe'}) "
-                    f"and not sequential-eligible ({full_frame_reason}). Convert "
-                    f"the source to Parquet for an exact count or pass an explicit "
-                    f"`execution_mode` (e.g. 'full_frame' to override at your own "
-                    f"memory risk)."
-                ),
-            )
-        raise ExecutionError(
-            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
-            message=(
-                f"FK job rejected before read: largest mask table has {rows:,} "
-                f"rows, at or above the full-frame reject threshold "
-                f"({full_frame_reject_rows:,}); full-frame FK masking at this "
-                f"scale would risk an out-of-memory kill. No bounded route "
-                f"applies -- the job is not out-of-core-eligible "
-                f"({out_of_core_reject_code or 'not a pure-mask FK recipe'}) and "
-                f"not sequential-eligible ({full_frame_reason}). Reduce the job "
-                f"size, make it out-of-core-eligible (supported strategies + an "
-                f"acyclic single-parent FK graph), or force "
-                f"execution_mode='full_frame' to override at your own memory risk."
+        raise fk_capacity_refusal(
+            RowThresholdCapacity(
+                rows, full_frame_reject_rows, "exact" if largest_table_rows_exact else "estimated"
             ),
+            sequential_reason=full_frame_reason,
+            ooc_code=out_of_core_reject_code,
         )
     return "full_frame", full_frame_reason

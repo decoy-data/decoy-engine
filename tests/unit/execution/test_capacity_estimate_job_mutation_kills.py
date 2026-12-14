@@ -783,15 +783,13 @@ class TestRouteKwargFullStructKills:
             route="rejected_before_read",
             message=(
                 "this job would be rejected before read by the engine's routing "
-                "guard (fk_full_frame_oom_risk_rejected): FK job rejected before "
-                "read: largest mask table has 40 rows, at or above the full-frame "
-                "reject threshold (10); full-frame FK masking at this scale would "
-                "risk an out-of-memory kill. No bounded route applies -- the job "
-                "is not out-of-core-eligible (out_of_core_faker_pool_unsupported) "
-                "and not sequential-eligible (post_scan_models_resident). Reduce the job "
-                "size, make it out-of-core-eligible (supported strategies + an "
-                "acyclic single-parent FK graph), or force "
-                "execution_mode='full_frame' to override at your own memory risk. "
+                "guard (fk_full_frame_oom_risk_rejected): FK full frame OOM risk "
+                "rejected. The largest mask table has 40 rows (exact count). The "
+                "full-frame reject threshold is 10 rows. No bounded route applies "
+                "(out-of-core: out_of_core_faker_pool_unsupported; sequential: "
+                "post_scan_models_resident). Reduce the job size, make it "
+                "out-of-core-eligible, or force execution_mode='full_frame' to "
+                "override at your own memory risk. "
                 "The out-of-core-FK capacity check only applies to a job that "
                 "actually reaches that route."
             ),
@@ -1027,9 +1025,9 @@ class TestCsvEstimatedRejectCode:
         # lowered reject threshold, rejected-before-read. Because the largest
         # mask table's count is a CSV estimate (largest_table_rows_exact=False),
         # the engine raises the DISTINCT fk_full_frame_oom_risk_rejected_estimated
-        # code, whose message says "CSV size estimate". Dropping
+        # code, whose message says "estimated count". Dropping
         # largest_table_rows_exact on call 1 (mut_116) defaults it to True, so
-        # the non-estimated code fires and "CSV size estimate" disappears.
+        # the non-estimated code fires and "estimated count" disappears.
         config = _ooc_config(
             tmp_path, parent_fmt="csv", child_fmt="csv", tables=_parent_child_tables(200)
         )
@@ -1041,7 +1039,7 @@ class TestCsvEstimatedRejectCode:
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
         assert est.verdict is CapacityVerdict.NOT_APPLICABLE
         assert est.route == "rejected_before_read"
-        assert "CSV size estimate" in est.message
+        assert "(estimated count)" in est.message
 
 
 # --------------------------------------------------------------------------

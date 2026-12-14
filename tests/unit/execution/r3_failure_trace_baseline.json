@@ -271,7 +271,7 @@
  "f_lazy_not_materialized_on_reject": {
   "exception": {
    "code": "fk_full_frame_oom_risk_rejected",
-   "message": "FK job rejected before read: largest mask table has 20 rows, at or above the full-frame reject threshold (10); full-frame FK masking at this scale would risk an out-of-memory kill. No bounded route applies -- the job is not out-of-core-eligible (not a pure-mask FK recipe) and not sequential-eligible (generate_plus_mask). Reduce the job size, make it out-of-core-eligible (supported strategies + an acyclic single-parent FK graph), or force execution_mode='full_frame' to override at your own memory risk.",
+   "message": "FK full frame OOM risk rejected. The largest mask table has 20 rows (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_a_pure_mask_fk_recipe; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
    "module": "decoy_engine.execution._errors",
    "type": "ExecutionError"
   },
@@ -330,7 +330,7 @@
  "f_reject_before_read": {
   "exception": {
    "code": "fk_full_frame_oom_risk_rejected",
-   "message": "FK job rejected before read: largest mask table has 20 rows, at or above the full-frame reject threshold (10); full-frame FK masking at this scale would risk an out-of-memory kill. No bounded route applies -- the job is not out-of-core-eligible (not a pure-mask FK recipe) and not sequential-eligible (generate_plus_mask). Reduce the job size, make it out-of-core-eligible (supported strategies + an acyclic single-parent FK graph), or force execution_mode='full_frame' to override at your own memory risk.",
+   "message": "FK full frame OOM risk rejected. The largest mask table has 20 rows (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_a_pure_mask_fk_recipe; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
    "module": "decoy_engine.execution._errors",
    "type": "ExecutionError"
   },

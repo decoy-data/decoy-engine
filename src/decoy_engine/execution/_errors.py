@@ -15,7 +15,9 @@ Codes used in S9:
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError as ExecutionError
@@ -132,6 +134,152 @@ def nonfk_full_frame_capacity_error(
             remedy="Run on a machine with more memory, or reduce the table's rows or columns.",
         ),
     )
+
+
+_FK_REJECT_CODES = (
+    reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
+    reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
+)
+_CODE_TOKEN = re.compile(r"[a-z][a-z0-9_]*")
+_BOUNDED_REMEDY = (
+    "Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' "
+    "to override at your own memory risk."
+)
+
+
+def _count(value: int) -> int:
+    """A refusal figure: a real `int` (not a `bool`) that is not negative."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("a capacity figure must be an int")
+    if value < 0:
+        raise ValueError("a capacity figure must not be negative")
+    return value
+
+
+@dataclass(frozen=True)
+class PricedCapacity:
+    """A refusal whose compared figure is known: the estimate, the banded figure, the budget."""
+
+    estimate_bytes: int
+    banded_bytes: int
+    budget_bytes: int
+    host_limit_bytes: int
+    route: Literal["full_frame", "sequential"]
+
+    def __post_init__(self) -> None:
+        for figure in (
+            self.estimate_bytes,
+            self.banded_bytes,
+            self.budget_bytes,
+            self.host_limit_bytes,
+        ):
+            _count(figure)
+        if self.route not in ("full_frame", "sequential"):
+            raise TypeError("a priced capacity names the full_frame or sequential route")
+
+
+@dataclass(frozen=True)
+class RowThresholdCapacity:
+    """A refusal on the largest mask table's row count against the full-frame reject threshold."""
+
+    rows: int
+    threshold_rows: int
+    count_kind: Literal["exact", "estimated"]
+
+    def __post_init__(self) -> None:
+        _count(self.rows)
+        _count(self.threshold_rows)
+        if self.count_kind not in ("exact", "estimated"):
+            raise TypeError("a row count is exact or estimated")
+
+
+@dataclass(frozen=True)
+class UnpricedCapacity:
+    """A refusal with no figure to show: the table cannot be priced before it is read.
+
+    `code` and `basis` are closed sets, so free text cannot enter the message through this case.
+    """
+
+    code: ReasonCode
+    basis: Literal["lazy_transform", "byte_estimate"]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, ReasonCode) or self.code != _FK_REJECT_CODES[0]:
+            raise TypeError("an unpriced capacity refusal takes a registered, allowed reason code")
+        if self.basis not in ("lazy_transform", "byte_estimate"):
+            raise TypeError("an unpriced capacity refusal names a known basis")
+
+
+CapacityCase = PricedCapacity | RowThresholdCapacity | UnpricedCapacity
+
+
+def _token(value: str, what: str) -> str:
+    """A registered-code-shaped token; any other text is refused so it cannot reach a message."""
+    if not isinstance(value, str) or _CODE_TOKEN.fullmatch(value) is None:
+        raise TypeError(f"{what} must be a reason-code token")
+    return value
+
+
+def fk_capacity_refusal(
+    case: CapacityCase, *, sequential_reason: str, ooc_code: str | None
+) -> ExecutionError:
+    """The one builder of a linked job's capacity refusal (`fk_full_frame_oom_risk_rejected` and
+    its `_estimated` form); the sentry `test_fk_capacity_raise_uses_factory` keeps every raise here.
+
+    The case type selects the code. The text holds the code's registered summary, integers and
+    registered codes only: no table, column, path or value can reach it. Callers raise the result
+    outside any `except`, so it has no `__cause__` or `__context__`.
+    """
+    reason = _token(str(sequential_reason), "sequential_reason")
+    ooc = _token(ooc_code if ooc_code is not None else "not_a_pure_mask_fk_recipe", "ooc_code")
+    bounded = f"No bounded route applies (out-of-core: {ooc}; sequential: {reason})."
+    if isinstance(case, UnpricedCapacity):
+        code = case.code
+        if case.basis == "lazy_transform":
+            detail = (
+                "A table that declares transforms is not resident when routing runs, so its "
+                f"size cannot be priced. No bounded route applies ({reason}). Make the job "
+                "sequential-eligible, or force execution_mode='full_frame' to override at "
+                "your own memory risk."
+            )
+        else:
+            detail = (
+                "The memory estimate does not confirm a full-frame fit, and no bounded route "
+                f"applies (out-of-core: {ooc}; sequential: {reason}). {_BOUNDED_REMEDY}"
+            )
+    elif isinstance(case, RowThresholdCapacity):
+        if case.count_kind == "exact":
+            code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+            detail = (
+                f"The largest mask table has {case.rows:,} rows (exact count). The full-frame "
+                f"reject threshold is {case.threshold_rows:,} rows. {bounded} {_BOUNDED_REMEDY}"
+            )
+        else:
+            code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED
+            detail = (
+                f"The largest mask table has about {case.rows:,} rows (estimated count). The "
+                f"full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} "
+                "Convert the source to Parquet for an exact count, or pass an explicit "
+                "execution_mode."
+            )
+    elif isinstance(case, PricedCapacity):
+        if case.route != "full_frame":
+            raise TypeError("the sequential route has no capacity code yet")
+        code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        detail = (
+            f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
+            f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
+            f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
+        )
+    else:
+        raise TypeError("an unknown capacity case")
+    message = f"{reasons.get(code.namespace, code).summary} {detail}"
+    # One literal registry reference per code, so the producer inventory names each of them.
+    if code == reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED:
+        return ExecutionError(
+            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED, message=message
+        )
+    return ExecutionError(code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, message=message)
 
 
 def seq_ineligible(message: str) -> ConfigError:
