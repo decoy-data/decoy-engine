@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
@@ -53,6 +54,7 @@ from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.generation.pool import PoolBuilder, PoolCache, ValuePool
 from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
+from decoy_engine.keyprovider import require_mask_key
 from decoy_engine.providers_v2 import get_default_registry
 
 if TYPE_CHECKING:
@@ -381,6 +383,7 @@ def reject_nonstring_positional_pools(state: Any, *, table: str) -> None:
     pools = _resolve_faker_pools(
         positional,
         job_seed=envelope.job_seed,
+        key_box=state_key_box(state),
         pool_cache=state.pool_cache,
         registry=state.registry,
     )
@@ -424,7 +427,11 @@ def reject_nonstring_deterministic_pools(state: Any, *, config: dict[str, Any], 
         return
     seeds = {n: s for n, s in table_seed.per_column if n in pin and s.strategy == "faker"}
     pools = _resolve_faker_pools(
-        seeds, job_seed=envelope.job_seed, pool_cache=state.pool_cache, registry=state.registry
+        seeds,
+        job_seed=envelope.job_seed,
+        key_box=state_key_box(state),
+        pool_cache=state.pool_cache,
+        registry=state.registry,
     )
     for column, pool in pools.items():
         if not pool_values_are_strings(pool):
@@ -440,10 +447,20 @@ def reject_nonstring_deterministic_pools(state: Any, *, config: dict[str, Any], 
             )
 
 
+def state_key_box(state: Any) -> OpaqueBox:
+    """The mask key of a preflight state, boxed (`_opaque`), for a pool build.
+
+    The same gate the masking loop re-runs per table (`require_mask_key`), so a pool seed and
+    the draw that reads it come from one key.
+    """
+    return OpaqueBox(require_mask_key(state.plan, state.key_provider))
+
+
 def _resolve_faker_pools(
     col_seed_by_name: dict[str, Any],
     *,
     job_seed: bytes,
+    key_box: OpaqueBox,
     pool_cache: PoolCache,
     registry: Any = None,
 ) -> dict[str, ValuePool]:
@@ -475,12 +492,14 @@ def _resolve_faker_pools(
                     "admission should have excluded this."
                 )
             built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)
-            pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+            pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
                 builder=builder,
                 provider=provider,
                 plan_pool_size=col_seed.pool_size,
                 namespace=built_under,
                 job_seed=job_seed,
+                key_box=key_box,
+                deterministic=col_seed.deterministic,
                 cfg=cfg,
             )
             cached = pool_cache.get(identity)
@@ -489,7 +508,7 @@ def _resolve_faker_pools(
                 pool = builder.build(
                     provider=provider,
                     size=pool_size,
-                    job_seed=job_seed,
+                    job_seed=build_box.open()[0],
                     locale=locale,
                     config=build_config,
                     namespace=built_under,

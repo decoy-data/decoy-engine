@@ -476,8 +476,12 @@ def _warm_faker_pools(
     table: str,
     registry: Any,
     pool_cache: Any,
+    key_box: Any,
 ) -> None:
     """Build each admitted faker column's pool once into `pool_cache`.
+
+    `key_box` is an `OpaqueBox` holding the mask key; it seeds the pool build of a value-keyed
+    column through `resolve_faker_pool_identity`.
 
     The build parameters mirror FakerStrategyHandler exactly (same
     pool_size/locale/config split), so the handler's identity_for
@@ -509,12 +513,14 @@ def _warm_faker_pools(
         # place shared with the oracle handler and the native route, so this
         # pre-warm cannot drift onto a different cache identity than they use.
         built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)
-        pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+        pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
             builder=builder,
             provider=col_seed.provider,
             plan_pool_size=col_seed.pool_size,
             namespace=built_under,
             job_seed=plan.seed_envelope.job_seed,
+            key_box=key_box,
+            deterministic=col_seed.deterministic,
             cfg=cfg,
         )
         if pool_cache.get(identity) is not None:
@@ -523,7 +529,7 @@ def _warm_faker_pools(
             builder.build(
                 provider=col_seed.provider,
                 size=pool_size,
-                job_seed=plan.seed_envelope.job_seed,
+                job_seed=build_box.open()[0],
                 locale=locale,
                 config=build_config,
                 namespace=built_under,

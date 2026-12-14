@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -308,12 +309,14 @@ def _resolve_pool(
         )
     builder = PoolBuilder(coordinator.registry)
     built_under = pool_namespace(params.namespace, deterministic=not params.positional)
-    pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+    pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
         builder=builder,
         provider=binding.pool_binding.provider,
         plan_pool_size=binding.pool_binding.plan_pool_size,
         namespace=built_under,
         job_seed=coordinator.ctx.job_seed,
+        key_box=OpaqueBox(coordinator.ctx.mask_key),
+        deterministic=not params.positional,
         cfg=dict(binding.resolved_config),
     )
     pool: ValuePool
@@ -330,7 +333,7 @@ def _resolve_pool(
                 built = builder.build(
                     provider=binding.pool_binding.provider,
                     size=pool_size,
-                    job_seed=coordinator.ctx.job_seed,
+                    job_seed=build_box.open()[0],
                     locale=locale,
                     config=build_config,
                     namespace=built_under,

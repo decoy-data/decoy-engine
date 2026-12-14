@@ -5,34 +5,55 @@ pattern of Delphix Secure Lookup, which hashes the input with a key to pick from
 a random pick an explicit setting. The engine has no second rule for it: config validation (which
 stamps the answer into the dump) and the pre-validation secret walk both call
 `resolve_deterministic`, so a raw config and its validated form cannot disagree about keyed-ness.
-This module imports pydantic only.
+This module imports pydantic and the canonical-JSON encoder only.
 
 The default of an omitted flag: a top-level `faker` rule outside a composite group is value-keyed
 when its cardinality mode is omitted or `reuse`. The whole-column modes (`unique`,
 `match_source_cardinality`, `scale_source_cardinality`) and every other strategy keep the
-position draw. A value-keyed rule that names no namespace gets `<table>.<column>` in the dump. That text is a
-default and decides nothing: `build_namespace_registry` is the one resolver of the column's
-namespace, and it lets any explicit binding outrank the default.
+position draw. A value-keyed rule that names no namespace gets the kind scope of its provider in the
+dump, `kind/<provider>/<locale>/<pool_size>/<config digest>`, so every column of one provider with the
+same pool settings maps a source value to one fake. That text is a default and decides nothing:
+`build_namespace_registry` is the one resolver of the column's namespace, and it lets any explicit
+binding outrank the default.
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
 
+from decoy_engine._canonical import canonical_json_bytes
+
 __all__ = [
+    "DEFAULT_POOL_SIZE",
+    "POOL_BUILD_KNOBS",
+    "PoolScope",
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
     "is_own_scope_default",
     "is_value_keyed_faker",
+    "pool_scope_fields",
     "relationship_namespace_bindings",
     "resolve_allow_collisions",
     "resolve_deterministic",
+    "resolve_runtime_pool_size",
+    "split_pool_config",
     "stamp_value_keyed_faker",
 ]
+
+# `provider_config` keys that shape the pool build, not the provider call or a computed draw.
+POOL_BUILD_KNOBS = frozenset({"pool_size", "locale"})
+
+# One default for every runtime pool build; the compile-time and runtime fallbacks stay on this
+# number so a config that omits pool_size sizes the same pool on every route.
+DEFAULT_POOL_SIZE = 10_000
+
+_DEFAULT_LOCALE = "default"
+_NO_BUILD_CONFIG = "default"
 
 _REUSE_MODES = frozenset({None, "reuse"})
 
@@ -98,14 +119,98 @@ def _escape_part(part: str) -> str:
     return part.replace("\\", "\\\\").replace(".", "\\.")
 
 
-def default_namespace(table: str, column: str) -> str:
-    """The namespace of a value-keyed rule that names none: plain text a user can write too.
+class PoolScope(NamedTuple):
+    """What decides which pool a faker column draws from: the fields of its kind scope."""
 
-    `<table>.<column>`, with a dot or backslash inside a name escaped by a backslash, so
-    table `sales.eu` with column `name` and table `sales` with column `eu.name` never share a
-    namespace and so never share a mapping. A name without either character is unchanged.
+    provider: str
+    locale: str | None
+    build_config: dict[str, Any]
+    pool_size: int
+
+
+def resolve_runtime_pool_size(
+    mapping: Mapping[str, Any], *, default: int = DEFAULT_POOL_SIZE
+) -> int:
+    """The effective pool size of a free-form config mapping (DE-11).
+
+    An absent key and a key present with value ``None`` both coalesce to ``default``: a validated
+    config dumps an unset `pool_size` as an explicit null, and `dict.get(key, default)` alone
+    would let that null reach `int(None)`. Any other value is coerced to ``int``.
+    """
+    raw = mapping.get("pool_size")
+    return int(raw) if raw is not None else default
+
+
+def split_pool_config(
+    config: Mapping[str, Any], pool_size: int | None
+) -> tuple[int, str | None, dict[str, Any]]:
+    """`(pool_size, locale, build_config)` of one faker column: the one split the pool build uses.
+
+    `pool_size` is the compiled size when given, else the `provider_config` value, else the
+    default (an explicit null reads as absent, as a validated config dumps an unset size). The
+    locale is the `provider_config` locale. The build config is every other key.
+    """
+    size = pool_size if pool_size is not None else resolve_runtime_pool_size(config)
+    build_config = {k: v for k, v in config.items() if k not in POOL_BUILD_KNOBS}
+    return size, config.get("locale"), build_config
+
+
+def pool_scope_fields(column: Mapping[str, Any]) -> PoolScope | None:
+    """The pool fields of a raw or validated `faker` column, or None when it names no provider.
+
+    A top-level `pool_size` wins over `provider_config.pool_size`, as at compile.
+    """
+    provider = column.get("provider")
+    if not isinstance(provider, str) or not provider:
+        return None
+    config = column.get("provider_config")
+    size, locale, build_config = split_pool_config(
+        config if isinstance(config, Mapping) else {}, column.get("pool_size")
+    )
+    return PoolScope(provider, locale, build_config, size)
+
+
+def _escape_part(part: str) -> str:
+    return part.replace("\\", "\\\\").replace(".", "\\.")
+
+
+def own_scope_namespace(table: str, column: str) -> str:
+    """`<table>.<column>`, with a dot or backslash inside a name escaped by a backslash.
+
+    Table `sales.eu` with column `name` and table `sales` with column `eu.name` never share a
+    text. This is the scope of a rule that names no provider; a provider-bearing rule gets
+    `default_namespace`'s kind scope instead.
     """
     return f"{_escape_part(table)}.{_escape_part(column)}"
+
+
+def _config_digest(build_config: Mapping[str, Any]) -> str:
+    if not build_config:
+        return _NO_BUILD_CONFIG
+    return hashlib.sha256(canonical_json_bytes(dict(build_config))).hexdigest()[:16]
+
+
+def default_namespace(table: str, column: Mapping[str, Any]) -> str:
+    """The namespace of a value-keyed `faker` rule that names none: plain text a user can write too.
+
+    `kind/<provider>/<locale>/<pool_size>/<config digest>`: every column of one provider with
+    the same locale, build config and effective pool size shares it, so one source value gets one
+    fake across them. Locale and size are written with their effective values. The digest is the
+    first 16 hex characters of SHA-256 over the canonical JSON of the build config, or `default`
+    when that is empty. A column that names no provider keeps its own scope (`<table>.<column>`).
+    """
+    scope = pool_scope_fields(column)
+    if scope is None:
+        return own_scope_namespace(table, str(column.get("name")))
+    return "/".join(
+        [
+            "kind",
+            _escape_part(scope.provider),
+            _escape_part(str(scope.locale or _DEFAULT_LOCALE)),
+            str(scope.pool_size),
+            _config_digest(scope.build_config),
+        ]
+    )
 
 
 def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
@@ -120,7 +225,7 @@ def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
 
 
 def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a value-keyed `faker` column of `table` writes its own `<table>.<column>` namespace.
+    """Whether a value-keyed `faker` column of `table` writes its default (kind scope) namespace.
 
     Validation writes that text into a value-keyed faker that named no namespace, before any
     saved profile is known. A dump cannot tell the stamp from the same text written by hand, and
@@ -131,7 +236,7 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     return (
         is_value_keyed_faker(column)
         and isinstance(name, str)
-        and column.get("namespace") == default_namespace(table, name)
+        and column.get("namespace") == default_namespace(table, column)
     )
 
 
@@ -180,9 +285,8 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
 
     A column that omitted `deterministic` takes `resolve_deterministic`'s answer. A `faker`
     column outside a composite group that is value-keyed (by that default, by a written
-    `deterministic: true` or by `allow_collisions`) and names no namespace takes its own scope,
-    `<table>.<column>`. The stamp never copies a `namespaces:` or relationship binding: the
-    registry resolves those. Columns written with a flag or a namespace keep them, so stamping a
+    `deterministic: true` or by `allow_collisions`) and names no namespace takes its kind scope. The stamp never copies a `namespaces:` or
+    relationship binding: the registry resolves those. Columns written with a flag or a namespace keep them, so stamping a
     dump again changes nothing.
     """
     for table in tables:
@@ -211,4 +315,12 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
                 and col.namespace is None
                 and col.name not in composite
             ):
-                col.namespace = default_namespace(table.name, col.name)
+                col.namespace = default_namespace(
+                    table.name,
+                    {
+                        "name": col.name,
+                        "provider": col.provider,
+                        "provider_config": col.provider_config,
+                        "pool_size": col.pool_size,
+                    },
+                )

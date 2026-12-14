@@ -354,7 +354,7 @@ def _oracle_preflight_admitted(
         pool_cache = PoolCache()
     if warm_pools:
         _chunked_mod._warm_faker_pools(
-            plan, table=table, registry=resolved_registry, pool_cache=pool_cache
+            plan, table=table, registry=resolved_registry, pool_cache=pool_cache, key_box=resolved
         )
     return OraclePreflightState(
         first=first,
