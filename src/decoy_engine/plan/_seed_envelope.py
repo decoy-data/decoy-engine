@@ -24,6 +24,7 @@ from decoy_engine.plan._types import (
     TableSeed,
 )
 from decoy_engine.profile._types import Profile, Relationship
+from decoy_engine.relationships._namespace import NamespaceRegistry, seed_namespace
 
 
 def composite_fk_relationships(profile: Profile) -> list[Relationship]:
@@ -40,9 +41,9 @@ def composite_fk_relationships(profile: Profile) -> list[Relationship]:
 
 
 def _build_seed_envelope(
-    config: dict[str, Any], profile: Profile
+    config: dict[str, Any], profile: Profile, namespaces: NamespaceRegistry
 ) -> tuple[SeedEnvelope, tuple[str, ...]]:
-    """Construct the SeedEnvelope from config + profile + the registry.
+    """Construct the SeedEnvelope from config + profile + the namespace registry.
 
     Returns `(envelope, warnings)`: the warnings tuple carries any
     `backend_stamp_user_override_ignored` entries from H1 (the user
@@ -60,8 +61,7 @@ def _build_seed_envelope(
     are IGNORED for the stamp (registry is source of truth). If the
     user supplied a contradicting value, a warning lands in the returned
     tuple; the warning does not block compile, and the stamp uses the
-    registry value. The default `backend_version: "stub-0"` from S1 is
-    removed.
+    registry value. The S1 default `backend_version: "stub-0"` is removed.
 
     Composite relationships (M2 from the S1 finish review, preserved here):
     every composite FK gets one GroupSeed on the CHILD table's per_group
@@ -298,7 +298,7 @@ def _build_seed_envelope(
                     (
                         col_name,
                         ColumnSeed(
-                            namespace=col_entry.get("namespace"),
+                            namespace=seed_namespace(namespaces, table_profile.name, col_entry),
                             strategy=strategy,
                             provider=provider,
                             backend_type=backend_type,  # type: ignore[arg-type]

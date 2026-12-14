@@ -242,12 +242,21 @@ def test_categorical_still_needs_a_namespace(tmp_path: Path) -> None:
 
 
 def test_bound_namespace_wins_from_the_namespaces_block(tmp_path: Path) -> None:
-    """AT-E10c: a `namespaces:` binding is taken, so there is no `namespace_ambiguity`."""
+    """AT-E10c: a `namespaces:` binding is taken, so there is no `namespace_ambiguity`. The dump
+    keeps the own-scope default; the plan seed carries the bound name."""
     config = one_table_config(k_columns(), tmp_path)
     config["namespaces"] = {"person_name": {"declared_by": ["people.first_name"]}}
     dump = PipelineConfig.model_validate(config).model_dump()
-    assert _column(dump, "first_name")["namespace"] == "person_name"
+    assert _column(dump, "first_name")["namespace"] == "people.first_name"
     assert _column(dump, "city")["namespace"] == "people.city"
+    write_people(tmp_path)
+    plan = compile_plan(
+        dump, profile_source(dump, seed=1), decoy_engine_version="test", sources=NO_SOURCES
+    )
+    [(_, table_seed)] = plan.seed_envelope.per_table
+    seeds = dict(table_seed.per_column)
+    assert seeds["first_name"].namespace == "person_name"
+    assert seeds["city"].namespace == "people.city"
     run_pipeline(
         dump,
         sources={"people": write_people(tmp_path)},
@@ -268,7 +277,17 @@ def test_bound_namespace_wins_from_a_relationship(tmp_path: Path) -> None:
         }
     ]
     dump = PipelineConfig.model_validate(config).model_dump()
-    assert [t["columns"][1]["namespace"] for t in dump["tables"]] == ["person_name"] * 2
+    assert [t["columns"][1]["namespace"] for t in dump["tables"]] == [
+        "people.first_name",
+        "staff.first_name",
+    ]
+    for name in ("people", "staff"):
+        pacsv.write_csv(pa.table({"id": ["1"], "first_name": ["a"]}), tmp_path / f"{name}.csv")
+    plan = compile_plan(
+        dump, profile_source(dump, seed=1), decoy_engine_version="test", sources=NO_SOURCES
+    )
+    for _, table_seed in plan.seed_envelope.per_table:
+        assert dict(table_seed.per_column)["first_name"].namespace == "person_name"
 
 
 def test_dump_revalidates_to_itself(tmp_path: Path) -> None:

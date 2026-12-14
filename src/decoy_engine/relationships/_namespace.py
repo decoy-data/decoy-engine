@@ -28,6 +28,7 @@ in the seed envelope, not the registry.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,7 +37,8 @@ from decoy_engine.config import classify_table_kinds
 from decoy_engine.contracts.value_keyed import (
     composite_member_names,
     declared_namespace_bindings,
-    is_stamped_default,
+    is_own_scope_default,
+    relationship_namespace_bindings,
 )
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._types import Profile, Relationship
@@ -187,11 +189,13 @@ def build_namespace_registry(
 ) -> NamespaceRegistry:
     """Build a `NamespaceRegistry` from config + profile.
 
-    Walks two sources:
+    Walks these sources, and two different explicit ones raise `namespace_ambiguity`:
 
     1. `config["namespaces"]`: explicit declarations of the form
        `namespace_name: {declared_by: ["table.col", ...]}`. Each entry
        seeds an initial binding.
+    1.5. `config["relationships"]`: a namespace written on a relationship binds its parent and
+       children, so a config relationship is as explicit as the block.
     2. `profile.relationships`: FK edges that declare a namespace. The
        child FK column auto-inherits the parent's namespace (the central
        same-FK -> same-mask invariant).
@@ -215,6 +219,17 @@ def build_namespace_registry(
     namespace_to_columns: dict[str, list[tuple[str, tuple[str, ...]]]] = defaultdict(list)
 
     for key, ns_name in declared_namespace_bindings(config.get("namespaces", {})):
+        table, cols = key
+        if key in column_owner and column_owner[key] != ns_name:
+            _raise_ambiguity(table, cols, sorted({column_owner[key], ns_name}))
+        column_owner[key] = ns_name
+        if key not in namespace_to_columns[ns_name]:
+            namespace_to_columns[ns_name].append(key)
+
+    # Step 1.5: a relationship the config itself binds to a namespace is explicit too. Its
+    # endpoints conflict with the block here, and with the profile in step 2. The own-scope text
+    # a faker column was stamped with is not read here: it is a default and decides nothing.
+    for key, ns_name in relationship_namespace_bindings(config.get("relationships")):
         table, cols = key
         if key in column_owner and column_owner[key] != ns_name:
             _raise_ambiguity(table, cols, sorted({column_owner[key], ns_name}))
@@ -302,8 +317,8 @@ def build_namespace_registry(
                 # namespaces-block entry. Check for conflict, then register.
                 existing = column_owner.get(key)
                 if existing is not None and existing != explicit_ns:
-                    if is_stamped_default(table_name, col_entry):
-                        # A default yields to the namespace a profile or block bound.
+                    if is_own_scope_default(table_name, col_entry):
+                        # The own-scope default yields to any explicit binding.
                         continue
                     _raise_ambiguity(table_name, (col_name,), sorted({existing, explicit_ns}))
                 if existing is None:
@@ -333,6 +348,23 @@ def build_namespace_registry(
         bindings=bindings,
         generate_tables=frozenset(name for name, kind in kinds.items() if kind == "generate"),
     )
+
+
+def seed_namespace(
+    registry: NamespaceRegistry, table: str, col_entry: Mapping[str, Any]
+) -> str | None:
+    """The namespace a column's `ColumnSeed` carries: the one place a seed reads it.
+
+    A faker column that writes its own `<table>.<column>` text holds a default, so it takes what
+    the registry resolved for it (a namespaces block, a relationship or a profile binding) and
+    keeps the text when nothing else binds it. Every other column keeps what it wrote, so a
+    hash or format-preserving column seeds from its own entry. A free function: the registry is a
+    decorated dataclass, whose method bodies mutmut does not mutate.
+    """
+    written: str | None = col_entry.get("namespace")
+    if is_own_scope_default(table, col_entry):
+        return registry.for_column(table, (col_entry["name"],)) or written
+    return written
 
 
 def _generate_only_namespace(relationship: Relationship) -> str:

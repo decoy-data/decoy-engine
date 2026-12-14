@@ -195,3 +195,45 @@ def test_default_namespace_is_injective_over_dotted_names() -> None:
         for column in names:
             namespace = default_namespace(table, column)
             assert seen.setdefault(namespace, (table, column)) == (table, column)
+
+
+def test_stamp_writes_only_the_own_scope_and_ignores_bindings() -> None:
+    """The stamp decides nothing: a namespaces block or a relationship never reaches the dump."""
+    full = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            name: {"type": "file", "format": "csv", "has_header": True, "path": f"{name}.csv"}
+            for name in ("people", "staff")
+        },
+        "tables": [
+            {"name": "people", "columns": [_faker()]},
+            {"name": "staff", "columns": [_faker()]},
+        ],
+        "targets": {
+            name: {"type": "file", "format": "csv", "path": f"{name}_out.csv"}
+            for name in ("people", "staff")
+        },
+        "namespaces": {"person_name": {"declared_by": ["people.first_name"]}},
+        "relationships": [
+            {
+                "parent": {"table": "people", "columns": ["first_name"]},
+                "children": [{"table": "staff", "columns": ["first_name"]}],
+                "orphan_policy": "preserve",
+                "namespace": "other",
+            }
+        ],
+    }
+    tables = PipelineConfig.model_validate(full).model_dump()["tables"]
+    assert [t["columns"][0]["namespace"] for t in tables] == [
+        "people.first_name",
+        "staff.first_name",
+    ]
+
+
+def test_the_stamp_takes_tables_only() -> None:
+    import inspect
+
+    from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
+
+    assert list(inspect.signature(stamp_value_keyed_faker).parameters) == ["tables"]

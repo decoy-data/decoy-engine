@@ -441,7 +441,7 @@ def compile_plan(
     relationships = _build_relationships(config, profile, orphan_policy_lookup=orphan_policy_lookup)
     namespaces = _build_namespaces(config)
     ordering = tuple(OrderingNode(table=t, columns=c) for (t, c) in relationship_graph.ordering)
-    seed_envelope, stamp_warnings = _build_seed_envelope(config, profile)
+    seed_envelope, stamp_warnings = _build_seed_envelope(config, profile, namespace_registry)
     generation_plan = build_generation_plan(
         config,
         _snapshots.pinned,

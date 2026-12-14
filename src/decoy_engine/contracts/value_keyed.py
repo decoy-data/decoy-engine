@@ -10,8 +10,9 @@ This module imports pydantic only.
 The default of an omitted flag: a top-level `faker` rule outside a composite group is value-keyed
 when its cardinality mode is omitted or `reuse`. The whole-column modes (`unique`,
 `match_source_cardinality`, `scale_source_cardinality`) and every other strategy keep the
-position draw. A value-keyed rule that names no namespace gets `<table>.<column>`, unless the
-`namespaces:` block or a relationship already binds the column.
+position draw. A value-keyed rule that names no namespace gets `<table>.<column>` in the dump. That text is a
+default and decides nothing: `build_namespace_registry` is the one resolver of the column's
+namespace, and it lets any explicit binding outrank the default.
 """
 
 from __future__ import annotations
@@ -25,12 +26,11 @@ __all__ = [
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
-    "is_stamped_default",
+    "is_own_scope_default",
     "relationship_namespace_bindings",
     "resolve_allow_collisions",
     "resolve_deterministic",
     "stamp_value_keyed_faker",
-    "stamped_namespace",
 ]
 
 _REUSE_MODES = frozenset({None, "reuse"})
@@ -107,14 +107,13 @@ def default_namespace(table: str, column: str) -> str:
     return f"{_escape_part(table)}.{_escape_part(column)}"
 
 
-def is_stamped_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a `faker` column of `table` carries the namespace validation stamps by default.
+def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
+    """Whether a `faker` column of `table` writes its own `<table>.<column>` namespace.
 
-    Validation writes `<table>.<column>` into a value-keyed faker that named no namespace,
-    before any saved profile is known. A dump cannot tell that stamp from the same text written
-    by hand, and the default is plain text a user can write too, so both read as a default. The
-    registry lets a namespace bound by a profile outrank it; any other written namespace keeps
-    its conflict check.
+    Validation writes that text into a value-keyed faker that named no namespace, before any
+    saved profile is known. A dump cannot tell the stamp from the same text written by hand, and
+    the text is plain, so both read as a default. The registry is the only reader: an explicit
+    binding outranks a default, and any other written namespace keeps its conflict check.
     """
     name = column.get("name")
     return (
@@ -159,38 +158,21 @@ def relationship_namespace_bindings(
                 yield (end["table"], tuple(end.get("columns") or ())), rel["namespace"]
 
 
-def stamped_namespace(
-    table: str, column: str, bound: Mapping[tuple[str, tuple[str, ...]], str]
-) -> str:
-    """The namespace a value-keyed rule gets when it writes none: its binding, else the default.
-
-    A bound column keeps the bound namespace, because a second one would be `namespace_ambiguity`.
-    """
-    return bound.get((table, (column,))) or default_namespace(table, column)
-
-
 def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
     """The `allow_collisions` override of one column, read with the same bool rule."""
     return _flag(column.get("allow_collisions"))
 
 
-def stamp_value_keyed_faker(
-    tables: Iterable[Any], namespaces: Any, relationships: Iterable[Mapping[str, Any]]
-) -> None:
+def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
     """Write the default flag and namespace into the validated column models of `tables`.
 
     A column that omitted `deterministic` takes `resolve_deterministic`'s answer. A `faker`
     column outside a composite group that is value-keyed (by that default, by a written
-    `deterministic: true` or by `allow_collisions`) and names no namespace takes the namespace
-    that `namespaces` or `relationships` bind for it, else `<table>.<column>`. Columns written
-    with a flag or a namespace keep them, so stamping a dump again changes nothing.
+    `deterministic: true` or by `allow_collisions`) and names no namespace takes its own scope,
+    `<table>.<column>`. The stamp never copies a `namespaces:` or relationship binding: the
+    registry resolves those. Columns written with a flag or a namespace keep them, so stamping a
+    dump again changes nothing.
     """
-    bound: dict[tuple[str, tuple[str, ...]], str] = {}
-    for key, namespace in (
-        *declared_namespace_bindings(namespaces),
-        *relationship_namespace_bindings(relationships),
-    ):
-        bound.setdefault(key, namespace)
     for table in tables:
         composite = composite_member_names(
             [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
@@ -212,4 +194,4 @@ def stamp_value_keyed_faker(
                 and col.namespace is None
                 and col.name not in composite
             ):
-                col.namespace = stamped_namespace(table.name, col.name, bound)
+                col.namespace = default_namespace(table.name, col.name)

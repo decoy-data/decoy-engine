@@ -18,6 +18,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.relationships import build_namespace_registry
+from decoy_engine.relationships._namespace import seed_namespace
 from tests.acceptance.key_one._helpers import one_table_config
 
 
@@ -58,7 +59,12 @@ def _profile(namespace: str = "customer_key") -> Profile:
     )
 
 
-def _dump(tmp_path: Path, *, id_extra: dict[str, Any] | None = None) -> dict[str, Any]:
+def _dump(
+    tmp_path: Path,
+    *,
+    id_extra: dict[str, Any] | None = None,
+    rel_namespace: str | None = None,
+) -> dict[str, Any]:
     id_column = {"name": "id", "strategy": "faker", "provider": "uuid", **(id_extra or {})}
     raw = one_table_config([id_column], tmp_path, table="customers")
     raw["sources"]["orders"] = {
@@ -82,6 +88,7 @@ def _dump(tmp_path: Path, *, id_extra: dict[str, Any] | None = None) -> dict[str
             "parent": {"table": "customers", "columns": ["id"]},
             "children": [{"table": "orders", "columns": ["customer_id"]}],
             "orphan_policy": "fail",
+            **({} if rel_namespace is None else {"namespace": rel_namespace}),
         }
     ]
     return PipelineConfig.model_validate(raw).model_dump()
@@ -115,3 +122,104 @@ def test_a_column_no_profile_binds_keeps_the_table_column_default(tmp_path: Path
     assert dump["tables"][0]["columns"][0]["namespace"] == "customers.id"
     registry = build_namespace_registry(dump, unbound)
     assert registry.for_column("customers", ("id",)) == "customers.id"
+
+
+def _seed(dump: dict[str, Any], profile: Profile, table: str, column: str) -> Any:
+    plan = compile_plan(dump, profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
+    per_table = dict(plan.seed_envelope.per_table)
+    return dict(per_table[table].per_column)[column]
+
+
+def _unbound_profile() -> Profile:
+    return Profile(
+        schema_version=1,
+        tables=_profile().tables,
+        relationships=(),
+        profiled_at=datetime(2026, 5, 27, 0, 0, 0),
+        decoy_engine_version="0.1.0",
+    )
+
+
+def test_profile_bound_seed_equals_the_written_namespace_seed(tmp_path: Path) -> None:
+    """C2-1: the column seed takes the profile name, so it equals the same config with the
+    namespace written, and both differ from the unbound run."""
+    omitted = _seed(_dump(tmp_path), _profile(), "customers", "id")
+    written = _seed(
+        _dump(tmp_path, id_extra={"namespace": "customer_key"}), _profile(), "customers", "id"
+    )
+    unbound = _seed(_dump(tmp_path), _unbound_profile(), "customers", "id")
+    assert omitted.namespace == "customer_key"
+    assert omitted == written
+    assert unbound.namespace == "customers.id" != omitted.namespace
+
+
+@pytest.mark.parametrize("rel_namespace", ["customers.id", "foo"])
+def test_config_relationship_namespace_against_the_profile_is_ambiguous(
+    tmp_path: Path, rel_namespace: str
+) -> None:
+    """C2-2: a config relationship namespace that differs from the profile's raises, even when
+    its text equals the column's own scope."""
+    dump = _dump(tmp_path, rel_namespace=rel_namespace)
+    with pytest.raises(PlanCompileError) as info:
+        compile_plan(dump, _profile(), decoy_engine_version="0.1.0", sources=NO_SOURCES)
+    assert info.value.code == "namespace_ambiguity"
+
+
+def test_unbound_default_is_the_own_scope_in_dump_registry_and_seed(tmp_path: Path) -> None:
+    dump = _dump(tmp_path)
+    assert dump["tables"][0]["columns"][0]["namespace"] == "customers.id"
+    registry = build_namespace_registry(dump, _unbound_profile())
+    assert registry.for_column("customers", ("id",)) == "customers.id"
+    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == "customers.id"
+
+
+def test_config_relationship_agreeing_with_the_profile_seeds_both_ends(tmp_path: Path) -> None:
+    dump = _dump(tmp_path, rel_namespace="customer_key")
+    assert _seed(dump, _profile(), "customers", "id").namespace == "customer_key"
+    registry = build_namespace_registry(dump, _profile())
+    assert registry.for_column("orders", ("customer_id",)) == "customer_key"
+
+
+def test_a_hand_typed_own_scope_namespace_yields_to_the_profile(tmp_path: Path) -> None:
+    """Decision pin: the own-scope text is a default whether stamped or typed."""
+    dump = _dump(tmp_path, id_extra={"namespace": "customers.id"})
+    assert _seed(dump, _profile(), "customers", "id").namespace == "customer_key"
+
+
+def test_allow_collisions_only_faker_keeps_the_default_in_its_seed(tmp_path: Path) -> None:
+    dump = _dump(tmp_path, id_extra={"deterministic": False, "allow_collisions": True})
+    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == "customers.id"
+
+
+_FIXTURES: dict[str, dict[str, Any]] = {
+    "plain": {},
+    "written": {"id_extra": {"namespace": "customer_key"}},
+    "hand_typed": {"id_extra": {"namespace": "customers.id"}},
+    "relationship": {"rel_namespace": "customer_key"},
+    "collisions": {"id_extra": {"deterministic": False, "allow_collisions": True}},
+}
+
+
+@pytest.mark.parametrize("profile_name", ["bound", "unbound"])
+@pytest.mark.parametrize("fixture", sorted(_FIXTURES))
+def test_own_scope_faker_seed_follows_the_registry(
+    tmp_path: Path, fixture: str, profile_name: str
+) -> None:
+    """Law: a faker column whose dump namespace is its own scope seeds from the registry, else
+    from the default."""
+    profile = _profile() if profile_name == "bound" else _unbound_profile()
+    dump = _dump(tmp_path, **_FIXTURES[fixture])
+    column = dump["tables"][0]["columns"][0]
+    if fixture == "relationship" and profile_name == "unbound":
+        pytest.skip("the config relationship binds it in both profiles")
+    registry = build_namespace_registry(dump, profile)
+    seed = _seed(dump, profile, "customers", "id")
+    assert seed.namespace == (registry.for_column("customers", ("id",)) or column["namespace"])
+    assert seed_namespace(registry, "customers", column) == seed.namespace
+
+
+def test_seed_envelope_has_one_namespace_resolver() -> None:
+    """Sentry: the seed envelope reads no written namespace itself."""
+    import decoy_engine.plan._seed_envelope as module
+
+    assert 'col_entry.get("namespace")' not in Path(module.__file__).read_text()

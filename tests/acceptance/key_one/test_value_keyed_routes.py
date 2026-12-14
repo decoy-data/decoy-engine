@@ -164,3 +164,104 @@ def test_order_and_subset_invariance(names: list[str], seed: Any, tmp_path_facto
     got = rows_by_id(k_columns(), tmp, data=part)
     assert got == {i: full[i] for i in got}
     assert set(got) == {table["id"][i] for i in keep}
+
+
+def _bound_pair_config(tmp_path: Path, *, written: bool) -> dict[str, Any]:
+    """Two tables whose `first_name` rules join through a config relationship namespace, or by
+    writing that namespace on both rules."""
+    rule = {"name": "first_name", "strategy": "faker", "provider": "person_first_name"}
+    if written:
+        rule["namespace"] = "person_name"
+    names = ("people", "staff")
+    config: dict[str, Any] = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            n: {
+                "type": "file",
+                "format": "csv",
+                "has_header": True,
+                "path": str(tmp_path / f"{n}.csv"),
+            }
+            for n in names
+        },
+        "tables": [
+            {"name": n, "columns": [{"name": "id", "strategy": "passthrough"}, dict(rule)]}
+            for n in names
+        ],
+        "targets": {
+            n: {"type": "file", "format": "csv", "path": str(tmp_path / f"{n}_out.csv")}
+            for n in names
+        },
+    }
+    if not written:
+        config["relationships"] = [
+            {
+                "parent": {"table": "people", "columns": ["first_name"]},
+                "children": [{"table": "staff", "columns": ["first_name"]}],
+                "orphan_policy": "preserve",
+                "namespace": "person_name",
+            }
+        ]
+    return config
+
+
+def _bound_pair_rows(tmp_path: Path, *, written: bool, **run_kwargs: Any) -> Any:
+    tables = {
+        n: pa.table(
+            {"id": [str(i) for i in range(8)], "first_name": [f"n{i % 3}" for i in range(8)]}
+        )
+        for n in ("people", "staff")
+    }
+    for n, t in tables.items():
+        pacsv.write_csv(t, tmp_path / f"{n}.csv")
+    dump = PipelineConfig.model_validate(_bound_pair_config(tmp_path, written=written)).model_dump()
+    result = run_pipeline(
+        dump,
+        sources=tables,
+        engine_version="key-one-e3",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        **run_kwargs,
+    )
+    return {n: result.outputs[n].to_pylist() for n in tables}
+
+
+@pytest.mark.parametrize(
+    "run_kwargs",
+    [
+        {},
+        {"auto_chunk_threshold_rows": 1, "chunk_size_rows": 3},
+    ],
+    ids=["whole-frame", "chunked"],
+)
+def test_a_relationship_bound_rule_masks_as_the_written_namespace(
+    tmp_path: Path, run_kwargs: dict[str, Any]
+) -> None:
+    """Route equality: the relationship-bound config and the written-namespace config give the
+    same rows, and the two tables agree."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    via_relationship = _bound_pair_rows(tmp_path / "a", written=False, **run_kwargs)
+    via_written = _bound_pair_rows(tmp_path / "b", written=True, **run_kwargs)
+    assert via_relationship == via_written
+    assert [r["first_name"] for r in via_relationship["people"]] == [
+        r["first_name"] for r in via_relationship["staff"]
+    ]
+
+
+def test_out_of_core_gate_sees_the_bound_namespace_in_the_seed(tmp_path: Path) -> None:
+    write_people(tmp_path)
+    for n in ("people", "staff"):
+        pacsv.write_csv(pa.table({"id": ["1"], "first_name": ["a"]}), tmp_path / f"{n}.csv")
+    dump = PipelineConfig.model_validate(_bound_pair_config(tmp_path, written=False)).model_dump()
+    plan = compile_plan(
+        dump, profile_source(dump, seed=1), decoy_engine_version="test", sources=NO_SOURCES
+    )
+    for _, table_seed in plan.seed_envelope.per_table:
+        seed = dict(table_seed.per_column)["first_name"]
+        assert seed.namespace == "person_name"
+        shape = payload_shape({"f": (strs(SRC), seed)})
+        assert out_of_core_admission(shape.plan, registry=s.REGISTRY, graph=shape.graph) == (
+            True,
+            None,
+        )

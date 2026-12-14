@@ -229,10 +229,7 @@ class PipelineConfig(BaseModel):
         A flag that was written stays as written, and a dump that is validated again does not
         change: only a first validation of a raw config can see an omitted flag.
         """
-        declared = {name: {"declared_by": ns.declared_by} for name, ns in self.namespaces.items()}
-        stamp_value_keyed_faker(
-            self.tables, declared, [rel.model_dump() for rel in self.relationships]
-        )
+        stamp_value_keyed_faker(self.tables)
         return self
 
     @model_validator(mode="after")
