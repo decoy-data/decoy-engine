@@ -136,10 +136,6 @@ def nonfk_full_frame_capacity_error(
     )
 
 
-_FK_REJECT_CODES = (
-    reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
-    reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
-)
 _BOUNDED_REMEDY = (
     "Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' "
     "to override at your own memory risk."
@@ -203,7 +199,10 @@ class UnpricedCapacity:
     basis: Literal["lazy_transform", "byte_estimate"]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.code, ReasonCode) or self.code != _FK_REJECT_CODES[0]:
+        if (
+            not isinstance(self.code, ReasonCode)
+            or self.code != reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        ):
             raise TypeError("an unpriced capacity refusal takes a registered, allowed reason code")
         if self.basis not in ("lazy_transform", "byte_estimate"):
             raise TypeError("an unpriced capacity refusal names a known basis")
