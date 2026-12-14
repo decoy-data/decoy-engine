@@ -483,9 +483,11 @@ def test_reversed_table_order_still_hits_warm_cache() -> None:
 
 @_NEEDS_COMPANION
 def test_distinct_namespaces_build_distinct_pools() -> None:
+    # Position draws (`deterministic: False`) have no key to separate columns with, so each
+    # namespace keeps its own pool. Value-keyed columns share one pool: see the next test.
     config = _config(
-        _faker_column("FIRST", namespace="ns_a"),
-        _faker_column("LAST", provider="person_first_name", namespace="ns_b"),
+        _faker_column("FIRST", namespace="ns_a", deterministic=False),
+        _faker_column("LAST", provider="person_first_name", namespace="ns_b", deterministic=False),
     )
     source = pa.table(
         {
@@ -502,6 +504,27 @@ def test_distinct_namespaces_build_distinct_pools() -> None:
     first_vals = result.column("FIRST").to_pylist()
     last_vals = result.column("LAST").to_pylist()
     assert first_vals != last_vals
+
+
+@_NEEDS_COMPANION
+def test_value_keyed_distinct_namespaces_share_one_pool_but_select_independently() -> None:
+    # KEY-ONE E3: a value-keyed faker builds its pool without its namespace, so two namespaces
+    # over the same provider cost one build; the namespace still keys the pick, so the columns
+    # do not mirror each other.
+    config = _config(
+        _faker_column("FIRST", namespace="ns_a"),
+        _faker_column("LAST", provider="person_first_name", namespace="ns_b"),
+    )
+    source = pa.table(
+        {
+            "FIRST": pa.array(["a", "b", "c"], type=pa.string()),
+            "LAST": pa.array(["a", "b", "c"], type=pa.string()),
+        }
+    )
+    cache = PoolCache()
+    result, _ = _run_native(config, source, batch_size=2, pool_cache=cache)
+    assert cache.stats().entries == 1
+    assert result.column("FIRST").to_pylist() != result.column("LAST").to_pylist()
 
 
 @_NEEDS_COMPANION
@@ -533,8 +556,14 @@ def test_forced_eviction_still_rebuilds_value_identical_pool() -> None:
     # re-consult for FIRST's identity must rebuild it, byte-identically
     # (deterministic build), not silently reuse LAST's evicted slot.
     config = _config(
-        _faker_column("FIRST", namespace="ns_a", pool_size=300),
-        _faker_column("LAST", provider="person_first_name", namespace="ns_b", pool_size=300),
+        _faker_column("FIRST", namespace="ns_a", pool_size=300, deterministic=False),
+        _faker_column(
+            "LAST",
+            provider="person_first_name",
+            namespace="ns_b",
+            pool_size=300,
+            deterministic=False,
+        ),
     )
     source = pa.table(
         {

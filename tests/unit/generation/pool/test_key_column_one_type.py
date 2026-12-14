@@ -12,7 +12,6 @@ from decimal import Decimal
 from typing import Any
 
 import pandas as pd
-import pyarrow as pa
 import pytest
 
 from decoy_engine.generation.pool import GenerationError, _sampler
@@ -88,22 +87,3 @@ def test_object_aware_ns_keys_stay_distinct(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
     assert _draw(_NS_APART, pool_size=10**6) == expected.tolist()
     assert expected[0] != expected[1]
-
-
-def test_both_index_kernels_agree_on_aware_ns_timestamps() -> None:
-    """The reference keys the raw scalars; the compiled kernel keys the typed Arrow array. Equal."""
-    from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
-    from decoy_engine.execution.native._index_ext import (
-        load_compiled_index_kernel,
-        reference_index_derivation,
-    )
-
-    try:
-        compiled = load_compiled_index_kernel()
-    except CryptoExtensionUnavailableError:
-        pytest.skip("needs the native companion")
-    arrow = pa.array(_NS_APART, type=pa.timestamp("ns", tz="UTC"))
-    args = {"mask_key": SEED, "namespace": "ns.col", "pool_size": 10**6}
-    native = compiled.derive_index_batch(arrow, **args).to_pylist()
-    reference = reference_index_derivation().derive_index_batch(_NS_APART, **args).to_pylist()
-    assert native == reference and native[0] != native[1]

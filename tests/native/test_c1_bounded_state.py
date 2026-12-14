@@ -55,7 +55,7 @@ def _key_provider() -> SecretKeyProvider:
     return SecretKeyProvider(secret=bytes(range(32)), key_version="v1")
 
 
-def _faker_config(*, pool_size: int, namespace: str = "adv_ns") -> dict:
+def _faker_config(*, pool_size: int, namespace: str = "adv_ns", deterministic: bool = True) -> dict:
     raw = {
         "version": 2,
         "global_settings": {"seed": 20260830, "post_validation": False},
@@ -71,7 +71,7 @@ def _faker_config(*, pool_size: int, namespace: str = "adv_ns") -> dict:
                         "name": "FIRST",
                         "strategy": "faker",
                         "provider": "person_first_name",
-                        "deterministic": True,
+                        "deterministic": deterministic,
                         "namespace": namespace,
                         "pool_size": pool_size,
                     }
@@ -206,7 +206,9 @@ def test_pool_cache_evicts_at_byte_bound_under_many_distinct_identities() -> Non
 
     per_invocation_warning_counts = []
     for i in range(30):
-        config = _faker_config(pool_size=pool_size, namespace=f"adv_ns_{i}")
+        # Position draws keep one pool per namespace; a value-keyed rule would share one pool
+        # across all 30 namespaces and never evict.
+        config = _faker_config(pool_size=pool_size, namespace=f"adv_ns_{i}", deterministic=False)
         evidence, diag = _run(config, source, 500, cache)
         assert evidence.native_admitted is True
         per_invocation_warning_counts.append(
