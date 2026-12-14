@@ -6,6 +6,4 @@ A composite spec with no seed, and a `generate_batch` call with no seed on PoolA
 
 The six composite factories (address, city_state_zip, custom, name_email, person, provider) no longer keep a pool between calls, so a changed slot config shows in the next call.
 
-### Added (acceptance harness, MASK-VALUE-KEYED S1, 2026-12-14)
-
-`tests/acceptance/mask_value_keyed/` holds the case registry and one delivery checkpoint (`run_case`) for the value-keyed masking row. Cells that fail on the base are strict expected failures; each later slice removes its own.
+The new acceptance harness, `tests/acceptance/mask_value_keyed/`, holds the case registry and one delivery checkpoint (`run_case`) for the value-keyed masking row. Cells that fail on the base are strict expected failures; each later slice removes its own.
