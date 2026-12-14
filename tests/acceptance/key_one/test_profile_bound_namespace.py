@@ -301,6 +301,6 @@ def test_a_blank_namespace_written_on_a_column_is_refused(
 def test_seed_namespace_separates_no_binding_from_a_returned_binding(tmp_path: Path) -> None:
     column = _dump(tmp_path)["tables"][0]["columns"][0]
     empty = NamespaceRegistry(bindings=())
-    assert seed_namespace(empty, "customers", column) == "customers.id"
+    assert seed_namespace(empty, "customers", column) == KIND_UUID
     falsy = NamespaceRegistry(bindings=(NamespaceBinding("", (("customers", ("id",)),)),))
     assert seed_namespace(falsy, "customers", column) == ""
