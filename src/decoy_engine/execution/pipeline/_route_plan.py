@@ -10,7 +10,7 @@ reader of the three decision fields that name a lane.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.run_result._route_names import LANE_CHUNKED
@@ -110,10 +110,7 @@ def stamp_route_plan(
         "route": plan.route,
         "route_reason": plan.route_reason,
         "lane": plan.lane,
-        "transitions": [
-            {"from_route": t.from_route, "to_route": t.to_route, "code": t.code}
-            for t in plan.transitions
-        ],
+        "transitions": [asdict(t) for t in plan.transitions],
     }
     if not explain_plan:
         return
