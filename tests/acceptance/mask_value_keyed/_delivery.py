@@ -1,8 +1,11 @@
 """MASK-VALUE-KEYED: the one delivery choke point of the acceptance package.
 
-`run_case` is the only function here that calls `run_pipeline` or reads output (the package
-guard in `test_delivery_guard.py` fails on any other module that does). It checks, before it
-returns rows, that
+`attempt_case` is the only function here that calls `run_pipeline` or reads output (the package
+guard in `test_delivery_guard.py` fails on any other module that does). It returns one of two
+checked results: `Delivered`, or `Refused` for a declared product error whose text was scanned
+for source values. Its one `try` wraps config validation and the pipeline run only and catches
+only `PRODUCT_REFUSALS`; output reading and every check run after it. On a delivery it checks,
+before it returns rows, that
 
 - every source row came back once, with a null where the source was null;
 - Rule A: no delivered value is a source value of the whole job, by typed value or by text;
@@ -10,7 +13,7 @@ returns rows, that
 - with `post_validation`, the product validation passed and, for an ungated scalar `unique` or
   `match` case, evaluated a distinct count for the column.
 
-Tests apply their strict `xfail` only after `run_case` returns, so a delivery defect is never
+Tests apply their strict `xfail` only after `attempt_case` returns, so a delivery defect is never
 hidden by an expected failure.
 """
 
@@ -25,8 +28,10 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pydantic
 
 from decoy_engine.config import PipelineConfig
+from decoy_engine.errors import DecoyError
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.profile._readers import LazySource
@@ -45,19 +50,43 @@ class DeliveryError(AssertionError):
     """A delivered row broke Rule A, Rule B or a shape check. Names the row and target only."""
 
 
-def refusal(call: Callable[[], Any]) -> Exception | None:
-    """Run `call` and return the refusal it raised, or None when it delivered.
+# Every refusal a test expects derives from DecoyError (MaskSecretError, GenerationError,
+# PlanCompileError, RowErrorsFailedError, ConfigError). A builtin is never added here: a product
+# refusal raised as a bare ValueError is a product finding.
+PRODUCT_REFUSALS: tuple[type[Exception], ...] = (DecoyError, pydantic.ValidationError)
 
-    A DeliveryError is the harness's own verdict on a delivery, never a refusal, so it propagates.
-    Callers assert on the returned exception, which keeps an expected failure an AssertionError.
-    """
-    try:
-        call()
-    except DeliveryError:
-        raise
-    except Exception as exc:
-        return exc
-    return None
+
+@dataclass(frozen=True)
+class Refused:
+    """A declared product refusal. Built only by `_refused`, after the text scan."""
+
+    exc: Exception
+
+    @property
+    def code(self) -> str | None:
+        return getattr(self.exc, "code", None)
+
+
+def refusal_code(outcome: Delivered | Refused) -> str | None:
+    return outcome.code if isinstance(outcome, Refused) else None
+
+
+def _texts(exc: BaseException | None) -> list[str]:
+    out: list[str] = []
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        out += [str(exc), repr(exc)]
+        exc = exc.__cause__ or exc.__context__
+    return out
+
+
+def _refused(exc: Exception, case: Case, source: pa.Table) -> Refused:
+    text = "\n".join(_texts(exc))
+    for form in job_cleartext([(source, t) for t in case.targets], canaries_only=True):
+        if str(form) in text:
+            raise DeliveryError("refusal text carries a source value") from exc
+    return Refused(exc)
 
 
 @dataclass
@@ -89,7 +118,7 @@ class Delivered:
         return mapping
 
 
-def _config(
+def _raw_config(
     case: Case,
     tmp: Path,
     table: pa.Table,
@@ -139,19 +168,23 @@ def _config(
                 "namespace": "fk_ns",
             }
         ]
-    return PipelineConfig.model_validate(raw).model_dump()
+    return raw
 
 
-def job_cleartext(masked: Sequence[tuple[pa.Table, Target]]) -> set[Any]:
+def job_cleartext(
+    masked: Sequence[tuple[pa.Table, Target]], *, canaries_only: bool = False
+) -> set[Any]:
     """Every non-null source cell of every masked target of the job, typed and as text.
 
     `masked` pairs each source table with one masked target in it, across all the job's tables,
     so a key that a parent table publishes unchanged is a leak here too. Nested leaves count.
+    With `canaries_only` a bool cell is skipped: it has no canary form ("True" and "1" occur in
+    ordinary messages).
     """
     found: set[Any] = set()
     for table, target in masked:
         for cell in table.column(target.column).to_pylist():
-            if cell is None:
+            if cell is None or (canaries_only and isinstance(cell, bool)):
                 continue
             if target.leaf is None:
                 found |= cleartext_forms(cell)
@@ -205,6 +238,10 @@ def _check(
         row = by_rid[rid]
         delivered[rid] = {}
         for target in case.targets:
+            if target.column not in row:
+                raise DeliveryError(
+                    f"{rid} {target.label}: the target column is missing from the output"
+                )
             src = source.column(target.column)[i].as_py()
             cell = _cells(case, target, row[target.column])
             delivered[rid][target.label] = cell
@@ -233,9 +270,11 @@ def _check_companion(
 ) -> None:
     """Rule A on a masked column the case does not own (the relationship's two ends): the row
     count holds, nulls stay null, populated cells are delivered and none is a source value."""
+    label = f"{table_name}.{target.column}"
+    if any(target.column not in r for r in out_rows):
+        raise DeliveryError(f"{label}: the target column is missing from the output")
     src = source.column(target.column).to_pylist()
     out = [r[target.column] for r in out_rows]
-    label = f"{table_name}.{target.column}"
     if len(out) != len(src):
         raise DeliveryError(f"{label}: expected {len(src)} rows, got {len(out)}")
     if sum(v is None for v in src) != sum(v is None for v in out):
@@ -267,7 +306,7 @@ def _product_validation(case: Case, result: Any, expected_distinct: int, name: s
             raise DeliveryError("the distinct count was not taken over the delivered source")
 
 
-def run_case(
+def attempt_case(
     case: Case,
     route: str,
     tmp: Path,
@@ -282,8 +321,8 @@ def run_case(
     table_name: str = TABLE,
     mutate: Callable[[list[dict[str, Any]]], None] | None = None,
     **run_kwargs: Any,
-) -> Delivered:
-    """Run one case on one route, check the delivery, and return the rows by source key."""
+) -> Delivered | Refused:
+    """Run one case on one route: the checked delivery, or the scanned product refusal."""
     tmp.mkdir(parents=True, exist_ok=True)
     key_list = list(keys) if keys is not None else _default_keys(case)
     source = table if table is not None else case.source_table(key_list, key_type)
@@ -292,7 +331,7 @@ def run_case(
         source = source.append_column(
             "fk", pa.array([str(1 + i % 4) for i in range(source.num_rows)])
         )
-    config = _config(case, tmp, source, seed=seed, name=table_name, mutate=mutate, with_fk=with_fk)
+    raw = _raw_config(case, tmp, source, seed=seed, name=table_name, mutate=mutate, with_fk=with_fk)
     kwargs: dict[str, Any] = {**ROUTES[route], **run_kwargs}
     sources: dict[str, Any] = {table_name: source}
     if with_fk:
@@ -312,15 +351,19 @@ def run_case(
     masked = [(source, t) for t in case.targets] + [(tb, t) for _, tb, t in companions]
     cleartext = job_cleartext(masked)
     scope = _route_ledger.capture(tmp / "ledger") if ledger else nullcontext([])
-    with scope as records:
-        result = run_pipeline(
-            config,
-            sources=sources,
-            engine_version="mask-value-keyed",
-            key_provider=key_provider,
-            post_validation=post_validation,
-            **kwargs,
-        )
+    try:
+        config = PipelineConfig.model_validate(raw).model_dump()
+        with scope as records:
+            result = run_pipeline(
+                config,
+                sources=sources,
+                engine_version="mask-value-keyed",
+                key_provider=key_provider,
+                post_validation=post_validation,
+                **kwargs,
+            )
+    except PRODUCT_REFUSALS as exc:
+        return _refused(exc, case, source)
     rows = _check(case, source, _read_output(result, tmp, route, table_name), cleartext)
     for name, table, target in companions:
         _check_companion(name, target, table, _read_output(result, tmp, route, name), cleartext)
@@ -328,6 +371,14 @@ def run_case(
         distinct = {k for k in key_list if k is not None}
         _product_validation(case, result, len(distinct), table_name)
     return Delivered(case=case, keys=key_list, rows=rows, result=result, records=records)
+
+
+def run_case(*args: Any, **kwargs: Any) -> Delivered:
+    """`attempt_case` for a run that must deliver: a refusal is re-raised."""
+    outcome = attempt_case(*args, **kwargs)
+    if isinstance(outcome, Refused):
+        raise outcome.exc
+    return outcome
 
 
 def _default_keys(case: Case) -> list[Any]:

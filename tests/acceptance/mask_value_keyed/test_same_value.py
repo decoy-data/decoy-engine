@@ -16,7 +16,9 @@ from tests.acceptance.mask_value_keyed._cases import CASES, TYPED_SOURCES, Case,
 from tests.acceptance.mask_value_keyed._delivery import (
     Delivered,
     DeliveryError,
-    refusal,
+    Refused,
+    attempt_case,
+    refusal_code,
     run_case,
 )
 from tests.acceptance.mask_value_keyed._expect import (
@@ -103,13 +105,13 @@ def test_at3_typed_source_delivers(
     keys = [values[0], values[1], values[0], None, values[-1]]
     if case.family == "CAT" and kind == "integer":
         # An integer column with a null is refused before any draw, on every route.
-        exc = refusal(lambda: run_case(case, "whole", tmp_path, keys=keys, key_type=arrow))
-        assert getattr(exc, "code", None) == "null_bearing_int_unsupported", repr(exc)[:200]
+        out = attempt_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
+        assert refusal_code(out) == "null_bearing_int_unsupported"
         return
     refused = BASE_DELIVERY_REFUSALS.get((case.id, kind))
     if refused is not None:
-        exc = refusal(lambda: run_case(case, "whole", tmp_path, keys=keys, key_type=arrow))
-        assert getattr(exc, "code", None) == refused, repr(exc)[:200]
+        out = attempt_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
+        assert refusal_code(out) == refused
         return
     # Both deliveries finish, and a recorded baseline refusal is checked, before the mark: the
     # strict xfail then covers only the value comparison, never a delivery defect.
@@ -142,11 +144,9 @@ def test_at3_a_neighbor_null_does_not_change_a_delivered_value(
     trigger = BASE_NEIGHBOR_REFUSALS.get(case.id)
     if trigger is not None:
         # Recorded base refusal of the null-bearing delivery, owned by the slice in the table.
-        exc = refusal(
-            lambda: run_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)
-        )
-        assert isinstance(exc, RowErrorsFailedError), repr(exc)[:200]
-        assert {r.trigger for r in exc.records} == {trigger}, repr(exc)[:200]
+        out = attempt_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)
+        assert isinstance(out, Refused) and isinstance(out.exc, RowErrorsFailedError)
+        assert {r.trigger for r in out.exc.records} == {trigger}
         return
     # The null-bearing run is a delivery too: a leak beside a null fails here, outside the mark.
     with_null = run_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)

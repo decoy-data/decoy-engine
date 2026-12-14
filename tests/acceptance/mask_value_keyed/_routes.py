@@ -5,8 +5,9 @@ whole-frame Python, so each route names
 
 - the run arguments that force it,
 - the routing records the route ledger must hold for a supported job (admission),
-- where the per-column operator evidence lives in `quality_metrics`, and the backend that must
-  have run the column, with the companion installed and without it.
+- per strategy family, where the per-column operator evidence lives in `quality_metrics` and the
+  backend that must have run the column, with the companion installed and without it. An admitted
+  route cell with no evidence row for its family fails `assert_route`.
 
 `DECLINES` is the other half: a (route, case) the route is documented to refuse, with the code.
 A refusal that is not listed fails the cell, and a listed refusal that no longer happens fails it
@@ -35,38 +36,48 @@ PYTHON_SCALAR = "python_scalar"
 
 
 @dataclass(frozen=True)
+class Evidence:
+    key: str  # quality_metrics key that holds the column entries
+    native: str  # executed_backend with the companion
+    fallback: str  # executed_backend without it
+
+
+@dataclass(frozen=True)
 class RouteSpec:
     run_kwargs: dict[str, Any]
     admission: tuple[dict[str, Any], ...]  # each dict must match one ledger record
-    evidence: str | None  # quality_metrics key of the per-column operator evidence, None = none
-    # strategy family -> executed backend of the masked column (companion, no companion)
-    operator: dict[str, tuple[str, str]]
+    operator: dict[str, Evidence]  # family -> evidence; empty only for "whole"
 
 
 ROUTE_TABLE: dict[str, RouteSpec] = {
     "whole": RouteSpec(
         {"execution_mode": "full_frame"},
         ({"route": "full_frame"}, {"chunked": False}),
-        None,
         {},
     ),
     "chunked": RouteSpec(
         {"auto_chunk_threshold_rows": 1, "chunk_size_rows": 3},
         ({"chunked": True},),
-        "chunked_route",
-        {"R": (POOL_SELECT, PANDAS_ORACLE), "CAT": (COMPANION_KERNEL, PANDAS_ORACLE)},
+        {
+            "R": Evidence("chunked_route", POOL_SELECT, PANDAS_ORACLE),
+            "CAT": Evidence("chunked_route", COMPANION_KERNEL, PANDAS_ORACLE),
+        },
     ),
     "sequential": RouteSpec(
         {"execution_mode": "sequential"},
         ({"route": "sequential"},),
-        "sequential_{strategy}",
-        {"R": (POOL_SELECT, PYTHON_SCALAR), "CAT": (COMPANION_KERNEL, PYTHON_SCALAR)},
+        {
+            "R": Evidence("sequential_faker", POOL_SELECT, PYTHON_SCALAR),
+            "CAT": Evidence("sequential_categorical", COMPANION_KERNEL, PYTHON_SCALAR),
+        },
     ),
     "out_of_core": RouteSpec(
         {"execution_mode": "out_of_core"},
         ({"route": "out_of_core"},),
-        "out_of_core_faker",
-        {"R": (POOL_SELECT, PYTHON_SCALAR)},
+        {
+            "R": Evidence("out_of_core_faker", POOL_SELECT, PYTHON_SCALAR),
+            "CAT": Evidence("out_of_core_categorical", COMPANION_KERNEL, PYTHON_SCALAR),
+        },
     ),
 }
 
@@ -121,19 +132,18 @@ def assert_route(delivered: Delivered, route: str) -> None:
         )
     case = delivered.case
     metrics = delivered.result.quality_metrics
-    if spec.evidence is None:
+    if not spec.operator:  # the whole frame is declared to carry no route evidence
         assert not any(
             k.startswith(("chunked_route", "sequential_", "out_of_core_")) for k in metrics
         )
         return
-    family = case.family
-    if family not in spec.operator:
-        return
-    strategy = "categorical" if family == "CAT" else "faker"
+    assert case.family in spec.operator, (
+        f"{route}: admitted {case.family} cell declares no evidence"
+    )
+    evidence = spec.operator[case.family]
     column = case.targets[0].column
-    entries = _entries(metrics, spec.evidence.format(strategy=strategy), column)
+    entries = _entries(metrics, evidence.key, column)
     assert entries, f"{route}: no operator evidence for {case.id} column {column!r}"
-    native, fallback = spec.operator[family]
-    want_backend = native if COMPANION else fallback
+    want_backend = evidence.native if COMPANION else evidence.fallback
     got = {e["executed_backend"] for e in entries}
     assert got == {want_backend}, f"{route} {case.id}: ran {sorted(got)}, expected {want_backend}"

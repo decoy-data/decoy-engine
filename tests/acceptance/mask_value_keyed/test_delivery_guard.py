@@ -24,7 +24,7 @@ from decoy_engine.generation.pool._errors import GenerationError
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.mask_value_keyed import _delivery, test_refusals, test_same_value
 from tests.acceptance.mask_value_keyed._cases import CASES, Case, cleartext_forms
-from tests.acceptance.mask_value_keyed._delivery import DeliveryError, refusal, run_case
+from tests.acceptance.mask_value_keyed._delivery import DeliveryError, run_case
 from tests.acceptance.mask_value_keyed._routes import DECLINES, ROUTE_TABLE, assert_route
 
 PACKAGE = Path(__file__).parent
@@ -178,22 +178,6 @@ def test_a_container_for_a_scalar_target_fails_the_shape_check(
     case = CASES["CAT-uniform-omitted"]
     with pytest.raises(DeliveryError, match="container"):
         run_case(case, "whole", tmp_path, keys=_distinct(case))
-
-
-def test_refusal_returns_a_product_error_but_never_swallows_a_delivery_verdict():
-    """A DeliveryError is the harness's verdict (a leak, a shape fault), so a test that expects a
-    refusal must not mistake it for one."""
-
-    def leak() -> None:
-        raise DeliveryError("Rule A, a source value was published")
-
-    def declined() -> None:
-        raise ValueError("declined")
-
-    with pytest.raises(DeliveryError, match="Rule A"):
-        refusal(leak)
-    assert isinstance(refusal(declined), ValueError)
-    assert refusal(lambda: None) is None
 
 
 @pytest.mark.parametrize("which", ["first", "last"])

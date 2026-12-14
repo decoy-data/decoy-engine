@@ -9,7 +9,13 @@ import pytest
 
 from decoy_engine.errors import ConfigError
 from tests.acceptance.mask_value_keyed._cases import Case, case_params
-from tests.acceptance.mask_value_keyed._delivery import ROUTES, Delivered, run_case
+from tests.acceptance.mask_value_keyed._delivery import (
+    ROUTES,
+    Delivered,
+    Refused,
+    attempt_case,
+    run_case,
+)
 from tests.acceptance.mask_value_keyed._expect import expect
 from tests.acceptance.mask_value_keyed._routes import assert_route, expect_decline
 
@@ -22,15 +28,14 @@ def _run(case: Case, route: str, tmp: Path, **kwargs: Any) -> Delivered | None:
     """`run_case` on a forced route. A decline must be the one `DECLINES` lists for that route and
     case, and then the cell returns None; any other outcome fails, so a supported case that a
     route newly declines never becomes a skip."""
-    try:
-        delivered = run_case(case, route, tmp, **kwargs)
-    except ConfigError as exc:
-        if "not out-of-core-compatible" not in str(exc):
-            raise
-        expect_decline(route, case.id, exc)
+    out = attempt_case(case, route, tmp, **kwargs)
+    if isinstance(out, Refused):
+        if not (isinstance(out.exc, ConfigError) and "not out-of-core-compatible" in str(out.exc)):
+            raise out.exc
+        expect_decline(route, case.id, out.exc)
         return None
     expect_decline(route, case.id, None)
-    return delivered
+    return out
 
 
 def _supported(case: Case, route: str, tmp: Path, **kwargs: Any) -> Delivered:
