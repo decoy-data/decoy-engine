@@ -1,0 +1,476 @@
+"""MASK-VALUE-KEYED: the case registry, the typed-source set and the fixture builders.
+
+One `Case` is one masking behavior (plan section 7.1). A case owns its mask config, the source
+cells it needs for a list of key values, the targets it writes and an `allowed` predicate that
+says which output values are legal for each target (Rule B of the delivery choke point). `allowed`
+has no default: a case that cannot say what it may deliver is not a case.
+
+Canaries: every source cell is a distinct, recognisable value that no mask domain can produce
+(`Zq0001k`, `7001`, ...), so Rule A (a delivered value is absent from the whole job's cleartext)
+can be checked by plain set membership.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+# --- typed sources (AT-3) ---------------------------------------------------------------------
+
+TYPED_SOURCES: tuple[str, ...] = (
+    "text",
+    "integer",
+    "integral_float",
+    "fractional_float",
+    "naive_timestamp",
+    "aware_timestamp",
+    "date",
+    "decimal",
+    "bool",
+)
+_UTC = dt.timezone.utc
+
+
+def typed_values(kind: str, n: int) -> tuple[list[Any], pa.DataType]:
+    """`n` distinct values of one source type (a bool has two) and the Arrow type to store them."""
+    if kind == "text":
+        return [f"Zq{i:04d}k" for i in range(n)], pa.string()
+    if kind == "integer":
+        return [7001 + i for i in range(n)], pa.int64()
+    if kind == "integral_float":
+        return [8001.0 + i for i in range(n)], pa.float64()
+    if kind == "fractional_float":
+        return [9001.5 + i for i in range(n)], pa.float64()
+    if kind == "naive_timestamp":
+        return [dt.datetime(2001, 1, 1 + i, 3, 4, 5) for i in range(n)], pa.timestamp("us")
+    if kind == "aware_timestamp":
+        return [dt.datetime(2002, 2, 1 + i, 3, 4, 5, tzinfo=_UTC) for i in range(n)], pa.timestamp(
+            "us", "UTC"
+        )
+    if kind == "date":
+        return [dt.date(2003, 3, 1 + i) for i in range(n)], pa.date32()
+    if kind == "decimal":
+        return [Decimal("1234.50") + i for i in range(n)], pa.decimal128(10, 2)
+    if kind == "bool":
+        return [True, False][:n], pa.bool_()
+    raise ValueError(kind)
+
+
+def cleartext_forms(value: Any) -> set[Any]:
+    """Every form a delivered cell could take if it leaked `value`: the typed value and its text."""
+    if value is None:
+        return set()
+    forms: set[Any] = {value, str(value)}
+    if isinstance(value, bool):
+        forms |= {int(value), str(int(value))}
+    elif isinstance(value, (int, float, Decimal)) and float(value) == int(float(value)):
+        forms |= {int(float(value)), float(value), str(int(float(value)))}
+    elif isinstance(value, (dt.datetime, dt.date)):
+        forms.add(value.isoformat())
+    return forms
+
+
+# --- targets and cases ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Target:
+    """One masked cell family: a column, or a leaf key inside a `nested` column's `items[*]`."""
+
+    column: str
+    leaf: str | None = None
+
+    @property
+    def label(self) -> str:
+        return self.column if self.leaf is None else f"{self.column}.items[*].{self.leaf}"
+
+
+Allowed = Callable[[Target, Any], bool]
+
+
+@dataclass(frozen=True)
+class Case:
+    """One behavior. `build` returns the mask columns after `rid`; `source` the cells for keys."""
+
+    id: str
+    family: str  # R U M S- S+ CAT CP CG FD NC
+    build: Callable[[Path], list[dict[str, Any]]]
+    source: Callable[[Sequence[Any]], dict[str, pa.Array]]
+    targets: tuple[Target, ...]
+    allowed: Allowed
+    key_column: str  # the column whose cells the AT tests vary
+    types: tuple[str, ...] = ("text",)
+    # Distinct keys of a typed set. A chapter-preserving code_set case draws corpus codes instead.
+    keys: Callable[[str, int], tuple[list[Any], pa.DataType]] = typed_values
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def set_level(self) -> bool:
+        return self.family in {"U", "M", "S-", "S+"}
+
+    def source_table(self, keys: Sequence[Any], key_type: pa.DataType | None = None) -> pa.Table:
+        cells = self.source(keys)
+        if key_type is not None:
+            for name, cell in list(cells.items()):
+                if cell.to_pylist() == list(keys):
+                    cells[name] = pa.array(list(keys), type=key_type)
+        return pa.table({"rid": pa.array([f"r{i:03d}" for i in range(len(keys))]), **cells})
+
+
+_NAME = re.compile(r"[A-Za-z][A-Za-z'.\- ]*")
+
+
+def _faker_allowed(_target: Target, value: Any) -> bool:
+    """A faker first name: letters only, so no digit-bearing canary can pass."""
+    return isinstance(value, str) and _NAME.fullmatch(value) is not None
+
+
+def _faker_case(
+    case_id: str, family: str, extra: dict[str, Any] | None = None, **rule: Any
+) -> Case:
+    def build(_tmp: Path) -> list[dict[str, Any]]:
+        return [{"name": "v", "strategy": "faker", "provider": "person_first_name", **rule}]
+
+    return Case(
+        id=case_id,
+        family=family,
+        build=build,
+        source=lambda keys: {"v": pa.array(list(keys))},
+        targets=(Target("v"),),
+        allowed=_faker_allowed,
+        key_column="v",
+        types=TYPED_SOURCES,
+        extra=extra or {},
+    )
+
+
+# --- categorical ----------------------------------------------------------------------------------
+
+CATEGORIES = ["alpha", "beta", "gamma", "delta"]
+
+
+def _categorical_case(case_id: str, *, weights: bool, flag: bool | None) -> Case:
+    def build(_tmp: Path) -> list[dict[str, Any]]:
+        cfg: dict[str, Any] = {"categories": list(CATEGORIES)}
+        if weights:
+            cfg["weights"] = [4, 3, 2, 1]
+        rule: dict[str, Any] = {
+            "name": "v",
+            "strategy": "categorical",
+            "namespace": "cat_ns",
+            "provider_config": cfg,
+        }
+        if flag is not None:
+            rule["deterministic"] = flag
+        return [rule]
+
+    return Case(
+        id=case_id,
+        family="CAT",
+        build=build,
+        source=lambda keys: {"v": pa.array(list(keys))},
+        targets=(Target("v"),),
+        allowed=lambda _t, v: v in CATEGORIES,
+        key_column="v",
+        types=TYPED_SOURCES,
+    )
+
+
+# --- composite group --------------------------------------------------------------------------------
+
+MEMBERS = ("first_name", "last_name", "email")
+
+
+def _composite_build(_tmp: Path) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": m,
+            "strategy": "faker",
+            "provider": "composite_name_email",
+            "namespace": "grp",
+            "coherent_with": [x for x in MEMBERS if x != m],
+        }
+        for m in MEMBERS
+    ]
+
+
+def _composite_source(keys: Sequence[Any]) -> dict[str, pa.Array]:
+    return {
+        "first_name": pa.array([None if k is None else f"{k}" for k in keys]),
+        "last_name": pa.array([None if k is None else f"L{k}" for k in keys]),
+        "email": pa.array([None if k is None else f"{k}@src.invalid" for k in keys]),
+    }
+
+
+def _composite_allowed(target: Target, value: Any) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    if target.column == "email":
+        return "@" in value and not value.endswith("src.invalid")
+    return _NAME.fullmatch(value) is not None
+
+
+# --- code_set gen -------------------------------------------------------------------------------------
+
+CORPUS_CODES = [f"{c}{i:02d}" for c in "AB" for i in range(1, 7)]
+CORPUS_CHAPTERS = [c for c in "AB" for _ in range(6)]
+# The chapter-preserving case sources the first code of each chapter only. Each chapter's output
+# alternatives are then disjoint from every source code, so Rule A holds.
+PRESERVE_SOURCE_CODES = ["A01", "B01"]
+
+
+def _write_corpus(
+    tmp: Path, codes: Sequence[str] = CORPUS_CODES, chapters: Sequence[str] = CORPUS_CHAPTERS
+) -> str:
+    path = tmp / f"corpus-{len(codes)}.parquet"
+    if not path.exists():
+        pq.write_table(
+            pa.table(
+                {
+                    "code": pa.array(list(codes), type=pa.string()),
+                    "chapter": pa.array(list(chapters), type=pa.string()),
+                },
+                metadata={
+                    b"decoy_corpus": b"corpus",
+                    b"source": b"Test registry",
+                    b"source_version": b"1",
+                    b"effective_date": b"2026-01-01",
+                    b"license": b"Proprietary",
+                },
+            ),
+            str(path),
+        )
+    return f"customer:{path}"
+
+
+def _code_set_config(tmp: Path, *, preserve: bool) -> dict[str, Any]:
+    return {
+        "code_set": "custom",
+        "corpus_source": _write_corpus(tmp),
+        "mode": "gen",
+        "chapter_preserve": preserve,
+    }
+
+
+def _code_set_case(case_id: str, *, preserve: bool) -> Case:
+    def keys(kind: str, n: int) -> tuple[list[Any], pa.DataType]:
+        if preserve and kind == "text":
+            return [PRESERVE_SOURCE_CODES[i % 2] for i in range(n)], pa.string()
+        return typed_values(kind, n)
+
+    return Case(
+        id=case_id,
+        family="CG",
+        build=lambda tmp: [
+            {
+                "name": "v",
+                "strategy": "code_set",
+                "namespace": "cs_ns",
+                "provider_config": _code_set_config(tmp, preserve=preserve),
+            }
+        ],
+        source=lambda keys: {"v": pa.array(list(keys))},
+        targets=(Target("v"),),
+        allowed=lambda _t, v: v in CORPUS_CODES and not (preserve and v in PRESERVE_SOURCE_CODES),
+        key_column="v",
+        keys=keys,
+        extra={"preserve": preserve},
+    )
+
+
+# --- formula -------------------------------------------------------------------------------------------
+
+FORMULAS = {
+    "fa": "randint(5000000, 5999999)",
+    "fb": "choice([6000001, 6000002, 6000003, 6000004])",
+    "fc": "round(gauss(7500000, 5000))",
+    "fd": "8000000 + random()",
+}
+_FORMULA_RANGE = {
+    "fa": (5000000, 5999999),
+    "fb": (6000001, 6000004),
+    "fc": (7_400_000, 7_600_000),
+    "fd": (8000000, 8000001),
+}
+
+
+def _formula_allowed(target: Target, value: Any) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    low, high = _FORMULA_RANGE[target.column]
+    return low <= value <= high
+
+
+# --- nested children -----------------------------------------------------------------------------------
+
+
+def _nested_source(keys: Sequence[Any]) -> dict[str, pa.Array]:
+    """Each row holds two distinct leaves under one wildcard and an untouched sibling."""
+    docs: list[str | None] = []
+    for k in keys:
+        if k is None:
+            docs.append(None)
+            continue
+        docs.append(
+            json.dumps({"items": [{"n": f"{k}"}, {"n": f"Y{k}"}], "keep": "KEEP"}, sort_keys=True)
+        )
+    return {"payload": pa.array(docs, type=pa.string())}
+
+
+def _nested_child_config(strategy: str, tmp: Path) -> dict[str, Any]:
+    if strategy == "faker":
+        return {"provider": "person_first_name"}
+    if strategy == "categorical":
+        return {"categories": list(CATEGORIES)}
+    if strategy == "code_set":
+        return _code_set_config(tmp, preserve=False)
+    return {"formula": FORMULAS["fa"]}
+
+
+def _nested_case(strategy: str) -> Case:
+    def build(tmp: Path) -> list[dict[str, Any]]:
+        rule = {
+            "target": "$.items[*].n",
+            "strategy": strategy,
+            "strategy_config": _nested_child_config(strategy, tmp),
+        }
+        return [
+            {
+                "name": "payload",
+                "strategy": "nested",
+                "namespace": "payload",
+                "provider_config": {"rules": [rule]},
+            }
+        ]
+
+    def allowed(_t: Target, value: Any) -> bool:
+        if strategy == "categorical":
+            return value in CATEGORIES
+        if strategy == "code_set":
+            return value in CORPUS_CODES
+        if strategy == "formula":
+            return isinstance(value, (int, float)) and 5000000 <= value <= 5999999
+        return _faker_allowed(_t, value)
+
+    return Case(
+        id=f"NC-{strategy}",
+        family="NC",
+        build=build,
+        source=_nested_source,
+        targets=(Target("payload", "n"),),
+        allowed=allowed,
+        key_column="payload",
+        extra={"child": strategy},
+    )
+
+
+CASES: dict[str, Case] = {
+    c.id: c
+    for c in (
+        _faker_case("R", "R", extra={"neighbor": True}),
+        _faker_case("U", "U", cardinality_mode="unique"),
+        _faker_case("M", "M", cardinality_mode="match_source_cardinality"),
+        _faker_case("S-", "S-", cardinality_mode="scale_source_cardinality", scale=0.5),
+        _faker_case("S+", "S+", cardinality_mode="scale_source_cardinality", scale=2),
+        _categorical_case("CAT-uniform-omitted", weights=False, flag=None),
+        _categorical_case("CAT-weighted-true", weights=True, flag=True),
+        _categorical_case("CAT-uniform-false", weights=False, flag=False),
+        Case(
+            id="CP",
+            family="CP",
+            build=_composite_build,
+            source=_composite_source,
+            targets=tuple(Target(m) for m in MEMBERS),
+            allowed=_composite_allowed,
+            key_column="first_name",
+            extra={"no_null": True},
+        ),
+        _code_set_case("CG", preserve=False),
+        _code_set_case("CG-preserve", preserve=True),
+        Case(
+            id="FD",
+            family="FD",
+            build=lambda _tmp: [
+                {"name": n, "strategy": "formula", "provider_config": {"formula": f}}
+                for n, f in FORMULAS.items()
+            ],
+            source=lambda keys: {n: pa.array(list(keys)) for n in FORMULAS},
+            targets=tuple(Target(n) for n in FORMULAS),
+            allowed=_formula_allowed,
+            key_column="fa",
+            types=("text", "integer"),
+            extra={"neighbor": True},
+        ),
+        Case(
+            id="FD-len",
+            family="FD",
+            build=lambda _tmp: [
+                {
+                    "name": "fl",
+                    "strategy": "formula",
+                    "provider_config": {"formula": "9000000 + len(str(value)) + randint(0, 1)"},
+                }
+            ],
+            source=lambda keys: {"fl": pa.array(list(keys))},
+            targets=(Target("fl"),),
+            allowed=lambda _t, v: isinstance(v, int) and 9000001 <= v <= 9000040,
+            key_column="fl",
+            types=("integer",),
+            extra={"neighbor": True, "neighbor_only": True},
+        ),
+        Case(
+            id="CG-int",
+            family="CG",
+            build=lambda tmp: [
+                {
+                    "name": "v",
+                    "strategy": "code_set",
+                    "namespace": "cs_ns",
+                    "provider_config": {
+                        "code_set": "custom",
+                        "corpus_source": _write_corpus(tmp, ["7", "8", "9", "10"], ["X"] * 4),
+                        "mode": "gen",
+                        "chapter_preserve": True,
+                    },
+                }
+            ],
+            source=lambda keys: {"v": pa.array(list(keys))},
+            targets=(Target("v"),),
+            allowed=lambda _t, v: v in {"8", "9", "10"},
+            key_column="v",
+            types=("integer",),
+            keys=lambda kind, n: ([7] * n, pa.int64()),
+            extra={"neighbor": True, "neighbor_only": True},
+        ),
+        *(_nested_case(s) for s in ("faker", "categorical", "code_set", "formula")),
+    )
+}
+
+
+def families(*names: str) -> list[Case]:
+    return [c for c in CASES.values() if c.family in names]
+
+
+def case_params(*families: str, only: tuple[str, ...] = ()) -> list[Any]:
+    """pytest params for the cases of some families (all when none), or exactly the ids in `only`.
+
+    A neighbor-only case (a fixture that is only meaningful beside a null) is left out of the
+    generic tests, which put nulls in every fixture.
+    """
+    import pytest
+
+    return [
+        pytest.param(c, id=c.id)
+        for c in CASES.values()
+        if (not families or c.family in families)
+        and (c.id in only if only else not c.extra.get("neighbor_only"))
+    ]
