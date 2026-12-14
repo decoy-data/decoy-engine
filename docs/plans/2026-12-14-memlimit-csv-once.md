@@ -2,7 +2,7 @@ Status: plan
 
 # MEMLIMIT-REFUSE and CSV-READ-ONCE: engine slice plan
 
-Date: 2026-12-14. Base: engine `origin/main` `10406d74f`. This plan changes no code. Revision 2 answers Dennis round 1 (section 16).
+Date: 2026-12-14. Base: engine `origin/main` `10406d74f`. This plan changes no code. Revision 3 answers Dennis rounds 1 and 2 (section 16).
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `testing.md` (test depth, full-suite triggers), `cross-cutting-concerns.md` (one factory and a guard for the capacity refusal), `catalogs/recurring-defects.md` (class table); engine `CLAUDE.md` and `CODEMAP.md` ("Where Things Go").
 
@@ -16,17 +16,17 @@ Risk: this plan is R1 (docs only). Each slice has its own tier in section 5.
 
 ## 1. What the rows ask for
 
-MEMLIMIT-REFUSE. When `auto` picks `sequential`, price the largest mask table held whole against the host or cgroup limit. When the lower bound is over the limit, refuse before any data is read. The refusal names the estimate, the budget and the limit. When the fit is unknown (for example a lazy transform), the job runs and prints one line with the numbers. Every capacity refusal on a linked job uses one factory (R7) and carries numbers where they exist. Picking a bounded route instead is 1.x, not this row.
+MEMLIMIT-REFUSE. When `auto` picks `sequential`, price the largest mask table held whole against the host or cgroup limit. When the lower bound is over the limit, refuse before any data is read. The refusal names the estimate, the budget and the limit. When the host limit is known but fit is unknown (for example a lazy transform), the job runs and prints one line with the numbers. Every capacity refusal on a linked job uses one factory (R7) and carries numbers where they exist. Picking a bounded route instead is 1.x, not this row.
 
 CSV-READ-ONCE. A CSV source is parsed once before masking. Today the 10M CSV standard job parses each file twice: 64 s to count rows, 61 s to load (audit 2026-12-11, `scripts/bench-standard-run/FINDINGS-2026-12-11.md` on branch `bench/standard-run-2026-12-11`). The end-state doc allows two fixes: count rows during the load, or route from the byte estimate.
 
 ### 1.1 Guarantee
 
 - A linked job that `auto` routes to `sequential` is refused before it runs when a strict lower bound on its memory is over the host or cgroup limit. Before the whole read when the footers can prove it, else before the executor starts.
-- A job whose fit cannot be proven runs as today. Before the executor starts, it sends one value-free notice (code and integers) on the progress channel, and the CLI prints it at once on stderr.
+- A linked auto sequential job with `UNKNOWN` runs. If the host limit is known, it sends one value-free notice before dispatch (code and integers) on the progress channel, and the CLI prints it at once on stderr.
 - Every capacity refusal on a linked job is built by one factory and carries a registered code plus integers only.
-- On the resident-fallback path, each CSV source is parsed once before masking.
-- A CSV whose facts are already counted stays priced before the read. No count pass runs only to price.
+- On the measured linked resident-fallback path (shape b), each CSV source is parsed once before masking.
+- A CSV whose facts are already counted stays priced before the read. No-relationship pre-read pricing still counts an uncounted source.
 - No job changes route. No existing reason code changes.
 
 ### 1.2 Non-goals
@@ -35,7 +35,7 @@ See section 7. In short: no bounded route instead of a refusal, no pricing of `c
 
 ### 1.3 What this does for the canonical kill (audit d1)
 
-d1 is the standard 10M job under an 8 GB cap. It was killed at 8.4 GB with no CLI message. After this plan, d1 is not refused: its strict floor is about 2.46 GB (M3 acceptance has the numbers). It gets the notice on stderr before masking starts, so the kill is no longer silent. A refusal for d1 needs a tighter floor or a measured estimate. That is in "Later" (section 15).
+d1 is the standard 10M job under an 8 GB cap. It was killed at 8.4 GB with no CLI message. After this plan, d1 is not refused: its strict floor is about 2.52 GB (M3 acceptance has the numbers). It gets the notice on stderr before masking starts, so the kill is no longer silent. A refusal for d1 needs a tighter floor or a measured estimate. That is in "Later" (section 15).
 
 ## 2. Established solutions
 
@@ -71,7 +71,7 @@ Custom code: none beyond extending the engine's own lower-bound verdict to linke
 What this plan takes from them:
 
 1. Do not count when the count is not used (C1). Route from metadata when a size is needed (Spark). The engine already has an O(1) byte-size row estimate for CSV, `estimate_csv_rows` (`profile/_readers_csv.py:106`), marked `exact=False`.
-2. Reuse a count that already exists; never start one only to price (B4 in section 16).
+2. Reuse an existing CSV count for linked pricing. Keep the count that protects a no-relationship whole read.
 3. A field-free newline count (Polars) is cheaper than a pandas parse but is still a second pass over the bytes. Not used. A prefix count that stops early is in section 6.
 
 ## 3. Line references against today's main
@@ -111,7 +111,7 @@ The second parse is the whole read: `materialize_source` (`execution/_pipeline_s
 
 So on the measured job the count pass computes a value nobody reads.
 
-A latent count pass: `check_pre_read` (`execution/pipeline/_resident_fit.py:234`) says "a CSV or fixed-width source has no footer, is not priced", but `_footer_or_none` (`:411-418`) calls `footer_facts()` on any `LazySource`, which runs the count pass on an uncounted CSV. It returns early for linked jobs (`:253`), so it does not fire on the standard job today. M4 would make it fire, so C1 changes `_footer_or_none` to read only facts that already exist (C1, B4 fix).
+Today the no-relationship branch of `check_pre_read` calls `_footer_or_none`, which uses `footer_facts()` and counts an uncounted CSV. Keep this call. Vault runs, declared casting and post-scan with transforms can all force a whole read (`execution/pipeline/_lazy_input.py:90-102`). The check at `:55` precedes materialization at `:56` and the chunk router. Only the new linked pricing paths may skip the count.
 
 ### 3.2 Where the V1-1 check must sit
 
@@ -137,7 +137,7 @@ The end-state doc puts the check in `resolve_execution_route`. Two corrections.
 |---|---|---|---|
 | Every capacity refusal on a linked job is built by one factory with a closed sum type (R7) | `fk_capacity_refusal` in `execution/_errors.py` | New sentry `tests/sentry/test_fk_capacity_raise_uses_factory.py`: walks the syntax tree of `src/decoy_engine/` and fails on any `ExecutionError(...)` whose `code` names `FK_FULL_FRAME_OOM_RISK_REJECTED`, `FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED` or `FK_SEQUENTIAL_CAPACITY_EXCEEDED` outside `execution/_errors.py`. Seed check: a scratch copy with one direct raise must raise the count. | Build the `:542` refusal with `ExecutionError(code=...)` directly |
 | A sequential job under `auto` is not dispatched without a verdict | `store_resident_fit`, the one caller before `execute_route` | `tests/unit/execution/test_resident_fit_decision.py`: a spy on `run_sequential` is never called when the verdict refuses | Skip the sequential scope in `store_resident_fit` |
-| Pricing never starts a CSV count pass | `LazyFileIdentity.cached_facts`, the only accessor `_footer_or_none` calls | `tests/unit/execution/test_resident_fit.py`: an uncounted CSV priced through `_footer_or_none` makes zero calls to `decoy_engine.profile._lazy_csv.read_csv_source` | Call `footer_facts()` in `_footer_or_none` again |
+| Linked pre-read pricing never starts a CSV count | M4 uses `LazyFileIdentity.cached_facts` for counted-file sources | AT-9 exercises the linked `check_pre_read` branch with an uncounted CSV and spies on `decoy_engine.profile._lazy_csv.read_csv_source` | Use `footer_facts()` for that CSV in the linked branch |
 
 ### 4.2 Placement
 
@@ -162,13 +162,13 @@ New test files go in `tests/unit/execution/` and `tests/sentry/`, per the CODEMA
 | M3 | `execution/pipeline/_resident_fit.py`, `execution/_errors.py`, `execution/_pipeline_route_exec.py`, `progress.py`, `reasons/_record.py`, `reasons/runtime/`, `reasons/route/`, `_capacity/codes.py`, `docs/execution-backends.md` | two reason codes; one member of `CAPACITY_REASON_CODES`; three `COUNT_KEYS` |
 | M4 | `execution/pipeline/_lazy_input.py`, `execution/pipeline/_resident_fit.py` | none |
 | M5 | CLI: `src/decoy/cli/run/_flow.py`, `src/decoy/ui/progress.py`, `src/decoy/cli/exit_codes.py` | none |
-| C1 | `execution/_pipeline_routing.py`, `execution/_pipeline_routing_signals.py` (net zero), `execution/pipeline/_resident_fit.py`, `profile/_lazy_identity.py` | `LazyFileIdentity.cached_facts` |
+| C1 | `execution/_pipeline_routing.py`, `execution/_pipeline_routing_signals.py` (net zero), `execution/pipeline/_resident_fit.py`, `profile/_readers.py`, `profile/_lazy_identity.py` | `LazySource.cached_facts`, `LazyFileIdentity.cached_facts` |
 
 Each slice is about 100 to 250 lines of source and tests. A build well past that stops and explains.
 
 ## 5. Slices
 
-Order: V1-1 first (M1, M2, M3, M4), then V1-3 (C1), then the CLI slice M5. C1 does not depend on M1 to M3 and can run in parallel, but M4 needs C1's `cached_facts` change, so C1 merges before M4. M5 needs M3 and an engine pin bump.
+Merge C1 before M3 and M4. Both use its `cached_facts` accessor. M1 and M2 can proceed alongside C1. M5 needs M3 and an engine pin bump.
 
 Rules for every slice:
 
@@ -238,13 +238,13 @@ Risk: R2. No baseline growth. Module ceiling unchanged.
 
 ### M3. A memory verdict and a live notice for `sequential` under `auto` (V1-1, G30)
 
-Goal: after the decision and before dispatch, a job routed to `sequential` under `auto` gets a verdict. A strict lower bound over the host limit refuses. An unpriced or unproven fit runs and sends a notice with its numbers on the progress channel (D-7).
+Goal: after the decision and before dispatch, a job routed to `sequential` under `auto` gets a verdict. A strict lower bound over the host limit refuses. An unproven fit runs. With a known host limit, every such job sends one notice, even a tiny job. V1 accepts this noise. Suppressing notices for low floors would silence d1.
 
 The lower bound (B1). Let R be the tables resident in `caller_sources` for the whole run, and M the mask tables. Then:
 
-`floor = input_bytes(R, charge_pandas=False) + max over t in M of (pandas_bytes(t) + footer_input_bytes(t) if t is lazy, else 0)`
+`floor = input_bytes(R, charge_pandas=False) + max over t in M of (pandas_bytes(t) + (footer_input_bytes(t) if t is lazy else 0))`
 
-Shared buffers in R count once (`input_bytes` takes the union of buffer ranges). A lazy table counts only while it is loaded, one at a time (3.3). A lazy table with no facts (`cached_facts` is `None`) is left out of the max, which keeps the result a floor. The lazy-transform route (`:266`) is not priced and gives `UNKNOWN`: a transform can shrink a table.
+Shared buffers in R count once (`input_bytes` takes the union of buffer ranges). A lazy table counts only while it is loaded, one at a time (3.3). A lazy table with no facts (`cached_facts` is `None`) is left out of the max, which keeps the result a floor. Use zero for an empty max. For lazy numeric columns with ArrowDtype metadata, omit any pandas charge that the footer cannot prove. Section 15 tracks the existing `lazy_spec` overcharge. The lazy-transform route (`:266`) is not priced and gives `UNKNOWN`: a transform can shrink a table.
 
 Files:
 
@@ -252,7 +252,7 @@ Files:
   - `FitCodes(refused, unknown)`, a frozen pair. `resident_fit_verdict` reads its codes from `ResidentFitFacts.codes` (default: today's no-relationship codes) in place of the refused and unverified literals at `:135`, `:140` and `:150` (the `FIT` codes at `:133` and `:149` stay no-relationship only, since a floor alone never gives `FIT`). `_lower_bound_verdict` (`:332`) takes `codes: FitCodes` as an input. No second verdict function (H2).
   - `_priced_tables` (`:391`) gains the B1 residency rule: it returns the resident specs and the per-mask-table lazy terms separately, so the caller can take the max.
   - `gather_sequential_fit(ctx, decision)` reads the sizes and calls `_lower_bound_verdict(floor, kill, n, codes=SEQUENTIAL_CODES)`. It compares nothing.
-  - `store_resident_fit` (`:190`) adds a second scope, `execution_mode == "auto"` and `decision.route == "sequential"`. On `INSUFFICIENT` it raises `fk_capacity_refusal(PricedCapacity(floor, floor, budget, kill, route="sequential"))`. On `UNKNOWN` it sends the notice. It stamps the verdict on `decision.resident_fit`.
+  - `store_resident_fit` (`:190`) adds a second scope, `execution_mode == "auto"` and `decision.route == "sequential"`. On `INSUFFICIENT` it raises `fk_capacity_refusal(PricedCapacity(floor, floor, budget, kill, route="sequential"))`. On `UNKNOWN` it sends the notice only with a known host limit. If `kill_ceiling()` returns `None`, keep the `UNKNOWN` verdict and skip the notice. The zero fields used at `:361-366` do not describe a measured limit. It stamps the verdict on `decision.resident_fit`.
 - The notice (B2): `get_active_channel().warning("fk_sequential_fit_unverified", reason=...)`. `ProgressChannel.warning` (`progress.py:296`) gains a `reason: ReasonRecord | None = None` keyword that it passes to `WarningEvent`, which already accepts a `reason` group (`_progress_events.py:243`). The reason's context carries `counts` `lower_bound_bytes`, `budget_bytes` and `host_limit_bytes`. Code and integers only. It goes out before `emit_route` and `execute_route` (`execution/_pipeline.py:367-370`), so the CLI prints it before masking starts. The INFO log line stays as a second record, but it is not the user channel: the CLI has no console handler for engine INFO records (`CLI:src/decoy/ui/output.py:346-348`).
 - `reasons/_record.py`: add `lower_bound_bytes`, `budget_bytes` and `host_limit_bytes` to `COUNT_KEYS` (`:34`). The closed key set is a serialized contract (sign-off).
 - `execution/_errors.py`: the factory maps `PricedCapacity(route="sequential")` to the new code.
@@ -270,7 +270,7 @@ Tests:
 
 - Extend `tests/unit/execution/test_resident_fit.py`: one parametrized table for `_lower_bound_verdict` with `SEQUENTIAL_CODES` (no ceiling, under, equal, over), and a Hypothesis property that the verdict is never `INSUFFICIENT` when the floor is at or under the ceiling and never `FIT`. The existing no-relationship cases keep their codes (default `FitCodes`).
 - B1 test, same file: a 3-table linked job of lazy Parquet sources (`resident_fallback=False`) where each table's input plus pandas term is under the ceiling but the sum of all three is over it gets `UNKNOWN`, not a refusal. Mutation that must turn it red: sum every lazy footer in place of the max.
-- Extend `tests/unit/execution/test_resident_fit_decision.py`: a resident 3-table linked pure-mask job with `kill_ceiling` patched below its floor raises `fk_sequential_capacity_exceeded`, and a spy shows `run_sequential` was never called; the same job with the ceiling above runs, carries `UNKNOWN` with the numbers, and a `CallbackSink` receives one `WarningEvent` with code `fk_sequential_fit_unverified` and the three counts before the first `PhaseEvent` of the `mask` phase; a forced `execution_mode="sequential"` job is not checked and sends no notice.
+- Extend `tests/unit/execution/test_resident_fit_decision.py`: use the resident AT-4 fixture on an auto sequential route. Assert the refusal code, the exact floor and zero executor calls. With the ceiling above the floor, the same job runs, carries `UNKNOWN` with the numbers, and a `CallbackSink` receives one `WarningEvent` with code `fk_sequential_fit_unverified` and the three counts before the first `PhaseEvent` of the `mask` phase; a forced `execution_mode="sequential"` job is not checked and sends no notice. With `kill_ceiling()` set to `None`, the auto job runs with `UNKNOWN` and emits no memory notice.
 - `tests/unit/reasons/test_capacity_reason_codes.py`: the new code is in `CAPACITY_REASON_CODES`.
 - Canary: marker strings in table and column names are absent from the refusal, the notice and the log line.
 
@@ -285,7 +285,7 @@ Acceptance:
   | orders | 3,000,000 | 547,471,100 | 288,000,000 |
   | order_items | 6,000,000 | 1,166,034,900 | 552,000,000 |
 
-  On the CLI path all three are resident after the fallback read. Floor = 1,910,015,400 + 552,000,000 = 2,462,015,400 bytes, under the 8 GB cap. So d1 is not refused. It gets the notice before masking starts and then runs as today; the kernel kill still happens, but it is no longer silent. The figure assumes no Arrow-backed pandas columns; if the build marks string columns Arrow-backed, the pandas term falls and the floor is lower still. The floor is far below the 8.4 GB peak because the pandas term counts one 8-byte pointer per string cell, not the string objects (pyarrow deduplicates them, so they are not a strict floor).
+  On the CLI path all three are resident after the fallback read. Floor = 1,966,693,800 + 552,000,000 = 2,518,693,800 bytes, under the 8 GB cap. So d1 is not refused. It gets the notice before masking starts and then runs as today; the kernel kill still happens, but it is no longer silent. The figure assumes no Arrow-backed pandas columns; if the build marks string columns Arrow-backed, the pandas term falls and the floor is lower still. The floor is far below the 8.4 GB peak because the pandas term counts one 8-byte pointer per string cell, not the string objects (pyarrow deduplicates them, so they are not a strict floor).
 - No route changes. Every routing test, and the boundary corpus if PR #1042 has merged, keeps its recorded route and reason.
 - Mutations: compare with the admission ceiling instead of the host limit (a job between `A` and `H` must still run); drop the pandas term from the floor; sum the lazy terms (B1 test); return `FIT` for a floor under the ceiling; send the notice after `execute_route` (the event-order test).
 
@@ -295,14 +295,14 @@ Risk: R2. Full-suite trigger: yes (section 8). Owner sign-off: section 7.
 
 Goal: on the CLI path, a linked job that will be read whole and then routed to `sequential` is refused before the read when its footer input bytes are over the host limit.
 
-Before routing, the route is already known for this case. `read_resident_fallback` reads every lazy table whole only when `bounded_admission(...).admitted` is false. When the same result says `eligible and not cyclic`, `auto` takes `sequential` (`decide_execution_route` `:462-465`, `:493-494`). That is the condition for this check.
+Use the admission result when the linked fallback has one. Check the tables selected for a whole read when `auto` has `eligible and not cyclic` and `admitted` is false. Earlier returns, such as the vault path, have no admission result. They keep their existing behavior. The final route can still change after materialization.
 
 Pricing (H1): input bytes only, `charge_pandas=False`, exactly as `check_pre_read` already prices no-relationship tables (`_resident_fit.py:263`). After the read every one of these tables is held, so their summed input is a floor. The pandas term is not added here: the job can still move to `out_of_core` after the read (`execution/_null_int_guard.py:100-124`), and that route never makes the pandas copy. M3 adds the pandas term after the route is decided.
 
 Files:
 
 - `execution/pipeline/_lazy_input.py`: `resident_fallback_tables` returns the `BoundedAdmission` it computed beside the table set (one small frozen result), so the caller does not ask the router twice.
-- `execution/pipeline/_resident_fit.py`: `check_pre_read` (`:234`) keeps its no-relationship branch and adds a linked branch for the sequential-bound case. Both call `_lower_bound_verdict` over `lazy_spec(..., charge_pandas=False)` specs, with their own `FitCodes`. A CSV or fixed-width table is priced only when `cached_facts` returns facts (C1); otherwise it is left out, the read goes ahead, and M3 prices it after the read.
+- `execution/pipeline/_resident_fit.py`: `check_pre_read` (`:234`) keeps its no-relationship branch and adds a linked branch for the sequential-bound case. The existing branch keeps `_footer_or_none` and its `footer_facts()` call. Both branches call `_lower_bound_verdict` over `lazy_spec(..., charge_pandas=False)` specs, with their own `FitCodes`. In the linked branch a CSV or fixed-width table is priced only when `cached_facts` returns facts (C1); otherwise it is left out, the read goes ahead, and M3 prices it after the read.
 
 Tests:
 
@@ -322,27 +322,27 @@ Files:
 - `CLI:src/decoy/ui/progress.py`: the consumer prints one line on the stderr console when it receives a `WarningEvent` with code `fk_sequential_fit_unverified`: "Memory fit not proven: lower bound {n} bytes, budget {n} bytes, host limit {n} bytes. The run continues." It reads the three counts from the event's reason context. It prints in non-TTY runs too (the spinner is off there, the line is not). `--quiet` suppresses it, as it suppresses other notices.
 - `CLI:src/decoy/cli/exit_codes.py`: add `fk_sequential_capacity_exceeded` to the code list in the `EXIT_CAPACITY` docstring.
 
-Tests: a CLI unit test feeds the consumer the event and asserts one stderr line with the three integers and no table name; a second event with another code prints nothing.
+Tests: a CLI unit test feeds the consumer the event and asserts one stderr line with the three integers and no table name; a second event with another code prints nothing. Exercise the run wiring and assert the same line on non-TTY stderr end to end. Check `--quiet` suppresses it.
 
 Depends on M3 and an engine pin bump. Risk: R1.
 
-### C1. Parse a CSV once on the resident-fallback path (V1-3, G34)
+### C1. Parse a CSV once on the linked resident-fallback path (V1-3, G34)
 
-Goal: the measured job (CSV, linked, read whole by the resident fallback) parses each CSV once before masking, and pricing never starts a count pass.
+Goal: the measured linked job (shape b) still parses each CSV once before masking. Linked pricing adds no count pass.
 
 Files:
 
-- `execution/_pipeline_routing_signals.py`: split the first half of `out_of_core_routing_signals` (`:282-291`) into `out_of_core_compatibility(plan, *, registry, graph, caller_sources, config, forced=False) -> tuple[bool, str | None]`. It calls `out_of_core_admission` with `source_types=_source_arrow_types(caller_sources)` and `forced`, then `decline_out_of_core` (from `_transforms_admission.py`) when `config` is set. `out_of_core_routing_signals` calls it and then reads the rows. `_source_arrow_types` reads schemas only; a `CsvLazySource.schema` is the header (`_lazy_csv.py:153-169`), not a count. Net line count zero (paid in the same file).
+- `execution/_pipeline_routing_signals.py`: split the first half of `out_of_core_routing_signals` (`:282-291`) into `out_of_core_compatibility(plan, *, registry, graph, caller_sources, config, forced=False) -> tuple[bool, str | None]`. It passes `sources=caller_sources`, `source_types=_source_arrow_types(caller_sources)` and `forced=forced` to `out_of_core_admission` for the `code_set` null check (`:90`), then `decline_out_of_core` (from `_transforms_admission.py`) when `config` is set. `out_of_core_routing_signals` calls it and then reads the rows. `_source_arrow_types` reads schemas only; a `CsvLazySource.schema` is the header (`_lazy_csv.py:153-169`), not a count. Net line count zero (paid in the same file).
 - `execution/_pipeline_routing.py`: `bounded_admission` (`:221`) calls `out_of_core_compatibility` in place of `out_of_core_routing_signals`. `forced` stays `False`, as today (`bounded_admission` never passed it).
-- `profile/_lazy_identity.py`: add `LazyFileIdentity.cached_facts() -> FooterFacts | None`. It returns the stored facts when one stat shows the same file identity, else `None`. It never runs a pass.
-- `execution/pipeline/_resident_fit.py`: `_footer_or_none` (`:411`) calls `cached_facts()` for a `LazyFileIdentity` source and `footer_facts()` for a source with a real footer (Parquet).
+- `profile/_lazy_identity.py`: add `LazyFileIdentity.cached_facts() -> FooterFacts | None`. It returns the stored facts when one stat shows the same file identity, else `None`. Make `footer_facts()` reuse this cache check before its existing count pass.
+- `execution/pipeline/_resident_fit.py`: keep `_footer_or_none` for existing callers. Give the M4 linked pre-read branch and the M3 sequential gather in `_priced_tables` one shared facts lookup. For `LazyFileIdentity` it reads `cached_facts()`. The no-relationship gather keeps its current lookup. Use the public source interface for the linked lookup. Expose `cached_facts()` on the Parquet `LazySource` as a footer read. The CSV and fixed-width mixin supplies its cached-only override.
 
 Revision 1 also cached facts in `CsvLazySource.to_table`. That is removed (B3): `to_table(columns=...)` builds a projected table (for example the one-column read at `execution/_pipeline_mixed_route.py:147`), so its facts would describe a subset schema, and a later batch read would apply that schema and drop columns (`_lazy_csv.py:87`).
 
 Tests:
 
 - New `tests/unit/execution/test_csv_parse_once.py`: a 3-table linked CSV job through `run_pipeline(resident_fallback=True)`. A spy wraps `decoy_engine.profile._lazy_csv.read_csv_source` (the name `_lazy_csv` looks up) and counts full passes (calls with `chunksize` set) per table. A `CallbackSink` marks the moment the `mask` phase starts. Assert exactly one full pass per table before that marker. This is the end-state doc 9 test "a CSV job parses each source once before masking" for this path, and the R10 stand-in until the record exists.
-- Extend `tests/unit/execution/test_resident_fit.py` (B4): a CSV whose facts were already counted is priced through `_footer_or_none` and, with the ceiling below its input, refused above the ceiling in `check_pre_read`; an uncounted CSV makes zero calls to the spied `read_csv_source` and is left unpriced; a CSV touched after its count returns `None` from `cached_facts`.
+- In M4, exercise linked `check_pre_read` with a known ceiling. A counted CSV over the ceiling refuses. An uncounted CSV reaches linked pricing and starts zero `read_csv_source` passes. In C1, touching a counted file makes `cached_facts()` return `None`.
 - `tests/sentry/test_lazy_identity_single_path.py` stays green (the identity check stays in `LazyFileIdentity`).
 
 Acceptance:
@@ -350,9 +350,9 @@ Acceptance:
 - The spy test above.
 - No route or verdict changes. `bounded_admission` returns the same `admitted` on every existing test; the existing parity test holds it equal to `resolve_execution_route`.
 - Bench on the Dell after merge: audit shape b (`scripts/bench-standard-run/shape_b_csv.decoy`) drops by about 60 s. Record the number in the PR. The owner allowed standard-run benches on 2026-12-11.
-- Mutations: restore the row read in `bounded_admission` (spy test red); call `footer_facts()` in `_footer_or_none` (zero-call test red); return stored facts without the stat (touched-file case red).
+- Mutations: restore the row read in `bounded_admission` (spy test red); use `footer_facts()` for a CSV in linked pre-read pricing (AT-9 red after M4); return stored facts without the stat (touched-file case red).
 
-Behavior change to note (sign-off): an uncounted CSV in a no-relationship job is no longer priced before its whole read. Today `check_pre_read` runs a count pass for it and can refuse with `nonfk_full_frame_capacity_exceeded` before the read. After C1 the refusal comes from `store_resident_fit` after the read, before any output opens. A CSV whose input alone is over the host limit can be killed during that read. A CSV counted earlier in the run (for example by the chunk router's `source_facts`) is still refused before the read.
+Control in `tests/unit/execution/run_stream/test_lazy_input.py`: run a no-relationship declared-casting job with an uncounted lazy CSV and a known ceiling below its input floor. Expect `nonfk_full_frame_capacity_exceeded` and zero `materialize_source` calls. The count pass still runs before the whole read.
 
 Risk: R2 (input path, file identity). No trigger beyond T1.
 
@@ -395,8 +395,7 @@ Needs owner sign-off before merge (owner question MEMLIMIT-SIGNOFF on the board)
 4. M3: three new `COUNT_KEYS` in the reason context (`lower_bound_bytes`, `budget_bytes`, `host_limit_bytes`). The key set is closed and serialized.
 5. M3: `ProgressChannel.warning` gains a `reason` keyword, and the progress stream carries a `WarningEvent` with a reason group for this code. This is the version-1 event shape the module already allows, used by a warning for the first time.
 6. M5: the CLI slice moves into V1 scope and prints the notice live on stderr.
-7. C1: new `LazyFileIdentity.cached_facts()` accessor; `_footer_or_none` stops running a count pass. An uncounted CSV in a no-relationship job moves its refusal from before the read to after it (C1 note).
-8. Producer inventory (`tests/fixtures/f29/producer-inventory.json`): M1 is four rows out and two in; M3 is three rows in. M3's rows are growth.
+7. Producer inventory (`tests/fixtures/f29/producer-inventory.json`): M1 is four rows out and two in; M3 is three rows in. M3's rows are growth.
 
 No allowlist, census or fan-out growth is planned. `_pipeline_routing_signals.py` keeps its ceiling of 633 (M2 and C1 pay for their lines in the same file). `_pipeline_route_exec.py` stays at or under 600. `execution/` keeps its fan-out of 99.
 
@@ -411,6 +410,9 @@ Impact rows to add to the selection:
 | M1, M2 | `tests/unit/execution/test_pipeline_routing*.py`, `test_byte_estimate_routing.py`, `test_out_of_core_routing.py`, `test_prefer_bounded_fk_routing.py`, `test_capacity_estimate_job*.py`, `test_r3_failure_publication_trace.py`, `tests/unit/limits/test_hard_limits_sweep.py` |
 | M3, M4 | `tests/unit/execution/test_resident_fit*.py`, `tests/unit/execution/run_stream/test_lazy_input.py`, `tests/unit/reasons/test_capacity_reason_codes.py`, `tests/unit/execution/test_r3_public_signature_freeze.py`, the progress event tests (`tests/unit/progress/`) |
 | C1 | `tests/unit/profile/test_lazy_csv*.py`, `tests/unit/execution/run_stream/test_lazy_input.py`, `tests/unit/execution/test_resident_fit.py`, `tests/parity/empty_source/test_type_parity.py` |
+| M5 | CLI `tests/unit/run/`, `tests/unit/run_progress/` and `tests/e2e/run_progress/test_run_progress_events.py`. Cover one live stderr line in a non-TTY run and silence under `--quiet`. |
+
+Run the round-2 checks on a test node after implementation. From the engine root, run `pytest -q tests/unit/execution/test_csv_parse_once.py tests/unit/execution/test_resident_fit.py tests/unit/execution/test_resident_fit_decision.py tests/unit/execution/run_stream/test_lazy_input.py`. From the CLI root, run `pytest -q tests/unit/run tests/unit/run_progress tests/e2e/run_progress/test_run_progress_events.py`. Expect both commands to pass with the controls and stderr assertions above.
 
 Full-suite triggers (`/home/cam/dev-rules/testing.md`, "Test depth"):
 
@@ -420,7 +422,7 @@ Full-suite triggers (`/home/cam/dev-rules/testing.md`, "Test depth"):
 | M2 | None | No |
 | M3 | Frozen contract surface and serialization: `CAPACITY_REASON_CODES` (public, read by the CLI), the closed `COUNT_KEYS` set, and the progress event stream. | Yes. One full suite on the slice head, diffed against the stored main baseline. It may ride a train. |
 | M4 | None | No |
-| M5 | None (CLI unit tests) | No |
+| M5 | None (CLI run and e2e stderr tests) | No |
 | C1 | None. No fixture, schema, lock or contract; `cached_facts` is additive. | No |
 
 Test strength: mutations are listed per slice. Grade the changed units: `fk_capacity_refusal`, `resident_fit_verdict` with `FitCodes`, `gather_sequential_fit`, `_priced_tables`, `bounded_admission`, `LazyFileIdentity.cached_facts`.
@@ -447,7 +449,7 @@ Test strength: mutations are listed per slice. Grade the changed units: `fk_capa
 - Refusal at routing, before dispatch: the four raises at `_pipeline_routing.py:267`, `:477`, `:526`, `:542`, all through the factory after M1.
 - Refusal after routing, before `execute_route`: M3 in `store_resident_fit` (called at `_pipeline_context.py:574`). No executor and no output are open.
 - Refusal before the whole read: M4 in `check_pre_read` (`_resident_fit.py:234`). Nothing is read yet.
-- Notice and run on: M3 sends the `UNKNOWN` notice before `execute_route` (`_pipeline.py:367-370`); the job runs.
+- Notice and run on: With a known limit, M3 sends the `UNKNOWN` notice before `execute_route` (`_pipeline.py:367-370`); the job runs.
 - Kernel kill after the notice: unchanged process death; the notice is already on stderr.
 
 ### 10.2 Routes
@@ -460,10 +462,10 @@ Test strength: mutations are listed per slice. Grade the changed units: `fk_capa
 ### 10.3 FK shapes
 
 - Linked pure-mask job, out-of-core not admitted: the M3 and M4 target.
-- Linked job with a lazy transform: `UNKNOWN`, notice, runs (`_pipeline_routing.py:266`).
+- Linked job with a lazy transform: `UNKNOWN`, notice if the limit is known, runs (`_pipeline_routing.py:266`).
 - Generate-and-mask linked job: row-threshold refusals go through the factory with the same codes (`_pipeline_routing.py:526`, `:542`).
 - Cyclic or not sequential-eligible: unchanged; routing refuses it as today.
-- No relationship: unchanged except that pricing now uses `cached_facts` for CSV (C1); the existing check at `_resident_fit.py:253` still owns it.
+- No relationship: `check_pre_read` still calls `footer_facts()` before a whole read. Declared casting has an explicit refusal control.
 
 ### 10.4 Fields
 
@@ -477,7 +479,7 @@ Test strength: mutations are listed per slice. Grade the changed units: `fk_capa
 
 - `ExecutionError` message and code (`execution/_errors.py:102`).
 - CLI exit code: exit 5 for codes in `CAPACITY_REASON_CODES`.
-- Progress stream: one `WarningEvent` per run on `UNKNOWN` (`progress.py:296`); the CLI prints it on stderr (M5).
+- Progress stream: one `WarningEvent` per linked auto sequential run on `UNKNOWN` with a known limit (`progress.py:296`); the CLI prints it on stderr (M5).
 - `quality_metrics["execution"]` for `sequential` (`_pipeline_route_exec.py:168`).
 - One INFO log line on `UNKNOWN`. No data output changes: no file, vault or report bytes change.
 
@@ -490,15 +492,15 @@ Each test is written first and shown red on main.
 | AT-1 | M1 | `test_fk_capacity_refusal.py`: each of the four refusals starts with its code's registered summary, names its count kind ("exact count" or "estimated count") where it has one, and names no file path | today's texts start "FK job rejected before read", have no count-kind token, and the byte-estimate text names `docs/plans/2026-07-10-...` |
 | AT-2 | M1 | `test_fk_capacity_raise_uses_factory.py` | four direct raises exist |
 | AT-3 | M2 | `test_byte_estimate_routing.py`: refusal names the estimate, the banded figure, the budget and the host limit, with banded over budget | today's text has no figure |
-| AT-4 | M3 | `test_resident_fit_decision.py`: resident linked job over the ceiling raises `fk_sequential_capacity_exceeded`, `run_sequential` spy has zero calls | the job runs today |
+| AT-4 | M3 | `test_resident_fit_decision.py`: use three linked resident mask tables with 2, 3 and 4 rows. Each has one non-null int64 column, its own exact-size buffer and no pandas metadata. Input is 16 + 24 + 32 bytes. The largest pandas term is 32 bytes. Set H to 100 bytes. Assert the refusal reports a 104-byte floor, code `fk_sequential_capacity_exceeded` and zero `run_sequential` calls. | main dispatches the job. Omitting the resident pandas term would give 72 bytes and dispatch it too. |
 | AT-5 | M3 | same file: under the ceiling, one `WarningEvent` with the three counts arrives before the `mask` phase starts | no notice today |
 | AT-6 | M3 | `test_resident_fit.py`: lazy 3-table job, each table fits, sum over the ceiling, gets `UNKNOWN` (B1) | no sequential verdict today; the test pins the max rule |
 | AT-7 | M4 | `test_lazy_input.py`: lazy Parquet linked job with input over the ceiling refuses and `materialize_source` spy has zero calls | the read happens today |
 | AT-8 | C1 | `test_csv_parse_once.py`: one full pass per CSV table before the `mask` phase marker | two passes today |
-| AT-9 | C1 | `test_resident_fit.py`: an uncounted CSV priced through `_footer_or_none` makes zero `read_csv_source` calls | it runs `_measure` today |
+| AT-9 | M4 | `test_resident_fit.py`: exercise linked `check_pre_read` with one uncounted CSV and one priced Parquet table. Spy on `read_csv_source`. Assert zero CSV parses and a refusal when the Parquet input alone exceeds H. | main skips linked pricing. An unconditional count in the new branch trips the spy. |
 | AT-10 | M5 | CLI unit test: the notice prints one stderr line with three integers | no consumer today |
 
-Controls (green on main and after): every existing routing test keeps its route and code; the canary tests in M1 and M3; the counted-CSV refusal in C1 (green today through the count pass, green after through `cached_facts`).
+Controls (green on main and after): existing routing scenarios keep their routes and codes. The no-relationship declared-casting control in C1 still refuses before materialization. M4 also checks that a counted linked CSV over H refuses before the read.
 
 ## 12. Frozen contracts
 
@@ -537,8 +539,7 @@ Ways this plan fails, and the guard for each.
 1. M3 refuses a job that would have finished. Cause: the floor counts memory that is not held at once. Guard: resident tables count once and lazy tables by the max, not the sum (B1, AT-6); compare with `H`, not `A`.
 2. The user still sees nothing before a kill. Cause: the notice goes to a channel the CLI does not print. Guard: the notice is a progress event sent before `execute_route`, M5 prints it in V1, and AT-5 checks the order.
 3. A route moves. Cause: C1 changes what `bounded_admission` reads. Guard: the existing parity test and every routing test in T1.
-4. A no-relationship CSV job that today refuses before its read is killed during the read. Cause: C1 stops the count pass in pricing. Guard: a counted CSV is still priced (control test); the residual case is in sign-off item 7.
-5. The census or fan-out sentry fails. Cause: new lines in `_pipeline_routing_signals.py` or `_pipeline_route_exec.py`. Guard: line budgets in 4.2; no new module.
+4. The census or fan-out sentry fails. Cause: new lines in `_pipeline_routing_signals.py` or `_pipeline_route_exec.py`. Guard: line budgets in 4.2; no new module.
 
 ## 15. Open questions and later items
 
@@ -551,19 +552,24 @@ Open questions:
 
 Later (not in these slices):
 
+- 1.x: count bytes during the `CsvLazySource.to_table` chunk loop and refuse when the running count crosses H.
+- `lazy_spec` can overcharge the pandas term for ArrowDtype numeric Parquet columns. Track this existing behavior for 1.x.
+
 - A tighter sequential floor that counts string objects, or a measured probe for linked jobs, so d1 can be refused, not only noticed.
 - The end-state "killed" message (D-8), after the kernel kill.
 - A notice line in the CLI JSON output, beside the stderr line.
 - The no-relationship `UNKNOWN` verdict could use the same notice; today it only logs at INFO.
 
-## 16. Revision 2: Dennis round 1 findings
+## 16. Review fixes
+
+Revision 2, Dennis round 1.
 
 | Item | Fix |
 |---|---|
 | B1 | M3 floor = resident input once plus the max over mask tables of (pandas term plus lazy footer input); AT-6 and the "sum every lazy footer" mutation. |
-| B2 | Value-free `WarningEvent` notice before `execute_route`; M5 in V1 prints it live; d1 floor computed (2,462,015,400 bytes): d1 gets the notice, not a refusal. |
+| B2 | Value-free `WarningEvent` notice before `execute_route`; M5 in V1 prints it live; d1 floor computed (2,518,693,800 bytes): d1 gets the notice, not a refusal. |
 | B3 | `to_table` fact cache and identity check removed; old AT-8 and the touched-file `to_table` test dropped; class rows 3 and 7 rewritten for revision 2. |
-| B4 | `LazyFileIdentity.cached_facts()`; `_footer_or_none` uses it; counted-CSV refusal and zero-read tests; sign-off item 7. |
+| B4 | Add `LazyFileIdentity.cached_facts()`. Round 2 narrows its use to linked pricing. |
 | H1 | M4 prices input bytes only (`charge_pandas=False`); M3 adds the pandas term after the route is decided. |
 | H2 | No new modules; `_lower_bound_verdict` takes `FitCodes`; M2 reuses `_static_estimate`'s expression; `_priced_tables` carries the B1 rule. |
 | V2-1 | Anchors fixed: `_execute.py:374`, `decline_out_of_core` in `_transforms_admission.py:112`, C1 reaches `_source_arrow_types` and `forced` through `out_of_core_compatibility`. |
@@ -573,3 +579,15 @@ Later (not in these slices):
 | V2-5 | Spy on `decoy_engine.profile._lazy_csv.read_csv_source`; `mask` phase start is the marker. |
 | V2-6 | M2 message names the banded figure `fits` compared (30% band). |
 | V2-7 | Q1 is V1-leaning; prefix count to `threshold + 1` for the auto-chunk threshold. |
+
+Revision 3, Dennis round 2.
+
+| Item | Fix |
+|---|---|
+| V1, no-relationship whole read | Keep the pre-read count and add the declared-casting refusal control. Limit guard 4.1 and AT-9 to linked pricing. Shape b still parses once. Track a chunk-loop byte limit for 1.x. |
+| V1, M3 floor | Include the pandas term for resident mask tables. AT-4 pins 104 bytes with H at 100 bytes. |
+| V2-LOG, d1 arithmetic | Correct the Arrow sum to 1,966,693,800 bytes and the floor to 2,518,693,800 bytes. d1 gets the notice. |
+| V2-LOG, notice frequency | Accept the notice on tiny runs to keep d1 visible. Section 8 includes CLI run and e2e stderr tests. |
+| V1, unknown host limit | Skip the notice when the detector returns `None`. Test that the job runs without reporting a zero-byte limit. |
+| DESIGN, admission inputs | Forward `sources=caller_sources` to the existing admission check. |
+| DESIGN, existing Parquet pricing | Record the ArrowDtype numeric overcharge under Later. |
