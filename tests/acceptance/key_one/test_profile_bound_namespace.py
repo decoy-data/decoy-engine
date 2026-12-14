@@ -17,8 +17,12 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
-from decoy_engine.relationships import build_namespace_registry
-from decoy_engine.relationships._namespace import seed_namespace
+from decoy_engine.relationships import (
+    NamespaceBinding,
+    NamespaceRegistry,
+    build_namespace_registry,
+    seed_namespace,
+)
 from tests.acceptance.key_one._helpers import one_table_config
 
 
@@ -223,3 +227,59 @@ def test_seed_envelope_has_one_namespace_resolver() -> None:
     import decoy_engine.plan._seed_envelope as module
 
     assert 'col_entry.get("namespace")' not in Path(module.__file__).read_text()
+
+
+def _block(dump: dict[str, Any], name: str = "shared") -> dict[str, Any]:
+    dump["namespaces"] = {name: {"declared_by": ["customers.id"]}}
+    return dump
+
+
+_POSITIONAL = {"deterministic": False, "namespace": "other"}
+_COLLISIONS_ONLY = {"deterministic": False, "allow_collisions": True, "namespace": "other"}
+
+
+@pytest.mark.parametrize(
+    "id_extra",
+    [_POSITIONAL, {"deterministic": False, "namespace": "customers.id"}],
+    ids=["written", "own-scope-text"],
+)
+def test_a_positional_faker_keeps_its_written_namespace(
+    tmp_path: Path, id_extra: dict[str, Any]
+) -> None:
+    """A `deterministic: false` faker is not value-keyed, so its text is never a default."""
+    dump = _dump(tmp_path, id_extra=id_extra)
+    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == id_extra["namespace"]
+
+
+@pytest.mark.parametrize(
+    "id_extra",
+    [_POSITIONAL, {"deterministic": False, "namespace": "customers.id"}, _COLLISIONS_ONLY],
+    ids=["positional", "positional-own-scope-text", "allow-collisions-only"],
+)
+def test_a_block_binding_never_replaces_a_written_faker_namespace(
+    tmp_path: Path, id_extra: dict[str, Any]
+) -> None:
+    dump = _block(_dump(tmp_path, id_extra=id_extra))
+    with pytest.raises(PlanCompileError) as info:
+        build_namespace_registry(dump, _unbound_profile())
+    assert info.value.code == "namespace_ambiguity"
+
+
+def test_an_empty_or_blank_namespace_name_is_refused(tmp_path: Path) -> None:
+    for name in ("", "  "):
+        dump = _block(_dump(tmp_path), name)
+        with pytest.raises(PlanCompileError) as info:
+            build_namespace_registry(dump, _unbound_profile())
+        assert info.value.code == "namespace_missing"
+        dump = _dump(tmp_path, rel_namespace=name)
+        with pytest.raises(PlanCompileError) as info:
+            build_namespace_registry(dump, _unbound_profile())
+        assert info.value.code == "namespace_missing"
+
+
+def test_seed_namespace_separates_no_binding_from_a_returned_binding(tmp_path: Path) -> None:
+    column = _dump(tmp_path)["tables"][0]["columns"][0]
+    empty = NamespaceRegistry(bindings=())
+    assert seed_namespace(empty, "customers", column) == "customers.id"
+    falsy = NamespaceRegistry(bindings=(NamespaceBinding("", (("customers", ("id",)),)),))
+    assert seed_namespace(falsy, "customers", column) == ""

@@ -53,6 +53,7 @@ from decoy_engine.relationships._namespace import (
     NamespaceRegistry,
     build_namespace_registry,
     composite_bindings,
+    seed_namespace,
 )
 
 __all__ = [
@@ -67,4 +68,5 @@ __all__ = [
     "check_orphan_fk_policy_completeness",
     "composite_bindings",
     "normalize_orphan_policy_lookup",
+    "seed_namespace",
 ]

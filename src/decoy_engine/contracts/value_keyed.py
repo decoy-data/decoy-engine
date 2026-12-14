@@ -27,6 +27,7 @@ __all__ = [
     "declared_namespace_bindings",
     "default_namespace",
     "is_own_scope_default",
+    "is_value_keyed_faker",
     "relationship_namespace_bindings",
     "resolve_allow_collisions",
     "resolve_deterministic",
@@ -107,8 +108,19 @@ def default_namespace(table: str, column: str) -> str:
     return f"{_escape_part(table)}.{_escape_part(column)}"
 
 
+def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
+    """Whether a validated `faker` column draws by source value: `deterministic` or `allow_collisions`.
+
+    The one predicate the stamp, the registry's own-scope precedence and its explicit-conflict
+    check, and `seed_namespace` share, so none of them can disagree about which columns are keyed.
+    """
+    return column.get("strategy") == "faker" and (
+        _flag(column.get("deterministic")) or resolve_allow_collisions(column)
+    )
+
+
 def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a `faker` column of `table` writes its own `<table>.<column>` namespace.
+    """Whether a value-keyed `faker` column of `table` writes its own `<table>.<column>` namespace.
 
     Validation writes that text into a value-keyed faker that named no namespace, before any
     saved profile is known. A dump cannot tell the stamp from the same text written by hand, and
@@ -117,7 +129,7 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     """
     name = column.get("name")
     return (
-        column.get("strategy") == "faker"
+        is_value_keyed_faker(column)
         and isinstance(name, str)
         and column.get("namespace") == default_namespace(table, name)
     )
@@ -150,7 +162,7 @@ def relationship_namespace_bindings(
 ) -> Iterator[tuple[tuple[str, tuple[str, ...]], str]]:
     """`((table, columns), namespace)` for the parent and each child of a namespaced relationship."""
     for rel in relationships or []:
-        if not isinstance(rel, Mapping) or not rel.get("namespace"):
+        if not isinstance(rel, Mapping) or rel.get("namespace") is None:
             continue
         ends = [rel.get("parent"), *(rel.get("children") or [])]
         for end in ends:
@@ -189,8 +201,13 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
             ):
                 col.deterministic = True
             if (
-                col.strategy == "faker"
-                and (col.deterministic or col.allow_collisions)
+                is_value_keyed_faker(
+                    {
+                        "strategy": col.strategy,
+                        "deterministic": col.deterministic,
+                        "allow_collisions": col.allow_collisions,
+                    }
+                )
                 and col.namespace is None
                 and col.name not in composite
             ):

@@ -24,7 +24,7 @@ from decoy_engine.plan._types import (
     TableSeed,
 )
 from decoy_engine.profile._types import Profile, Relationship
-from decoy_engine.relationships._namespace import NamespaceRegistry, seed_namespace
+from decoy_engine.relationships import NamespaceRegistry, seed_namespace
 
 
 def composite_fk_relationships(profile: Profile) -> list[Relationship]:
