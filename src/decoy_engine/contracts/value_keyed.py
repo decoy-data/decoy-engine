@@ -135,10 +135,17 @@ def resolve_runtime_pool_size(
 
     An absent key and a key present with value ``None`` both coalesce to ``default``: a validated
     config dumps an unset `pool_size` as an explicit null, and `dict.get(key, default)` alone
-    would let that null reach `int(None)`. Any other value is coerced to ``int``.
+    would let that null reach `int(None)`. Any other value is coerced to ``int``; one that does
+    not convert is refused with a fixed text that never carries the submitted value.
     """
     raw = mapping.get("pool_size")
-    return int(raw) if raw is not None else default
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        pass  # the conversion error quotes the value; raise a closed one outside the handler
+    raise ValueError("provider_config.pool_size must be an integer")
 
 
 def split_pool_config(

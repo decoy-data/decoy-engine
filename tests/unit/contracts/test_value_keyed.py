@@ -296,3 +296,24 @@ def test_pool_scope_fields_split_the_config_the_way_the_pool_build_does() -> Non
         {"gender": "f"},
         7,
     )
+
+
+_CANARY = "canary-sk_live_4242"
+
+
+@pytest.mark.parametrize("bad", [_CANARY, [_CANARY], {"k": _CANARY}, float("inf")])
+def test_a_non_numeric_pool_size_is_refused_without_the_submitted_text(bad: Any) -> None:
+    full = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            "people": {"type": "file", "format": "csv", "has_header": True, "path": "in.csv"}
+        },
+        "tables": [{"name": "people", "columns": [_faker(provider_config={"pool_size": bad})]}],
+        "targets": {"people": {"type": "file", "format": "csv", "path": "out.csv"}},
+    }
+    with pytest.raises(Exception) as info:
+        PipelineConfig.model_validate(full)
+    shown = str(info.value) + repr(info.value)
+    assert _CANARY not in shown
+    assert "pool_size" in shown
