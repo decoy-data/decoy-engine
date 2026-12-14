@@ -607,7 +607,7 @@ def _mutated_package(tmp_path: Path, rel: str, edit) -> Path:  # type: ignore[no
 
 
 def test_an_hmac_index_call_in_a_leaf_breaks_rule_1(tmp_path: Path) -> None:
-    rel = "execution/native/_operator_step.py"
+    rel = "execution/native/draw/_faker_array.py"
     scratch = _mutated_package(
         tmp_path,
         rel,
