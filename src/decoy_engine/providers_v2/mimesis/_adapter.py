@@ -28,6 +28,7 @@ Per best-practices §6.2 the methodology (use Mimesis, do not reinvent) is cited
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from mimesis import Generic
 from mimesis.locales import Locale
 
 from decoy_engine import reasons
+from decoy_engine.determinism import resolve_generation_seed
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -268,9 +270,10 @@ class MimesisAdapter:
     ) -> Sequence[Any]:
         """Return `count` values. The pool-build hot path (S5).
 
-        When `spec.seed` is set (PoolBuilder passes the derived pool_seed), the
-        Mimesis instance is seeded so the batch is reproducible across processes
-        (parity item 6). `seed=None` stays random (S4 random-by-default).
+        The Mimesis instance is always seeded (PoolBuilder passes the derived pool_seed), so
+        the batch is reproducible across processes (parity item 6). `seed=None` gets the
+        job's default seed, the same values as an explicit zero. A caller that wants fresh
+        values passes `seed=fresh_seed()`.
         """
         if spec.deterministic:
             raise ProviderError(
@@ -281,13 +284,14 @@ class MimesisAdapter:
                 ),
             )
         self._require_known(provider)
+        spec = dataclasses.replace(spec, seed=resolve_generation_seed(spec.seed))
+        assert spec.seed is not None  # noqa: S101 -- resolved on the line above
         mlocale = self._mimesis_locale(spec.locale)
         if mlocale is None:
             requested = spec.locale or self._default_locale
             fallback = self._fallback_for(provider, requested)
             return fallback.generate_batch(provider, spec=spec, count=count)
-        seed_int = int.from_bytes(spec.seed, "big") if spec.seed is not None else None
-        gen = self._generic(mlocale, seed=seed_int)
+        gen = self._generic(mlocale, seed=int.from_bytes(spec.seed, "big"))
         return [self._call(provider, gen) for _ in range(count)]
 
     def capability_matrix(self, provider: str) -> CapabilityMatrix:
