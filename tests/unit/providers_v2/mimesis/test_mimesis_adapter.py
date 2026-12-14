@@ -213,6 +213,23 @@ class TestDeterministicMode:
         assert isinstance(v1, datetime.date)
         assert v1 == v2
 
+    def test_person_dob_pool_independent_of_import_year(self) -> None:
+        # Mimesis binds its "latest year" default when the module is imported. Simulate two
+        # workers that imported on opposite sides of New Year by rewriting that default.
+        from mimesis.providers.date import Datetime
+
+        spec = ProviderSpec(locale="en_US", deterministic=False, seed=SEED)
+
+        def build(year: int) -> list[object]:
+            original = Datetime.date.__defaults__
+            Datetime.date.__defaults__ = (2000, year)
+            try:
+                return list(MimesisAdapter().generate_batch("person_dob", spec=spec, count=64))
+            finally:
+                Datetime.date.__defaults__ = original
+
+        assert build(2025) == build(2031)
+
 
 class TestLocaleFallback:
     def test_supported_locale_uses_mimesis_no_warning(self) -> None:

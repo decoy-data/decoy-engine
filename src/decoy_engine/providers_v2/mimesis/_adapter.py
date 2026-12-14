@@ -38,6 +38,7 @@ from mimesis.locales import Locale
 
 from decoy_engine import reasons
 from decoy_engine.determinism import resolve_generation_seed
+from decoy_engine.generation._dob_anchor import DOB_ANCHOR
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -66,6 +67,14 @@ _MIMESIS_PROVIDER_MAP: dict[str, tuple[str, str]] = {
     "address_city": ("address", "city"),
     "address_state": ("address", "state"),
     "address_zip": ("address", "zip_code"),
+}
+
+# Explicit keyword arguments per provider. Mimesis defaults any "latest year" bound to the year
+# the module was imported, so an unpinned call makes output depend on the calendar. Every
+# date-valued provider is pinned to the engine's DOB_ANCHOR instead (masking must be
+# deterministic). `person_dob` is the only date-valued candidate; the rest take no time bound.
+_MIMESIS_CALL_KWARGS: dict[str, dict[str, int]] = {
+    "person_dob": {"start": 2000, "end": DOB_ANCHOR.year - 1},
 }
 
 # Faker-style locale string -> Mimesis Locale. Built defensively: only members
@@ -183,7 +192,7 @@ class MimesisAdapter:
     def _call(self, provider: str, gen: Generic) -> Any:
         attr, method = _MIMESIS_PROVIDER_MAP[provider]
         try:
-            return getattr(getattr(gen, attr), method)()
+            return getattr(getattr(gen, attr), method)(**_MIMESIS_CALL_KWARGS.get(provider, {}))
         except Exception as exc:
             raise AdapterError(
                 code=reasons.provider.CAPABILITY_VIOLATION,
