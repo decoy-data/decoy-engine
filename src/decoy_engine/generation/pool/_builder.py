@@ -113,6 +113,17 @@ def _derive_pool_seed(
         raise
 
 
+# Derivation label of the pool build seed of a value-keyed rule.
+POOL_BUILD_LABEL = "faker/pool-build"
+
+
+def mask_key_build_seed(mask_key: bytes) -> bytes:
+    """The 8-byte seed a value-keyed rule's pool is built from: derived from the mask key, so
+    `global_settings.seed` never moves a value-keyed output. Kept beside `PoolBuilder`, the one
+    module that derives pool seeds."""
+    return derive(mask_key, POOL_BUILD_LABEL, b"")[:8]
+
+
 class PoolBuilder:
     """Build a ValuePool by delegating to the registry-resolved adapter.
 

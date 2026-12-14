@@ -19,16 +19,13 @@ from decoy_engine.contracts.value_keyed import (
     resolve_runtime_pool_size,
     split_pool_config,
 )
-from decoy_engine.determinism import derive
-from decoy_engine.generation.pool._builder import PoolBuilder
+from decoy_engine.generation.pool._builder import POOL_BUILD_LABEL, PoolBuilder, mask_key_build_seed
 
 # Faker's per-column scale factor, used only under SCALE_SOURCE_CARDINALITY;
 # inert under REUSE (the sole C1-scoped mode). Shared so both call sites
 # resolve an unset `scale` to the same default.
 DEFAULT_POOL_SCALE = 2.0
 
-# Derivation label of the pool build seed of a value-keyed rule (`derive(mask_key, label, b"")`).
-POOL_BUILD_LABEL = "faker/pool-build"
 
 PoolIdentity = tuple[str, str, str, bytes, int]
 
@@ -59,7 +56,7 @@ def _build_seed(key_box: OpaqueBox, job_box: OpaqueBox, deterministic: bool) -> 
     rule, else the job seed. Holders in, bytes out through the return value only, so no frame
     keeps either secret in a local."""
     if deterministic:
-        return derive(key_box.open()[0], POOL_BUILD_LABEL, b"")[:8]
+        return mask_key_build_seed(key_box.open()[0])
     return job_box.item(0)
 
 

@@ -480,8 +480,7 @@ def _warm_faker_pools(
 ) -> None:
     """Build each admitted faker column's pool once into `pool_cache`.
 
-    `key_box` is an `OpaqueBox` holding the mask key; it seeds the pool build of a value-keyed
-    column through `resolve_faker_pool_identity`.
+    `key_box` holds the mask key that seeds a value-keyed column's pool build.
 
     The build parameters mirror FakerStrategyHandler exactly (same
     pool_size/locale/config split), so the handler's identity_for
