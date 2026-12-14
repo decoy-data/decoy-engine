@@ -1,6 +1,6 @@
 """KEY-ONE E3: an omitted namespace is a default, so a saved profile binding outranks it.
 
-A value-keyed faker that writes no namespace gets `<table>.<column>` in the validated dump.
+A value-keyed faker that writes no namespace gets its kind scope in the validated dump.
 A relationship a saved profile binds to a namespace must still reach that column, and only a
 namespace the operator wrote can conflict with it.
 """
@@ -24,6 +24,9 @@ from decoy_engine.relationships import (
     seed_namespace,
 )
 from tests.acceptance.key_one._helpers import one_table_config
+
+# The kind scope of the `uuid` provider with no locale, pool size or build config written.
+KIND_UUID = "kind/uuid/default/10000/default"
 
 
 def _col(name: str) -> ColumnProfile:
@@ -114,7 +117,7 @@ def test_a_written_namespace_that_differs_from_the_profile_still_conflicts(tmp_p
     assert info.value.code == "namespace_ambiguity"
 
 
-def test_a_column_no_profile_binds_keeps_the_table_column_default(tmp_path: Path) -> None:
+def test_a_column_no_profile_binds_keeps_the_kind_default(tmp_path: Path) -> None:
     dump = _dump(tmp_path)
     unbound = Profile(
         schema_version=1,
@@ -123,9 +126,9 @@ def test_a_column_no_profile_binds_keeps_the_table_column_default(tmp_path: Path
         profiled_at=datetime(2026, 5, 27, 0, 0, 0),
         decoy_engine_version="0.1.0",
     )
-    assert dump["tables"][0]["columns"][0]["namespace"] == "customers.id"
+    assert dump["tables"][0]["columns"][0]["namespace"] == KIND_UUID
     registry = build_namespace_registry(dump, unbound)
-    assert registry.for_column("customers", ("id",)) == "customers.id"
+    assert registry.for_column("customers", ("id",)) == KIND_UUID
 
 
 def _seed(dump: dict[str, Any], profile: Profile, table: str, column: str) -> Any:
@@ -154,7 +157,7 @@ def test_profile_bound_seed_equals_the_written_namespace_seed(tmp_path: Path) ->
     unbound = _seed(_dump(tmp_path), _unbound_profile(), "customers", "id")
     assert omitted.namespace == "customer_key"
     assert omitted == written
-    assert unbound.namespace == "customers.id" != omitted.namespace
+    assert unbound.namespace == KIND_UUID != omitted.namespace
 
 
 @pytest.mark.parametrize("rel_namespace", ["customers.id", "foo"])
@@ -169,12 +172,12 @@ def test_config_relationship_namespace_against_the_profile_is_ambiguous(
     assert info.value.code == "namespace_ambiguity"
 
 
-def test_unbound_default_is_the_own_scope_in_dump_registry_and_seed(tmp_path: Path) -> None:
+def test_unbound_default_is_the_kind_scope_in_dump_registry_and_seed(tmp_path: Path) -> None:
     dump = _dump(tmp_path)
-    assert dump["tables"][0]["columns"][0]["namespace"] == "customers.id"
+    assert dump["tables"][0]["columns"][0]["namespace"] == KIND_UUID
     registry = build_namespace_registry(dump, _unbound_profile())
-    assert registry.for_column("customers", ("id",)) == "customers.id"
-    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == "customers.id"
+    assert registry.for_column("customers", ("id",)) == KIND_UUID
+    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == KIND_UUID
 
 
 def test_config_relationship_agreeing_with_the_profile_seeds_both_ends(tmp_path: Path) -> None:
@@ -185,20 +188,20 @@ def test_config_relationship_agreeing_with_the_profile_seeds_both_ends(tmp_path:
 
 
 def test_a_hand_typed_own_scope_namespace_yields_to_the_profile(tmp_path: Path) -> None:
-    """Decision pin: the own-scope text is a default whether stamped or typed."""
-    dump = _dump(tmp_path, id_extra={"namespace": "customers.id"})
+    """Decision pin: the kind-scope text is a default whether stamped or typed."""
+    dump = _dump(tmp_path, id_extra={"namespace": KIND_UUID})
     assert _seed(dump, _profile(), "customers", "id").namespace == "customer_key"
 
 
 def test_allow_collisions_only_faker_keeps_the_default_in_its_seed(tmp_path: Path) -> None:
     dump = _dump(tmp_path, id_extra={"deterministic": False, "allow_collisions": True})
-    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == "customers.id"
+    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == KIND_UUID
 
 
 _FIXTURES: dict[str, dict[str, Any]] = {
     "plain": {},
     "written": {"id_extra": {"namespace": "customer_key"}},
-    "hand_typed": {"id_extra": {"namespace": "customers.id"}},
+    "hand_typed": {"id_extra": {"namespace": KIND_UUID}},
     "relationship": {"rel_namespace": "customer_key"},
     "collisions": {"id_extra": {"deterministic": False, "allow_collisions": True}},
 }
@@ -247,7 +250,7 @@ _COLLISIONS_ONLY = {"deterministic": False, "allow_collisions": True, "namespace
 
 @pytest.mark.parametrize(
     "id_extra",
-    [_POSITIONAL, {"deterministic": False, "namespace": "customers.id"}],
+    [_POSITIONAL, {"deterministic": False, "namespace": KIND_UUID}],
     ids=["written", "own-scope-text"],
 )
 def test_a_positional_faker_keeps_its_written_namespace(
@@ -260,7 +263,7 @@ def test_a_positional_faker_keeps_its_written_namespace(
 
 @pytest.mark.parametrize(
     "id_extra",
-    [_POSITIONAL, {"deterministic": False, "namespace": "customers.id"}, _COLLISIONS_ONLY],
+    [_POSITIONAL, {"deterministic": False, "namespace": KIND_UUID}, _COLLISIONS_ONLY],
     ids=["positional", "positional-own-scope-text", "allow-collisions-only"],
 )
 def test_a_block_binding_never_replaces_a_written_faker_namespace(

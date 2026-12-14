@@ -18,6 +18,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.generation.pool import PoolBuilder, ValuePool
@@ -150,12 +151,14 @@ def pool_of(
 ) -> ValuePool:
     """The pool both routes build: CONFIGURED namespace, `job_seed`, never the selection one."""
     builder = PoolBuilder(get_default_registry())
-    size, locale, build_config, _ = resolve_faker_pool_identity(
+    size, locale, build_config, _, _ = resolve_faker_pool_identity(
         builder=builder,
         provider=provider,
         plan_pool_size=POOL_SIZE,
         namespace=namespace,
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed),
+        deterministic=False,
         cfg={},
     )
     return builder.build(

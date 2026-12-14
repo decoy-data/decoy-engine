@@ -27,6 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
@@ -568,20 +569,24 @@ def test_build_config_key_ordering_does_not_change_pool_identity() -> None:
 
     builder = PoolBuilder(get_default_registry())
     job_seed = (20260830).to_bytes(8, "big")
-    _, _, _, identity_a = resolve_faker_pool_identity(
+    _, _, _, identity_a, _ = resolve_faker_pool_identity(
         builder=builder,
         provider="person_first_name",
         plan_pool_size=40,
         namespace="ns_order",
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed),
+        deterministic=False,
         cfg={"birthdate": "1990-01-01", "unused_marker": "x"},
     )
-    _, _, _, identity_b = resolve_faker_pool_identity(
+    _, _, _, identity_b, _ = resolve_faker_pool_identity(
         builder=builder,
         provider="person_first_name",
         plan_pool_size=40,
         namespace="ns_order",
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed),
+        deterministic=False,
         cfg={"unused_marker": "x", "birthdate": "1990-01-01"},
     )
     assert identity_a == identity_b
@@ -610,7 +615,10 @@ def test_explicit_null_pool_size_falls_back_to_provider_config_or_default() -> N
         pool_size=None,  # ColumnSeed.pool_size itself unset too
     )
     pools = _resolve_faker_pools(
-        {"c1": seed}, job_seed=(1).to_bytes(8, "big"), pool_cache=PoolCache()
+        {"c1": seed},
+        job_seed=(1).to_bytes(8, "big"),
+        key_box=OpaqueBox((1).to_bytes(8, "big")),
+        pool_cache=PoolCache(),
     )
     assert len(pools["c1"].values) == DEFAULT_POOL_SIZE
 
@@ -1028,7 +1036,10 @@ def test_resolve_faker_pools_does_not_abort_on_a_non_faker_column_before_it() ->
     # "FIRST" (faker).
     col_seed_by_name = {"SSN": hash_seed, "FIRST": faker_seed}
     pools = _resolve_faker_pools(
-        col_seed_by_name, job_seed=(11).to_bytes(8, "big"), pool_cache=PoolCache()
+        col_seed_by_name,
+        job_seed=(11).to_bytes(8, "big"),
+        key_box=OpaqueBox((11).to_bytes(8, "big")),
+        pool_cache=PoolCache(),
     )
     assert set(pools) == {"FIRST"}
     assert len(pools["FIRST"].values) == 20
@@ -1056,11 +1067,15 @@ def test_resolve_faker_pools_reuses_the_exact_cached_object_on_a_hit() -> None:
     )
     cache = PoolCache()
     job_seed = (7).to_bytes(8, "big")
-    first_pools = _resolve_faker_pools({"c1": seed}, job_seed=job_seed, pool_cache=cache)
+    first_pools = _resolve_faker_pools(
+        {"c1": seed}, job_seed=job_seed, key_box=OpaqueBox(job_seed), pool_cache=cache
+    )
     built_pool = first_pools["c1"]
     assert cache.stats().misses == 1
 
-    second_pools = _resolve_faker_pools({"c1": seed}, job_seed=job_seed, pool_cache=cache)
+    second_pools = _resolve_faker_pools(
+        {"c1": seed}, job_seed=job_seed, key_box=OpaqueBox(job_seed), pool_cache=cache
+    )
     assert cache.stats().hits == 1
     assert cache.stats().misses == 1  # no second build
     assert second_pools["c1"] is built_pool
@@ -1112,7 +1127,12 @@ def test_resolve_faker_pools_passes_locale_and_config_through_to_the_builder(mon
         provider_config=(("locale", "en_US"), ("unused_marker", "x")),
         pool_size=20,
     )
-    _resolve_faker_pools({"c1": seed}, job_seed=(3).to_bytes(8, "big"), pool_cache=PoolCache())
+    _resolve_faker_pools(
+        {"c1": seed},
+        job_seed=(3).to_bytes(8, "big"),
+        key_box=OpaqueBox((3).to_bytes(8, "big")),
+        pool_cache=PoolCache(),
+    )
 
     assert captured["locale"] == "en_US"
     assert captured["config"] == {"unused_marker": "x"}

@@ -28,6 +28,7 @@ import pytest
 import decoy_engine.generation.pool as poolmod
 import decoy_engine.release as release
 from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
@@ -500,7 +501,13 @@ class TestWarmFakerPools:
             tmp_path, [self._FAKER_COL], {"c": [f"p{i}@x.com" for i in range(12)]}
         )
         cache = PoolCache()
-        _warm_faker_pools(plan, table="accounts", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="accounts",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert cache.stats().entries == 1
 
     def test_warm_skips_leading_nonfaker_column(self, tmp_path) -> None:
@@ -513,7 +520,13 @@ class TestWarmFakerPools:
             {"h": [f"h{i}" for i in range(6)], "c": [f"p{i}@x.com" for i in range(6)]},
         )
         cache = PoolCache()
-        _warm_faker_pools(plan, table="accounts", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="accounts",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert cache.stats().entries == 1
 
     def test_warm_missing_table_is_a_noop(self, tmp_path) -> None:
@@ -523,7 +536,13 @@ class TestWarmFakerPools:
             tmp_path, [self._FAKER_COL], {"c": [f"p{i}@x.com" for i in range(6)]}
         )
         cache = PoolCache()
-        _warm_faker_pools(plan, table="ghost", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="ghost",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert cache.stats().entries == 0
 
     def test_warmed_pool_is_hit_by_the_adapter(self, tmp_path) -> None:
@@ -537,7 +556,13 @@ class TestWarmFakerPools:
             tmp_path, [self._FAKER_COL], {"c": [f"p{i}@x.com" for i in range(12)]}
         )
         cache = PoolCache()
-        _warm_faker_pools(plan, table="accounts", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="accounts",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert cache.stats().entries == 1
         adapter = PandasExecutionAdapter()
         adapter.run(
@@ -583,7 +608,13 @@ class TestWarmFakerPools:
             return original_build(self, *args, **kwargs)
 
         monkeypatch.setattr(poolmod.PoolBuilder, "build", counting_build)
-        _warm_faker_pools(plan, table="accounts", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="accounts",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert build_calls == []
 
     # A faker column whose provider_config carries a key BEYOND pool_size/locale
@@ -634,7 +665,13 @@ class TestWarmFakerPools:
             return original_build(self, *args, **kwargs)
 
         monkeypatch.setattr(poolmod.PoolBuilder, "build", counting_build)
-        _warm_faker_pools(plan, table="accounts", registry=registry, pool_cache=cache)
+        _warm_faker_pools(
+            plan,
+            table="accounts",
+            registry=registry,
+            pool_cache=cache,
+            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        )
         assert build_calls == []
 
 

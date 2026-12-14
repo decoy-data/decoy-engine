@@ -77,9 +77,10 @@ def test_orphan_float_fk_above_2_pow_53_keeps_its_fake(tmp_path: Path, mode: str
 
 
 @pytest.mark.parametrize("flip", [False, True])
-def test_dotted_names_do_not_share_a_mapping(tmp_path: Path, flip: bool) -> None:
-    """Table `sales.eu` + column `name` and table `sales` + column `eu.name` are two columns: they
-    get two namespaces, so one source value gets two independent fakes."""
+def test_dotted_names_share_the_kind_scope(tmp_path: Path, flip: bool) -> None:
+    """The kind scope names the provider, not the table or column, so dotted table and column names
+    cannot make two columns of one provider disagree. Table `sales.eu` + column `name` and table
+    `sales` + column `eu.name` share one scope and so one fake per source value."""
     pairs = [("sales.eu", "name"), ("sales", "eu.name")]
     if flip:
         pairs.reverse()
@@ -97,6 +98,4 @@ def test_dotted_names_do_not_share_a_mapping(tmp_path: Path, flip: bool) -> None
     }
     dump = PipelineConfig.model_validate(config).model_dump()
     namespaces = {t["name"]: t["columns"][0]["namespace"] for t in dump["tables"]}
-    assert len(set(namespaces.values())) == 2
-    assert namespaces["sales.eu"] == "sales\\.eu.name"
-    assert namespaces["sales"] == "sales.eu\\.name"
+    assert set(namespaces.values()) == {"kind/person_first_name/default/10000/default"}

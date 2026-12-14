@@ -11,9 +11,13 @@ from decoy_engine.config import ColumnConfig, PipelineConfig
 from decoy_engine.contracts.value_keyed import (
     composite_member_names,
     default_namespace,
+    own_scope_namespace,
+    pool_scope_fields,
     resolve_deterministic,
 )
 from decoy_engine.secret_providers import secret_requirements_for_config
+
+KIND_FIRST_NAME = "kind/person_first_name/default/10000/default"
 
 
 def _config(column: dict[str, Any]) -> dict[str, Any]:
@@ -166,7 +170,7 @@ def test_validation_stamps_the_default_and_the_namespace() -> None:
         "targets": {"people": {"type": "file", "format": "csv", "path": "out.csv"}},
     }
     first, second = PipelineConfig.model_validate(full).model_dump()["tables"][0]["columns"]
-    assert (first["deterministic"], first["namespace"]) == (True, "people.first_name")
+    assert (first["deterministic"], first["namespace"]) == (True, KIND_FIRST_NAME)
     assert (second["deterministic"], second["namespace"]) == (False, None)
 
 
@@ -184,7 +188,7 @@ def test_default_namespace_escapes_dots_and_backslashes(
     table: str, column: str, expected: str
 ) -> None:
     """A plain name keeps `<table>.<column>`; a dot or backslash inside a name is escaped."""
-    assert default_namespace(table, column) == expected
+    assert own_scope_namespace(table, column) == expected
 
 
 def test_default_namespace_is_injective_over_dotted_names() -> None:
@@ -193,7 +197,7 @@ def test_default_namespace_is_injective_over_dotted_names() -> None:
     seen: dict[str, tuple[str, str]] = {}
     for table in names:
         for column in names:
-            namespace = default_namespace(table, column)
+            namespace = own_scope_namespace(table, column)
             assert seen.setdefault(namespace, (table, column)) == (table, column)
 
 
@@ -225,10 +229,7 @@ def test_stamp_writes_only_the_own_scope_and_ignores_bindings() -> None:
         ],
     }
     tables = PipelineConfig.model_validate(full).model_dump()["tables"]
-    assert [t["columns"][0]["namespace"] for t in tables] == [
-        "people.first_name",
-        "staff.first_name",
-    ]
+    assert [t["columns"][0]["namespace"] for t in tables] == [KIND_FIRST_NAME, KIND_FIRST_NAME]
 
 
 def test_the_stamp_takes_tables_only() -> None:
@@ -237,3 +238,61 @@ def test_the_stamp_takes_tables_only() -> None:
     from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
 
     assert list(inspect.signature(stamp_value_keyed_faker).parameters) == ["tables"]
+
+
+def _kind(**column: Any) -> str:
+    return default_namespace("people", {"name": "c", "provider": "person_first_name", **column})
+
+
+def test_the_kind_scope_names_provider_locale_size_and_config_digest() -> None:
+    assert _kind() == KIND_FIRST_NAME
+    assert _kind(pool_size=500) == "kind/person_first_name/default/500/default"
+    assert _kind(provider_config={"pool_size": 500}) == _kind(pool_size=500)
+    assert _kind(provider_config={"locale": "en_GB"}).startswith("kind/person_first_name/en_GB/")
+    assert _kind(provider_config={"pool_size": None}) == KIND_FIRST_NAME
+
+
+def test_the_kind_scope_digest_is_the_first_16_hex_of_sha256_over_canonical_json() -> None:
+    import hashlib
+
+    digest = hashlib.sha256(b'{"gender":"f"}').hexdigest()[:16]
+    assert _kind(provider_config={"gender": "f"}).endswith(f"/10000/{digest}")
+
+
+def test_the_kind_scope_ignores_the_column_table_and_name() -> None:
+    first = default_namespace("people", {"name": "a", "provider": "address_city"})
+    second = default_namespace("staff", {"name": "b", "provider": "address_city"})
+    assert first == second == "kind/address_city/default/10000/default"
+
+
+def test_different_pool_settings_do_not_share_a_scope() -> None:
+    scopes = {
+        _kind(),
+        _kind(pool_size=500),
+        _kind(provider_config={"locale": "en_GB"}),
+        _kind(provider_config={"gender": "f"}),
+        _kind(provider_config={"gender": "m"}),
+        default_namespace("people", {"name": "c", "provider": "address_city"}),
+    }
+    assert len(scopes) == 6
+
+
+def test_a_column_with_no_provider_keeps_its_own_scope() -> None:
+    assert default_namespace("people", {"name": "c"}) == "people.c"
+
+
+def test_pool_scope_fields_split_the_config_the_way_the_pool_build_does() -> None:
+    scope = pool_scope_fields(
+        {
+            "provider": "person_first_name",
+            "pool_size": 7,
+            "provider_config": {"pool_size": 9, "locale": "en_GB", "gender": "f"},
+        }
+    )
+    assert scope is not None
+    assert (scope.provider, scope.locale, scope.build_config, scope.pool_size) == (
+        "person_first_name",
+        "en_GB",
+        {"gender": "f"},
+        7,
+    )

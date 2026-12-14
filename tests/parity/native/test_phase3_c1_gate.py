@@ -67,6 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
 from decoy_engine.execution.native._dispatch import (
@@ -360,7 +361,10 @@ def test_criterion3_pool_quality_passes_frozen_thresholds(
     table_seed = next(ts for name, ts in plan.seed_envelope.per_table if name == "patients")
     col_seed_by_name = dict(table_seed.per_column)
     pools_by_column = _resolve_faker_pools(
-        col_seed_by_name, job_seed=plan.seed_envelope.job_seed, pool_cache=cache
+        col_seed_by_name,
+        job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        pool_cache=cache,
     )
 
     for column in ("FIRST", "LAST", "MAIDEN"):
