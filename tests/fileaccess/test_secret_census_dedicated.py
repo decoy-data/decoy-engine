@@ -29,6 +29,7 @@ from decoy_engine.secret_providers._local import EnvSecretProvider
 from decoy_engine.secret_providers._types import SecretRef
 from tests.fileaccess.census_support import engine_frames, leaks
 from tests.fileaccess.support import RootRelative
+from tests.unit.execution._auto_chunk_support import NEEDS_COMPANION
 from tests.unit.vault._support import vault_writer
 
 KEY = b"R6-SIGNING-CANARY-" + b"q" * 14  # 32 bytes
@@ -118,23 +119,26 @@ def test_load_signing_key_from_env_keeps_nothing_when_logging_fails(
 # --- constructions the bomb cells cannot reach -------------------------------------------------
 
 
-def test_a_closure_cell_is_cleared_by_its_enclosing_frame() -> None:
+def _assert_mask_closure_frame_is_cleared(
+    cells: list[str], detectors: tuple[str, ...] | None = None
+) -> None:
+    """`mask_cell` failing inside `native_text_mask` leaves no frame that keeps the key."""
+    import pyarrow as pa
+
     from decoy_engine.execution.native import _kernels_scalar
 
     def failing(*_: object, **__: object) -> Any:
         raise RuntimeError("kernel absent and the oracle failed")
-
-    import pyarrow as pa
 
     original = _kernels_scalar.mask_cell
     _kernels_scalar.mask_cell = failing  # type: ignore[assignment]
     try:
         with pytest.raises(RuntimeError) as info:
             _kernels_scalar.native_text_mask(
-                pa.array(["call 555-867-5309"]),
+                pa.array(cells),
                 mask_key=KEY,
                 column="c",
-                detectors=None,
+                detectors=detectors,
                 per_detector_strategy=None,
                 unmatched_span_policy="redact",
                 token="[X]",
@@ -147,6 +151,36 @@ def test_a_closure_cell_is_cleared_by_its_enclosing_frame() -> None:
     # The closure frame is on the chain (`co_qualname` from 3.11, `co_name` before).
     assert any(n == "mask" or n.endswith(".mask") for n in names), names
     assert leaks(info.value, KEY) == []
+
+
+def test_a_closure_cell_is_cleared_by_its_enclosing_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    # With the companion the Rust splice handles the cell and the patched oracle never runs, so
+    # force the Python path this test is about.
+    from decoy_engine.execution.native import _kernels_scalar
+
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
+    monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: None)
+    _assert_mask_closure_frame_is_cleared(["call 555-867-5309"])
+
+
+@NEEDS_COMPANION
+def test_a_closure_cell_is_cleared_when_the_splice_declines_a_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The companion path: the entry declines the cell (null value, mask set, the wire contract),
+    # so the splice's fallback reaches the oracle. A stand-in entry makes the decline certain.
+    import pyarrow as pa
+
+    from decoy_engine.execution.native import _kernels_scalar
+
+    def declining_entry(chunk: pa.Array, **_: object) -> list[tuple[pa.Array, pa.Array]]:
+        rows = len(chunk)
+        return [(pa.array([None] * rows, type=pa.string()), pa.array([True] * rows))]
+
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: declining_entry)
+    # `email` redacts by default, so the config is one the splice can take (the all-detector
+    # default holds fpe spans, which never reach the splice).
+    _assert_mask_closure_frame_is_cleared(["mail a@example.com"], detectors=("email",))
 
 
 def test_a_validated_after_init_dataclass_refuses_without_the_generated_frame() -> None:

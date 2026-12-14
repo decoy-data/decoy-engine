@@ -24,7 +24,7 @@ from tests.unit.execution.test_b6a_publish import _resident_case
 # RUN-STREAM E5a: `no_sink` alone keeps the routed table lazy (see the no-sink cells below).
 RESIDENT_REASONS = [
     "sink_not_streaming",
-    "legacy_lane",
+    "dispatcher_off",
     "quarantine_enabled",
     "fidelity_report",
 ]

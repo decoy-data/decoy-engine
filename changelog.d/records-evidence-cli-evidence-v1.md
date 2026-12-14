@@ -1,0 +1,5 @@
+Breaking: `records.build` of an `evidence` record refuses an inner `cli-local-1` tag from this engine on, so the CLI pin must move with its F3 change
+
+### Changed (the evidence record writes `cli-evidence/v1`, PRE-FREEZE E4b, 2026-12-13)
+
+The `evidence` record kind stamps `cli-evidence/v1` on new records. Records already stored under `cli-local-1` keep their bytes and ids, still decode, and still export with paths stripped, because the kind lists `cli-local-1` as an exact read alias. The manifest's own `schema_version` must match the tag on the envelope, so a new record carries `cli-evidence/v1` in both places. An engine older than this change does not read a `cli-evidence/v1` record, so the CLI and platform pins move together with this release. A `cli-evidence/v1` or `cli-local-1` manifest with no statement `schema` is still reported as unsigned legacy evidence. A new compat corpus entry holds the `cli-evidence/v1` manifest and one stored `cli-local-1` record with its original id and digest.

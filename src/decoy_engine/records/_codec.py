@@ -78,7 +78,10 @@ def _payload_body(spec: KindSpec, payload: Any) -> dict[str, Any]:
     model = spec.write_model
     if model is None:
         raise RecordError(reasons.runtime.RECORD_KIND_RESERVED)
-    return project(validated(payload, model, ("payload",)))
+    parsed = validated(payload, model, ("payload",))
+    if not spec.inner_tag_agrees(parsed, spec.payload_schema):
+        raise RecordError(reasons.runtime.RECORD_INVALID, (("payload", str(spec.inner_tag_field)),))
+    return project(parsed)
 
 
 def project(parsed: BaseModel) -> dict[str, Any]:
@@ -234,9 +237,19 @@ def _typed(spec: KindSpec, raw: dict[str, Any], envelope: Any) -> DecodedRecord 
     model = spec.read_model
     if wanted is None or model is None:
         raise RecordError(reasons.runtime.RECORD_KIND_RESERVED)
+    if spec.is_read_alias(raw["payload_schema"]):
+        return _decoded(spec, raw, envelope, model)
     if found is None or found[0] != wanted[0] or found[1] < wanted[1]:
         raise RecordError(reasons.runtime.RECORD_CORRUPT)
     if found[1] > wanted[1]:
         return RecordNeedsNewer(spec.kind, raw["id"], raw["payload_schema"], "payload", raw)
+    return _decoded(spec, raw, envelope, model)
+
+
+def _decoded(
+    spec: KindSpec, raw: dict[str, Any], envelope: Any, model: type[BaseModel]
+) -> DecodedRecord:
     view = validated(raw["payload"], model, ("payload",))
+    if not spec.inner_tag_agrees(view, raw["payload_schema"]):
+        raise RecordError(reasons.runtime.RECORD_INVALID, (("payload", str(spec.inner_tag_field)),))
     return DecodedRecord(raw=raw, envelope=envelope, view=view)

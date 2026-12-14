@@ -396,6 +396,8 @@ def test_masker_predicate_treats_masked_and_snan_as_missing(cell: object) -> Non
 
 
 # ---------------------------------------------------------------- AT-I1 and AT-I4 (identical_rows)
+# `identical_rows` (the scan half) answers per pair. `own_value_rows` can still differ with its
+# neighbours on an inference-dependent object column: its validator half reads through Arrow.
 
 from decimal import Decimal as _Decimal  # noqa: E402
 

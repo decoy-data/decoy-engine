@@ -17,7 +17,7 @@ from tests.unit.records._helpers import (
     CORPUS,
     PRODUCER,
     SHA_B,
-    corpus,
+    evidence_corpus,
     make,
     raw_of,
     sample_payload,
@@ -160,7 +160,7 @@ def test_non_finite_payload_float_is_refused() -> None:
         make(
             "evidence",
             {
-                **corpus("evidence-cli-local-1.json"),
+                **evidence_corpus("evidence-cli-local-1.json"),
                 "timings": [
                     {
                         "strategy_type": "hash",
