@@ -573,3 +573,11 @@ reason = "a case-sensitive volume: the upper-case name is another directory"
 runner = "never: needs a case-insensitive volume; no CI lane has one, the macOS node's local full suite runs it"
 skips_on = ["linux"]
 kind = "host"
+
+[[cover]]
+path = "tests/fileaccess/test_char_route_corpus.py"
+job = "native-companion.yml:core-companion-present"
+
+[[cover]]
+path = "tests/fileaccess/test_secret_census_dedicated.py"
+job = "native-companion.yml:core-companion-present"
