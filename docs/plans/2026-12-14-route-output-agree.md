@@ -240,7 +240,7 @@ Files:
 - `execution/_pipeline.py` (build after `decide_route`, stamp after `execute_route`)
 - remove the five stamps: `execution/_unified_slice.py:397-402`, `execution/_pipeline_full_frame.py:226-232`, `execution/_pipeline_route_exec.py:175-180` and `:444-449`, `execution/_pipeline_mixed_route.py:300-305`
 - `execution/_pipeline_route_dispatch.py:284` (`emit_route` lane from `planned_lane`)
-- `declared_casting/_refusals.py:78` keeps working. The stamp must land before `stamp` runs, or `stamp` moves to read the plan, so the refusal list still lands in `execution_plan`.
+- `declared_casting/_refusals.py:78-81`: `stamp` keeps writing `execution["declared_route_refusals"]` and drops its copy into `execution_plan` (`:79-81`). It runs inside `execute_route` (`execution/_pipeline_route_dispatch.py:171`), before the new post-dispatch stamp. The route-plan stamp copies `execution["declared_route_refusals"]` into `execution_plan` when present, so there is one writer of the block and the list still lands in it. Plan-only shows no declared route refusals: they are noted while columns run, and `RoutePlan` has no refusal field. The C2 help text says refusals show after a run.
 
 Shape changes (pre-release breaking):
 - B1. `quality_metrics["execution_plan"]`: keys `mode` and `reason` removed; keys `route`, `route_reason`, `lane`, `chunk_class`, `chunk_class_reason` added; `rejections` kept. The mixed route no longer writes a fixed `mode: "chunked"` with free text.
@@ -278,7 +278,7 @@ Risk: R2. Size: about 170 source lines, mostly deletions and two new modules. Pu
 Goal: after the run, the plan carries its transitions. Every route that masks a column records the backend that ran. `route_summary` gives the label and the native view, so no caller builds them.
 
 Files:
-- `execution/pipeline/_route_plan.py` (`completed_route_plan`, `route_label`, `native_state`)
+- `execution/pipeline/_route_plan.py` (`completed_route_plan`, `route_label`, `native_state`). `_route_summary.py` imports `route_label` and `native_state` from it, so `_route_plan.py` imports `RouteDecision` and `PipelineRunContext` only under `TYPE_CHECKING`, which keeps the two modules free of an import cycle. Both are in `execution`, so this is not an outward import.
 - `execution/_pipeline.py` (complete the plan before the stamp)
 - `execution/pipeline/_route_summary.py` (additive fields: `planned_route`, `planned_reason_code`, `lane`, `transitions`, `label`, `native_applicable`, `native_state`; `_executed_backends` at `:286` also reads `full_frame_backends`)
 - `execution/_pipeline_full_frame.py` (the H2 evidence block, 4.3; the only executor change in this plan)
@@ -616,3 +616,8 @@ One line each. None of these blocks V1.
 - Per-table lanes in the label for a split run (G7): V1 shows one `chunked` for the run.
 - `full_frame_backends` folds into the ROUTE-RECORD `columns` block (R1) and leaves `quality_metrics`.
 - The citations of the first revision were checked again at the base commits (V2-3); section 2, 11 and the slices carry the corrected lines.
+- V2-1: settled in E1 (the route-plan stamp copies `execution["declared_route_refusals"]`; plan-only shows no declared refusals).
+- V2-4: `--native` now passes on any route where a compiled kernel ran, including sequential and out-of-core runs, where today it needs the unified slice. C1 states this widening in the CLI CHANGELOG.
+- V2-5: settled in E2 (`_route_plan.py` imports `RouteDecision` and the context type only under `TYPE_CHECKING`).
+- V2-6: `explain_pipeline(explain_plan=False)` leaves `chunk_class` `None` when `auto_chunk` is off, as `run_pipeline` does. E3 documents this in the docstring and the compatibility contract; forcing classification is a 1.x choice.
+- V2-7: `route_label` is not a third vocabulary. It reads `route_name` from the one map of the B1 fix (`run_result/_route_names.py`), which replaces `_ROUTE_MODE` and which `RouteSummary.route` maps through.
