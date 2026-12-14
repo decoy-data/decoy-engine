@@ -38,7 +38,7 @@ from mimesis.locales import Locale
 
 from decoy_engine import reasons
 from decoy_engine.determinism import resolve_generation_seed
-from decoy_engine.generation._dob_anchor import DOB_ANCHOR
+from decoy_engine.generation import DOB_ANCHOR
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
