@@ -81,7 +81,6 @@ import itertools
 import json
 import os
 import re
-import resource
 import shutil
 import signal
 import subprocess
@@ -121,8 +120,8 @@ from decoy_engine.execution._isolated_common import (  # noqa: E402
     CAPPED_ENV,
     RLIMIT_KINDS,
     apply_mem_cap,
-    ru_maxrss_to_mb,
 )
+from decoy_engine.execution._isolated_common import peak_rss_mb as _peak_rss_mb  # noqa: E402
 from decoy_engine.execution._pipeline_route_exec import (  # noqa: E402
     _max_concurrent_ooc_instances,
 )
@@ -224,26 +223,6 @@ _DUCKDB_CAP_FRACTION = 1.25
 from decoy_engine.keyprovider import SecretKeyProvider  # noqa: E402
 
 _PROBE_KEY = SecretKeyProvider(b"decoy-bench-throwaway-secret-0123456789")
-
-
-def _peak_rss_mb() -> float:
-    """This process's true peak RSS in MB.
-
-    VmHWM, not `ru_maxrss`: on Linux the rusage high-water mark survives
-    execve, so a worker spawned by a large parent (a full pytest session)
-    inherits the PARENT's peak and over-reports by hundreds of MB (measured:
-    a child of a 600 MB parent reported ru_maxrss ~610 MB vs VmHWM ~9 MB).
-    VmHWM belongs to the process's own mm, which exec recreates, so it is
-    parent-independent. ru_maxrss stays as the non-Linux fallback (kilobytes
-    on Linux, bytes on macOS; measurement boxes here are Linux).
-    """
-    try:
-        for line in Path("/proc/self/status").read_text().splitlines():
-            if line.startswith("VmHWM:"):
-                return int(line.split()[1]) / 1024.0
-    except (OSError, ValueError, IndexError):
-        pass
-    return ru_maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def _peak_vms_mb() -> float | None:

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import resource
 import signal
-import sys
 import threading
 import time
 from pathlib import Path
@@ -540,13 +539,13 @@ def _fake_rusage(monkeypatch: pytest.MonkeyPatch, value: int) -> None:
 
 @pytest.mark.usefixtures("no_proc_status")
 def test_macos_ru_maxrss_is_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(common, "_HOST", "darwin")
     _fake_rusage(monkeypatch, 160 * 1024 * 1024)
     assert common.peak_rss_mb() == 160.0
 
 
 @pytest.mark.usefixtures("no_proc_status")
 def test_linux_ru_maxrss_is_kibibytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(common, "_HOST", "linux")
     _fake_rusage(monkeypatch, 160 * 1024)
     assert common.peak_rss_mb() == 160.0

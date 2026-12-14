@@ -27,7 +27,6 @@ import errno
 import functools
 import os
 import signal
-import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +46,7 @@ from decoy_engine.fileaccess import (
     handed_stage_dir,
     is_memory_failure,
 )
+from decoy_engine.fileaccess._fdtree import _HOST  # the one censused `sys.platform` read
 from decoy_engine.internal.env_flags import env_flag
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.validation_result import CODES
@@ -187,7 +187,7 @@ _MIB = 1024 * 1024
 
 def ru_maxrss_to_mb(ru_maxrss: int) -> float:
     """`ru_maxrss` in MB. getrusage(2) on macOS reports bytes; Linux and the BSDs report KiB."""
-    return ru_maxrss / (_MIB if sys.platform == "darwin" else 1024.0)
+    return ru_maxrss / (_MIB if _HOST == "darwin" else 1024.0)
 
 
 def peak_rss_mb() -> float:
