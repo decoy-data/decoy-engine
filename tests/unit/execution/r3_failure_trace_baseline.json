@@ -271,7 +271,7 @@
  "f_lazy_not_materialized_on_reject": {
   "exception": {
    "code": "fk_full_frame_oom_risk_rejected",
-   "message": "FK full frame OOM risk rejected. The largest mask table has 20 rows (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_a_pure_mask_fk_recipe; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
+   "message": "FK full frame OOM risk rejected. The largest reported mask-table row count is 20 (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_admitted; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
    "module": "decoy_engine.execution._errors",
    "type": "ExecutionError"
   },
@@ -330,7 +330,7 @@
  "f_reject_before_read": {
   "exception": {
    "code": "fk_full_frame_oom_risk_rejected",
-   "message": "FK full frame OOM risk rejected. The largest mask table has 20 rows (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_a_pure_mask_fk_recipe; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
+   "message": "FK full frame OOM risk rejected. The largest reported mask-table row count is 20 (exact count). The full-frame reject threshold is 10 rows. No bounded route applies (out-of-core: not_admitted; sequential: generate_plus_mask). Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' to override at your own memory risk.",
    "module": "decoy_engine.execution._errors",
    "type": "ExecutionError"
   },

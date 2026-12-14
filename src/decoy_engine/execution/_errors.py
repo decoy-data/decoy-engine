@@ -231,7 +231,9 @@ def fk_capacity_refusal(
     outside any `except`, so it has no `__cause__` or `__context__`.
     """
     reason = _token(str(sequential_reason), "sequential_reason")
-    ooc = _token(ooc_code if ooc_code is not None else "not_a_pure_mask_fk_recipe", "ooc_code")
+    # No recorded out-of-core reason means nothing job-level was recorded, not that the recipe is
+    # impure, so the fallback is a neutral token that stays true when a post-scan blocks the route.
+    ooc = _token(ooc_code if ooc_code is not None else "not_admitted", "ooc_code")
     bounded = f"No bounded route applies (out-of-core: {ooc}; sequential: {reason})."
     if isinstance(case, UnpricedCapacity):
         code = case.code
@@ -251,14 +253,14 @@ def fk_capacity_refusal(
         if case.count_kind == "exact":
             code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
             detail = (
-                f"The largest mask table has {case.rows:,} rows (exact count). The full-frame "
-                f"reject threshold is {case.threshold_rows:,} rows. {bounded} {_BOUNDED_REMEDY}"
+                f"The largest reported mask-table row count is {case.rows:,} (exact count). The "
+                f"full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} {_BOUNDED_REMEDY}"
             )
         else:
             code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED
             detail = (
-                f"The largest mask table has about {case.rows:,} rows (estimated count). The "
-                f"full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} "
+                f"The largest reported mask-table row count is about {case.rows:,} (estimated "
+                f"count). The full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} "
                 "Convert the source to Parquet for an exact count, or pass an explicit "
                 "execution_mode."
             )

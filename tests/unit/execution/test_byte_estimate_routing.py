@@ -41,6 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
@@ -470,6 +471,34 @@ class TestFlagOnByteEstimateRouting:
                 full_frame_fits_estimate=False,
             )
         assert exc_info.value.code == "fk_full_frame_oom_risk_rejected"
+
+    def test_compatible_pure_mask_recipe_blocked_by_resident_post_scan_is_not_called_impure(
+        self,
+    ) -> None:
+        """The recipe IS out-of-core-compatible (no reject code recorded); a resident post-scan
+        and a no-fit estimate close both bounded routes. The refusal must not claim the recipe
+        is not a pure-mask FK recipe."""
+        with pytest.raises(ExecutionError) as exc_info:
+            decide_execution_route(
+                _FakeProfile(relationships=(object(),)),
+                has_generate_table=False,
+                has_mask_table=True,
+                fidelity_report=False,
+                vault_writer=None,
+                execution_mode="auto",
+                graph=_acyclic_graph(),
+                post_scan_resident=reasons.route.POST_SCAN_MODELS_RESIDENT,
+                out_of_core_compatible=True,
+                out_of_core_reject_code=None,
+                largest_table_rows=10,
+                full_frame_reject_rows=_FULL_FRAME_REJECT_DEFAULT,
+                use_byte_estimate_routing=True,
+                full_frame_fits_estimate=False,
+            )
+        message = exc_info.value.message
+        assert exc_info.value.code == "fk_full_frame_oom_risk_rejected"
+        assert "not_a_pure_mask_fk_recipe" not in message
+        assert "out-of-core: not_admitted; sequential: post_scan_models_resident" in message
 
     def test_generate_plus_mask_job_ignores_the_flag_and_estimate_entirely(self) -> None:
         """Out of scope for B1b (see `byte_estimate_full_frame_fits`'s

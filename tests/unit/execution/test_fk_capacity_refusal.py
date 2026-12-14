@@ -48,13 +48,13 @@ CASES = [
     pytest.param(
         RowThresholdCapacity(12_345, 10_000, "exact"),
         _OOM,
-        ["has 12,345 rows (exact count)", "threshold is 10,000 rows", f"sequential: {_REASON}"],
+        ["row count is 12,345 (exact count)", "threshold is 10,000 rows", f"sequential: {_REASON}"],
         id="rows-exact",
     ),
     pytest.param(
         RowThresholdCapacity(12_345, 10_000, "estimated"),
         _OOM_EST,
-        ["about 12,345 rows (estimated count)", "threshold is 10,000 rows", "Parquet"],
+        ["row count is about 12,345 (estimated count)", "threshold is 10,000 rows", "Parquet"],
         id="rows-estimated",
     ),
     pytest.param(
@@ -89,9 +89,10 @@ def test_estimated_count_uses_the_estimated_code_and_exact_does_not() -> None:
     assert _build(RowThresholdCapacity(5, 4, "estimated")).code == _OOM_EST
 
 
-def test_missing_out_of_core_code_uses_the_fixed_token() -> None:
+def test_missing_out_of_core_code_never_claims_an_impure_recipe() -> None:
     err = _build(RowThresholdCapacity(5, 4, "exact"), ooc=None)
-    assert "out-of-core: not_a_pure_mask_fk_recipe;" in err.message
+    assert "out-of-core: not_admitted;" in err.message
+    assert "not_a_pure_mask_fk_recipe" not in err.message
 
 
 def test_unpriced_case_takes_only_a_registered_code() -> None:

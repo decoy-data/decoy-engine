@@ -784,7 +784,7 @@ class TestRouteKwargFullStructKills:
             message=(
                 "this job would be rejected before read by the engine's routing "
                 "guard (fk_full_frame_oom_risk_rejected): FK full frame OOM risk "
-                "rejected. The largest mask table has 40 rows (exact count). The "
+                "rejected. The largest reported mask-table row count is 40 (exact count). The "
                 "full-frame reject threshold is 10 rows. No bounded route applies "
                 "(out-of-core: out_of_core_faker_pool_unsupported; sequential: "
                 "post_scan_models_resident). Reduce the job size, make it "
