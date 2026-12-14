@@ -170,10 +170,6 @@ def pool_scope_fields(column: Mapping[str, Any]) -> PoolScope | None:
     return PoolScope(provider, locale, build_config, size)
 
 
-def _escape_part(part: str) -> str:
-    return part.replace("\\", "\\\\").replace(".", "\\.")
-
-
 def own_scope_namespace(table: str, column: str) -> str:
     """`<table>.<column>`, with a dot or backslash inside a name escaped by a backslash.
 

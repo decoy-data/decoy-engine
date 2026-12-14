@@ -56,8 +56,8 @@ def _build_seed(key_box: OpaqueBox, job_box: OpaqueBox, deterministic: bool) -> 
     rule, else the job seed. Holders in, bytes out through the return value only, so no frame
     keeps either secret in a local."""
     if deterministic:
-        return mask_key_build_seed(key_box.open()[0])
-    return job_box.item(0)
+        return mask_key_build_seed(key_box)
+    return bytes(job_box.item(0))
 
 
 def resolve_faker_pool_identity(
