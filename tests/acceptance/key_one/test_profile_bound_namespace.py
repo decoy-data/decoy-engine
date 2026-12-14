@@ -277,6 +277,17 @@ def test_an_empty_or_blank_namespace_name_is_refused(tmp_path: Path) -> None:
         assert info.value.code == "namespace_missing"
 
 
+@pytest.mark.parametrize("name", ["", "  "])
+@pytest.mark.parametrize("flags", [{}, {"deterministic": False}], ids=["value-keyed", "positional"])
+def test_a_blank_namespace_written_on_a_column_is_refused(
+    tmp_path: Path, name: str, flags: dict[str, Any]
+) -> None:
+    dump = _dump(tmp_path, id_extra={**flags, "namespace": name})
+    with pytest.raises(PlanCompileError) as info:
+        build_namespace_registry(dump, _unbound_profile())
+    assert info.value.code == "namespace_missing"
+
+
 def test_seed_namespace_separates_no_binding_from_a_returned_binding(tmp_path: Path) -> None:
     column = _dump(tmp_path)["tables"][0]["columns"][0]
     empty = NamespaceRegistry(bindings=())

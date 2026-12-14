@@ -279,6 +279,18 @@ def build_namespace_registry(
     # columns are tracked so step 3 does not demand a per-column namespace for
     # them (their namespace is the group binding).
     tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
+    # A namespace written on a column is refused when empty or blank, on every path: before
+    # composite resolution and whatever the column's flags.
+    for table_entry in tables_block:
+        if not isinstance(table_entry, dict):
+            continue
+        for col_entry in table_entry.get("columns", []) or []:
+            if isinstance(col_entry, dict) and col_entry.get("namespace") is not None:
+                _check_namespace_name(
+                    col_entry["namespace"],
+                    table_entry.get("name", "?"),
+                    (col_entry.get("name", "?"),),
+                )
     composite_group_ns, composite_columns = composite_bindings(config)
     for (tbl, grp), ns in composite_group_ns.items():
         existing = column_owner.get((tbl, grp))
