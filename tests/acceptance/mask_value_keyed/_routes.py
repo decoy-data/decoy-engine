@@ -77,6 +77,14 @@ DECLINES: dict[tuple[str, str], str] = {
     ("out_of_core", "U"): _OOC_FAKER_POOL,
     ("out_of_core", "CP"): "out_of_core_non_scalar_work_unsupported",
     ("out_of_core", "FD"): "out_of_core_dynamic_output_type_unsupported",
+    ("out_of_core", "M"): _OOC_FAKER_POOL,
+    ("out_of_core", "CAT-uniform-false"): "out_of_core_categorical_nondeterministic_unsupported",
+    ("out_of_core", "CG"): "out_of_core_code_set_shape_unsupported",
+    ("out_of_core", "CG-preserve"): "out_of_core_code_set_shape_unsupported",
+    **{
+        ("out_of_core", f"NC-{child}"): "out_of_core_child_dispatch_unsupported"
+        for child in ("faker", "categorical", "code_set", "formula")
+    },
 }
 
 

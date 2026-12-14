@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -20,6 +21,7 @@ from tests.acceptance.mask_value_keyed._delivery import (
 )
 from tests.acceptance.mask_value_keyed._expect import (
     BASE_DELIVERY_REFUSALS,
+    BASE_NEIGHBOR_REFUSALS,
     BASE_POST_VALIDATION_REFUSALS,
     expect,
 )
@@ -137,6 +139,15 @@ def test_at3_a_neighbor_null_does_not_change_a_delivered_value(
     surviving row must not move, so the comparison is of values, not of key bytes."""
     values, arrow = case.keys("integer", 1)
     alone = run_case(case, "whole", tmp_path / "b", keys=[values[0]], key_type=arrow)
+    trigger = BASE_NEIGHBOR_REFUSALS.get(case.id)
+    if trigger is not None:
+        # Recorded base refusal of the null-bearing delivery, owned by the slice in the table.
+        exc = refusal(
+            lambda: run_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)
+        )
+        assert isinstance(exc, RowErrorsFailedError), repr(exc)[:200]
+        assert {r.trigger for r in exc.records} == {trigger}, repr(exc)[:200]
+        return
     # The null-bearing run is a delivery too: a leak beside a null fails here, outside the mark.
     with_null = run_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)
     expect(request, "AT-3-neighbor", case.id)

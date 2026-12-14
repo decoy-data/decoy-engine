@@ -157,3 +157,7 @@ BASE_DELIVERY_REFUSALS: dict[tuple[str, str], str] = {
     ("CAT-weighted-true", "fractional_float"): "float_canonicalization_unsupported",
     ("CAT-weighted-true", "naive_timestamp"): "timezone_naive_datetime",
 }
+# Cases whose null-bearing delivery the base refuses with a row-error failure: case id -> the row
+# error trigger. A masked integer next to a null is widened to float and the mask cannot take it.
+# S4 fixes the widening and removes the row.
+BASE_NEIGHBOR_REFUSALS: dict[str, str] = {"CG-int": "mask_error"}
