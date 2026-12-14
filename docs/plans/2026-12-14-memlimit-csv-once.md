@@ -185,7 +185,7 @@ Messages (each starts with the code's registered summary):
 
 Tests:
 
-- New `tests/unit/execution/test_fk_capacity_refusal.py`: one parametrized test over the four cases (code, rendered count, threshold, count kind); the factory rejects free text in `UnpricedCapacity`, a `bool` or negative integer, and a code outside the closed set; a canary with marker strings in table and column names asserts no marker reaches any message.
+- New `tests/unit/execution/test_fk_capacity_refusal.py`: one parametrized test over the four cases (code, rendered count, threshold, count kind); the factory rejects free text in `UnpricedCapacity`, a `bool` or negative integer, and a code outside the closed set; a canary with marker strings in table and column names asserts no marker reaches any message; every refusal has `__cause__ is None and __context__ is None` (dev-rules catalog item 3).
 - New sentry `tests/sentry/test_fk_capacity_raise_uses_factory.py` (4.1).
 - Update the message assertions in `tests/unit/execution/test_out_of_core_routing.py`, `tests/unit/execution/test_capacity_estimate_job.py`, `tests/unit/execution/test_capacity_estimate_job_mutation_kills.py`, `tests/unit/limits/test_hard_limits_sweep.py`, and the two message fields of `tests/unit/execution/r3_failure_trace_baseline.json` (`f_lazy_not_materialized_on_reject`, `f_reject_before_read`). Assert the new numbers. Do not drop an assertion.
 
@@ -448,7 +448,7 @@ Controls (green on main and after): every existing routing test keeps its route 
 
 ## 13. Class table
 
-Classes from the recurring-defect catalog.
+Classes from the plan contract that `plan-lint` checks. The dev-rules catalog `catalogs/recurring-defects.md` is a separate list; its item 3 (no exception context) and item 2 (strict types) apply to the factory and are in M1's tests.
 
 | # | Class | Applies | Structure that closes it | Proof | Mutation |
 |---|---|---|---|---|---|
