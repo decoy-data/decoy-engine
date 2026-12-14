@@ -7,7 +7,8 @@ holds a null, so it is `int64` (not `double`) in the output.
 Regenerate only on purpose: `C5C_A_WRITE_GOLDENS=1 pytest <this file>`.
 
 The row values of the four faker/hash scenarios were re-pinned under F13 because job_seed keying
-was removed (they now derive from the shared throwaway secret); every other field is unchanged.
+was removed (they now derive from the shared throwaway secret); every other field is unchanged. The same four were re-pinned again for MASK-VALUE-KEYED S1b:
+a value-keyed pool is now built from the mask key, so only the faked row values moved.
 """
 
 from __future__ import annotations
