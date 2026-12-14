@@ -15,7 +15,6 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import _FACTORY_ONLY_CODES, ExecutionError
-from decoy_engine.execution import capacity
 from decoy_engine.execution._errors import (
     PricedCapacity,
     QuarantineError,
@@ -24,6 +23,7 @@ from decoy_engine.execution._errors import (
     UnpricedCapacity,
     fk_capacity_refusal,
 )
+from decoy_engine.execution.capacity import _ROUTING_REJECT_CODES as _ROUTING_CODES
 from decoy_engine.execution.physical import _reasons as physical
 
 SRC = Path(__file__).parents[2] / "src" / "decoy_engine"
@@ -91,4 +91,4 @@ def test_only_the_error_module_and_the_factory_hold_the_seal() -> None:
 
 
 def test_the_routing_reject_codes_are_all_factory_only() -> None:
-    assert capacity._ROUTING_REJECT_CODES <= _FACTORY_ONLY_CODES
+    assert _ROUTING_CODES <= _FACTORY_ONLY_CODES
