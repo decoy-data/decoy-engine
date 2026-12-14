@@ -121,6 +121,7 @@ from decoy_engine.execution._isolated_common import (  # noqa: E402
     CAPPED_ENV,
     RLIMIT_KINDS,
     apply_mem_cap,
+    ru_maxrss_to_mb,
 )
 from decoy_engine.execution._pipeline_route_exec import (  # noqa: E402
     _max_concurrent_ooc_instances,
@@ -242,7 +243,7 @@ def _peak_rss_mb() -> float:
                 return int(line.split()[1]) / 1024.0
     except (OSError, ValueError, IndexError):
         pass
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    return ru_maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def _peak_vms_mb() -> float | None:
