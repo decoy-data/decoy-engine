@@ -271,7 +271,7 @@ class TestModeClassification:
         mode, so nothing faster is rejected."""
         cfg, sources = _scalar_chunk_safe_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch, auto_chunk_threshold_rows=1)
-        assert block["mode"] == "chunked"
+        assert block["chunk_class"] == "chunked"
         assert block["rejections"] == {}
 
     def test_chunk_safe_single_table_below_threshold_falls_back(self, tmp_path, monkeypatch):
@@ -280,7 +280,7 @@ class TestModeClassification:
         the threshold named in the chunked rejection."""
         cfg, sources = _scalar_chunk_safe_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert "threshold" in block["rejections"]["chunked"]
 
     def test_non_pandas_substrate_rejects_chunked(self, tmp_path):
@@ -297,27 +297,27 @@ class TestModeClassification:
     def test_non_chunk_safe_strategy_rejects_chunked_naming_strategy(self, tmp_path, monkeypatch):
         cfg, sources = _shuffle_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert "shuffle" in block["rejections"]["chunked"]
         assert "strategy_not_chunk_safe" in block["rejections"]["chunked"]
 
     def test_composite_bundle_rejects_chunked_with_composite_reason(self, tmp_path, monkeypatch):
         cfg, sources = _composite_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert "composite" in block["rejections"]["chunked"]
 
     def test_generate_table_rejects_chunked_with_generation_reason(self, tmp_path, monkeypatch):
         cfg, sources = _mixed_generate_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert "g" in block["rejections"]["chunked"]
         assert "generat" in block["rejections"]["chunked"]  # generate/generation
 
     def test_fk_edges_mark_relationship_routes_deferred(self, tmp_path, monkeypatch):
         cfg, sources = _fk_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert block["rejections"]["sequential_relationship"] == RELATIONSHIP_ROUTE_DEFERRED
         assert block["rejections"]["out_of_core_relationship"] == RELATIONSHIP_ROUTE_DEFERRED
         assert "DEFERRED" in RELATIONSHIP_ROUTE_DEFERRED
@@ -327,7 +327,7 @@ class TestModeClassification:
         assert "decide_execution_route" in RELATIONSHIP_ROUTE_DEFERRED
         assert "not by this planner" in RELATIONSHIP_ROUTE_DEFERRED
         # The chosen-mode reason declares the job a relationship-route candidate.
-        assert "relationship-route candidate" in block["reason"]
+        assert "relationship-route candidate" in block["chunk_class_reason"]
         # FK also rejects the non-relationship fast mode.
         assert "relationship" in block["rejections"]["chunked"].lower()
 
@@ -368,7 +368,7 @@ class TestModeClassification:
     def test_pandas_fallback_populates_every_faster_mode_rejection(self, tmp_path, monkeypatch):
         cfg, sources = _shuffle_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         faster = [m for m in EXECUTION_MODES if m != "pandas_fallback"]
         assert list(block["rejections"]) == faster
         assert all(isinstance(r, str) and r for r in block["rejections"].values())
@@ -392,7 +392,7 @@ class TestModeClassification:
             }
         )
         block = _explain(cfg, None, monkeypatch=monkeypatch)
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert block["rejections"]["chunked"]
 
 
@@ -441,8 +441,15 @@ class TestObserveOnly:
     def test_explain_plan_stamps_execution_plan_block(self, tmp_path, monkeypatch):
         cfg, sources = _scalar_chunk_safe_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
-        assert set(block) == {"mode", "reason", "rejections"}
-        assert block["mode"] in EXECUTION_MODES
+        assert set(block) == {
+            "route",
+            "route_reason",
+            "lane",
+            "chunk_class",
+            "chunk_class_reason",
+            "rejections",
+        }
+        assert block["chunk_class"] in EXECUTION_MODES
 
     def test_default_run_stamps_nothing_and_output_is_byte_identical(self, tmp_path, monkeypatch):
         """The P1 golden holds (extended by S2): a default run carries only

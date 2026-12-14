@@ -75,6 +75,3 @@ def stamp(quality_metrics: dict[str, Any], entries: dict[tuple[str, str], dict[s
         return
     block = quality_metrics.setdefault("execution", {})
     block[KEY] = [entries[k] for k in sorted(entries)]
-    plan = quality_metrics.get("execution_plan")
-    if isinstance(plan, dict):  # the explain block reads the same evidence
-        plan[KEY] = block[KEY]

@@ -220,17 +220,6 @@ def _run_full_frame(
         if step.fidelity_reports:
             quality_metrics["fidelity_reports"] = step.fidelity_reports
 
-        # Explain surfacing: stamp the static job-level classification (computed once
-        # above); a multi-table split is in auto_chunk.tables, not here. Default-off
-        # flag; default runs stamp nothing here.
-        execution_plan_decision = decision.execution_plan_decision
-        if ctx.explain_plan and execution_plan_decision is not None:
-            quality_metrics["execution_plan"] = {
-                "mode": execution_plan_decision.mode,
-                "reason": execution_plan_decision.reason,
-                "rejections": dict(execution_plan_decision.rejections),
-            }
-
         # SP-05 job-level validators (P5.INFRA.4) + D8 combined quarantine pass;
         # see `_pipeline_finalize.finalize_validators_and_quarantine` for the
         # full "why" (trap T5, LOW-1 raise-before-write ordering, etc). Mutates

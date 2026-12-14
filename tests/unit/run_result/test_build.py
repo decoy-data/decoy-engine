@@ -22,7 +22,6 @@ from decoy_engine.run_result import (
     LogLink,
     NativeRoute,
     RunResultRead,
-    _build,
     build_run_result,
     project_tables,
 )
@@ -407,5 +406,8 @@ def test_the_route_scan_reads_both_call_shapes() -> None:
 
 
 def test_every_route_name_is_decided_on_purpose() -> None:
-    undecided = _route_names_the_engine_writes() - set(_build._ROUTE_MODE)
+    from decoy_engine.run_result import ROUTE_NAMES
+    from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK
+
+    undecided = _route_names_the_engine_writes() - ROUTE_NAMES - {ROUTE_AUTO_CHUNK}
     assert not undecided, f"route_summary can return a route the builder does not map: {undecided}"

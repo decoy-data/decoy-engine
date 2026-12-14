@@ -23,9 +23,9 @@ from decoy_engine.execution._operator_registry import (
     COMPILED_BACKENDS,
     PANDAS_ORACLE,
 )
+from decoy_engine.execution.pipeline._route_plan import final_lane
+from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
 
-ROUTE_UNKNOWN = "unknown"
-ROUTE_AUTO_CHUNK = "auto_chunk"
 NATIVE_ADMITTED = "admitted"
 NATIVE_NOT_INSTALLED = "not_installed"
 NATIVE_DECLINED_PREFIX = "declined: "
@@ -346,7 +346,7 @@ def route_summary(
     ooc = _block(_block(metrics, "resources"), "out_of_core")
     units = _units(metrics)
 
-    if lane.get("lane") is not None:
+    if final_lane(metrics) is not None:
         route = ROUTE_AUTO_CHUNK
     else:
         route = _text_or_none(execution.get("execution_mode")) or ROUTE_UNKNOWN
