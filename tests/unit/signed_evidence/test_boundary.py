@@ -149,7 +149,13 @@ def test_malformed_provider_signatures_are_rejected(signer) -> None:
     _expect(_Wrapper(signer, sign=lambda m: good(m) + b"\x00"), "SIGNER_BAD_SIGNATURE")  # over-long
     _expect(_Wrapper(signer, sign=lambda m: b""), "SIGNER_BAD_SIGNATURE")
     _expect(_Wrapper(signer, sign=lambda m: "x" * 64), "SIGNER_BAD_SIGNATURE")  # type: ignore[arg-type, return-value]
-    flipped = lambda m: bytes([good(m)[0] ^ 1]) + good(m)[1:]
+
+    def flipped(m: bytes) -> bytes:
+        # One signature only: ECDSA is randomized, so splicing two signatures
+        # verified about once in 256 runs.
+        sig = good(m)
+        return bytes([sig[0] ^ 1]) + sig[1:]
+
     _expect(_Wrapper(signer, sign=flipped), "SIGNER_BAD_SIGNATURE")  # does not verify
 
 
