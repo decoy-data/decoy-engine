@@ -8,13 +8,18 @@ predicate with an injected clock, and `classify_abnormal_exit` as a table.
 from __future__ import annotations
 
 import json
+import resource
 import signal
+import sys
 import threading
 import time
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from decoy_engine.execution import _isolated_common as common
 from decoy_engine.execution import _isolated_memwatch as mw
 from decoy_engine.execution._isolated_common import IsolatedRunResult, classify_abnormal_exit
 
@@ -510,3 +515,38 @@ class TestSampleTimestampPrecedesTheRead:
         holder["s"] = s
         assert s.step() is False
         assert s.snapshot().samples == 0
+
+
+# --------------------------------------------------------------------------
+# peak_rss_mb reads ru_maxrss in the platform's unit when VmHWM is unavailable
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_proc_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = Path.read_text
+
+    def read_text(self: Path, *a: object, **k: object) -> str:
+        if str(self) == "/proc/self/status":
+            raise OSError("unreadable")
+        return real(self, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+
+def _fake_rusage(monkeypatch: pytest.MonkeyPatch, value: int) -> None:
+    monkeypatch.setattr(resource, "getrusage", lambda _who: SimpleNamespace(ru_maxrss=value))
+
+
+@pytest.mark.usefixtures("no_proc_status")
+def test_macos_ru_maxrss_is_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    _fake_rusage(monkeypatch, 160 * 1024 * 1024)
+    assert common.peak_rss_mb() == 160.0
+
+
+@pytest.mark.usefixtures("no_proc_status")
+def test_linux_ru_maxrss_is_kibibytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    _fake_rusage(monkeypatch, 160 * 1024)
+    assert common.peak_rss_mb() == 160.0

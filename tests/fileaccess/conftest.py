@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -44,10 +45,11 @@ def root_dir(short_tmp_path: Path) -> Path:
 
 @pytest.fixture
 def rooted(root_dir: Path) -> Iterator[RootedFileAccess]:
-    """The strict policy. It needs `openat2` (Linux 5.6+), so a host without it skips these
-    cells; the portable walk's own module forces the walk on and gets the fallback instead."""
+    """The strict policy. It needs `openat2` (Linux 5.6+), so a non-Linux host skips these
+    cells; on Linux a missing openat2 still fails setup. The portable walk's own module forces
+    the walk on and gets the fallback instead."""
     walk = _openat2.FORCE_PORTABLE
-    if not walk and not _openat2.usable():
+    if not walk and not sys.platform.startswith("linux") and not _openat2.usable():
         pytest.skip("RootedFileAccess needs openat2 (Linux 5.6+)")
     fd = os.open(root_dir, os.O_RDONLY | os.O_DIRECTORY)
     policy = RootedFileAccess(

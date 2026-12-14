@@ -29,7 +29,6 @@ import inspect
 import os
 import signal
 import stat
-import sys
 import threading
 import time
 from pathlib import Path
@@ -377,10 +376,6 @@ class TestMemCapOom:
 
 class TestHwmContaminationGuard:
     @pytest.mark.serial
-    @pytest.mark.skipif(
-        not sys.platform.startswith("linux"),
-        reason="asserts the Linux VmHWM read; the ru_maxrss fallback counts bytes on macOS",
-    )
     def test_parent_inflated_peak_does_not_leak_into_child_result(self, tmp_path):
         cfg = _mask_config(tmp_path, n_cols=2)
         sources = _mask_sources(tmp_path, n_rows=50, n_cols=2)
