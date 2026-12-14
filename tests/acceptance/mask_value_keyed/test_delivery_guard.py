@@ -203,6 +203,27 @@ def test_a_refusal_that_names_a_source_key_fails_before_the_mark(
     assert marks.marks == []
 
 
+def test_a_refusal_that_shows_a_typed_source_value_as_its_repr_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A declared refusal whose message carries the repr of a source timestamp is a leak, not a
+    passing AT-3 refusal."""
+    case = CASES["CAT-weighted-true"]
+    values, _ = case.keys("naive_timestamp", 3)
+
+    def run_pipeline(*_a: Any, **_k: Any) -> Any:
+        raise GenerationError(code="timezone_naive_datetime", message=f"naive {values[0]!r}")
+
+    monkeypatch.setattr(_delivery, "run_pipeline", run_pipeline)
+    with pytest.raises(DeliveryError, match="refusal text"):
+        test_same_value.test_at3_typed_source_delivers(
+            case,
+            "naive_timestamp",
+            None,  # type: ignore[arg-type]
+            tmp_path,
+        )
+
+
 @pytest.mark.no_default_secret
 def test_at13_with_the_published_target_dropped_fails_before_the_mark(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
