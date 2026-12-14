@@ -890,7 +890,9 @@ def test_8_a_when_predicate_no_longer_blocks_the_binding_predicate(
 
 
 def test_8_the_positional_faker_predicate_holds_for_the_admitted_shape(tmp_path: Path) -> None:
-    for index, namespace in enumerate(("ns_faker", None, "")):
+    # A blank namespace written on a column is refused at plan compile (KEY-ONE E3), so it is no
+    # longer an admitted shape; test_a_blank_namespace_written_on_a_column_is_refused covers it.
+    for index, namespace in enumerate(("ns_faker", None)):
         case = _cat_case(_fresh(tmp_path, f"n{index}"), nd_faker(namespace=namespace))
         assert _bindable(_FAKER_PRED, case) is True
 
