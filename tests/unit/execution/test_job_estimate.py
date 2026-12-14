@@ -143,14 +143,19 @@ def test_post_scan_integrity_is_forwarded_to_the_router(
 def test_router_rejection_returns_unknown_unpriceable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from decoy_engine import reasons
     from decoy_engine.execution import _pipeline_routing as routing
-    from decoy_engine.execution._errors import ExecutionError
+    from decoy_engine.execution._errors import UnpricedCapacity, fk_capacity_refusal
 
     captured: dict[str, Any] = {}
 
     def reject(*args: Any, **kwargs: Any) -> Any:
         captured.update(kwargs)
-        raise ExecutionError(code="fk_full_frame_oom_risk_rejected", message="rejected")
+        raise fk_capacity_refusal(
+            UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
+            sequential_reason="test_double",
+            ooc_code=None,
+        )
 
     monkeypatch.setattr(routing, "decide_execution_route", reject)
     table = pa.table({"n": pa.array(list(range(50)), type=pa.int64())})

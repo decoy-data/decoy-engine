@@ -32,8 +32,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import capacity as capacity_mod
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, UnpricedCapacity, fk_capacity_refusal
 from decoy_engine.execution.capacity import estimate_job_capacity
 from decoy_engine.execution.out_of_core._capacity_eval import CapacityVerdict
 
@@ -422,9 +423,10 @@ class TestBudgetResolutionR3:
         config = _ooc_config(tmp_path)
 
         def _reject(*_args: Any, **_kwargs: Any) -> Any:
-            raise ExecutionError(
-                code="fk_full_frame_oom_risk_rejected",
-                message="full-frame OOM risk; would be rejected before read (test double).",
+            raise fk_capacity_refusal(
+                UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
+                sequential_reason="test_double",
+                ooc_code=None,
             )
 
         monkeypatch.setattr(capacity_mod, "decide_execution_route", _reject)

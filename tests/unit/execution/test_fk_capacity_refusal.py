@@ -36,7 +36,12 @@ CASES = [
     pytest.param(
         UnpricedCapacity(_OOM, "lazy_transform"),
         _OOM,
-        ["is not resident when routing runs", f"No bounded route applies ({_REASON})"],
+        [
+            "is not resident when routing runs",
+            "isolated worker",
+            "isolate=False",
+            f"No bounded route applies ({_REASON})",
+        ],
         id="unpriced-lazy-transform",
     ),
     pytest.param(

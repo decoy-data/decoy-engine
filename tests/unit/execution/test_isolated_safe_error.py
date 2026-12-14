@@ -304,7 +304,7 @@ class TestSummaryBuilders:
         exc = ExecutionError(code=CODES.GRAPH_CYCLE, message=_SENTINEL)
         assert exception_error_text(exc) == "ExecutionError [graph.cycle]"
 
-    @pytest.mark.parametrize("code", ["customer_secret_123", "fk_full_frame_oom_risk_rejected"])
+    @pytest.mark.parametrize("code", ["customer_secret_123", "customer_code_456"])
     def test_an_unregistered_code_is_never_echoed_however_it_is_shaped(self, code):
         from decoy_engine.execution._errors import ExecutionError
 

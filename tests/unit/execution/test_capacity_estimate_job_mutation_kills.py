@@ -21,8 +21,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import capacity as capacity_mod
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import (
+    ExecutionError,
+    RowThresholdCapacity,
+    UnpricedCapacity,
+    fk_capacity_refusal,
+)
 from decoy_engine.execution.capacity import _resolved_config_copy, estimate_job_capacity
 from decoy_engine.execution.out_of_core._capacity_eval import CapacityEstimate, CapacityVerdict
 
@@ -417,9 +423,10 @@ class TestRejectBeforeReadLabel:
         config = _ooc_config(tmp_path)
 
         def _reject(*_a: Any, **_k: Any) -> Any:
-            raise ExecutionError(
-                code="fk_full_frame_oom_risk_rejected",
-                message="full-frame OOM risk (test double).",
+            raise fk_capacity_refusal(
+                UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
+                sequential_reason="test_double",
+                ooc_code=None,
             )
 
         monkeypatch.setattr(capacity_mod, "decide_execution_route", _reject)
@@ -430,7 +437,11 @@ class TestRejectBeforeReadLabel:
         # Exact rendered contract message (reject code + reason interpolated).
         assert est.message == (
             "this job would be rejected before read by the engine's routing guard "
-            "(fk_full_frame_oom_risk_rejected): full-frame OOM risk (test double). "
+            "(fk_full_frame_oom_risk_rejected): FK full frame OOM risk rejected. "
+            "The memory estimate does not confirm a full-frame fit, and no bounded route "
+            "applies (out-of-core: not_admitted; sequential: test_double). Reduce the job "
+            "size, make it out-of-core-eligible, or force execution_mode='full_frame' to "
+            "override at your own memory risk. "
             "The out-of-core-FK capacity check only applies to a job that actually "
             "reaches that route."
         )
@@ -446,9 +457,10 @@ class TestRejectBeforeReadLabel:
 
         def _fake(*_a: Any, **kwargs: Any) -> Any:
             if kwargs.get("use_byte_estimate_routing"):
-                raise ExecutionError(
-                    code="fk_full_frame_oom_risk_rejected_estimated",
-                    message="byte-estimate reject (test double).",
+                raise fk_capacity_refusal(
+                    RowThresholdCapacity(5, 4, "estimated"),
+                    sequential_reason="test_double",
+                    ooc_code=None,
                 )
             return ("sequential", "row-count route chose sequential (test double).")
 

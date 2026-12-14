@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
 from decoy_engine.errors import ConfigError
@@ -239,10 +240,11 @@ def fk_capacity_refusal(
         code = case.code
         if case.basis == "lazy_transform":
             detail = (
-                "A table that declares transforms is not resident when routing runs, so its "
-                f"size cannot be priced. No bounded route applies ({reason}). Make the job "
-                "sequential-eligible, or force execution_mode='full_frame' to override at "
-                "your own memory risk."
+                "A table that declares transforms is not resident when routing runs (a lazy "
+                "or loader-supplied source; the isolated worker reads relationship sources "
+                f"lazily), so its size cannot be priced. No bounded route applies ({reason}). "
+                "Make the job sequential-eligible, or force execution_mode='full_frame' (or "
+                "isolate=False when running isolated) to override at your own memory risk."
             )
         else:
             detail = (
@@ -279,9 +281,13 @@ def fk_capacity_refusal(
     # One literal registry reference per code, so the producer inventory names each of them.
     if code == reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED:
         return ExecutionError(
-            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED, message=message
+            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
+            message=message,
+            _seal=_CAPACITY_SEAL,
         )
-    return ExecutionError(code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, message=message)
+    return ExecutionError(
+        code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, message=message, _seal=_CAPACITY_SEAL
+    )
 
 
 def seq_ineligible(message: str) -> ConfigError:
