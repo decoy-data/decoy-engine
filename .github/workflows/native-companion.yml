@@ -349,6 +349,10 @@ jobs:
       # three tests skip. This is the one job that installs it, so it must run them.
       - name: GIL-release proof (companion-present case)
         run: pytest tests/native/test_gil_release.py -v --tb=short
+      # The route-corpus golden and the secret-census splice test take the companion values
+      # only when the compiled companion is installed; without it they check the Python path.
+      - name: Route corpus and secret census (companion-present case)
+        run: pytest tests/fileaccess/test_char_route_corpus.py tests/fileaccess/test_secret_census_dedicated.py -v --tb=short
       # The loader self-test/ABI-contract tests and the native-route parity + thread
       # plumbing tests (thread invariance, the native_threads route recorder) are also
       # companion-present-only; without the compiled kernel installed they skip, so they
@@ -445,14 +449,6 @@ jobs:
           python scripts/ci/pytest_must_not_skip.py --require-companion
           -- tests/unit/execution/native_threads/test_thread_invariance.py -v --tb=short
 
-      # Every tests/native file, so a companion-gated test that no step above names cannot rot
-      # (58 such tests were red on main before this step existed). Same two-pass split as ci.yml:
-      # xdist for everything but `serial`, then the serial tests alone.
-      - name: Whole tests/native directory (companion-present case)
-        run: |
-          pytest tests/native -m "not serial" -n 4 --dist loadfile -q --tb=short
-          pytest tests/native -m "serial" -q --tb=short || [ $? -eq 5 ]
-
       # The Mimesis extra rebinds the person_* providers to Mimesis (the adoption matrix), which
       # moves the frozen Faker KATs in tests/native, so it cannot be in the venv for the steps
       # above. The P5b test runs the real adapter on the native lane and importorskips mimesis;
@@ -464,6 +460,23 @@ jobs:
           extras: "dev mimesis"
       - name: Faker native widen with the Mimesis extra (companion-present case, must not skip)
         run: python scripts/ci/pytest_must_not_skip.py --require-companion -- tests/parity/test_faker_native_widen.py::test_p5b_mimesis_real_runs_native_and_equals_full_frame -v --tb=short
+
+  # core-companion-native-dir: every tests/native file, in a job of its own so it gets its own
+  # 60-minute limit. This step used to be the last step of core-companion-present, and on a busy
+  # runner the earlier steps used up that job's 60 minutes and cancelled good PRs (#1065 had 13
+  # minutes left for it). Same two-pass split as ci.yml: xdist for everything but `serial`, then
+  # the serial tests alone. A companion-gated test that no other step names cannot rot (58 such
+  # tests were red on main before this step existed). Runs on PRs like core-companion-present.
+  core-companion-native-dir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/companion-env
+      - name: Whole tests/native directory (companion-present case)
+        run: |
+          pytest tests/native -m "not serial" -n 4 --dist loadfile -q --tb=short
+          pytest tests/native -m "serial" -q --tb=short || [ $? -eq 5 ]
 
   # core-companion-wide: the companion-gated tests outside tests/native, in a job of their own so a
   # slow run cannot push core-companion-present over its timeout. A test there that no step in that

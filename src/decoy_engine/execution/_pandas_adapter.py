@@ -66,7 +66,7 @@ from decoy_engine.execution._fk_resolve import (
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
-from decoy_engine.execution._output_projection import enforce_output_projection
+from decoy_engine.execution._output_projection import enforce_frames_projection
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
@@ -173,6 +173,7 @@ class PandasExecutionAdapter:
         namespace_registry: NamespaceRegistry,
         unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
         generate_output_tables: frozenset[str] = frozenset(),
+        transform_outputs: Mapping[str, frozenset[str]] | None = None,
         key_provider: KeyProvider | None = None,
         row_offset: int = 0,
         code_set_records: Mapping[tuple[str, str], object] | None = None,
@@ -319,13 +320,11 @@ class PandasExecutionAdapter:
         # DE-03: fail-closed output projection before the point of no return. A
         # generate-kind table rides through `frames` as an echoed source, declared
         # by its generate config not the mask plan, so it is exempt.
-        for t in frames:
-            if t not in generate_output_tables:
-                warnings.extend(
-                    enforce_output_projection(
-                        t, frames[t].columns, plan, unconfigured_column_policy
-                    )
-                )
+        warnings.extend(
+            enforce_frames_projection(
+                frames, plan, unconfigured_column_policy, generate_output_tables, transform_outputs
+            )
+        )
 
         t1 = time.perf_counter()
         outputs = apply_degenerate_faker_pin(

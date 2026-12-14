@@ -18,6 +18,7 @@ import pytest
 
 from decoy_engine.execution import _chunked_carry
 from decoy_engine.execution.native import _chunked_entry, _faker_null_mask
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -74,7 +75,7 @@ def columns(namespace: str | None = None) -> list[dict[str, Any]]:
 def native_and_oracle(
     cols: list[dict[str, Any]], chunks: list[pa.Table], **kw: Any
 ) -> tuple[Run, Run]:
-    gs = {"unconfigured_column_policy": "warn"}
+    gs = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
     with poisoned_chunked_oracle():
         native = run_one(make_config(cols, global_settings=gs), chunks, **kw)
     forced = run_one(
@@ -146,7 +147,7 @@ def test_faker_null_masks_take_the_when_planners_set(monkeypatch: pytest.MonkeyP
     table = int_table(pa.int64(), typed_array(pa.int64(), nulls=True))
     with poisoned_chunked_oracle():
         run_one(
-            make_config(columns(), global_settings={"unconfigured_column_policy": "warn"}),
+            make_config(columns(), global_settings=dict(UNDECLARED_ON_PURPOSE_SETTINGS)),
             split(table, 5),
         )
     assert [w.protected for w in when_seen] == [frozenset({"f"})]
@@ -275,7 +276,7 @@ def _outcome(config: dict[str, Any], chunks: list[pa.Table]) -> tuple[Any, list[
 def assert_declines_with_the_oracle_outcome(
     cols: list[dict[str, Any]], table: pa.Table, reason_prefix: str
 ) -> None:
-    gs = {"unconfigured_column_policy": "warn"}
+    gs = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
     got, ev = _outcome(make_config(cols, global_settings=gs), [table])
     want, _ = _outcome(
         make_config([*cols, force_oracle(FORCE)], global_settings=gs), [with_force(table)]

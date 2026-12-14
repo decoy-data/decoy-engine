@@ -1,0 +1,21 @@
+RG-GA part 1 evidence (engine, branch feat/rg-ga-part1)
+
+Pre-GA run (vm-run, Linux), all touched test files plus tests/integration/compat_corpus:
+  400 passed, 2 skipped (the two GA-only tests below).
+
+Run with release.RELEASE_PHASE forced to "ga" in process (no source edit):
+  Only these fail, and they are the expected part 2 failures (stop rule S1):
+  - tests/unit/execution/test_de03_output_projection.py::TestPolicyResolution::test_pre_ga_default_is_warn
+    (asserts the pre-GA default with no patch; part 2 patches the phase)
+  - tests/integration/compat_corpus/test_compat_corpus.py::test_corpus_has_real_artifacts_at_ga
+    (corpus has only synthetic entries until the part 2 capture)
+  - tests/integration/compat_corpus/test_compat_corpus.py::test_every_read_back_kind_has_a_real_artifact
+    (AT-GA3, same reason)
+  tests/unit/test_release_phase.py::test_currently_pre_ga also turns red at the flip (not in the run set).
+
+Mutations (vm-run, compat corpus tests):
+  AT-GA6: capture built the vault with the synthetic helper instead of vault_writer_for_config
+    -> test_real_capture_uses_the_production_writers FAILED (0 factory calls), 1 failed 13 passed.
+  AT-GA7: the synthetic-bytes comparison in _real_entry_problems disabled
+    -> test_renamed_synthetic_bytes_are_refused FAILED, 1 failed 13 passed.
+  Both reverted; the committed head passes.

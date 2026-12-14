@@ -22,6 +22,7 @@ from decoy_engine.contracts.distribution_behavior import (
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.verification.postmask.distribution import FACTS, preserved_facts
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 
 ALL = frozenset(FACTS)
 ROW = frozenset({"row_count"})
@@ -244,7 +245,7 @@ def _run(columns: list[dict[str, Any]], values: list[Any]) -> list[Any]:
         {"val": pa.array([None if i in _NULL_AT else v for i, v in enumerate(values)])}
     )
     config = {
-        "global_settings": {"seed": 7, "unconfigured_column_policy": "warn"},
+        "global_settings": {"seed": 7, **UNDECLARED_ON_PURPOSE_SETTINGS},
         "tables": [{"name": "t", "columns": columns}],
     }
     profile = first_chunk_profile(source, table="t", engine_version="di-1a")

@@ -39,7 +39,11 @@ from decoy_engine.plan.column_access import (
 )
 from decoy_engine.plan.column_access import _declarations as _column_access
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import chunked_entry_kwargs
+from tests._declared_schema import (
+    UNDECLARED_ON_PURPOSE,
+    UNDECLARED_ON_PURPOSE_SETTINGS,
+    chunked_entry_kwargs,
+)
 
 REG = get_default_registry()
 _FIXED_CLASSES = {
@@ -253,7 +257,7 @@ _PINNED_RUN_CALLS = frozenset(
         "source_snapshot_columns",
         "dict",
         "drain_row_errors",
-        "enforce_output_projection",
+        "enforce_frames_projection",
         "exact.take_arrow_columns",  # exact shuffle outputs handed to the one assembler
         "frames.items",
         "converted.items",
@@ -342,7 +346,7 @@ def _compile(columns: list[dict[str, Any]], data: dict[str, pa.Array]) -> Any:
     from decoy_engine.plan import compile_plan
 
     config = {
-        "global_settings": {"seed": _SEED, "unconfigured_column_policy": "warn"},
+        "global_settings": {"seed": _SEED, **UNDECLARED_ON_PURPOSE_SETTINGS},
         "tables": [{"name": "t", "columns": columns}],
     }
     profile = first_chunk_profile(pa.table(data), table="t", engine_version=_VERSION)
@@ -360,7 +364,7 @@ def _run_adapter(columns: list[dict[str, Any]], data: dict[str, pa.Array]) -> pa
 
     table = pa.table(data)
     config = {
-        "global_settings": {"seed": _SEED, "unconfigured_column_policy": "warn"},
+        "global_settings": {"seed": _SEED, **UNDECLARED_ON_PURPOSE_SETTINGS},
         "tables": [{"name": "t", "columns": columns}],
     }
     profile = first_chunk_profile(table, table="t", engine_version=_VERSION)
@@ -374,6 +378,7 @@ def _run_adapter(columns: list[dict[str, Any]], data: dict[str, pa.Array]) -> pa
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=build_namespace_registry(config, profile),
         key_provider=key_provider(),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
     )
     return result.outputs["t"]
 
@@ -791,7 +796,7 @@ def test_run_mask_chunked_matches_the_public_oracle_on_the_corpus(case: str) -> 
     columns, data, _required = _corpus()[case]
     table = pa.table(data)
     chunks = [table.slice(0, 5), table.slice(5, 4), table.slice(9)]
-    config = make_config(columns, global_settings={"unconfigured_column_policy": "warn"})
+    config = make_config(columns, global_settings=UNDECLARED_ON_PURPOSE_SETTINGS)
     assert TABLE
     oracle = _outcome_of(run_mask_pipeline_chunked, config, chunks)
     ours = _outcome_of(run_mask_chunked, config, chunks)

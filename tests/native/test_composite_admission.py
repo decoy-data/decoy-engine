@@ -29,7 +29,11 @@ from decoy_engine.generation.composite import CompositeAdapter, composite_capabi
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.column_access import column_access, handler_written_columns
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import chunked_entry_kwargs, declared_schema
+from tests._declared_schema import (
+    UNDECLARED_ON_PURPOSE_SETTINGS,
+    chunked_entry_kwargs,
+    declared_schema,
+)
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
 )
@@ -45,7 +49,7 @@ from tests.native._chunked_entry_support import (
 from tests.unit.execution import _auto_chunk_support as support
 
 REG = get_default_registry()
-_WARN = {"unconfigured_column_policy": "warn"}
+_WARN = UNDECLARED_ON_PURPOSE_SETTINGS
 _FIXED = {
     "composite_name_email": ("first_name", ["last_name", "email"]),
     "composite_city_state_zip": ("city", ["state", "zip"]),

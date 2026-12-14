@@ -17,6 +17,7 @@ import pytest
 from decoy_engine.errors import PipelineValidationError, RowErrorsFailedError
 from decoy_engine.execution import _pipeline_multi_table as pmt
 from decoy_engine.execution import run_pipeline
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution import _multi_table_support as mt
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -410,7 +411,7 @@ def test_no_corpora_means_no_corpora_key(monkeypatch: pytest.MonkeyPatch) -> Non
         plan=None,  # type: ignore[arg-type]
         graph=None,  # type: ignore[arg-type]
         namespace_registry=None,  # type: ignore[arg-type]
-        unconfigured_column_policy="warn",
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         generate_output_tables=frozenset(),
     )
     assert "code_set_corpora" not in metrics

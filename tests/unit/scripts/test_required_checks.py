@@ -28,7 +28,7 @@ NOW = datetime(2026, 11, 12, 12, 0, tzinfo=timezone.utc)
 GATE_CONTEXT = "engine-gate/verdict"
 
 # The names native-companion.yml reports (one Python minor since 2026-12-11), plus the two path-scope
-# jobs and core-companion-wide.
+# jobs, core-companion-native-dir and core-companion-wide.
 NATIVE_NAMES = [
     "companion-wheel-linux (3.12, x86_64)",
     "companion-wheel-linux (3.12, aarch64)",
@@ -36,6 +36,7 @@ NATIVE_NAMES = [
     "companion-wheel-macos (3.12)",
     "companion-rust-lint",
     "core-companion-present",
+    "core-companion-native-dir",
     "core-companion-wide",
     "companion-fuzz-sanitizer",
     "core-companion-absent",
@@ -263,7 +264,7 @@ def test_contexts_prints_the_merge_tier_as_json(
     out = capsys.readouterr().out
     got = json.loads(out)
     assert sorted(got) == sorted(n for names in MERGE.values() for n in names)
-    assert len(got) == len(set(got)) == 22
+    assert len(got) == len(set(got)) == 23
 
 
 # --- AT-21: verify --tier merge -------------------------------------------------------------

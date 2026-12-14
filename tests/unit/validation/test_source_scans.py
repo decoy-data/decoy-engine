@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
+from pathlib import Path
 from types import SimpleNamespace
 
 import pyarrow as pa
+import pytest
 
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -108,6 +111,153 @@ class TestLeakage:
             source=pa.table({"a": ["x", "y"]}),
         )
         assert run_leakage(ctx).failed is False
+
+
+def _counted(strategy: str, counts: dict[tuple[str, str], tuple[int, int]] | None) -> ScanContext:
+    """A leakage context for column "a" whose rows give `(compared, identical)` as the counts.
+
+    `None` builds a column the scan cannot check: its output has fewer rows than its source.
+    """
+    if counts is None:
+        src = pa.table({"a": ["x"] * 3})
+        return _ctx((("a", _seed(strategy)),), output=src.slice(0, 2), source=src)
+    compared, identical = counts[("t", "a")]
+    src = [f"s{i}" for i in range(compared)]
+    out = src[:identical] + [f"m{i}" for i in range(identical, compared)]
+    return _ctx((("a", _seed(strategy)),), output=pa.table({"a": out}), source=pa.table({"a": src}))
+
+
+class TestLeakageRowLevel:
+    """faker and date_shift are judged row by row against their own source cells."""
+
+    def test_faker_with_no_own_row_matches_passes(self) -> None:
+        assert run_leakage(_counted("faker", {("t", "a"): (100, 0)})).failed is False
+
+    def test_faker_one_percent_own_row_matches_passes(self) -> None:
+        assert run_leakage(_counted("faker", {("t", "a"): (100, 1)})).failed is False
+
+    def test_faker_five_percent_own_row_matches_fails_count_only(self) -> None:
+        outcome = run_leakage(_counted("faker", {("t", "a"): (100, 5)}))
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 5
+
+    @pytest.mark.parametrize("strategy", ["faker", "date_shift"])
+    def test_a_column_that_cannot_be_compared_row_by_row_takes_the_value_set_path(
+        self, strategy: str
+    ) -> None:
+        # The output has fewer rows than its source, so no row pairing exists. The source value
+        # "x" is copied into the output, which main's value-set check fails.
+        outcome = run_leakage(_counted(strategy, None))
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 1
+
+    def test_date_shift_with_some_zero_shifts_passes(self) -> None:
+        assert run_leakage(_counted("date_shift", {("t", "a"): (4, 1)})).failed is False
+
+    def test_date_shift_that_moved_nothing_fails(self) -> None:
+        outcome = run_leakage(_counted("date_shift", {("t", "a"): (3, 3)}))
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+    def test_date_shift_with_fewer_than_three_eligible_rows_passes(self) -> None:
+        assert run_leakage(_counted("date_shift", {("t", "a"): (2, 2)})).failed is False
+
+    def test_value_set_strategy_still_fails_on_shared_value(self) -> None:
+        ctx = _ctx(
+            (("a", _seed("fpe")),),
+            output=pa.table({"a": ["y", "MZ"]}),  # "y" is row 1's source value, now on row 0
+            source=pa.table({"a": ["x", "y"]}),
+        )
+        assert run_leakage(ctx).failed is True
+
+
+class TestLeakageFkChild:
+    """An FK child is not row-judged: it takes the value-set path, exactly as on main."""
+
+    @staticmethod
+    def _ctx(src: list[str], out: list[str]) -> ScanContext:
+        ctx = _ctx(
+            (("a", _seed("faker")),), output=pa.table({"a": out}), source=pa.table({"a": src})
+        )
+        edge = SimpleNamespace(child_table="t", child_columns=("a",))
+        return dataclasses.replace(ctx, relationship_graph=SimpleNamespace(edges=(edge,)))  # type: ignore[arg-type]
+
+    def test_orphans_kept_above_the_ratio_report_a_leak_count_only(self) -> None:
+        src = [f"k{i}" for i in range(10)]
+        out = src[:3] + [f"m{i}" for i in range(3, 10)]  # 3 of 10 kept by the PRESERVE policy
+        outcome = run_leakage(self._ctx(src, out))
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+    def test_every_child_on_one_unchanged_parent_key_is_one_leaked_value(self) -> None:
+        # The value-set count is distinct values. A row-level path would count 10 rows.
+        src = ["k0"] * 10
+        outcome = run_leakage(self._ctx(src, list(src)))
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 1
+
+    def test_clean_child_passes(self) -> None:
+        src = [f"k{i}" for i in range(10)]
+        assert run_leakage(self._ctx(src, [f"m{i}" for i in range(10)])).failed is False
+
+    def test_a_child_whose_type_changed_passes_as_on_main(self) -> None:
+        # An integer parent key masked to a textual faker value (person_email).
+        ctx = self._ctx(["1", "2"], ["x@a.test", "y@a.test"])
+        ctx = dataclasses.replace(ctx, sources={"t": pa.table({"a": pa.array([1, 2], pa.int64())})})
+        outcome = run_leakage(ctx)
+        assert outcome.failed is False
+        assert not outcome.warnings
+
+    def test_a_quarantined_row_does_not_make_the_child_uncomparable(self) -> None:
+        full = [f"k{i}" for i in range(4)]
+        aligned = full[:1] + full[2:]  # row 1 quarantined
+        ctx = self._ctx(full, list(aligned))  # every kept child still holds its own value
+        ctx = dataclasses.replace(ctx, aligned_sources={"t": pa.table({"a": aligned})})
+        outcome = run_leakage(ctx)
+        assert outcome.failed is True
+        assert outcome.warnings[0].code == "source_value_leak"
+        assert outcome.warnings[0].detail["leaked_count"] == 3
+
+
+class TestLeakageRowLevelRegistry:
+    """`ROW_LEVEL` is the one mapping: every key gets a row-level verdict from the scan."""
+
+    def test_every_registered_strategy_is_judged_row_by_row(self) -> None:
+        from decoy_engine.internal.row_level_leak import ROW_LEVEL
+
+        for strategy in ROW_LEVEL:
+            ctx = _counted(strategy, {("t", "a"): (4, 4)})  # every compared row kept its source
+            outcome = run_leakage(ctx)
+            assert outcome.failed is True, strategy
+            assert outcome.warnings[0].code == "source_value_leak", strategy
+            assert outcome.warnings[0].detail["leaked_count"] == 4, strategy
+
+    def test_a_copied_faker_cell_is_counted_on_the_delivered_padded_text(
+        self, tmp_path: Path
+    ) -> None:
+        from tests.unit.validation.test_sample_filter import _padded_plan
+
+        src = ["Al", "Bo", "Cy", "Di"]
+        out = pa.table({"a": [f"{v:<4}" for v in src]})  # F06 published every cell padded
+        ctx = _ctx((("a", _seed("faker")),), output=out, source=pa.table({"a": src}))
+        plan = SimpleNamespace(
+            seed_envelope=ctx.plan.seed_envelope, declared_casting=_padded_plan(tmp_path, "a")
+        )
+        outcome = run_leakage(dataclasses.replace(ctx, plan=plan))  # type: ignore[arg-type]
+        assert outcome.failed is True
+        assert outcome.warnings[0].detail["leaked_count"] == 4
+
+
+class TestLeakageEmptySelections:
+    def test_date_shift_that_ran_on_no_row_passes_without_a_warning(self) -> None:
+        outcome = run_leakage(_counted("date_shift", {("t", "a"): (0, 0)}))
+        assert outcome.failed is False
+        assert outcome.warnings == ()
+
+    def test_faker_that_ran_on_no_row_passes(self) -> None:
+        assert run_leakage(_counted("faker", {("t", "a"): (0, 0)})).failed is False
 
 
 class TestLeakageValueReuse:

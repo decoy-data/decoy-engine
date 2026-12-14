@@ -18,11 +18,11 @@ import pytest
 from decoy_engine.config._tables import ColumnConfig
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.generation.pool._events import QualityWarning
-from tests.unit.records._helpers import corpus, make
+from tests.unit.records._helpers import evidence_corpus, make
 
 
 def _accepted(warning: QualityWarning) -> None:
-    manifest = deepcopy(corpus("evidence-cli-local-1.json"))
+    manifest = deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     manifest["warnings"] = [
         {
             "code": warning.code,

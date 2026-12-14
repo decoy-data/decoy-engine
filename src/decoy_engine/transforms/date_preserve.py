@@ -51,6 +51,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._error_base import DecoyError
@@ -520,6 +521,34 @@ def date_domain_from_config(
     return DateDomain(strategy, shape, dates, date_format, low, high, window, bucket)
 
 
+def sentinel_mask(cfg: Mapping[str, Any], *, strategy: str, source: Any) -> np.ndarray[Any, Any]:
+    """Which rows of a source column (Arrow array or Series) sit on a declared preserved date.
+
+    The one place an Arrow or pandas source column becomes the series a ``DateDomain`` reads, so
+    every consumer shapes dates the same way.
+    """
+    if (
+        len(source) == source.null_count
+        if isinstance(source, pa.Array | pa.ChunkedArray)
+        else source.isna().all()
+    ):
+        return np.zeros(len(source), dtype=bool)  # no cell to read: no shape to guess
+    if isinstance(source, pa.ChunkedArray):
+        source = source.combine_chunks()
+    typed = isinstance(source, pa.Array) and (
+        pa.types.is_date(source.type) or pa.types.is_timestamp(source.type)
+    )
+    series = pd.Series(source.to_pylist(), dtype=object) if isinstance(source, pa.Array) else source
+    if not typed:
+        cells = series.dropna()
+        typed = bool(pd.api.types.is_datetime64_any_dtype(series.dtype)) or (
+            len(cells) > 0 and not isinstance(cells.iloc[0], str)
+        )
+    shape = ColumnShape.DATE if typed else None
+    domain = date_domain_from_config(cfg, strategy=strategy, shape=shape)
+    return domain.sentinel_mask(series.reset_index(drop=True))
+
+
 __all__ = [
     "PRESERVE_KEY",
     "STRATEGIES",
@@ -529,4 +558,5 @@ __all__ = [
     "date_domain_from_config",
     "has_preserve_values",
     "preserve_config_problem",
+    "sentinel_mask",
 ]

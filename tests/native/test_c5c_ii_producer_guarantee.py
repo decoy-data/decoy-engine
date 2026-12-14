@@ -22,6 +22,7 @@ from decoy_engine.execution._chunked_input import (
     rechunk,
 )
 from decoy_engine.execution.native import _chunked_entry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import FORCE, Run, identical, run_one, with_force
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -44,7 +45,7 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     force_whole_oracle(monkeypatch)
 
 
-GS = {"unconfigured_column_policy": "warn"}
+GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
 
 
 def _meta_table(values: list[Any], typ: pa.DataType, *, field_meta: bool = False) -> pa.Table:

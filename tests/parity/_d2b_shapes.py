@@ -85,6 +85,8 @@ class Shape:
     plan: Any
     graph: RelationshipGraph
     sources: dict[str, pa.Table]
+    # The undeclared-column policy every route of this shape runs under; None keeps the default.
+    unconfigured_column_policy: str | None = None
 
 
 def run_seq(
@@ -99,6 +101,7 @@ def run_seq(
         relationship_graph=shape.graph,
         namespace_registry=NAMESPACES,
         sink=sink,
+        unconfigured_column_policy=shape.unconfigured_column_policy,
     )
 
 
@@ -109,6 +112,7 @@ def run_full(shape: Shape) -> Any:
         registry=REGISTRY,
         relationship_graph=shape.graph,
         namespace_registry=NAMESPACES,
+        unconfigured_column_policy=shape.unconfigured_column_policy,
     )
 
 

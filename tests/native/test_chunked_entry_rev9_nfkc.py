@@ -13,6 +13,7 @@ import pytest
 from decoy_engine.providers_v2 import get_default_registry
 from tests.native._chunked_entry_support import make_config, passthrough, redact
 from tests.native._rev9_support import (
+    config_of,
     run_entry_below_gate,
     run_public_below_gate,
     same_column,
@@ -100,8 +101,8 @@ def test_nfkc_quoted_predicate_reads_exact_column(case: str, configured: bool) -
         pa.table({"s": ["alice", "bob", "carol"], name: pa.array(v, pa.int64())})
         for v in ([1, 5, 9], [9, 1, 5], [2, 6, 3])
     ]
-    expected = run_public_below_gate(make_config(cols), chunks)
-    out, sink, _ = run_entry_below_gate(make_config(cols), chunks)
+    expected = run_public_below_gate(config_of(cols, configured=configured), chunks)
+    out, sink, _ = run_entry_below_gate(config_of(cols, configured=configured), chunks)
     listed = [r.quality_metrics["chunked_route"]["pandas_read_passthrough"] for r in sink]
     assert listed == [[name]] * 3
     for got, want in zip(out, expected, strict=True):
@@ -118,8 +119,8 @@ def test_nfkc_literal_does_not_read_the_column(configured: bool) -> None:
         pa.table({"s": ["alice", "bob", "carol"], "x": pa.array(v, pa.int64())})
         for v in ([1, 5, 9], [9, 1, 5], [2, 6, 3])
     ]
-    expected = run_public_below_gate(make_config(cols), chunks)
-    out, sink, _ = run_entry_below_gate(make_config(cols), chunks)
+    expected = run_public_below_gate(config_of(cols, configured=configured), chunks)
+    out, sink, _ = run_entry_below_gate(config_of(cols, configured=configured), chunks)
     listed = [r.quality_metrics["chunked_route"]["pandas_read_passthrough"] for r in sink]
     assert listed == [[]] * 3
     for got, src, want in zip(out, chunks, expected, strict=True):

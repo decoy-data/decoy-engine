@@ -154,6 +154,7 @@ approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0", decision = "owner 2026-12-12 re-home: set.update moved from _pipeline_finalize to validation/post/_sample_filter.py; same site" },
 ]
 
 [[sentry]]
@@ -422,6 +423,7 @@ approved_growth = [
   { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
   { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
+  { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
 ]
 
 [[sentry]]

@@ -17,13 +17,22 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests.parity._d2b_shapes import passthrough
 
 
 def _envelope(col_seed: ColumnSeed) -> SimpleNamespace:
     return SimpleNamespace(
         seed_envelope=SeedEnvelope(
             job_seed=b"\x07" * 8,
-            per_table=(("t", TableSeed(per_column=(("metadata", col_seed),), per_group=())),),
+            per_table=(
+                (
+                    "t",
+                    TableSeed(
+                        per_column=(("metadata", col_seed), ("consent_status", passthrough())),
+                        per_group=(),
+                    ),
+                ),
+            ),
         )
     )
 

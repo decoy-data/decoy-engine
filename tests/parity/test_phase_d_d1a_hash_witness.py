@@ -17,6 +17,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution.out_of_core import _mask, _runner, _stream_driver
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity._d1a_hash_data import chain_sources, hash_seeds, install_companion, run_chain
 from tests.parity._kernel_witness import ExpectedMask, KernelWitness, force_companion_unavailable
 from tests.parity.test_out_of_core_fk_parity import _run_ooc
@@ -121,7 +122,9 @@ def test_d0_hash_cells_flip_from_legacy_to_native(
     plan, sources, graph = case.build()
     witness = KernelWitness()
     with witness.observe():
-        ooc = _run_ooc(plan, sources, graph).outputs
+        ooc = _run_ooc(
+            plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+        ).outputs
     witness.assert_covered(sources, case.masked)
     witness.assert_native_ran(sources, ooc, case.masked)
     with pytest.raises(AssertionError):

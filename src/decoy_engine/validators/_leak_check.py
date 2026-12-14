@@ -42,6 +42,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
+from decoy_engine.internal.own_value import validator_cells
+from decoy_engine.internal.own_value import validator_identical as _is_identical
 from decoy_engine.validators._fold import CappedIndices, FoldResult, finding_index_cap, run_whole
 from decoy_engine.validators._params import numeric_param
 from decoy_engine.validators._scope import (
@@ -64,16 +66,13 @@ __all__ = [
 ]
 
 
-def _is_identical(src: Any, out: Any) -> bool:
-    """Canonical cell-identity compare (D3). Caller guarantees `src is not None`."""
-    if out is None:
-        return False  # value -> null is redaction, not a leak
-    if str(src) == str(out):
-        return True
-    try:
-        return float(src) == float(out)
-    except (TypeError, ValueError):
-        return False
+# One rule for "too many own-row matches", shared with validation/post/_checks/_leakage.py.
+DEFAULT_MAX_IDENTICAL_RATIO = 0.02
+
+
+def identical_ratio_exceeds(identical: int, compared: int, max_ratio: float) -> bool:
+    """True when own-row matches are a larger share of compared rows than ``max_ratio``."""
+    return compared > 0 and identical / compared > max_ratio
 
 
 class _ColumnState:
@@ -102,7 +101,11 @@ class LeakCheckFold:
         params: dict[str, Any] = entry.get("params") or {}
         self._max_ratio = float(
             numeric_param(
-                params, "max_identical_ratio", kind=float, default=0.02, validator="leak_check"
+                params,
+                "max_identical_ratio",
+                kind=float,
+                default=DEFAULT_MAX_IDENTICAL_RATIO,
+                validator="leak_check",
             )
         )
         self._min_rows = int(
@@ -189,8 +192,8 @@ class LeakCheckFold:
                     "cannot verify a strategy it does not know how to interpret; classify it "
                     "in decoy_engine.validators._scope (and its drift sentry) before use."
                 )
-            src_vals = source.column(col.column).to_pylist()
-            out_vals = span.output.column(col.column).to_pylist()
+            src_vals = validator_cells(source.column(col.column))
+            out_vals = validator_cells(span.output.column(col.column))
             for i, (src_val, out_val) in enumerate(zip(src_vals, out_vals, strict=True)):
                 if src_val is None:
                     continue  # null source: not a leak either way
@@ -251,7 +254,9 @@ class LeakCheckFold:
                     failing_row_count=identical,
                 )
             )
-        if col.kind == "transformative" and ratio > self._max_ratio:
+        if col.kind == "transformative" and identical_ratio_exceeds(
+            identical, compared, self._max_ratio
+        ):
             found.append(
                 ValidatorFinding(
                     validator="leak_check",

@@ -190,6 +190,8 @@ def _run_full_frame(
             cast_run=cast_run,
             stream=decision.stream,
         )
+        # Membership scans read the source from before post-mask quarantine drops rows.
+        full_sources = step.sources if cast_run is None else cast_run.full_sources(step.sources)
         if cast_run is not None and decision.route_chunked:
             # The lane rendered each chunk; finalize still needs companion rows aligned to it.
             step = dataclasses.replace(
@@ -275,6 +277,7 @@ def _run_full_frame(
             result,
             plan=ctx.plan,
             sources=step.sources,
+            full_sources=full_sources,
             quarantine_row_mask=quarantine_removed,
             profile=ctx.profile,
             registry=ctx.registry,
@@ -284,6 +287,10 @@ def _run_full_frame(
             post_validation_skip=ctx.post_validation_skip,
             post_validation_sample_size=ctx.post_validation_sample_size,
             post_validation_enforce=ctx.post_validation_enforce,
+            cast_dropped_tables=(
+                cast_run.rows_dropped_tables() if cast_run is not None else frozenset()
+            ),
+            mask_bounded=step.mask_bounded,
         )
         # Before the cast run seals and before the commit: a block commits nothing. An executor
         # called outside `execute_route` has no bound gate.

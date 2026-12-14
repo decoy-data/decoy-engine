@@ -21,13 +21,15 @@ suite over synthetic output) + NIST SP 800-188 disclosure/audit framing.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine.declared_casting._output_view import formatted_columns
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.validation.post._checks import FULL_SOURCE_SCANS, SCANS
+from decoy_engine.validation.post._sample_filter import filter_samples
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome
 from decoy_engine.validation.post._types import (
     CompositeCoherenceReport,
@@ -62,6 +64,7 @@ class PostValidationRunner:
         namespace_registry: NamespaceRegistry,
         config: dict[str, Any],
         full_sources: Mapping[str, pa.Table] | None = None,
+        cast_dropped_tables: Collection[str] | None = None,
     ) -> QualitySummary | None:
         """Scan the masked output if `post_validation` is on, else return None.
 
@@ -76,10 +79,15 @@ class PostValidationRunner:
         `FULL_SOURCE_SCANS` (e.g. leakage): a quarantine that drops a source row
         whose value still appears in a retained masked row must not hide that leak.
         `full_sources=None` (no quarantine, or a caller that draws no distinction)
-        keeps every scan on `sources`.
+        keeps every scan on `sources`. `cast_dropped_tables` names the tables a declared-cast
+        quarantine removed rows from; their samples are withheld (see `_sample_filter`). None means no
+        table lost rows (the call shape before the ledger existed).
         """
         if not bool(config.get("post_validation", False)):
             return None
+
+        if cast_dropped_tables is None:
+            cast_dropped_tables = ()  # a caller that passes no ledger reports no dropped rows
 
         t0 = time.perf_counter()
         skip = set(config.get("post_validation_skip", []) or [])
@@ -96,7 +104,11 @@ class PostValidationRunner:
         # Value-membership scans read the full pre-quarantine source; every other
         # scan keeps the aligned `sources`. Same context object when the caller
         # draws no distinction, so the existing single-source callers are unchanged.
-        full_ctx = ctx if full_sources is None else replace(ctx, sources=full_sources)
+        full_ctx = (
+            ctx
+            if full_sources is None
+            else replace(ctx, sources=full_sources, aligned_sources=sources)
+        )
 
         outcomes: list[ScanOutcome] = []
         for name, scan in SCANS:
@@ -126,7 +138,22 @@ class PostValidationRunner:
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         summary = _merge(outcomes, execution_result.warnings, elapsed_ms)
-        return summary
+        if not summary.sampled_values:
+            return summary
+        # Samples leave here only through the filter, so no caller can forward them unfiltered.
+        kept, withheld = filter_samples(
+            summary.sampled_values,
+            plan=plan,
+            outputs=execution_result.outputs,
+            sources=sources if full_sources is None else full_sources,
+            dropped_tables=cast_dropped_tables,
+            formatted_columns=formatted_columns(plan),
+        )
+        return replace(
+            summary,
+            sampled_values=kept,
+            quality_warnings=summary.quality_warnings + withheld,
+        )
 
 
 def _merge(

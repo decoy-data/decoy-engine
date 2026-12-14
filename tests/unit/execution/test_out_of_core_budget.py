@@ -33,6 +33,7 @@ from decoy_engine.execution.out_of_core._join import _JOIN_BATCH_ROWS
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests.perf_fixtures.fk_relational import (
+    UNDECLARED_PAYLOAD_POLICY,
     lazy_sources,
     make_graph,
     make_plan,
@@ -517,6 +518,7 @@ class TestRunnerBatchRows:
             sink=ParquetTransactionalSink(target),
             temp_dir=tmp_path / f"work-{tag}",
             **kwargs,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         return SimpleNamespace(
             outputs={

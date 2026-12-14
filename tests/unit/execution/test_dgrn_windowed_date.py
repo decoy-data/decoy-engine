@@ -44,7 +44,7 @@ from decoy_engine.transforms.windowed_date import (
     WindowedDateRowNumberError,
     apply_windowed_date,
 )
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE, declared_schema
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
 _ENGINE_VERSION = "p4-slice1-dgrn-test"
@@ -183,12 +183,14 @@ class TestHandlerWritesRealValues:
         )
         df = _anchor_frame(9)
         table = pa.Table.from_pandas(df, preserve_index=False)
-        result = PandasExecutionAdapter().run_single(
+        # `run_single` takes no policy, so go through `run` with the one table the plan names.
+        result = PandasExecutionAdapter().run(
             plan,
-            table,
+            {"accounts": table},
             registry=get_default_registry(),
             relationship_graph=RelationshipGraph(edges=(), ordering=()),
             namespace_registry=NamespaceRegistry(bindings=()),
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         actual = result.output.column("end_date").to_pylist()
 

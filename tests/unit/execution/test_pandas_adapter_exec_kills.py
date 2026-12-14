@@ -38,7 +38,7 @@ from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, Re
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._column_shapes import integer_shapes
 from tests._declared_schema import declare_rest
-from tests.perf_fixtures.fk_relational import build_fk_relational
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY, build_fk_relational
 
 _REG = get_default_registry()
 _EMPTY_GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -230,6 +230,7 @@ class TestFkResolveTimingAndRi:
             registry=fx.registry,
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         fk = [r for r in res.timings if r.strategy_type == "fk_resolve"]
         # Exact label + exact single-column string (kills mut_15/16/19/20).
@@ -558,6 +559,7 @@ class TestRemapOrphanNodeByKey:
             registry=fx.registry,
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         # REMAP mints a synthetic masked key for each orphan through the parent
         # column's own strategy, which the remap closure reaches via node_by_key.
@@ -935,6 +937,7 @@ class TestRunSequentialThreading:
             registry=fx.registry,
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         seq = adapter.run_sequential(
             fx.plan,
@@ -943,6 +946,7 @@ class TestRunSequentialThreading:
             registry=fx.registry,
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         assert set(seq.outputs) == set(full.outputs)
         for table in full.outputs:
@@ -984,6 +988,7 @@ class TestRunSequentialThreading:
             registry=fx.registry,
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         keyed = adapter.run_sequential(
             fx.plan,
@@ -993,6 +998,7 @@ class TestRunSequentialThreading:
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
             key_provider=_SECRET,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         # mut_11/22 force key_provider=None -> keyed collapses back to job_seed.
         assert not keyed.outputs["parent"].equals(unkeyed.outputs["parent"])
@@ -1013,6 +1019,7 @@ class TestRunSequentialThreading:
             relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
             namespace_registry=fx.namespace_registry,
             sink=sink,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
         # mut_8/19 force sink=None -> outputs accumulate instead of streaming out.
         assert set(seen) == set(fx.sources)

@@ -26,6 +26,7 @@ from decoy_engine.execution.out_of_core import _runner, _scratch, run_fk_out_of_
 from decoy_engine.fileaccess import ProtectedDirUnsafe
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.fileaccess.protected_dir.test_protected_dir import _Strict
 from tests.unit.execution.test_out_of_core_join_chunked import _edge, _plan
 
@@ -248,6 +249,7 @@ def _run_small(**kwargs: Any) -> None:
         config={},
         registry=get_default_registry(),
         relationship_graph=graph,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         **kwargs,
     )
 

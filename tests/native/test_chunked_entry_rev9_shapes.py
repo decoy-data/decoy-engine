@@ -38,6 +38,7 @@ from tests.native._rev9_support import (
     Shape,
     companion_missing,
     config_for,
+    config_of,
     ipc_bytes,
     run_entry,
     run_entry_below_gate,
@@ -311,7 +312,7 @@ def _row_error_config(strategy: str, configured: bool) -> dict[str, Any]:
         "namespace": "age_ns",
         "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
     }
-    return make_config([col] + ([passthrough("x")] if configured else []))
+    return config_of([col] + ([passthrough("x")] if configured else []), configured=configured)
 
 
 @pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])

@@ -21,6 +21,7 @@ from decoy_engine.execution._strategies._redact import RedactHandler
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -38,6 +39,7 @@ from tests.native._chunked_entry_support import (
 from tests.native._rev9_support import (
     BY_NAME,
     companion_missing,
+    config_of,
     run_entry,
     run_entry_below_gate,
     run_public,
@@ -136,9 +138,9 @@ def test_predicate_read_column_matches_the_public_oracle(
     name, expr, configured = _CASES[case]
     entry, public = _entries(configured)
     base = [_when("s", expr)] + ([passthrough(name)] if configured else [])
-    config = make_config(base + ([hash_col("h")] if forced else []))
+    config = config_of(base + ([hash_col("h")] if forced else []), configured=configured)
     chunks = [_chunk(**{name: arr}) for arr in _INTS]
-    expected = public(make_config(base), chunks)
+    expected = public(config_of(base, configured=configured), chunks)
     if forced:
         chunks = [t.append_column("h", pa.array(["p", "q", "r"])) for t in chunks]
         with companion_missing(monkeypatch):
@@ -165,8 +167,8 @@ def test_backtick_predicate_is_accepted(case: str) -> None:
     entry, public = _entries(configured)
     base = [_when("s", expr)] + ([passthrough(name)] if configured else [])
     chunks = [_chunk(**{name: arr}) for arr in _INTS]
-    expected = public(make_config(base), chunks)
-    out, sink, _ = entry(make_config(base), chunks)
+    expected = public(config_of(base, configured=configured), chunks)
+    out, sink, _ = entry(config_of(base, configured=configured), chunks)
     for got, want in zip(out, expected, strict=True):
         assert got.column("s").to_pylist() == want.column("s").to_pylist()
         assert same_column(got.column(name), want.column(name))
@@ -262,7 +264,8 @@ def test_aggregate_rejects_differing_read_lists() -> None:
 
 def _read_cfg(*read: str, configured: bool) -> dict[str, Any]:
     expr = " and ".join(f"{c} != 'q'" for c in read)
-    return make_config([_when("s", expr)] + ([passthrough(c) for c in read] if configured else []))
+    cols = [_when("s", expr)] + ([passthrough(c) for c in read] if configured else [])
+    return config_of(cols, configured=configured)
 
 
 @pytest.mark.parametrize("forced", [False, True], ids=["plain", "companion_missing"])
@@ -282,8 +285,9 @@ def test_refused_value_in_chunk_two_is_coded(
         chunk_result_sink=sink,
     )
     if forced:
-        config = make_config(
-            [_when("s", "x != 'q'"), hash_col("h")] + ([passthrough("x")] if configured else [])
+        config = config_of(
+            [_when("s", "x != 'q'"), hash_col("h")] + ([passthrough("x")] if configured else []),
+            configured=configured,
         )
         chunks = [t.append_column("h", pa.array(["p", "q", "r"])) for t in chunks]
         monkeypatch.setitem(__import__("sys").modules, "decoy_engine_native", None)
@@ -333,7 +337,9 @@ def test_two_read_columns_the_error_names_the_one_that_holds_the_value() -> None
 
 
 def test_unread_passthrough_stays_carried_while_a_masked_column_is_read() -> None:
-    config = make_config([_when("s", "y == 'q'"), redact("y")])
+    config = make_config(
+        [_when("s", "y == 'q'"), redact("y")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+    )
     chunks = [
         _chunk(y=pa.array(["q", "r", "q"]), x=_T64.good),
         _chunk(y=pa.array(["q", "r", "q"]), x=_T64.good),
@@ -438,7 +444,7 @@ def test_sibling_reference_puts_the_passthrough_column_in_the_read_set(
 
 
 def test_string_literal_equal_to_a_column_name_keeps_that_column_carried() -> None:
-    config = make_config([_when("s", "s == 'x'")])
+    config = make_config([_when("s", "s == 'x'")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS)
     chunks = [_chunk(x=pa.array([1, 2, 3])) for _ in range(2)]
     out, sink, ev = run_entry_below_gate(config, chunks)
     assert _read_lists(sink) == [[]] * 2

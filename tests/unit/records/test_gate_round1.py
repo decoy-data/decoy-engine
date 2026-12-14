@@ -17,7 +17,7 @@ from tests.unit.records._helpers import (
     INVOCATION,
     PRODUCER,
     T0,
-    corpus,
+    evidence_corpus,
     make,
     raw_of,
     sample_payload,
@@ -52,7 +52,7 @@ def test_producer_and_links_are_hashed_in_their_stored_form() -> None:
 
 
 def test_a_later_enum_value_under_the_same_payload_tag_still_reads() -> None:
-    raw = raw_of(make("evidence", corpus("evidence-cli-local-1.json")))
+    raw = raw_of(make("evidence", evidence_corpus("evidence-cli-local-1.json")))
     raw["payload"]["output_fingerprints"]["claims"]["format"] = "orc"
     got = records.decode(canonical_bytes(seal(raw)))
     assert isinstance(got, records.DecodedRecord)
@@ -60,7 +60,7 @@ def test_a_later_enum_value_under_the_same_payload_tag_still_reads() -> None:
 
 
 def test_a_later_enum_value_is_still_checked_for_free_text() -> None:
-    raw = raw_of(make("evidence", corpus("evidence-cli-local-1.json")))
+    raw = raw_of(make("evidence", evidence_corpus("evidence-cli-local-1.json")))
     raw["payload"]["output_fingerprints"]["claims"]["format"] = "a b/c"
     with pytest.raises(RecordError) as caught:
         records.decode(canonical_bytes(seal(raw)))
@@ -71,7 +71,7 @@ def test_the_schema_and_producer_tags_stay_exact_on_read() -> None:
     model = read_model_of(EvidencePayload)
     for name in ("schema_version", "producer"):
         assert str(model.model_fields[name].annotation).startswith("typing.Literal")
-    raw = raw_of(make("evidence", corpus("evidence-cli-local-1.json")))
+    raw = raw_of(make("evidence", evidence_corpus("evidence-cli-local-1.json")))
     raw["payload"]["producer"] = "someone-else"
     with pytest.raises(RecordError):
         records.decode(canonical_bytes(seal(raw)))

@@ -109,6 +109,7 @@ def run_ooc(
             config={},
             registry=s.REGISTRY,
             relationship_graph=shape.graph,
+            unconfigured_column_policy=shape.unconfigured_column_policy,
             **kwargs,
         )
     finally:

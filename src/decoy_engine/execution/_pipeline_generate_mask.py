@@ -32,6 +32,7 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import get_active_channel
@@ -77,6 +78,8 @@ class GenerateMaskStepResult:
     inputs_streamed: bool
     # Generation-side `QualityWarning`s (the fidelity gate), ahead of `mask_warnings` in the result.
     generate_warnings: tuple[Any, ...] = ()
+    # True when the mask ran chunked or split by table: no whole output is resident to scan.
+    mask_bounded: bool = False
 
 
 def run_generate_and_mask_steps(
@@ -318,6 +321,7 @@ def run_generate_and_mask_steps(
                 namespace_registry=namespace_registry,
                 unconfigured_column_policy=unconfigured_column_policy,
                 generate_output_tables=generate_output_tables,
+                **transform_output_kwargs(config),
                 key_provider=key_provider,
                 token_vault_writer=token_vault_writer,
                 # Full-frame route: pin an admitted deterministic-Faker column's degenerate
@@ -362,6 +366,7 @@ def run_generate_and_mask_steps(
             caller_sources=sources,
             execution_plan_decision=execution_plan_decision,
             multi_table_split=split,
+            post_validation=publish.post_validation,
         )
 
         if fidelity_report:
@@ -383,6 +388,7 @@ def run_generate_and_mask_steps(
         mask_warnings=mask_warnings,
         mask_quality_metrics=mask_quality_metrics,
         mask_row_errors=mask_row_errors,
+        mask_bounded=split is not None or route_chunked,
         fidelity_reports=fidelity_reports,
         sources=sources,
         inputs_streamed=bool(sources) and all(isinstance(v, LazySource) for v in sources.values()),
