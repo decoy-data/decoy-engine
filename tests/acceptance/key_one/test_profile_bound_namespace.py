@@ -204,8 +204,17 @@ _FIXTURES: dict[str, dict[str, Any]] = {
 }
 
 
-@pytest.mark.parametrize("profile_name", ["bound", "unbound"])
-@pytest.mark.parametrize("fixture", sorted(_FIXTURES))
+# The relationship fixture binds the namespace in both profiles, so its unbound case says
+# nothing new and is left out rather than skipped.
+_SEED_CASES = [
+    (fixture, profile_name)
+    for fixture in sorted(_FIXTURES)
+    for profile_name in ("bound", "unbound")
+    if not (fixture == "relationship" and profile_name == "unbound")
+]
+
+
+@pytest.mark.parametrize(("fixture", "profile_name"), _SEED_CASES)
 def test_own_scope_faker_seed_follows_the_registry(
     tmp_path: Path, fixture: str, profile_name: str
 ) -> None:
@@ -214,8 +223,6 @@ def test_own_scope_faker_seed_follows_the_registry(
     profile = _profile() if profile_name == "bound" else _unbound_profile()
     dump = _dump(tmp_path, **_FIXTURES[fixture])
     column = dump["tables"][0]["columns"][0]
-    if fixture == "relationship" and profile_name == "unbound":
-        pytest.skip("the config relationship binds it in both profiles")
     registry = build_namespace_registry(dump, profile)
     seed = _seed(dump, profile, "customers", "id")
     assert seed.namespace == (registry.for_column("customers", ("id",)) or column["namespace"])
