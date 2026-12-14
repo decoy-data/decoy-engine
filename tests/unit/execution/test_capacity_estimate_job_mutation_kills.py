@@ -425,7 +425,7 @@ class TestRejectBeforeReadLabel:
         def _reject(*_a: Any, **_k: Any) -> Any:
             raise fk_capacity_refusal(
                 UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
-                sequential_reason="test_double",
+                sequential_reason="post_scan_models_resident",
                 ooc_code=None,
             )
 
@@ -439,7 +439,7 @@ class TestRejectBeforeReadLabel:
             "this job would be rejected before read by the engine's routing guard "
             "(fk_full_frame_oom_risk_rejected): FK full frame OOM risk rejected. "
             "The memory estimate does not confirm a full-frame fit, and no bounded route "
-            "applies (out-of-core: not_admitted; sequential: test_double). Reduce the job "
+            "applies (out-of-core: not_admitted; sequential: post_scan_models_resident). Reduce the job "
             "size, make it out-of-core-eligible, or force execution_mode='full_frame' to "
             "override at your own memory risk. "
             "The out-of-core-FK capacity check only applies to a job that actually "
@@ -459,7 +459,7 @@ class TestRejectBeforeReadLabel:
             if kwargs.get("use_byte_estimate_routing"):
                 raise fk_capacity_refusal(
                     RowThresholdCapacity(5, 4, "estimated"),
-                    sequential_reason="test_double",
+                    sequential_reason="post_scan_models_resident",
                     ooc_code=None,
                 )
             return ("sequential", "row-count route chose sequential (test double).")

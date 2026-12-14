@@ -313,6 +313,23 @@ class TestSummaryBuilders:
         coded.code = code  # type: ignore[attr-defined]
         assert exception_error_text(coded) == "ValueError"
 
+    def test_a_registered_runtime_code_outside_the_allowlist_stays_out_of_the_text(self):
+        from decoy_engine import reasons
+        from decoy_engine.execution._errors import UnpricedCapacity, fk_capacity_refusal
+
+        code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        err = fk_capacity_refusal(
+            UnpricedCapacity(code, "byte_estimate"),
+            sequential_reason="customer_secret_123",
+            ooc_code="customer_secret_123",
+        )
+        assert err.code == code
+        assert "customer_secret_123" not in exception_error_text(err)
+        assert exception_error_text(err) == "ExecutionError"
+        coded = ValueError("m")
+        coded.code = code  # type: ignore[attr-defined]
+        assert exception_error_text(coded) == "ValueError"
+
     def test_a_failed_publication_text_carries_the_errno_name_only(self):
         from decoy_engine.publication import CommitReceipt
 

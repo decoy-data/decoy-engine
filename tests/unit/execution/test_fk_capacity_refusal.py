@@ -135,13 +135,20 @@ def test_sequential_priced_case_has_no_code_yet() -> None:
         _build(PricedCapacity(1, 1, 1, 1, "sequential"))
 
 
-@pytest.mark.parametrize("bad", ["has space", "Upper", "a;b", "", "x" * 3 + " (y)"])
-def test_sequential_reason_and_ooc_code_must_be_code_tokens(bad: str) -> None:
+@pytest.mark.parametrize(
+    "unknown", ["customer_secret_123", "has space", "Upper", "a;b", "", "MARKER_TABLE_ZZ", "x (y)"]
+)
+def test_an_unregistered_reason_is_never_echoed(unknown: str) -> None:
     case = RowThresholdCapacity(5, 4, "exact")
-    with pytest.raises(TypeError):
-        fk_capacity_refusal(case, sequential_reason=bad, ooc_code=_OOC)
-    with pytest.raises(TypeError):
-        fk_capacity_refusal(case, sequential_reason=_REASON, ooc_code=bad)
+    for kwargs in (
+        {"sequential_reason": unknown, "ooc_code": _OOC},
+        {"sequential_reason": _REASON, "ooc_code": unknown},
+    ):
+        err = fk_capacity_refusal(case, **kwargs)  # type: ignore[arg-type]
+        for text in (str(err), repr(err), err.message):
+            assert "customer_secret_123" not in text
+            assert "MARKER_TABLE_ZZ" not in text
+        assert "not_admitted" in err.message
 
 
 def test_marker_names_never_reach_a_message() -> None:
@@ -151,7 +158,3 @@ def test_marker_names_never_reach_a_message() -> None:
     for param in CASES:
         err = _build(param.values[0])
         assert not any(m in err.message for m in markers)
-    with pytest.raises(TypeError):
-        fk_capacity_refusal(
-            RowThresholdCapacity(5, 4, "exact"), sequential_reason=markers[0], ooc_code=None
-        )

@@ -425,7 +425,7 @@ class TestBudgetResolutionR3:
         def _reject(*_args: Any, **_kwargs: Any) -> Any:
             raise fk_capacity_refusal(
                 UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
-                sequential_reason="test_double",
+                sequential_reason="post_scan_models_resident",
                 ooc_code=None,
             )
 

@@ -66,7 +66,7 @@ def test_a_code_outside_the_set_still_constructs() -> None:
     ],
 )
 def test_the_factory_builds_each_case(case: object) -> None:
-    err = fk_capacity_refusal(case, sequential_reason="a_reason", ooc_code=None)  # type: ignore[arg-type]
+    err = fk_capacity_refusal(case, sequential_reason="generate_plus_mask", ooc_code=None)  # type: ignore[arg-type]
     assert isinstance(err, ExecutionError)
     assert err.code in _FACTORY_ONLY_CODES
 

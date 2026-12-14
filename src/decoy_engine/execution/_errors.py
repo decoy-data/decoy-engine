@@ -15,7 +15,6 @@ Codes used in S9:
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -141,7 +140,6 @@ _FK_REJECT_CODES = (
     reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
     reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
 )
-_CODE_TOKEN = re.compile(r"[a-z][a-z0-9_]*")
 _BOUNDED_REMEDY = (
     "Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' "
     "to override at your own memory risk."
@@ -214,11 +212,13 @@ class UnpricedCapacity:
 CapacityCase = PricedCapacity | RowThresholdCapacity | UnpricedCapacity
 
 
-def _token(value: str, what: str) -> str:
-    """A registered-code-shaped token; any other text is refused so it cannot reach a message."""
-    if not isinstance(value, str) or _CODE_TOKEN.fullmatch(value) is None:
-        raise TypeError(f"{what} must be a reason-code token")
-    return value
+def _known_reason(value: object) -> str:
+    """A registered reason code, or the fixed `not_admitted`.
+
+    Registry membership is the only trust: a caller of the public physical-plan compiler can pass
+    any lowercase string as a reject code, and that string must never reach the message.
+    """
+    return value if isinstance(value, str) and reasons.is_registered(value) else "not_admitted"
 
 
 def fk_capacity_refusal(
@@ -231,10 +231,8 @@ def fk_capacity_refusal(
     registered codes only: no table, column, path or value can reach it. Callers raise the result
     outside any `except`, so it has no `__cause__` or `__context__`.
     """
-    reason = _token(str(sequential_reason), "sequential_reason")
-    # No recorded out-of-core reason means nothing job-level was recorded, not that the recipe is
-    # impure, so the fallback is a neutral token that stays true when a post-scan blocks the route.
-    ooc = _token(ooc_code if ooc_code is not None else "not_admitted", "ooc_code")
+    reason = _known_reason(sequential_reason)
+    ooc = _known_reason(ooc_code)
     bounded = f"No bounded route applies (out-of-core: {ooc}; sequential: {reason})."
     if isinstance(case, UnpricedCapacity):
         code = case.code
