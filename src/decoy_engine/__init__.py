@@ -117,7 +117,7 @@ from decoy_engine.execution.native._companion_status import (
     native_companion_status,
 )
 from decoy_engine.execution.out_of_core import resolve_conservative_ooc_budget_bytes
-from decoy_engine.execution.pipeline import detect_usable_cpus, route_summary
+from decoy_engine.execution.pipeline import RunTuning, detect_usable_cpus, route_summary
 from decoy_engine.fileaccess import (
     FileAccess,
     FileAccessDenied,
@@ -364,6 +364,7 @@ __all__ = [
     "RouteEvent",
     "RunResult",
     "RunResultRead",
+    "RunTuning",
     "ScanDeclaration",
     "ScanSet",
     "ScanSetCore",

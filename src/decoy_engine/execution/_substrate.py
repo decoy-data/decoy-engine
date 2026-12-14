@@ -36,11 +36,12 @@ def require_positive_int(name: str, value: int) -> None:
 def require_bool(name: str, value: bool) -> None:
     """Fail-fast typed validation for boolean knobs. A str like ``"false"`` is
     truthy, so an untyped job-payload value would silently invert the intended
-    behavior; reject anything that is not a real bool."""
+    behavior; reject anything that is not a real bool. The message names the knob and the type,
+    never the value."""
     if not isinstance(value, bool):
         raise ExecutionError(
             code=reasons.runtime.INVALID_EXECUTION_KNOB,
-            message=f"{name} must be a bool; got {value!r}.",
+            message=f"{name} must be a bool.",
         )
 
 
