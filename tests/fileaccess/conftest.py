@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from decoy_engine.fileaccess import FileRole, Root, RootedFileAccess
+from decoy_engine.fileaccess import FileRole, Root, RootedFileAccess, _openat2
 from tests._scratch_env import scratch_env_clean  # noqa: F401 - registers the fixture
 from tests.fileaccess.x_support import xworld  # noqa: F401 - registers the fixture
 
@@ -44,6 +44,11 @@ def root_dir(short_tmp_path: Path) -> Path:
 
 @pytest.fixture
 def rooted(root_dir: Path) -> Iterator[RootedFileAccess]:
+    """The strict policy. It needs `openat2` (Linux 5.6+), so a host without it skips these
+    cells; the portable walk's own module forces the walk on and gets the fallback instead."""
+    walk = _openat2.FORCE_PORTABLE
+    if not walk and not _openat2.usable():
+        pytest.skip("RootedFileAccess needs openat2 (Linux 5.6+)")
     fd = os.open(root_dir, os.O_RDONLY | os.O_DIRECTORY)
     policy = RootedFileAccess(
         [
@@ -53,7 +58,8 @@ def rooted(root_dir: Path) -> Iterator[RootedFileAccess]:
                 READ_ROLES | WRITE_ROLES,
                 frozenset({"read", "stat", "read_dir", "write"}),
             )
-        ]
+        ],
+        allow_portable_fallback=walk,
     )
     try:
         yield policy
