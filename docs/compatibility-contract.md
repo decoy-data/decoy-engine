@@ -128,12 +128,30 @@ on that keyword. A caller with a sink that needs resident outputs passes no sink
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
 
+**Pre-GA rename with PRE-FREEZE E1 (2026-12-13).** Two reason codes get clearer names. The old codes stay as
+tombstones that name their successor, so persisted evidence and log lines that carry them still read.
+
+| Old | New | Meaning |
+|---|---|---|
+| `route.legacy_lane` | `route.dispatcher_off` | the chunked dispatcher is turned off, so output stays resident |
+| `safe_output.legacy_withheld` | `safe_output.unchecked_withheld` | older log lines were withheld because their text was not checked |
+
+A run now reports `route.dispatcher_off` where it reported `route.legacy_lane`. A consumer that matches the old
+string must match the new one. `safe_output.legacy_withheld` has no engine emitter; the parked platform emits it.
+
 **Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
 None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
 and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.
 A bad value, or the keyword without `execution_mode="stream"`, raises `invalid_execution_knob`. `None` leaves every run
 unchanged. `stream_precheck(config)` is a new config-only helper in `decoy_engine.execution` (not a root export). It
 returns the reason a config alone keeps the output resident, so a `stream` run refuses declared casting before any read.
+
+**Pre-GA additive keyword with PRE-FREEZE E2a (2026-12-13).** `run_pipeline(..., tuning: RunTuning | None =
+None)` is keyword-only (45 frozen parameters; the 44 above plus this one). `RunTuning` is a new experimental root
+export holding the six rollout switches (`chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`,
+`unified_slice_enabled`, `use_byte_estimate_routing`, `use_probe_routing`, `resident_fallback`) under shorter field
+names. `None` leaves every run unchanged. Passing `tuning` together with one of those keywords set away from its default
+raises `TypeError`. The six keywords stay for now; their removal is a separate pre-GA change.
 
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
@@ -1841,6 +1859,7 @@ FileMeta
 FileSink
 FileSource
 PermanentError
+RunTuning
 SDK_VERSION
 TransientError
 WriteResult
