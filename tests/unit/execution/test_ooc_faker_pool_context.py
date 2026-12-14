@@ -152,7 +152,12 @@ def test_distinct_inputs_give_distinct_identity(registry, mutate):
     # across every dimension (provider/namespace/locale/config) with no
     # dependence on whether the changed provider or locale can actually be built.
     ctx = _context(registry)
-    base_kwargs = {"provider": _PROVIDER, "namespace": "ns", "cfg": dict(_CFG)}
+    base_kwargs = {
+        "deterministic": False,
+        "provider": _PROVIDER,
+        "namespace": "ns",
+        "cfg": dict(_CFG),
+    }
     changed_kwargs = {**base_kwargs, **mutate}
     base = ctx.prepare(**base_kwargs)
     changed = ctx.prepare(**changed_kwargs)

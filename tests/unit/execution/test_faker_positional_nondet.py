@@ -137,7 +137,7 @@ def _run(
     return out[column].tolist()
 
 
-def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
+def _pool(seed: ColumnSeed, job_seed: bytes = JOB, mask_key: bytes | None = None) -> ValuePool:
     """The pool the handler builds, rebuilt here: a keyed column shares one pool across namespaces."""
     cfg = provider_config_to_dict(seed.provider_config)
     builder = PoolBuilder(_REG)
@@ -148,7 +148,7 @@ def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
         plan_pool_size=seed.pool_size,
         namespace=built_under,
         job_seed=job_seed,
-        key_box=OpaqueBox(job_seed),
+        key_box=OpaqueBox(job_seed if mask_key is None else mask_key),
         deterministic=seed.deterministic,
         cfg=cfg,
     )
@@ -501,7 +501,7 @@ class TestOtherModesUnchanged:
     def test_deterministic_reuse_is_value_keyed_on_mask_key(self) -> None:
         seed = _seed(deterministic=True, namespace="ns")
         src = ["a", None, "b", "a"]
-        pool = _pool(seed)
+        pool = _pool(seed, mask_key=MASK)
         expected = [
             None
             if v is None

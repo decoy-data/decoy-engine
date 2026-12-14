@@ -59,6 +59,14 @@ def _validated(cfg: dict) -> dict:
     return PipelineConfig.model_validate(cfg).model_dump()
 
 
+def _mask_key_box() -> OpaqueBox:
+    """The mask key the adapter resolves for these keyed plans (the suite's throwaway secret).
+    A value-keyed pool is built from it, so a pre-warm must use the same one to hit."""
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+
+    return OpaqueBox(THROWAWAY_KEY_PROVIDER.mask_key())
+
+
 def _config(tmp_path, columns: list[dict], table: str = "accounts") -> dict:
     return _validated(
         {
@@ -506,7 +514,7 @@ class TestWarmFakerPools:
             table="accounts",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert cache.stats().entries == 1
 
@@ -525,7 +533,7 @@ class TestWarmFakerPools:
             table="accounts",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert cache.stats().entries == 1
 
@@ -541,7 +549,7 @@ class TestWarmFakerPools:
             table="ghost",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert cache.stats().entries == 0
 
@@ -561,7 +569,7 @@ class TestWarmFakerPools:
             table="accounts",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert cache.stats().entries == 1
         adapter = PandasExecutionAdapter()
@@ -613,7 +621,7 @@ class TestWarmFakerPools:
             table="accounts",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert build_calls == []
 
@@ -670,7 +678,7 @@ class TestWarmFakerPools:
             table="accounts",
             registry=registry,
             pool_cache=cache,
-            key_box=OpaqueBox(plan.seed_envelope.job_seed),
+            key_box=_mask_key_box(),
         )
         assert build_calls == []
 
