@@ -154,7 +154,7 @@ def _needs_recast(arrow_type: pa.DataType, types_mapper: _Mapper | None) -> bool
     that pyarrow 24 refuses, so it raises `TypeError` with fixed text."""
     if not _has_uint64_index(arrow_type):
         return False
-    if types_mapper is None:
+    if not types_mapper:  # pyarrow tests the mapper by truth, not identity
         return True
     claimed = types_mapper(arrow_type)
     if isinstance(claimed, pd.ArrowDtype):

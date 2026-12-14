@@ -172,6 +172,25 @@ def test_real_mappers_convert_a_uint64_dictionary_like_the_twin(mapper: object) 
     )
 
 
+class _EmptyOverrides(dict):  # type: ignore[type-arg]
+    """A falsey mapper that still answers: pyarrow skips it, so the boundary must too."""
+
+    def __call__(self, typ: pa.DataType) -> object:
+        return self.get(typ, pd.ArrowDtype(typ))
+
+
+def test_a_falsey_mapper_is_treated_as_no_mapper() -> None:
+    got = arrow_to_series(
+        _dictionary(pa.uint64()),
+        on_unrepresentable=_refuse,
+        types_mapper=_EmptyOverrides(),
+        name="x",
+    )  # type: ignore[arg-type]
+    pd.testing.assert_series_equal(
+        got, arrow_to_series(_twin(), on_unrepresentable=_refuse, name="x")
+    )
+
+
 @pytest.mark.parametrize("mapper", [exact_int_types_mapper, _FRAME_DTYPES.get])
 def test_real_mappers_on_a_signed_dictionary_are_not_refused(mapper: object) -> None:
     arrow_to_frame(_mixed_table(pa.int64()), on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
