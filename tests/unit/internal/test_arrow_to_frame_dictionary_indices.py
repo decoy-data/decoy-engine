@@ -13,10 +13,12 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution._strategies._redact import _FRAME_DTYPES
 from decoy_engine.internal.pandas_compat import (
     arrow_to_frame,
     arrow_to_frame_pair,
     arrow_to_series,
+    exact_int_types_mapper,
     widened_columns,
 )
 
@@ -122,16 +124,57 @@ def test_r1_a_stored_index_column_converts_like_its_twin() -> None:
     )
 
 
-def test_r2_a_categorical_mapper_on_a_series_converts_like_its_twin() -> None:
-    def mapper(arrow_type: pa.DataType) -> pd.api.extensions.ExtensionDtype | None:
-        return pd.CategoricalDtype() if pa.types.is_dictionary(arrow_type) else None
+_REFUSED_MAPPERS = {
+    "categorical": lambda _t: pd.CategoricalDtype(),
+    "uint64_keyed_ordered_categorical": lambda t: (
+        pd.CategoricalDtype(["b", "a"], ordered=True)
+        if t == pa.dictionary(pa.uint64(), pa.string())
+        else None
+    ),
+    "sparse": lambda _t: pd.SparseDtype("int64", 0),
+    "signed_keyed_only": lambda t: (
+        pd.CategoricalDtype(["b", "a"], ordered=True)
+        if t == pa.dictionary(pa.int64(), pa.string())
+        else None
+    ),
+}
 
-    got = arrow_to_series(
+
+@pytest.mark.parametrize("mapper", _REFUSED_MAPPERS.values(), ids=_REFUSED_MAPPERS.keys())
+def test_a_non_arrow_claim_on_a_uint64_dictionary_is_refused(mapper: object) -> None:
+    array = _dictionary(pa.uint64())
+    table = pa.table({"x": array})
+    with pytest.raises(TypeError, match="types_mapper must return None or a pandas ArrowDtype"):
+        arrow_to_series(array, on_unrepresentable=_refuse, types_mapper=mapper, name="x")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="types_mapper must return None or a pandas ArrowDtype"):
+        arrow_to_frame(table, on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="types_mapper must return None or a pandas ArrowDtype"):
+        arrow_to_frame_pair(table, table, on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
+
+
+def _mixed_table(index_type: pa.DataType) -> pa.Table:
+    return pa.table({"d": _dictionary(index_type), "n": pa.array([1, 2, None], pa.int64())})
+
+
+@pytest.mark.parametrize("mapper", [exact_int_types_mapper, _FRAME_DTYPES.get])
+def test_real_mappers_convert_a_uint64_dictionary_like_the_twin(mapper: object) -> None:
+    got = arrow_to_frame(_mixed_table(pa.uint64()), on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
+    want = arrow_to_frame(_mixed_table(pa.int64()), on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
+    pd.testing.assert_frame_equal(got, want)
+    series = arrow_to_series(
         _dictionary(pa.uint64()), on_unrepresentable=_refuse, types_mapper=mapper, name="x"
+    )  # type: ignore[arg-type]
+    pd.testing.assert_series_equal(
+        series,
+        arrow_to_series(
+            _dictionary(pa.int64()), on_unrepresentable=_refuse, types_mapper=mapper, name="x"
+        ),  # type: ignore[arg-type]
     )
-    want = arrow_to_series(_twin(), on_unrepresentable=_refuse, types_mapper=mapper, name="x")
-    pd.testing.assert_series_equal(got, want)
-    assert isinstance(got.dtype, pd.CategoricalDtype)
+
+
+@pytest.mark.parametrize("mapper", [exact_int_types_mapper, _FRAME_DTYPES.get])
+def test_real_mappers_on_a_signed_dictionary_are_not_refused(mapper: object) -> None:
+    arrow_to_frame(_mixed_table(pa.int64()), on_unrepresentable=_refuse, types_mapper=mapper)  # type: ignore[arg-type]
 
 
 def test_r3_the_widening_probe_does_not_blame_the_dictionary() -> None:

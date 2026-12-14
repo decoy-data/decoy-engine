@@ -1077,6 +1077,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
   A widenable column whose own conversion fails with a memory error raises that value-free memory
   error and is not widened.
+  For a dictionary column with unsigned 64-bit indices, `types_mapper` must return `None` or a `pd.ArrowDtype`; any other dtype raises `TypeError`.
   The public chunked entry points `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
