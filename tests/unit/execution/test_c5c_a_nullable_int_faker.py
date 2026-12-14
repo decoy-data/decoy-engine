@@ -383,11 +383,13 @@ def test_two_tables_with_the_same_column_name_keep_separate_sources() -> None:
 
 
 @pytest.mark.parametrize("values", [[1.5, None, 2.5], [1.0, None, 2.0], [1.0, 2.0, 3.0]])
-def test_true_float_sources_still_raise(values: list[float | None]) -> None:
-    table = pa.table({"n": pa.array(values, type=pa.float64())})
-    with pytest.raises(GenerationError) as exc:
-        sup.run(_plan(), table)
-    assert exc.value.code == "float_canonicalization_unsupported"
+def test_float_sources_key_by_value(values: list[float | None]) -> None:
+    """Floats run under the value-keyed default (the strict hash strategies still refuse them)."""
+    table = pa.table({"n": pa.array(values + values, type=pa.float64())})
+    out = sup.column(sup.run(_plan(), table))
+    half = len(values)
+    assert out[:half] == out[half:]
+    assert [v is None for v in out[:half]] == [v is None for v in values]
 
 
 # 8b. Edge columns that main already handles ---------------------------------------

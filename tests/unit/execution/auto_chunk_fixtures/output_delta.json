@@ -14727,38 +14727,204 @@
  },
  "float16|faker|mixed": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "float16|faker|none": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "float16|hash|all": {
@@ -16223,38 +16389,204 @@
  },
  "float32|faker|mixed": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "float32|faker|none": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "float32|hash|all": {
@@ -17719,38 +18051,204 @@
  },
  "float64|faker|mixed": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "float64|faker|none": {
   "disp_native": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "float_canonicalization_unsupported",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "float64|hash|all": {
@@ -37815,38 +38313,204 @@
  },
  "timestamp_ms|faker|mixed": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "timestamp_ms|faker|none": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "timestamp_ms|hash|all": {
@@ -41139,38 +41803,204 @@
  },
  "timestamp_ns|faker|mixed": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "timestamp_ns|faker|none": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "timestamp_ns|hash|all": {
@@ -44463,38 +45293,204 @@
  },
  "timestamp_s|faker|mixed": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "timestamp_s|faker|none": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "timestamp_s|hash|all": {
@@ -47787,38 +48783,204 @@
  },
  "timestamp_us|faker|mixed": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   }
  },
  "timestamp_us|faker|none": {
   "disp_native": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "disp_oracle": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": []
   },
   "full": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "full_frame",
+   "schema_metadata": [
+    "pandas"
+   ]
   },
   "legacy": {
-   "code": "timezone_naive_datetime",
-   "exc": "GenerationError"
+   "columns": [
+    [
+     "h",
+     "string",
+     true,
+     false
+    ],
+    [
+     "r",
+     "string",
+     true,
+     false
+    ],
+    [
+     "x",
+     "string",
+     true,
+     false
+    ]
+   ],
+   "mode": "chunked",
+   "schema_metadata": [
+    "pandas"
+   ]
   }
  },
  "timestamp_us|hash|all": {

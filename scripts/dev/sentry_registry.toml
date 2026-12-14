@@ -35,6 +35,7 @@ approved_growth = [
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
+  { key = "decoy_engine/execution/out_of_core/remap/_mint.py::mint_remap_values::job_seed", decision = "owner 2026-11-24 standing: re-home after E3 move of mint_remap_values to out_of_core/remap/_mint.py; same site" },
   { key = "decoy_engine/signed_evidence/_jws.py::SigningInputSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/signed_evidence/_signer.py::LocalEs256Signer.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },

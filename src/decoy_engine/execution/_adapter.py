@@ -307,6 +307,9 @@ class StrategyContext:
     # closed at run with `tokenize_requires_vault`. Additive; leaves every
     # existing construction byte-identical.
     vault_writer: TokenVaultWriter | None = None
+    # table -> the schema it is joined under (after any declared cast); REMAP judges its key
+    # pairs from it (`remap_pairing_of`). Keyword-only so no positional caller shifts.
+    source_schemas: dict[str, pa.Schema] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
         # A frozen dataclass forbids attribute assignment; object.__setattr__ is

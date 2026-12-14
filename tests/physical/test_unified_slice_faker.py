@@ -45,7 +45,6 @@ from decoy_engine.generation.pool._value_pool import measured_pool_bytes
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.providers_v2 import CapabilityMatrix, ProviderRegistry, get_default_registry
 from decoy_engine.providers_v2._errors import ProviderError
-from decoy_engine.relationships._namespace import NamespaceConfigError
 from tests.physical._shadow_helpers import (
     assert_every_node_bound,
     assert_shadow_matches_oracle,
@@ -610,9 +609,9 @@ def test_10_declines_to_the_oracle(tmp_path: Path, name: str) -> None:
     assert tuple(on.warnings) == tuple(off.warnings)
 
 
-def test_10_missing_namespace_is_rejected_identically_before_routing(tmp_path: Path) -> None:
-    """A deterministic column without a namespace never reaches the lane: the
-    namespace registry rejects it first, on both routes, with the same error."""
+def test_10_missing_namespace_is_stamped_identically_before_routing(tmp_path: Path) -> None:
+    """A value-keyed column without a namespace takes the table.column default when the
+    config validates, so both routes see the same bound column and agree on the output."""
     column = {
         "name": "c",
         "strategy": "faker",
@@ -621,11 +620,9 @@ def test_10_missing_namespace_is_rejected_identically_before_routing(tmp_path: P
         "pool_size": 30,
     }
     case = Case(tmp_path, string_source(), [column])
-    with pytest.raises(NamespaceConfigError) as off_info:
-        case.run(lane=False)
-    with pytest.raises(NamespaceConfigError) as on_info:
-        case.run(lane=True)
-    assert str(on_info.value) == str(off_info.value)
+    off = case.run(lane=False)
+    on = case.run(lane=True)
+    assert on.outputs["t"].equals(off.outputs["t"])
 
 
 @NEEDS_COMPANION

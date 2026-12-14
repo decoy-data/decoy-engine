@@ -145,6 +145,7 @@ class RawParentKeySpill:
 
     def __init__(self, path: Path, schema: pa.Schema) -> None:
         self._path = path
+        self._schema = schema
         private_dir(self._path.parent)
         sink = open_private(path)
         # Schema is known up front (the raw source key columns' fixed types),
@@ -152,6 +153,11 @@ class RawParentKeySpill:
         # stream that reads back as no batches.
         self._writer: pa.ipc.RecordBatchStreamWriter | None = pa.ipc.new_stream(sink, schema)
         self._sink: BinaryIO | None = sink
+
+    @property
+    def schema(self) -> pa.Schema:
+        """The raw key column types, so a relation built from the spill still knows them."""
+        return self._schema
 
     def append(self, batch: pa.RecordBatch) -> None:
         if self._writer is None:

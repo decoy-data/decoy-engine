@@ -9,7 +9,6 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
 from tests.unit.execution import _c5c_a_support as sup
 
@@ -242,9 +241,15 @@ def test_a_node_that_runs_before_the_composite_is_exact_and_the_composite_wins()
     assert sup.column(nullable, "z") == sup.column(clean, "z")
 
 
-def test_float_source_under_an_earlier_writer_still_raises_like_main() -> None:
-    table = pa.table({"a": pa.array(["x", "y"]), "n": pa.array([1.5, None], type=pa.float64())})
+def test_float_source_under_an_earlier_writer_keys_by_value() -> None:
+    """Floats run under the value-keyed default, an earlier writer on another column or not."""
+    table = pa.table(
+        {
+            "a": pa.array(["x", "y", "z"]),
+            "n": pa.array([1.5, None, 1.5], type=pa.float64()),
+        }
+    )
     plan = sup.plan_of({"a": sup.seed_of("passthrough"), "n": sup.faker_seed()})
-    with pytest.raises(GenerationError) as exc:
-        sup.run(plan, table)
-    assert exc.value.code == "float_canonicalization_unsupported"
+    out = sup.column(sup.run(plan, table))
+    assert out[0] == out[2]
+    assert out[1] is None

@@ -386,6 +386,8 @@ and no config seed now samples with seed 0 and raises no warning, where it sampl
 `seed` defaults to `None` where it defaulted to 42, and a starter config has no `seed` key unless one is passed. Every
 config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
 
+**Pre-GA default change (value-keyed `faker`, KEY-ONE E3, 2026-12-11).** Breaking, no shim. A top-level masking `faker` rule outside a composite group, with `deterministic` omitted and `cardinality_mode` omitted or `reuse`, is now value-keyed: config validation writes `deterministic: true` into the dump, and the draw is the existing keyed pick (`derive_pool_indices`, or `computed_mask_draw` for `uuid`, `random_int_range` and `random_choice`) from the mask key. Equal source values give equal fake values, and the value no longer depends on row order, on the rows in the run, or on the route. The rule needs the mask secret: with none, the run refuses with `keyed_strategy_requires_secret` before any source is read. A value-keyed `faker` rule with no `namespace` gets the namespace that the `namespaces:` block or a relationship binds for its column, else `<table>.<column>`. This also applies to an explicit `deterministic: true` and to `allow_collisions: true` on a `faker` rule, which `deterministic_namespace_missing` refused before; `categorical` keeps that refusal. `deterministic: false` keeps the position draw from the seed, byte for byte. `unique`, `match_source_cardinality`, `scale_source_cardinality`, composite groups (`coherent_with`), `nested` children, every other strategy and all of generation keep their bytes. A config validated again after its first dump reads the written `deterministic` as explicit, so only the first validation of a raw config applies the default. No derivation label is added and `SEED_PROTOCOL_VERSION` does not change; no determinism golden moves. The testflight fingerprints for `a_healthcare_claims` and `a_healthcare_claims.data` are re-recorded, because that job's `name` and `email` rules omit `deterministic`. A value-keyed `faker` rule now builds its pool without its namespace: one pool per provider, locale, config and size serves every namespace, and the namespace only keys the pick from it (`generation.pool._identity.pool_namespace`). The pool values of a rule written with an explicit `deterministic: true` and a namespace change with this, as the default rule's do. A position-mode rule keeps its per-namespace pool, and `_derive_pool_seed`, its `pool/{provider}/{locale}/{namespace}` label and `SEED_PROTOCOL_VERSION` do not change. The contract tier gains `decoy_engine.contracts.value_keyed` with `resolve_deterministic`, `composite_member_names`, `default_namespace` and the namespace-binding readers the plan registry shares. Before reverting the engine, write `deterministic: false` on each default `faker` rule to keep the old output.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -879,19 +881,14 @@ for the crypto-crown-jewel mutation ledger (superseding the retired
 Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
 wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
 
-**Known nuance: text normalization differs by compute path.** The determinism
-guarantee holds within one hash compute path, not necessarily across the two.
-Before hashing, text is normalized with Unicode NFC, and the compiled companion
-(Rust) and the pure-Python path can carry different Unicode versions. For a value
-containing a codepoint assigned in a Unicode version newer than the running
-Python's, the companion and Python paths can derive different tokens; the
-companion result is canonical. This is not a derivation change (`derive` is
-unchanged), so it is not gated by `SEED_PROTOCOL_VERSION`. Plain text is
-identical on both paths. The practical risk is join-stability for such rare text
-when a dataset is masked partly on a Python-only install and partly on a
-companion-present one. Documented for users in `docs/strategies.md` (hash). To
-remove the difference entirely, align the Python runtime's Unicode version with
-the companion's.
+**Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
+text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
+tables, and the Python path normalizes with `unicodedata2==17.0.1`, which carries the same
+data, instead of the interpreter's own `unicodedata`. Both paths derive the same token for
+every text value. This is not a derivation change (`derive` is unchanged), so it is not
+gated by `SEED_PROTOCOL_VERSION`. Output changes only for text with a character assigned
+after the interpreter's own Unicode version (13.0 on Python 3.10, 14.0 on 3.11, 15.0 on
+3.12): data masked on a Python-only install before this change is re-keyed for such text.
 
 The sequential FK route (`run_sequential`, the bounded route for relationship-bearing
 jobs) also hashes on the companion when it is installed. It uses the same kernel as the

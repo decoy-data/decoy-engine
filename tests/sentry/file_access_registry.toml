@@ -37,7 +37,7 @@ reason = "the shipped disguise YAML directory"
 
 [[entry]]
 module = "decoy_engine/execution/_chunked_fk_dtype_safety.py"
-function = "declared_fk_hash_dtype_is_safe"
+function = "declared_fk_arrow_type"
 sink = "<dynamic>"
 ordinal = 0
 rule = "`getattr(pyarrow, f\"decimal{width}\")` where width matched a regex of 32|64|128|256"

@@ -51,7 +51,11 @@ from decoy_engine.generation.pool import (
     parse_computed_draw,
 )
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.generation.pool._identity import DEFAULT_POOL_SCALE, resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import (
+    DEFAULT_POOL_SCALE,
+    pool_namespace,
+    resolve_faker_pool_identity,
+)
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -176,11 +180,12 @@ class FakerStrategyHandler:
         # the native chunked route so the two sides cannot compute different
         # identities for the same column.
         builder = PoolBuilder(ctx.registry)
+        built_under = pool_namespace(plan.namespace, deterministic=plan.deterministic)
         pool_size, locale, build_config, identity = resolve_faker_pool_identity(
             builder=builder,
             provider=plan.provider,
             plan_pool_size=plan.pool_size,
-            namespace=plan.namespace,
+            namespace=built_under,
             job_seed=ctx.job_seed,
             cfg=cfg,
         )
@@ -193,7 +198,7 @@ class FakerStrategyHandler:
                 job_seed=ctx.job_seed,
                 locale=locale,
                 config=build_config,
-                namespace=plan.namespace,
+                namespace=built_under,
             )
             ctx.pool_cache.put(pool)
         # Admission, not this call site, decides which legs are native (deterministic REUSE and

@@ -79,6 +79,7 @@ def test_checks_run_in_the_documented_order() -> None:
         "child_key_dtype_mismatch",
         "parent_key_dtype_not_cross_adapter_safe",
         "child_key_dtype_not_cross_adapter_safe",
+        "remap_key_pair_undeclared",
     ]
 
 
@@ -205,6 +206,14 @@ _STEP_CASES: list[tuple[str, Callable[[], FkEdge], str, str]] = [
         "chunked_fk_key_dtype_not_cross_adapter_safe",
         "tables.orders.columns.customer_id.dtype",
     ),
+    (
+        "remap_key_pair_undeclared",
+        lambda: _edge(
+            parent=_column(dtype="decimal128(10, 2)"), child=_column(dtype="decimal128(12, 2)")
+        ),
+        "chunked_fk_child_key_dtype_mismatch",
+        "tables.orders.columns.customer_id.dtype",
+    ),
 ]
 
 
@@ -253,6 +262,7 @@ def test_dtype_checks_are_skipped_for_dtype_invariant_strategies() -> None:
         "child_key_dtype_mismatch",
         "parent_key_dtype_not_cross_adapter_safe",
         "child_key_dtype_not_cross_adapter_safe",
+        "remap_key_pair_undeclared",
     ):
         assert not _check(name).rejects(edge), name
 

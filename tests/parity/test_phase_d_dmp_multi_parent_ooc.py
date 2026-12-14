@@ -296,7 +296,7 @@ def test_m12_conflicting_orphan_policies_on_one_child_tuple_fail_at_graph_build_
     assert not list((tmp_path / "out").rglob("*.parquet"))
 
 
-@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("policy", [p for p in POLICIES if p is not OrphanPolicy.REMAP])
 def test_m11_heterogeneous_masked_key_types_fail_closed_before_any_output(
     policy: OrphanPolicy, tmp_path: Path
 ) -> None:
@@ -312,6 +312,24 @@ def test_m11_heterogeneous_masked_key_types_fail_closed_before_any_output(
     kind, code, _ = m.raised(lambda: m.run_ooc(shape, "sink-batch", tmp_path=tmp_path))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
     assert not list((tmp_path / "out").rglob("*.parquet"))  # the sink aborted, nothing published
+
+
+def test_m11_remap_refuses_the_undeclared_pair_before_any_output_on_both_routes(
+    tmp_path: Path,
+) -> None:
+    """Under REMAP the oracle judges each parent key type against the child's at one choke point,
+    so it refuses the int child under the double parent instead of typing the column by value.
+    The out-of-core route keeps its own multi-parent refusal. Neither message holds a key value."""
+    shape = m.int_passthrough_shape(OrphanPolicy.REMAP, p2_type=pa.float64())
+    kind, code, message = m.raised(lambda: s.run_full(shape))
+    assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
+    assert "not a declared pair" in message
+    kind, code, message = m.raised(lambda: m.run_ooc(shape))
+    assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
+    assert "the parents' masked key types differ (int64 vs double)" in message
+    kind, code, _ = m.raised(lambda: m.run_ooc(shape, "sink-batch", tmp_path=tmp_path))
+    assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
+    assert not list((tmp_path / "out").rglob("*.parquet"))
 
 
 @pytest.mark.parametrize("policy", POLICIES)
