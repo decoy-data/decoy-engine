@@ -26,14 +26,14 @@ def _frame(namespace: str) -> bytes:
 
 
 def _insertion_order(mask_key: bytes, namespace: str, key_bytes: Sequence[bytes]) -> list[int]:
-    # The key is dropped from this frame on any failure, as `derive` does.
+    # The key and the source bytes are dropped from this frame on any failure, as `derive` does.
     try:
         prefix = _frame(namespace)
         ctx = DeriveContext.for_column(mask_key, ORDER_NAMESPACE)
         tags = list(ctx.derive_sources(ORDER_NAMESPACE, (prefix + kb for kb in key_bytes)))
         return sorted(range(len(tags)), key=lambda i: (tags[i], key_bytes[i]))
     except BaseException:
-        del mask_key
+        del mask_key, key_bytes
         raise
 
 
@@ -127,5 +127,5 @@ def place_one_to_one(
         slots, _ = _place_ordered(order, homes.tolist(), ids, n_values)
         return np.asarray(slots, dtype=np.int64)
     except BaseException:
-        del mask_key
+        del mask_key, key_bytes
         raise

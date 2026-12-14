@@ -9,7 +9,7 @@ import pytest
 
 from decoy_engine.determinism._derive import derive, derive_index
 from decoy_engine.generation.pool._errors import GenerationError
-from decoy_engine.generation.pool.modes._one_to_one import (
+from decoy_engine.generation.pool._modes._one_to_one import (
     ORDER_NAMESPACE,
     _frame,
     _place_ordered,
