@@ -68,7 +68,7 @@ dependencies = [
     # each by its own tool. The 2026-07-23 "drop" of five person providers was
     # a rebinding by the mimesis provider, not Faker; 40.54.0 keeps them. After
     # 1.0, see compatibility-contract section 3.3 before any bump.
-    "faker==40.54.0",
+    "faker==40.69.0",
     "psutil>=5.9.0",
     "pyarrow>=14.0.0",
     # Used by decoy_engine.disguises.schema for the Disguise model.
