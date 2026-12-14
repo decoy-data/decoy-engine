@@ -44,10 +44,10 @@ partitionable.
 
 ## Summary
 
-- 47 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
+- 48 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 29 partitionable, 18 not.
+- 30 partitionable, 18 not.
 - Family breakdown: `source_keyed_hmac` 17, `numpy_pcg64` 11, `faker_seed_instance`
   5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
@@ -490,6 +490,13 @@ physical seed happens in the provider adapter: `providers_v2/_faker_adapter.py:2
 adapter, a fresh `Generic(locale, seed=int.from_bytes(spec.seed))` per batch
 (`providers_v2/mimesis/_adapter.py:167`). Both are catalogued as mirrors here.
 
+### gen.pool_build_faker_keyed
+`generation/pool/_builder.py::mask_key_build_seed`. The pool build of a value-keyed rule. Seed:
+`derive(mask_key, "faker/pool-build", b"")[:8]`, one derivation shared by every namespace, so
+`global_settings.seed` never moves the output. Entropy root `mask_key`; every other rule keeps
+building under `gen.pool_build_faker` from `job_seed`. The sentry reads both functions, so the
+keyed build cannot move back onto `job_seed` and a new `derive` call in `_builder.py` needs a row.
+
 ### gen.faker_pool_build
 `generation/_faker_pool.py:176`. GP2's generation-local pool BUILD -- NOT
 `gen.pool_build_faker` above (that's the V2 PoolBuilder/ProviderRegistry seam
@@ -642,7 +649,7 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (47 sites; 29
+Registry: exactly one provider per catalogued `draw_site_id` (48 sites; 30
 partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
@@ -652,6 +659,7 @@ from `DRAW_SITES`.
 | gen.faker_pool_build              | faker_seed_instance | yes           | seed_protocol_v7 (GenDeriveContext.family_bytes); Faker seed_instance |
 | gen.faker_unique_retry            | faker_seed_instance | no            | seed_protocol_v7 (GenDeriveContext); Faker seed_instance |
 | gen.pool_build_faker              | faker_seed_instance | yes           | seed_protocol_v7 (pool_seed via derive); Faker/provider adapter |
+| gen.pool_build_faker_keyed        | faker_seed_instance | yes           | seed_protocol_v7 (pool_seed via derive); Faker/provider adapter |
 | mask.text_mask_faker              | faker_seed_instance | yes           | Faker (seed_instance detaches a per-instance random.Random) |
 | gen.derive_context                | gen_derive_context  | yes           | seed_protocol_v7 |
 | gen.computed_draw                 | numpy_pcg64         | yes           | seed_protocol_v7 (GenDeriveContext); numpy NEP-19 PCG64 |

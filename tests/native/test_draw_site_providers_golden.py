@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import IdentityDomain, derive, seed_bytes_to_int
 from decoy_engine.execution.native._determinism_protocol import (
     DrawSiteProtocolError,
@@ -168,6 +169,9 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.pool_build_faker").pool_seed(_JOB, "first_name", None, None, "h").hex(),
         provider_for("gen.pool_build_faker").faker_seed_int(_JOB, "city", "en_US", "ns", "h"),
     ),
+    "gen.pool_build_faker_keyed": lambda: (
+        provider_for("gen.pool_build_faker_keyed").build_seed(OpaqueBox(_MK * 4)).hex()
+    ),
     "gen.identifier_deterministic": lambda: repr(
         provider_for("gen.identifier_deterministic").draw(
             _JOB, _NS, b"row-1", domain=IdentityDomain()
@@ -266,6 +270,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "gen.identifier_deterministic": "81a00a6fdfd16336fdc5364bf6eb4412dcd8b450fbab27ff544462b38d20902e",
     "gen.identifier_nondeterministic": "f45f9e4a39ae8d18062a4e51187b3ca9a58f706ce2380c2bb57bd2c86d5887b6",
     "gen.null_probability": "b73024fefa1fe793af5aee4905dc07f9d8d48930cb3f3854f04531e6579b20ad",
+    "gen.pool_build_faker_keyed": "0ddfdfa6d0115365a158d722dfce7d93151dfc98c8770df6338c83663877ca1e",
     "gen.pool_build_faker": "5647a06090b261df876dbeb77d0318bcf2638877dc76093c6806fd69c117873f",
     "gen.pool_deterministic": "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7",
     "gen.pool_nondeterministic": "7f41927c15f30adce869369f6503fa9ba3a706d26fa51625361defa621e3576e",
@@ -301,4 +306,4 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 # Re-captured for GEN-NONFAKER-DRAWS S1: the four computed-draw providers join the registry.
 # Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
 # Re-captured for GEN-NONFAKER-DRAWS S3: the gen.computed_draw provider joins the registry.
-_GOLDEN_REGISTRY = "60dbe5d3ea2b52c18ca19bdd031ac357081c2f9fdde99d80d2c2178c220b1ed3"
+_GOLDEN_REGISTRY = "0182e78b700d77e697685799dc2942ba46f110ed452578401919a3d9daa4f2b9"
