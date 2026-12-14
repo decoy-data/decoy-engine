@@ -8,9 +8,16 @@ from typing import Any
 
 import pytest
 
+from decoy_engine.execution._strategies._faker import FakerStrategyHandler
+from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests.acceptance.mask_value_keyed._cases import CASES, TYPED_SOURCES, Case, case_params
-from tests.acceptance.mask_value_keyed._delivery import Delivered, DeliveryError, run_case
+from tests.acceptance.mask_value_keyed._delivery import (
+    Delivered,
+    DeliveryError,
+    refusal,
+    run_case,
+)
 from tests.acceptance.mask_value_keyed._expect import (
     BASE_DELIVERY_REFUSALS,
     BASE_POST_VALIDATION_REFUSALS,
@@ -94,20 +101,17 @@ def test_at3_typed_source_delivers(
     keys = [values[0], values[1], values[0], None, values[-1]]
     if case.family == "CAT" and kind == "integer":
         # An integer column with a null is refused before any draw, on every route.
-        with pytest.raises(Exception) as info:
-            run_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
-        assert getattr(info.value, "code", None) == "null_bearing_int_unsupported"
+        exc = refusal(lambda: run_case(case, "whole", tmp_path, keys=keys, key_type=arrow))
+        assert getattr(exc, "code", None) == "null_bearing_int_unsupported", repr(exc)[:200]
         return
     refused = BASE_DELIVERY_REFUSALS.get((case.id, kind))
     if refused is not None:
-        with pytest.raises(Exception) as info:
-            run_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
-        assert getattr(info.value, "code", None) == refused
+        exc = refusal(lambda: run_case(case, "whole", tmp_path, keys=keys, key_type=arrow))
+        assert getattr(exc, "code", None) == refused, repr(exc)[:200]
         return
+    # Both deliveries finish, and a recorded baseline refusal is checked, before the mark: the
+    # strict xfail then covers only the value comparison, never a delivery defect.
     delivered = run_case(case, "whole", tmp_path / "d", keys=keys, key_type=arrow)
-    expect(request, "AT-3-typed", f"{case.id}-{kind}")
-    _by_key(delivered)
-    assert delivered.values()[0] == delivered.values()[2]
     refused = BASE_POST_VALIDATION_REFUSALS.get((case.id, kind))
     if refused is not None:
         # The cardinality scan crashes on the source type, so the product validation reports a
@@ -118,6 +122,9 @@ def test_at3_typed_source_delivers(
             )
     else:
         run_case(case, "whole", tmp_path / "pv", keys=keys, key_type=arrow, post_validation=True)
+    expect(request, "AT-3-typed", f"{case.id}-{kind}")
+    _by_key(delivered)
+    assert delivered.values()[0] == delivered.values()[2]
 
 
 @pytest.mark.parametrize(
@@ -130,9 +137,9 @@ def test_at3_a_neighbor_null_does_not_change_a_delivered_value(
     surviving row must not move, so the comparison is of values, not of key bytes."""
     values, arrow = case.keys("integer", 1)
     alone = run_case(case, "whole", tmp_path / "b", keys=[values[0]], key_type=arrow)
-    expect(request, "AT-3-neighbor", case.id)
-    # A run that refuses the widened key is as wrong as one that delivers another value.
+    # The null-bearing run is a delivery too: a leak beside a null fails here, outside the mark.
     with_null = run_case(case, "whole", tmp_path / "a", keys=[values[0], None], key_type=arrow)
+    expect(request, "AT-3-neighbor", case.id)
     for target in case.targets:
         assert with_null.values(target)[0] == alone.values(target)[0]
 
@@ -176,3 +183,57 @@ def test_at8_one_to_one_on_surviving_pairs(
     expect(request, "AT-8", case.id)
     pairs = {(k, v) for k, v in zip(delivered.keys, delivered.values(), strict=True) if k}
     assert len({k for k, _ in pairs}) == len({v for _, v in pairs}) == len(pairs)
+
+
+class _MarkRecorder:
+    """Stands in for `request`: records the xfail marks a test applies, applies none."""
+
+    def __init__(self) -> None:
+        self.marks: list[Any] = []
+
+    def applymarker(self, mark: Any) -> None:
+        self.marks.append(mark)
+
+
+def _leak_when(monkeypatch: pytest.MonkeyPatch, handler: Any, leaks: Any) -> None:
+    """Make `handler.run` return its input column unmasked on the calls where `leaks(df, n)`."""
+    real = handler.run
+    calls = {"n": 0}
+
+    def run(self: Any, df: Any, column: str, *rest: Any) -> Any:
+        calls["n"] += 1
+        before = df[column].copy()
+        out, warnings = real(self, df, column, *rest)
+        if leaks(df, calls["n"]):
+            out[column] = before
+        return out, warnings
+
+    monkeypatch.setattr(handler, "run", run)
+
+
+def test_a_leak_only_beside_a_null_fails_before_the_xfail_mark(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """T2 for AT-3 neighbor: the null-bearing delivery runs outside the mark, so a source restored
+    only there is a FAILED test (a DeliveryError with no xfail applied), never an expected one."""
+    _leak_when(monkeypatch, FormulaStrategyHandler, lambda df, _n: bool(df["fl"].isna().any()))
+    marks = _MarkRecorder()
+    with pytest.raises(DeliveryError, match="Rule A"):
+        test_at3_a_neighbor_null_does_not_change_a_delivered_value(
+            CASES["FD-len"],
+            marks,
+            tmp_path,  # type: ignore[arg-type]
+        )
+    assert marks.marks == []
+
+
+def test_a_leak_only_in_the_post_validation_run_fails_before_the_xfail_mark(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """T2 for AT-3 typed: the post-validation delivery runs outside the mark."""
+    _leak_when(monkeypatch, FakerStrategyHandler, lambda _df, n: n >= 2)
+    marks = _MarkRecorder()
+    case = CASES["U"]
+    with pytest.raises(DeliveryError, match="Rule A"):
+        test_at3_typed_source_delivers(case, "integer", marks, tmp_path)  # type: ignore[arg-type]
+    assert marks.marks == []

@@ -11,22 +11,34 @@ from decoy_engine.errors import ConfigError
 from tests.acceptance.mask_value_keyed._cases import Case, case_params
 from tests.acceptance.mask_value_keyed._delivery import ROUTES, Delivered, run_case
 from tests.acceptance.mask_value_keyed._expect import expect
+from tests.acceptance.mask_value_keyed._routes import assert_route, expect_decline
 
 
 def _by_key(d: Delivered) -> dict[str, dict[Any, Any]]:
     return {t.label: d.by_key(t) for t in d.case.targets}
 
 
-def _run(case: Case, route: str, tmp: Path, **kwargs: Any) -> Delivered:
-    """`run_case`, except that a route that declines the job is a recorded skip: a skipped backend
-    gives no passing evidence, and the reason names the decline code."""
+def _run(case: Case, route: str, tmp: Path, **kwargs: Any) -> Delivered | None:
+    """`run_case` on a forced route. A decline must be the one `DECLINES` lists for that route and
+    case, and then the cell returns None; any other outcome fails, so a supported case that a
+    route newly declines never becomes a skip."""
     try:
-        return run_case(case, route, tmp, **kwargs)
+        delivered = run_case(case, route, tmp, **kwargs)
     except ConfigError as exc:
         if "not out-of-core-compatible" not in str(exc):
             raise
-        reason = str(exc).split("(")[-1].split(")")[0]
-        pytest.skip(f"{route} declines {case.id}: {reason}")
+        expect_decline(route, case.id, exc)
+        return None
+    expect_decline(route, case.id, None)
+    return delivered
+
+
+def _supported(case: Case, route: str, tmp: Path, **kwargs: Any) -> Delivered:
+    """A cell that needs the route to take the job: the decline table must not list it."""
+    delivered = _run(case, route, tmp, ledger=True, **kwargs)
+    assert delivered is not None
+    assert_route(delivered, route)
+    return delivered
 
 
 def _pool_size(size: int) -> Any:
@@ -46,8 +58,8 @@ def _keys(case: Case) -> list[Any]:
 @pytest.mark.parametrize("case", case_params(only=("R",)))
 def test_at4_chunked_equals_whole_frame(case: Case, tmp_path: Path):
     keys = _keys(case)
-    whole = run_case(case, "whole", tmp_path / "w", keys=keys)
-    chunked = run_case(case, "chunked", tmp_path / "c", keys=keys, ledger=True)
+    whole = _supported(case, "whole", tmp_path / "w", keys=keys)
+    chunked = _supported(case, "chunked", tmp_path / "c", keys=keys)
     assert any(r.get("chunked") for r in chunked.records), chunked.records
     assert _by_key(whole) == _by_key(chunked)
 
@@ -58,8 +70,11 @@ def test_at5_route_equals_whole_frame(
     case: Case, route: str, request: pytest.FixtureRequest, tmp_path: Path
 ):
     keys = [k for k in _keys(case) if k is not None]
-    whole = run_case(case, "whole", tmp_path / "w", keys=keys)
+    whole = _supported(case, "whole", tmp_path / "w", keys=keys)
     other = _run(case, route, tmp_path / "r", keys=keys, ledger=True)
+    if other is None:
+        return  # the documented decline of this route, checked by `_run`
+    assert_route(other, route)
     expect(request, f"AT-5-{route}", case.id)
     assert _by_key(whole) == _by_key(other)
 
@@ -70,7 +85,7 @@ def test_at5_other_strategies_deliver_on_the_route(case: Case, route: str, tmp_p
     """Position-drawn strategies are not compared with the whole frame yet (S3 to S6 make them
     value-keyed); each must still deliver on the route, or the route must decline the job."""
     keys = [k for k in _keys(case) if k is not None]
-    _run(case, route, tmp_path, keys=keys, ledger=True)
+    _run(case, route, tmp_path, keys=keys)
 
 
 @pytest.mark.parametrize("route", sorted(ROUTES))
@@ -79,8 +94,8 @@ def test_at7_job_seed_does_not_move_the_output(
     case: Case, route: str, request: pytest.FixtureRequest, tmp_path: Path
 ):
     keys = _keys(case)
-    a = _run(case, route, tmp_path / "a", keys=keys, seed=1)
-    b = _run(case, route, tmp_path / "b", keys=keys, seed=2)
+    a = _supported(case, route, tmp_path / "a", keys=keys, seed=1)
+    b = _supported(case, route, tmp_path / "b", keys=keys, seed=2)
     expect(request, f"AT-7-seed-{route}", case.id)
     assert _by_key(a) == _by_key(b)
 
@@ -96,6 +111,8 @@ def test_at18_set_level_modes_agree_with_the_whole_frame_map(
     small_pool = _pool_size(64)
     whole = run_case(case, "whole", tmp_path / "w", keys=rows, mutate=small_pool)
     other = _run(case, route, tmp_path / "r", keys=rows, mutate=small_pool)
+    if other is None:
+        return
     expect(request, f"AT-18-{route}", case.id)
     assert _by_key(whole) == _by_key(other)
     assert len(set(other.values())) == len(set(keys))

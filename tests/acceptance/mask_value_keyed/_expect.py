@@ -133,8 +133,14 @@ def expect(request: pytest.FixtureRequest, test: str, case_id: str) -> None:
         # which cells fail after delivery (F) and which pass (G).
         request.applymarker(pytest.mark.xfail(strict=False, reason=f"MVK|{test}|{case_id}"))
     elif slice_name is not None:
+        # `raises` keeps a crash, a refusal or a harness error from counting as the expected
+        # failure: only a failed assertion on the delivered values is a recorded base failure.
         request.applymarker(
-            pytest.mark.xfail(strict=True, reason=f"MASK-VALUE-KEYED: {slice_name} fixes {test}")
+            pytest.mark.xfail(
+                raises=AssertionError,
+                strict=True,
+                reason=f"MASK-VALUE-KEYED: {slice_name} fixes {test}",
+            )
         )
 
 

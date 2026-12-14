@@ -17,8 +17,8 @@ hidden by an expected failure.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,13 +33,9 @@ from decoy_engine.profile._readers import LazySource
 from tests import _route_ledger
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.mask_value_keyed._cases import Case, Target, cleartext_forms
+from tests.acceptance.mask_value_keyed._routes import ROUTE_TABLE
 
-ROUTES: dict[str, dict[str, Any]] = {
-    "whole": {"execution_mode": "full_frame"},
-    "chunked": {"auto_chunk_threshold_rows": 1, "chunk_size_rows": 3},
-    "sequential": {"execution_mode": "sequential"},
-    "out_of_core": {"execution_mode": "out_of_core"},
-}
+ROUTES: dict[str, dict[str, Any]] = {name: spec.run_kwargs for name, spec in ROUTE_TABLE.items()}
 
 TABLE = "t"
 _NESTED_KEEP = "KEEP"
@@ -47,6 +43,21 @@ _NESTED_KEEP = "KEEP"
 
 class DeliveryError(AssertionError):
     """A delivered row broke Rule A, Rule B or a shape check. Names the row and target only."""
+
+
+def refusal(call: Callable[[], Any]) -> Exception | None:
+    """Run `call` and return the refusal it raised, or None when it delivered.
+
+    A DeliveryError is the harness's own verdict on a delivery, never a refusal, so it propagates.
+    Callers assert on the returned exception, which keeps an expected failure an AssertionError.
+    """
+    try:
+        call()
+    except DeliveryError:
+        raise
+    except Exception as exc:
+        return exc
+    return None
 
 
 @dataclass
@@ -59,11 +70,11 @@ class Delivered:
 
     def values(self, target: Target | None = None) -> list[Any]:
         """One delivered value per row in source order; a nested leaf gives its first match."""
-        label = (target or self.case.targets[0]).label
+        target = target or self.case.targets[0]
         out = []
         for i in range(len(self.keys)):
-            cell = self.rows[f"r{i:03d}"][label]
-            out.append(cell[0] if isinstance(cell, list) else cell)
+            cell = self.rows[f"r{i:03d}"][target.label]
+            out.append(cell[0] if target.leaf is not None and cell is not None else cell)
         return out
 
     def by_key(self, target: Target | None = None) -> dict[Any, Any]:
@@ -131,11 +142,15 @@ def _config(
     return PipelineConfig.model_validate(raw).model_dump()
 
 
-def job_cleartext(tables: dict[str, pa.Table], case: Case) -> set[Any]:
-    """Every non-null source cell of every masked target, typed and as text. Nested leaves too."""
+def job_cleartext(masked: Sequence[tuple[pa.Table, Target]]) -> set[Any]:
+    """Every non-null source cell of every masked target of the job, typed and as text.
+
+    `masked` pairs each source table with one masked target in it, across all the job's tables,
+    so a key that a parent table publishes unchanged is a leak here too. Nested leaves count.
+    """
     found: set[Any] = set()
-    for target in case.targets:
-        for cell in tables[TABLE].column(target.column).to_pylist():
+    for table, target in masked:
+        for cell in table.column(target.column).to_pylist():
             if cell is None:
                 continue
             if target.leaf is None:
@@ -160,13 +175,31 @@ def _cells(case: Case, target: Target, cell: Any) -> Any:
     return leaves
 
 
-def _check(case: Case, source: pa.Table, out_rows: list[dict[str, Any]]) -> dict[str, Any]:
+_CONTAINERS = (list, tuple, dict, set, frozenset)
+
+
+def _leaked(value: Any, cleartext: set[Any]) -> bool:
+    return value in cleartext or str(value) in cleartext
+
+
+def _leaves(target: Target, cell: Any) -> list[Any]:
+    """The values Rule B judges for one cell. A scalar target delivers a scalar: a container
+    holding a legal value, or an empty one, is the wrong shape and never reaches the predicate."""
+    if target.leaf is None:
+        if isinstance(cell, _CONTAINERS):
+            raise DeliveryError(f"{target.label}: a scalar target delivered a container")
+        return [cell]
+    return list(cell)
+
+
+def _check(
+    case: Case, source: pa.Table, out_rows: list[dict[str, Any]], cleartext: set[Any]
+) -> dict[str, dict[str, Any]]:
     expected = source.column("rid").to_pylist()
     got = [r["rid"] for r in out_rows]
     if sorted(got) != sorted(expected):
         raise DeliveryError(f"row ids differ: expected {len(expected)} got {len(got)}")
     by_rid = {r["rid"]: r for r in out_rows}
-    cleartext = job_cleartext({TABLE: source}, case)
     delivered: dict[str, dict[str, Any]] = {}
     for i, rid in enumerate(expected):
         row = by_rid[rid]
@@ -179,16 +212,36 @@ def _check(case: Case, source: pa.Table, out_rows: list[dict[str, Any]]) -> dict
                 if cell is not None:
                     raise DeliveryError(f"{rid} {target.label}: a null source got a value")
                 continue
-            for value in cell if isinstance(cell, list) else [cell]:
+            for value in _leaves(target, cell):
                 if value is None:
                     raise DeliveryError(f"{rid} {target.label}: a populated source went null")
-                if value in cleartext or str(value) in cleartext:
+                if _leaked(value, cleartext):
                     raise DeliveryError(
                         f"{rid} {target.label}: Rule A, a source value was delivered"
                     )
                 if not case.allowed(target, value):
                     raise DeliveryError(f"{rid} {target.label}: Rule B, a value outside the domain")
     return delivered
+
+
+def _check_companion(
+    table_name: str,
+    target: Target,
+    source: pa.Table,
+    out_rows: list[dict[str, Any]],
+    cleartext: set[Any],
+) -> None:
+    """Rule A on a masked column the case does not own (the relationship's two ends): the row
+    count holds, nulls stay null, populated cells are delivered and none is a source value."""
+    src = source.column(target.column).to_pylist()
+    out = [r[target.column] for r in out_rows]
+    label = f"{table_name}.{target.column}"
+    if len(out) != len(src):
+        raise DeliveryError(f"{label}: expected {len(src)} rows, got {len(out)}")
+    if sum(v is None for v in src) != sum(v is None for v in out):
+        raise DeliveryError(f"{label}: the null count moved")
+    if any(v is not None and _leaked(v, cleartext) for v in out):
+        raise DeliveryError(f"{label}: Rule A, a source value was published")
 
 
 def _read_output(result: Any, tmp: Path, route: str, name: str) -> list[dict[str, Any]]:
@@ -250,13 +303,16 @@ def run_case(
             "dim": LazySource(path=tmp / "dim.parquet"),
         }
         kwargs["sink"] = ParquetTransactionalSink(tmp / "published")
-    records: list[dict[str, Any]] = []
-    ledger_dir = tmp / "ledger"
-    previous = os.environ.get(_route_ledger.LEDGER_ENV)
-    if ledger:
-        os.environ[_route_ledger.LEDGER_ENV] = str(ledger_dir)
-        _route_ledger.install()
-    try:
+    companions: list[tuple[str, pa.Table, Target]] = []
+    if with_fk:
+        companions = [
+            (table_name, source, Target("fk")),
+            ("dim", pq.read_table(tmp / "dim.parquet"), Target("k")),
+        ]
+    masked = [(source, t) for t in case.targets] + [(tb, t) for _, tb, t in companions]
+    cleartext = job_cleartext(masked)
+    scope = _route_ledger.capture(tmp / "ledger") if ledger else nullcontext([])
+    with scope as records:
         result = run_pipeline(
             config,
             sources=sources,
@@ -265,20 +321,9 @@ def run_case(
             post_validation=post_validation,
             **kwargs,
         )
-    finally:
-        if ledger:
-            _route_ledger.uninstall()
-            if previous is None:
-                os.environ.pop(_route_ledger.LEDGER_ENV, None)
-            else:
-                os.environ[_route_ledger.LEDGER_ENV] = previous
-    if ledger:
-        records = [
-            json.loads(line)
-            for f in ledger_dir.glob("*.jsonl")
-            for line in f.read_text().splitlines()
-        ]
-    rows = _check(case, source, _read_output(result, tmp, route, table_name))
+    rows = _check(case, source, _read_output(result, tmp, route, table_name), cleartext)
+    for name, table, target in companions:
+        _check_companion(name, target, table, _read_output(result, tmp, route, name), cleartext)
     if post_validation:
         distinct = {k for k in key_list if k is not None}
         _product_validation(case, result, len(distinct), table_name)

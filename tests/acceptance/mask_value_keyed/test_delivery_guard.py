@@ -121,3 +121,51 @@ def test_a_value_outside_the_domain_fails_rule_b(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(FormulaStrategyHandler, "run", run)
     with pytest.raises(DeliveryError, match="Rule B"):
         run_case(CASES["FD"], "whole", tmp_path, keys=_distinct(CASES["FD"]))
+
+
+def test_a_parent_key_restored_in_a_published_table_fails_rule_a(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Rule A covers every masked target of the job, not only the case's own column: the
+    relationship parent `dim.k` and the child `t.fk` are masked columns of the same job."""
+    import pyarrow.parquet as pq
+
+    from tests.acceptance.mask_value_keyed import _delivery
+
+    real = _delivery._read_output
+
+    def read(result: Any, tmp: Path, route: str, name: str) -> list[dict[str, Any]]:
+        rows = real(result, tmp, route, name)
+        if name == "dim":
+            restored = pq.read_table(tmp / "dim.parquet").column("k").to_pylist()
+            rows = [{**row, "k": key} for row, key in zip(rows, restored, strict=True)]
+        return rows
+
+    monkeypatch.setattr(_delivery, "_read_output", read)
+    for route in ("sequential", "out_of_core"):
+        with pytest.raises(DeliveryError, match=r"dim\.k: Rule A"):
+            run_case(CASES["R"], route, tmp_path / route, keys=_distinct(CASES["R"]))
+
+
+@pytest.mark.parametrize("shape", ["one_element_list", "empty_list", "tuple"])
+def test_a_container_for_a_scalar_target_fails_the_shape_check(
+    shape: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A categorical cell `["alpha"]` satisfies `allowed` once flattened. The declared target is
+    a scalar, so the container itself is the defect, and an empty one must not skip Rule B."""
+    from tests.acceptance.mask_value_keyed import _delivery
+
+    real = _delivery._read_output
+    wrap = {
+        "one_element_list": lambda v: [v],
+        "empty_list": lambda _v: [],
+        "tuple": lambda v: (v,),
+    }[shape]
+
+    def read(result: Any, tmp: Path, route: str, name: str) -> list[dict[str, Any]]:
+        return [{**row, "v": wrap(row["v"])} for row in real(result, tmp, route, name)]
+
+    monkeypatch.setattr(_delivery, "_read_output", read)
+    case = CASES["CAT-uniform-omitted"]
+    with pytest.raises(DeliveryError, match="container"):
+        run_case(case, "whole", tmp_path, keys=_distinct(case))
