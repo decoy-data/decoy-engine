@@ -25,6 +25,7 @@ __all__ = [
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
+    "is_stamped_default",
     "relationship_namespace_bindings",
     "resolve_allow_collisions",
     "resolve_deterministic",
@@ -104,6 +105,23 @@ def default_namespace(table: str, column: str) -> str:
     namespace and so never share a mapping. A name without either character is unchanged.
     """
     return f"{_escape_part(table)}.{_escape_part(column)}"
+
+
+def is_stamped_default(table: str, column: Mapping[str, Any]) -> bool:
+    """Whether a `faker` column of `table` carries the namespace validation stamps by default.
+
+    Validation writes `<table>.<column>` into a value-keyed faker that named no namespace,
+    before any saved profile is known. A dump cannot tell that stamp from the same text written
+    by hand, and the default is plain text a user can write too, so both read as a default. The
+    registry lets a namespace bound by a profile outrank it; any other written namespace keeps
+    its conflict check.
+    """
+    name = column.get("name")
+    return (
+        column.get("strategy") == "faker"
+        and isinstance(name, str)
+        and column.get("namespace") == default_namespace(table, name)
+    )
 
 
 def declared_namespace_bindings(

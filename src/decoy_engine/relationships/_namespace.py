@@ -33,7 +33,11 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.config import classify_table_kinds
-from decoy_engine.contracts.value_keyed import composite_member_names, declared_namespace_bindings
+from decoy_engine.contracts.value_keyed import (
+    composite_member_names,
+    declared_namespace_bindings,
+    is_stamped_default,
+)
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._types import Profile, Relationship
 
@@ -298,6 +302,9 @@ def build_namespace_registry(
                 # namespaces-block entry. Check for conflict, then register.
                 existing = column_owner.get(key)
                 if existing is not None and existing != explicit_ns:
+                    if is_stamped_default(table_name, col_entry):
+                        # A default yields to the namespace a profile or block bound.
+                        continue
                     _raise_ambiguity(table_name, (col_name,), sorted({existing, explicit_ns}))
                 if existing is None:
                     column_owner[key] = explicit_ns
