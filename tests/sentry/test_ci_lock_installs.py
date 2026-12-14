@@ -554,7 +554,7 @@ def test_mac_exemption_is_exactly_one_job() -> None:
         if is_mac_gate(n, j, job)
     ]
     assert exempt == [("gate-selfhosted.yml", "gate")], exempt
-    mac = ["self-hosted", "decoy-gate"]
+    mac = ["self-hosted", "decoy-gate", "Linux"]
     boot = "bash scripts/dev/bootstrap.sh"
     on_gate = _wf(boot, name_job="gate", runs_on=mac)
     assert not any("outside" in f for f in scan_workflow(on_gate, name="gate-selfhosted.yml"))
