@@ -443,11 +443,19 @@ def _check_namespace_name(namespace: str, table: str, columns: tuple[str, ...]) 
     """Refuse an empty or whitespace namespace name: it would bind columns to no real scope."""
     if namespace.strip():
         return
-    blank = config_refusal(
-        config_root_position("tables", Name(table), "columns", Name(columns[0]), "namespace"),
-        Problem.EMPTY,
-        hint="Give the namespace a non-empty name",
-    )
+    # A direct caller can bind a relationship with no columns; the refusal then names the table.
+    if columns:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "columns", Name(columns[0]), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
+    else:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
     raise_bare(refusal_error(reasons.config.NAMESPACE_MISSING, blank))
 
 

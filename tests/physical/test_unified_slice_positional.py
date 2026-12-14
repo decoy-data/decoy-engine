@@ -105,7 +105,8 @@ VARIANTS: list[tuple[str, Callable[[], dict[str, Any]], str]] = [
     ("cat_weighted", lambda: cat_col(weighted=True), CATEGORICAL_OP),
     ("faker_ns", lambda: nd_faker(), FAKER_OP),
     ("faker_no_ns", lambda: nd_faker(namespace=None), FAKER_OP),
-    ("faker_empty_ns", lambda: nd_faker(namespace=""), FAKER_OP),
+    # A blank namespace is refused at plan compile (test_profile_bound_namespace.py), so it is not
+    # an admitted shape here.
 ]
 VARIANT_PARAMS = [pytest.param(build, op, id=vid) for vid, build, op in VARIANTS]
 
