@@ -218,7 +218,7 @@ class TestDeterministicMode:
         # workers that imported on opposite sides of New Year by rewriting that default.
         from mimesis.providers.date import Datetime
 
-        spec = ProviderSpec(locale="en_US", deterministic=False, seed=SEED)
+        spec = _seeded()
 
         def build(year: int) -> list[object]:
             original = Datetime.date.__defaults__
