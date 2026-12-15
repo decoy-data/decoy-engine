@@ -39,22 +39,22 @@ TRIAGED: dict[tuple[str, str], str] = {
         "the value-keyed faker default never reached a release, so no released call fails; the entry removes a failure the unreleased default had"
     ),
     ("0.28.17", "- An orphan foreign key under `orphan_policy: remap` is mask"): (
-        "the Breaking bullet on the value-keyed faker default and the foreign-key pair refusal covers the changed keys; the pair refusal on the sequential and pandas routes is a new check on orphan remap only"
+        "the Breaking bullet on `orphan_policy: remap` on the sequential and pandas routes covers the pair refusals and the required parent"
     ),
     ("0.28.17", "- A key column that mixes classes (a naive and a zone-aware "): (
-        "the mixed-class key refusal replaces keying by the first value on the value-keyed default, which never reached a release"
+        "the Breaking bullet on `derive_validated_indices` without a kernel and mixed-class key columns covers it"
     ),
     ("0.28.17", "- The key pair check now runs at one choke point that both o"): (
-        "the pair check belongs to the orphan remap refusals covered by the foreign-key bullets; the missing-parent refusal applies to the new keyed remap path only"
+        "the Breaking bullet on `orphan_policy: remap` on the sequential and pandas routes names the pair refusals and the missing parent"
     ),
     ("0.28.17", "- The module-level `run_sequential` and the physical driver "): (
         "both functions are internal entry points, not a consumer surface; no public call changes"
     ),
     ("0.28.17", "- Chunked and stream foreign-key keys follow the same pair r"): (
-        "the Breaking bullet on run_mask_pipeline_chunked and run_pipeline with execution_mode stream covers it"
+        "the Breaking bullet on run_mask_pipeline_chunked and run_pipeline with execution_mode stream, qualified by remap policy, covers it"
     ),
     ("0.28.17", "- On the out-of-core route a `float`/`int`, `float`/`decimal"): (
-        "the same foreign-key pair refusals the Breaking bullet covers, reported by the earlier key-hashing check with an existing code; nothing is published"
+        "the same foreign-key pair refusals the Breaking bullet covers, reported by the parent column key-hashing refusal (float_canonicalization_unsupported or timezone_naive_datetime) that fires first; nothing is published"
     ),
     ("0.28.17", "A masking `faker` rule that omits `deterministic` (with `car"): (
         "the Breaking bullet on the top-level faker rule and the mask secret covers it"
@@ -66,7 +66,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "new helpers that nothing calls yet; the refusals apply only to those helpers"
     ),
     ("0.28.17", "A record kind can list exact older payload tags it still rea"): (
-        "a new opt-in field on KindSpec that no kind uses yet; any other tag is refused as before"
+        "a new opt-in field on KindSpec; only the evidence kind lists an alias in this release (cli-local-1, read-only), covered by the evidence Breaking bullet, and any other tag is refused as before"
     ),
     ("0.28.17", "Three pending runtime reasons for masking draws that would d"): (
         "new registered reason codes that nothing raises yet, so no existing call changes"
