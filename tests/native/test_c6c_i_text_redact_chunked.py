@@ -80,11 +80,7 @@ def _assert_span_evidence(
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
     assert col["planned_backend"] == "rust_companion"
-    held = values if rows is None else rows
-    expected = None
-    if held:
-        expected = "rust_companion" if splice_compiled(values) else "arrow_python"
-    assert col.get("executed_backend") == expected
+    assert col.get("executed_backend") == splice_backend(values, rows=rows)
     assert evidence.compiled_kernel_executed is splice_compiled(values)
 
 

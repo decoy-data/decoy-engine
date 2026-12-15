@@ -68,7 +68,7 @@ def _assert_text_redact_evidence(
         operator=OPERATOR,
         compiled=splice_compiled(values),
         planned=RUST_COMPANION,
-        executed=splice_backend(values if rows is None else rows),
+        executed=splice_backend(values, rows=rows),
         calls=calls,
         table="t",
         columns=["s"],
