@@ -44,9 +44,9 @@ from decoy_engine.fileaccess import (
     MEMORY_ERROR_PATTERNS,
     _osflags,
     handed_stage_dir,
+    host_is_darwin,
     is_memory_failure,
 )
-from decoy_engine.fileaccess._fdtree import _HOST  # the one censused `sys.platform` read
 from decoy_engine.internal.env_flags import env_flag
 from decoy_engine.reasons import ReasonRecord
 from decoy_engine.validation_result import CODES
@@ -187,7 +187,7 @@ _MIB = 1024 * 1024
 
 def ru_maxrss_to_mb(ru_maxrss: int) -> float:
     """`ru_maxrss` in MB. getrusage(2) on macOS reports bytes; Linux and the BSDs report KiB."""
-    return ru_maxrss / (_MIB if _HOST == "darwin" else 1024.0)
+    return ru_maxrss / (_MIB if host_is_darwin() else 1024.0)
 
 
 def peak_rss_mb() -> float:

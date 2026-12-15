@@ -50,6 +50,7 @@ from decoy_engine.fileaccess._fdtree import (
     DESCRIPTOR_NAME,
     RESERVED_MEMBER_NAMES,
     STAGE_MARKER,
+    host_is_darwin,
     stage_entries,
 )
 from decoy_engine.fileaccess._local import (
@@ -244,6 +245,7 @@ __all__ = [
     "entry_point",
     "forbid_ambient",
     "handed_stage_dir",
+    "host_is_darwin",
     "installed",
     "is_ambient",
     "is_conversion_memory_failure",

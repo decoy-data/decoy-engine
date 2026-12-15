@@ -539,13 +539,13 @@ def _fake_rusage(monkeypatch: pytest.MonkeyPatch, value: int) -> None:
 
 @pytest.mark.usefixtures("no_proc_status")
 def test_macos_ru_maxrss_is_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(common, "_HOST", "darwin")
+    monkeypatch.setattr(common, "host_is_darwin", lambda: True)
     _fake_rusage(monkeypatch, 160 * 1024 * 1024)
     assert common.peak_rss_mb() == 160.0
 
 
 @pytest.mark.usefixtures("no_proc_status")
 def test_linux_ru_maxrss_is_kibibytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(common, "_HOST", "linux")
+    monkeypatch.setattr(common, "host_is_darwin", lambda: False)
     _fake_rusage(monkeypatch, 160 * 1024)
     assert common.peak_rss_mb() == 160.0
