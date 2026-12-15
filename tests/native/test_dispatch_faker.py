@@ -674,7 +674,7 @@ def _run_with_key(config: dict, source: pa.Table, key_provider: SecretKeyProvide
 
 @_NEEDS_COMPANION
 @pytest.mark.parametrize("batch_size", [1, 3, 7])
-def test_mask_key_only_changes_selection_not_pool_identity(batch_size: int) -> None:
+def test_mask_key_changes_value_keyed_pool_identity_and_selection(batch_size: int) -> None:
     config = _config(_faker_column())
     source = _source(n=9)
 
@@ -698,15 +698,16 @@ def test_mask_key_only_changes_selection_not_pool_identity(batch_size: int) -> N
     result_b = pa.concat_tables(chunks).combine_chunks()
     identity_b = set(cache2._entries)
 
-    # Same pool identity (build stays on job_seed, unaffected by mask_key)...
-    assert identity_a == identity_b
-    # ...but different deterministic selections (select_seed = mask_key).
+    # A value-keyed faker pool builds from a seed derived from the mask key
+    # (MASK-VALUE-KEYED S1b, compatibility-contract.md), so a new key is a new pool...
+    assert identity_a != identity_b
+    # ...and the selections differ too.
     assert result_a.column("FIRST").to_pylist() != result_b.column("FIRST").to_pylist()
 
 
 @_NEEDS_COMPANION
 @pytest.mark.parametrize("cache_state", ["cold", "warm"])
-def test_job_seed_only_changes_pool_identity_and_build(cache_state: str) -> None:
+def test_job_seed_alone_keeps_value_keyed_pool_and_output(cache_state: str) -> None:
     config_a = _config(_faker_column(), seed=111)
     config_b = _config(_faker_column(), seed=222)
     source = _source(n=9)
@@ -715,15 +716,16 @@ def test_job_seed_only_changes_pool_identity_and_build(cache_state: str) -> None
     cache_a = shared_cache if shared_cache is not None else PoolCache()
     cache_b = shared_cache if shared_cache is not None else PoolCache()
 
-    _run_native(config_a, source, batch_size=3, pool_cache=cache_a)
-    before = dict((cache_b if cache_state == "warm" else cache_a)._entries)
-    _run_native(config_b, source, batch_size=3, pool_cache=cache_b)
-    after = dict(cache_b._entries)
+    result_a = _run_native(config_a, source, batch_size=3, pool_cache=cache_a)[0]
+    before = set(cache_a._entries)
+    result_b = _run_native(config_b, source, batch_size=3, pool_cache=cache_b)[0]
+    after = set(cache_b._entries)
 
-    # A different job_seed resolves a different pool_seed inside identity_for
-    # (S5 spec Sec3.1), so the two configs' pools land on DIFFERENT identity
-    # keys -- the cache grows rather than reusing an entry.
-    assert set(after) - set(before) or len(after) > len(before)
+    # A value-keyed faker pool builds from the mask key, not the job seed
+    # (MASK-VALUE-KEYED S1b), so changing only global_settings.seed reuses the
+    # same pool identity (warm: no new cache entry) and keeps masked output.
+    assert after == before
+    assert result_a.column("FIRST").to_pylist() == result_b.column("FIRST").to_pylist()
 
 
 # ---------------------------------------------------------------------------
