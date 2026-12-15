@@ -62,8 +62,28 @@ class TestNonDeterministicGenerate:
 
 class TestGenerateBatch:
     def test_generate_batch_returns_count_values(self) -> None:
+        """A batch with no seed runs on the job's default seed: `count` real values that replay
+        and equal the explicit-zero batch. A caller that wants fresh values passes
+        `seed=fresh_seed()`."""
         out = _adapter().generate_batch("person_email", spec=_spec(), count=10)
         assert len(out) == 10
+        assert all(isinstance(v, str) and "@" in v for v in out)
+        assert list(out) == list(_adapter().generate_batch("person_email", spec=_spec(), count=10))
+        zero = _spec(seed=b"\x00" * 8)
+        assert list(out) == list(_adapter().generate_batch("person_email", spec=zero, count=10))
+        other = _spec(seed=b"\x00" * 7 + b"\x01")
+        assert list(out) != list(_adapter().generate_batch("person_email", spec=other, count=10))
+
+    def test_generate_batch_without_a_seed_reads_no_entropy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        def boom(_n: int) -> bytes:
+            raise AssertionError("os.urandom was read")
+
+        monkeypatch.setattr(os, "urandom", boom)
+        assert len(_adapter().generate_batch("person_email", spec=_spec(), count=4)) == 4
 
     def test_generate_batch_returns_mostly_distinct_emails(self) -> None:
         """Faker's email pool is wider than 10; expect mostly distinct."""
