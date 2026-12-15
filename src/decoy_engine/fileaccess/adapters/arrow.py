@@ -113,6 +113,17 @@ def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> p
     )
 
 
+def read_memory_parquet(handle: FileHandle) -> pa.Table:
+    """Read the Parquet bytes a handle holds in memory, on the calling thread (apache/arrow#54536).
+
+    Not `read_table(handle)`: that gives Arrow a `BytesIO`, whose Python buffer a pool thread can
+    still hold at interpreter exit. `read_parquet_bytes` copies into Arrow-owned memory first."""
+    # Imported here: the `decoy_engine.io` package init imports this adapter back.
+    from decoy_engine.io.parquet_memory import read_parquet_bytes
+
+    return guarded(handle.display, _strict(handle), read_parquet_bytes, handle.read_all())
+
+
 def _read_single_file(handle: FileHandle, read: Callable[[pa.NativeFile], _T]) -> _T:
     """Close the input even when Arrow retains its scanner or rejects a corrupt footer."""
     with guarded(

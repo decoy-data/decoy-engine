@@ -44,6 +44,7 @@ from decoy_engine.fileaccess import (
     MEMORY_ERROR_PATTERNS,
     _osflags,
     handed_stage_dir,
+    host_is_darwin,
     is_memory_failure,
 )
 from decoy_engine.internal.env_flags import env_flag
@@ -184,6 +185,11 @@ _ABNORMAL_EXIT_MEMORY_MARKERS: tuple[str, ...] = (
 _MIB = 1024 * 1024
 
 
+def ru_maxrss_to_mb(ru_maxrss: int) -> float:
+    """`ru_maxrss` in MB. getrusage(2) on macOS reports bytes; Linux and the BSDs report KiB."""
+    return ru_maxrss / (_MIB if host_is_darwin() else 1024.0)
+
+
 def peak_rss_mb() -> float:
     """This process's true peak RSS in MB. Ported from `fk_memory_probe._peak_rss_mb`.
 
@@ -204,7 +210,7 @@ def peak_rss_mb() -> float:
         pass
     if resource is None:
         raise OSError(errno.ENOSYS, "peak RSS needs the resource module")
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    return ru_maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def apply_mem_cap(cap_bytes: int, rlimit_kind: str) -> None:
