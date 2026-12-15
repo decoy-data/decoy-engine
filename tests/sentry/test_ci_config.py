@@ -101,7 +101,7 @@ def _checkout(job: dict) -> dict:
 
 def test_selfhosted_gate_runs_gates_under_the_shared_lock() -> None:
     _, job = _gate_jobs()
-    assert job["runs-on"] == ["self-hosted", "decoy-gate"]
+    assert job["runs-on"] == ["self-hosted", "decoy-gate", "Linux"]
     assert "timeout-minutes" in job
     assert yaml.safe_load((WORKFLOWS / "gate-selfhosted.yml").read_text())["permissions"] == {
         "contents": "read"

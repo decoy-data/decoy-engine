@@ -72,7 +72,7 @@
   },
   "src/decoy_engine/execution/native/_requirements.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
-   "max": 677
+   "max": 646
   },
   "src/decoy_engine/execution/out_of_core/_budget.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",

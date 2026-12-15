@@ -49,7 +49,6 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,
-    mint_remap_values,
 )
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
@@ -74,6 +73,10 @@ from decoy_engine.execution.out_of_core._stream_join_plan import (
     _read_disabled_optimizers,
     _unordered_join_query,
     _verify_unordered_plan_or_raise,
+)
+from decoy_engine.execution.out_of_core.remap._mint import (
+    mint_remap_values,
+    relation_pairing,
 )
 from decoy_engine.relationships._graph import OrphanPolicy
 
@@ -188,6 +191,8 @@ class StreamFkJoiner:
             masked_types = tuple(
                 relation_schema.field(name).type for name in parent_relation.masked_key_columns
             )
+            # A REMAP pair the allowlist does not admit is refused before any row is read.
+            self._pairing = relation_pairing(parent_relation, edge, child_key_types)
             self._output_types = _resolve_output_types(
                 edge=edge,
                 masked_types=masked_types,
@@ -639,7 +644,10 @@ class StreamFkJoiner:
         # from the raw src columns that rode through the join unchanged. Bounded
         # by the result batch size, never child cardinality.
         keys = [result.column(f"__decoy_src_{idx}") for idx in range(len(self._remap_seeds))]
+        if self._pairing is None:
+            raise AssertionError("remap pairing judged at construction")
         return mint_remap_values(
+            self._pairing,
             keys,
             self._remap_seeds,
             self._job_seed,

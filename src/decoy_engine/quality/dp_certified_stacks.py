@@ -15,7 +15,7 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
             # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
-            "01568ee0296eb6649c48a847f504be40790caefd6627c7f371f58c37a1a1ff94",
+            "e3242949a9d0ecb3905bd184312f0ee7c4155713914652123e1ad24c23e8c443",
             # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
             # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
         }
@@ -65,6 +65,8 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             "502037cad62e1e645a666eb088b0bc9f69fec82d2ac980b0c2d52a2cc707a7f1",
             "c12baeadc1c64e00df81c3d359ec58eaeef24a7d62a02c2d31098c37bfaa5241",
             "f9708482fe4f95139ce9a1272f0110b38b8de83e8d2a567cca5b5f7c1f1ad2bf",
+            # unicodedata2 17.0.1 lock (KEY-ONE E3), engine 0.28.16.
+            "ec701b76a1c985e54335a54e3f0fc5250b617198caed8b842f6a8b1dfdf3190b",
             # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
             # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
             # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.

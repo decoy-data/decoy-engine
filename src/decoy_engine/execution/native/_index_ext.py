@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -163,7 +163,7 @@ class _CompiledIndexKernel:
         derive_index_batch_fn: Callable[..., pa.Array],
         derive_position_index_batch_fn: Callable[..., pa.Array],
     ) -> None:
-        self._derive_index_batch_fn = derive_index_batch_fn
+        self._derive_index_batch_fn = _hash_distinct_values(derive_index_batch_fn)
         self._derive_position_index_batch_fn = derive_position_index_batch_fn
 
     def derive_position_index_batch(
@@ -417,7 +417,13 @@ class _ReferenceIndexDerivation:
     Reuses the shipped normalization (`_array_to_pylist`), null policy
     (`_is_missing`), canonicalizer, and `derive_index`, so output is
     byte-identical by construction while carrying the native contract's
-    mask_key naming and fail-closed guard."""
+    mask_key naming and fail-closed guard.
+
+    `canonicalize` is the source-to-bytes rule (default `_canonicalize_source`); the keyed faker
+    passes `faker_key_bytes`, the one boundary that also keys floats and naive timestamps."""
+
+    def __init__(self, canonicalize: Callable[[Any], bytes] = _canonicalize_source) -> None:
+        self._canonicalize = canonicalize
 
     def derive_position_index_batch(
         self,
@@ -467,12 +473,13 @@ class _ReferenceIndexDerivation:
             first = next((i for i, v in enumerate(pylist) if not _is_missing(v)), None)
             if first is None:
                 return pa.array(out, type=pa.uint64())
+            canonicalize = self._canonicalize
             out[first] = derive_index(
-                mask_key, namespace, _canonicalize_source(pylist[first]), pool_size=pool_size
+                mask_key, namespace, canonicalize(pylist[first]), pool_size=pool_size
             )
             rest = [i for i in range(first + 1, len(pylist)) if not _is_missing(pylist[i])]
             digests = DeriveContext.for_column(mask_key, namespace).derive_sources(
-                namespace, (_canonicalize_source(pylist[i]) for i in rest)
+                namespace, (canonicalize(pylist[i]) for i in rest)
             )
             for i, digest in zip(rest, digests, strict=True):
                 out[i] = int.from_bytes(digest[:8], "big") % pool_size
@@ -482,9 +489,11 @@ class _ReferenceIndexDerivation:
             raise
 
 
-def reference_index_derivation() -> IndexDerivationKernel:
+def reference_index_derivation(
+    canonicalize: Callable[[Any], bytes] = _canonicalize_source,
+) -> IndexDerivationKernel:
     """Return the pure-Python index-derivation reference kernel."""
-    return _ReferenceIndexDerivation()
+    return _ReferenceIndexDerivation(canonicalize)
 
 
 def _uint64_keys(positions: object) -> np.ndarray:
@@ -515,3 +524,34 @@ __all__ = [
     "load_compiled_index_kernel",
     "reference_index_derivation",
 ]
+
+
+# Below this many rows the encode costs more than the hashes it saves.
+_DEDUPE_MIN_ROWS = 1024
+
+
+def _hash_distinct_values(derive: Callable[..., pa.Array]) -> Callable[..., pa.Array]:
+    """`derive` with repeated source values hashed once.
+
+    The index of a value does not depend on its row, so a column with repeats goes to the
+    kernel as its distinct values and the indices are spread back with `take`: same bytes,
+    fewer hashes. Only null-free string and integer columns qualify (Arrow equality is then
+    canonical equality), and only when at least half the rows repeat; anything else keeps
+    the plain call.
+    """
+
+    def derive_distinct(array: pa.Array, **kwargs: object) -> pa.Array:
+        t = array.type
+        plain = pa.types.is_string(t) or pa.types.is_large_string(t)
+        if (
+            not (plain or pa.types.is_integer(t))
+            or array.null_count
+            or len(array) < _DEDUPE_MIN_ROWS
+        ):
+            return derive(array, **kwargs)
+        encoded = array.dictionary_encode()
+        if len(encoded.dictionary) * 2 > len(array):
+            return derive(array, **kwargs)
+        return derive(encoded.dictionary, **kwargs).take(encoded.indices)
+
+    return derive_distinct

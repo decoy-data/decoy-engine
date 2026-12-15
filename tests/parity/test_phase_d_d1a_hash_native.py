@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -67,7 +66,6 @@ _SENSITIVE = "a̖ࢗ"
 # under THROWAWAY_KEY_PROVIDER; the real companion is unavailable here so these skip-guarded
 # tokens are unverified against the kernel.
 _SENSITIVE_NATIVE_TOKEN = "8db248d3f22ce7e8d7faa6ccb6a4ac7d25345afb124f6a09a85c6e827ba1e7e9"
-_SENSITIVE_PYTHON_14_TOKEN = "376687f6c8fada32210019cf0c8063b7021044377c37949395cbae20efc58bc5"
 
 
 def _payload() -> pa.Table:
@@ -202,18 +200,15 @@ def test_native_token_for_a_post_python_version_sequence_is_locked() -> None:
     assert got == [_SENSITIVE_NATIVE_TOKEN, _SENSITIVE_NATIVE_TOKEN]
 
 
-def test_post_python_version_sequence_differs_from_the_python_path() -> None:
-    # Accepted by Cam 2026-10-11: native (Rust, newer tables) is canonical; the Python path
-    # normalizes under its runtime's older Unicode version. Only meaningful while the runtime
-    # predates Unicode 16, where U+0897 gained its combining class.
-    assert tuple(int(p) for p in unicodedata.unidata_version.split(".")) < (16, 0, 0)
+def test_post_python_version_sequence_agrees_on_both_paths() -> None:
+    # Re-decided 2026-12-12 (KEY-ONE E3 review): the Python path normalizes with the pinned
+    # Unicode 17.0.0 data (`unicodedata2`), the version the native crate carries, so a sequence
+    # newer than the interpreter's Unicode version hashes to the native token on both routes.
+    # Before, the Python path used the interpreter's own data and differed.
     table = pa.table({"s": pa.array([_SENSITIVE], pa.string())})
     native = run_chain(table, (("s", column_seed()),)).tables["t"].column("s").to_pylist()
     python = hash_array(table.column("s"), seed=MASK_KEY, namespace=NS).to_pylist()
-    assert native != python
-    assert python == [_SENSITIVE_PYTHON_14_TOKEN] or unicodedata.unidata_version != "14.0.0"
-    # The divergence is the normalization, not the character: the lone codepoint, and the
-    # already-ordered sequence, agree on both paths.
+    assert native == python == [_SENSITIVE_NATIVE_TOKEN]
     agree = pa.table({"s": pa.array(["ࢗ", "a̖ࢗ"], pa.string())})
     got = run_chain(agree, (("s", column_seed()),)).tables["t"].column("s").to_pylist()
     assert got == hash_array(agree.column("s"), seed=MASK_KEY, namespace=NS).to_pylist()

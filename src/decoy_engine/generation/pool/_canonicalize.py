@@ -13,13 +13,13 @@ Per-dtype rules (S5 spec §5.1, stabilised at v2; unchanged through v3):
 
 | dtype family | canonical encoding |
 |--------------|--------------------|
-| str / object | UTF-8 with Unicode NFC normalization |
+| str / object | UTF-8 with Unicode NFC normalization, from the pinned Unicode data (`PINNED_UNICODE_VERSION`) |
 | int (any width, incl. numpy) | length-prefixed signed two's complement, `(bit_length+8)//8` bytes (reserves a sign byte; NOT minimal, see `_encode_int`) |
 | bool | b"\\x00" / b"\\x01" |
 | datetime (tz-aware) | ISO 8601 UTC with "+00:00" offset, UTF-8 |
-| datetime (tz-naive) | HARD ERROR (timezone_naive_datetime) |
+| datetime (tz-naive) | HARD ERROR (timezone_naive_datetime); the keyed faker alone keys them through `faker_key_bytes` below |
 | date | ISO 8601 YYYY-MM-DD UTF-8 |
-| float | HARD ERROR (float_canonicalization_unsupported) per PO call |
+| float | HARD ERROR (float_canonicalization_unsupported) per PO call; the keyed faker alone keys floats through `faker_key_bytes` below |
 | Decimal | UTF-8 of canonical string form |
 | null | HARD ERROR (null_canonicalization_unreachable; nulls preserve upstream) |
 
@@ -33,15 +33,29 @@ rule into the determinism envelope.
 from __future__ import annotations
 
 import numbers
-import unicodedata
+import struct
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pyarrow as pa
+import unicodedata2
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.fk_tokens import epoch_nanoseconds
+from decoy_engine.internal.key_domain import KeyDomain, key_domain
+
+# The Unicode data both routes normalize with. The native companion's normalization crate is
+# locked to this version (tests/parity/test_phase_d_d1a_hash_native.py); the stdlib
+# `unicodedata` follows the interpreter and composes new characters differently, so a keyed
+# faker picked different fakes on the two routes. A moved pin is a determinism change.
+PINNED_UNICODE_VERSION = "17.0.0"
+if unicodedata2.unidata_version != PINNED_UNICODE_VERSION:  # pragma: no cover - install guard
+    raise ImportError(
+        "unicodedata2 does not carry the pinned Unicode data "
+        f"(want {PINNED_UNICODE_VERSION}, found {unicodedata2.unidata_version})"
+    )
 
 
 def _encode_int(n: int) -> bytes:
@@ -120,7 +134,8 @@ def _canonicalize_source(value: Any) -> bytes:
         return value.isoformat().encode("utf-8")
     # Default: string / object dtype. NFC normalization for cross-client
     # input stability.
-    return unicodedata.normalize("NFC", str(value)).encode("utf-8")
+    normalized: str = unicodedata2.normalize("NFC", str(value))
+    return normalized.encode("utf-8")
 
 
 def canonicalize_date_days(days: Any) -> pa.Array:
@@ -130,3 +145,36 @@ def canonicalize_date_days(days: Any) -> pa.Array:
     keys on, so the batch route and the oracle draw the same offset. A caller passes only days a
     date partition has already range-checked."""
     return pa.array(days, type=pa.int32()).cast(pa.date32()).cast(pa.string())
+
+
+# The derivation input of the value-keyed faker draw. A new domain starts with 0xFF, which never
+# starts valid UTF-8 (text, date, Decimal and timezone-aware keys) and would need a ~4 GiB body to
+# start an integer key (`u32be(length) + body`), so no old key can equal a new one.
+_TAG_FLOAT = b"\xff\x01"
+_TAG_NAIVE_TIMESTAMP = b"\xff\x02"
+_QUIET_NAN = bytes.fromhex("7ff8000000000000")
+
+
+def faker_key_bytes(value: Any) -> bytes:
+    """The derivation input of one non-null source value for every value-keyed faker draw.
+
+    The only function that decides faker key bytes. Every domain the hash strategies accept keeps
+    its `_canonicalize_source` bytes, which stay frozen and keep refusing floats and naive
+    timestamps. The faker alone also keys:
+
+    - a float with an integer value (-0.0 is 0), as the integer, so `2.0` and `2` share a fake;
+    - any other float as `FF 01` plus its big-endian binary64 bytes, every NaN as one quiet NaN;
+    - a timezone-naive datetime as `FF 02` plus the integer key of its epoch nanoseconds, so one
+      instant at second, microsecond or nanosecond precision is one key.
+    """
+    domain = key_domain(value)
+    if domain is KeyDomain.FLOAT:
+        number = float(value)
+        if number != number:
+            return _TAG_FLOAT + _QUIET_NAN
+        if number.is_integer():
+            return _encode_int(int(number))
+        return _TAG_FLOAT + struct.pack(">d", number)
+    if domain is KeyDomain.TS_NAIVE:
+        return _TAG_NAIVE_TIMESTAMP + _encode_int(epoch_nanoseconds(value))
+    return _canonicalize_source(value)

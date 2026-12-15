@@ -28,6 +28,7 @@ Per best-practices §6.2 the methodology (use Mimesis, do not reinvent) is cited
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,8 @@ from mimesis import Generic
 from mimesis.locales import Locale
 
 from decoy_engine import reasons
+from decoy_engine.determinism import resolve_generation_seed
+from decoy_engine.generation import DOB_ANCHOR
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -64,6 +67,14 @@ _MIMESIS_PROVIDER_MAP: dict[str, tuple[str, str]] = {
     "address_city": ("address", "city"),
     "address_state": ("address", "state"),
     "address_zip": ("address", "zip_code"),
+}
+
+# Explicit keyword arguments per provider. Mimesis defaults any "latest year" bound to the year
+# the module was imported, so an unpinned call makes output depend on the calendar. Every
+# date-valued provider is pinned to the engine's DOB_ANCHOR instead (masking must be
+# deterministic). `person_dob` is the only date-valued candidate; the rest take no time bound.
+_MIMESIS_CALL_KWARGS: dict[str, dict[str, int]] = {
+    "person_dob": {"start": 2000, "end": DOB_ANCHOR.year - 1},
 }
 
 # Faker-style locale string -> Mimesis Locale. Built defensively: only members
@@ -181,7 +192,7 @@ class MimesisAdapter:
     def _call(self, provider: str, gen: Generic) -> Any:
         attr, method = _MIMESIS_PROVIDER_MAP[provider]
         try:
-            return getattr(getattr(gen, attr), method)()
+            return getattr(getattr(gen, attr), method)(**_MIMESIS_CALL_KWARGS.get(provider, {}))
         except Exception as exc:
             raise AdapterError(
                 code=reasons.provider.CAPABILITY_VIOLATION,
@@ -268,9 +279,10 @@ class MimesisAdapter:
     ) -> Sequence[Any]:
         """Return `count` values. The pool-build hot path (S5).
 
-        When `spec.seed` is set (PoolBuilder passes the derived pool_seed), the
-        Mimesis instance is seeded so the batch is reproducible across processes
-        (parity item 6). `seed=None` stays random (S4 random-by-default).
+        The Mimesis instance is always seeded (PoolBuilder passes the derived pool_seed), so
+        the batch is reproducible across processes (parity item 6). `seed=None` gets the
+        job's default seed, the same values as an explicit zero. A caller that wants fresh
+        values passes `seed=fresh_seed()`.
         """
         if spec.deterministic:
             raise ProviderError(
@@ -281,13 +293,14 @@ class MimesisAdapter:
                 ),
             )
         self._require_known(provider)
+        spec = dataclasses.replace(spec, seed=resolve_generation_seed(spec.seed))
+        assert spec.seed is not None  # noqa: S101 -- resolved on the line above
         mlocale = self._mimesis_locale(spec.locale)
         if mlocale is None:
             requested = spec.locale or self._default_locale
             fallback = self._fallback_for(provider, requested)
             return fallback.generate_batch(provider, spec=spec, count=count)
-        seed_int = int.from_bytes(spec.seed, "big") if spec.seed is not None else None
-        gen = self._generic(mlocale, seed=seed_int)
+        gen = self._generic(mlocale, seed=int.from_bytes(spec.seed, "big"))
         return [self._call(provider, gen) for _ in range(count)]
 
     def capability_matrix(self, provider: str) -> CapabilityMatrix:

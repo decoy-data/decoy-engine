@@ -21,6 +21,7 @@ Cardinality-mode dispatch (S5 §5 + §6 R6 matrix):
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,11 +29,18 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_admitted_native_hash_type
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
-from decoy_engine.generation.pool._errors import GenerationError, raise_uniqueness_impossible
+from decoy_engine.generation.pool._errors import (
+    GenerationError,
+    native_type_not_admitted_error,
+    raise_uniqueness_impossible,
+)
+from decoy_engine.generation.pool._keyed_draw import native_key_array, refuse_mixed_key_column
 from decoy_engine.generation.pool._value_pool import pool_pick
 
 if TYPE_CHECKING:
@@ -80,6 +88,14 @@ def reference_index_kernel() -> IndexDerivationKernel:
     return _REFERENCE_INDEX_KERNEL
 
 
+@cache
+def _faker_reference_kernel() -> IndexDerivationKernel:
+    """The reference derivation over `faker_key_bytes`; it also keys floats and naive timestamps."""
+    from decoy_engine.execution.native._index_ext import reference_index_derivation
+
+    return reference_index_derivation(faker_key_bytes)
+
+
 def validated_index_array(idx: Any, *, expected_len: int, pool_size: int) -> np.ndarray[Any, Any]:
     """Fail-closed checks on the kernel's own result before it indexes a pool.
 
@@ -118,6 +134,10 @@ def validated_index_array(idx: Any, *, expected_len: int, pool_size: int) -> np.
     return idx_np
 
 
+def _is_admitted_array(values: Any) -> bool:
+    return isinstance(values, pa.Array) and is_admitted_native_hash_type(values.type)
+
+
 def derive_validated_indices(
     values: Any,
     *,
@@ -131,11 +151,16 @@ def derive_validated_indices(
     The pool sampler, the faker positional path and windowed_date offsets all draw through here.
 
     Uses `kernel` when given, else the compiled kernel when the native companion is present and
-    the byte-identical reference otherwise. The pool size is refused first, as `derive_index`
-    does, and the kernel's own result is validated before any caller indexes with it.
+    the byte-identical reference otherwise. Without a `kernel` the values must be an Arrow array of
+    a type the compiled kernel admits (`is_admitted_native_hash_type`), whichever kernel runs, so an
+    install without the companion refuses what an install with it refuses. The pool size is
+    refused first, as `derive_index` does, and the kernel's own result is validated before any
+    caller indexes with it.
     """
     try:
         check_pool_size(pool_size)
+        if kernel is None and not _is_admitted_array(values):
+            raise native_type_not_admitted_error()
         chosen = kernel or compiled_index_kernel() or reference_index_kernel()
         # Only a run that resolved a count passes one; other callers keep the kernel's default.
         budget = run_native_threads_budget()
@@ -198,15 +223,11 @@ def derive_pool_indices(
     admitted Arrow types identically to the per-row path (the index KAT).
     """
     try:
+        refuse_mixed_key_column(nonnull_source)
         raw_values = nonnull_source.tolist()
         compiled = compiled_index_kernel()
         if compiled is not None:
-            try:
-                arrow_values: pa.Array | None = pa.Array.from_pandas(nonnull_source)
-            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError, OverflowError):
-                # A magnitude past int64 or a mixed-type object column cannot become
-                # one native Arrow array; the reference handles it over raw values.
-                arrow_values = None
+            arrow_values = native_key_array(nonnull_source)
             if arrow_values is not None:
                 try:
                     return derive_validated_indices(
@@ -227,7 +248,7 @@ def derive_pool_indices(
             mask_key=seed,
             namespace=namespace,
             pool_size=pool_size,
-            kernel=reference_index_kernel(),
+            kernel=_faker_reference_kernel(),
         )
     except BaseException:
         del seed

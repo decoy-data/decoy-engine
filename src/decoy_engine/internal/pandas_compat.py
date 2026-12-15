@@ -146,13 +146,26 @@ def _signed_index_array(array: pa.Array) -> pa.Array:
 
 
 def _needs_recast(arrow_type: pa.DataType, types_mapper: _Mapper | None) -> bool:
-    """A uint64 dictionary the caller's mapper does not claim. The mapper is asked about the source
-    type, so a mapper keyed by it (or `pd.ArrowDtype`) keeps its own conversion. A categorical
-    dtype still goes through the categorical writer, which needs the signed index."""
+    """Whether a uint64 dictionary needs the signed-index recast.
+
+    A mapper claim is read before and after the recast: only `None` both times, or a
+    `pd.ArrowDtype` for the source type (which converts through `__from_arrow__` on both stacks),
+    is accepted. Any other claim would see a different type after the recast, or reach a writer
+    that pyarrow 24 refuses, so it raises `TypeError` with fixed text."""
     if not _has_uint64_index(arrow_type):
         return False
-    claimed = None if types_mapper is None else types_mapper(arrow_type)
-    return claimed is None or isinstance(claimed, pd.CategoricalDtype)
+    if not types_mapper:  # pyarrow tests the mapper by truth, not identity
+        return True
+    claimed = types_mapper(arrow_type)
+    if isinstance(claimed, pd.ArrowDtype):
+        return False
+    signed = pa.dictionary(pa.int64(), arrow_type.value_type, arrow_type.ordered)
+    if claimed is None and types_mapper(signed) is None:
+        return True
+    raise TypeError(
+        "types_mapper must return None or a pandas ArrowDtype for a "
+        "dictionary column with uint64 indices"
+    )
 
 
 def _signed_dictionary_indices(
@@ -162,10 +175,10 @@ def _signed_dictionary_indices(
 
     pandas keeps no Arrow index type in a categorical, so the result is the same on every pyarrow.
     pyarrow before 26 refuses unsigned 64-bit indices in its categorical writer and 26 converts
-    them; one signed index gives both stacks the same path. A column that `types_mapper` claims for
-    the source type is left as it is. Values and nulls are untouched, and a dictionary nested in a
-    list or struct already converts on both, so there is no recursion. Data with no such column is
-    returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast is
+    them; one signed index gives both stacks the same path. A column whose `types_mapper` claim is
+    a `pd.ArrowDtype` for the source type is left as it is; any other claim raises `TypeError`.
+    Values and nulls are untouched, and a dictionary nested in a list or struct already converts on
+    both, so there is no recursion. Data with no such column is returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast is
     classified like any conversion failure."""
     if isinstance(data, pa.Table):
         for position, field in enumerate(data.schema):

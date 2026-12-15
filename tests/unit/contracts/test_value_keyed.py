@@ -7,8 +7,12 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from decoy_engine.config import ColumnConfig
-from decoy_engine.contracts.value_keyed import resolve_deterministic
+from decoy_engine.config import ColumnConfig, PipelineConfig
+from decoy_engine.contracts.value_keyed import (
+    composite_member_names,
+    default_namespace,
+    resolve_deterministic,
+)
 from decoy_engine.secret_providers import secret_requirements_for_config
 
 
@@ -20,9 +24,51 @@ def _faker(**extra: Any) -> dict[str, Any]:
     return {"name": "first_name", "strategy": "faker", "provider": "person_first_name", **extra}
 
 
-@pytest.mark.parametrize("column", [{}, {"deterministic": None}, {"strategy": "faker"}])
-def test_omitted_or_null_flag_is_false(column: dict[str, Any]) -> None:
+@pytest.mark.parametrize(
+    "column",
+    [
+        {},
+        {"deterministic": None},
+        {"strategy": "hash"},
+        {"strategy": "faker", "cardinality_mode": "unique"},
+        {"strategy": "faker", "cardinality_mode": "match_source_cardinality"},
+        {"strategy": "faker", "cardinality_mode": "scale_source_cardinality"},
+        {"strategy": "nested"},
+    ],
+)
+def test_omitted_or_null_flag_is_false_unless_a_reuse_faker(column: dict[str, Any]) -> None:
     assert resolve_deterministic(column) is False
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        {"strategy": "faker"},
+        {"strategy": "faker", "deterministic": None},
+        {"strategy": "faker", "cardinality_mode": "reuse"},
+    ],
+)
+def test_omitted_flag_on_a_reuse_faker_is_true(column: dict[str, Any]) -> None:
+    assert resolve_deterministic(column) is True
+
+
+def test_a_composite_member_keeps_the_position_default() -> None:
+    column = {"name": "first_name", "strategy": "faker"}
+    assert resolve_deterministic(column, {"first_name", "last_name"}) is False
+    assert resolve_deterministic(column, {"last_name"}) is True
+
+
+def test_a_written_false_beats_the_default() -> None:
+    assert resolve_deterministic({"strategy": "faker", "deterministic": False}) is False
+
+
+def test_composite_members_include_a_column_only_a_peer_names() -> None:
+    columns = [
+        {"name": "a", "coherent_with": ["b"]},
+        {"name": "b"},
+        {"name": "c"},
+    ]
+    assert composite_member_names(columns) == {"a", "b"}
 
 
 @pytest.mark.parametrize("value", [True, False, "true", "false", "yes", "no", "on", "off", 1, 0])
@@ -40,7 +86,7 @@ def test_a_value_the_schema_refuses_reads_as_its_truthiness(value: Any) -> None:
 
 def test_validation_keeps_a_plain_bool_and_refuses_null() -> None:
     omitted = ColumnConfig.model_validate({"name": "c", "strategy": "faker"})
-    assert omitted.deterministic is False
+    assert omitted.deterministic is False  # the column model alone does not know its table
     assert omitted.model_dump()["deterministic"] is False
     with pytest.raises(ValidationError):
         ColumnConfig.model_validate({"name": "c", "strategy": "faker", "deterministic": None})
@@ -57,8 +103,9 @@ def test_allow_collisions_is_not_folded_into_the_stored_flag() -> None:
 @pytest.mark.parametrize(
     ("column", "keyed"),
     [
-        (_faker(), False),
-        (_faker(deterministic=None), False),
+        (_faker(), True),
+        (_faker(deterministic=None), True),
+        (_faker(cardinality_mode="unique"), False),
         (_faker(deterministic=False), False),
         (_faker(deterministic="false"), False),
         (_faker(deterministic=True, namespace="n"), True),
@@ -90,17 +137,103 @@ def test_dumps_keep_an_omitted_flag_out_of_the_sparse_dump(
 def test_raw_and_validated_requirements_agree_for_string_spellings(spelling: str) -> None:
     for flag in ("deterministic", "allow_collisions"):
         raw = _config(_faker(namespace="n", **{flag: spelling}))
-        validated = {
-            "tables": [
-                {
-                    "name": "people",
-                    "columns": [
-                        ColumnConfig.model_validate(raw["tables"][0]["columns"][0]).model_dump()
-                    ],
-                }
-            ]
+        full = {
+            "version": 2,
+            "global_settings": {},
+            "sources": {
+                "people": {"type": "file", "format": "csv", "has_header": True, "path": "in.csv"}
+            },
+            **raw,
+            "targets": {"people": {"type": "file", "format": "csv", "path": "out.csv"}},
         }
+        validated = PipelineConfig.model_validate(full).model_dump()
         assert secret_requirements_for_config(raw) == secret_requirements_for_config(validated), (
             flag,
             spelling,
         )
+
+
+def test_validation_stamps_the_default_and_the_namespace() -> None:
+    full = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            "people": {"type": "file", "format": "csv", "has_header": True, "path": "in.csv"}
+        },
+        "tables": [
+            {"name": "people", "columns": [_faker(), _faker(name="c2", cardinality_mode="unique")]}
+        ],
+        "targets": {"people": {"type": "file", "format": "csv", "path": "out.csv"}},
+    }
+    first, second = PipelineConfig.model_validate(full).model_dump()["tables"][0]["columns"]
+    assert (first["deterministic"], first["namespace"]) == (True, "people.first_name")
+    assert (second["deterministic"], second["namespace"]) == (False, None)
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "expected"),
+    [
+        ("people", "first_name", "people.first_name"),
+        ("sales.eu", "name", "sales\\.eu.name"),
+        ("sales", "eu.name", "sales.eu\\.name"),
+        ("a\\", "b", "a\\\\.b"),
+        ("a", "\\.b", "a.\\\\\\.b"),
+    ],
+)
+def test_default_namespace_escapes_dots_and_backslashes(
+    table: str, column: str, expected: str
+) -> None:
+    """A plain name keeps `<table>.<column>`; a dot or backslash inside a name is escaped."""
+    assert default_namespace(table, column) == expected
+
+
+def test_default_namespace_is_injective_over_dotted_names() -> None:
+    """Table `sales.eu` + column `name` and table `sales` + column `eu.name` get two namespaces."""
+    names = ["a", "a.b", "a\\", "b", "b.c", "c", "\\", "."]
+    seen: dict[str, tuple[str, str]] = {}
+    for table in names:
+        for column in names:
+            namespace = default_namespace(table, column)
+            assert seen.setdefault(namespace, (table, column)) == (table, column)
+
+
+def test_stamp_writes_only_the_own_scope_and_ignores_bindings() -> None:
+    """The stamp decides nothing: a namespaces block or a relationship never reaches the dump."""
+    full = {
+        "version": 2,
+        "global_settings": {},
+        "sources": {
+            name: {"type": "file", "format": "csv", "has_header": True, "path": f"{name}.csv"}
+            for name in ("people", "staff")
+        },
+        "tables": [
+            {"name": "people", "columns": [_faker()]},
+            {"name": "staff", "columns": [_faker()]},
+        ],
+        "targets": {
+            name: {"type": "file", "format": "csv", "path": f"{name}_out.csv"}
+            for name in ("people", "staff")
+        },
+        "namespaces": {"person_name": {"declared_by": ["people.first_name"]}},
+        "relationships": [
+            {
+                "parent": {"table": "people", "columns": ["first_name"]},
+                "children": [{"table": "staff", "columns": ["first_name"]}],
+                "orphan_policy": "preserve",
+                "namespace": "other",
+            }
+        ],
+    }
+    tables = PipelineConfig.model_validate(full).model_dump()["tables"]
+    assert [t["columns"][0]["namespace"] for t in tables] == [
+        "people.first_name",
+        "staff.first_name",
+    ]
+
+
+def test_the_stamp_takes_tables_only() -> None:
+    import inspect
+
+    from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
+
+    assert list(inspect.signature(stamp_value_keyed_faker).parameters) == ["tables"]
