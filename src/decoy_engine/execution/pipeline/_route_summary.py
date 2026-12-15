@@ -30,12 +30,8 @@ from decoy_engine.execution.pipeline._route_plan import (
     registered_reason_code,
     route_label,
 )
-from decoy_engine.run_result._route_names import (
-    ROUTE_AUTO_CHUNK,
-    ROUTE_NAMES,
-    ROUTE_UNKNOWN,
-    route_name,
-)
+from decoy_engine.run_result import ROUTE_NAMES, route_name
+from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
 
 NATIVE_ADMITTED = "admitted"
 NATIVE_NOT_INSTALLED = "not_installed"
@@ -307,10 +303,18 @@ def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
     )
 
 
+# What the adapter's dispatch point can record: the oracle, or the compiled kernel that drew.
+_DISPATCH_BACKENDS = COMPILED_BACKENDS | {PANDAS_ORACLE}
+
+
 def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
     """The backends the legacy full-frame path recorded for the columns it masked."""
     columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
-    return {PANDAS_ORACLE for c in columns if c.get("executed_backend") == PANDAS_ORACLE}
+    return {
+        b
+        for c in columns
+        if isinstance(b := c.get("executed_backend"), str) and b in _DISPATCH_BACKENDS
+    }
 
 
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:

@@ -22,7 +22,7 @@
     "chunked": false,
     "native": {
       "applicable": true,
-      "state": "python"
+      "state": "pandas"
     }
   },
   "delivery": {

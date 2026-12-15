@@ -1,0 +1,34 @@
+"""The run-result model a default export checks a stored record against.
+
+A stored record keeps the words it was written with. Before the backend vocabulary, the native
+state read ``pandas`` or ``unified_slice``. Strict export validation must still accept those two
+tokens, or an old sealed record would be withheld; every other field and path check is the
+writer's own, because this model only widens that one field.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, cast
+
+from pydantic import BaseModel
+
+from decoy_engine.run_result import NativeRoute, RunResult
+
+__all__ = ["RunResultExport"]
+
+HistoricalNativeState = Literal["native", "arrow", "python", "mixed", "pandas", "unified_slice"]
+
+# The writer's own route model, reached through its field so the record code needs no private name.
+_Route = cast("type[BaseModel]", RunResult.model_fields["route"].annotation)
+
+
+class _ExportNativeRoute(NativeRoute):
+    state: HistoricalNativeState | None  # type: ignore[assignment]
+
+
+class _ExportRoute(_Route):  # type: ignore[misc,valid-type]
+    native: _ExportNativeRoute | None
+
+
+class RunResultExport(RunResult):
+    route: _ExportRoute

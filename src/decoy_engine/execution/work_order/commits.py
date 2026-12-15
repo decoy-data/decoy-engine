@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from decoy_engine._run_threads import kernel_witness
+from decoy_engine.execution._operator_registry import PANDAS_ORACLE, RUST_POOL_SELECT
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
@@ -49,6 +51,35 @@ class WorkOrderRun:
         self.order = order
         self.selection = Selection()
         self.exact_outputs = exact_outputs
+        # (table, column) -> the backend that ran its node, from `dispatch` alone.
+        self._backends: dict[tuple[str, str], str] = {}
+
+    def backend_evidence(self) -> dict[str, Any] | None:
+        """The `full_frame_backends` block of the nodes this run dispatched, or None when none ran.
+
+        A node counts only when it selected at least one row and wrote columns: a `when` that
+        matched nothing, an empty table and a passthrough node record nothing. The backend is the
+        kernel that drew (the compiled index kernel, else the reference oracle), read as it ran."""
+        if not self._backends:
+            return None
+        return {
+            "columns": [
+                {"table": t, "column": c, "executed_backend": b}
+                for (t, c), b in self._backends.items()
+            ]
+        }
+
+    def _note_backend(
+        self, node: WorkNode, frames: dict[str, pd.DataFrame], compiled: bool
+    ) -> None:
+        positions = self.selection.positions
+        if node.strategy == "passthrough" or not len(frames[node.table]):
+            return
+        if positions is not None and not positions.size:
+            return
+        backend = RUST_POOL_SELECT if compiled else PANDAS_ORACLE
+        for column in node.columns:
+            self._backends[(node.table, column)] = backend
 
     def dispatch(
         self,
@@ -60,6 +91,19 @@ class WorkOrderRun:
     ) -> list[QualityWarning]:
         """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection."""
         self.selection = Selection()
+        with kernel_witness() as witness:
+            warnings = self._call(call, node, frames, *args, **kwargs)
+        self._note_backend(node, frames, witness.compiled)
+        return warnings
+
+    def _call(
+        self,
+        call: Callable[..., list[QualityWarning]],
+        node: WorkNode,
+        frames: dict[str, pd.DataFrame],
+        *args: Any,
+        **kwargs: Any,
+    ) -> list[QualityWarning]:
         store = self.exact_outputs
         if store is None:
             return call(node, frames, *args, **kwargs)

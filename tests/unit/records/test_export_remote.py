@@ -397,3 +397,27 @@ def test_x17_typed_values_are_never_judged() -> None:
     run = by_kind["run-result"]
     assert run["producer"]["version"] == "0.4.0.dev3+g1a2b3c"
     assert run["payload"]["producer"]["cli_version"] == "0.4.0.dev3+g1a2b3c"
+
+
+@pytest.mark.parametrize("old", ["pandas", "unified_slice"])
+def test_a_sealed_record_with_an_old_native_state_is_exported_not_withheld(old: str) -> None:
+    from tests.unit.records._export_kinds import run_result_record
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = old
+    from tests.unit.records._helpers import seal
+
+    lines = export([seal(record)])
+    header = json.loads(lines[0])
+    assert header["withheld_records"] == [] and header["unstripped"] == []
+    assert json.loads(lines[1])["record"]["payload"]["route"]["native"]["state"] == old
+
+
+def test_an_unknown_native_state_is_still_withheld() -> None:
+    from tests.unit.records._export_kinds import run_result_record
+    from tests.unit.records._helpers import seal
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = "zz_marker_state"
+    header = json.loads(export([seal(record)])[0])
+    assert len(header["withheld_records"]) == 1

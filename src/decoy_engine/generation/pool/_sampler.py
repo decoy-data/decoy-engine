@@ -30,7 +30,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_admitted_native_hash_type
-from decoy_engine._run_threads import run_native_threads_budget
+from decoy_engine._run_threads import note_compiled_index_kernel, run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
@@ -138,6 +138,12 @@ def _is_admitted_array(values: Any) -> bool:
     return isinstance(values, pa.Array) and is_admitted_native_hash_type(values.type)
 
 
+def _witness(chosen: IndexDerivationKernel) -> None:
+    """Tell an open witness when the kernel that just drew is the compiled one."""
+    if chosen is compiled_index_kernel():
+        note_compiled_index_kernel()
+
+
 def derive_validated_indices(
     values: Any,
     *,
@@ -168,6 +174,7 @@ def derive_validated_indices(
         idx = chosen.derive_index_batch(
             values, mask_key=mask_key, namespace=namespace, pool_size=pool_size, **extra
         )
+        _witness(chosen)
         return validated_index_array(idx, expected_len=len(values), pool_size=pool_size)
     except BaseException:
         del mask_key
@@ -199,6 +206,7 @@ def derive_positional_indices(
         idx = chosen.derive_position_index_batch(
             positions, root=root, namespace=namespace, site=site, pool_size=pool_size, **extra
         )
+        _witness(chosen)
         return validated_index_array(idx, expected_len=len(positions), pool_size=pool_size)
     except BaseException:
         del root

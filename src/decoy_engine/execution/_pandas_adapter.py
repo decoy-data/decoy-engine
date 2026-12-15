@@ -329,6 +329,7 @@ class PandasExecutionAdapter:
             )
         )
 
+        evidence = run_state.backend_evidence()
         t1 = time.perf_counter()
         outputs = apply_degenerate_faker_pin(
             {
@@ -361,7 +362,11 @@ class PandasExecutionAdapter:
             timings=tuple(collector.records),
             boundary_conversion_ms=conversion_ms,
             warnings=tuple(warnings),
-            quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
+            quality_metrics={
+                **ctx.code_set_corpora_metrics(),
+                **ctx.date_preserve_metrics(),
+                **({} if evidence is None else {"full_frame_backends": evidence}),
+            },
             row_errors=tuple(row_error_records),
         )
 

@@ -22,7 +22,7 @@ MARKER = {
 
 
 def _old() -> dict[str, Any]:
-    return json.loads((CORPUS / "run-result-v1.json").read_text(encoding="utf-8"))
+    return json.loads((CORPUS / "run-result-v1-current.json").read_text(encoding="utf-8"))
 
 
 def _sampled() -> dict[str, Any]:

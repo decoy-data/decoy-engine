@@ -53,7 +53,7 @@ def live_reason(**edits: Any) -> dict[str, Any]:
 
 
 def failed_doc(reason: dict[str, Any]) -> dict[str, Any]:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc.update(status="failed", exit_code=3)
     doc["failure"] = {"category": "runtime", "error_class": "RuntimeError", "reason": reason}
     return doc
@@ -243,14 +243,14 @@ def test_value_free_walk_rejects_a_seeded_violation(scratch: type[BaseModel]) ->
 
 
 def test_corpus_sample_round_trips() -> None:
-    sample = load("run-result-v1.json")
+    sample = load("run-result-v1-current.json")
     assert sample["schema"] == RUN_RESULT_SCHEMA == "decoy-run-result/v1"
     assert RunResult.model_validate(sample).to_payload() == sample
     assert RunResultRead.model_validate(sample).model_dump(mode="json", by_alias=True) == sample
 
 
 def test_write_strict_read_tolerant() -> None:
-    sample = load("run-result-v1.json")
+    sample = load("run-result-v1-current.json")
 
     extra = copy.deepcopy(sample)
     extra["zz_extra"] = 1
@@ -306,14 +306,14 @@ def test_write_strict_read_tolerant() -> None:
     ],
 )
 def test_another_major_or_free_text_tag_is_refused(model: Any, tag: Any) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["schema"] = tag
     with pytest.raises(ValidationError):
         model.model_validate(doc)
 
 
 def test_the_tag_is_required_on_read_and_defaulted_on_write() -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     del doc["schema"]
     with pytest.raises(ValidationError):
         RunResultRead.model_validate(doc)
@@ -357,14 +357,14 @@ def _set(doc: dict[str, Any], path: tuple[Any, ...], value: Any) -> None:
 @pytest.mark.parametrize("model", [RunResult, RunResultRead])
 @pytest.mark.parametrize(("path", "value"), LAX, ids=lambda v: repr(v))
 def test_lax_coercion_is_refused(model: Any, path: tuple[Any, ...], value: Any) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     _set(doc, path, value)
     with pytest.raises(ValidationError):
         model.model_validate(doc)
 
 
 def test_an_integer_second_count_is_still_a_valid_duration() -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["timings"]["elapsed_s"] = 2
     assert RunResult.model_validate(doc).timings.elapsed_s == 2
 
@@ -373,7 +373,7 @@ def test_an_integer_second_count_is_still_a_valid_duration() -> None:
 
 
 def test_the_count_key_has_one_spelling() -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     counts = doc["checks"][0]["counts"]
     counts["passed"] = counts.pop("pass")
     for model in (RunResult, RunResultRead):
@@ -382,7 +382,7 @@ def test_the_count_key_has_one_spelling() -> None:
 
 
 def test_both_models_dump_the_wire_form() -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     assert RunResult.model_validate(doc).to_payload() == doc
     assert RunResultRead.model_validate(doc).to_payload() == doc
 
@@ -416,14 +416,14 @@ def test_reason_payload_is_checked_against_the_registry_on_write() -> None:
     ],
 )
 def test_value_shaped_strings_are_refused(edit: Any) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     edit(doc)
     with pytest.raises(ValidationError):
         RunResult.model_validate(doc)
 
 
 def test_relative_output_path_is_kept() -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     assert RunResult.model_validate(doc).tables[0].delivery.output == "out/members.csv"
 
 
@@ -431,7 +431,7 @@ def test_relative_output_path_is_kept() -> None:
     "version", ["1.0", "0.4.0", "1.2.3rc1", "2.0.0.post1", "0.4.0.dev3+g1a2b3c"]
 )
 def test_release_shaped_versions_are_kept(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["cli_version"] = version
     assert RunResult.model_validate(doc).producer.cli_version == version
 
@@ -440,7 +440,7 @@ def test_release_shaped_versions_are_kept(version: str) -> None:
     "version", ["1", "1.0abc", "1.0.0-", "1.0.0\n", "1.0.0.zzzz", "1.0.0+", "1.0.0+UPPER", "1.0 .0"]
 )
 def test_other_version_shapes_are_refused(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["engine_version"] = version
     for model in (RunResult, RunResultRead):
         with pytest.raises(ValidationError):
@@ -460,7 +460,7 @@ def test_other_version_shapes_are_refused(version: str) -> None:
     ],
 )
 def test_read_refuses_free_text_where_an_enum_was(edit: Any) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     edit(doc)
     with pytest.raises(ValidationError):
         RunResultRead.model_validate(doc)
@@ -782,14 +782,14 @@ def test_semantic_hash_is_plan_hash() -> None:
 
 @pytest.mark.parametrize("state", ["native", "arrow", "python", "mixed"])
 def test_the_native_state_is_the_backend_vocabulary(state: str) -> None:
-    doc = copy.deepcopy(load("run-result-v1.json"))
+    doc = copy.deepcopy(load("run-result-v1-current.json"))
     doc["route"]["native"] = {"applicable": True, "state": state}
     assert RunResult.model_validate(doc).to_payload()["route"]["native"]["state"] == state
 
 
 @pytest.mark.parametrize("old", ["pandas", "unified_slice"])
 def test_a_stored_document_with_an_old_native_state_still_reads(old: str) -> None:
-    doc = copy.deepcopy(load("run-result-v1.json"))
+    doc = copy.deepcopy(load("run-result-v1-current.json"))
     doc["route"]["native"] = {"applicable": True, "state": old}
     with pytest.raises(ValidationError):
         RunResult.model_validate(doc)  # no writer says it any more

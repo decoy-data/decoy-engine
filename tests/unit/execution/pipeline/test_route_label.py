@@ -382,7 +382,111 @@ def test_an_unknown_route_or_backend_word_never_reaches_the_label() -> None:
     assert route_summary(metrics).label == "unknown (python)"
     forged = {
         "execution": {"execution_mode": "full_frame", "route_reason": "single_table"},
-        "full_frame_backends": {"columns": [{"executed_backend": "rust_companion"}]},
+        "full_frame_backends": {"columns": [{"executed_backend": "made_up_backend"}]},
     }
     summary = route_summary(forged)
     assert (summary.backend_mix, summary.label) == (None, "full_frame")
+
+
+# -- the adapter's own dispatch point is the witness -------------------------------------------
+
+_FAKER = {
+    "name": "x",
+    "strategy": "faker",
+    "provider": "person_dob",
+    "deterministic": True,
+    "namespace": "ns_f",
+    "pool_size": 30,
+}
+
+
+def _legacy_metrics(
+    tmp_path: Path, columns: list[dict[str, Any]], table: pa.Table, **kw: Any
+) -> dict[str, Any]:
+    from decoy_engine.execution import run_pipeline
+
+    path = support.write_source(table, tmp_path / "in.parquet")
+    cfg = support.make_cfg(columns, path=path)
+    result = run_pipeline(
+        cfg,
+        {support.TABLE: table},
+        engine_version="roa-e2",
+        execution_mode="full_frame",
+        unified_slice_enabled=False,
+        native_threads=1,
+        **kw,
+    )
+    metrics: dict[str, Any] = result.quality_metrics
+    return metrics
+
+
+def _words(n: int = 12) -> pa.Table:
+    return pa.table({"x": pa.array([f"v{i}" for i in range(n)]), "n": pa.array(range(n))})
+
+
+class _CompiledStandIn:
+    """The compiled index kernel's place: the reference derivation under the compiled identity."""
+
+    def __init__(self) -> None:
+        from decoy_engine.generation.pool._sampler import reference_index_kernel
+
+        self._ref = reference_index_kernel()
+
+    def derive_index_batch(self, values: Any, **kw: Any) -> Any:
+        return self._ref.derive_index_batch(values, **kw)
+
+
+def test_the_same_job_records_the_kernel_that_drew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.generation.pool import _sampler
+
+    (tmp_path / "r").mkdir()
+    (tmp_path / "c").mkdir()
+    monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: None)
+    reference = _legacy_metrics(tmp_path / "r", [_FAKER, support.pass_col("n")], _words())
+    assert _evidence(reference) == {(support.TABLE, "x"): "pandas_oracle"}
+    assert route_summary(reference).label == "full_frame (python)"
+
+    stand_in = _CompiledStandIn()
+    monkeypatch.setattr(_sampler, "compiled_index_kernel", lambda: stand_in)
+    compiled = _legacy_metrics(tmp_path / "c", [_FAKER, support.pass_col("n")], _words())
+    assert _evidence(compiled) == {(support.TABLE, "x"): "rust_pool_select"}
+    summary = route_summary(compiled)
+    assert (summary.compiled_kernel_ran, summary.label) == (True, "full_frame (native)")
+
+
+def test_a_when_that_selects_no_row_is_not_evidence(tmp_path: Path) -> None:
+    gated = dict(support.redact_col("x"), when="n > 1000")
+    metrics = _legacy_metrics(tmp_path, [gated, support.pass_col("n")], _words())
+    assert "full_frame_backends" not in metrics
+    summary = route_summary(metrics)
+    assert (summary.label, summary.native_applicable, summary.native_state) == (
+        "full_frame",
+        False,
+        None,
+    )
+
+
+def test_a_when_that_selects_some_rows_is_evidence(tmp_path: Path) -> None:
+    gated = dict(support.redact_col("x"), when="n > 3")
+    metrics = _legacy_metrics(tmp_path, [gated, support.pass_col("n")], _words())
+    assert _evidence(metrics) == {(support.TABLE, "x"): "pandas_oracle"}
+
+
+def test_masking_that_ran_is_evidence_after_quarantine_drops_every_row(tmp_path: Path) -> None:
+    from tests.unit.execution import _r3_scenarios as r3
+
+    cfg, table = r3.bad_date_table(tmp_path, quarantine=tmp_path / "q.jsonl")
+    bad = pa.table({"d": pa.array(["not-a-date"] * table.num_rows), "k": table.column("k")})
+    from decoy_engine.execution import run_pipeline
+
+    result = run_pipeline(
+        cfg,
+        {"t": bad},
+        engine_version="roa-e2",
+        unified_slice_enabled=False,
+        native_threads=1,
+    )
+    assert result.outputs["t"].num_rows == 0
+    assert _evidence(result.quality_metrics) == {("t", "d"): "pandas_oracle"}

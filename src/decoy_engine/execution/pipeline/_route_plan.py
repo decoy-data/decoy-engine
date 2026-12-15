@@ -15,12 +15,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
-from decoy_engine.run_result._route_names import (
-    LANE_CHUNKED,
-    ROUTE_AUTO_CHUNK,
-    ROUTE_NAMES,
-    route_name,
-)
+from decoy_engine.run_result import ROUTE_NAMES, route_name
+from decoy_engine.run_result._route_names import LANE_CHUNKED, ROUTE_AUTO_CHUNK
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
