@@ -19,7 +19,6 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.out_of_core import _mask
 from tests.parity._d1a_hash_data import run_chain
 from tests.parity._d1b2_categorical_data import (
@@ -170,7 +169,6 @@ def test_an_all_null_column_makes_no_kernel_call_and_reports_idle(
         "table": "t",
         "column": "a",
         "path": "mask_batch",
-        "executed_backend": "none",
         "reason": "no_native_kernel_calls",
     }
 
@@ -200,7 +198,7 @@ def test_idle_batches_neither_erase_nor_fake_a_native_execution(
     # Only the batches holding a value reach the kernel, and the entry keeps the native claim
     # whether the all-null batch came before or after them.
     assert calls == 1
-    assert entry(run)["executed_backend"] == RUST_COMPANION
+    assert "executed_backend" not in entry(run)
     assert "reason" not in entry(run)
 
 

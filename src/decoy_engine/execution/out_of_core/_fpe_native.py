@@ -29,8 +29,6 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_COMPANION,
-    Observed,
-    record_observed,
 )
 from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
@@ -40,7 +38,6 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 REASON_UNAVAILABLE = reasons.route.FPE_EXTENSION_UNAVAILABLE
-_NO_BACKEND_RAN = "none"
 _REASON_NO_NATIVE_CALLS = reasons.route.NO_NATIVE_KERNEL_CALLS
 
 
@@ -108,7 +105,6 @@ class FpeColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, Observed.when(ran, self.backend, _NO_BACKEND_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry

@@ -31,11 +31,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_COMPANION,
-    Observed,
-    record_observed,
 )
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
-from decoy_engine.execution.native import executed_backend
 from decoy_engine.execution.native._kernels_scalar import splice_text_redact
 from decoy_engine.execution.native._operator_config_rejections import (
     text_redact_config_rejection,
@@ -47,7 +44,6 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 REASON_UNAVAILABLE = reasons.route.TEXT_REDACT_EXTENSION_UNAVAILABLE
-_NO_BACKEND_RAN = "none"
 _REASON_NO_NATIVE_CALLS = reasons.route.NO_NATIVE_KERNEL_CALLS
 
 
@@ -101,8 +97,7 @@ class TextRedactColumnDecision:
 
     `pinned_type` is the source Arrow type a native column is held to. `native_calls` counts
     the helper calls over the WHOLE column, so the disposition reports a native run only when the
-    helper was called. `spliced` is set once any call spliced a real cell in Rust; a column whose
-    calls were all idle reports `arrow_python`."""
+    helper was called."""
 
     table: str
     column: str
@@ -112,7 +107,6 @@ class TextRedactColumnDecision:
     config: TextRedactConfig | None = None
     rows: int = 0
     native_calls: int = 0
-    spliced: bool = False
 
     @property
     def native(self) -> bool:
@@ -121,15 +115,11 @@ class TextRedactColumnDecision:
     def entry(self) -> dict[str, Any]:
         ran = self.native_calls > 0 if self.native else self.rows > 0
         reason = self.reason or (None if ran else _REASON_NO_NATIVE_CALLS)
-        backend = self.backend
-        if self.native:
-            backend = executed_backend(backend, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, Observed.when(ran, backend, _NO_BACKEND_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -232,7 +222,7 @@ def native_text_redact_array(
             code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_UNPREPARED,
             message="a native text_redact column reached the kernel without a resolved config.",
         )
-    out, spliced = splice_text_redact(
+    out, _ = splice_text_redact(
         values,
         detectors=config.detectors,
         token=config.token,
@@ -241,7 +231,6 @@ def native_text_redact_array(
     # An empty array makes no call, so it is no run.
     if len(values):
         native.decision.native_calls += 1
-        native.decision.spliced = native.decision.spliced or spliced
     if (
         not isinstance(out, (pa.Array, pa.ChunkedArray))
         or out.type != pa.string()

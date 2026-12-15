@@ -184,7 +184,6 @@ def test_disposition_reports_every_native_date_shift_column_under_its_own_key(
     assert all(
         e["table"] == "P"
         and e["path"] == "scalar"
-        and e["executed_backend"] == NATIVE
         and "reason" not in e
         and "preserved_rows" not in e
         for e in entries
@@ -242,7 +241,7 @@ def test_a_non_native_but_valid_config_runs_python_and_the_run_succeeds(
     shape = date_payload_shape({"d": (cells, date_shift_seed(date_format="%Y-%m-%d %z"))})
     result = run_seq(shape)
     [entry] = _entries(result)
-    assert entry["executed_backend"] == PYTHON
+    assert "executed_backend" not in entry
     assert entry["reason"] == "date_shift_timezone_directive:d"
     assert kernel.calls == []
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
@@ -364,7 +363,7 @@ def test_an_unparseable_row_after_a_preserved_row_keeps_its_full_frame_position(
     assert out[0] == sentinel and out[2] == sentinel and out[1] != "2024-03-05"
     assert native.quality_metrics["date_preserve"][0]["preserved_rows"] == 2
     [entry] = _entries(native)
-    assert entry["executed_backend"] == NATIVE and entry["preserved_rows"] == 2
+    assert "executed_backend" not in entry and entry["preserved_rows"] == 2
 
 
 def test_an_all_preserved_column_makes_no_kernel_call_and_records_the_count(
@@ -376,7 +375,7 @@ def test_an_all_preserved_column_makes_no_kernel_call_and_records_the_count(
     _assert_same_outcome(native, python, tmp_path)
     [entry] = _entries(native)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert entry["preserved_rows"] == 5
     assert native.outputs["P"].column("d").to_pylist() == cells
 
@@ -486,7 +485,7 @@ def test_an_all_null_column_makes_no_kernel_call_and_reports_no_error(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == [] and result.row_errors == ()
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -498,7 +497,7 @@ def test_an_all_unparseable_column_reports_none_and_still_reports_its_row_errors
     _assert_same_outcome(native, python, tmp_path)
     [entry] = _entries(native)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert [e.row_index for e in native.row_errors] == [0, 1, 2, 4]
 
 
@@ -511,7 +510,7 @@ def test_a_single_parseable_row_is_enough_to_claim_the_kernel_ran(
     )
     [entry] = _entries(result)
     assert [c.rows for c in kernel.calls] == [1]
-    assert entry["executed_backend"] == NATIVE and "reason" not in entry
+    assert "executed_backend" not in entry and "reason" not in entry
 
 
 def test_an_empty_selection_records_a_no_rows_entry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -520,7 +519,7 @@ def test_an_empty_selection_records_a_no_rows_entry(monkeypatch: pytest.MonkeyPa
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -638,7 +637,6 @@ def test_the_date_shift_fragment_keeps_its_literal_shape(monkeypatch: pytest.Mon
             "table": "P",
             "column": "d",
             "path": "scalar",
-            "executed_backend": NATIVE,
             "preserved_rows": 2,
         }
     ]
@@ -683,7 +681,7 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     shape = date_payload_shape()
     result = run_seq(shape)
     entries = _entries(result)
-    assert {e["executed_backend"] for e in entries} == {PYTHON}
+    assert all("executed_backend" not in e for e in entries)
     assert {e["reason"] for e in entries} == {"crypto_extension_unavailable"}
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
@@ -701,7 +699,7 @@ def test_a_group_by_column_stays_on_python_and_runs_the_snapshot_anchor_path(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == PYTHON  # declined, not "none": the seam books the row
+    assert "executed_backend" not in entry
     assert entry["reason"] == "date_shift_group_by_not_native:d"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 

@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 
 from decoy_engine.execution import _unified_slice_admission as admission
+from decoy_engine.execution._operator_registry import Observed
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
-from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._chunked_evidence import (
     ARROW_PYTHON,
     RUST_COMPANION,
@@ -59,12 +59,14 @@ def ev(
     calls: int = 1,
     executed: bool = True,
     actual: str | None = None,
+    backend: str | None = None,
 ) -> OperatorCallEvidence:
     return OperatorCallEvidence(
         planned_operator=operator,
         actual_operator=operator if actual is None else actual,
         executed=executed,
         compiled_kernel_executed=compiled,
+        observed=None if backend is None else Observed.dispatched(backend),
         batches_run=calls,
     )
 
@@ -116,7 +118,11 @@ def test_full_node_dict_for_each_backend_family() -> None:
         node("f", "faker", "f", FAKER),
         node("r", "redact", "r", REDACT),
     ]
-    evidence = {"h": ev(HASH), "f": ev(FAKER), "r": ev(REDACT, compiled=False)}
+    evidence = {
+        "h": ev(HASH, backend=RUST_COMPANION),
+        "f": ev(FAKER, backend=RUST_POOL_SELECT),
+        "r": ev(REDACT, compiled=False, backend=ARROW_PYTHON),
+    }
     timings = [rec("hash", "h", 1.0), rec("faker", "f", 2.0), rec("redact", "r", 3.0)]
     out = _assemble(nodes, evidence, timings)
     assert out == {
@@ -251,7 +257,7 @@ def test_an_extra_timing_record_for_a_non_admitted_pair_raises() -> None:
 def test_kernel_idle_value_dependent_operators_do_not_raise(strategy: str, operator: str) -> None:
     out = _assemble(
         [node("n", strategy, "c", operator)],
-        {"n": ev(operator, compiled=False)},
+        {"n": ev(operator, compiled=False, backend=ARROW_PYTHON)},
         [rec(strategy, "c", 1.0)],
     )
     assert out["n"]["compiled_kernel_executed"] is False
@@ -262,7 +268,7 @@ def test_kernel_idle_value_dependent_operators_do_not_raise(strategy: str, opera
 def test_a_compiled_value_dependent_operator_keeps_its_planned_backend() -> None:
     out = _assemble(
         [node("n", "date_shift", "c", "native_date_shift")],
-        {"n": ev("native_date_shift", compiled=True)},
+        {"n": ev("native_date_shift", compiled=True, backend=RUST_COMPANION)},
         [rec("date_shift", "c", 1.0)],
     )
     assert out["n"]["executed_backend"] == RUST_COMPANION
@@ -273,20 +279,23 @@ def test_a_compiled_value_dependent_operator_keeps_its_planned_backend() -> None
 # ---------------------------------------------------------------------------
 
 
-def test_unified_and_chunked_routes_share_one_executed_backend_rule(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[str] = []
+def test_the_unified_report_is_the_steps_backend_never_the_plan() -> None:
+    for backend in (RUST_COMPANION, ARROW_PYTHON, RUST_POOL_SELECT):
+        unified = _assemble(
+            [node("n", "hash", "c", HASH)],
+            {"n": ev(HASH, backend=backend)},
+            [rec("hash", "c", 1.0)],
+        )
+        assert unified["n"]["executed_backend"] == backend
+        assert unified["n"]["planned_backend"] == RUST_COMPANION
 
-    def patched(*args: Any, **kwargs: Any) -> str:
-        seen.append("called")
-        return "patched_backend"
 
-    monkeypatch.setattr(_chunked_evidence, "executed_backend", patched)
-
+def test_a_node_whose_steps_observed_nothing_reports_no_backend() -> None:
     unified = _assemble([node("n", "hash", "c", HASH)], {"n": ev(HASH)}, [rec("hash", "c", 1.0)])
-    assert unified["n"]["executed_backend"] == "patched_backend"
+    assert "executed_backend" not in unified["n"]
 
+
+def test_the_chunked_report_is_the_steps_observation() -> None:
     chunked = chunk_route_evidence(
         table="t",
         native_admitted=True,
@@ -294,16 +303,9 @@ def test_unified_and_chunked_routes_share_one_executed_backend_rule(
         columns=[ColumnPlan("c", "hash", RUST_COMPANION)],
         elapsed_ms={"c": 1.0},
         observed=None,
+        ran_backend={"c": Observed.dispatched(ARROW_PYTHON)},
     )
-    assert chunked["columns"][0]["executed_backend"] == "patched_backend"
-    assert len(seen) == 2
-
-
-def test_shared_rule_values() -> None:
-    rule = _chunked_evidence.executed_backend
-    assert rule(RUST_COMPANION, kernel_idle=True) == ARROW_PYTHON
-    assert rule(RUST_COMPANION, kernel_idle=False) == RUST_COMPANION
-    assert rule(RUST_POOL_SELECT, kernel_idle=False) == RUST_POOL_SELECT
+    assert chunked["columns"][0]["executed_backend"] == ARROW_PYTHON
 
 
 def test_assembler_covers_exactly_the_admission_map() -> None:

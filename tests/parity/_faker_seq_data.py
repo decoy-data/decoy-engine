@@ -148,7 +148,7 @@ def faker_entry(result: Any, column: str) -> dict[str, Any]:
 
 def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
     entry = faker_entry(result, column)
-    assert entry["executed_backend"] == "rust_companion", entry
+    assert "executed_backend" not in entry, entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 

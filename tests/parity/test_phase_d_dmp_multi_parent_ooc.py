@@ -349,13 +349,12 @@ def test_m11_routing_keeps_the_heterogeneous_shape_off_out_of_core(policy: Orpha
 
 _PARENTS = [ExpectedMask("P1", "k", "hash_array"), ExpectedMask("P2", "k", "hash_array")]
 _EVIDENCE_REMAP = [
-    {"table": "P1", "column": "k", "path": "mask_batch", "executed_backend": "rust_companion"},
-    {"table": "P2", "column": "k", "path": "mask_batch", "executed_backend": "rust_companion"},
+    {"table": "P1", "column": "k", "path": "mask_batch"},
+    {"table": "P2", "column": "k", "path": "mask_batch"},
     {
         "table": "X",
         "column": "ref",
         "path": "fk_remap",
-        "executed_backend": "python_scalar",
         "reason": "fk_key_hash_remap_native_deferred:batch_join",
     },
 ]

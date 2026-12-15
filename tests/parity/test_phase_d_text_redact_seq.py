@@ -190,7 +190,7 @@ def test_t4b_handler_config_errors_are_unchanged_and_never_reach_the_seam(
     assert result.outputs["P"].column("t").to_pylist() == PII
     # Not a SEQ decline: the seam booked no rows and made no call.
     entry = tr_entry(result, "t")
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry
     assert entry["native_calls"] == 0
     assert entry["reason"] == _declined_as(reason)
 
@@ -420,11 +420,8 @@ def test_t6_sequential_route_reports_its_text_redact_backend(
         result = _run(tmp_path, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = tr_entries(result)
-    assert (entry["column"], entry["path"], entry["executed_backend"]) == (
-        "t",
-        "scalar",
-        _SEQ_BACKEND,
-    )
+    assert (entry["column"], entry["path"]) == ("t", "scalar")
+    assert "executed_backend" not in entry
     assert entry["native_calls"] == (1 if _SEQ_BACKEND == "rust_companion" else 0)
     assert SEQ_FAKER_DISPOSITION_KEY not in result.quality_metrics
 

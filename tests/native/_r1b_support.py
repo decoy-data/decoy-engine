@@ -247,7 +247,6 @@ def run_chunked(
     table = compiled.table
     evidence = chunk_evidence()
     format_errors: dict[str, tuple[str, tuple[int, ...]]] = {}
-    kernel_idle: set[str] = set()
     out = _chunk_masking._mask_chunk_native(
         table.select([TARGET]),
         col_seed_by_name=compiled.col_seed_by_name,
@@ -256,13 +255,12 @@ def run_chunked(
         pool_by_column=pools or {},
         native_threads=NATIVE_THREADS,
         index_kernel=index_kernel,
-        kernel_idle=kernel_idle,
         format_errors=format_errors,
         raw_chunk=table,
         raw_hex_kernel=raw_hex_kernel,
         **chunked_route_kwargs(compiled),
     )
-    return out, evidence, kernel_idle
+    return out, evidence, {c: o.backend for c, o in evidence.ran_backend.items()}
 
 
 @dataclass(frozen=True)

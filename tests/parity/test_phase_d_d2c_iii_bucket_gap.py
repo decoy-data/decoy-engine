@@ -56,7 +56,7 @@ def test_a_one_row_frame_runs_natively_and_consumes_the_kernel(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert [c.rows for c in kernel.calls] == [1]
-    assert entry["executed_backend"] == NATIVE and "reason" not in entry
+    assert "executed_backend" not in entry and "reason" not in entry
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -104,7 +104,7 @@ def test_an_empty_selection_through_the_route_records_the_skip_form(
     )
     [entry] = _entries(run_seq(shape))
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
 
 
 # The reach boundary. The old nanosecond-exact predicate is a whole-day range now, stated once in
@@ -165,7 +165,7 @@ def test_the_seam_refuses_one_day_past_the_reach_and_runs_natively_at_it(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls
-    assert entry["executed_backend"] == NATIVE
+    assert "executed_backend" not in entry
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 

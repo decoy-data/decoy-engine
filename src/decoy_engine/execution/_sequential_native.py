@@ -447,7 +447,7 @@ class SeqNativeRun:
         decision, bound = gate
         call = TextRedactCall(detectors, token, label_token)
         result = _OPS[TEXT_REDACT].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
+        decision.record_splice_call()  # an all-null column still runs it
         return result.values.to_pylist()
 
     def text_mask_column(
@@ -464,7 +464,7 @@ class SeqNativeRun:
         decision, bound = gate
         call = TextMaskCall(column, **config)
         result = _OPS[TEXT_MASK].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
+        decision.record_splice_call()  # an all-null column still runs it
         warnings = []
         if result.notices:
             warnings.append(
@@ -645,18 +645,13 @@ class SeqNativeRun:
         `sequential_fpe`, `sequential_categorical`). A key holds one disposition entry per
         recorded decision for that strategy - scalar for every strategy, plus REMAP and
         inherited for the key strategies (hash, fpe), plus a reporting-only decline for each
-        FK key column of a strategy that cannot be a native key. Read `executed_backend` on an
-        entry to see whether it ran native, in Python, or was inherited. A key is absent only
+        FK key column of a strategy that cannot be a native key. A key is absent only
         when the strategy recorded no decision at all (e.g. no column used it)."""
         metrics: dict[str, Any] = {}
         for op in _OPS.values():
             entries = [d.entry() for d in self._decisions.values() if d.strategy == op.strategy]
             entries.extend(r.entry() for r in self._remap.values() if r.strategy == op.strategy)
-            entries.extend(
-                inherited_entry(self._decisions, self._inherited, *i[1:])
-                for i in self._inherited
-                if i[0] == op.strategy
-            )
+            entries.extend(inherited_entry(*i[1:]) for i in self._inherited if i[0] == op.strategy)
             entries.extend(e for strategy, e in self._key_declines if strategy == op.strategy)
             if entries:
                 metrics[op.disposition_key] = entries

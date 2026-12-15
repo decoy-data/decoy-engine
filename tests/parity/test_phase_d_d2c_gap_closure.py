@@ -14,8 +14,6 @@ import pytest
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._sequential_native import (
-    INHERITED,
-    MIXED,
     SEQ_HASH_DISPOSITION_KEY,
     BoundHashKernel,
     ColumnDecision,
@@ -95,7 +93,7 @@ def test_remap_counters_accumulate_exactly_over_native_and_python_calls() -> Non
     assert (record.native_rows, record.python_rows) == (5, 5)
     assert [c.rows for c in kernel.calls] == [2, 3]
     entry = record.entry()
-    assert entry["executed_backend"] == MIXED
+    assert "executed_backend" not in entry
     assert str(entry["reason"]).startswith("hash_input_type_not_native_admitted:k:double")
 
 
@@ -156,7 +154,7 @@ def test_the_decision_row_count_accumulates_over_calls() -> None:
     assert decision.rows == 5
     assert [c.rows for c in kernel.calls] == [3, 2]
     assert run.metrics()[SEQ_HASH_DISPOSITION_KEY] == [
-        {"table": "t", "column": "x", "path": "scalar", "executed_backend": "rust_companion"}
+        {"table": "t", "column": "x", "path": "scalar"}
     ]
 
 
@@ -226,9 +224,8 @@ def test_an_inherited_entry_is_kept_for_a_hash_column_after_a_non_hash_one(
     )
     entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     inherited = [e for e in entries if e["path"] == "fk_inherited"]
-    assert [(e["column"], e["parent"], e["parent_backend"]) for e in inherited] == [
-        ("b", "P.b", "rust_companion")
-    ]
+    assert [(e["column"], e["parent"]) for e in inherited] == [("b", "P.b")]
+    assert all("parent_backend" not in e and "executed_backend" not in e for e in inherited)
 
 
 def test_an_inherited_entry_reports_the_parents_completed_disposition_not_its_admission(
@@ -247,7 +244,7 @@ def test_an_inherited_entry_reports_the_parents_completed_disposition_not_its_ad
     [inherited] = [e for e in entries if e["path"] == "fk_inherited"]
     # The empty parent was admitted for the compiled kernel but ran nothing: the child keeps its
     # edge and path, and claims no execution.
-    assert inherited["parent_backend"] == "none"
+    assert "parent_backend" not in inherited
     assert "executed_backend" not in inherited
 
 
@@ -261,9 +258,11 @@ def test_a_chain_grandchild_reports_its_inherited_parent(
         for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
         if e["path"] == "fk_inherited"
     }
-    assert inherited[("B", "k")]["parent_backend"] == "rust_companion"
+    assert inherited[("B", "k")]["parent"] == "A.k"
     assert inherited[("C", "k")]["parent"] == "B.k"
-    assert inherited[("C", "k")]["parent_backend"] == INHERITED
+    assert all(
+        "parent_backend" not in e and "executed_backend" not in e for e in inherited.values()
+    )
 
 
 # E8: nulls convert to nulls under the pinned type.

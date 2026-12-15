@@ -107,7 +107,7 @@ def test_disposition_reports_every_native_categorical_column_under_its_own_key(
     assert all(
         e["table"] == "P"
         and e["path"] == "scalar"
-        and e["executed_backend"] == "rust_companion"
+        and "executed_backend" not in e
         and "reason" not in e
         for e in entries
     )
@@ -188,7 +188,7 @@ def test_a_declined_column_runs_python_with_a_value_free_reason(
     shape = payload_shape({name: (source, seed)})  # type: ignore[dict-item]
     result = run_seq(shape)
     [entry] = result.quality_metrics[SEQ_CATEGORICAL_DISPOSITION_KEY]
-    assert entry["executed_backend"] == "python_scalar" and entry["reason"] == reason
+    assert "executed_backend" not in entry and entry["reason"] == reason
     assert kernel.calls == []
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
     text = repr(result.quality_metrics)
@@ -239,7 +239,7 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     shape = payload_shape()
     result = run_seq(shape)
     entries = result.quality_metrics[SEQ_CATEGORICAL_DISPOSITION_KEY]
-    assert {e["executed_backend"] for e in entries} == {"python_scalar"}
+    assert all("executed_backend" not in e for e in entries)
     assert {e["reason"] for e in entries} == {"crypto_extension_unavailable"}
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
@@ -350,7 +350,7 @@ def test_an_empty_selection_records_a_no_call_entry(monkeypatch: pytest.MonkeyPa
     result = run_seq(shape)
     [entry] = result.quality_metrics[SEQ_CATEGORICAL_DISPOSITION_KEY]
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -364,7 +364,7 @@ def test_an_all_null_column_calls_the_kernel_and_is_recorded_as_a_native_call(
     result = run_seq(shape)
     [entry] = result.quality_metrics[SEQ_CATEGORICAL_DISPOSITION_KEY]
     assert len(kernel.calls) == 1 and kernel.calls[0].rows == 7
-    assert entry["executed_backend"] == "rust_companion" and "reason" not in entry
+    assert "executed_backend" not in entry and "reason" not in entry
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -440,22 +440,17 @@ def test_the_hash_and_fpe_fragments_keep_their_literal_shape(
     install_fpe(monkeypatch, FpeMarkingKernel())
     install_hash(monkeypatch, MarkingKernel())
     metrics = run_seq(_mixed_shape(["h", "f"])).quality_metrics  # type: ignore[arg-type]
-    native = "rust_companion"
     assert metrics[SEQ_HASH_DISPOSITION_KEY] == [
-        {"table": "P", "column": "h", "path": "scalar", "executed_backend": native},
-        {"table": "P", "column": "hk", "path": "scalar", "executed_backend": native},
+        {"table": "P", "column": "h", "path": "scalar"},
+        {"table": "P", "column": "hk", "path": "scalar"},
         {
             "table": "C",
             "column": "ck",
             "path": "fk_inherited",
-            "executed_backend": "inherited",
             "parent": "P.hk",
-            "parent_backend": native,
         },
     ]
-    assert metrics[SEQ_FPE_DISPOSITION_KEY] == [
-        {"table": "P", "column": "f", "path": "scalar", "executed_backend": native}
-    ]
+    assert metrics[SEQ_FPE_DISPOSITION_KEY] == [{"table": "P", "column": "f", "path": "scalar"}]
 
 
 def test_a_job_without_categorical_has_no_categorical_disposition_key() -> None:

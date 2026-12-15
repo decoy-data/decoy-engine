@@ -102,9 +102,7 @@ def test_inherited_child_is_reported_inherited_with_its_parent(
             "table": "child",
             "column": "ck",
             "path": "fk_inherited",
-            "executed_backend": "inherited",
             "parent": "t.hk",
-            "parent_backend": "rust_companion",
         }
     ]
     assert not [e for e in _entries(result, "scalar") if e["column"] == "ck"]
@@ -117,7 +115,7 @@ def test_scalar_disposition_names_every_native_column_and_nothing_else(
     result = run_seq(payload_table(), payload_seeds())
     scalar = _entries(result, "scalar")
     assert [e["column"] for e in scalar] == [*_COLUMNS, "hk"]
-    assert all(e["executed_backend"] == "rust_companion" and "reason" not in e for e in scalar)
+    assert all("executed_backend" not in e and "reason" not in e for e in scalar)
     assert {e["path"] for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]} == {
         "scalar",
         "fk_inherited",
@@ -167,10 +165,10 @@ def test_a_type_the_kernel_does_not_admit_is_hashed_in_python_with_a_reason(
     seeds = (("tz", column_seed()), ("dec", column_seed()), ("ok", column_seed()))
     result = run_seq(_declined_table(), seeds)
     by_column = {e["column"]: e for e in _entries(result, "scalar")}
-    assert by_column["tz"]["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in by_column["tz"]
     assert by_column["tz"]["reason"] == "hash_input_type_tz_timestamp_deferred:tz"
     assert by_column["dec"]["reason"] == "hash_input_type_not_native_admitted:dec:decimal128(5, 1)"
-    assert by_column["ok"]["executed_backend"] == "rust_companion"
+    assert "executed_backend" not in by_column["ok"]
     assert python_rows == [2, 2]  # tz and dec only
     assert len(kernel.calls) == 2  # ok and hk
     out = result.outputs["t"]
@@ -189,7 +187,7 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     result = run_seq(payload_table(), payload_seeds())
     assert len(python_rows) == 14
     scalar = _entries(result, "scalar")
-    assert {e["executed_backend"] for e in scalar} == {"python_scalar"}
+    assert all("executed_backend" not in e for e in scalar)
     assert {e["reason"] for e in scalar} == {"crypto_extension_unavailable"}
     assert_python_consumed(result.outputs["t"], "c_utf8", typed_columns()[1]["c_utf8"])
 
@@ -272,7 +270,7 @@ def test_empty_table_keeps_the_handler_dtype_and_skips_the_kernel(
         "double",
     ]
     assert kernel.calls == []
-    assert {e["executed_backend"] for e in _entries(result, "scalar")} == {"none"}
+    assert all("executed_backend" not in e for e in _entries(result, "scalar"))
 
 
 def test_partial_when_on_a_bool_column_still_fails_on_conversion(
@@ -344,9 +342,7 @@ def test_remap_mints_orphans_through_the_native_parent_hash(
     assert ck[:-2] == marked(EXPECTED_TOKENS["hk"])
     assert ck[-2:] == marked(_ORPHAN_TOKENS)
     assert [c.rows for c in kernel.calls] == [10] * 14 + [2]
-    assert _entries(result, "fk_remap") == [
-        {"table": "t", "column": "hk", "path": "fk_remap", "executed_backend": "rust_companion"}
-    ]
+    assert _entries(result, "fk_remap") == [{"table": "t", "column": "hk", "path": "fk_remap"}]
 
 
 def test_remap_input_type_is_the_orphan_keys_not_the_parent_width(
@@ -379,7 +375,7 @@ def test_remap_stays_python_when_the_parent_column_declined(
     assert python_rows == [10] * 14 + [2]
     assert result.outputs["child"].column("ck").to_pylist()[-2:] == _ORPHAN_TOKENS
     (entry,) = _entries(result, "fk_remap")
-    assert entry["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in entry
     assert entry["reason"] == "hash_remap_parent_stays_python:hk"
 
 
@@ -394,13 +390,13 @@ def test_remap_declines_a_mixed_type_orphan_batch_with_a_reason() -> None:
     tokens = run._remap_tokens("t", "hk", mixed, "hash", HashCall("ns", b"k" * 8, None))
     assert tokens is None
     (entry,) = [r.entry() for r in run._remap.values()]
-    assert entry["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in entry
     assert entry["reason"] == "hash_remap_input_not_arrow:hk"
 
 
 def test_remap_calls_on_two_child_tables_can_mix_backends() -> None:
     record = _sequential_native.RemapRecord("t", "hk", native_rows=3, python_rows=1)
-    assert record.entry()["executed_backend"] == "mixed"
+    assert "executed_backend" not in record.entry()
 
 
 # The existing ingest guards run first and are unchanged.

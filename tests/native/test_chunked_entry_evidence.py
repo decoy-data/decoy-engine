@@ -180,7 +180,8 @@ def test_native_route_reports_planned_and_executed_backends_without_companion() 
     for name, strategy in (("r", "redact"), ("t", "truncate"), ("p", "passthrough")):
         assert cols[name]["strategy"] == strategy
         assert cols[name]["planned_backend"] == "arrow_python"
-        assert cols[name]["executed_backend"] == "arrow_python"
+        # A passthrough column runs no operator, so nothing witnesses a backend for it.
+        assert cols[name].get("executed_backend") == (None if name == "p" else "arrow_python")
         assert cols[name]["calls"] == len(sink) == 3
         assert cols[name]["elapsed_ms"] >= 0
     _assert_json_safe(sink, agg)
@@ -337,7 +338,8 @@ def test_unconfigured_admitted_reports_planned_and_executed_native_backends() ->
     assert set(cols) == {"r", "t"}
     for name in ("r", "t"):
         assert cols[name]["planned_backend"] == "arrow_python"
-        assert cols[name]["executed_backend"] == "arrow_python"
+        # A passthrough column runs no operator, so nothing witnesses a backend for it.
+        assert cols[name].get("executed_backend") == (None if name == "p" else "arrow_python")
         assert cols[name]["calls"] == len(sink) == 3
     _assert_json_safe(sink, agg)
 

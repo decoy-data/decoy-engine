@@ -24,8 +24,7 @@ from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     NATIVE_OPERATORS,
-    RUST_COMPANION,
-    RUST_POOL_SELECT,
+    Observed,
 )
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
@@ -48,7 +47,6 @@ from decoy_engine.execution.native._operator_params import (
     GroupKeyParams,
     OperatorParams,
     TextMaskParams,
-    TextRedactParams,
     TopCodeParams,
     is_positional_faker_seed,
 )
@@ -85,8 +83,6 @@ def _mask_chunk_native(
     unconfigured: frozenset[str] = frozenset(),
     stored_index: frozenset[str] = frozenset(),
     params_by_column: dict[str, OperatorParams] | None = None,
-    kernel_idle: set[str] | None = None,
-    unselected: set[str] | None = None,
     row_offset: int = 0,
     format_errors: dict[str, AttributedPositions] | None = None,
     operator_warnings: list[Any] | None = None,
@@ -124,11 +120,9 @@ def _mask_chunk_native(
     parameters (categorical categories and CDF included), built once per table and reused by
     every chunk.
 
-    `kernel_idle`, when given, receives each column that ran its strategy branch but no
-    compiled kernel this chunk (a bucket_perturb or date_shift chunk with no parseable row, an
-    empty group_key chunk, or a zero-row chunk of the seeded categorical), so the chunk's route
-    evidence does not credit the companion for work it did not do. `unselected` receives the
-    columns whose `when:` selected no row: they report no executed backend at all.
+    `evidence.ran_backend` is cleared here and receives, for each column, the backend its kernel
+    step returned this chunk; a column whose step observed nothing (a `when:` that selected no
+    row, a zero-row chunk) gets no entry.
 
     `format_errors`, when given, receives each row-erroring column's operator ID and chunk-local
     positions: date_shift and bucket_perturb values that did not parse, bucketize range exits. The oracle chunked leg records `row_index` within its
@@ -172,6 +166,7 @@ def _mask_chunk_native(
     `job_seed`). A zero-row chunk of either makes no compiled call (idle, uncounted, typed empty
     `string`); an all-null non-empty one does run it.
     """
+    evidence.ran_backend.clear()
     try:
         arrays: dict[str, pa.Array | pa.ChunkedArray] = {}
         typed = [
@@ -303,28 +298,18 @@ def _mask_chunk_native(
                 out = pa.array([], type=pa.float64())  # the oracle leg's empty-chunk type
             arrays[name] = out
             counted = True
-            if (
-                isinstance(params, FakerParams)
-                and result.ran
-                and not isinstance(pool_by_column[name], ComputedDrawSource)
-            ):
+            observed = Observed.from_step(result)
+            if observed is not None:
+                evidence.ran_backend[name] = observed
+            if result.pool_selected:
                 evidence.pool_select_executed = True
                 evidence.pool_select_calls += 1
-                evidence.ran_backend[name] = RUST_POOL_SELECT
             elif result.ran:
                 evidence.compiled_kernel_executed = True
-                evidence.ran_backend[name] = RUST_COMPANION
-            elif result.ran is False:
+            elif result.idle:
                 counted = when_mask is None and not isinstance(
                     params, (CategoricalParams, FakerParams)
                 )
-                # A `when:` that selected no row asked the kernel for nothing: no backend ran.
-                idle_set = kernel_idle if result.selected else unselected
-                if idle_set is not None:
-                    idle_set.add(name)
-            elif isinstance(params, (TextRedactParams, TextMaskParams)) and kernel_idle is not None:
-                # The span kernel saw no batch (no companion, or a zero-row chunk): Python ran it.
-                kernel_idle.add(name)
             if result.format_error_positions:
                 if format_errors is None:
                     raise AssertionError(

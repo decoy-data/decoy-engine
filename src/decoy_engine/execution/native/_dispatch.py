@@ -48,7 +48,7 @@ from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.config._subset_run import refuse_unapplied_subset
 from decoy_engine.contracts.column_shape import NO_SOURCES, SourceFacts, table_source_facts
 from decoy_engine.execution._guards import prepare_declared_execution_sources
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, Observed
 from decoy_engine.execution._transforms_gate import reject_per_table_transforms
 from decoy_engine.execution.native._chunk_schema import NativeChunkSchemaDriftError
 from decoy_engine.execution.native._chunked_group_key_gate import (
@@ -152,12 +152,12 @@ class NativeRouteEvidence:
     # Task 3.6's exact-count route ledger.
     pool_select_executed: bool = False
     pool_select_calls: int = 0
-    # The backend each column's completed compiled step ran, written by the chunk masker: the
-    # route evidence reports this witness, not the plan.
-    ran_backend: dict[str, str] = field(default_factory=dict)
     # Structured counterpart of `reroute_reason` (OBS-2b), one record per decline cause in
     # decision-phase order. Last so existing positional construction is unaffected.
     decline_records: tuple[RouteDeclineRecord, ...] = ()
+    # What each column's kernel step returned for the chunk being masked, copied by the chunk
+    # masker: the route evidence reports this witness, never the plan.
+    ran_backend: dict[str, Observed] = field(default_factory=dict, kw_only=True)
 
 
 def _oracle_evidence(

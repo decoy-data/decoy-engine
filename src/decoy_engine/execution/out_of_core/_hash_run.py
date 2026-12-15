@@ -98,7 +98,6 @@ TEXT_REDACT_DISPOSITION_KEY = "out_of_core_text_redact"
 TEXT_MASK_DISPOSITION_KEY = "out_of_core_text_mask"
 FAKER_DISPOSITION_KEY = "out_of_core_faker"
 REMAP_DEFERRED = "fk_key_hash_remap_native_deferred"
-_NO_KERNEL_RAN = "none"
 _REASON_NO_ROWS = reasons.route.NO_ROWS_HASHED
 
 
@@ -127,7 +126,6 @@ class HashColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        reg.record_observed(entry, reg.Observed.when(ran, self.backend, _NO_KERNEL_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -581,7 +579,6 @@ def _remap_entry(table: str, column: str, site: str) -> dict[str, Any]:
 
 def _minted(declared: dict[str, Any], rows: int | None) -> dict[str, Any]:
     entry = {**declared, **({"python_rows": rows} if rows else {})}
-    reg.record_observed(entry, reg.Observed.minted(reg.PYTHON_SCALAR, rows or 0))
     return entry
 
 

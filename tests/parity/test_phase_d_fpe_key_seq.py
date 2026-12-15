@@ -579,10 +579,10 @@ def test_a_declined_fpe_key_stays_python_with_its_reason_and_matches_the_oracle(
     for table in oracle.outputs:
         assert sc.compare_strict(oracle.outputs[table], result.outputs[table]) == _ALL_TRUE, name
     by_path = {e["path"]: e for e in _entries(result, "fpe")}
-    assert by_path["scalar"]["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in by_path["scalar"]
     assert by_path["scalar"]["reason"] == reason
     # The parent ran Python, so its orphan is minted in Python and says why.
-    assert by_path["fk_remap"]["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in by_path["fk_remap"]
     assert by_path["fk_remap"]["reason"] == "fpe_remap_parent_stays_python:parent_id"
 
 
@@ -595,10 +595,9 @@ def test_without_the_companion_an_fpe_key_runs_python_and_says_so(
     result = s.run_seq(shape)
     for table in oracle.outputs:
         assert sc.compare_strict(oracle.outputs[table], result.outputs[table]) == _ALL_TRUE
-    backends = {
-        e["executed_backend"] for e in _entries(result, "fpe") if e["path"] != "fk_inherited"
-    }
-    assert backends == {"python_scalar"}
+    assert all(
+        "executed_backend" not in e for e in _entries(result, "fpe") if e["path"] != "fk_inherited"
+    )
 
 
 def test_an_orphan_key_of_another_type_is_minted_in_python_with_a_value_free_reason(
@@ -618,7 +617,7 @@ def test_an_orphan_key_of_another_type_is_minted_in_python_with_a_value_free_rea
     assert run._remap_tokens("P", "parent_id", pd.Series([1000000009.0]), "fpe", call) is None
     assert kernel.calls == []
     (entry,) = [r.entry() for r in run._remap.values()]
-    assert entry["executed_backend"] == "python_scalar"
+    assert "executed_backend" not in entry
     assert entry["reason"] == "fpe_source_type_not_string:parent_id:double"
     mixed = pd.Series(["1000000009", 7], dtype="object")
     assert run._remap_tokens("P", "parent_id", mixed, "fpe", call) is None
@@ -700,9 +699,8 @@ def test_a_lossy_operator_key_is_declined_but_its_payload_column_stays_native(
     assert sum(c.rows for c in kernel.calls) == 2
     entries = result.quality_metrics[_DISPOSITION_KEY[op]]
     payload_entries = [e for e in entries if e["column"] == "p"]
-    assert [(e["path"], e["executed_backend"]) for e in payload_entries] == [
-        ("scalar", "rust_companion")
-    ]
+    assert [e["path"] for e in payload_entries] == ["scalar"]
+    assert "executed_backend" not in payload_entries[0]
     assert "reason" not in payload_entries[0]
     declined = [e for e in entries if e["column"] == "k"]
     # A decline is a preparation statement: it keeps its path and reason, and no backend.

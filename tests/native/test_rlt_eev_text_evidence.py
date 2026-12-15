@@ -153,12 +153,13 @@ def test_an_idle_chunk_never_hides_a_compiled_one(
     }[order]
     run = _chunked(strategy, chunks)
     per_chunk = [
-        c["executed_backend"]
+        c.get("executed_backend")
         for r in run.sink
         for c in r.quality_metrics["chunked_route"]["columns"]
         if c["column"] == "s"
     ]
-    assert per_chunk == ["arrow_python" if ch.num_rows == 0 else "rust_companion" for ch in chunks]
+    # A chunk with no rows ran nothing, so it reports no backend.
+    assert per_chunk == [None if ch.num_rows == 0 else "rust_companion" for ch in chunks]
     assert _col(run)["executed_backend"] == "rust_companion"
     assert kernel is not None  # the real entry is wrapped, so its calls are counted
     assert len(kernel.batches) == sum(1 for ch in chunks if ch.num_rows)
@@ -171,7 +172,7 @@ def test_a_run_of_only_empty_chunks_makes_no_call(
     kernel = install(monkeypatch, "active", strategy)
     assert kernel is not None
     run = _chunked(strategy, [_source([]), _source([])])
-    assert _col(run)["executed_backend"] == "arrow_python"
+    assert "executed_backend" not in _col(run)
     assert kernel.batches == []
     assert run.ev[0].compiled_kernel_executed is False
 
@@ -227,7 +228,7 @@ def test_slice_over_zero_rows_makes_no_call(
         tmp_path, _source([]).select(["s"]), [{"name": "s", "strategy": strategy}], monkeypatch
     )
     (node,) = nodes.values()
-    assert node["executed_backend"] == "arrow_python"
+    assert "executed_backend" not in node
     assert node["compiled_kernel_executed"] is False
     assert kernel.batches == []
 

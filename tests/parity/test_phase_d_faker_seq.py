@@ -94,7 +94,7 @@ _SEQ_BACKEND = "rust_companion" if _companion_loads() else "python_scalar"
 # with the compiled kernel, so it is not observed and the entry carries no backend.
 def _assert_seq_backend(entry: dict[str, Any]) -> None:
     if _SEQ_BACKEND == "rust_companion":
-        assert entry["executed_backend"] == "rust_companion"
+        assert "executed_backend" not in entry
     else:
         assert "executed_backend" not in entry  # the unobserved fallback carries no key
 
@@ -132,7 +132,6 @@ def test_deterministic_leg_hands_the_kernel_the_source_keyed_on_the_mask_key(
         "table": "P",
         "column": "f",
         "path": "scalar",
-        "executed_backend": "rust_companion",
         "native_calls": 1,
     }
 
@@ -218,7 +217,7 @@ def test_f5f_a_deterministic_faker_without_a_pool_size_runs_native_with_the_defa
     out = run_seq(payload_shape({"f": (strs(SRC), seed)}))
     [call] = [c for c in kernel.calls if c.namespace == NS]
     assert call.pool_size == 10_000
-    assert faker_entry(out, "f")["executed_backend"] == "rust_companion"
+    assert "executed_backend" not in faker_entry(out, "f")
 
 
 def test_f5c_missing_namespace_is_the_oracles_error_not_a_fallback(
@@ -352,10 +351,8 @@ def test_f6_a_faker_payload_beside_faker_keys_stays_native(monkeypatch: pytest.M
     shape = _faker_key_shape(OrphanPolicy.REMAP)
     result = run_seq(shape)
     entries = result.quality_metrics[SEQ_FAKER_DISPOSITION_KEY]
-    by_path = {
-        (e["column"], e["path"]): e["executed_backend"] for e in entries if e["path"] == "scalar"
-    }
-    assert by_path[("p", "scalar")] == "rust_companion"
+    by_path = {(e["column"], e["path"]): e for e in entries if e["path"] == "scalar"}
+    assert "executed_backend" not in by_path[("p", "scalar")]
     assert {e["path"] for e in entries if e["column"] == "k"} == {"fk_key_declined"}
     assert [c.namespace for c in kernel.calls].count("ns_p") == 1
     assert SEQ_HASH_DISPOSITION_KEY in result.quality_metrics
@@ -370,7 +367,7 @@ def test_f8_empty_table_books_zero_calls(monkeypatch: pytest.MonkeyPatch) -> Non
         result = run_seq(payload_shape({"f": (pa.array([], pa.string()), seed)}))
         entry = faker_entry(result, "f")
         assert entry["native_calls"] == 0
-        assert entry["executed_backend"] == "none"
+        assert "executed_backend" not in entry
         assert entry["reason"] == "no_rows_hashed"
     assert [c for c in kernel.calls if c.namespace == NS] == []
 
@@ -383,7 +380,7 @@ def test_f8_all_null_populated_column_books_exactly_one_call(
         shape = payload_shape({"f": (strs([None] * 9), seed)})
         result = run_seq(shape)
         entry = faker_entry(result, "f")
-        assert entry["native_calls"] == 1 and entry["executed_backend"] == "rust_companion"
+        assert entry["native_calls"] == 1 and "executed_backend" not in entry
         assert "reason" not in entry
         assert result.outputs["P"].column("f").to_pylist() == [None] * 9
     assert len([c for c in kernel.calls if c.rows == 9 and c.namespace == NS]) == 2
@@ -596,11 +593,8 @@ def test_default_routing_runs_a_small_deterministic_faker_job_out_of_core(tmp_pa
     result = _run(tmp_path)
     assert _visible(result) == _OUT_OF_CORE_BYTE
     [entry] = result.quality_metrics[_OOC_FAKER_KEY]
-    assert (entry["column"], entry["path"], entry["executed_backend"]) == (
-        "f",
-        "mask_batch",
-        _OOC_FAKER_BACKEND,
-    )
+    assert (entry["column"], entry["path"]) == ("f", "mask_batch")
+    assert "executed_backend" not in entry
 
 
 @pytest.mark.parametrize("deterministic", [True, False])
@@ -634,7 +628,7 @@ def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     if threshold <= 4:
         assert _visible(result) == _OUT_OF_CORE_LARGE
         [entry] = result.quality_metrics[_OOC_FAKER_KEY]
-        assert entry["executed_backend"] == _OOC_FAKER_BACKEND
+        assert "executed_backend" not in entry
     else:
         assert _visible(result) == _SEQUENTIAL
         [entry] = faker_entries(result)

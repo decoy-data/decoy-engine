@@ -53,6 +53,14 @@ TOKEN = "<X>"
 MARK = "~M"
 SENTINEL = "SENTINEL-4f9a"
 ROUTES = ["unified", "chunked", "sequential", "out_of_core"]
+# Only these lanes read a backend from their kernel steps; the others report none (not observed).
+OBSERVING = frozenset({"unified", "chunked"})
+
+
+def seen(route: str, backend: str) -> str | None:
+    return backend if route in OBSERVING else None
+
+
 SPLICED = ["mail a@b.com now", None, "plain"]
 IDLE_NULL = [None, None]
 IDLE_DECLINED = ["café a@b.com", "naïve"]  # non-ASCII: Rust declines, Python repairs
@@ -62,7 +70,7 @@ _COUNTER = itertools.count()
 @dataclass(frozen=True)
 class Outcome:
     values: list[Any]
-    backend: str
+    backend: str | None
     planned: str | None = None
     branch_calls: dict[str, int] | None = None
 
@@ -96,7 +104,7 @@ def run_unified(tmp_path: Path, batches: list[list[Any]], cfg: dict[str, Any]) -
     [node] = [n for n in nodes.values() if n["operator"] == "native_text_redact"]
     return Outcome(
         result.outputs["t"].column("s").to_pylist(),
-        node["executed_backend"],
+        node.get("executed_backend"),
         node["planned_backend"],
     )
 
@@ -120,7 +128,7 @@ def run_chunked(batches: list[list[Any]], cfg: dict[str, Any], when: str | None 
     [column] = [c for c in evidence["columns"] if c["column"] == "s"]
     return Outcome(
         [v for c in run.out for v in c.column("s").to_pylist()],
-        column["executed_backend"],
+        column.get("executed_backend"),
         column["planned_backend"],
         dict(evidence["strategy_branch_calls"]),
     )
@@ -135,7 +143,7 @@ def run_sequential(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) ->
         for e in result.quality_metrics[SEQ_TEXT_REDACT_DISPOSITION_KEY]
         if e["column"] == "t" and e["path"] == "scalar"
     ]
-    return Outcome(result.outputs["P"].column("t").to_pylist(), entry["executed_backend"])
+    return Outcome(result.outputs["P"].column("t").to_pylist(), entry.get("executed_backend"))
 
 
 def run_ooc(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) -> Outcome:
@@ -146,7 +154,7 @@ def run_ooc(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) -> Outcom
         batch_rows=max(len(b) for b in batches),
     )
     [entry] = [e for e in run.result.quality_metrics[OOC_KEY] if e["column"] == "a"]
-    return Outcome(run.tables["t"].column("a").to_pylist(), entry["executed_backend"])
+    return Outcome(run.tables["t"].column("a").to_pylist(), entry.get("executed_backend"))
 
 
 DRIVERS: dict[str, Callable[..., Outcome]] = {
@@ -203,11 +211,11 @@ def test_a_real_splice_emits_the_rust_mark_and_labels_rust_companion(
     cfg = {"detectors": [], "token": TOKEN}
     plain = DRIVERS[route](tmp_path, [SPLICED], cfg)
     assert plain.values == ["mail <X> now", None, "plain"]
-    assert plain.backend == "rust_companion"
+    assert plain.backend == seen(route, "rust_companion")
     mark_the_entry(monkeypatch)
     marked = DRIVERS[route](tmp_path, [SPLICED], cfg)
     assert marked.values == [f"mail <X>{MARK} now", None, "plain"]  # the Rust output is emitted
-    assert marked.backend == "rust_companion"
+    assert marked.backend == seen(route, "rust_companion")
 
 
 @pytest.mark.parametrize("route", ["unified", "chunked"])
@@ -223,7 +231,7 @@ def test_an_admitted_all_idle_column_reports_arrow_python(
 ) -> None:
     mark_the_entry(monkeypatch)
     out = DRIVERS[route](tmp_path, [batch], {"token": TOKEN})
-    assert out.backend == "arrow_python"
+    assert out.backend == seen(route, "arrow_python")
     assert not any(MARK in v for v in out.values if v is not None)  # no Rust splice happened
 
 
@@ -235,7 +243,7 @@ def test_one_spliced_batch_makes_the_column_rust_companion_in_either_order(
     idle, spliced = ["naïve a@b.com", "café"], ["mail a@b.com now", "x@y.org"]
     batches = [idle, spliced] if order == "idle_then_spliced" else [spliced, idle]
     out = DRIVERS[route](tmp_path, batches, {"token": TOKEN})
-    assert out.backend == "rust_companion"
+    assert out.backend == seen(route, "rust_companion")
     expected = {
         "naïve a@b.com": "naïve <X>",
         "café": "café",
@@ -259,16 +267,18 @@ def test_a_predicate_that_selects_no_row_leaves_bytes_and_records_no_branch() ->
     source = ["plain", "naïve a@b.com"]
     out = run_chunked([source], {"token": TOKEN}, when="p > 99")
     assert out.values == source
-    assert out.backend == "arrow_python"
+    assert out.backend is None  # no row selected: the kernel was never asked
     assert "text_redact" not in (out.branch_calls or {})
 
 
-def test_equal_bytes_and_backend_still_differ_in_branch_counts() -> None:
-    # A selected no-match Python row and an empty selection give identical output and backend.
+def test_equal_bytes_still_differ_in_backend_and_branch_counts() -> None:
+    # A selected no-match Python row and an empty selection give identical output; only the
+    # selected one ran anything.
     selected = run_chunked([["plain", "naïve"]], {"token": TOKEN}, when="p == 1")
     empty = run_chunked([["plain", "naïve"]], {"token": TOKEN}, when="p > 99")
     assert selected.values == empty.values == ["plain", "naïve"]
-    assert selected.backend == empty.backend == "arrow_python"
+    assert selected.backend == "arrow_python"
+    assert empty.backend is None
     assert (selected.branch_calls or {}).get("text_redact") == 1
     assert "text_redact" not in (empty.branch_calls or {})
 

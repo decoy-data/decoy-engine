@@ -132,7 +132,7 @@ def test_a_single_row_native_column_is_reported_as_native(
     install_cat(monkeypatch, CatMarkingKernel())
     result = run_seq(payload_shape({"c": (strs(["alice"]), cat_seed())}))
     [entry] = result.quality_metrics["sequential_categorical"]
-    assert entry["executed_backend"] == "rust_companion"
+    assert "executed_backend" not in entry
     assert "reason" not in entry
 
 

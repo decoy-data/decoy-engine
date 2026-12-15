@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution._operator_registry import Observed
 from decoy_engine.execution.native import _chunked_evidence as ev
 from decoy_engine.execution.pipeline import route_summary
 from tests.unit.execution import _auto_chunk_support as support
@@ -174,6 +175,19 @@ def test_the_reported_backend_is_the_completed_steps_not_the_plan() -> None:
             columns=columns,
             elapsed_ms={},
             observed=None,
-            ran_backend={"u": "rust_companion"},
+            ran_backend={"u": Observed.dispatched("rust_companion")},
         )
         assert out["columns"][0]["executed_backend"] == "rust_companion", planned
+
+
+def test_a_native_column_no_step_observed_reports_no_backend_whatever_the_plan() -> None:
+    for planned in ("rust_pool_select", "rust_companion", "arrow_python", "pandas_oracle"):
+        out = ev.chunk_route_evidence(
+            table="t",
+            native_admitted=True,
+            reroute_reason=None,
+            columns=(ev.ColumnPlan("r", "redact", planned),),
+            elapsed_ms={},
+            observed=None,
+        )
+        assert "executed_backend" not in out["columns"][0], planned

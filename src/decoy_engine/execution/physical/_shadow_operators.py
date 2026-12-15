@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, Observed, strongest
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
@@ -142,6 +142,8 @@ class OperatorCallEvidence:
     actual_operator: str | None = None
     executed: bool = False
     compiled_kernel_executed: bool = False
+    # The strongest backend any of the node's batches reported, copied from each step's result.
+    observed: Observed | None = None
     batches_run: int = 0
     # Rows the operator was handed, summed per batch. `None` until a batch is recorded, so a
     # hand-built record that never counted reads as non-empty and keeps the strict check.
@@ -445,6 +447,7 @@ def run_operator(
     # Any compiled batch wins: the evidence object lives across all of a node's batches.
     if result.ran:
         evidence.compiled_kernel_executed = True
+    evidence.observed = strongest(evidence.observed, Observed.from_step(result))
     row_errors: tuple[RowError, ...] = ()
     if result.format_error_positions:
         if column is None:  # pragma: no cover - the date_shift guard above requires a column

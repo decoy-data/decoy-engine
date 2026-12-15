@@ -150,7 +150,7 @@ def tr_entry(result: Any, column: str) -> dict[str, Any]:
 
 def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
     entry = tr_entry(result, column)
-    assert entry["executed_backend"] == "rust_companion", entry
+    assert "executed_backend" not in entry, entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
@@ -158,14 +158,14 @@ def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
 def assert_idle_witness(result: Any, column: str, *, calls: int = 1) -> None:
     """Admitted and called, but no cell was spliced in Rust: `arrow_python`, no decline reason."""
     entry = tr_entry(result, column)
-    assert entry["executed_backend"] == "arrow_python", entry
+    assert "executed_backend" not in entry, entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
 
 def assert_python_ran(result: Any, column: str, reason: str) -> None:
     entry = tr_entry(result, column)
-    assert entry["executed_backend"] == "python_scalar", entry
+    assert "executed_backend" not in entry, entry
     assert entry["reason"] == reason, entry
     assert entry["native_calls"] == 0, entry
 

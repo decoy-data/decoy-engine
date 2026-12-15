@@ -9,9 +9,12 @@ A column's executed backend is what a lane saw run, never what the plan implies.
    value is (a plan field, an aliased constant, a literal). The sequential and out-of-core
    disposition entries call it with the backend they observed.
 2. `record_observed` takes an `Observed` token (mypy), and no caller forwards a plain value to it:
-   its second argument is `None`, a call, or a conditional of those; never a name, an attribute
-   such as `c.planned_backend` or a string. An `Observed` mint never takes a planned backend, and
-   only the registry builds `Observed(...)` directly.
+   its second argument is `None`, a call, an `.observed` attribute or a conditional of those; never
+   a name, another attribute such as `c.planned_backend` or a string. An `Observed` mint never
+   takes a planned backend, and only the registry builds `Observed(...)` directly.
+2b. A kernel step names its own backend: `StepResult(...)` is given a backend only inside
+   `execution/native/_operator_step.py` and the `_step_result.py` module that defines the type,
+   and nowhere else is a backend constant passed to it.
 3. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
 4. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
 """
@@ -80,15 +83,13 @@ def _plain(node: ast.expr) -> bool:
         return _plain(node.body) or _plain(node.orelse)
     if isinstance(node, ast.Constant):
         return node.value is not None
-    return isinstance(node, ast.Name | ast.Attribute)
+    if isinstance(node, ast.Attribute):
+        return node.attr != "observed"
+    return isinstance(node, ast.Name)
 
 
 def _names_planned(node: ast.AST) -> bool:
-    """Whether `planned_backend` is read outside `executed_backend(...)`, the one rule that turns a
-    plan plus the step's own idle and compiled-call evidence into the backend the step ran."""
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-        if node.func.id == "executed_backend":
-            return False
+    """Whether `planned_backend` is read anywhere in the expression."""
     if isinstance(node, ast.Attribute) and node.attr == "planned_backend":
         return True
     return any(_names_planned(c) for c in ast.iter_child_nodes(node))
@@ -215,11 +216,64 @@ def test_the_token_rules_catch_a_plan_field_an_alias_and_a_direct_build() -> Non
         "string": 'def f(e):\n    record_observed(e, "pandas_oracle")\n',
         "conditional": "def f(e, c, ran):\n    record_observed(e, c.planned_backend if ran else None)\n",
         "mint of a plan field": (
-            "def f(e, c):\n    record_observed(e, Observed.step(c.planned_backend))\n"
+            "def f(e, c):\n    record_observed(e, Observed.dispatched(c.planned_backend))\n"
         ),
         "direct build": "def f(e):\n    record_observed(e, Observed('x'))\n",
     }
     for name, source in seeded.items():
         assert token_misuse(source), name
-    ok = "def f(e, b):\n    record_observed(e, Observed.step(b) if b else None)\n"
+    ok = "def f(e, b):\n    record_observed(e, Observed.dispatched(b) if b else None)\n"
     assert not token_misuse(ok)
+
+
+STEP_WRITERS = frozenset({"execution/native/_operator_step.py", "execution/native/_step_result.py"})
+BACKEND_CONSTANTS = frozenset(
+    {"RUST_COMPANION", "RUST_POOL_SELECT", "ARROW_PYTHON", "PANDAS_ORACLE", "PYTHON_SCALAR"}
+)
+
+
+def step_backend_claims(source: str) -> list[int]:
+    """Lines where `StepResult(...)` is handed a backend: a constant, a string or the keyword."""
+    lines: list[int] = []
+    for node, _ in _scopes(ast.parse(source)):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "StepResult"
+        ):
+            continue
+        args = [*node.args[1:2], *(kw.value for kw in node.keywords if kw.arg == "backend")]
+        for arg in args:
+            names = {n.id for n in ast.walk(arg) if isinstance(n, ast.Name)} | {
+                n.attr for n in ast.walk(arg) if isinstance(n, ast.Attribute)
+            }
+            if names & BACKEND_CONSTANTS or (
+                isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+            ):
+                lines.append(node.lineno)
+    return lines
+
+
+def test_only_the_kernel_step_names_a_backend_for_a_step_result() -> None:
+    bad = [
+        f"{rel}:{line}"
+        for rel, text in _sources().items()
+        if rel not in STEP_WRITERS
+        for line in step_backend_claims(text)
+    ]
+    assert not bad, "StepResult given a backend outside the kernel step:\n" + "\n".join(bad)
+
+
+def test_the_kernel_step_still_names_backends() -> None:
+    assert step_backend_claims(_sources()["execution/native/_operator_step.py"])
+
+
+def test_the_step_rule_catches_a_constant_a_string_and_a_keyword() -> None:
+    for source in (
+        "def f(o):\n    return StepResult(o, RUST_COMPANION)\n",
+        "def f(o, r):\n    return StepResult(o, r.ARROW_PYTHON)\n",
+        'def f(o):\n    return StepResult(o, "rust_companion")\n',
+        "def f(o):\n    return StepResult(o, None, backend=RUST_POOL_SELECT)\n",
+    ):
+        assert step_backend_claims(source), source
+    assert not step_backend_claims("def f(o, r):\n    return StepResult(o, r.backend)\n")

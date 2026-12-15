@@ -12,7 +12,6 @@ checks a route precondition. Its index-kernel guards are defensive duplicates of
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -22,6 +21,10 @@ import pyarrow.compute as pc
 from decoy_engine import reasons
 from decoy_engine._arrow_types import combine_text, scatter_text
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine.execution._operator_registry import (
+    RUST_COMPANION,
+    RUST_POOL_SELECT,
+)
 from decoy_engine.execution._positional_keys import row_positions
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
@@ -60,11 +63,17 @@ from decoy_engine.execution.native._operator_params import (
     TopCodeParams,
     TruncateParams,
 )
+from decoy_engine.execution.native._step_result import (
+    StepResult,
+    arrow_backend,
+    companion_if_rows,
+    derive_result,
+    text_backend,
+)
 from decoy_engine.generation.pool import GenerationError
 from decoy_engine.kernel import SparseLabels
 
 if TYPE_CHECKING:
-    from decoy_engine.execution.native._crypto_ext import FpeRowError
     from decoy_engine.execution.native._group_key_ext import RawHexDerivationKernel
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
     from decoy_engine.generation.pool import SelectableValues, ValuePool
@@ -254,30 +263,6 @@ def _gather_pool_values(pool: SelectableValues, idx: pa.Array, valid: Any) -> pa
     return pa.array(out, type=pa.string())
 
 
-@dataclass(frozen=True)
-class StepResult:
-    # A text strategy may hand back several pieces (a ChunkedArray) when its output would not fit
-    # one 32-bit-offset array; every consumer takes either.
-    out: pa.Array | pa.ChunkedArray
-    # None: an unkeyed transform, which makes no compiled-kernel claim.
-    ran: bool | None
-    # Batch-local positions of non-null date_shift or bucket_perturb values that did not parse.
-    format_error_positions: tuple[int, ...] = ()
-    # text_mask's per-detector sub-floor counts for THIS batch/chunk, built by the handler
-    # OUTSIDE `mask_cell`. The unified route sums them across a column's batches into one warning;
-    # the chunked route builds one warning per chunk. `None` for every other operator.
-    text_mask_notices: dict[str, int] | None = None
-    # The compiled FF1 kernel's per-row failures, DISTINCT from `format_error_positions`:
-    # date_shift survives-and-reports a format error, fpe fail-closed KILLS on the first one
-    # (C6a plan §3d). Each route maps a non-empty set to a `StrategyError` via `_fpe_route`.
-    fpe_errors: tuple[FpeRowError, ...] = ()
-    # D1c: rows this batch emitted unchanged because they matched `preserve_values` (a count,
-    # never a value). Zero for every column that does not opt in.
-    preserved_rows: int = 0
-    top_code_counts: tuple[int, int] | None = None  # (over, under) of this batch or chunk
-    selected: bool = True  # False: a `when:` selected no row, so the kernel was never asked
-
-
 def _index_kernel_for(
     params: OperatorParams, index_kernel: IndexDerivationKernel | None
 ) -> IndexDerivationKernel:
@@ -307,7 +292,7 @@ def run_kernel_step(
     column: str = "",
     nan_labels: SparseLabels | None = None,
 ) -> StepResult:
-    """Run one operator's compiled kernel over `source` and say whether it ran.
+    """Run one operator's compiled kernel over `source` and name the backend that ran.
 
     `table` and `column` name the source for a date refusal (date_shift, bucket_perturb).
     `sibling` is group_key's input (the single-column slice of its group_by column) and
@@ -317,7 +302,7 @@ def run_kernel_step(
     (`run_kernel_step_masked`) for a `when:` gate: the selected subset's full-table positions,
     which the two positional kernels key on so a selected row reproduces the d-1 oracle's draw.
     `raw_hex_kernel=None` lets group_key load its own, which the unified route relies on as
-    its one companion probe. `ran` for bucket_perturb, group_key and date_shift is each
+    its one companion probe. The backend for bucket_perturb, group_key and date_shift is each
     kernel's own `derive_calls` total, and those kernels disagree on purpose: group_key counts
     any non-empty sibling (a null cell is stringified and hashed), date_shift and
     bucket_perturb only chunks with a parseable value.
@@ -327,17 +312,23 @@ def run_kernel_step(
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):
             b = native_bucketize(source, params, nan_labels)
-            return StepResult(b.labels, None, tuple(b.exit_positions.to_pylist()))
+            return StepResult(b.labels, arrow_backend(source), tuple(b.exit_positions.to_pylist()))
         if isinstance(params, TopCodeParams):
             t = native_top_code(source, params, nan_labels)
-            return StepResult(t.labels, None, top_code_counts=(t.over_count, t.under_count))
+            return StepResult(
+                t.labels,
+                arrow_backend(source),
+                top_code_counts=(t.over_count, t.under_count),
+            )
         if isinstance(params, RedactParams):
-            return StepResult(native_redact(source, redact_with=params.redact_with), None)
+            return StepResult(
+                native_redact(source, redact_with=params.redact_with), arrow_backend(source)
+            )
         if isinstance(params, TruncateParams):
             out = native_truncate(
                 source, length=params.length, keep=params.keep, mask_char=params.mask_char
             )
-            return StepResult(out, None)
+            return StepResult(out, arrow_backend(source))
         if isinstance(params, TextRedactParams):
             out, spliced = splice_text_redact(
                 source,
@@ -345,8 +336,7 @@ def run_kernel_step(
                 token=params.token,
                 label_token=params.label_token,
             )
-            # None, not False, when idle: False means the masked step selected no row.
-            return StepResult(out, True if spliced else None)
+            return StepResult(out, text_backend(source, spliced))
         if isinstance(params, TextMaskParams):
             out, notices, spliced = native_text_mask(
                 source,
@@ -359,7 +349,7 @@ def run_kernel_step(
                 date_shift_bounds=params.date_shift_bounds,
                 sub_floor_span_policy=params.sub_floor_span_policy,
             )
-            return StepResult(out, True if spliced else None, text_mask_notices=notices)
+            return StepResult(out, text_backend(source, spliced), text_mask_notices=notices)
         if isinstance(params, HashParams):
             # native_keyed_hash never falls back to the pure-Python reference
             # (see _kernels_keyed.py); a successful call IS the compiled kernel.
@@ -370,7 +360,7 @@ def run_kernel_step(
                 truncate=params.truncate,
                 native_threads=native_threads,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_COMPANION)
         if isinstance(params, FpeParams):
             # native_fpe loads its own compiled FF1 kernel (fail-closed), like native_keyed_hash;
             # a successful call IS the compiled kernel. The per-row errors ride the StepResult's own
@@ -384,7 +374,7 @@ def run_kernel_step(
                 forward=True,
                 native_threads=native_threads,
             )
-            return StepResult(result.values, True, fpe_errors=result.errors)
+            return StepResult(result.values, RUST_COMPANION, fpe_errors=result.errors)
         if isinstance(pool, ComputedDrawSource):
             if not isinstance(params, FakerParams):  # pragma: no cover - only faker has a source
                 raise AssertionError("a computed draw source reached a non-faker operator.")
@@ -400,7 +390,7 @@ def run_kernel_step(
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
             )
-            return StepResult(out, len(source) > 0)
+            return companion_if_rows(out, source)
         if isinstance(params, FakerParams) and params.positional:
             if pool is None or job_seed is None or params.selection_namespace is None:
                 # The unified route never builds positional params, and the chunked adapter passes
@@ -410,7 +400,7 @@ def run_kernel_step(
                     "selection namespace."
                 )
             if len(source) == 0:
-                return StepResult(pa.array([], pa.string()), False)
+                return StepResult(pa.array([], pa.string()), None, idle=True)
             out = sample_faker_array_positional(
                 source,
                 pool=pool,
@@ -423,7 +413,8 @@ def run_kernel_step(
                 gate_positions=gate_positions,
                 site="mask.faker_nondeterministic",
             )
-            return StepResult(out, True)
+            # The index kernel is the companion's; the draw is also a pool selection.
+            return StepResult(out, RUST_COMPANION, pool_selected=True)
         if isinstance(params, FakerParams):
             if (
                 params.namespace is None or pool is None
@@ -439,7 +430,7 @@ def run_kernel_step(
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_POOL_SELECT, pool_selected=True)
         if isinstance(params, CategoricalParams):
             kernel = _index_kernel_for(params, index_kernel)
             prepared = params.prepared
@@ -453,9 +444,9 @@ def run_kernel_step(
                     index_kernel=kernel,
                     native_threads=native_threads,
                 )
-                return StepResult(out, True)
+                return StepResult(out, RUST_COMPANION)
             if len(source) == 0:
-                return StepResult(pa.array([], pa.string()), False)
+                return StepResult(pa.array([], pa.string()), None, idle=True)
             out = native_categorical_positional(
                 source,
                 row_offset=row_offset,
@@ -467,7 +458,7 @@ def run_kernel_step(
                 native_threads=native_threads,
                 gate_positions=gate_positions,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_COMPANION)
         derive_calls: list[int] = []
         if isinstance(params, BucketPerturbParams):
             partition = partition_of_source(params.domain, source, table=table, column=column)
@@ -479,8 +470,8 @@ def run_kernel_step(
                 native_threads=native_threads,
                 derive_calls=derive_calls,
             )
-            return StepResult(
-                out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
+            return derive_result(
+                out, derive_calls, positions, preserved_rows=partition.sentinel_count
             )
         if isinstance(params, GroupKeyParams):
             if sibling is None:  # pragma: no cover - the caller slices the sibling for group_key
@@ -495,7 +486,7 @@ def run_kernel_step(
                 raw_hex_kernel=raw_hex_kernel,
                 derive_calls=derive_calls,
             )
-            return StepResult(out, sum(derive_calls) > 0)
+            return derive_result(out, derive_calls)
         if not isinstance(params, DateShiftParams):
             raise AssertionError(f"no native kernel step for {type(params).__name__}")
         partition = partition_of_source(params.domain, source, table=table, column=column)
@@ -507,9 +498,7 @@ def run_kernel_step(
             native_threads=native_threads,
             derive_calls=derive_calls,
         )
-        return StepResult(
-            out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
-        )
+        return derive_result(out, derive_calls, positions, preserved_rows=partition.sentinel_count)
     except BaseException:
         del job_seed, mask_key
         raise
@@ -537,7 +526,7 @@ def run_kernel_step_masked(
     """`run_kernel_step` for a `when:` column: only the rows `mask` selects take the masked value.
 
     `mask` is a non-null boolean array over `source`. With no selected row the kernel is not
-    called and `source` comes back unchanged with `ran=False`, so the adapter counts nothing
+    called and `source` comes back unchanged with no backend, so the adapter counts nothing
     and credits no compiled backend for the chunk. Otherwise the kernel runs over the selected
     rows only and their outputs are scattered back into place, so the cost follows selectivity.
     For the value-keyed operators over a string source (hash, redact, truncate, deterministic
@@ -561,7 +550,9 @@ def run_kernel_step_masked(
         plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
             # One array when the text fits, so the output layout is what it was.
-            return StepResult(combine_text(plain) if text else plain, False, selected=False)
+            return StepResult(
+                combine_text(plain) if text else plain, None, selected=False, idle=True
+            )
         selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
         result = run_kernel_step(
             params,
@@ -588,9 +579,11 @@ def run_kernel_step_masked(
         )
         return StepResult(
             merged,
-            result.ran,
+            result.backend,
             positions,
             preserved_rows=result.preserved_rows,
+            idle=result.idle,
+            pool_selected=result.pool_selected,
         )
     except BaseException:
         del job_seed, mask_key

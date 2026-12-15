@@ -54,7 +54,6 @@ __all__ = [
     "chunk_route_evidence",
     "copy_decline_records",
     "copy_strategy_branch_calls",
-    "executed_backend",
     "finalize_route_evidence",
     "merge_executed_backend",
     "plan_column_backends",
@@ -69,12 +68,6 @@ __all__ = [
 _COMPANION_STRATEGIES = frozenset(
     s.strategy for s in OPERATORS.values() if s.planned_backend == RUST_COMPANION
 )
-
-
-# text_redact and text_mask plan `arrow_python` (the registry names no required kernel: they run
-# without the companion) yet call the compiled span kernel when it loads. Their executed backend
-# is therefore decided by whether a call was made, never by the plan.
-_SPAN_KERNEL_STRATEGIES = frozenset({"text_redact", "text_mask"})
 
 
 @dataclass(frozen=True)
@@ -164,24 +157,6 @@ def plan_column_backends(
     return tuple(out)
 
 
-def executed_backend(
-    planned_backend: str,
-    *,
-    kernel_idle: bool,
-    compiled_call: bool = False,
-) -> str:
-    """The one executed-backend rule for a column the native route took, shared by the chunked
-    route and the unified slice.
-
-    An admitted column that made a compiled call ran its planned backend, or the companion when
-    it planned `arrow_python` (the span-kernel strategies). An admitted column that made no
-    compiled call ran Arrow work in Python. A column the native route did not take has no rule
-    here: it reports what the adapter observed (`ObservedBackends`)."""
-    if compiled_call and planned_backend not in COMPILED_BACKENDS:
-        return RUST_COMPANION
-    return ARROW_PYTHON if kernel_idle else planned_backend
-
-
 def merge_executed_backend(acc: dict[str, Any], col: dict[str, Any]) -> None:
     """Fold one chunk's column evidence into the running per-column total, through the one writer.
 
@@ -202,9 +177,7 @@ def chunk_route_evidence(
     elapsed_ms: Mapping[str, float],
     observed: ObservedBackends | None,
     pandas_read_passthrough: Iterable[str] = (),
-    ran_backend: Mapping[str, str] | None = None,
-    kernel_idle_columns: Iterable[str] = (),
-    unselected_columns: Iterable[str] = (),
+    ran_backend: Mapping[str, Observed] | None = None,
     preserved_rows: Mapping[str, int] | None = None,
     oracle_columns: Iterable[str] = (),
 ) -> dict[str, Any]:
@@ -221,13 +194,9 @@ def chunk_route_evidence(
     passthrough column under a custom adapter); all other passthrough columns are carried
     and never converted.
 
-    `kernel_idle_columns` lists the admitted columns that ran no compiled kernel on this chunk
-    (a bucket_perturb or date_shift chunk with no parseable row, an empty group_key chunk, a
-    text_redact or text_mask chunk the span kernel saw no batch of). They ran Arrow work in
-    Python, so they report `arrow_python` rather than a compiled backend.
-
-    `unselected_columns` lists the admitted `when:` columns that selected no row this chunk: the
-    kernel was never asked, so they report no executed backend, not Arrow work.
+    `ran_backend` maps each native column to the observation its kernel step returned this chunk.
+    A column absent from it ran nothing (a `when:` that selected no row, a zero-row chunk) and
+    reports no executed backend; the plan is never a substitute.
 
     `preserved_rows` maps each column that opted into D1c `preserve_values` to the rows it passed
     through this chunk. Only those columns carry the key, so an unset config adds nothing.
@@ -244,8 +213,6 @@ def chunk_route_evidence(
     bucket_perturb, date_shift and group_key chunks and every text_redact and text_mask branch, while an idle categorical or faker branch and a branch whose `when:`
     mask left it idle do not. A strategy that never activated is absent, never zero. The
     per-column `calls` field is a different, per-column chunk count and is unchanged."""
-    idle = frozenset(kernel_idle_columns)
-    unselected = frozenset(unselected_columns)
     ran = ran_backend or {}
     on_oracle = frozenset(oracle_columns)
     kept = preserved_rows or {}
@@ -254,17 +221,7 @@ def chunk_route_evidence(
 
     def backend_of(c: ColumnPlan) -> Observed | None:
         if native_admitted and c.column not in on_oracle:
-            if c.column in unselected:
-                return None
-            if c.column not in idle and c.column in ran:
-                return Observed.step(ran[c.column])  # the completed step's own backend
-            return Observed.step(
-                executed_backend(
-                    c.planned_backend,
-                    kernel_idle=c.column in idle,
-                    compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
-                )
-            )
+            return ran.get(c.column)
         return None if observed is None else observed.get(c.column)
 
     def column_entry(c: ColumnPlan) -> dict[str, Any]:

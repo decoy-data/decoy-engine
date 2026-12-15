@@ -71,7 +71,7 @@ def test_an_empty_ooc_table_books_no_kernel_call(
     run = run_chain(payload, (("a", seed),), **mode_kwargs(mode, tmp_path))
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches == []
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry
     summary = route_summary({key: run.result.quality_metrics[key]})
     assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
@@ -86,10 +86,10 @@ def test_a_non_empty_ooc_table_books_the_calls_it_made(
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches, "the stand-in kernel was never called"
-    assert entry["executed_backend"] == CALLED_BACKEND[strategy]
-    # The chain also carries FK key columns; read the strategy's own entries.
+    assert "executed_backend" not in entry
+    # The out-of-core lane observes no backend, so the summary names none.
     summary = route_summary({key: run.result.quality_metrics[key]})
-    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, "arrow")
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
 
 @pytest.mark.parametrize("strategy", sorted(STRATEGIES))
@@ -105,7 +105,7 @@ def test_a_native_decision_whose_kernel_vanished_books_nothing(
     run = run_chain(payload, (("a", seed),), batch_rows=5)
     (entry,) = run.result.quality_metrics[key]
     # Each helper call is booked, so Python's work reads as `arrow_python`.
-    assert entry["executed_backend"] == "arrow_python"
+    assert "executed_backend" not in entry
     assert route_summary({key: run.result.quality_metrics[key]}).compiled_kernel_ran is False
 
 
@@ -153,12 +153,12 @@ def test_an_empty_batch_through_the_wrapper_books_no_call(
     decision, native = make()
     run(native, pa.array([], pa.string()))
     assert decision.native_calls == 0
-    assert decision.entry()["executed_backend"] == "none"
+    assert "executed_backend" not in decision.entry()
     assert kernel.batches == []
     # One real batch after the empty one books exactly that batch.
     run(native, pa.array(["a@b.com", None], pa.string()))
     assert decision.native_calls == len(kernel.batches) == 1
-    assert decision.entry()["executed_backend"] == CALLED_BACKEND[strategy]
+    assert "executed_backend" not in decision.entry()
 
 
 def _raw_hex_loads() -> bool:
@@ -176,10 +176,10 @@ def test_a_sequential_job_with_only_group_key_reports_a_compiled_run() -> None:
     sources = {"t": pa.table({"sib": strs([f"grp{i % 3}" for i in range(n)]), "g": strs([""] * n)})}
     result = run_seq(Shape(plan, graph(), sources))
     metrics = result.quality_metrics
-    assert [e["executed_backend"] for e in metrics["sequential_group_key"]] == ["rust_companion"]
+    assert [e["column"] for e in metrics["sequential_group_key"]] == ["g"]
     assert not {k for k in metrics if k.startswith("sequential_")} - {"sequential_group_key"}
     summary = route_summary(metrics)
-    assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "compiled")
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
 
 def test_an_all_empty_remap_chain_reports_no_python_execution() -> None:
@@ -215,10 +215,8 @@ def test_a_remap_join_that_hashes_child_keys_in_python_is_not_all_compiled(
     assert remap
     assert all(e["python_rows"] > 0 for e in remap)
     summary = route_summary(metrics)
-    if _crypto_loads():
-        assert (summary.compiled_kernel_ran, summary.backend_mix) == (True, "mixed")
-    else:
-        assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, "python")
+    # Neither the parent hash nor the join's Python mint is observed on this lane.
+    assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
 
 def test_a_non_hash_parent_remap_reports_its_python_mint() -> None:
@@ -227,7 +225,7 @@ def test_a_non_hash_parent_remap_reports_its_python_mint() -> None:
         OrphanPolicy.REMAP, pa.int64(), parent_n=[1], child_n=[1, 2]
     )
     metrics = ooc_shapes.run_ooc(key).quality_metrics
-    assert route_summary(metrics).backend_mix == "python"
+    assert route_summary(metrics).backend_mix is None  # the join's mint is not an observed backend
 
 
 def test_each_remap_entry_counts_only_its_own_column_rows() -> None:
@@ -235,4 +233,4 @@ def test_each_remap_entry_counts_only_its_own_column_rows() -> None:
     minted = sorted((e["table"], e["python_rows"]) for e in entries if e["path"] == "fk_remap")
     assert minted == [("B", 2), ("C", 3)]
     # The positive counterpart: a positive mint count publishes the Python backend.
-    assert {e["executed_backend"] for e in entries if e["path"] == "fk_remap"} == {"python_scalar"}
+    assert all("executed_backend" not in e for e in entries if e["path"] == "fk_remap")
