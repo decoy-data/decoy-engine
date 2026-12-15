@@ -114,8 +114,8 @@ def test_the_composite_build_pool_mirror_refuses_a_missing_or_empty_seed() -> No
     )
 
 
-def test_the_composite_build_pool_entry_names_resolve_seed() -> None:
-    """AT-E2-7: the seed text no longer says the zero fallback."""
+def test_the_composite_build_pool_entry_names_resolve_generation_seed() -> None:
+    """AT-E2-7: the seed text names the generation default, not the strict resolver."""
     text = draw_site_by_id("gen.composite_build_pool").seed_derivation
-    assert "resolve_seed(spec.seed)" in text and "one per spec" in text
+    assert "resolve_generation_seed(spec.seed)" in text and "one per spec" in text
     assert "x00" not in text

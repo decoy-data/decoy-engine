@@ -12,6 +12,7 @@ from decoy_engine.contracts.column_shape import (
     classify_column,
     declared_shape,
     is_bounded_decimal,
+    is_nested_type,
 )
 from decoy_engine.profile._lazy_build import FILE_FORMATS
 
@@ -135,3 +136,25 @@ def test_table_source_facts_sets_one_table_beside_the_given_siblings() -> None:
     assert table_source_facts("mine", None, siblings).resident == {"other", "mine"}
     assert table_source_facts("mine", None, NO_SOURCES).schemas == {}
     assert siblings.resident == {"other"}  # the passed facts are not changed
+
+
+@pytest.mark.parametrize(
+    ("arrow_type", "nested"),
+    [
+        (pa.list_(pa.int64()), True),
+        (pa.large_list(pa.int64()), True),
+        (pa.list_(pa.int64(), 2), True),
+        (pa.list_view(pa.int64()), True),
+        (pa.large_list_view(pa.int64()), True),
+        (pa.struct([("a", pa.int64())]), True),
+        (pa.map_(pa.string(), pa.int64()), True),
+        (pa.union([pa.field("a", pa.int64())], "dense"), True),
+        (pa.int64(), False),
+        (pa.dictionary(pa.int32(), pa.string()), False),
+        (pa.timestamp("ns", tz="Europe/London"), False),
+    ],
+)
+def test_is_nested_type_covers_list_views(arrow_type: pa.DataType, nested: bool) -> None:
+    """PF-1: a list view cell is an array, unhashable to pandas, so the profile skips its distinct
+    count like any other nested column."""
+    assert is_nested_type(arrow_type) is nested

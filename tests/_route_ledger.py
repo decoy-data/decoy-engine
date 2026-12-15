@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import os
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ LEDGER_ENV = "DECOY_ROUTE_LEDGER"
 
 _calls: Counter[str] = Counter()
 _originals: list[tuple[Any, str, Callable[..., Any]]] = []
+_directory: Path | None = None
 
 
 def _nodeid() -> str:
@@ -58,6 +60,8 @@ def install() -> bool:
         return False
     directory = Path(target)
     directory.mkdir(parents=True, exist_ok=True)
+    global _directory
+    _directory = directory
 
     from decoy_engine.execution import _pipeline_routing, _unified_slice
     from decoy_engine.execution._errors import ExecutionError
@@ -97,7 +101,49 @@ def install() -> bool:
 
 
 def uninstall() -> None:
+    global _directory
+    _directory = None
     while _originals:
         owner, name, original = _originals.pop()
         setattr(owner, name, original)
     _calls.clear()
+
+
+def _read(directory: Path, skip: int = 0) -> list[dict[str, Any]]:
+    """This process's records in `directory`, after the first `skip` of them."""
+    path = directory / f"{os.getpid()}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines()[skip:]]
+
+
+@contextmanager
+def capture(scratch: Path) -> Iterator[list[dict[str, Any]]]:
+    """Yield a list that receives the routing records made inside the block.
+
+    When a ledger is already installed (`DECOY_ROUTE_LEDGER` was set for the whole run), its
+    wrappers and directory stay as they are: the block only reads the records that the wrappers
+    append while it runs, so the caller's ledger keeps recording. Otherwise the ledger is
+    installed on `scratch` for the block and removed after it, and the environment is restored.
+    """
+    records: list[dict[str, Any]] = []
+    if _directory is not None:
+        before = len(_read(_directory))
+        try:
+            yield records
+        finally:
+            records.extend(_read(_directory, before))
+        return
+    previous = os.environ.get(LEDGER_ENV)
+    os.environ[LEDGER_ENV] = str(scratch)
+    installed = install()
+    try:
+        yield records
+    finally:
+        if installed:
+            uninstall()
+        if previous is None:
+            os.environ.pop(LEDGER_ENV, None)
+        else:
+            os.environ[LEDGER_ENV] = previous
+        records.extend(_read(scratch))

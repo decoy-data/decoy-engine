@@ -13,7 +13,9 @@ lists them as refused, but neither pandas 2.3.3 nor pyarrow 24.0.0 and 25.0.1
 refuses them (probe `tz3.py` in the build scratchpad), so they still guard
 route equality and exactness without being an exception to the oracle. Pinned under
 pandas 2.3.3 with pyarrow 24.0.0 (project venv) and 25.0.1 (companion venv); an
-upgrade that changes a pin fails the test and is re-pinned by review.
+upgrade that changes a pin fails the test and is re-pinned by review. `dict_uint64_indices` was
+re-pinned from `ArrowTypeError` to `"exact"` in PF-1 (2026-12-13): the conversion boundary recasts
+the index to int64, so the column converts the same on pyarrow 24 and 26.
 """
 
 from __future__ import annotations
@@ -265,7 +267,7 @@ def _build_shapes() -> list[Shape]:
             "dict_uint64_indices",
             _dict([0, 1, None], ["a", "b"], pa.uint64()),
             _dict([0, None, 1], ["a", "b"], pa.uint64()),
-            "ArrowTypeError",
+            "exact",
         ),
         *_tz_shapes(),
         *_min_shapes(),
