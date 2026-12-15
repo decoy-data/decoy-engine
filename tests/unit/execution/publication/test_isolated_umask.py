@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from decoy_engine.fileaccess import STAGE_MARKER
-from tests.fileaccess.publication._dirmode_support import mode, run_child
+from tests.fileaccess.publication._dirmode_support import mode, restore_owner_bits, run_child
 from tests.unit.execution.publication._isolated_support import (
     FAKE_WORKER_SRC,
     job,
@@ -32,6 +33,12 @@ from tests.unit.execution.publication._isolated_support import (
 from tests.unit.publication._publish_support import DESCRIPTOR, stages_left
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
+
+
+@pytest.fixture(autouse=True)
+def _restore_tmp_owner_bits(tmp_path: Path) -> Iterator[None]:
+    yield
+    restore_owner_bits(tmp_path)
 
 
 @pytest.mark.parametrize("child", ["real", "plain_writer"])
