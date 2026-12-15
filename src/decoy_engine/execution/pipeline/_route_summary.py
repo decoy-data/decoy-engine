@@ -14,7 +14,7 @@ the caller passes the two source labels in.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from decoy_engine import reasons
@@ -24,7 +24,6 @@ from decoy_engine.execution._operator_registry import (
     PANDAS_ORACLE,
 )
 from decoy_engine.execution.pipeline._route_plan import (
-    RouteTransition,
     final_lane,
     native_state,
     read_route_plan,
@@ -114,7 +113,7 @@ class RouteSummary:
     planned_reason_code: str | None = None
     lane: str | None = None
     # One entry per late change of route, in order.
-    transitions: tuple[RouteTransition, ...] = ()
+    transitions: tuple[Mapping[str, str], ...] = ()
     # The route that ran and the backend that ran on it, built by `route_label`.
     label: str | None = None
     # True when the run recorded a backend (`backend_mix` is not `None`), whichever route ran.
@@ -316,7 +315,7 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
         for c in (*nodes, *chunked)
         if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
     }
-    found.update(_full_frame_backends(metrics))
+    found |= _full_frame_backends(metrics)
     # A record without `route_plan` predates `full_frame_backends`: guess from the split table
     # entries. With the plan, the evidence block is the witness and a guess would only repeat it.
     if "route_plan" not in metrics and _split_ran_pandas(metrics):
@@ -394,7 +393,7 @@ def route_summary(
         {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
     )
     plan = read_route_plan(metrics)
-    transitions = () if plan is None else plan.transitions
+    planned_transitions = () if plan is None else plan.transitions
 
     return RouteSummary(
         route=route,
@@ -420,8 +419,8 @@ def route_summary(
         planned_route=None if plan is None else route_name(plan.route, plan.lane),
         planned_reason_code=None if plan is None else plan.route_reason.partition(":")[0] or None,
         lane=None if plan is None else plan.lane,
-        transitions=transitions,
-        label=route_label(route_name(route), mix, transitions),
+        transitions=tuple(asdict(t) for t in planned_transitions),
+        label=route_label(route_name(route), mix, planned_transitions),
         native_applicable=mix is not None,
         native_state=native_state(
             mix, kernel_ran, bool(_block(metrics, "unified_slice_activation"))

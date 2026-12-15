@@ -167,9 +167,9 @@ def test_a_transition_names_both_routes_in_the_label() -> None:
     assert summary.label == "full_frame (python), planned mixed: mixed_runtime_declined"
     assert summary.planned_route == "mixed"
     assert summary.planned_reason_code == "mixed_generate_mask_chunked"
-    assert [(t.from_route, t.to_route, t.code) for t in summary.transitions] == [
-        ("mixed", "full_frame", "mixed_runtime_declined")
-    ]
+    assert summary.transitions == (
+        {"from_route": "mixed", "to_route": "full_frame", "code": "mixed_runtime_declined"},
+    )
     assert summary.route == "full_frame"
 
 

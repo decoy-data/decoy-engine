@@ -161,7 +161,10 @@ def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
     block = quality_metrics.get("route_plan")
     if not isinstance(block, Mapping) or not isinstance(block.get("route"), str):
         return None
-    reason, lane, job = block.get("route_reason"), block.get("lane"), block.get("job_type")
+    stamped_route_reason = block.get("route_reason")
+    if not isinstance(stamped_route_reason, str):
+        stamped_route_reason = ""
+    lane, job = block.get("lane"), block.get("job_type")
     entries = block.get("transitions")
     found = [
         RouteTransition(*(e[k] for k in _TRANSITION_KEYS))
@@ -171,7 +174,7 @@ def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
     return RoutePlan(
         job_type=job if isinstance(job, str) else "",
         route=block["route"],
-        route_reason=reason if isinstance(reason, str) else "",
+        route_reason=stamped_route_reason,
         lane=lane if isinstance(lane, str) else None,
         chunk_class=None,
         chunk_class_reason=None,
