@@ -14,7 +14,6 @@ import os
 import signal
 import stat
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -26,18 +25,14 @@ from tests.fileaccess.publication._dirmode_support import (
     UNIT_FILE,
     mode,
     publish_case,
-    restore_owner_bits,
     run_child,
     setgid_case,
 )
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes")
-
-
-@pytest.fixture(autouse=True)
-def _restore_tmp_owner_bits(tmp_path: Path) -> Iterator[None]:
-    yield
-    restore_owner_bits(tmp_path)
+pytestmark = [
+    pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes"),
+    pytest.mark.usefixtures("repaired_tmp_tree"),
+]
 
 
 PARENT = 0o777  # the create mode only `make_parent_dir_at` passes to the directory core

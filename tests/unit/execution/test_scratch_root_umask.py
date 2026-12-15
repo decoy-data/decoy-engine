@@ -42,27 +42,17 @@ def _mode(path: Path) -> int:
     return stat.S_IMODE(path.lstat().st_mode)
 
 
-def _open_up(top: Path) -> None:
-    # Lets pytest's tmp_path cleanup remove whatever a failing run left at mode 0000.
-    os.chmod(top, 0o700)
-    for child in top.iterdir():
-        if child.is_dir() and not child.is_symlink():
-            _open_up(child)
-
-
+@pytest.mark.usefixtures("repaired_tmp_tree")
 def test_stage_scratch_creates_missing_parent_under_any_umask(tmp_path: Path, mask: int) -> None:
     parent = tmp_path / "a" / "b"
     assert not (tmp_path / "a").exists()  # non-vacuity: the engine creates both levels
-    try:
-        with _umask(mask):
-            with stage_scratch(under=parent) as stage:
-                root = Path(stage.local_path())
-                root_mode = _mode(root)
-                created = {p: _mode(tmp_path / p) for p in ("a", "a/b")}
-                assert root.parent == parent
-            gone = not root.exists()
-    finally:
-        _open_up(tmp_path)
+    with _umask(mask):
+        with stage_scratch(under=parent) as stage:
+            root = Path(stage.local_path())
+            root_mode = _mode(root)
+            created = {p: _mode(tmp_path / p) for p in ("a", "a/b")}
+            assert root.parent == parent
+        gone = not root.exists()
     assert root_mode == 0o700, (oct(mask), oct(root_mode))
     assert {p: oct(m) for p, m in created.items() if m != 0o700} == {}, oct(mask)
     assert gone, root

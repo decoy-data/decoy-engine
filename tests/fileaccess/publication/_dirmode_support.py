@@ -61,20 +61,6 @@ def run_child(target: Callable[[str], None], spec: dict[str, Any], tmp: Path) ->
     return exitcode, result
 
 
-def restore_owner_bits(root: Path) -> None:
-    """Give the owner rwx back on every directory (and rw on files) under `root`.
-
-    A case under umask 0o477 can leave entries without owner bits; pytest's later cleanup and the
-    gates script's `rm -rf` then fail and the whole tmp tree stays behind.
-    """
-    for dirpath, dirnames, filenames in os.walk(root):
-        for name in (*dirnames, *filenames):
-            path = os.path.join(dirpath, name)
-            if not os.path.islink(path):
-                os.chmod(path, os.lstat(path).st_mode | (0o700 if name in dirnames else 0o600))
-        os.chmod(dirpath, os.lstat(dirpath).st_mode | 0o700)
-
-
 def mode(path: Path) -> int:
     return stat.S_IMODE(os.lstat(path).st_mode)
 

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -21,18 +20,14 @@ from tests.fileaccess.publication._dirmode_support import (
     UNIT_BYTES,
     UNIT_FILE,
     mode,
-    restore_owner_bits,
     run_child,
     umask_stage_case,
 )
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes")
-
-
-@pytest.fixture(autouse=True)
-def _restore_tmp_owner_bits(tmp_path: Path) -> Iterator[None]:
-    yield
-    restore_owner_bits(tmp_path)
+pytestmark = [
+    pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes"),
+    pytest.mark.usefixtures("repaired_tmp_tree"),
+]
 
 
 @pytest.mark.parametrize("label", ["table_sink", "publication"])
