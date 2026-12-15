@@ -68,17 +68,17 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
 
 
 def _read_unique_table(path: str, columns: list[str] | None) -> pa.Table:
-    """`pq.read_table` after a footer check for a repeated field name anywhere in the file.
+    """`pq.read_table` with a footer check for a repeated field name anywhere in the file.
 
+    The check and the read share one `pq.ParquetDataset`, the object `pq.read_table` builds, so
+    a missing or malformed file fails in the same place with the same text as `read_table`.
     The dataset reader cannot unify a file with a repeated name whatever is projected, so the
-    whole footer is checked. The refusal has a fixed text and is decided here, not by pyarrow,
-    whose own text differs between versions and can name the field. The read itself is the
-    ordinary one, so a missing column and every other schema behave as in `read_table`."""
-    with pq.ParquetFile(path) as parquet_file:
-        names = parquet_file.schema_arrow.names
-    if repeated_names(names):
+    whole schema is checked. The refusal has a fixed text and is decided here, not by pyarrow,
+    whose own text differs between versions and can name the field."""
+    dataset = pq.ParquetDataset(path)
+    if repeated_names(dataset.schema.names):
         raise pa.ArrowInvalid("the file has duplicate field names and cannot be read as a table")
-    return pq.read_table(path, **({} if columns is None else {"columns": columns}))
+    return dataset.read(columns=columns)
 
 
 def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> pa.Table:
