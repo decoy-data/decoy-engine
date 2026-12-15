@@ -308,7 +308,7 @@ _DISPATCH_BACKENDS = COMPILED_BACKENDS | {PANDAS_ORACLE}
 
 
 def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
-    """The backends the legacy full-frame path recorded for the columns it masked."""
+    """The backends the adapter observed for the columns it masked, on any lane that ran it."""
     columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
     return {
         b

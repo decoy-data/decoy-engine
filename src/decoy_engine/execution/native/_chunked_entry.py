@@ -51,6 +51,7 @@ from decoy_engine.execution.native._chunk_masking import _mask_chunk_native
 from decoy_engine.execution.native._chunk_schema import cast_null_columns
 from decoy_engine.execution.native._chunked_evidence import (
     ColumnPlan,
+    ObservedBackends,
     aggregate_chunked_route_evidence,
     chunk_route_evidence,
     plan_column_backends,
@@ -156,6 +157,9 @@ def _native_chunk_result(
                 strategy_branch_calls=decision.kernel_calls,
                 columns=columns,
                 elapsed_ms=elapsed_ms,
+                # A mixed table's oracle half has not run yet; `merge_python_result` adds its
+                # observed backends when it has.
+                observed=ObservedBackends.empty(),
                 pandas_read_passthrough=read_passthrough,
                 kernel_idle_columns=kernel_idle,
                 preserved_rows=preserved_rows,

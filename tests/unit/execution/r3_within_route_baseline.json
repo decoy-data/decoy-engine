@@ -224,7 +224,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -2967,7 +2966,6 @@
       {
        "calls": 3,
        "column": "v",
-       "executed_backend": "pandas_oracle",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -3902,7 +3900,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },

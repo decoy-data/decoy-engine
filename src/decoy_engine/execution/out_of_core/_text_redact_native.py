@@ -118,7 +118,7 @@ class TextRedactColumnDecision:
         reason = self.reason or (None if ran else _REASON_NO_NATIVE_CALLS)
         backend = self.backend
         if self.native:
-            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
+            backend = executed_backend(backend, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,

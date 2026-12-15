@@ -4,6 +4,6 @@
 
 `route_summary` gains `planned_route`, `planned_reason_code`, `lane`, `transitions`, `label`, `native_applicable` and `native_state`. The label is the route that ran plus the backend that ran, for example `chunked (native)` or `full_frame (python)`. The native fields read the executed backends, so `native_applicable` is true whenever the run recorded a backend.
 
-A full-frame run that does not use the unified slice now records `full_frame_backends` in its quality metrics, one entry per masked column. Such a run reports `backend_mix` `python` where it reported nothing before.
+A run on the pandas adapter now records `full_frame_backends` in its quality metrics, one entry per column that ran, read from what the adapter did: `rust_pool_select` when the compiled index kernel drew, `pandas_oracle` otherwise. A `when` that matched no row, an empty table and a passthrough column record nothing. The chunked kill-switch lane and the dispatcher's oracle fallback fold this evidence per chunk, so a chunked job that used the compiled index kernel reports `native`, and a column that ran in no chunk reports no executed backend. Such a run reports `backend_mix` `python` where it reported nothing before.
 
 The run-result `native.state` values are now `native`, `arrow`, `python` and `mixed`. Documents that hold `pandas` or `unified_slice` still read.

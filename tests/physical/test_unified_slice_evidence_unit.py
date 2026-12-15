@@ -18,7 +18,6 @@ from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._chunked_evidence import (
     ARROW_PYTHON,
-    PANDAS_ORACLE,
     RUST_COMPANION,
     RUST_POOL_SELECT,
     ColumnPlan,
@@ -294,6 +293,7 @@ def test_unified_and_chunked_routes_share_one_executed_backend_rule(
         reroute_reason=None,
         columns=[ColumnPlan("c", "hash", RUST_COMPANION)],
         elapsed_ms={"c": 1.0},
+        observed=None,
     )
     assert chunked["columns"][0]["executed_backend"] == "patched_backend"
     assert len(seen) == 2
@@ -301,10 +301,9 @@ def test_unified_and_chunked_routes_share_one_executed_backend_rule(
 
 def test_shared_rule_values() -> None:
     rule = _chunked_evidence.executed_backend
-    assert rule(RUST_COMPANION, native_admitted=False, kernel_idle=False) == PANDAS_ORACLE
-    assert rule(RUST_COMPANION, native_admitted=True, kernel_idle=True) == ARROW_PYTHON
-    assert rule(RUST_COMPANION, native_admitted=True, kernel_idle=False) == RUST_COMPANION
-    assert rule(RUST_POOL_SELECT, native_admitted=True, kernel_idle=False) == RUST_POOL_SELECT
+    assert rule(RUST_COMPANION, kernel_idle=True) == ARROW_PYTHON
+    assert rule(RUST_COMPANION, kernel_idle=False) == RUST_COMPANION
+    assert rule(RUST_POOL_SELECT, kernel_idle=False) == RUST_POOL_SELECT
 
 
 def test_assembler_covers_exactly_the_admission_map() -> None:

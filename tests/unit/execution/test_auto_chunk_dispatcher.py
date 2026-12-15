@@ -281,7 +281,9 @@ def test_sources_revision_3_1_sent_to_the_legacy_lane_take_the_dispatcher_lane(
 
 
 def _backends(evidence: dict[str, Any]) -> dict[str, tuple[str, str]]:
-    return {c["column"]: (c["planned_backend"], c["executed_backend"]) for c in evidence["columns"]}
+    return {
+        c["column"]: (c["planned_backend"], c.get("executed_backend")) for c in evidence["columns"]
+    }
 
 
 _TYPED_SOURCES: dict[str, pa.Array] = {
@@ -395,7 +397,9 @@ def test_unconfigured_column_is_admitted_to_the_native_route(
     else:
         assert evidence["native_admitted"] is False
         assert evidence["reroute_reason"] == "crypto_extension_unavailable"
-        assert all(executed == "pandas_oracle" for _planned, executed in backends.values())
+        # `extra` is unconfigured passthrough: no node ran, so it reports no executed backend.
+        assert backends["extra"][1] is None
+        assert all(e == "pandas_oracle" for c, (_p, e) in backends.items() if c != "extra")
     legacy = support.run_legacy(cfg, src)
     support.check_contract(
         result.outputs[support.TABLE],
@@ -495,7 +499,9 @@ def test_chunked_route_evidence_is_json_safe_deterministic_and_complete(
         assert evidence["native_admitted"] is False
         assert evidence["reroute_reason"] == "dispatcher_disabled"
         assert evidence["pandas_read_passthrough"] == ["extra"]
-        assert all(executed == "pandas_oracle" for _p, executed in _backends(evidence).values())
+        backends = _backends(evidence)
+        assert backends["extra"][1] is None  # a passthrough column runs no node
+        assert all(e == "pandas_oracle" for c, (_p, e) in backends.items() if c != "extra")
         assert _backends(evidence)["h"][0] == "rust_companion"
 
 

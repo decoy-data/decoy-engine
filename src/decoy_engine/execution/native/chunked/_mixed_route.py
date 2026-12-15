@@ -20,6 +20,7 @@ from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
 from decoy_engine.execution.native._capabilities import capabilities_for
+from decoy_engine.execution.native._chunked_evidence import ObservedBackends
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
@@ -163,7 +164,7 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
     """`native`, the assembled chunk's result, with the Python half's timings, conversion time and
     metrics (code-set corpora, date-preservation evidence) added. The route evidence stays the
     native result's own, except that each Python column reports its own elapsed time and the
-    rows it preserved, as the whole-oracle route does. A table with no Python half is `native`."""
+    rows it preserved, as the whole-oracle route does, and the backend the oracle observed for it. A table with no Python half is `native`."""
     if python is None:
         return native
     metrics = dict(native.quality_metrics)
@@ -180,6 +181,8 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
         for rec in python.timings:
             elapsed[rec.column] = elapsed.get(rec.column, 0.0) + rec.elapsed_ms
         kept = _oracle_preserved_rows(python.quality_metrics)
+        table = route["table"]
+        observed = ObservedBackends.from_result(python, table)
         metrics["chunked_route"] = {
             **route,
             "columns": [
@@ -187,6 +190,11 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
                     **c,
                     **({"elapsed_ms": elapsed[c["column"]]} if c["column"] in elapsed else {}),
                     **({"preserved_rows": kept[c["column"]]} if c["column"] in kept else {}),
+                    **(
+                        {"executed_backend": seen}
+                        if "executed_backend" not in c and (seen := observed.get(c["column"]))
+                        else {}
+                    ),
                 }
                 for c in route["columns"]
             ],

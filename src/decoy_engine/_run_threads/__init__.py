@@ -67,8 +67,8 @@ def kernel_witness() -> Iterator[KernelWitness]:
         _WITNESS.reset(token)
 
 
-def note_compiled_index_kernel() -> None:
-    """Record that the compiled index kernel drew, when a witness is open."""
+def note_compiled_index_kernel(drew: bool = True) -> None:
+    """Record that the compiled index kernel drew (`drew`), when a witness is open."""
     witness = _WITNESS.get()
-    if witness is not None:
+    if witness is not None and drew:
         witness.compiled = True

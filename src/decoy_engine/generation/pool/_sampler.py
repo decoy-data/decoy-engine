@@ -138,12 +138,6 @@ def _is_admitted_array(values: Any) -> bool:
     return isinstance(values, pa.Array) and is_admitted_native_hash_type(values.type)
 
 
-def _witness(chosen: IndexDerivationKernel) -> None:
-    """Tell an open witness when the kernel that just drew is the compiled one."""
-    if chosen is compiled_index_kernel():
-        note_compiled_index_kernel()
-
-
 def derive_validated_indices(
     values: Any,
     *,
@@ -152,9 +146,8 @@ def derive_validated_indices(
     pool_size: int,
     kernel: IndexDerivationKernel | None = None,
 ) -> np.ndarray[Any, Any]:
-    """One checked pool index per source value, the batch draw shared by its callers.
-
-    The pool sampler, the faker positional path and windowed_date offsets all draw through here.
+    """One checked pool index per source value: the draw the pool sampler, the faker positional
+    path and windowed_date offsets share.
 
     Uses `kernel` when given, else the compiled kernel when the native companion is present and
     the byte-identical reference otherwise. Without a `kernel` the values must be an Arrow array of
@@ -174,7 +167,7 @@ def derive_validated_indices(
         idx = chosen.derive_index_batch(
             values, mask_key=mask_key, namespace=namespace, pool_size=pool_size, **extra
         )
-        _witness(chosen)
+        note_compiled_index_kernel(chosen is compiled_index_kernel())
         return validated_index_array(idx, expected_len=len(values), pool_size=pool_size)
     except BaseException:
         del mask_key
@@ -206,7 +199,7 @@ def derive_positional_indices(
         idx = chosen.derive_position_index_batch(
             positions, root=root, namespace=namespace, site=site, pool_size=pool_size, **extra
         )
-        _witness(chosen)
+        note_compiled_index_kernel(chosen is compiled_index_kernel())
         return validated_index_array(idx, expected_len=len(positions), pool_size=pool_size)
     except BaseException:
         del root

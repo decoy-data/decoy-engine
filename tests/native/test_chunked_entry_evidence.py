@@ -317,7 +317,10 @@ def test_vetoed_tables_report_planned_native_and_executed_oracle(
     assert set(cols) == set(planned)
     for name, backend in planned.items():
         assert cols[name]["planned_backend"] == backend, name
-        assert cols[name]["executed_backend"] == "pandas_oracle", name
+        # A passthrough column runs no node, so the adapter observed nothing for it.
+        assert cols[name].get("executed_backend") == (None if name == "p" else "pandas_oracle"), (
+            name
+        )
         assert cols[name]["calls"] == len(sink) == 3, name
     _assert_json_safe(sink, agg)
 

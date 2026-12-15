@@ -77,7 +77,7 @@ class ColumnDecision:
         reason = self.reason or (None if ran else none_reason)
         backend = self.backend
         if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native:
-            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
+            backend = executed_backend(backend, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,

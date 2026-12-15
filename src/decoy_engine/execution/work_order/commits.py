@@ -54,20 +54,19 @@ class WorkOrderRun:
         # (table, column) -> the backend that ran its node, from `dispatch` alone.
         self._backends: dict[tuple[str, str], str] = {}
 
-    def backend_evidence(self) -> dict[str, Any] | None:
-        """The `full_frame_backends` block of the nodes this run dispatched, or None when none ran.
+    @property
+    def backend_metrics(self) -> dict[str, Any]:
+        """`{"full_frame_backends": ...}` for the nodes this run dispatched, `{}` when none ran.
 
         A node counts only when it selected at least one row and wrote columns: a `when` that
         matched nothing, an empty table and a passthrough node record nothing. The backend is the
         kernel that drew (the compiled index kernel, else the reference oracle), read as it ran."""
         if not self._backends:
-            return None
-        return {
-            "columns": [
-                {"table": t, "column": c, "executed_backend": b}
-                for (t, c), b in self._backends.items()
-            ]
-        }
+            return {}
+        columns = [
+            {"table": t, "column": c, "executed_backend": b} for (t, c), b in self._backends.items()
+        ]
+        return {"full_frame_backends": {"columns": columns}}
 
     def _note_backend(
         self, node: WorkNode, frames: dict[str, pd.DataFrame], compiled: bool

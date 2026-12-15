@@ -44,6 +44,7 @@ __all__ = [
     "RUST_COMPANION",
     "RUST_POOL_SELECT",
     "ColumnPlan",
+    "ObservedBackends",
     "aggregate_chunked_route_evidence",
     "check_decline_records_consistent",
     "chunk_route_evidence",
@@ -76,6 +77,37 @@ class ColumnPlan:
     column: str
     strategy: str
     planned_backend: str
+
+
+@dataclass(frozen=True)
+class ObservedBackends:
+    """The backend each column of one table really ran on, as the adapter's dispatch recorded it.
+
+    Built only by `from_result`, from a chunk result's `full_frame_backends` block. An empty map
+    means nothing ran (a `when:` that matched no row, an empty chunk): that is evidence of no
+    run, so a column absent from it reports no executed backend."""
+
+    by_column: tuple[tuple[str, str], ...] = ()
+
+    @classmethod
+    def empty(cls) -> ObservedBackends:
+        return cls()
+
+    @classmethod
+    def from_result(cls, result: Any, table: str) -> ObservedBackends:
+        block = result.quality_metrics.get("full_frame_backends") or {}
+        return cls(
+            tuple(
+                sorted(
+                    (c["column"], c["executed_backend"])
+                    for c in block.get("columns", ())
+                    if c.get("table") == table
+                )
+            )
+        )
+
+    def get(self, column: str) -> str | None:
+        return dict(self.by_column).get(column)
 
 
 def _planned_backend(node: Any) -> str:
@@ -130,32 +162,39 @@ def plan_column_backends(
 def executed_backend(
     planned_backend: str,
     *,
-    native_admitted: bool,
     kernel_idle: bool,
     compiled_call: bool = False,
 ) -> str:
-    """The one executed-backend rule, shared by the chunked route and the unified slice.
+    """The one executed-backend rule for a column the native route took, shared by the chunked
+    route and the unified slice.
 
-    A column the native route did not take ran on pandas. An admitted column that made a
-    compiled call ran its planned backend, or the companion when it planned `arrow_python`
-    (the span-kernel strategies). An admitted column that made no compiled call ran Arrow work
-    in Python."""
-    if not native_admitted:
-        return PANDAS_ORACLE
+    An admitted column that made a compiled call ran its planned backend, or the companion when
+    it planned `arrow_python` (the span-kernel strategies). An admitted column that made no
+    compiled call ran Arrow work in Python. A column the native route did not take has no rule
+    here: it reports what the adapter observed (`ObservedBackends`)."""
     if compiled_call and planned_backend not in COMPILED_BACKENDS:
         return RUST_COMPANION
     return ARROW_PYTHON if kernel_idle else planned_backend
 
 
+def _rank(backend: str) -> int:
+    return 2 if backend in COMPILED_BACKENDS else 1 if backend == ARROW_PYTHON else 0
+
+
 def merge_executed_backend(acc: dict[str, Any], col: dict[str, Any]) -> None:
     """Fold one chunk's column evidence into the running per-column total.
 
-    A column reports a compiled backend if any chunk really ran one, so a degenerate first or
-    last chunk (which reports `arrow_python`) never hides a later or earlier compiled run. A
-    column whose every chunk was idle keeps `arrow_python`. Both the resident and the streamed
-    aggregation call this one rule so they cannot disagree on chunk order."""
-    if col["executed_backend"] in COMPILED_BACKENDS:
-        acc["executed_backend"] = col["executed_backend"]
+    The strongest observation wins (a compiled backend, then Arrow work in Python, then the
+    oracle), so the result does not depend on chunk order. A chunk that reports nothing adds and
+    erases nothing; the oracle fills only an empty slot. A degenerate first or last chunk (which
+    reports `arrow_python`) never hides a later or earlier compiled run. Both the resident and
+    the streamed aggregation call this one rule."""
+    new = col.get("executed_backend")
+    if new is None:
+        return
+    have = acc.get("executed_backend")
+    if have is None or (_rank(new), new) > (_rank(have), have):
+        acc["executed_backend"] = new
 
 
 def chunk_route_evidence(
@@ -167,12 +206,19 @@ def chunk_route_evidence(
     strategy_branch_calls: Mapping[str, int] | None = None,
     columns: Iterable[ColumnPlan],
     elapsed_ms: Mapping[str, float],
+    observed: ObservedBackends | None,
     pandas_read_passthrough: Iterable[str] = (),
     kernel_idle_columns: Iterable[str] = (),
     preserved_rows: Mapping[str, int] | None = None,
     oracle_columns: Iterable[str] = (),
 ) -> dict[str, Any]:
     """One chunk's evidence: every column called once, with its own elapsed time.
+
+    `observed` is the adapter's evidence for the columns the oracle ran. A column the native
+    route did not take (the whole table when `native_admitted` is false, or one of
+    `oracle_columns`) reports its observed backend and none when it ran nothing; the caller
+    passes `ObservedBackends.empty()` when the oracle half has not run yet. Passing None while
+    any column is off the native route raises: the plan is never a substitute.
 
     `pandas_read_passthrough` lists the passthrough columns that still go through
     pandas because a `when:` predicate or a sibling-reading strategy reads them (every
@@ -202,6 +248,23 @@ def chunk_route_evidence(
     idle = frozenset(kernel_idle_columns)
     on_oracle = frozenset(oracle_columns)
     kept = preserved_rows or {}
+    if observed is None and (not native_admitted or on_oracle):
+        raise ValueError(
+            "chunk_route_evidence needs `observed` when a column runs off the native route."
+        )
+
+    def backend_of(c: ColumnPlan) -> dict[str, str]:
+        if native_admitted and c.column not in on_oracle:
+            return {
+                "executed_backend": executed_backend(
+                    c.planned_backend,
+                    kernel_idle=c.column in idle,
+                    compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
+                )
+            }
+        seen = None if observed is None else observed.get(c.column)
+        return {} if seen is None else {"executed_backend": seen}
+
     return {
         **({"mixed": True} if on_oracle else {}),
         "table": table,
@@ -215,12 +278,7 @@ def chunk_route_evidence(
                 "column": c.column,
                 "strategy": c.strategy,
                 "planned_backend": c.planned_backend,
-                "executed_backend": executed_backend(
-                    c.planned_backend,
-                    native_admitted=native_admitted and c.column not in on_oracle,
-                    kernel_idle=c.column in idle,
-                    compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
-                ),
+                **backend_of(c),
                 "calls": 1,
                 "elapsed_ms": float(elapsed_ms.get(c.column, 0.0)),
                 **({"preserved_rows": kept[c.column]} if c.column in kept else {}),

@@ -12,7 +12,11 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine.execution import _chunked, _chunked_oracle
-from decoy_engine.execution.native._chunked_evidence import ColumnPlan, chunk_route_evidence
+from decoy_engine.execution.native._chunked_evidence import (
+    ColumnPlan,
+    ObservedBackends,
+    chunk_route_evidence,
+)
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._chunked_schema_rule import SchemaRule, normalize_chunk
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
@@ -61,6 +65,7 @@ def _oracle_route(
                 decline_records=decision.decline_records,
                 columns=columns,
                 elapsed_ms=elapsed,
+                observed=ObservedBackends.from_result(result, table),
                 pandas_read_passthrough=read_passthrough,
                 preserved_rows=_oracle_preserved_rows(result.quality_metrics),
             )

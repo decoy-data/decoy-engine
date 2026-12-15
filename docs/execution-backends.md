@@ -237,11 +237,15 @@ and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
 exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
 and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
 lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
-empty when no lane evidence exists. A full-frame run outside the unified slice records
-`quality_metrics["full_frame_backends"]`, one `executed_backend` of `pandas_oracle` per configured, non-passthrough column of each mask table the
-whole-frame adapter ran (it masks every such column on pandas, so the entry is the plan's, not a per-row
-count), so a split table that ran full frame reports `pandas_oracle` from that
-evidence. Generated tables, empty tables and columns carried without an adapter call are left out.
+empty when no lane evidence exists. Every run that masks on the pandas adapter records `quality_metrics["full_frame_backends"]`:
+one `executed_backend` per masked column, read at the adapter's dispatch point as the node ran. A
+column reports `rust_pool_select` when the compiled index kernel drew for it and `pandas_oracle`
+when the reference derivation did. A node that selected no row (a `when` that matched nothing),
+an empty table and a passthrough column record nothing. The chunked lanes that fall back to the
+oracle (the kill-switch lane and the dispatcher's oracle fallback) fold that evidence per chunk:
+a compiled draw in any chunk wins, the oracle fills only a column no chunk drew for, and a chunk
+that ran nothing adds and erases nothing. A column that ran nothing in every chunk reports no
+executed backend. Generated tables are left out.
 
 ### The route label and the native state
 
