@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.dataset as pads
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
@@ -68,17 +69,17 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
 
 
 def _read_unique_table(path: str, columns: list[str] | None) -> pa.Table:
-    """`pq.read_table` with a footer check for a repeated field name anywhere in the file.
+    """`pq.read_table` after a footer check for a repeated field name anywhere in the file.
 
-    The check and the read share one `pq.ParquetDataset`, the object `pq.read_table` builds, so
-    a missing or malformed file fails in the same place with the same text as `read_table`.
-    The dataset reader cannot unify a file with a repeated name whatever is projected, so the
-    whole schema is checked. The refusal has a fixed text and is decided here, not by pyarrow,
-    whose own text differs between versions and can name the field."""
-    dataset = pq.ParquetDataset(path)
-    if repeated_names(dataset.schema.names):
+    The footer is read through the dataset layer, which `pq.read_table` also uses, so a missing
+    or malformed file fails with the same text as `read_table`. The explicit empty schema stops
+    the dataset from unifying the file's schema, which is where pyarrow refuses a repeated name
+    in its own text. That text differs between versions and can name the field, so the refusal
+    is decided here with a fixed text."""
+    (fragment,) = pads.dataset(path, format="parquet", schema=pa.schema([])).get_fragments()
+    if repeated_names(fragment.physical_schema.names):
         raise pa.ArrowInvalid("the file has duplicate field names and cannot be read as a table")
-    return dataset.read(columns=columns)
+    return pq.read_table(path, **({} if columns is None else {"columns": columns}))
 
 
 def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> pa.Table:
