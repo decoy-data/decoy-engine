@@ -18,7 +18,7 @@ import pytest
 
 from decoy_engine import ConfigError
 from decoy_engine.execution import PandasExecutionAdapter
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
+from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.native._provider_class import (
     classify_provider,
     computed_mask_spec,
@@ -142,7 +142,8 @@ class TestSequentialRoute:
         for table in ("t", "c"):
             assert seq.outputs[table].equals(whole.outputs[table]), table
         entry = self._entry(seq)
-        assert entry["executed_backend"] == PYTHON_SCALAR and entry["native_calls"] == 0, entry
+        # The Faker fallback is not observed (its pool sampler may select compiled): no backend.
+        assert "executed_backend" not in entry and entry["native_calls"] == 0, entry
         assert seq.outputs["t"].schema.field("f").type != pa.string()
 
     @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])

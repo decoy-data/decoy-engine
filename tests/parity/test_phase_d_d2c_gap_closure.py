@@ -231,6 +231,24 @@ def test_an_inherited_entry_is_kept_for_a_hash_column_after_a_non_hash_one(
     ]
 
 
+def test_an_inherited_entry_reports_the_parents_completed_disposition_not_its_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(monkeypatch, MarkingKernel())
+    plan = s.make_plan(
+        {"P": s.table_seed({"a": s.hashed("ns_a")}), "C": s.table_seed({}, {("a",): "ns_a"})}
+    )
+    shape = s.Shape(
+        plan,
+        s.graph(s.edge("P", ("a",), "C", ("a",), "ns_a")),
+        {"P": pa.table({"a": pa.array([], pa.string())}), "C": pa.table({"a": s.strs(["x"])})},
+    )
+    entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
+    [inherited] = [e for e in entries if e["path"] == "fk_inherited"]
+    # The empty parent was admitted for the compiled kernel but ran nothing.
+    assert inherited["parent_backend"] == "none"
+
+
 def test_a_chain_grandchild_reports_its_inherited_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

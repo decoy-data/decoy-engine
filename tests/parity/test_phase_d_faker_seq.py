@@ -88,6 +88,9 @@ def _companion_loads() -> bool:
 # The backend a sequential faker payload reports through run_pipeline: the companion when it
 # loads, else the Python handler.
 _SEQ_BACKEND = "rust_companion" if _companion_loads() else "python_scalar"
+# What the entry publishes: the Python fallback draws through the pool sampler, which may select
+# with the compiled kernel, so it is not observed and the entry carries no backend.
+_SEQ_OBSERVED = "rust_companion" if _SEQ_BACKEND == "rust_companion" else None
 # The backend the out-of-core faker route (B4) reports: the compiled pool-select kernel when the
 # companion loads, else the KAT-equal Python reference the pool context feeds.
 _OOC_FAKER_BACKEND = "rust_pool_select" if _companion_loads() else "python_scalar"
@@ -341,7 +344,7 @@ def test_f6_a_faker_payload_beside_faker_keys_stays_native(monkeypatch: pytest.M
     shape = _faker_key_shape(OrphanPolicy.REMAP)
     result = run_seq(shape)
     entries = result.quality_metrics[SEQ_FAKER_DISPOSITION_KEY]
-    by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
+    by_path = {(e["column"], e["path"]): e.get("executed_backend") for e in entries}
     assert by_path[("p", "scalar")] == "rust_companion"
     assert {e["path"] for e in entries if e["column"] == "k"} == {"fk_key_declined"}
     assert [c.namespace for c in kernel.calls].count("ns_p") == 1
@@ -603,11 +606,8 @@ def test_sequential_route_reports_its_reason_and_its_faker_backend(
         result = _run(tmp_path, deterministic, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = faker_entries(result)
-    assert (entry["column"], entry["path"], entry["executed_backend"]) == (
-        "f",
-        "scalar",
-        _SEQ_BACKEND,
-    )
+    assert (entry["column"], entry["path"]) == ("f", "scalar")
+    assert entry.get("executed_backend") == _SEQ_OBSERVED
     assert entry["native_calls"] == (1 if _SEQ_BACKEND == "rust_companion" else 0)
 
 
@@ -628,7 +628,7 @@ def test_f7b_flag_off_threshold_routes_a_faker_job_by_size_and_runs_it_native(
     else:
         assert _visible(result) == _SEQUENTIAL
         [entry] = faker_entries(result)
-        assert entry["executed_backend"] == _SEQ_BACKEND
+        assert entry.get("executed_backend") == _SEQ_OBSERVED
 
 
 def test_explicit_full_frame_is_reported_and_out_of_core_is_honoured(tmp_path: Path) -> None:

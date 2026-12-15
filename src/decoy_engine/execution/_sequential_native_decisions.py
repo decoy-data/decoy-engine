@@ -73,6 +73,16 @@ class ColumnDecision:
     def native(self) -> bool:
         return self.backend == RUST_COMPANION
 
+    def _observed(self, ran: bool, backend: str) -> Observed | None:
+        """A native column reports the step's own backend. A Python-branch column reports the
+        rows it minted, except a Faker one: its fallback draws through the pool sampler, which
+        may select with the compiled kernel, so it stays unobserved."""
+        if not ran:
+            return Observed.idle(_NO_KERNEL_RAN)
+        if self.native:
+            return Observed.step(backend)
+        return None if self.strategy == FAKER else Observed.minted(backend, self.rows)
+
     def entry(self) -> dict[str, Any]:
         calls_decide = self.strategy in (BUCKET_PERTURB, DATE_SHIFT, GROUP_KEY) and self.native
         ran = self.native_calls > 0 if calls_decide else self.rows > 0
@@ -88,7 +98,7 @@ class ColumnDecision:
             "column": self.column,
             "path": PATH_SCALAR,
         }
-        record_observed(entry, Observed.when(ran, backend, _NO_KERNEL_RAN))
+        record_observed(entry, self._observed(ran, backend))
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
@@ -123,7 +133,7 @@ class RemapRecord:
             "column": self.column,
             "path": PATH_REMAP,
         }
-        record_observed(entry, Observed.step(backend))
+        record_observed(entry, Observed.minted(backend, self.native_rows + self.python_rows))
         if self.reasons:
             entry["reason"] = self.reasons[0]
         return entry

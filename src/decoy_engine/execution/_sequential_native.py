@@ -41,14 +41,9 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._adapter import pandas_column_to_kernel_input
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import (
-    PYTHON_SCALAR,
-    RUST_COMPANION,
-    Observed,
-    record_observed,
-)
 from decoy_engine.execution._sequential_native_decisions import (
     MIXED,
     PATH_REMAP,
@@ -182,7 +177,8 @@ class SeqNativeRun:
         self._remap_decisions: dict[tuple[str, str], ColumnDecision] = {}
         self._inherited_columns: set[tuple[str, str]] = set()
         self._remap: dict[tuple[str, str], RemapRecord] = {}
-        self._inherited: list[tuple[str, dict[str, Any]]] = []
+        # (strategy, child table, child column, parent table, parent column), built at `metrics()`.
+        self._inherited: list[tuple[str, str, str, str, str]] = []
         self._key_declines: list[tuple[str, dict[str, Any]]] = []
         self._in_remap = 0
 
@@ -212,7 +208,7 @@ class SeqNativeRun:
         return ColumnDecision(
             table,
             column,
-            RUST_COMPANION if native else PYTHON_SCALAR,
+            reg.RUST_COMPANION if native else reg.PYTHON_SCALAR,
             reason,
             input_type,
             strategy=op.strategy,
@@ -282,23 +278,7 @@ class SeqNativeRun:
                 parent_seed = parent_columns.get(pcol)
                 if parent_seed is None or parent_seed.strategy not in _KEY_STRATEGIES:
                     continue
-                parent = self._decisions.get((edge.parent_table, pcol))
-                parent_backend = (
-                    parent.backend
-                    if parent is not None
-                    else INHERITED
-                    if (edge.parent_table, pcol) in self._inherited_columns
-                    else None
-                )
-                entry = {
-                    "table": table,
-                    "column": ccol,
-                    "path": PATH_INHERITED,
-                    "parent": f"{edge.parent_table}.{pcol}",
-                    "parent_backend": parent_backend,
-                }
-                record_observed(entry, Observed.step(INHERITED))
-                self._inherited.append((parent_seed.strategy, entry))
+                self._inherited.append((parent_seed.strategy, table, ccol, edge.parent_table, pcol))
 
     @contextmanager
     def remap_scope(self) -> Iterator[None]:
@@ -431,7 +411,7 @@ class SeqNativeRun:
             return None
         decision, bound = gate
         if not pool_values_are_strings(pool):
-            decision.backend = PYTHON_SCALAR
+            decision.backend = reg.PYTHON_SCALAR
             decision.reason = f"faker_provider_output_not_string:{column}:{plan.provider}"
             return None
         if plan.deterministic:
@@ -662,6 +642,27 @@ class SeqNativeRun:
         record.native_rows += rows
         return result.values.to_pylist()
 
+    def _inherited_entry(
+        self, _strategy: str, table: str, column: str, parent_table: str, parent_column: str
+    ) -> dict[str, Any]:
+        """A child key that takes its parent's value, with the backend the parent's completed
+        decision reported (`none` when it ran nothing), never its admission decision."""
+        key = (parent_table, parent_column)
+        parent = self._decisions.get(key)
+        if parent is not None:
+            parent_backend = parent.entry().get("executed_backend")
+        else:
+            parent_backend = INHERITED if key in self._inherited_columns else None
+        entry = {
+            "table": table,
+            "column": column,
+            "path": PATH_INHERITED,
+            "parent": f"{parent_table}.{parent_column}",
+            "parent_backend": parent_backend,
+        }
+        reg.record_observed(entry, reg.Observed.parent(INHERITED))
+        return entry
+
     def metrics(self) -> dict[str, Any]:
         """The `quality_metrics` fragment: one key per registered strategy (`sequential_hash`,
         `sequential_fpe`, `sequential_categorical`). A key holds one disposition entry per
@@ -674,7 +675,9 @@ class SeqNativeRun:
         for op in _OPS.values():
             entries = [d.entry() for d in self._decisions.values() if d.strategy == op.strategy]
             entries.extend(r.entry() for r in self._remap.values() if r.strategy == op.strategy)
-            entries.extend(e for strategy, e in self._inherited if strategy == op.strategy)
+            entries.extend(
+                self._inherited_entry(*i) for i in self._inherited if i[0] == op.strategy
+            )
             entries.extend(e for strategy, e in self._key_declines if strategy == op.strategy)
             if entries:
                 metrics[op.disposition_key] = entries

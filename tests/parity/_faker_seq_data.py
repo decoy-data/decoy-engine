@@ -155,7 +155,9 @@ def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
 
 def assert_python_ran(result: Any, column: str, reason: str) -> None:
     entry = faker_entry(result, column)
-    assert entry["executed_backend"] == "python_scalar", entry
+    # The Python fallback draws through the pool sampler, which may select with the compiled
+    # kernel: the lane did not observe which backend ran, so the entry carries none.
+    assert "executed_backend" not in entry, entry
     assert entry["reason"] == reason, entry
     assert entry["native_calls"] == 0, entry
 

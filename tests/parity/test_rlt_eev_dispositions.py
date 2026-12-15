@@ -188,6 +188,8 @@ def test_an_all_empty_remap_chain_reports_no_python_execution() -> None:
     run = run_chain(payload, hash_seeds(["a"]), hk_policy=OrphanPolicy.REMAP)
     remap = [e for e in run.result.quality_metrics["out_of_core_hash"] if e["path"] == "fk_remap"]
     assert remap, "the chain no longer writes a REMAP declaration; the test is vacuous"
+    # Raw entries: the declaration carries path and reason, never a backend nobody ran.
+    assert all("executed_backend" not in e and "python_rows" not in e for e in remap)
     assert route_summary(run.result.quality_metrics).backend_mix is None
 
 
@@ -232,3 +234,5 @@ def test_each_remap_entry_counts_only_its_own_column_rows() -> None:
     entries = ooc_shapes.run_ooc(shapes.chain_shape()).quality_metrics["out_of_core_hash"]
     minted = sorted((e["table"], e["python_rows"]) for e in entries if e["path"] == "fk_remap")
     assert minted == [("B", 2), ("C", 3)]
+    # The positive counterpart: a positive mint count publishes the Python backend.
+    assert {e["executed_backend"] for e in entries if e["path"] == "fk_remap"} == {"python_scalar"}

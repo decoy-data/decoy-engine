@@ -508,11 +508,9 @@ class OocHashRun:
         entries = [d.entry() for p in self._plans for d in p.decisions.values()]
         # Each REMAP entry carries its column's Python mint count; no Python mint goes unreported.
         minted, declared = self._remap_python_rows, {(r["table"], r["column"]) for r in self._remap}
-        for r in self._remap:
-            rows = minted.get((r["table"], r["column"]))
-            entries.append({**r, "python_rows": rows} if rows else r)
+        entries.extend(_minted(r, minted.get((r["table"], r["column"]))) for r in self._remap)
         undeclared = sorted(k for k in minted if k not in declared)
-        entries.extend(_remap_entry(*k, "undeclared", minted[k]) for k in undeclared)
+        entries.extend(_minted(_remap_entry(*k, "undeclared"), minted[k]) for k in undeclared)
         categorical = [
             d.entry()
             for p in self._plans
@@ -575,15 +573,16 @@ def _remap_entries(
     return entries
 
 
-def _remap_entry(table: str, column: str, site: str, rows: int | None = None) -> dict[str, Any]:
-    entry = {
-        "table": table,
-        "column": column,
-        "path": "fk_remap",
-    }
-    reg.record_observed(entry, reg.Observed.step(reg.PYTHON_SCALAR))
-    minted = {"python_rows": rows} if rows else {}
-    return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
+def _remap_entry(table: str, column: str, site: str) -> dict[str, Any]:
+    # Made at preparation: path and reason only. No backend and no rows until the join mints.
+    reason = f"{REMAP_DEFERRED}:{site}"
+    return {"table": table, "column": column, "path": "fk_remap", "reason": reason}
+
+
+def _minted(declared: dict[str, Any], rows: int | None) -> dict[str, Any]:
+    entry = {**declared, **({"python_rows": rows} if rows else {})}
+    reg.record_observed(entry, reg.Observed.minted(reg.PYTHON_SCALAR, rows or 0))
+    return entry
 
 
 __all__ = [
