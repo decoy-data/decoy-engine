@@ -24,7 +24,10 @@ from tests.fileaccess.publication._dirmode_support import (
     umask_stage_case,
 )
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes")
+pytestmark = [
+    pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory modes"),
+    pytest.mark.usefixtures("repaired_tmp_tree"),
+]
 
 
 @pytest.mark.parametrize("label", ["table_sink", "publication"])

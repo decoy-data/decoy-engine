@@ -20,7 +20,7 @@ pinned separately in `test_out_of_core_fk_parity.py`).
 from __future__ import annotations
 
 import math
-import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -60,12 +60,28 @@ _BUDGET_BYTES = 1024 * 1024 * 1024  # 1 GiB
 _DISK_BYTES = 200 * 1024 * 1024 * 1024
 
 _TMP_COUNTER = [0]
+_TMP_BASE: list[Path | None] = [None]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _case_tmp_base(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Route every case's scratch root under pytest's basetemp so pytest owns the cleanup.
+
+    Module scope, because the hypothesis tests cannot take a function-scoped fixture.
+    """
+    _TMP_BASE[0] = tmp_path_factory.mktemp("route-seam")
+    yield
+    _TMP_BASE[0] = None
 
 
 def _tmp_for(label: str) -> Path:
+    base = _TMP_BASE[0]
+    assert base is not None, "_tmp_for needs the autouse _case_tmp_base fixture"
     _TMP_COUNTER[0] += 1
     safe = "".join(c if c.isalnum() else "_" for c in label)[:80]
-    return Path(tempfile.mkdtemp(prefix=f"route-seam-parity-{_TMP_COUNTER[0]}-{safe}-"))
+    root = base / f"route-seam-parity-{_TMP_COUNTER[0]}-{safe}"
+    root.mkdir()
+    return root
 
 
 def _run_sink(
