@@ -131,6 +131,7 @@ from decoy_engine.execution.out_of_core._capacity_eval import (
     CapacityVerdict,
 )
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.pipeline import RunTuning
 
 __all__ = [
     "CHUNK_CONDITIONAL_STRATEGIES",
@@ -160,6 +161,7 @@ __all__ = [
     "ProbeResult",
     "RowError",
     "RowErrorRecord",
+    "RunTuning",
     "StrategyContext",
     "StrategyError",
     "StrategyHandler",

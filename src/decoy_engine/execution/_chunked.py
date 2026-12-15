@@ -493,7 +493,7 @@ def _warm_faker_pools(
     from decoy_engine.execution._adapter import provider_config_to_dict
     from decoy_engine.execution.native._provider_class import resolve_faker_variant
     from decoy_engine.generation.pool import PoolBuilder
-    from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
+    from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
 
     table_seed = next((ts for (name, ts) in plan.seed_envelope.per_table if name == table), None)
     if table_seed is None:
@@ -508,11 +508,12 @@ def _warm_faker_pools(
         # Task 3.1 HIGH 1: the pool_size/locale/build_config split lives in ONE
         # place shared with the oracle handler and the native route, so this
         # pre-warm cannot drift onto a different cache identity than they use.
+        built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)
         pool_size, locale, build_config, identity = resolve_faker_pool_identity(
             builder=builder,
             provider=col_seed.provider,
             plan_pool_size=col_seed.pool_size,
-            namespace=col_seed.namespace,
+            namespace=built_under,
             job_seed=plan.seed_envelope.job_seed,
             cfg=cfg,
         )
@@ -525,7 +526,7 @@ def _warm_faker_pools(
                 job_seed=plan.seed_envelope.job_seed,
                 locale=locale,
                 config=build_config,
-                namespace=col_seed.namespace,
+                namespace=built_under,
             )
         )
 

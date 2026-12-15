@@ -146,6 +146,13 @@ A bad value, or the keyword without `execution_mode="stream"`, raises `invalid_e
 unchanged. `stream_precheck(config)` is a new config-only helper in `decoy_engine.execution` (not a root export). It
 returns the reason a config alone keeps the output resident, so a `stream` run refuses declared casting before any read.
 
+**Pre-GA additive keyword with PRE-FREEZE E2a (2026-12-13).** `run_pipeline(..., tuning: RunTuning | None =
+None)` is keyword-only (45 frozen parameters; the 44 above plus this one). `RunTuning` is a new experimental root
+export holding the six rollout switches (`chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`,
+`unified_slice_enabled`, `use_byte_estimate_routing`, `use_probe_routing`, `resident_fallback`) under shorter field
+names. `None` leaves every run unchanged. Passing `tuning` together with one of those keywords set away from its default
+raises `TypeError`. The six keywords stay for now; their removal is a separate pre-GA change.
+
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,
@@ -378,6 +385,10 @@ constant for that value; the plan's seed validator and `profile_source` both rea
 and no config seed now samples with seed 0 and raises no warning, where it sampled from OS entropy. `starter_config`
 `seed` defaults to `None` where it defaulted to 42, and a starter config has no `seed` key unless one is passed. Every
 config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
+
+**Pre-GA default change (value-keyed `faker`, KEY-ONE E3, 2026-12-11).** Breaking, no shim. A top-level masking `faker` rule outside a composite group, with `deterministic` omitted and `cardinality_mode` omitted or `reuse`, is now value-keyed: config validation writes `deterministic: true` into the dump, and the draw is the existing keyed pick (`derive_pool_indices`, or `computed_mask_draw` for `uuid`, `random_int_range` and `random_choice`) from the mask key. Equal source values give equal fake values, and the value no longer depends on row order, on the rows in the run, or on the route. The rule needs the mask secret: with none, the run refuses with `keyed_strategy_requires_secret` before any source is read. A value-keyed `faker` rule with no `namespace` gets the namespace that the `namespaces:` block or a relationship binds for its column, else `<table>.<column>`. This also applies to an explicit `deterministic: true` and to `allow_collisions: true` on a `faker` rule, which `deterministic_namespace_missing` refused before; `categorical` keeps that refusal. `deterministic: false` keeps the position draw from the seed, byte for byte. `unique`, `match_source_cardinality`, `scale_source_cardinality`, composite groups (`coherent_with`), `nested` children, every other strategy and all of generation keep their bytes. A config validated again after its first dump reads the written `deterministic` as explicit, so only the first validation of a raw config applies the default. No derivation label is added and `SEED_PROTOCOL_VERSION` does not change; no determinism golden moves. The testflight fingerprints for `a_healthcare_claims` and `a_healthcare_claims.data` are re-recorded, because that job's `name` and `email` rules omit `deterministic`. A value-keyed `faker` rule now builds its pool without its namespace: one pool per provider, locale, config and size serves every namespace, and the namespace only keys the pick from it (`generation.pool._identity.pool_namespace`). The pool values of a rule written with an explicit `deterministic: true` and a namespace change with this, as the default rule's do. A position-mode rule keeps its per-namespace pool, and `_derive_pool_seed`, its `pool/{provider}/{locale}/{namespace}` label and `SEED_PROTOCOL_VERSION` do not change. The contract tier gains `decoy_engine.contracts.value_keyed` with `resolve_deterministic`, `composite_member_names`, `default_namespace` and the namespace-binding readers the plan registry shares. Before reverting the engine, write `deterministic: false` on each default `faker` rule to keep the old output.
+
+**Changed (S1, deliberate breaking changes, MASK-VALUE-KEYED, 2026-12-14).** Unseeded composite `generate_bundle` and `build_pool` across all six factories and unseeded `generate_batch` calls on PoolAdapter, FakerAdapter and MimesisAdapter now produce the same values as explicit seed zero, the default job seed. Before, each call drew a fresh seed from the operating system. For fresh generation request `determinism: fresh` in config or pass `fresh_seed()` as the library seed. `resolve_seed(None)` raises `seed_required`; generation callers use `resolve_generation_seed`, which gives zero for a missing seed and passes an explicit 8-byte or 32-byte seed through. The six composite factories keep no pool between calls. `SEED_PROTOCOL_VERSION` does not change. Seeded output keeps its bytes, with one exception: Mimesis `person_dob` now draws years 2000 to the year before the engine DOB anchor, where Mimesis used the year it was imported, so a Mimesis-backed DOB pool built in a later year can change.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
@@ -872,19 +883,14 @@ for the crypto-crown-jewel mutation ledger (superseding the retired
 Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
 wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
 
-**Known nuance: text normalization differs by compute path.** The determinism
-guarantee holds within one hash compute path, not necessarily across the two.
-Before hashing, text is normalized with Unicode NFC, and the compiled companion
-(Rust) and the pure-Python path can carry different Unicode versions. For a value
-containing a codepoint assigned in a Unicode version newer than the running
-Python's, the companion and Python paths can derive different tokens; the
-companion result is canonical. This is not a derivation change (`derive` is
-unchanged), so it is not gated by `SEED_PROTOCOL_VERSION`. Plain text is
-identical on both paths. The practical risk is join-stability for such rare text
-when a dataset is masked partly on a Python-only install and partly on a
-companion-present one. Documented for users in `docs/strategies.md` (hash). To
-remove the difference entirely, align the Python runtime's Unicode version with
-the companion's.
+**Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
+text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
+tables, and the Python path normalizes with `unicodedata2==17.0.1`, which carries the same
+data, instead of the interpreter's own `unicodedata`. Both paths derive the same token for
+every text value. This is not a derivation change (`derive` is unchanged), so it is not
+gated by `SEED_PROTOCOL_VERSION`. Output changes only for text with a character assigned
+after the interpreter's own Unicode version (13.0 on Python 3.10, 14.0 on 3.11, 15.0 on
+3.12): data masked on a Python-only install before this change is re-keyed for such text.
 
 The sequential FK route (`run_sequential`, the bounded route for relationship-bearing
 jobs) also hashes on the companion when it is installed. It uses the same kernel as the
@@ -984,10 +990,9 @@ raises fails the run instead of writing nulls. No seed draw moves and
 (4-byte big-endian) UTF-8 table name, reference name and `\x1f`-joined target columns, so every
 group draws its own stream. Output changes for rows with a null `key_by` and for every row of a
 `mode: gen` group; rows with a non-null `key_by` use the unchanged keyed path and are byte-identical.
-No shim and no flag. Composite specs resolve one seed per call (`resolve_seed`): a seeded spec,
+No shim and no flag. Composite specs resolve one seed per call (`resolve_generation_seed`): a seeded spec,
 including the deterministic composite masking path with a 32-byte mask key, produces the same bytes
-as before, and only a spec with no seed changes (a fresh 8-byte seed per call, not an all-zero pool
-seed). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
+as before, and only a spec with no seed changes (since 2026-12-14 it is the job's default seed, zero; see the S1 entry below). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
 
 **2026-11-14, one canonical JSON owner (pre-GA break, DUP-FREEZE E1).** Every digest, HMAC
 and signature input is now built by `decoy_engine._canonical.canonical_json_bytes`: sorted keys,
@@ -1856,6 +1861,7 @@ FileMeta
 FileSink
 FileSource
 PermanentError
+RunTuning
 SDK_VERSION
 TransientError
 WriteResult

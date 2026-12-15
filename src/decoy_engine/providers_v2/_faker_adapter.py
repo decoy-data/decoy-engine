@@ -28,6 +28,7 @@ from typing import Any
 import faker as faker_module
 
 from decoy_engine import reasons
+from decoy_engine.determinism import resolve_generation_seed
 from decoy_engine.providers_v2._adapter import (
     BackendAdapter,
     CapabilityMatrix,
@@ -217,12 +218,12 @@ class FakerAdapter:
                     "wrap this adapter in PoolAdapter (S5)."
                 ),
             )
-        # S5 F2: when the caller supplies a seed (PoolBuilder passes the
-        # derived pool_seed), seed a Faker instance so the batch is
-        # reproducible across processes. `seed_instance` is per-instance
-        # (not the global `Faker.seed`, which is a footgun under parallelism).
-        # Convention: 8-byte big-endian seed -> uint64. seed=None stays
-        # non-deterministic, preserving the S4 random-by-default contract.
+        # The batch is always seeded: a caller that supplies a seed (PoolBuilder passes the
+        # derived pool_seed) gets it, and one that supplies none gets the job's default seed,
+        # the same values as an explicit zero (MASK-VALUE-KEYED S1). A caller that wants fresh
+        # values passes `seed=fresh_seed()`. `seed_instance` is per-instance (not the global
+        # `Faker.seed`, which is a footgun under parallelism).
+        # Convention: 8-byte big-endian seed -> uint64.
         #
         # The seeded instance is constructed FRESH for this batch rather than
         # reseeding the shared per-locale cache: a shared instance races under
@@ -233,11 +234,10 @@ class FakerAdapter:
         # yields the same sequence as a reseeded shared one; output bytes are
         # unchanged. Mirrors the MimesisAdapter seeded-path pattern
         # (fresh `Generic(locale, seed=...)` per seeded batch).
-        if spec.seed is not None:
-            fake = faker_module.Faker(spec.locale or self._default_locale)
-            fake.seed_instance(int.from_bytes(spec.seed, "big"))
-            return [self._faker_call(provider, spec, fake) for _ in range(count)]
-        return [self._faker_call(provider, spec) for _ in range(count)]
+        seed = resolve_generation_seed(spec.seed)
+        fake = faker_module.Faker(spec.locale or self._default_locale)
+        fake.seed_instance(int.from_bytes(seed, "big"))
+        return [self._faker_call(provider, spec, fake) for _ in range(count)]
 
     def capability_matrix(self, provider: str) -> CapabilityMatrix:
         """Return the per-provider capabilities via the registry-injected lookup.

@@ -36,6 +36,7 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.relationships import OrphanPolicy, normalize_orphan_policy_lookup
 
 # Mirrors `_fk_keys._EXACT_FLOAT_INT_BOUND`: IEEE-754 double precision (53-bit
 # mantissa) is the largest magnitude every integer up to and including it can
@@ -97,6 +98,29 @@ def fk_hash_strategy_columns_for_table(config: dict[str, Any], table: str) -> se
         if isinstance(col_name, str) and col_name in fk_columns:
             hash_columns.add(col_name)
     return hash_columns
+
+
+def fk_remap_key_columns_for_table(config: dict[str, Any], table: str) -> set[str]:
+    """Every FK endpoint column on `table` that takes part in at least one REMAP edge.
+
+    Only these columns are held to the REMAP key pair rule: a relationship whose policy is
+    `fail`, `warn` or `preserve` never mints a remapped key, so its endpoints are judged by
+    hash safety alone.
+    """
+    columns: set[str] = set()
+    for (
+        parent_table,
+        parent_cols,
+        child_table,
+        child_cols,
+    ), policy in normalize_orphan_policy_lookup(config).items():
+        if policy is not OrphanPolicy.REMAP:
+            continue
+        if parent_table == table:
+            columns |= set(parent_cols)
+        if child_table == table:
+            columns |= set(child_cols)
+    return columns
 
 
 def fk_passthrough_columns_for_table(config: dict[str, Any], table: str) -> set[str]:

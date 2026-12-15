@@ -18,13 +18,20 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.execution._chunked_fk_dtype_safety import declared_fk_hash_dtype_is_safe
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine.execution._chunked_fk_dtype_safety import (
+    declared_fk_arrow_type,
+    declared_fk_hash_dtype_is_safe,
+)
 from decoy_engine.execution._chunked_fk_vocab import (
     DTYPE_INVARIANT_STRATEGIES,
     NAMESPACE_REQUIRING_STRATEGIES,
     _dtype_family,
 )
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.remap_pairing import remap_key_classes
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
+from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
 
 @dataclass(frozen=True)
@@ -387,6 +394,42 @@ def _dtype_not_cross_adapter_safe(
     )
 
 
+def _remap_pair_undeclared(e: FkEdge) -> bool:
+    """True when the two declared key dtypes are not a declared REMAP pair (the shared choke)."""
+    parent = declared_fk_arrow_type(str(e.parent_cfg.get("dtype")))
+    child = declared_fk_arrow_type(str(e.child_cfg.get("dtype")))
+    if parent is None or child is None:
+        return True
+    edge = RelationshipEdge(
+        str(e.parent_table),
+        (e.parent_col,),
+        str(e.child_table),
+        (e.child_col,),
+        e.parent_ns or "",
+        OrphanPolicy.REMAP,
+    )
+    try:
+        remap_key_classes(edge, [(str(e.parent_table), [parent])], [child])
+    except ExecutionError:
+        return True
+    return False
+
+
+def _remap_pair_undeclared_error(e: FkEdge) -> PlanCompileError:
+    at = config_root_position("tables", Name(e.child_table), "columns", Name(e.child_col), "dtype")
+    refusal = config_refusal(
+        at,
+        Problem.MISMATCH,
+        names=(Name(e.parent_table), Name(e.parent_col), Name(e.child_table)),
+        hint=(
+            "the child dtype and the parent key dtype are not a declared REMAP key pair: they "
+            "must be one type class, and decimals, zone-aware timestamps and dates must be the "
+            "identical type (same precision, scale, unit and zone)"
+        ),
+    )
+    return refusal_error(reasons.plan.CHUNKED_FK_CHILD_KEY_DTYPE_MISMATCH, refusal)
+
+
 def _provider_config(cfg: dict[str, Any]) -> Any:
     return cfg.get("provider_config") or {}
 
@@ -538,5 +581,12 @@ EDGE_CHECKS: tuple[EdgeCheck, ...] = (
         lambda e: _dtype_not_cross_adapter_safe(
             e, e.child_table, e.child_col, e.child_cfg.get("dtype")
         ),
+    ),
+    # The shared REMAP pair rule: the declared dtypes must be a declared key pair, as on every
+    # other route. Last, so both declared dtypes already parse.
+    EdgeCheck(
+        "remap_key_pair_undeclared",
+        lambda e: _value_sensitive(e) and _remap_pair_undeclared(e),
+        _remap_pair_undeclared_error,
     ),
 )

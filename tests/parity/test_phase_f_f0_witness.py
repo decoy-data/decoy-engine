@@ -466,6 +466,18 @@ def _date_source() -> pd.Series:
     )
 
 
+def _decimal_source() -> pd.Series:
+    import decimal
+
+    return pd.Series(
+        [
+            decimal.Decimal(v) if v is not None else None
+            for v in (11, 12, None, 14, 11, 99, None, 7)
+        ],
+        dtype=object,
+    )
+
+
 def _sampler_run(
     mp: pytest.MonkeyPatch,
     *,
@@ -493,11 +505,25 @@ def test_stand_in_declined_value_class_falls_to_the_python_reference(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     witness, pool, out = _sampler_run(
-        monkeypatch, compiled=w.StandInCompiledKernel(), evidence=w.STAND_IN, source=_date_source()
+        monkeypatch,
+        compiled=w.StandInCompiledKernel(),
+        evidence=w.STAND_IN,
+        source=_decimal_source(),
     )
     report = witness.classify(pool, out)
     assert (report.label, report.evidence) == (w.PYTHON_INDEX_REFERENCE, w.REAL)
     assert any(e.payload.get("declined") == "native_type_not_admitted" for e in report.events)
+
+
+def test_date_source_never_reaches_the_compiled_kernel(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An object date column carries no unit, so the sampler keys it on the reference without
+    asking the compiled kernel first."""
+    witness, pool, out = _sampler_run(
+        monkeypatch, compiled=w.StandInCompiledKernel(), evidence=w.STAND_IN, source=_date_source()
+    )
+    report = witness.classify(pool, out)
+    assert (report.label, report.evidence) == (w.PYTHON_INDEX_REFERENCE, w.REAL)
+    assert [e for e in report.events if e.label == w.COMPILED_INDEX] == []
 
 
 def test_no_companion_routes_every_source_to_the_python_reference(

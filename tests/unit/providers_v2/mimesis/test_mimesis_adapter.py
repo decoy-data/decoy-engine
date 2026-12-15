@@ -99,10 +99,34 @@ class TestDeterministicMode:
         b = MimesisAdapter().generate_batch(provider, spec=_seeded(), count=32)
         assert list(a) == list(b)
 
-    def test_seeded_batch_unseeded_is_random(self) -> None:
-        a = MimesisAdapter().generate_batch("person_first_name", spec=_nd(), count=32)
-        b = MimesisAdapter().generate_batch("person_first_name", spec=_nd(), count=32)
-        assert list(a) != list(b)  # astronomically unlikely to collide
+    @pytest.mark.parametrize("locale", ["en_US", "th_TH"])
+    def test_unseeded_batch_is_the_explicit_default_seed_batch(self, locale: str) -> None:
+        """A missing seed is the job's default seed, zero: the batch is the explicit-zero one,
+        for a native locale and for one that falls back to Faker. Both return `count` values."""
+        zero = (0).to_bytes(8, "big")
+
+        def adapter() -> MimesisAdapter:
+            return MimesisAdapter(fallback=FakerAdapter(locale="en_US"))
+
+        a = adapter().generate_batch("person_first_name", spec=_nd(locale), count=32)
+        b = adapter().generate_batch("person_first_name", spec=_nd(locale), count=32)
+        explicit = adapter().generate_batch(
+            "person_first_name", spec=_seeded(locale, zero), count=32
+        )
+        other = adapter().generate_batch("person_first_name", spec=_seeded(locale, SEED), count=32)
+        assert len(a) == len(b) == len(explicit) == 32
+        assert list(a) == list(b) == list(explicit)
+        assert list(a) != list(other)  # the default is a seed, not a constant batch
+
+    def test_unseeded_batch_reads_no_entropy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import os
+
+        def boom(_n: int) -> bytes:
+            raise AssertionError("os.urandom was read")
+
+        monkeypatch.setattr(os, "urandom", boom)
+        out = MimesisAdapter().generate_batch("person_first_name", spec=_nd(), count=8)
+        assert len(out) == 8
 
     @pytest.mark.parametrize("provider", sorted(MIMESIS_CANDIDATES))
     def test_seeded_batch_reproducible_cross_process(self, provider: str) -> None:
@@ -188,6 +212,23 @@ class TestDeterministicMode:
         v2 = pa.generate("person_dob", spec=spec, source_value=b"alice")
         assert isinstance(v1, datetime.date)
         assert v1 == v2
+
+    def test_person_dob_pool_independent_of_import_year(self) -> None:
+        # Mimesis binds its "latest year" default when the module is imported. Simulate two
+        # workers that imported on opposite sides of New Year by rewriting that default.
+        from mimesis.providers.date import Datetime
+
+        spec = _seeded()
+
+        def build(year: int) -> list[object]:
+            original = Datetime.date.__defaults__
+            Datetime.date.__defaults__ = (2000, year)
+            try:
+                return list(MimesisAdapter().generate_batch("person_dob", spec=spec, count=64))
+            finally:
+                Datetime.date.__defaults__ = original
+
+        assert build(2025) == build(2031)
 
 
 class TestLocaleFallback:

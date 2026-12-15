@@ -26,6 +26,7 @@ from decoy_engine.plan._types import ColumnSeed, GroupSeed, SeedEnvelope, TableS
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+from tests._remap_pairing import pairing_for
 
 _REG = get_default_registry()
 _NS = NamespaceRegistry(bindings=())
@@ -563,7 +564,11 @@ class _RecordingHandler:
 class TestMakeRemapFn:
     def test_missing_parent_node_fails_closed(self) -> None:
         remap = make_remap_fn(
-            _edge(OrphanPolicy.REMAP), {}, SimpleNamespace(current_table=None), {}
+            pairing_for(_edge(OrphanPolicy.REMAP)),
+            _edge(OrphanPolicy.REMAP),
+            {},
+            SimpleNamespace(current_table=None),
+            {},
         )
         with pytest.raises(ExecutionError) as exc:
             remap([("c9",)])
@@ -573,7 +578,11 @@ class TestMakeRemapFn:
         node = SimpleNamespace(plan_slice=_hash_col("cust"), strategy="nope")
         node_by_key = {("customers", ("customer_id",)): node}
         remap = make_remap_fn(
-            _edge(OrphanPolicy.REMAP), node_by_key, SimpleNamespace(current_table=None), {}
+            pairing_for(_edge(OrphanPolicy.REMAP)),
+            _edge(OrphanPolicy.REMAP),
+            node_by_key,
+            SimpleNamespace(current_table=None),
+            {},
         )
         with pytest.raises(ExecutionError) as exc:
             remap([("c9",)])
@@ -584,7 +593,8 @@ class TestMakeRemapFn:
         node_by_key = {("customers", ("customer_id",)): node}
         handler = _RecordingHandler()
         ctx = SimpleNamespace(current_table="orders")  # child dispatch in flight
-        remap = make_remap_fn(_edge(OrphanPolicy.REMAP), node_by_key, ctx, {"rec": handler})
+        edge = _edge(OrphanPolicy.REMAP)
+        remap = make_remap_fn(pairing_for(edge), edge, node_by_key, ctx, {"rec": handler})
         result = remap([("c9",)])
         assert result == [("m_c9",)]
         assert handler.seen_tables == ["customers"]  # remapped via the PARENT table

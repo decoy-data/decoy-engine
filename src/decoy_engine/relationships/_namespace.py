@@ -28,12 +28,22 @@ in the seed envelope, not the registry.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._error_base import raise_bare
 from decoy_engine.config import classify_table_kinds
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.contracts.value_keyed import (
+    composite_member_names,
+    declared_namespace_bindings,
+    is_own_scope_default,
+    is_value_keyed_faker,
+    relationship_namespace_bindings,
+)
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.profile._types import Profile, Relationship
 
 
@@ -182,11 +192,13 @@ def build_namespace_registry(
 ) -> NamespaceRegistry:
     """Build a `NamespaceRegistry` from config + profile.
 
-    Walks two sources:
+    Walks these sources, and two different explicit ones raise `namespace_ambiguity`:
 
     1. `config["namespaces"]`: explicit declarations of the form
        `namespace_name: {declared_by: ["table.col", ...]}`. Each entry
        seeds an initial binding.
+    1.5. `config["relationships"]`: a namespace written on a relationship binds its parent and
+       children, so a config relationship is as explicit as the block.
     2. `profile.relationships`: FK edges that declare a namespace. The
        child FK column auto-inherits the parent's namespace (the central
        same-FK -> same-mask invariant).
@@ -209,25 +221,20 @@ def build_namespace_registry(
     column_owner: dict[tuple[str, tuple[str, ...]], str] = {}
     namespace_to_columns: dict[str, list[tuple[str, tuple[str, ...]]]] = defaultdict(list)
 
-    namespaces_block = config.get("namespaces", {})
-    if isinstance(namespaces_block, dict):
-        for ns_name in sorted(namespaces_block.keys()):
-            ns_body = namespaces_block[ns_name]
-            if not isinstance(ns_body, dict):
-                continue
-            declared_entries = ns_body.get("declared_by", []) or []
-            for entry in declared_entries:
-                # Entry format: "table.col" or "table.col1__col2" for composite.
-                if not isinstance(entry, str) or "." not in entry:
-                    continue
-                table, col_part = entry.split(".", 1)
-                cols = tuple(col_part.split("__")) if "__" in col_part else (col_part,)
-                key = (table, cols)
-                if key in column_owner and column_owner[key] != ns_name:
-                    _raise_ambiguity(table, cols, sorted({column_owner[key], ns_name}))
-                column_owner[key] = ns_name
-                if key not in namespace_to_columns[ns_name]:
-                    namespace_to_columns[ns_name].append(key)
+    # Step 1.5 is the same loop: a relationship the config itself binds to a namespace is explicit
+    # too. Its endpoints conflict with the block here, and with the profile in step 2. The
+    # own-scope text a faker column was stamped with is not read here: it is a default.
+    for key, ns_name in (
+        *declared_namespace_bindings(config.get("namespaces", {})),
+        *relationship_namespace_bindings(config.get("relationships")),
+    ):
+        _check_namespace_name(ns_name, key[0], key[1])
+        existing = column_owner.get(key)
+        if existing is not None and existing != ns_name:
+            _raise_ambiguity(key[0], key[1], sorted({existing, ns_name}))
+        column_owner[key] = ns_name
+        if key not in namespace_to_columns[ns_name]:
+            namespace_to_columns[ns_name].append(key)
 
     # Step 2: auto-bind FK child columns into the parent's namespace.
     # Walks `profile.relationships`. When a relationship declares a
@@ -237,6 +244,7 @@ def build_namespace_registry(
     for rel in profile.relationships:
         if rel.namespace is None:
             continue
+        _check_namespace_name(rel.namespace, rel.parent_table, rel.parent_columns)
         # Parent side.
         parent_key = (rel.parent_table, rel.parent_columns)
         existing_parent_ns = column_owner.get(parent_key)
@@ -273,6 +281,18 @@ def build_namespace_registry(
     # columns are tracked so step 3 does not demand a per-column namespace for
     # them (their namespace is the group binding).
     tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
+    # A namespace written on a column is refused when empty or blank, on every path: before
+    # composite resolution and whatever the column's flags.
+    for table_entry in tables_block:
+        if not isinstance(table_entry, dict):
+            continue
+        for col_entry in table_entry.get("columns", []) or []:
+            if isinstance(col_entry, dict) and col_entry.get("namespace") is not None:
+                _check_namespace_name(
+                    col_entry["namespace"],
+                    table_entry.get("name", "?"),
+                    (col_entry.get("name", "?"),),
+                )
     composite_group_ns, composite_columns = composite_bindings(config)
     for (tbl, grp), ns in composite_group_ns.items():
         existing = column_owner.get((tbl, grp))
@@ -290,12 +310,17 @@ def build_namespace_registry(
         for col_entry in table_entry.get("columns", []) or []:
             if not isinstance(col_entry, dict):
                 continue
-            # R6 reshape (S5): the deterministic-vs-random axis moved
-            # from cardinality_mode='deterministic_map' to a first-class
-            # `deterministic: bool` per-column field. The namespace-
-            # requirement carries over: deterministic columns must
-            # declare a namespace.
-            if not bool(col_entry.get("deterministic", False)):
+            # R6 reshape (S5): the deterministic-vs-random axis is a first-class
+            # `deterministic: bool` per-column field; a value-keyed faker (also
+            # `allow_collisions`) shares the namespace requirement. A faker that writes a
+            # namespace joins the conflict check whatever its flags, so a block or relationship
+            # binding never silently replaces it.
+            needs_ns = bool(col_entry.get("deterministic", False)) or is_value_keyed_faker(
+                col_entry
+            )
+            if not needs_ns and not (
+                col_entry.get("strategy") == "faker" and col_entry.get("namespace")
+            ):
                 continue
             col_name = col_entry.get("name", "?")
             if (table_name, col_name) in composite_columns:
@@ -309,12 +334,15 @@ def build_namespace_registry(
                 # namespaces-block entry. Check for conflict, then register.
                 existing = column_owner.get(key)
                 if existing is not None and existing != explicit_ns:
+                    if is_own_scope_default(table_name, col_entry):
+                        # The own-scope default yields to any explicit binding.
+                        continue
                     _raise_ambiguity(table_name, (col_name,), sorted({existing, explicit_ns}))
                 if existing is None:
                     column_owner[key] = explicit_ns
                     if key not in namespace_to_columns[explicit_ns]:
                         namespace_to_columns[explicit_ns].append(key)
-            elif key not in column_owner:
+            elif needs_ns and key not in column_owner:
                 raise NamespaceConfigError(
                     code=reasons.config.NAMESPACE_MISSING,
                     path=f"tables.{table_name}.columns.{col_name}",
@@ -337,6 +365,25 @@ def build_namespace_registry(
         bindings=bindings,
         generate_tables=frozenset(name for name, kind in kinds.items() if kind == "generate"),
     )
+
+
+def seed_namespace(
+    registry: NamespaceRegistry, table: str, col_entry: Mapping[str, Any]
+) -> str | None:
+    """The namespace a column's `ColumnSeed` carries: the one place a seed reads it.
+
+    A value-keyed faker column that writes its own `<table>.<column>` text holds a default, so it
+    takes what the registry resolved for it (a namespaces block, a relationship or a profile
+    binding) and keeps the text when nothing else binds it (`None` from the registry, never a
+    falsy test, so a returned binding is always used). Every other column keeps what it wrote, so a
+    hash or format-preserving column seeds from its own entry. A free function: the registry is a
+    decorated dataclass, whose method bodies mutmut does not mutate.
+    """
+    written: str | None = col_entry.get("namespace")
+    if is_own_scope_default(table, col_entry):
+        bound = registry.for_column(table, (col_entry["name"],))
+        return written if bound is None else bound
+    return written
 
 
 def _generate_only_namespace(relationship: Relationship) -> str:
@@ -366,7 +413,9 @@ def composite_bindings(
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("columns", []) or []:
+        columns = table_entry.get("columns", []) or []
+        composite_columns |= {(table_name, m) for m in composite_member_names(columns)}
+        for col_entry in columns:
             if not isinstance(col_entry, dict):
                 continue
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
@@ -375,9 +424,6 @@ def composite_bindings(
             col_name = col_entry.get("name", "?")
             group = tuple(sorted({col_name, *coherent}))
             group_key = (table_name, group)
-            composite_columns.add((table_name, col_name))
-            for ref in coherent:
-                composite_columns.add((table_name, ref))
             explicit_ns = col_entry.get("namespace")
             if explicit_ns:
                 prev = composite_group_ns.get(group_key)
@@ -391,6 +437,26 @@ def composite_bindings(
         for key, explicit in composite_group_ns.items()
     }
     return bound, composite_columns
+
+
+def _check_namespace_name(namespace: str, table: str, columns: tuple[str, ...]) -> None:
+    """Refuse an empty or whitespace namespace name: it would bind columns to no real scope."""
+    if namespace.strip():
+        return
+    # A direct caller can bind a relationship with no columns; the refusal then names the table.
+    if columns:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "columns", Name(columns[0]), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
+    else:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
+    raise_bare(refusal_error(reasons.config.NAMESPACE_MISSING, blank))
 
 
 def _raise_ambiguity(table: str, columns: tuple[str, ...], conflicting: list[str]) -> None:

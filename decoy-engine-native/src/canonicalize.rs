@@ -35,7 +35,7 @@ use arrow_array::{
 };
 use arrow_schema::{ArrowError, DataType, TimeUnit};
 use chrono::{Datelike, NaiveDateTime, Timelike};
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{is_nfc_quick, IsNormalized, UnicodeNormalization};
 
 /// A row-level canonicalization failure. Never carries the source value itself (the
 /// redacted-error contract): `detail` names the *type*, not the offending data.
@@ -119,7 +119,22 @@ fn twos_complement_be(n: i128, nbytes: usize) -> Vec<u8> {
 /// Canonicalize a UTF-8 string source: NFC normalization, then UTF-8 bytes. No length prefix
 /// (the HMAC frame in `derive.rs` supplies the outer one).
 pub fn encode_utf8(s: &str) -> Vec<u8> {
-    s.nfc().collect::<String>().into_bytes()
+    let mut out = Vec::with_capacity(s.len());
+    push_utf8(s, &mut out);
+    out
+}
+
+/// Append the canonical bytes of a UTF-8 string source to `out`.
+///
+/// ASCII text and text that is already NFC (the usual case) is copied as is. Only text with a
+/// decomposable form takes the normalizer, so a column of plain values costs one copy per row
+/// and no per-row `String`.
+fn push_utf8(s: &str, out: &mut Vec<u8>) {
+    if s.is_ascii() || is_nfc_quick(s.chars()) == IsNormalized::Yes {
+        out.extend_from_slice(s.as_bytes());
+    } else {
+        out.extend(s.nfc().collect::<String>().into_bytes());
+    }
 }
 
 /// Canonicalize a boolean source: one byte, matching `_canonicalize_source`'s `b"\x01"` /
@@ -222,6 +237,31 @@ pub fn canonicalize_row(array: &dyn Array, i: usize) -> Result<Option<Vec<u8>>, 
             "Arrow type {other:?} is not native-admitted"
         ))),
     }
+}
+
+/// `canonicalize_row` into a caller-owned scratch buffer, for the per-row loops of a batch.
+///
+/// `out` is cleared first. Returns `Ok(false)` for a null slot, with `out` left empty. A string
+/// column reuses `out` across rows, so the loop makes no per-row allocation; every other type
+/// takes the owned path and copies its few bytes in.
+pub fn canonicalize_row_into(
+    array: &dyn Array,
+    i: usize,
+    out: &mut Vec<u8>,
+) -> Result<bool, CanonError> {
+    out.clear();
+    if array.is_null(i) {
+        return Ok(false);
+    }
+    match array.data_type() {
+        DataType::Utf8 => push_utf8(typed_string::<i32>(array)?.value(i), out),
+        DataType::LargeUtf8 => push_utf8(typed_string::<i64>(array)?.value(i), out),
+        _ => match canonicalize_row(array, i)? {
+            Some(bytes) => out.extend_from_slice(&bytes),
+            None => return Ok(false),
+        },
+    }
+    Ok(true)
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T, CanonError> {
@@ -339,6 +379,33 @@ mod tests {
         let nfd = "cafe\u{301}";
         assert_eq!(encode_utf8(nfc), encode_utf8(nfd));
         assert_eq!(encode_utf8(nfc), hex("636166c3a9"));
+    }
+
+    #[test]
+    fn canonicalize_row_into_matches_canonicalize_row_for_every_text_shape() {
+        use arrow_array::{Int64Array, LargeStringArray, StringArray};
+        let texts = [
+            Some("plain ascii"),
+            Some(""),
+            None,
+            Some("caf\u{e9}"),
+            Some("cafe\u{301}"),
+            Some("\u{1e9b}\u{323}"),
+            Some("日本語"),
+        ];
+        let utf8 = StringArray::from(texts.to_vec());
+        let large = LargeStringArray::from(texts.to_vec());
+        let ints = Int64Array::from(vec![Some(7), None, Some(-128)]);
+        let mut scratch = vec![0xAA; 3]; // stale bytes the call must clear
+        let arrays: [&dyn Array; 3] = [&utf8, &large, &ints];
+        for array in arrays {
+            for i in 0..array.len() {
+                let owned = canonicalize_row(array, i).unwrap();
+                let wrote = canonicalize_row_into(array, i, &mut scratch).unwrap();
+                assert_eq!(wrote, owned.is_some());
+                assert_eq!(scratch, owned.unwrap_or_default());
+            }
+        }
     }
 
     #[test]

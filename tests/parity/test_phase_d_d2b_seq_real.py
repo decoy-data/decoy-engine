@@ -9,7 +9,6 @@ Python hash, and is the kernel's own result rather than a recomputation.
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -166,16 +165,14 @@ def test_post_python_version_sequence_is_native_normalized_through_a_chain(
     # Native NFC maps both spellings to one token, and the whole chain carries it.
     tokens = {t.column("k").to_pylist()[0] for out in (sensitive, ordered) for t in out.values()}
     assert len(tokens) == 1
-    assert tuple(int(p) for p in unicodedata.unidata_version.split(".")) < (16, 0, 0)
     with monkeypatch.context() as m:
         hide_companion(m)
         python = (
             chain(_SENSITIVE)["A"].column("k").to_pylist()[0],
             chain(_ORDERED)["A"].column("k").to_pylist()[0],
         )
-    # The Python path keeps the older normalization, so the two spellings differ there.
-    assert python[0] != python[1] or unicodedata.unidata_version != "14.0.0"
-    assert tokens != {python[0]}
+    # The Python path uses the same pinned Unicode data (2026-12-12), so it agrees.
+    assert tokens == {python[0]} == {python[1]}
 
 
 # The D0 goldens' data, with the FK key columns hashed.

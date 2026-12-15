@@ -66,7 +66,7 @@ class _SeededFromBytesNumpyProvider(DrawSiteProvider):
     """Whole-column numpy stream seeded from ``seed_bytes_to_int(seed)``.
 
     Covers ``gen.pool_nondeterministic`` (seed = pool build seed) and
-    ``gen.composite_build_pool`` (seed = ``resolve_seed(spec.seed)``, one per spec; the Python
+    ``gen.composite_build_pool`` (seed = ``resolve_generation_seed(spec.seed)``, one per spec; the Python
     side resolves first, so the mirror never sees a missing seed). The pool seed must be exactly
     8 bytes; the composite build accepts 8 or 32 (``COMPOSITE_SEED_WIDTHS``), as the Python build does.
     A missing or short one is refused, never replaced by zeros.

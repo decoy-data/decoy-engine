@@ -43,6 +43,7 @@ from decoy_engine.execution.pipeline._route_summary import (
     RouteSummary,
     route_summary,
 )
+from decoy_engine.execution.pipeline._run_tuning import RunTuning
 
 if TYPE_CHECKING:
     from decoy_engine.execution.pipeline._column_partition import (
@@ -80,6 +81,7 @@ __all__ = [
     "ResidentFit",
     "RouteDecline",
     "RouteSummary",
+    "RunTuning",
     "TableBytesSpec",
     "assemble_mixed",
     "check_pre_read",

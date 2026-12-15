@@ -3,7 +3,7 @@
 use arrow_array::{Array, UInt64Array};
 use arrow_buffer::{BooleanBuffer, NullBuffer, ScalarBuffer};
 
-use crate::canonicalize::{canonicalize_row, is_admitted_type, CanonError};
+use crate::canonicalize::{canonicalize_row, canonicalize_row_into, is_admitted_type, CanonError};
 use crate::derive::DeriveContext;
 
 use super::ranges::{
@@ -26,23 +26,21 @@ fn fill_index_range(
         panic!("test-only forced panic inside a Rayon worker");
     }
 
+    let mut canonical = Vec::new();
     for i in task.row_lo..task.row_hi {
-        match canonicalize_row(array, i).map_err(|e| (i, BatchError::from(e)))? {
-            // Null row: leave the pre-zeroed slot; the output null buffer masks it.
-            None => {}
-            Some(canonical) => {
-                let digest = ctx
-                    .derive_row(&canonical)
-                    .map_err(|e| (i, BatchError::from(e)))?;
-                // First 8 bytes of the 32-byte digest as a big-endian u64, then mod pool_size:
-                // byte-identical to Python's `int.from_bytes(digest[:8], "big") % pool_size`.
-                let head = u64::from_be_bytes(
-                    digest[..8]
-                        .try_into()
-                        .expect("derive_row always returns 32 bytes"),
-                );
-                task.out[i - task.row_lo] = head % pool_size;
-            }
+        // A null row leaves the pre-zeroed slot; the output null buffer masks it.
+        if canonicalize_row_into(array, i, &mut canonical).map_err(|e| (i, BatchError::from(e)))? {
+            let digest = ctx
+                .derive_row(&canonical)
+                .map_err(|e| (i, BatchError::from(e)))?;
+            // First 8 bytes of the 32-byte digest as a big-endian u64, then mod pool_size:
+            // byte-identical to Python's `int.from_bytes(digest[:8], "big") % pool_size`.
+            let head = u64::from_be_bytes(
+                digest[..8]
+                    .try_into()
+                    .expect("derive_row always returns 32 bytes"),
+            );
+            task.out[i - task.row_lo] = head % pool_size;
         }
     }
     Ok(())

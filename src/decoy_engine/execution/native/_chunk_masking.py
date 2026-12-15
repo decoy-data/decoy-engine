@@ -52,7 +52,7 @@ from decoy_engine.execution.native._operator_step import run_kernel_step, run_ke
 from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.generation.pool import PoolBuilder, PoolCache, ValuePool
-from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
 from decoy_engine.providers_v2 import get_default_registry
 
 if TYPE_CHECKING:
@@ -474,11 +474,12 @@ def _resolve_faker_pools(
                     f"native route admitted faker column {name!r} with no provider; "
                     "admission should have excluded this."
                 )
+            built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)
             pool_size, locale, build_config, identity = resolve_faker_pool_identity(
                 builder=builder,
                 provider=provider,
                 plan_pool_size=col_seed.pool_size,
-                namespace=col_seed.namespace,
+                namespace=built_under,
                 job_seed=job_seed,
                 cfg=cfg,
             )
@@ -491,7 +492,7 @@ def _resolve_faker_pools(
                     job_seed=job_seed,
                     locale=locale,
                     config=build_config,
-                    namespace=col_seed.namespace,
+                    namespace=built_under,
                 )
                 pool_cache.put(pool)
             pools_by_column[name] = pool

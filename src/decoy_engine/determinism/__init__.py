@@ -13,6 +13,7 @@ Public API:
         derive_index,
         derive_value,
         fresh_seed,
+        resolve_generation_seed,
         resolve_seed,
         seed_bytes_to_int,
         COMPOSITE_SEED_WIDTHS,
@@ -59,6 +60,7 @@ from decoy_engine.determinism._positional_prf import (
 from decoy_engine.determinism._seeds import (
     COMPOSITE_SEED_WIDTHS,
     fresh_seed,
+    resolve_generation_seed,
     resolve_seed,
     seed_bytes_to_int,
 )
@@ -80,6 +82,7 @@ __all__ = [
     "fresh_seed",
     "positional_prf_key",
     "positional_site_code",
+    "resolve_generation_seed",
     "resolve_seed",
     "seed_bytes_to_int",
 ]

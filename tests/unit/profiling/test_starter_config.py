@@ -35,6 +35,7 @@ from decoy_engine.profiling._starter_config import (
     _needs_namespace,
     starter_config,
 )
+from decoy_engine.secret_providers import secret_requirements_for_config
 
 CANARY = "CANARY-5d2b83"
 PLACEHOLDER_CODE = str(reasons.config.NAMESPACE_PLACEHOLDER_UNSET)
@@ -258,8 +259,17 @@ def test_seed_goes_to_global_settings(sources: dict[str, dict[str, Any]]) -> Non
 
 
 def test_starter_config_has_no_seed_by_default(sources: dict[str, dict[str, Any]]) -> None:
-    # KEY-ONE AT-E14, seed half: the keyed half (a secret requirement) lands with E3.
     assert _build(sources).config["global_settings"] == {}
+
+
+def test_starter_config_with_a_faker_rule_needs_the_mask_secret(
+    sources: dict[str, dict[str, Any]],
+) -> None:
+    # KEY-ONE AT-E14, keyed half: the raw starter config is classified as keyed.
+    config = _build(sources).config
+    rules = [c for t in config["tables"] for c in t["columns"] if c["strategy"] == "faker"]
+    assert rules
+    assert secret_requirements_for_config(config) != ()
 
 
 def test_value_free_config_and_notes(sources: dict[str, dict[str, Any]]) -> None:

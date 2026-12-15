@@ -394,7 +394,9 @@ def test_hash_without_a_namespace_fails_with_its_own_error(tmp_path: Path) -> No
 
 
 # code_set reads the namespace only in gen mode, which is its example mode.
-NAMESPACE_BITES = sorted(i.name for i in OFFERED_ROWS if i.namespace_required)
+# A value-keyed faker rule takes a `<table>.<column>` namespace when the config validates, so it
+# is the one strategy that runs without one (covered by the next test).
+NAMESPACE_BITES = sorted(i.name for i in OFFERED_ROWS if i.namespace_required and i.name != "faker")
 
 
 @pytest.mark.parametrize("name", NAMESPACE_BITES)
@@ -403,6 +405,12 @@ def test_a_namespace_required_strategy_fails_without_one(name: str, tmp_path: Pa
     del entry["namespace"]
     with pytest.raises((DecoyError, pydantic.ValidationError)):
         _run(entry, _source(name), tmp_path)
+
+
+def test_a_faker_rule_without_a_namespace_runs_on_the_table_column_default(tmp_path: Path) -> None:
+    entry = _entry(_row("faker"), ner=False)
+    del entry["namespace"]
+    _run(entry, _source("faker"), tmp_path)
 
 
 def test_code_set_needs_a_namespace_only_in_gen_mode(tmp_path: Path) -> None:
