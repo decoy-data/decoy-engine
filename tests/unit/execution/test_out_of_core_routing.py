@@ -461,7 +461,8 @@ class TestRunPipelineRejectBeforeRead:
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
         # The generate table is NOT produced: rejected BEFORE the mask/generate
         # step, not after (no partial work).
-        assert "not sequential-eligible" in exc.value.message
+        assert "(exact count)" in exc.value.message
+        assert "sequential: generate_plus_mask" in exc.value.message
         assert not (tmp_path / "reject_out").exists()
 
     def test_full_frame_override_runs_instead_of_rejecting(self, tmp_path: Path) -> None:

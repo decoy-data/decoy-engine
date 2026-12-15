@@ -651,15 +651,28 @@ def test_real_compiled_kernel_executes_and_its_marked_result_is_consumed(
 
 
 @needs_companion
-def test_real_compiled_kernel_declines_dates_and_the_reference_runs(
+def test_real_compiled_kernel_declines_decimals_and_the_reference_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    witness, pool, out = _sampler_run(
+        monkeypatch, compiled=_companion(), evidence=w.REAL, source=_decimal_source()
+    )
+    report = witness.classify(pool, out)
+    assert report.label == w.PYTHON_INDEX_REFERENCE
+    assert any(e.label == w.COMPILED_INDEX and "declined" in e.payload for e in report.events)
+
+
+@needs_companion
+def test_date_source_never_reaches_the_real_compiled_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An object date column is keyed on the reference without asking the compiled kernel."""
     witness, pool, out = _sampler_run(
         monkeypatch, compiled=_companion(), evidence=w.REAL, source=_date_source()
     )
     report = witness.classify(pool, out)
     assert report.label == w.PYTHON_INDEX_REFERENCE
-    assert any(e.label == w.COMPILED_INDEX and "declined" in e.payload for e in report.events)
+    assert [e for e in report.events if e.label == w.COMPILED_INDEX] == []
 
 
 @needs_companion

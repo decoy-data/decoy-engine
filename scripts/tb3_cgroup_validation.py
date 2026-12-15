@@ -157,8 +157,10 @@ def build_fixture(
 
 
 def _peak_rss_mb() -> float:
-    """This process's high-water RSS (ru_maxrss is KiB on Linux)."""
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    """This process's high-water RSS in MB (ru_maxrss units differ by platform)."""
+    from decoy_engine.execution._isolated_common import ru_maxrss_to_mb
+
+    return ru_maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def _content_hash(outputs: dict[str, pa.Table]) -> dict[str, str]:
