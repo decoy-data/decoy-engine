@@ -222,6 +222,9 @@ def _run_full_frame(
             cast_run=cast_run,
             stream=decision.stream,
         )
+        # What ran is read before `post_mask` swaps in the surviving rows: a table the adapter
+        # masked is evidence even when every row is dropped afterwards.
+        ran_backends = _full_frame_backends(ctx, decision, step.sources)
         # Membership scans read the source from before post-mask quarantine drops rows.
         full_sources = step.sources if cast_run is None else cast_run.full_sources(step.sources)
         if cast_run is not None and decision.route_chunked:
@@ -275,8 +278,8 @@ def _run_full_frame(
             inputs_streamed=step.inputs_streamed,
         )
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
-        if (backends := _full_frame_backends(ctx, decision, step.sources)) is not None:
-            quality_metrics["full_frame_backends"] = backends
+        if ran_backends is not None:
+            quality_metrics["full_frame_backends"] = ran_backends
         if declined is not None:
             quality_metrics[_unified_slice.DECLINE_KEY] = (
                 _unified_slice.unified_slice_decline_block(declined, ctx.config)

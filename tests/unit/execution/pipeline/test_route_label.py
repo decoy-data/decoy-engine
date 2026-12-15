@@ -339,3 +339,50 @@ def test_a_stream_run_has_no_full_frame_evidence(tmp_path: Path) -> None:
     )
     assert "full_frame_backends" not in result.quality_metrics
     assert (route_summary(result.quality_metrics).label or "").startswith("chunked")
+
+
+_FALLBACK_PLAN = {
+    "job_type": "both",
+    "route": "mixed",
+    "route_reason": "mixed_generate_mask_chunked",
+    "lane": None,
+    "transitions": [
+        {"from_route": "mixed", "to_route": "full_frame", "code": "mixed_runtime_declined"}
+    ],
+}
+
+
+def test_a_summary_with_a_fallback_is_still_hashable() -> None:
+    plain = route_summary(_legacy(PYTHON))
+    fallback = route_summary({**_legacy(PYTHON), "route_plan": _FALLBACK_PLAN})
+    assert isinstance(hash(plain), int)
+    assert isinstance(hash(fallback), int)
+    assert fallback.transitions != plain.transitions
+
+
+@pytest.mark.parametrize("bad", [[], {}, 7, None, ["mixed"], {"a": 1}])
+def test_a_malformed_stored_route_never_crashes_the_summary(bad: Any) -> None:
+    plan = {**_FALLBACK_PLAN, "route": bad}
+    assert route_summary({**_legacy(PYTHON), "route_plan": plan}).planned_route is None
+    siblings = [
+        {"from_route": bad, "to_route": "full_frame", "code": "mixed_runtime_declined"},
+        {"from_route": "mixed", "to_route": bad, "code": "mixed_runtime_declined"},
+        {"from_route": "mixed", "to_route": "full_frame", "code": bad},
+        *_FALLBACK_PLAN["transitions"],
+    ]
+    kept = route_summary(
+        {**_legacy(PYTHON), "route_plan": {**_FALLBACK_PLAN, "transitions": siblings}}
+    )
+    assert kept.transitions == tuple(_FALLBACK_PLAN["transitions"])
+
+
+def test_an_unknown_route_or_backend_word_never_reaches_the_label() -> None:
+    metrics = _legacy(PYTHON)
+    metrics["execution"]["execution_mode"] = "/private/input.csv"
+    assert route_summary(metrics).label == "unknown (python)"
+    forged = {
+        "execution": {"execution_mode": "full_frame", "route_reason": "single_table"},
+        "full_frame_backends": {"columns": [{"executed_backend": "rust_companion"}]},
+    }
+    summary = route_summary(forged)
+    assert (summary.backend_mix, summary.label) == (None, "full_frame")

@@ -14,7 +14,7 @@ the caller passes the two source labels in.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from decoy_engine import reasons
@@ -30,7 +30,12 @@ from decoy_engine.execution.pipeline._route_plan import (
     registered_reason_code,
     route_label,
 )
-from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN, route_name
+from decoy_engine.run_result._route_names import (
+    ROUTE_AUTO_CHUNK,
+    ROUTE_NAMES,
+    ROUTE_UNKNOWN,
+    route_name,
+)
 
 NATIVE_ADMITTED = "admitted"
 NATIVE_NOT_INSTALLED = "not_installed"
@@ -114,7 +119,7 @@ class RouteSummary:
     planned_reason_code: str | None = None
     lane: str | None = None
     # One entry per late change of route, in order.
-    transitions: tuple[Mapping[str, str], ...] = ()
+    transitions: tuple[Mapping[str, str], ...] = field(default=(), hash=False)
     # The route that ran and the backend that ran on it, built by `route_label`.
     label: str | None = None
     # True when the run recorded a backend (`backend_mix` is not `None`), whichever route ran.
@@ -305,7 +310,7 @@ def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
 def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
     """The backends the legacy full-frame path recorded for the columns it masked."""
     columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
-    return {b for c in columns if isinstance(b := c.get("executed_backend"), str)}
+    return {PANDAS_ORACLE for c in columns if c.get("executed_backend") == PANDAS_ORACLE}
 
 
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
@@ -359,6 +364,12 @@ def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
     if arrow:
         return False, "arrow"
     return False, "python" if python else None
+
+
+def _label_route(route: str) -> str:
+    """The route as a label names it: a known route name, else ``unknown``."""
+    name = route_name(route)
+    return name if name in ROUTE_NAMES else ROUTE_UNKNOWN
 
 
 def route_summary(
@@ -421,7 +432,7 @@ def route_summary(
         planned_reason_code=None if plan is None else registered_reason_code(plan.route_reason),
         lane=None if plan is None else plan.lane,
         transitions=tuple(asdict(t) for t in planned_transitions),
-        label=route_label(route_name(route), mix, planned_transitions),
+        label=route_label(_label_route(route), mix, planned_transitions),
         native_applicable=mix is not None,
         native_state=native_state(
             mix, kernel_ran, bool(_block(metrics, "unified_slice_activation"))

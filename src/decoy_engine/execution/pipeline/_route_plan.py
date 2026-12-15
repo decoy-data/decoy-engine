@@ -129,19 +129,6 @@ def initial_route_plan(ctx: PipelineRunContext, decision: RouteDecision) -> Rout
     )
 
 
-def _transition_code(reason: object) -> str:
-    """The registered route code of a final reason, without a composite suffix.
-
-    The mixed fallback records ``mixed_runtime_declined:<decline>``. Only the registered prefix
-    is kept: the suffix is free text for a reader of the run log, never a field. A reason that is
-    not registered reads ``other``, a registered route code, so no unregistered text reaches the
-    plan."""
-    if not isinstance(reason, str):
-        return reasons.route.OTHER
-    prefix = reason.partition(":")[0]
-    return prefix if reasons.find("route", prefix) is not None else reasons.route.OTHER
-
-
 def completed_route_plan(plan: RoutePlan, quality_metrics: Mapping[str, Any]) -> RoutePlan:
     """``plan`` plus the late change the run recorded, as at most one transition.
 
@@ -157,7 +144,7 @@ def completed_route_plan(plan: RoutePlan, quality_metrics: Mapping[str, Any]) ->
     ran = route_name(mode, final_lane(quality_metrics))
     if planned == ran:
         return plan
-    code = _transition_code(execution.get("route_reason"))
+    code = registered_reason_code(execution.get("route_reason")) or reasons.route.OTHER
     return replace(plan, transitions=(*plan.transitions, RouteTransition(planned, ran, code)))
 
 
@@ -168,7 +155,7 @@ def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
     chunk fields are not stamped there, so they read as absent. A malformed transition entry
     reads as absent."""
     block = quality_metrics.get("route_plan")
-    if not isinstance(block, Mapping) or block.get("route") not in _PLAN_ROUTES:
+    if not isinstance(block, Mapping) or not _known_route(block.get("route"), _PLAN_ROUTES):
         return None
     stamped_route_reason = block.get("route_reason")
     if not isinstance(stamped_route_reason, str):
@@ -197,14 +184,24 @@ def _is_transition(entry: Mapping[str, Any]) -> bool:
     The summary is public and reads any metrics mapping, so a stored entry is checked here
     rather than trusted: free text never reaches a label."""
     return (
-        entry.get("from_route") in ROUTE_NAMES
-        and entry.get("to_route") in ROUTE_NAMES
+        _known_route(entry.get("from_route"), ROUTE_NAMES)
+        and _known_route(entry.get("to_route"), ROUTE_NAMES)
         and reasons.find("route", entry.get("code")) is not None
     )
 
 
-def registered_reason_code(route_reason: str) -> str | None:
-    """The registered route code at the front of a route reason, or None when it names none."""
+def _known_route(value: object, names: frozenset[str]) -> bool:
+    """A string in ``names``; a stored list or mapping is never looked up (it is unhashable)."""
+    return isinstance(value, str) and value in names
+
+
+def registered_reason_code(route_reason: object) -> str | None:
+    """The registered route code at the front of a route reason, or None when it names none.
+
+    The mixed fallback records ``mixed_runtime_declined:<decline>``: the suffix is free text for
+    a reader of the run log, never a field. Writer and reader of a transition share this rule."""
+    if not isinstance(route_reason, str):
+        return None
     prefix = route_reason.partition(":")[0]
     return prefix if reasons.find("route", prefix) is not None else None
 
