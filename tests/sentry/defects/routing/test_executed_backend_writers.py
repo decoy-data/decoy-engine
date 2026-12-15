@@ -6,10 +6,10 @@ A column's executed backend is what a lane saw run, never what the plan implies.
 1. `record_observed` (in `execution/_operator_registry.py`) is the only function that sets an
    `executed_backend` key on a chunked-route, unified-slice or full-frame evidence entry. Any other
    dict literal, subscript store, `setdefault` or keyword that sets the key fails, whatever the
-   value is (a plan field, an aliased constant, a literal). The disposition entry builders of the
-   sequential and out-of-core routes publish their own, more specific statements and are listed by
-   name below; a new one must be added here on purpose.
+   value is (a plan field, an aliased constant, a literal). The sequential and out-of-core
+   disposition entries call it with the backend they observed.
 2. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
+3. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
 """
 
 from __future__ import annotations
@@ -22,24 +22,6 @@ import decoy_engine
 ROOT = Path(decoy_engine.__file__).parent
 KEY = "executed_backend"
 WRITER = ("execution/_operator_registry.py", "record_observed")
-# The sequential and out-of-core disposition entries: one per native operator, each carrying the
-# backend its own decision rule produced (`executed_backend(...)`, a fixed scalar or inherited word).
-DISPOSITION_WRITERS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("execution/_sequential_native.py", "SeqNativeRun.prepare_table"),
-        ("execution/_sequential_native_decisions.py", "ColumnDecision.entry"),
-        ("execution/_sequential_native_decisions.py", "RemapRecord.entry"),
-        ("execution/_sequential_native_ops.py", "_declined_entry"),
-        ("execution/out_of_core/_bucket_native.py", "BucketColumnDecision.entry"),
-        ("execution/out_of_core/_categorical_native.py", "CategoricalColumnDecision.entry"),
-        ("execution/out_of_core/_faker_native.py", "FakerColumnDecision.entry"),
-        ("execution/out_of_core/_fpe_native.py", "FpeColumnDecision.entry"),
-        ("execution/out_of_core/_hash_run.py", "HashColumnDecision.entry"),
-        ("execution/out_of_core/_hash_run.py", "_remap_entry"),
-        ("execution/out_of_core/_text_mask_native.py", "TextMaskColumnDecision.entry"),
-        ("execution/out_of_core/_text_redact_native.py", "TextRedactColumnDecision.entry"),
-    }
-)
 NAMING_SITES: dict[str, frozenset[str] | None] = {
     "execution/_operator_registry.py": None,
     "execution/pipeline/_route_summary.py": frozenset(
@@ -96,7 +78,7 @@ def _sources() -> dict[str, str]:
 
 
 def test_only_the_one_writer_and_the_named_dispositions_set_the_key() -> None:
-    allowed = {WRITER, *DISPOSITION_WRITERS}
+    allowed = {WRITER}
     bad = [
         f"{rel}:{line} in {scope or '<module>'}"
         for rel, text in _sources().items()
@@ -106,11 +88,9 @@ def test_only_the_one_writer_and_the_named_dispositions_set_the_key() -> None:
     assert not bad, "executed_backend set outside record_observed:\n" + "\n".join(bad)
 
 
-def test_every_named_disposition_writer_still_writes() -> None:
-    sources = _sources()
-    live = {(rel, scope) for rel, text in sources.items() for _, scope in key_writes(text)}
-    assert WRITER in live
-    assert not DISPOSITION_WRITERS - live, "stale disposition writers"
+def test_the_one_writer_still_writes() -> None:
+    live = {(rel, scope) for rel, text in _sources().items() for _, scope in key_writes(text)}
+    assert live == {WRITER}
 
 
 def test_the_scanner_catches_a_plan_field_an_alias_and_a_subscript_store() -> None:
@@ -152,3 +132,25 @@ def test_pandas_oracle_is_named_only_where_it_is_observed_or_planned() -> None:
                 continue
             bad.append(f"{rel}:{line} in {scope or '<module>'}")
     assert not bad, "PANDAS_ORACLE named outside the observed or planned sites:\n" + "\n".join(bad)
+
+
+NOT_OBSERVED_SITES = frozenset(
+    {
+        "execution/_operator_registry.py",
+        "execution/pipeline/_route_plan.py",
+        "execution/pipeline/_route_summary.py",
+    }
+)
+
+
+def test_not_observed_is_named_only_by_the_registry_and_the_summary_renderer() -> None:
+    bad = []
+    for rel, text in _sources().items():
+        if rel in NOT_OBSERVED_SITES:
+            continue
+        for node, _ in _scopes(ast.parse(text)):
+            if (isinstance(node, ast.Name) and node.id == "NOT_OBSERVED") or (
+                isinstance(node, ast.Constant) and node.value == "not_observed"
+            ):
+                bad.append(f"{rel}:{node.lineno}")  # type: ignore[attr-defined]
+    assert not bad, "NOT_OBSERVED named outside the summary renderer:\n" + "\n".join(bad)

@@ -29,6 +29,7 @@ __all__ = [
     "ARROW_PYTHON",
     "COMPILED_BACKENDS",
     "DETERMINISTIC_FAKER_SOURCE_TYPES",
+    "NOT_OBSERVED",
     "OPERATORS",
     "PANDAS_ORACLE",
     "POSITIONAL_FAKER_SOURCE_TYPES",
@@ -46,6 +47,9 @@ RUST_COMPANION: Final = "rust_companion"
 RUST_POOL_SELECT: Final = "rust_pool_select"
 ARROW_PYTHON: Final = "arrow_python"
 PANDAS_ORACLE: Final = "pandas_oracle"
+# A masked column no lane observed running (sequential and streamed out-of-core publish no
+# dispatch evidence): the summary says so rather than imply a backend.
+NOT_OBSERVED: Final = "not_observed"
 # The out-of-core route's per-value Python kernels (`kernel/_scalar`): neither the pandas oracle nor
 # an Arrow-Python kernel, so its hash loop must not borrow either label in caller-visible evidence.
 PYTHON_SCALAR: Final = "python_scalar"

@@ -50,6 +50,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_POOL_SELECT,
+    record_observed,
 )
 from decoy_engine.execution.native._operator_step import sample_faker_array
 from decoy_engine.execution.native._provider_class import computed_mask_spec
@@ -132,8 +133,8 @@ class FakerColumnDecision:
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_BACKEND_RAN,
         }
+        record_observed(entry, self.backend if ran else _NO_BACKEND_RAN)
         if reason is not None:
             entry["reason"] = reason
         return entry

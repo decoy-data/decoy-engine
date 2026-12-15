@@ -28,7 +28,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
+from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
@@ -126,8 +126,8 @@ class HashColumnDecision:
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_KERNEL_RAN,
         }
+        record_observed(entry, self.backend if ran else _NO_KERNEL_RAN)
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -580,8 +580,8 @@ def _remap_entry(table: str, column: str, site: str, rows: int | None = None) ->
         "table": table,
         "column": column,
         "path": "fk_remap",
-        "executed_backend": PYTHON_SCALAR,
     }
+    record_observed(entry, PYTHON_SCALAR)
     minted = {"python_rows": rows} if rows else {}
     return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
 

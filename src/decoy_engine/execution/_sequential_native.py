@@ -43,7 +43,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import pandas_column_to_kernel_input
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
+from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
 from decoy_engine.execution._sequential_native_decisions import (
     MIXED,
     PATH_REMAP,
@@ -289,10 +289,10 @@ class SeqNativeRun:
                     "table": table,
                     "column": ccol,
                     "path": PATH_INHERITED,
-                    "executed_backend": INHERITED,
                     "parent": f"{edge.parent_table}.{pcol}",
                     "parent_backend": parent_backend,
                 }
+                record_observed(entry, INHERITED)
                 self._inherited.append((parent_seed.strategy, entry))
 
     @contextmanager

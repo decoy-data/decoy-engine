@@ -256,7 +256,7 @@ name the run record uses (`chunked` for any chunked lane). The backend word come
 no backend evidence the brackets are left out. If the route changed after dispatch, the label adds the
 planned route and the transition code: `full_frame (python), planned mixed: mixed_runtime_declined`.
 
-`native_applicable` is true when the run recorded a backend (`backend_mix` is not `None`).
+`native_applicable` is true when the run recorded a backend (`backend_mix` is not `None`). A sequential or out-of-core run that published no backend for its masked columns reads `(not observed)`: `backend_mix` is `not_observed`, `native_applicable` and `native_state` are `None`; the engine does not yet observe those two lanes.
 `native_state` is the same word as the bracket, or `None`. `--native` still passes when a compiled kernel
 ran, whatever the state.
 

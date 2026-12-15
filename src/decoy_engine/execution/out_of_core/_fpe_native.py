@@ -26,7 +26,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
+from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
 from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
 from decoy_engine.execution.native._fpe_route import fpe_fail_closed_error
@@ -102,8 +102,8 @@ class FpeColumnDecision:
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_BACKEND_RAN,
         }
+        record_observed(entry, self.backend if ran else _NO_BACKEND_RAN)
         if reason is not None:
             entry["reason"] = reason
         return entry

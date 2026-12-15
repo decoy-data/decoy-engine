@@ -122,7 +122,7 @@ ROWS = [
     ),
     ("mixed-mixed", _mixed_route(NATIVE, PYTHON), "mixed (mixed)", True, "mixed", "native"),
     ("none-full-frame", _none("full_frame"), "full_frame", False, None, None),
-    ("none-sequential", _none("sequential"), "sequential", False, None, None),
+    ("none-sequential", _none("sequential"), "sequential (not observed)", None, None, None),
 ]
 IDS = [r[0] for r in ROWS]
 
@@ -140,7 +140,9 @@ def test_the_native_view_under_the_backend_vocabulary(
 ) -> None:
     summary = route_summary(metrics)
     assert (summary.native_applicable, summary.native_state) == (applicable, state)
-    assert summary.native_applicable is (summary.backend_mix is not None)
+    assert summary.native_applicable is (
+        None if summary.backend_mix == "not_observed" else summary.backend_mix is not None
+    )
 
 
 @pytest.mark.parametrize(("metrics", "state"), [(r[1], r[5]) for r in ROWS], ids=IDS)
@@ -199,9 +201,9 @@ def test_a_declaration_only_run_has_no_native_view() -> None:
     ]
     summary = route_summary(metrics)
     assert (summary.native_applicable, summary.native_state, summary.label) == (
-        False,
         None,
-        "sequential",
+        None,
+        "sequential (not observed)",
     )
 
 

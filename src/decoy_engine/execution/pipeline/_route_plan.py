@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
+from decoy_engine.execution._operator_registry import NOT_OBSERVED
 from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
@@ -53,6 +54,7 @@ _BACKEND_WORD: Final = {
     "arrow": "arrow",
     "mixed": "mixed",
     "python": "python",
+    NOT_OBSERVED: "not observed",
 }
 
 # The declared-casting refusals noted while the route ran (`declared_casting._refusals.KEY`).
@@ -227,7 +229,7 @@ def native_state(
     Option A (default) reads `backend_mix` straight: `compiled` gives `native`. Option B keeps
     the old enum: `unified_slice` only when the slice ran on Arrow, `native` when a compiled
     kernel ran, else `pandas`."""
-    if backend_mix is None:
+    if backend_mix is None or backend_mix == NOT_OBSERVED:
         return None
     if NATIVE_STATE_VOCABULARY == "backend":
         return _BACKEND_WORD[backend_mix]
