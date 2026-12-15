@@ -316,7 +316,7 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         entropy_root="job_seed",
         seed_derivation=(
             'np.random.default_rng(int.from_bytes(seed, "big"))  '
-            "# seed = resolve_seed(spec.seed), one per spec"
+            "# seed = resolve_generation_seed(spec.seed), one per spec"
         ),
         api_operation="numpy.random.default_rng(seed_int).integers / .bytes",
         call_shape="rng.integers(0, len(names), size=n); rng.bytes(8)  # whole-pool build",

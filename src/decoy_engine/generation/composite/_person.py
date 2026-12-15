@@ -33,7 +33,12 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, resolve_seed, seed_bytes_to_int
+from decoy_engine.determinism import (
+    COMPOSITE_SEED_WIDTHS,
+    derive,
+    resolve_generation_seed,
+    seed_bytes_to_int,
+)
 from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
@@ -86,81 +91,49 @@ class CompositePerson:
         self.coherent_namespace = coherent_namespace
         self._registry = registry
         self._pool_size = pool_size
-        self._first: np.ndarray | None = None
-        self._last: np.ndarray | None = None
-        self._dob: np.ndarray | None = None
-        self._pools_seed: bytes | None = None
-        self._sex_pools: dict[str, np.ndarray] = {}
-        self._sex_pools_seed: bytes | None = None
 
     def _pools(self, spec: ProviderSpec) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Build first/last/dob pools for `spec.seed`; a different seed rebuilds them."""
+        """Build first/last/dob pools for `spec.seed`. Nothing is memoized."""
         assert spec.seed is not None  # noqa: S101 -- resolved by the entry point
-        if (
-            self._first is None
-            or self._last is None
-            or self._dob is None
-            or self._pools_seed != spec.seed
-        ):
-            from decoy_engine.generation.pool._builder import PoolBuilder
-            from decoy_engine.providers_v2 import get_default_registry
+        from decoy_engine.generation.pool._builder import PoolBuilder
+        from decoy_engine.providers_v2 import get_default_registry
 
-            registry = self._registry if self._registry is not None else get_default_registry()
-            builder = PoolBuilder(registry)
-            locale = spec.locale or "en_US"
+        registry = self._registry if self._registry is not None else get_default_registry()
+        builder = PoolBuilder(registry)
+        locale = spec.locale or "en_US"
 
-            first_pool = builder.build(
-                provider="person_first_name",
+        pools: list[np.ndarray] = []
+        for provider in ("person_first_name", "person_last_name", "person_dob"):
+            built = builder.build(
+                provider=provider,
                 size=self._pool_size,
                 job_seed=spec.seed,
                 locale=locale,
                 config={},
                 namespace=self.coherent_namespace,
             )
-            last_pool = builder.build(
-                provider="person_last_name",
-                size=self._pool_size,
-                job_seed=spec.seed,
-                locale=locale,
-                config={},
-                namespace=self.coherent_namespace,
-            )
-            dob_pool = builder.build(
-                provider="person_dob",
-                size=self._pool_size,
-                job_seed=spec.seed,
-                locale=locale,
-                config={},
-                namespace=self.coherent_namespace,
-            )
-            self._first = first_pool.values
-            self._last = last_pool.values
-            self._dob = dob_pool.values
-            self._pools_seed = spec.seed
-        return self._first, self._last, self._dob
+            pools.append(built.values)
+        return pools[0], pools[1], pools[2]
 
     def _sex_first_pools(self, spec: ProviderSpec) -> dict[str, np.ndarray]:
-        """The female and male first-name pools for `spec.seed`, built once per seed."""
+        """The female and male first-name pools for `spec.seed`. Nothing is memoized."""
         assert spec.seed is not None  # noqa: S101 -- resolved by the entry point
-        if not self._sex_pools or self._sex_pools_seed != spec.seed:
-            from decoy_engine.generation.pool._builder import PoolBuilder
-            from decoy_engine.providers_v2 import get_default_registry
+        from decoy_engine.generation.pool._builder import PoolBuilder
+        from decoy_engine.providers_v2 import get_default_registry
 
-            registry = self._registry if self._registry is not None else get_default_registry()
-            builder = PoolBuilder(registry)
-            self._sex_pools = {
-                sex: builder.build(
-                    provider=provider,
-                    size=self._pool_size,
-                    job_seed=spec.seed,
-                    locale=spec.locale or "en_US",
-                    config={},
-                    namespace=self.coherent_namespace,
-                ).values
-                for sex, provider in _SEX_PROVIDERS.items()
-            }
-            self._sex_pools_seed = spec.seed
-        return self._sex_pools
+        registry = self._registry if self._registry is not None else get_default_registry()
+        builder = PoolBuilder(registry)
+        return {
+            sex: builder.build(
+                provider=provider,
+                size=self._pool_size,
+                job_seed=spec.seed,
+                locale=spec.locale or "en_US",
+                config={},
+                namespace=self.coherent_namespace,
+            ).values
+            for sex, provider in _SEX_PROVIDERS.items()
+        }
 
     def _resolve_domains(self, spec: ProviderSpec) -> tuple[str, ...]:
         configured = spec.extra.get("domain_pool")
@@ -198,7 +171,7 @@ class CompositePerson:
     def build_pool(self, spec: ProviderSpec, *, size: int | None = None) -> BundlePool:
         """Build a BundlePool of coherent (first, last, email, dob) tuples."""
         self._refuse_optional_without_source()
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         n = size if size is not None else self._pool_size
         first_arr, last_arr, dob_arr = self._pools(spec)
@@ -313,7 +286,7 @@ class CompositePerson:
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message="Deterministic composite_person requires source + seed.",
             )
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
             assert source is not None  # noqa: S101 -- checked above
