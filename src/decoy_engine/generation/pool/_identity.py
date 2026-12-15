@@ -10,13 +10,12 @@ oracle and native can never drift apart on it.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.value_keyed import (
     POOL_BUILD_KNOBS,
-    resolve_runtime_pool_size,
+    effective_pool_size,
     split_pool_config,
 )
 from decoy_engine.generation.pool._builder import POOL_BUILD_LABEL, PoolBuilder, mask_key_build_seed
@@ -28,16 +27,6 @@ DEFAULT_POOL_SCALE = 2.0
 
 
 PoolIdentity = tuple[str, str, str, bytes, int]
-
-
-def effective_pool_size(plan_pool_size: int | None, cfg: Mapping[str, Any]) -> int:
-    """The pool size a faker column builds: the compiled seed value, else the config value, else
-    `DEFAULT_POOL_SIZE`.
-
-    Compile keeps an omitted `pool_size` as `None` on the seed, so a consumer that needs the
-    size resolves it here instead of reading the seed directly.
-    """
-    return plan_pool_size if plan_pool_size is not None else resolve_runtime_pool_size(cfg)
 
 
 def pool_namespace(namespace: str | None, *, deterministic: bool) -> str | None:

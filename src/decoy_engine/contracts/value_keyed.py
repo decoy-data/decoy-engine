@@ -34,6 +34,7 @@ __all__ = [
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
+    "effective_pool_size",
     "is_own_scope_default",
     "is_value_keyed_faker",
     "pool_scope_fields",
@@ -148,6 +149,17 @@ def resolve_runtime_pool_size(
     raise ValueError("provider_config.pool_size must be an integer")
 
 
+def effective_pool_size(plan_pool_size: int | None, cfg: Mapping[str, Any]) -> int:
+    """The pool size a faker column builds: the compiled seed value, else the config value, else
+    `DEFAULT_POOL_SIZE`.
+
+    Compile keeps an omitted `pool_size` as `None` on the seed, so a consumer that needs the
+    size resolves it here instead of reading the seed directly. `split_pool_config` calls it, so
+    the size a check validates is the size the pool builds.
+    """
+    return plan_pool_size if plan_pool_size is not None else resolve_runtime_pool_size(cfg)
+
+
 def split_pool_config(
     config: Mapping[str, Any], pool_size: int | None
 ) -> tuple[int, str | None, dict[str, Any]]:
@@ -157,7 +169,7 @@ def split_pool_config(
     default (an explicit null reads as absent, as a validated config dumps an unset size). The
     locale is the `provider_config` locale. The build config is every other key.
     """
-    size = pool_size if pool_size is not None else resolve_runtime_pool_size(config)
+    size = effective_pool_size(pool_size, config)
     build_config = {k: v for k, v in config.items() if k not in POOL_BUILD_KNOBS}
     return size, config.get("locale"), build_config
 
@@ -193,15 +205,19 @@ def _config_digest(build_config: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json_bytes(dict(build_config))).hexdigest()[:16]
 
 
-def default_namespace(table: str, column: Mapping[str, Any]) -> str:
+def default_namespace(table: str, column: str | Mapping[str, Any]) -> str:
     """The namespace of a value-keyed `faker` rule that names none: plain text a user can write too.
 
     `kind/<provider>/<locale>/<pool_size>/<config digest>`: every column of one provider with
     the same locale, build config and effective pool size shares it, so one source value gets one
     fake across them. Locale and size are written with their effective values. The digest is the
     first 16 hex characters of SHA-256 over the canonical JSON of the build config, or `default`
-    when that is empty. A column that names no provider keeps its own scope (`<table>.<column>`).
+    when that is empty. A column that names no provider keeps its own scope (`<table>.<column>`),
+    which is also the whole answer for a bare column name: `default_namespace(table, "id")`
+    keeps the form KEY-ONE E3 exported.
     """
+    if isinstance(column, str):
+        return own_scope_namespace(table, column)
     scope = pool_scope_fields(column)
     if scope is None:
         return own_scope_namespace(table, str(column.get("name")))
@@ -228,10 +244,12 @@ def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
 
 
 def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a value-keyed `faker` column of `table` writes its default (kind scope) namespace.
+    """Whether a value-keyed `faker` column of `table` writes a default namespace: its kind scope
+    or the `<table>.<column>` text KEY-ONE E3 stamped.
 
-    Validation writes that text into a value-keyed faker that named no namespace, before any
-    saved profile is known. A dump cannot tell the stamp from the same text written by hand, and
+    Validation writes the kind scope into a value-keyed faker that named no namespace, before any
+    saved profile is known. A dump validated before S1b holds the E3 text, so a saved config still
+    reads it as a default too. A dump cannot tell a stamp from the same text written by hand, and
     the text is plain, so both read as a default. The registry is the only reader: an explicit
     binding outranks a default, and any other written namespace keeps its conflict check.
     """
@@ -239,7 +257,8 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     return (
         is_value_keyed_faker(column)
         and isinstance(name, str)
-        and column.get("namespace") == default_namespace(table, column)
+        and column.get("namespace")
+        in (default_namespace(table, column), own_scope_namespace(table, name))
     )
 
 

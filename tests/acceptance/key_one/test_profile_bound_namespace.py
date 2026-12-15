@@ -27,6 +27,8 @@ from tests.acceptance.key_one._helpers import one_table_config
 
 # The kind scope of the `uuid` provider with no locale, pool size or build config written.
 KIND_UUID = "kind/uuid/default/10000/default"
+# What KEY-ONE E3 stamped into the same column: a dump saved before S1b still holds this text.
+E3_STAMP = "customers.id"
 
 
 def _col(name: str) -> ColumnProfile:
@@ -187,10 +189,23 @@ def test_config_relationship_agreeing_with_the_profile_seeds_both_ends(tmp_path:
     assert registry.for_column("orders", ("customer_id",)) == "customer_key"
 
 
-def test_a_hand_typed_own_scope_namespace_yields_to_the_profile(tmp_path: Path) -> None:
-    """Decision pin: the kind-scope text is a default whether stamped or typed."""
-    dump = _dump(tmp_path, id_extra={"namespace": KIND_UUID})
+@pytest.mark.parametrize("default_text", [E3_STAMP, KIND_UUID], ids=["e3-stamp", "kind-scope"])
+def test_a_hand_typed_own_scope_namespace_yields_to_the_profile(
+    tmp_path: Path, default_text: str
+) -> None:
+    """Decision pin: both default spellings, the E3 `<table>.<column>` stamp a saved dump holds
+    and the kind scope, are defaults whether stamped or typed, against the same saved profile."""
+    dump = _dump(tmp_path, id_extra={"namespace": default_text})
     assert _seed(dump, _profile(), "customers", "id").namespace == "customer_key"
+    registry = build_namespace_registry(dump, _profile())
+    assert registry.for_column("customers", ("id",)) == "customer_key"
+
+
+def test_an_unrelated_written_namespace_still_conflicts_with_the_profile(tmp_path: Path) -> None:
+    dump = _dump(tmp_path, id_extra={"namespace": "customers.other"})
+    with pytest.raises(PlanCompileError) as info:
+        compile_plan(dump, _profile(), decoy_engine_version="0.1.0", sources=NO_SOURCES)
+    assert info.value.code == "namespace_ambiguity"
 
 
 def test_allow_collisions_only_faker_keeps_the_default_in_its_seed(tmp_path: Path) -> None:
@@ -202,6 +217,7 @@ _FIXTURES: dict[str, dict[str, Any]] = {
     "plain": {},
     "written": {"id_extra": {"namespace": "customer_key"}},
     "hand_typed": {"id_extra": {"namespace": KIND_UUID}},
+    "hand_typed_e3": {"id_extra": {"namespace": E3_STAMP}},
     "relationship": {"rel_namespace": "customer_key"},
     "collisions": {"id_extra": {"deterministic": False, "allow_collisions": True}},
 }

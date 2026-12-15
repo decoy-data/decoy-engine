@@ -277,6 +277,13 @@ def test_different_pool_settings_do_not_share_a_scope() -> None:
     assert len(scopes) == 6
 
 
+def test_the_original_string_entry_point_keeps_the_own_scope_form() -> None:
+    """KEY-ONE E3 exported `default_namespace(table, column_name)`; a caller still passes a name."""
+    assert default_namespace("customers", "id") == "customers.id"
+    assert default_namespace("sales.eu", "name") == default_namespace("sales.eu", {"name": "name"})
+    assert default_namespace("sales.eu", "name") != default_namespace("sales", "eu.name")
+
+
 def test_a_column_with_no_provider_keeps_its_own_scope() -> None:
     assert default_namespace("people", {"name": "c"}) == "people.c"
 

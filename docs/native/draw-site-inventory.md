@@ -49,7 +49,7 @@ partitionable.
   provider adapters).
 - 30 partitionable, 18 not.
 - Family breakdown: `source_keyed_hmac` 17, `numpy_pcg64` 11, `faker_seed_instance`
-  5, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
+  6, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
   generation-local pool bridge for a closed allowlist of scalar `faker_type`
@@ -454,7 +454,7 @@ keys on its JSON leaf position. Partitionable (`entropy_root = mask_key`).
 
 ---
 
-## Family: faker_seed_instance (5 sites)
+## Family: faker_seed_instance (6 sites)
 
 `Faker.seed_instance(seed)` detaches the instance onto its own `random.Random`
 and reseeds it, then a provider method draws. Draw count per call varies by

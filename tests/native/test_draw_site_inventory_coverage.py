@@ -647,9 +647,6 @@ def test_an_unlisted_function_calling_the_entry_breaks_rule_3(tmp_path: Path) ->
 _KEYED_BUILD_ID = "gen.pool_build_faker_keyed"
 _BUILDER = "generation/pool/_builder.py"
 _KEYED_BUILD_REF = f"{_BUILDER}::mask_key_build_seed"
-# Every function in `_builder.py` that calls `derive`: the job-seeded pool seed (covered by
-# `gen.pool_build_faker`) and the mask-key build seed. A third one is an unlisted draw.
-_BUILDER_DERIVERS = frozenset({"_derive_pool_seed", "mask_key_build_seed"})
 
 
 def _derive_callers(package_dir: Path, rel: str) -> set[str]:
@@ -666,7 +663,14 @@ def _derive_callers(package_dir: Path, rel: str) -> set[str]:
     return callers
 
 
+def _inventoried_functions(sites: Iterable[DrawSite], rel: str) -> set[str]:
+    """Every function of `rel` that an inventory row names, as its call site or a mirror."""
+    refs = (parse_call_site(r) for s in sites for r in (s.call_site, *s.mirror_call_sites))
+    return {ref.qualified for ref in refs if ref.path == rel}
+
+
 def keyed_build_problems(package_dir: Path, sites: Iterable[DrawSite]) -> list[str]:
+    sites = list(sites)
     found: list[str] = []
     rows = [s for s in sites if s.draw_site_id == _KEYED_BUILD_ID]
     if len(rows) != 1:
@@ -682,7 +686,7 @@ def keyed_build_problems(package_dir: Path, sites: Iterable[DrawSite]) -> list[s
         return [*found, f"{_KEYED_BUILD_ID}: {exc}"]
     if "job_seed" in body or "key_box.item(0)" not in body:
         found.append(f"{_KEYED_BUILD_ID}: the build seed no longer comes from the mask key holder")
-    extra = _derive_callers(package_dir, _BUILDER) - _BUILDER_DERIVERS
+    extra = _derive_callers(package_dir, _BUILDER) - _inventoried_functions(sites, _BUILDER)
     found += [f"{_BUILDER}::{name}: a derive call with no inventory row" for name in sorted(extra)]
     chooser = call_site_function_source(
         package_dir, parse_call_site("generation/pool/_identity.py::_build_seed")

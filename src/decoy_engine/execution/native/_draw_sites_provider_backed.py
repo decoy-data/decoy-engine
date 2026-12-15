@@ -67,6 +67,7 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
             "(providers_v2/mimesis/_adapter.py:167)."
         ),
         mirror_call_sites=(
+            "generation/pool/_builder.py::_derive_pool_seed",
             "providers_v2/_faker_adapter.py::FakerAdapter.generate_batch",
             "providers_v2/mimesis/_adapter.py::MimesisAdapter._generic",
         ),

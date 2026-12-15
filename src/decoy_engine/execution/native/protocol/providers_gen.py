@@ -17,7 +17,7 @@ import numpy as np
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, seed_bytes_to_int
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
-from decoy_engine.generation.pool._builder import mask_key_build_seed
+from decoy_engine.generation.pool import mask_key_build_seed
 from decoy_engine.generators.derivation import GenDeriveContext
 
 # ---------------------------------------------------------------------------
