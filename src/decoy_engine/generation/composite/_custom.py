@@ -62,7 +62,12 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, resolve_seed, seed_bytes_to_int
+from decoy_engine.determinism import (
+    COMPOSITE_SEED_WIDTHS,
+    derive,
+    resolve_generation_seed,
+    seed_bytes_to_int,
+)
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
@@ -152,8 +157,6 @@ class CompositeCustom:
         )
         self._registry = registry
         self._pool_size = pool_size
-        self._pools: list[np.ndarray] | None = None
-        self._pools_seed: bytes | None = None
 
     def _check_pool_size(self, size: int) -> None:
         if size > _POOL_SIZE_MAX:
@@ -167,7 +170,8 @@ class CompositeCustom:
             )
 
     def _build_pools(self, spec: ProviderSpec) -> list[np.ndarray]:
-        """Build per-slot pools, reproducibly from the seed.
+        """Build per-slot pools, reproducibly from the seed. Nothing is memoized: a
+        later call sees the slot config as it is then (determinism, MASK-VALUE-KEYED S1).
 
         One pool per bundle item, each drawn from its declared provider.
         Pool draws are keyed by `coherent_namespace#<slot>` so two
@@ -176,9 +180,6 @@ class CompositeCustom:
         sub-byte slicing).
         """
         assert spec.seed is not None  # noqa: S101 -- resolved by the entry point
-        if self._pools is not None and self._pools_seed == spec.seed:
-            return self._pools
-
         from decoy_engine.generation.pool._builder import PoolBuilder
         from decoy_engine.providers_v2 import get_default_registry
 
@@ -198,13 +199,11 @@ class CompositeCustom:
             )
             pools.append(pool.values)
             self._check_pool_size(len(pool.values))
-        self._pools = pools
-        self._pools_seed = spec.seed
         return pools
 
     def build_pool(self, spec: ProviderSpec, *, size: int | None = None) -> BundlePool:
         """Build a BundlePool of coherent bundle tuples (non-det path)."""
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         n = size if size is not None else self._pool_size
         pools = self._build_pools(spec)
@@ -269,7 +268,7 @@ class CompositeCustom:
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message=("Deterministic composite_custom requires source + seed."),
             )
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
             assert source is not None  # noqa: S101 -- checked above
