@@ -32,6 +32,45 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.17", "A composite spec with no seed, and a `generate_batch` call w"): (
+        "the Breaking bullet on resolve_seed and the unseeded generate_batch and composite calls covers it"
+    ),
+    ("0.28.17", "- A `faker` column over non-null floats or timezone-naive ti"): (
+        "the value-keyed faker default never reached a release, so no released call fails; the entry removes a failure the unreleased default had"
+    ),
+    ("0.28.17", "- An orphan foreign key under `orphan_policy: remap` is mask"): (
+        "the Breaking bullet on the value-keyed faker default and the foreign-key pair refusal covers the changed keys; the pair refusal on the sequential and pandas routes is a new check on orphan remap only"
+    ),
+    ("0.28.17", "- A key column that mixes classes (a naive and a zone-aware "): (
+        "the mixed-class key refusal replaces keying by the first value on the value-keyed default, which never reached a release"
+    ),
+    ("0.28.17", "- The key pair check now runs at one choke point that both o"): (
+        "the pair check belongs to the orphan remap refusals covered by the foreign-key bullets; the missing-parent refusal applies to the new keyed remap path only"
+    ),
+    ("0.28.17", "- The module-level `run_sequential` and the physical driver "): (
+        "both functions are internal entry points, not a consumer surface; no public call changes"
+    ),
+    ("0.28.17", "- Chunked and stream foreign-key keys follow the same pair r"): (
+        "the Breaking bullet on run_mask_pipeline_chunked and run_pipeline with execution_mode stream covers it"
+    ),
+    ("0.28.17", "- On the out-of-core route a `float`/`int`, `float`/`decimal"): (
+        "the same foreign-key pair refusals the Breaking bullet covers, reported by the earlier key-hashing check with an existing code; nothing is published"
+    ),
+    ("0.28.17", "A masking `faker` rule that omits `deterministic` (with `car"): (
+        "the Breaking bullet on the top-level faker rule and the mask secret covers it"
+    ),
+    ("0.28.17", "`decoy_engine.RunTuning` is a frozen options object with the"): (
+        "a new options object; the TypeError applies only to mixing tuning with an old keyword, so no existing call changes"
+    ),
+    ("0.28.17", "`keyed_slots` and `nth_allowed_slot` in `decoy_engine.genera"): (
+        "new helpers that nothing calls yet; the refusals apply only to those helpers"
+    ),
+    ("0.28.17", "A record kind can list exact older payload tags it still rea"): (
+        "a new opt-in field on KindSpec that no kind uses yet; any other tag is refused as before"
+    ),
+    ("0.28.17", "Three pending runtime reasons for masking draws that would d"): (
+        "new registered reason codes that nothing raises yet, so no existing call changes"
+    ),
     ("0.28.15", "The `cli-local-1` evidence payload accepts the optional `com"): (
         "an optional key is added to the evidence payload; a manifest without it reads as before, and only a reader from before this change refuses the new key, so no existing call changes"
     ),
