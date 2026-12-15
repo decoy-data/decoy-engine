@@ -103,6 +103,7 @@ __all__ = [
     "RELATIONSHIP_CYCLE",
     "ROW_EXCEEDS_MAX_ROW_BYTES",
     "RUN_SINGLE_REQUIRES_TABLE",
+    "SEED_REQUIRED",
     "SEQUENTIAL_BUCKET_PERTURB_INPUT_TYPE_DRIFT",
     "SEQUENTIAL_CATEGORICAL_INPUT_TYPE_DRIFT",
     "SEQUENTIAL_COMPOSITE_FK_CHAIN_UNSUPPORTED",
@@ -343,6 +344,7 @@ RAW_HEX_BATCH_TYPE_MISMATCH = _d("raw_hex_batch_type_mismatch", "Raw hex batch t
 RAW_HEX_BATCH_UNEXPECTED_NULL = _d(
     "raw_hex_batch_unexpected_null", "Raw hex batch unexpected null."
 )
+SEED_REQUIRED = _d("seed_required", "Seed required.", since=UNRELEASED)
 SOURCE_LENGTH_MISMATCH = _d("source_length_mismatch", "Source length mismatch.")
 SOURCE_REQUIRED_FOR_CARDINALITY_MODE = _d(
     "source_required_for_cardinality_mode", "Source required for cardinality mode."
