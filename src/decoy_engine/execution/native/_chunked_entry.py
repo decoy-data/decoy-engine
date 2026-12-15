@@ -51,7 +51,6 @@ from decoy_engine.execution.native._chunk_masking import _mask_chunk_native
 from decoy_engine.execution.native._chunk_schema import cast_null_columns
 from decoy_engine.execution.native._chunked_evidence import (
     ColumnPlan,
-    ObservedBackends,
     aggregate_chunked_route_evidence,
     chunk_route_evidence,
     plan_column_backends,
@@ -130,6 +129,7 @@ def _native_chunk_result(
     columns: tuple[ColumnPlan, ...],
     read_passthrough: tuple[str, ...],
     kernel_idle: set[str],
+    unselected: set[str],
     row_errors: tuple[Any, ...],
     preserved_rows: dict[str, int],
     decision: NativeRouteEvidence,
@@ -157,11 +157,10 @@ def _native_chunk_result(
                 strategy_branch_calls=decision.kernel_calls,
                 columns=columns,
                 elapsed_ms=elapsed_ms,
-                # A mixed table's oracle half has not run yet; `merge_python_result` adds its
-                # observed backends when it has.
-                observed=ObservedBackends.empty(),
+                observed=None,  # a mixed table's oracle half adds its own in `merge_python_result`
                 pandas_read_passthrough=read_passthrough,
                 kernel_idle_columns=kernel_idle,
+                unselected_columns=unselected,
                 preserved_rows=preserved_rows,
                 oracle_columns=[r.column for r in decision.node_routes if r.route == "oracle"],
             )
@@ -249,7 +248,7 @@ def _native_route(
             chunk = _guard(raw_chunk)
             dgrn.validate_chunk_row_offset_range(row_offset, chunk.num_rows)
             elapsed_s: dict[str, float] = {}
-            kernel_idle: set[str] = set()
+            kernel_idle, unselected = set[str](), set[str]()
             format_errors: dict[str, AttributedPositions] = {}
             operator_warnings: list[Any] = []
             preserved_rows: dict[str, int] = {}
@@ -266,6 +265,7 @@ def _native_route(
                 stored_index=stored_index,
                 params_by_column=params_by_column,
                 kernel_idle=kernel_idle,
+                unselected=unselected,
                 row_offset=row_offset,
                 format_errors=format_errors,
                 operator_warnings=operator_warnings,
@@ -296,6 +296,7 @@ def _native_route(
                 columns=columns,
                 read_passthrough=read_passthrough,
                 kernel_idle=kernel_idle,
+                unselected=unselected,
                 preserved_rows=preserved_rows,
                 decision=decision,
             )

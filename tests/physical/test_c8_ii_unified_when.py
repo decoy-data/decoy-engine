@@ -156,9 +156,9 @@ def test_1_strategy_by_selectivity(tmp_path: Path, strategy: str, selectivity: s
     node = next(e for e in leaf["nodes"].values() if e["operator"] != "native_passthrough")
     assert node["executed"] is True
     if selectivity == "zero" and strategy in ("hash", "categorical"):
-        # Nothing selected: no kernel ran, so the node reports idle evidence.
+        # Nothing selected: the kernel was never asked, so no backend ran (not even Arrow work).
         assert node["compiled_kernel_executed"] is False
-        assert node["executed_backend"] == "arrow_python"
+        assert "executed_backend" not in node
     if selectivity != "zero" and strategy in ("hash", "categorical"):
         assert node["compiled_kernel_executed"] is True
 
@@ -599,7 +599,7 @@ def test_7_a_zero_selected_hash_node_completes_with_idle_evidence() -> None:
         "native_keyed_hash", _hash_evidence(compiled=False, rows_seen=10, rows_selected=0)
     )
     assert out["compiled_kernel_executed"] is False
-    assert out["executed_backend"] == "arrow_python"
+    assert "executed_backend" not in out
 
 
 def test_7_a_selected_hash_node_without_kernel_evidence_raises() -> None:

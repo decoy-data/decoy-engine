@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import pyarrow as pa
 
@@ -38,6 +38,7 @@ __all__ = [
     "RUST_POOL_SELECT",
     "OperatorSpec",
     "operator_spec",
+    "record_observed",
 ]
 
 # The backend vocabulary the chunked route's evidence and the unified slice share.
@@ -381,3 +382,22 @@ COMPILED_BACKENDS: Final = frozenset(
 def operator_spec(strategy: str) -> OperatorSpec:
     """The descriptor for `strategy`; raises `KeyError` for a strategy with no native slice operator."""
     return OPERATORS[strategy]
+
+
+def _rank(backend: str) -> int:
+    return 2 if backend in COMPILED_BACKENDS else 1 if backend == ARROW_PYTHON else 0
+
+
+def record_observed(entry: dict[str, Any], backend: str | None) -> None:
+    """The one writer of a column entry's `executed_backend` (a sentry pins it).
+
+    `backend` is what a lane saw run: the adapter's dispatch, a compiled call, or the Arrow work
+    of a call that made no compiled kernel. None means nothing ran and writes nothing, so an
+    unselected `when:` or a carried column never reports a backend. The strongest observation
+    wins (a compiled backend, then Arrow work in Python, then the oracle), so the result does
+    not depend on the order of chunks, batches or tables; the oracle fills only an empty slot."""
+    if backend is None:
+        return
+    have = entry.get("executed_backend")
+    if have is None or (_rank(backend), backend) > (_rank(have), have):
+        entry["executed_backend"] = backend

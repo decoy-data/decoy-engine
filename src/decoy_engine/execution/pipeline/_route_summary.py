@@ -303,18 +303,12 @@ def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
     )
 
 
-# What the adapter's dispatch point can record: the oracle, or the compiled kernel that drew.
-_DISPATCH_BACKENDS = COMPILED_BACKENDS | {PANDAS_ORACLE}
-
-
 def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
     """The backends the adapter observed for the columns it masked, on any lane that ran it."""
+    # What the adapter's dispatch point can record: the oracle, or the compiled kernel that drew.
+    known = COMPILED_BACKENDS | {PANDAS_ORACLE}
     columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
-    return {
-        b
-        for c in columns
-        if isinstance(b := c.get("executed_backend"), str) and b in _DISPATCH_BACKENDS
-    }
+    return {b for c in columns if isinstance(b := c.get("executed_backend"), str) and b in known}
 
 
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:

@@ -82,6 +82,7 @@ def _mask_chunk_native(
     stored_index: frozenset[str] = frozenset(),
     params_by_column: dict[str, OperatorParams] | None = None,
     kernel_idle: set[str] | None = None,
+    unselected: set[str] | None = None,
     row_offset: int = 0,
     format_errors: dict[str, AttributedPositions] | None = None,
     operator_warnings: list[Any] | None = None,
@@ -122,7 +123,8 @@ def _mask_chunk_native(
     `kernel_idle`, when given, receives each column that ran its strategy branch but no
     compiled kernel this chunk (a bucket_perturb or date_shift chunk with no parseable row, an
     empty group_key chunk, or a zero-row chunk of the seeded categorical), so the chunk's route
-    evidence does not credit the companion for work it did not do.
+    evidence does not credit the companion for work it did not do. `unselected` receives the
+    columns whose `when:` selected no row: they report no executed backend at all.
 
     `format_errors`, when given, receives each row-erroring column's operator ID and chunk-local
     positions: date_shift and bucket_perturb values that did not parse, bucketize range exits. The oracle chunked leg records `row_index` within its
@@ -310,8 +312,10 @@ def _mask_chunk_native(
                 counted = when_mask is None and not isinstance(
                     params, (CategoricalParams, FakerParams)
                 )
-                if kernel_idle is not None:
-                    kernel_idle.add(name)
+                # A `when:` that selected no row asked the kernel for nothing: no backend ran.
+                idle_set = kernel_idle if result.selected else unselected
+                if idle_set is not None:
+                    idle_set.add(name)
             elif isinstance(params, (TextRedactParams, TextMaskParams)) and kernel_idle is not None:
                 # The span kernel saw no batch (no companion, or a zero-row chunk): Python ran it.
                 kernel_idle.add(name)

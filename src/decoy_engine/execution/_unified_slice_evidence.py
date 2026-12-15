@@ -25,7 +25,7 @@ import pyarrow as pa
 from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, record_observed
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._operator_params import FakerParams
@@ -139,7 +139,7 @@ def assemble_node_evidence(
         kernel_idle = planned != _chunked_evidence.ARROW_PYTHON and not (
             evidence.compiled_kernel_executed
         )
-        node_evidence[node.node_id] = {
+        entry: dict[str, Any] = {
             # Structured attribution from the plan node (OBS-2a). The node_id
             # concatenates these with `:`/`+` separators that column names may
             # themselves contain, so a consumer must read them here, not split
@@ -151,11 +151,6 @@ def assemble_node_evidence(
             "executed": evidence.executed,
             "compiled_kernel_executed": evidence.compiled_kernel_executed,
             "planned_backend": planned,
-            "executed_backend": _chunked_evidence.executed_backend(
-                planned,
-                kernel_idle=kernel_idle,
-                compiled_call=evidence.compiled_kernel_executed,
-            ),
             "calls": evidence.batches_run,
             **(
                 {"preserved_rows": evidence.preserved_rows}
@@ -163,6 +158,15 @@ def assemble_node_evidence(
                 else {}
             ),
         }
+        # A `when:` that selected no row asked the kernel for nothing: no backend ran.
+        if evidence.rows_selected != 0:
+            backend = _chunked_evidence.executed_backend(
+                planned,
+                kernel_idle=kernel_idle,
+                compiled_call=evidence.compiled_kernel_executed,
+            )
+            record_observed(entry, backend)
+        node_evidence[node.node_id] = entry
     return node_evidence
 
 

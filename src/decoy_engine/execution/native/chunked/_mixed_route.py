@@ -20,7 +20,7 @@ from decoy_engine.execution._chunked_carry import frame_columns
 from decoy_engine.execution._output_projection import known_output_columns
 from decoy_engine.execution.chunked import OracleChunkStep, oracle_chunk_step
 from decoy_engine.execution.native._capabilities import capabilities_for
-from decoy_engine.execution.native._chunked_evidence import ObservedBackends
+from decoy_engine.execution.native._chunked_evidence import ObservedBackends, record_observed
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._dispatch import (
     NativePreflight,
@@ -183,22 +183,18 @@ def merge_python_result(native: Any, python: Any | None) -> Any:
         kept = _oracle_preserved_rows(python.quality_metrics)
         table = route["table"]
         observed = ObservedBackends.from_result(python, table)
-        metrics["chunked_route"] = {
-            **route,
-            "columns": [
-                {
-                    **c,
-                    **({"elapsed_ms": elapsed[c["column"]]} if c["column"] in elapsed else {}),
-                    **({"preserved_rows": kept[c["column"]]} if c["column"] in kept else {}),
-                    **(
-                        {"executed_backend": seen}
-                        if "executed_backend" not in c and (seen := observed.get(c["column"]))
-                        else {}
-                    ),
-                }
-                for c in route["columns"]
-            ],
-        }
+        columns: list[dict[str, Any]] = []
+        for c in route["columns"]:
+            entry = {
+                **c,
+                **({"elapsed_ms": elapsed[c["column"]]} if c["column"] in elapsed else {}),
+                **({"preserved_rows": kept[c["column"]]} if c["column"] in kept else {}),
+            }
+            # Only an oracle column lacks a backend here (a native one already has its own).
+            if "executed_backend" not in entry:
+                record_observed(entry, observed.get(c["column"]))
+            columns.append(entry)
+        metrics["chunked_route"] = {**route, "columns": columns}
     return dataclasses.replace(
         native,
         timings=(*native.timings, *python.timings),

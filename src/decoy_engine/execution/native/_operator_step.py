@@ -275,6 +275,7 @@ class StepResult:
     # never a value). Zero for every column that does not opt in.
     preserved_rows: int = 0
     top_code_counts: tuple[int, int] | None = None  # (over, under) of this batch or chunk
+    selected: bool = True  # False: a `when:` selected no row, so the kernel was never asked
 
 
 def _index_kernel_for(
@@ -560,7 +561,7 @@ def run_kernel_step_masked(
         plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
             # One array when the text fits, so the output layout is what it was.
-            return StepResult(combine_text(plain) if text else plain, False)
+            return StepResult(combine_text(plain) if text else plain, False, selected=False)
         selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
         result = run_kernel_step(
             params,

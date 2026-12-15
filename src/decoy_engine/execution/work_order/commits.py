@@ -13,7 +13,11 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine._run_threads import kernel_witness
-from decoy_engine.execution._operator_registry import PANDAS_ORACLE, RUST_POOL_SELECT
+from decoy_engine.execution._operator_registry import (
+    PANDAS_ORACLE,
+    RUST_POOL_SELECT,
+    record_observed,
+)
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
@@ -63,9 +67,11 @@ class WorkOrderRun:
         kernel that drew (the compiled index kernel, else the reference oracle), read as it ran."""
         if not self._backends:
             return {}
-        columns = [
-            {"table": t, "column": c, "executed_backend": b} for (t, c), b in self._backends.items()
-        ]
+        columns = []
+        for (table, column), backend in self._backends.items():
+            entry = {"table": table, "column": column}
+            record_observed(entry, backend)
+            columns.append(entry)
         return {"full_frame_backends": {"columns": columns}}
 
     def _note_backend(
