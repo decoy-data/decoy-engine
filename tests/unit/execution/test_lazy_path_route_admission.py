@@ -264,7 +264,8 @@ def test_lazy_parquet_ineligible_rejects_before_loader_is_called(tmp_path: Path)
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
     assert f"{_N:,}" in exc.value.message
-    assert "not sequential-eligible" in exc.value.message
+    assert "(exact count)" in exc.value.message
+    assert "sequential: generate_plus_mask" in exc.value.message
     loader.assert_not_called()
 
 
@@ -311,7 +312,7 @@ def test_lazy_csv_ineligible_rejects_with_estimated_code(tmp_path: Path) -> None
             full_frame_reject_rows=5,  # CSV byte-estimate (~40) lands above this
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected_estimated"
-    assert "CSV size estimate" in exc.value.message
+    assert "(estimated count)" in exc.value.message
     assert "Parquet" in exc.value.message
     assert "execution_mode" in exc.value.message
     loader.assert_not_called()
