@@ -280,7 +280,6 @@
       {
        "calls": 3,
        "column": "amount",
-       "executed_backend": "arrow_python",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -855,7 +854,6 @@
       {
        "calls": 3,
        "column": "amount",
-       "executed_backend": "arrow_python",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }

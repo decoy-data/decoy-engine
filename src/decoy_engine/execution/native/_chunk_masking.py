@@ -166,8 +166,8 @@ def _mask_chunk_native(
     `job_seed`). A zero-row chunk of either makes no compiled call (idle, uncounted, typed empty
     `string`); an all-null non-empty one does run it.
     """
-    evidence.ran_backend.clear()
     try:
+        evidence.ran_backend.clear()
         arrays: dict[str, pa.Array | pa.ChunkedArray] = {}
         typed = [
             n

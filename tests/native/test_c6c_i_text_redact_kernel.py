@@ -147,12 +147,14 @@ def test_the_public_empty_detector_list_redacts_the_same_hit_the_empty_tuple_lea
 def test_the_step_reports_ran_only_for_a_compiled_batch() -> None:
     params = TextRedactParams(detectors=None, token="T", label_token=False)
     source = pa.array([KNOWN_HIT], pa.string())
-    # ran is True only when the additive entry spliced a real cell; otherwise it stays None.
+    # ran is True only when the additive entry spliced a real cell; otherwise the step names the
+    # oracle's Python path, never a compiled backend.
     _out, spliced = _kernels_scalar.splice_text_redact(
         source, detectors=None, token="T", label_token=False
     )
     result = run_kernel_step(params, source, mask_key=None, native_threads=None)
-    assert result.ran is (True if spliced else None)
+    assert result.ran is bool(spliced)
+    assert result.backend == ("rust_companion" if spliced else "arrow_python")
     assert result.out.to_pylist() == ["mail T now"]
 
 

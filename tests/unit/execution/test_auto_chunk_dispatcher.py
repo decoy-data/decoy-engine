@@ -453,7 +453,11 @@ def test_redact_truncate_passthrough_with_no_companion_run_natively(
     evidence = result.quality_metrics["chunked_route"]
     assert evidence["native_admitted"] is True
     assert evidence["reroute_reason"] is None
-    assert set(_backends(evidence).values()) == {("arrow_python", "arrow_python")}
+    # The passthrough column runs no kernel step, so it reports no executed backend.
+    assert set(_backends(evidence).values()) == {
+        ("arrow_python", "arrow_python"),
+        ("arrow_python", None),
+    }
     legacy = support.run_legacy(cfg, src)
     support.check_contract(
         result.outputs[support.TABLE],

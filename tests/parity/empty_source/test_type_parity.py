@@ -46,7 +46,7 @@ _STREAM = {"execution_mode": "stream", "chunk_size_rows": 1}
 ROUTES: dict[str, tuple[bool, dict[str, Any], str | None]] = {
     "full_frame": (False, {"auto_chunk": False, "unified_slice_enabled": False}, None),
     "chunked": (False, _STREAM, "chunked"),
-    "lazy": (True, {"resident_fallback": True}, None),
+    "lazy": (True, {"resident_fallback": True, "explain_plan": True}, None),
     "lazy_chunked": (True, _STREAM, "chunked"),
 }
 _CHUNK_CLASS = {"lazy": "pandas_fallback"}
@@ -82,7 +82,7 @@ def _run(cfg: dict[str, Any], source: Any, route: str, tmp_path: Path) -> pa.Sch
     lanes = [e.lane for e in events if e.kind == "route"]
     assert lanes == [lane], f"{route} ran on {lanes}"
     if route in _CHUNK_CLASS:
-        plan = result.quality_metrics["route_plan"]
+        plan = result.quality_metrics["execution_plan"]
         assert plan["chunk_class"] == _CHUNK_CLASS[route], f"{route} planned {plan['chunk_class']}"
     out = pq.read_table(target / "t.parquet") if sink is not None else result.outputs["t"]
     assert out.num_rows == 0
