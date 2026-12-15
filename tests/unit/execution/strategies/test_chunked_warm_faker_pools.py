@@ -1,6 +1,7 @@
 """Pre-warm oracles for `_warm_faker_pools` in `execution/_chunked.py`.
 
-Split from `test_chunked_mutation_kills.py` to keep that module under its size cap. The warmer
+Split from `test_chunked_mutation_kills.py` to keep that module under its size cap; it shares
+that module's config builder. The warmer
 builds each admitted faker column's pool once into the pool cache; the tests read the cache state
 and the adapter hitting the warmed pool, which is the function's contract. A value-keyed pool is
 built from the mask key, so every warm call carries the suite's throwaway key.
@@ -13,7 +14,6 @@ import pyarrow as pa
 
 import decoy_engine.generation.pool as poolmod
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import _warm_faker_pools
 from decoy_engine.execution._chunked_profile import first_chunk_profile
@@ -22,6 +22,7 @@ from decoy_engine.generation.pool import PoolCache
 from decoy_engine.plan import compile_plan
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships import RelationshipGraph, build_namespace_registry
+from tests.unit.execution.test_chunked_mutation_kills import _config
 
 _EV = "chunked-mutkill"
 
@@ -32,27 +33,6 @@ def _mask_key_box() -> OpaqueBox:
     from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
     return OpaqueBox(THROWAWAY_KEY_PROVIDER.mask_key())
-
-
-def _config(tmp_path, columns: list[dict], table: str = "accounts") -> dict:
-    return PipelineConfig.model_validate(
-        {
-            "version": 2,
-            "global_settings": {"seed": 42},
-            "sources": {
-                table: {
-                    "type": "file",
-                    "format": "csv",
-                    "has_header": True,
-                    "path": str(tmp_path / "in.csv"),
-                }
-            },
-            "tables": [{"name": table, "columns": columns}],
-            "targets": {
-                table: {"type": "file", "format": "csv", "path": str(tmp_path / "out.csv")}
-            },
-        }
-    ).model_dump()
 
 
 # ==========================================================================
