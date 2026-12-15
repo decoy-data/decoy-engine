@@ -32,12 +32,6 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
-    ("0.28.17", "The four refusals that stop a linked job before it reads (`f"): (
-        "the refusals and their codes already existed and still stop the same jobs; only the message text changes, and the new ExecutionError guard blocks internal construction of the two codes outside the builder, not a consumer call"
-    ),
-    ("0.28.17", "On the Python 3.12.16 bundle stack (pyarrow 26) two source r"): (
-        "the entry removes failures: the unsigned dictionary column now converts on the 3.10 stack, and the zone fix keeps the 3.10 result, so no call that worked now fails"
-    ),
     ("0.28.17", "A composite spec with no seed, and a `generate_batch` call w"): (
         "the Breaking bullet on resolve_seed and the unseeded generate_batch and composite calls covers it"
     ),

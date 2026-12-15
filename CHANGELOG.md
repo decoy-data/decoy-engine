@@ -23,6 +23,8 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - An explicitly seeded Mimesis `person_dob` pool now fixes its upper year at 2025, so its values change for the same seed; regenerate any output that depends on it.
 - the reason code `route.legacy_lane` is now `route.dispatcher_off`, and `safe_output.legacy_withheld` is now `safe_output.unchecked_withheld`.
 - `records.build` of an `evidence` record refuses an inner `cli-local-1` tag from this engine on, so the CLI pin must move with its F3 change. Upgrade every reader (CLI and platform) before enabling a writer of `cli-evidence/v1`: an older engine cannot read the new records. Stored `cli-local-1` records stay readable.
+- constructing `decoy_engine.ExecutionError` directly with code `fk_full_frame_oom_risk_rejected` or `fk_full_frame_oom_risk_rejected_estimated` now raises `TypeError`; only the engine's own capacity-refusal builder makes these two. Catch the error as before; do not raise it from your own code.
+- `arrow_to_frame`, `arrow_to_series` and `arrow_to_frame_pair` now raise `TypeError` for a dictionary column with unsigned 64-bit indices when `types_mapper` returns anything but `None` or a pandas `ArrowDtype` for the source type, such as a categorical or sparse dtype, or returns `None` for it but a dtype for the same dictionary with int64 indices. Return `None` or an `ArrowDtype` for that column.
 
 ### Fixed (in-memory Parquet reads no longer abort at exit, PARQUET-EXIT-ABORT, 2026-12-15)
 
