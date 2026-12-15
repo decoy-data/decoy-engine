@@ -37,16 +37,19 @@ LAYOUT: dict[str, Any] = {
 DECLARED = {"i": pa.int64(), "s": pa.string(), "f": pa.float64()}
 ONE_RECORD = b"   1abcdef   1.5ghijkl\n"
 
-# route -> (source is lazy, run_pipeline knobs, lane the route event must report).
+# route -> (source is lazy, run_pipeline knobs, lane the route event must report). The event names
+# the planned lane only (`"chunked"` or none); the chunk class the planner picked is in the route
+# plan, which `_CHUNK_CLASS` pins for the route that must fall back to the resident path.
 # The chunked lanes need `execution_mode="stream"`: the size threshold cannot admit a
 # zero-row source, and a stream run skips it.
 _STREAM = {"execution_mode": "stream", "chunk_size_rows": 1}
 ROUTES: dict[str, tuple[bool, dict[str, Any], str | None]] = {
     "full_frame": (False, {"auto_chunk": False, "unified_slice_enabled": False}, None),
     "chunked": (False, _STREAM, "chunked"),
-    "lazy": (True, {"resident_fallback": True}, "pandas_fallback"),
+    "lazy": (True, {"resident_fallback": True}, None),
     "lazy_chunked": (True, _STREAM, "chunked"),
 }
+_CHUNK_CLASS = {"lazy": "pandas_fallback"}
 UNIFIED_ACTIVATION = "unified_slice_activation"
 
 
@@ -78,6 +81,9 @@ def _run(cfg: dict[str, Any], source: Any, route: str, tmp_path: Path) -> pa.Sch
     )
     lanes = [e.lane for e in events if e.kind == "route"]
     assert lanes == [lane], f"{route} ran on {lanes}"
+    if route in _CHUNK_CLASS:
+        plan = result.quality_metrics["route_plan"]
+        assert plan["chunk_class"] == _CHUNK_CLASS[route], f"{route} planned {plan['chunk_class']}"
     out = pq.read_table(target / "t.parquet") if sink is not None else result.outputs["t"]
     assert out.num_rows == 0
     return out.schema.remove_metadata()

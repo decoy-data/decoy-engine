@@ -222,14 +222,16 @@ def assert_exact_evidence(
     operator: str,
     compiled: bool,
     planned: str,
-    executed: str,
+    executed: str | None,
     calls: int,
     table: str,
     columns: list[str],
     strategy: str,
 ) -> None:
-    assert set(ev) == EVIDENCE_KEYS
-    assert ev == {
+    """`executed=None` means no step ran a row, so the node has no `executed_backend` key."""
+    witnessed = EVIDENCE_KEYS if executed is not None else EVIDENCE_KEYS - {"executed_backend"}
+    assert set(ev) == witnessed
+    expected = {
         "table": table,
         "columns": columns,
         "strategy": strategy,
@@ -237,9 +239,11 @@ def assert_exact_evidence(
         "executed": True,
         "compiled_kernel_executed": compiled,
         "planned_backend": planned,
-        "executed_backend": executed,
         "calls": calls,
     }
+    if executed is not None:
+        expected["executed_backend"] = executed
+    assert ev == expected
 
 
 # ---------------------------------------------------------------------------

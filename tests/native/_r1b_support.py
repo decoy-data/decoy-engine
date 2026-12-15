@@ -220,6 +220,7 @@ def chunk_evidence() -> Any:
         pool_select_calls=0,
         kernel_calls={},
         kernel_elapsed_s={},
+        ran_backend={},
     )
 
 
