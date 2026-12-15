@@ -237,8 +237,23 @@ and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
 exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
 and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
 lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
-empty when no lane evidence exists. A split table that ran full frame on the pandas adapter adds
-`pandas_oracle` unless it had no rows.
+empty when no lane evidence exists. A full-frame run outside the unified slice records
+`quality_metrics["full_frame_backends"]`, one `executed_backend` of `pandas_oracle` per column the
+whole-frame adapter masked, so a split table that ran full frame reports `pandas_oracle` from that
+evidence. Generated tables, empty tables and columns carried without an adapter call are left out.
+
+### The route label and the native state
+
+`route_summary(...).label` is the route that ran, then the backend that ran in brackets:
+`full_frame (native)`, `chunked (arrow)`, `sequential (mixed)`, `out_of_core (python)`. The route is the
+name the run record uses (`chunked` for any chunked lane). The backend word comes from `backend_mix`:
+`compiled` gives `native`, `arrow` gives `arrow`, `mixed` gives `mixed` and `python` gives `python`. With
+no backend evidence the brackets are left out. If the route changed after dispatch, the label adds the
+planned route and the transition code: `full_frame (python), planned mixed: mixed_runtime_declined`.
+
+`native_applicable` is true when the run recorded a backend (`backend_mix` is not `None`).
+`native_state` is the same word as the bracket, or `None`. `--native` still passes when a compiled kernel
+ran, whatever the state.
 
 The codes fall in three families.
 

@@ -488,6 +488,25 @@
     "route": "full_frame",
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "route_plan": {
     "job_type": "mask",
     "lane": null,
@@ -1068,6 +1087,25 @@
       }
      ]
     }
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -1817,6 +1855,30 @@
      ]
     }
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "note",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "cid",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     }
+    ]
+   },
    "post_scan_integrity": {
     "keys": [
      {
@@ -2088,6 +2150,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "generate_plus_mask"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     }
+    ]
    },
    "generation_route": {
     "declines": [],
@@ -2398,6 +2474,25 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "route_plan": {
     "job_type": "mask",
     "lane": null,
@@ -2588,6 +2683,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "a"
+     },
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "b"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -3083,6 +3192,25 @@
     "route_reason": "no_relationships"
    },
    "failed_checks": [],
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "post_validation_enforce": false,
    "quality_summary": {
     "composite_coherence": {},
@@ -3376,6 +3504,15 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "d",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "quarantine": {
     "counts_by_trigger": {
      "format_error": 1
@@ -3532,6 +3669,25 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -4344,6 +4500,20 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "route_plan": {
     "job_type": "mask",
     "lane": null,
@@ -4507,6 +4677,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",

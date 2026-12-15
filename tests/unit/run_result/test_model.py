@@ -778,3 +778,20 @@ def test_semantic_hash_is_plan_hash() -> None:
     changed = _config()
     changed["tables"][0]["columns"][0]["cardinality_mode"] = "one_to_one"
     assert pipeline_config_hash(changed) != pipeline_config_hash(config)
+
+
+@pytest.mark.parametrize("state", ["native", "arrow", "python", "mixed"])
+def test_the_native_state_is_the_backend_vocabulary(state: str) -> None:
+    doc = copy.deepcopy(load("run-result-v1.json"))
+    doc["route"]["native"] = {"applicable": True, "state": state}
+    assert RunResult.model_validate(doc).to_payload()["route"]["native"]["state"] == state
+
+
+@pytest.mark.parametrize("old", ["pandas", "unified_slice"])
+def test_a_stored_document_with_an_old_native_state_still_reads(old: str) -> None:
+    doc = copy.deepcopy(load("run-result-v1.json"))
+    doc["route"]["native"] = {"applicable": True, "state": old}
+    with pytest.raises(ValidationError):
+        RunResult.model_validate(doc)  # no writer says it any more
+    read = RunResultRead.model_validate(doc)
+    assert read.route.native.state == old

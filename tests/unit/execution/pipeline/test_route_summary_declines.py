@@ -191,10 +191,10 @@ def test_a_chunked_oracle_column_reports_pandas_oracle(tmp_path: Path) -> None:
     assert route_summary(run.quality_metrics).executed_backends == ("pandas_oracle",)
 
 
-def test_full_frame_decline_has_no_lane_evidence(tmp_path: Path) -> None:
+def test_a_full_frame_decline_reports_the_adapter_backend_it_ran(tmp_path: Path) -> None:
     run = Case(_dir(tmp_path, "f"), _table(60, "x", "y"), [FAKER_DOB, {**SHUFFLE, "name": "y"}])
     got = route_summary(run.run(lane=True, **CHUNKED).quality_metrics)
-    assert got.executed_backends == ()
+    assert got.executed_backends == ("pandas_oracle",)  # no lane evidence, the adapter's own
     assert got.declines  # the slice declined, so the decline is still reported
 
 

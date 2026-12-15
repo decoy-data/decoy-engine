@@ -162,7 +162,9 @@ def test_the_all_default_small_run_stamps_nothing_chunk_specific(
     for extra in ({}, {"native_threads": 1, "chunked_dispatcher_enabled": True}):
         result = run_pipeline(cfg, sources=sources, engine_version=ROUTING_VERSION, **extra)
         unified_keys = {"unified_slice_activation", "unified_slice_decline"}
-        assert set(result.quality_metrics) - unified_keys == {"execution", "route_plan"}
+        keys = set(result.quality_metrics)
+        assert ("full_frame_backends" in keys) != ("unified_slice_activation" in keys)
+        assert keys - unified_keys - {"full_frame_backends"} == {"execution", "route_plan"}
 
 
 # ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ from decoy_engine.execution import _pipeline_finalize, _pipeline_generate_mask, 
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._adapter import ExecutionResult
+from decoy_engine.execution._operator_registry import PANDAS_ORACLE
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
@@ -35,6 +36,37 @@ if TYPE_CHECKING:
     from decoy_engine.profile import LazySource
 
 __all__ = ["run_full_frame_route"]
+
+
+_PASSTHROUGH = "passthrough"
+
+
+def _full_frame_backends(
+    ctx: PipelineRunContext, decision: RouteDecision, sources: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The backend evidence of the whole-frame adapter, or None when it masked no column.
+
+    The adapter runs every mask table that no lane took: all of them on a plain full-frame
+    run, the split's `full_frame` group on a partial split, none under the single-table lane or
+    a stream run. A generated table, a table with no rows and a passthrough column are never
+    handed to a kernel, so none of them is evidence. The adapter masks every such column on
+    pandas, so the backend is the oracle's."""
+    if decision.route_chunked or decision.stream is not None:
+        return None
+    dispatched = set(decision.split.dispatched) if decision.split is not None else set()
+    columns: list[dict[str, str]] = []
+    for table, seed in ctx.plan.seed_envelope.per_table:
+        if ctx.table_kinds.get(table) != "mask" or table in dispatched:
+            continue
+        if getattr(sources.get(table), "num_rows", None) == 0:
+            continue
+        names = [c for c, col in seed.per_column if col.strategy != _PASSTHROUGH]
+        names += [c for _, group in seed.per_group for c in group.coherent_columns]
+        columns.extend(
+            {"table": table, "column": c, "executed_backend": PANDAS_ORACLE}
+            for c in dict.fromkeys(names)
+        )
+    return {"columns": columns} if columns else None
 
 
 def _render_and_seal(
@@ -243,6 +275,8 @@ def _run_full_frame(
             inputs_streamed=step.inputs_streamed,
         )
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
+        if (backends := _full_frame_backends(ctx, decision, step.sources)) is not None:
+            quality_metrics["full_frame_backends"] = backends
         if declined is not None:
             quality_metrics[_unified_slice.DECLINE_KEY] = (
                 _unified_slice.unified_slice_decline_block(declined, ctx.config)

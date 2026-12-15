@@ -23,8 +23,14 @@ from decoy_engine.execution._operator_registry import (
     COMPILED_BACKENDS,
     PANDAS_ORACLE,
 )
-from decoy_engine.execution.pipeline._route_plan import final_lane
-from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
+from decoy_engine.execution.pipeline._route_plan import (
+    RouteTransition,
+    final_lane,
+    native_state,
+    read_route_plan,
+    route_label,
+)
+from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN, route_name
 
 NATIVE_ADMITTED = "admitted"
 NATIVE_NOT_INSTALLED = "not_installed"
@@ -102,6 +108,19 @@ class RouteSummary:
     # in Python only), "mixed" (compiled or Arrow beside Python columns), "python", or None when
     # no writer recorded a backend.
     backend_mix: str | None = None
+    # The plan the engine made before dispatch, read from `route_plan`; `None` for a run that
+    # carries no plan block. `lane` is the planned lane. `planned_route` is a `route_name`.
+    planned_route: str | None = None
+    planned_reason_code: str | None = None
+    lane: str | None = None
+    # One entry per late change of route, in order.
+    transitions: tuple[RouteTransition, ...] = ()
+    # The route that ran and the backend that ran on it, built by `route_label`.
+    label: str | None = None
+    # True when the run recorded a backend (`backend_mix` is not `None`), whichever route ran.
+    native_applicable: bool = False
+    # `native_state(...)`: `native`, `arrow`, `python`, `mixed`, or `None` with no backend evidence.
+    native_state: str | None = None
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -283,6 +302,12 @@ def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
     )
 
 
+def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
+    """The backends the legacy full-frame path recorded for the columns it masked."""
+    columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
+    return {b for c in columns if isinstance(b := c.get("executed_backend"), str)}
+
+
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
     nodes = _block(_block(metrics, "unified_slice_activation"), "nodes").values()
     chunked = (c for u in units for c in _mappings(u.chunked, "columns"))
@@ -291,7 +316,10 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
         for c in (*nodes, *chunked)
         if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
     }
-    if _split_ran_pandas(metrics):
+    found.update(_full_frame_backends(metrics))
+    # A record without `route_plan` predates `full_frame_backends`: guess from the split table
+    # entries. With the plan, the evidence block is the witness and a guess would only repeat it.
+    if "route_plan" not in metrics and _split_ran_pandas(metrics):
         found.add(PANDAS_ORACLE)
     return tuple(sorted(found))
 
@@ -365,6 +393,8 @@ def route_summary(
     kernel_ran, mix = _backend_mix(
         {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
     )
+    plan = read_route_plan(metrics)
+    transitions = () if plan is None else plan.transitions
 
     return RouteSummary(
         route=route,
@@ -387,4 +417,13 @@ def route_summary(
         executed_backends=_executed_backends(metrics, units),
         compiled_kernel_ran=kernel_ran,
         backend_mix=mix,
+        planned_route=None if plan is None else route_name(plan.route, plan.lane),
+        planned_reason_code=None if plan is None else plan.route_reason.partition(":")[0] or None,
+        lane=None if plan is None else plan.lane,
+        transitions=transitions,
+        label=route_label(route_name(route), mix, transitions),
+        native_applicable=mix is not None,
+        native_state=native_state(
+            mix, kernel_ran, bool(_block(metrics, "unified_slice_activation"))
+        ),
     )

@@ -464,7 +464,11 @@ def _default_fk(tmp: Path) -> Any:
 @pytest.mark.parametrize(
     ("job", "route", "own_evidence"),
     [
-        (_default_single, "full_frame", {"unified_slice_activation", "unified_slice_decline"}),
+        (
+            _default_single,
+            "full_frame",
+            {"unified_slice_activation", "unified_slice_decline", "full_frame_backends"},
+        ),
         # A fitting bounded-eligible FK job takes its bounded route, which stamps its own evidence.
         (
             _default_fk,
