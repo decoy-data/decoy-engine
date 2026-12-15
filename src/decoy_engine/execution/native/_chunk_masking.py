@@ -22,7 +22,11 @@ from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import NATIVE_OPERATORS
+from decoy_engine.execution._operator_registry import (
+    NATIVE_OPERATORS,
+    RUST_COMPANION,
+    RUST_POOL_SELECT,
+)
 from decoy_engine.execution._runner import work_order_key
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._chunked_row_errors import AttributedPositions
@@ -306,8 +310,10 @@ def _mask_chunk_native(
             ):
                 evidence.pool_select_executed = True
                 evidence.pool_select_calls += 1
+                evidence.ran_backend[name] = RUST_POOL_SELECT
             elif result.ran:
                 evidence.compiled_kernel_executed = True
+                evidence.ran_backend[name] = RUST_COMPANION
             elif result.ran is False:
                 counted = when_mask is None and not isinstance(
                     params, (CategoricalParams, FakerParams)

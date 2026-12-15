@@ -152,6 +152,9 @@ class NativeRouteEvidence:
     # Task 3.6's exact-count route ledger.
     pool_select_executed: bool = False
     pool_select_calls: int = 0
+    # The backend each column's completed compiled step ran, written by the chunk masker: the
+    # route evidence reports this witness, not the plan.
+    ran_backend: dict[str, str] = field(default_factory=dict)
     # Structured counterpart of `reroute_reason` (OBS-2b), one record per decline cause in
     # decision-phase order. Last so existing positional construction is unaffected.
     decline_records: tuple[RouteDeclineRecord, ...] = ()

@@ -161,6 +161,7 @@ def _native_chunk_result(
                 pandas_read_passthrough=read_passthrough,
                 kernel_idle_columns=kernel_idle,
                 unselected_columns=unselected,
+                ran_backend=decision.ran_backend,
                 preserved_rows=preserved_rows,
                 oracle_columns=[r.column for r in decision.node_routes if r.route == "oracle"],
             )
@@ -232,8 +233,7 @@ def _native_route(
     ]
 
     def _guard(raw: pa.Table) -> pa.Table:
-        # The oracle route re-checks this on every chunk; without it a later null-typed chunk
-        # would be cast and masked here where the oracle raises, so the routes would disagree.
+        # The oracle route re-checks every chunk; skipping it here would let the routes disagree.
         reject_unsafe_chunk_schema(
             raw.schema, state.bucket_perturb_cols, native_text_mask_cols, table=table
         )

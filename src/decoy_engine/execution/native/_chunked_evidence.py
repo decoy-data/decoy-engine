@@ -36,7 +36,6 @@ from decoy_engine.execution._operator_registry import (
 from decoy_engine.execution.native._chunked_group_key_gate import sibling_resident_sources
 from decoy_engine.execution.native._faker_positional_admission import (
     chunked_positional_column,
-    computed_chunk_admissible,
 )
 from decoy_engine.execution.native._plan import compile_native_plan
 from decoy_engine.execution.native._requirements import CHUNKED_ROUTE_VETOED_STRATEGIES
@@ -126,12 +125,6 @@ def _planned_backend(node: Any) -> str:
     return PANDAS_ORACLE if spec is None else spec.planned_backend
 
 
-def _computed_draw(config: dict[str, Any], table: str, column: str, registry: Any) -> bool:
-    entries = (c for t in config.get("tables", ()) if t.get("name") == table for c in t["columns"])
-    entry = next((c for c in entries if c.get("name") == column), None)
-    return entry is not None and computed_chunk_admissible(entry, registry)
-
-
 def plan_column_backends(
     config: dict[str, Any],
     profile: Any,
@@ -166,11 +159,7 @@ def plan_column_backends(
         positional = node.kind == "scalar" and chunked_positional_column(
             config, table, node.strategy, node.columns[0]
         )
-        # A computed draw (uuid) runs the compiled hash kernel, not the pool-select kernel.
-        computed = node.strategy == "faker" and _computed_draw(
-            config, table, node.columns[0], registry
-        )
-        backend = RUST_COMPANION if positional or computed else _planned_backend(node)
+        backend = RUST_COMPANION if positional else _planned_backend(node)
         out.extend(ColumnPlan(col, node.strategy, backend) for col in node.columns)
     return tuple(out)
 
@@ -213,6 +202,7 @@ def chunk_route_evidence(
     elapsed_ms: Mapping[str, float],
     observed: ObservedBackends | None,
     pandas_read_passthrough: Iterable[str] = (),
+    ran_backend: Mapping[str, str] | None = None,
     kernel_idle_columns: Iterable[str] = (),
     unselected_columns: Iterable[str] = (),
     preserved_rows: Mapping[str, int] | None = None,
@@ -256,6 +246,7 @@ def chunk_route_evidence(
     per-column `calls` field is a different, per-column chunk count and is unchanged."""
     idle = frozenset(kernel_idle_columns)
     unselected = frozenset(unselected_columns)
+    ran = ran_backend or {}
     on_oracle = frozenset(oracle_columns)
     kept = preserved_rows or {}
     if observed is None and not native_admitted:
@@ -265,6 +256,8 @@ def chunk_route_evidence(
         if native_admitted and c.column not in on_oracle:
             if c.column in unselected:
                 return None
+            if c.column not in idle and c.column in ran:
+                return Observed.step(ran[c.column])  # the completed step's own backend
             return Observed.step(
                 executed_backend(
                     c.planned_backend,

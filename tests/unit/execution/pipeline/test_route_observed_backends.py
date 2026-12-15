@@ -162,12 +162,18 @@ def test_evidence_for_a_column_off_the_native_route_needs_the_observed_backends(
     assert "executed_backend" not in empty["columns"][0]
 
 
-def test_a_computed_draw_plans_the_companion_and_a_pool_faker_plans_pool_select() -> None:
-    from decoy_engine.execution.native._chunked_evidence import _computed_draw
-
-    uuid = {"name": "u", "strategy": "faker", "provider": "uuid", "deterministic": True}
-    pool = support.faker_col("x")
-    cfg = {"tables": [{"name": "t", "columns": [uuid, pool]}]}
-    assert _computed_draw(cfg, "t", "u", None) is True
-    assert _computed_draw(cfg, "t", "x", None) is False
-    assert _computed_draw(cfg, "t", "missing", None) is False
+def test_the_reported_backend_is_the_completed_steps_not_the_plan() -> None:
+    # A uuid draw plans `rust_pool_select` as a generic Faker but its step ran the hash kernel.
+    # Vary the plan while the completed step stays fixed: the report must not move.
+    for planned in ("rust_pool_select", "rust_companion", "arrow_python", "pandas_oracle"):
+        columns = (ev.ColumnPlan("u", "faker", planned),)
+        out = ev.chunk_route_evidence(
+            table="t",
+            native_admitted=True,
+            reroute_reason=None,
+            columns=columns,
+            elapsed_ms={},
+            observed=None,
+            ran_backend={"u": "rust_companion"},
+        )
+        assert out["columns"][0]["executed_backend"] == "rust_companion", planned

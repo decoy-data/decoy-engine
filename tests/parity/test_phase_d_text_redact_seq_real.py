@@ -310,7 +310,11 @@ def test_t_key_a_text_redact_payload_beside_text_redact_keys_stays_native(
     for table in ("A", "B", "C"):
         assert result.outputs[table].equals(oracle.outputs[table]), table
     entries = result.quality_metrics[SEQ_TEXT_REDACT_DISPOSITION_KEY]
-    by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
+    by_path = {
+        (e["column"], e["path"]): e["executed_backend"] for e in entries if e["path"] == "scalar"
+    }
+    declined = [e for e in entries if e["path"] == "fk_key_declined"]
+    assert declined and all("executed_backend" not in e for e in declined)
     assert by_path[("p", "scalar")] == "rust_companion"
     assert {e["path"] for e in entries if e["column"] == "k"} == {"fk_key_declined"}
 

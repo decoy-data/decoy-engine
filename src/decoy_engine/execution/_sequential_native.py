@@ -45,11 +45,14 @@ from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._adapter import pandas_column_to_kernel_input
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._sequential_native_decisions import (
+    INHERITED,
     MIXED,
+    PATH_INHERITED,
     PATH_REMAP,
     PATH_SCALAR,
     ColumnDecision,
     RemapRecord,
+    inherited_entry,
 )
 from decoy_engine.execution._sequential_native_group_key import (
     GROUP_KEY,
@@ -124,8 +127,6 @@ if TYPE_CHECKING:
     from decoy_engine.relationships._graph import RelationshipGraph
     from decoy_engine.transforms.date_preserve import DateDomain
 
-PATH_INHERITED = "fk_inherited"
-INHERITED = "inherited"
 REASON_REMAP_PARENT_PYTHON = reasons.route.REMAP_PARENT_STAYS_PYTHON
 REASON_REMAP_INPUT_NOT_ARROW = reasons.route.REMAP_INPUT_NOT_ARROW
 REASON_KEY_NOT_INJECTIVE = reasons.route.SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARANTEED
@@ -175,7 +176,6 @@ class SeqNativeRun:
         self._bound: dict[str, Any] = {}
         self._decisions: dict[tuple[str, str], ColumnDecision] = {}
         self._remap_decisions: dict[tuple[str, str], ColumnDecision] = {}
-        self._inherited_columns: set[tuple[str, str]] = set()
         self._remap: dict[tuple[str, str], RemapRecord] = {}
         # (strategy, child table, child column, parent table, parent column), built at `metrics()`.
         self._inherited: list[tuple[str, str, str, str, str]] = []
@@ -258,8 +258,6 @@ class SeqNativeRun:
                         op, table, column, input_type, seed
                     )
                 continue
-            if is_child:
-                self._inherited_columns.add((table, column))
             if is_child and column not in parent_keys:
                 continue  # inherits, and no edge re-derives it: nothing to decide
             # A child that reaches here is also a parent key (a bare child `continue`d above), so
@@ -642,27 +640,6 @@ class SeqNativeRun:
         record.native_rows += rows
         return result.values.to_pylist()
 
-    def _inherited_entry(
-        self, _strategy: str, table: str, column: str, parent_table: str, parent_column: str
-    ) -> dict[str, Any]:
-        """A child key that takes its parent's value, with the backend the parent's completed
-        decision reported (`none` when it ran nothing), never its admission decision."""
-        key = (parent_table, parent_column)
-        parent = self._decisions.get(key)
-        if parent is not None:
-            parent_backend = parent.entry().get("executed_backend")
-        else:
-            parent_backend = INHERITED if key in self._inherited_columns else None
-        entry = {
-            "table": table,
-            "column": column,
-            "path": PATH_INHERITED,
-            "parent": f"{parent_table}.{parent_column}",
-            "parent_backend": parent_backend,
-        }
-        reg.record_observed(entry, reg.Observed.parent(INHERITED))
-        return entry
-
     def metrics(self) -> dict[str, Any]:
         """The `quality_metrics` fragment: one key per registered strategy (`sequential_hash`,
         `sequential_fpe`, `sequential_categorical`). A key holds one disposition entry per
@@ -676,7 +653,9 @@ class SeqNativeRun:
             entries = [d.entry() for d in self._decisions.values() if d.strategy == op.strategy]
             entries.extend(r.entry() for r in self._remap.values() if r.strategy == op.strategy)
             entries.extend(
-                self._inherited_entry(*i) for i in self._inherited if i[0] == op.strategy
+                inherited_entry(self._decisions, self._inherited, *i[1:])
+                for i in self._inherited
+                if i[0] == op.strategy
             )
             entries.extend(e for strategy, e in self._key_declines if strategy == op.strategy)
             if entries:

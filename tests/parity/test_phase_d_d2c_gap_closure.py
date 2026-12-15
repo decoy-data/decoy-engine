@@ -245,8 +245,10 @@ def test_an_inherited_entry_reports_the_parents_completed_disposition_not_its_ad
     )
     entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     [inherited] = [e for e in entries if e["path"] == "fk_inherited"]
-    # The empty parent was admitted for the compiled kernel but ran nothing.
+    # The empty parent was admitted for the compiled kernel but ran nothing: the child keeps its
+    # edge and path, and claims no execution.
     assert inherited["parent_backend"] == "none"
+    assert "executed_backend" not in inherited
 
 
 def test_a_chain_grandchild_reports_its_inherited_parent(

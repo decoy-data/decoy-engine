@@ -33,6 +33,8 @@ from decoy_engine.execution.native import executed_backend
 
 PATH_SCALAR = "scalar"
 PATH_REMAP = "fk_remap"
+PATH_INHERITED = "fk_inherited"
+INHERITED = "inherited"
 MIXED = "mixed"
 _NO_KERNEL_RAN = "none"
 _REASON_NO_ROWS = reason_codes.route.NO_ROWS_HASHED
@@ -137,3 +139,44 @@ class RemapRecord:
         if self.reasons:
             entry["reason"] = self.reasons[0]
         return entry
+
+
+Key = tuple[str, str]
+
+
+def ran_backend(decisions: dict[Key, ColumnDecision], inherited: list[Any], key: Key) -> str | None:
+    """The real backend a key column's completed decision reported, following inherited children
+    up to their parent; `None` when nothing ran."""
+    decision = decisions.get(key)
+    if decision is not None:
+        backend = decision.entry().get("executed_backend")
+        return None if backend in (None, "none") else backend
+    edge = next((i for i in inherited if (i[1], i[2]) == key), None)
+    return edge and ran_backend(decisions, inherited, (edge[3], edge[4]))
+
+
+def inherited_entry(
+    decisions: dict[Key, ColumnDecision],
+    inherited: list[Any],
+    table: str,
+    column: str,
+    parent_table: str,
+    parent_column: str,
+) -> dict[str, Any]:
+    """A child key keeps its edge and path; it claims the inherited backend only when the
+    parent's completed decision ran a real backend."""
+    key = (parent_table, parent_column)
+    parent, ran = decisions.get(key), ran_backend(decisions, inherited, key)
+    entry = {
+        "table": table,
+        "column": column,
+        "path": PATH_INHERITED,
+        "parent": f"{parent_table}.{parent_column}",
+        "parent_backend": parent.entry().get("executed_backend")
+        if parent
+        else INHERITED
+        if ran
+        else None,
+    }
+    record_observed(entry, Observed.parent(INHERITED) if ran else None)
+    return entry
