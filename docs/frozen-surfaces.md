@@ -130,6 +130,7 @@ names as the registry, both ways.
 | Connector SDK constants: `sdk.CAP_DRY_RUN`, `sdk.CAP_INTROSPECTION`, `sdk.CAP_MULTIPART`, `sdk.CAP_RESUMABLE`, `sdk.CAP_SIGNED_URL`, `sdk.CAP_STREAMING`, `sdk.SDK_VERSION` | `decoy_engine.sdk.__all__` | `src/decoy_engine/sdk.py` | `tests/unit/test_sdk_smoke.py`, `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
 | Source-read conversion: `arrow_to_frame`, `arrow_to_frame_pair`, `arrow_to_series`, `widened_columns` | `decoy_engine.__all__` | `src/decoy_engine/internal/pandas_compat.py` | `tests/unit/test_public_api.py`, `tests/unit/internal/test_arrow_to_frame.py`, `accepted-known-limit: RGF1-KL-4` |
 | Provider registration: `atomic_swap_db_providers` | `decoy_engine.__all__` | `src/decoy_engine/internal/faker_setup.py`, `src/decoy_engine/providers.py` | `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
+| Plan-only run: `explain_pipeline` | `decoy_engine.__all__` | `src/decoy_engine/execution/pipeline/_plan_run.py` | `tests/unit/execution/pipeline/test_explain_pipeline.py`, `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
 | Run rollout switches: `RunTuning` | `decoy_engine.__all__` | `src/decoy_engine/execution/pipeline/_run_tuning.py` | `tests/unit/execution/pipeline/test_run_tuning.py`, `tests/unit/test_public_api.py`, `accepted-known-limit: RGF1-KL-4` |
 
 ## Other frozen surfaces

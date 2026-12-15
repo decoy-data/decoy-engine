@@ -19,7 +19,7 @@ from decoy_engine.run_result._route_names import LANE_CHUNKED
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
-    from decoy_engine.progress import ProgressChannel
+    from decoy_engine.execution.pipeline._plan_run import PlannedRun
 
 __all__ = [
     "RoutePlan",
@@ -133,20 +133,13 @@ def stamp_route_plan(
     quality_metrics["execution_plan"] = explain
 
 
-def execute_planned_route(
-    ctx: PipelineRunContext,
-    decision: RouteDecision,
-    refusals: dict[Any, Any],
-    progress: ProgressChannel,
-    explain_plan: bool,
-) -> ExecutionResult:
-    """Plan, announce, run and stamp one decided route. `run_pipeline` calls this once."""
+def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionResult:
+    """Announce, run and stamp the route a run planned. `run_pipeline` calls this once."""
     # Local import: the dispatch module reads `planned_lane` from this one.
     from decoy_engine.execution import _pipeline_route_dispatch as dispatch
 
-    plan = initial_route_plan(ctx, decision)
-    dispatch.emit_route(progress, decision)
-    with run_native_threads(ctx.native_threads):
-        result = dispatch.execute_route(ctx, decision, refusals)
-    stamp_route_plan(result.quality_metrics, plan, explain_plan=explain_plan)
+    dispatch.emit_route(planned.progress, planned.decision)
+    with run_native_threads(planned.ctx.native_threads):
+        result = dispatch.execute_route(planned.ctx, planned.decision, planned.refusals)
+    stamp_route_plan(result.quality_metrics, planned.plan, explain_plan=explain_plan)
     return result

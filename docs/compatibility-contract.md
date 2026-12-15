@@ -1867,6 +1867,7 @@ arrow_to_frame
 arrow_to_frame_pair
 arrow_to_series
 atomic_swap_db_providers
+explain_pipeline
 load_custom_providers
 register_faker_list_provider
 register_faker_provider
