@@ -249,7 +249,8 @@ def explain_pipeline(
     raises before dispatch is raised here too. It never calls an executor and writes no output.
     A `sink` is read for routing only (its kind decides the stream and resident routes); pass a
     stand-in of the kind the run would pass. Plan-only reads source footers and profiles as a run
-    does, and a subset job runs its subset stage first.
+    does, and a subset job runs its subset stage first. Where the router runs its bounded memory
+    probe to pick a route, plan-only runs it too, so the plan names the route the run takes.
     """
     with plan_run(**locals()) as planned:
         return planned.plan
