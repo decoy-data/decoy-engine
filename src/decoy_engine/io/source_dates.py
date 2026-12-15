@@ -15,9 +15,10 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
-from typing import Any, NoReturn, TypeVar
+from typing import Any, Final, NoReturn, TypeVar
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
@@ -151,11 +152,25 @@ def _outside(ints: Any, low: int, high: int) -> Any:
     )
 
 
+# What a refused or unreadable zone string raises: pyarrow's own error is a `KeyError` subclass, and
+# pandas raises `TypeError` for a `dateutil/` name it cannot find.
+_ZONE_REFUSED: Final = (KeyError, ValueError, TypeError, pa.ArrowException)
+
+
 def _resolve_zone(zone: str) -> Any | None:
-    """The tzinfo that pyarrow gives pandas for this zone, or None when it does not resolve."""
+    """The tzinfo pandas reads this zone name with, or None when the zone is not accepted.
+
+    A zone counts only when pyarrow itself accepts the string, since pyarrow converts the column
+    to pandas later: pandas alone takes `+0530` (and misreads it), `-0800`, `tzlocal()` and
+    `dateutil/` names that pyarrow refuses. The offset is then asked of pandas, never of pyarrow:
+    pyarrow 24 hands pandas a pytz zone and pyarrow 26 a zoneinfo zone, and the two disagree on the
+    offset before a zone's first rule (New York local mean time is -4:56 in pytz and -4:56:02 in
+    zoneinfo), which moves a cell at the nanosecond edge across the line. pandas 2 resolves a name
+    the same way on both stacks. A fixed offset comes back as `datetime.timezone`."""
     try:
-        return pa.lib.string_to_tzinfo(zone)
-    except (KeyError, pa.ArrowInvalid):
+        pa.lib.string_to_tzinfo(zone)
+        return pd.DatetimeTZDtype(unit="ns", tz=zone).tz
+    except _ZONE_REFUSED:
         return None
 
 

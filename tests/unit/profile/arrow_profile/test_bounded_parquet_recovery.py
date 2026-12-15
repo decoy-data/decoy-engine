@@ -247,10 +247,6 @@ PARQUET_UNSTORABLE = frozenset(
         "cat_dictionary_string_view_null",
         "cat_fixed_shape_tensor_null",
         "cat_fixed_size_list_null",
-        "cat_large_list_view_nonull",
-        "cat_large_list_view_null",
-        "cat_list_view_nonull",
-        "cat_list_view_null",
         "cat_month_day_nano_interval_nonull",
         "cat_month_day_nano_interval_null",
         "cat_ree_float_nonull",
@@ -266,13 +262,18 @@ PARQUET_UNSTORABLE = frozenset(
     }
 )
 
-_PARITY_PARAMS = [
-    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
-    for kind in ("local", "resident")
-    for ratio in ("whole", "capped")
-    for case in sorted(PARITY)
-    if kind == "resident" or case not in PARQUET_UNSTORABLE
-]
+# List views are the one stack-dependent entry: pyarrow 24 cannot write them to Parquet and
+# pyarrow 26 can. They are listed apart, so the set above stays exact on both stacks.
+# Their pins in pins/base_profiles.json were re-recorded (PF-1): they recorded a profile failure
+# (unhashable list cells in `nunique`), and list views now profile on every stack.
+LIST_VIEW_CASES = frozenset(
+    {
+        "cat_large_list_view_nonull",
+        "cat_large_list_view_null",
+        "cat_list_view_nonull",
+        "cat_list_view_null",
+    }
+)
 
 
 def _parity_table(case: str) -> pa.Table:
@@ -280,14 +281,30 @@ def _parity_table(case: str) -> pa.Table:
     return pa.table({"x": arr, "s": pa.array([f"v{i}" for i in range(len(arr))])})
 
 
+def _parquet_refuses(case: str) -> bool:
+    try:
+        parquet_bytes(_parity_table(case))
+    except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
+        return True
+    return False
+
+
+_UNSTORABLE_HERE = PARQUET_UNSTORABLE | {c for c in LIST_VIEW_CASES if _parquet_refuses(c)}
+
+_PARITY_PARAMS = [
+    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
+    for kind in ("local", "resident")
+    for ratio in ("whole", "capped")
+    for case in sorted(PARITY)
+    if kind == "resident" or case not in _UNSTORABLE_HERE
+]
+
+
 def test_at3_parquet_unstorable_set_is_exact() -> None:
-    refused = set()
-    for case in PARITY:
-        try:
-            parquet_bytes(_parity_table(case))
-        except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
-            refused.add(case)
-    assert refused == PARQUET_UNSTORABLE
+    refused = {case for case in PARITY if _parquet_refuses(case)}
+    list_views = refused & LIST_VIEW_CASES
+    assert list_views in (set(), set(LIST_VIEW_CASES))  # one writer capability, all four or none
+    assert refused - LIST_VIEW_CASES == PARQUET_UNSTORABLE
 
 
 @pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)

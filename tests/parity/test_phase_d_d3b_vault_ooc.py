@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import math
 import shutil
-import unicodedata
 from collections import namedtuple
 from pathlib import Path
 from types import SimpleNamespace
@@ -759,13 +758,10 @@ def test_repeated_and_conflicting_sources_drop_as_ambiguous_like_the_oracle(tmp_
     assert vault_of(writer, tmp_path, "x")[1] == 3  # all three masked values are ambiguous
 
 
-@pytest.mark.skipif(
-    not _companion_loads()
-    or tuple(int(p) for p in unicodedata.unidata_version.split(".")) >= (16, 0, 0),
-    reason="needs the abi-3 companion and a Python Unicode table older than 16",
-)
+@pytest.mark.skipif(not _companion_loads(), reason="needs the abi-3 companion")
 class TestNfcEnvelope:
-    """hash/categorical on NFC-divergent text: the OOC vault is consistent with the OOC output."""
+    """hash/categorical on text whose NFC form changed after Python 14: the OOC vault is
+    consistent with the OOC output, and both routes normalize with the pinned Unicode data."""
 
     def _job(self, tmp: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
         n = 8
@@ -817,16 +813,15 @@ class TestNfcEnvelope:
             == tables["parent"].column("email").to_pylist()
         )
 
-    def test_the_only_difference_from_the_oracle_is_the_nfc_rows(self, tmp_path: Path) -> None:
+    def test_the_oracle_and_the_ooc_vault_agree_on_the_nfc_rows(self, tmp_path: Path) -> None:
+        """The canonicalizer normalizes with the pinned unicodedata2 data (17.0.0), the same data
+        the native companion is locked to, so the interpreter's own Unicode table no longer opens
+        a gap between the routes. The NFC-divergent source gets the same vault entry on both."""
         cfg, tables = self._job(tmp_path)
         _, ooc_writer = run(cfg, tables)
         _, oracle_writer = run(cfg, tables, full=True)
-        only_ooc = ooc_writer._entries - oracle_writer._entries
-        only_oracle = oracle_writer._entries - ooc_writer._entries
-        # The envelope: exactly the NFC-divergent source, per vaulted column, and nothing else.
-        assert {src for _, _, src in only_ooc} == {SENSITIVE}
-        assert {src for _, _, src in only_oracle} == {SENSITIVE}
-        assert len(only_ooc) == len(only_oracle) <= 2
+        assert ooc_writer._entries == oracle_writer._entries
+        assert SENSITIVE in {src for _, _, src in ooc_writer._entries}
 
 
 # ---------------------------------------------------------------------------

@@ -1157,13 +1157,13 @@ owner = "cam"
 reason = "serializes a segment to bytes; the file itself goes through the OutputDir or FileHandle"
 
 [[entry]]
-module = "decoy_engine/vault/_format.py"
-function = "_decode_rows"
+module = "decoy_engine/io/parquet_memory.py"
+function = "read_parquet_bytes"
 sink = "pyarrow.parquet.read_table"
 ordinal = 0
-rule = "in-memory Arrow buffer (`pa.BufferOutputStream` or `pa.BufferReader`) of one encrypted segment"
+rule = "Arrow-owned in-memory buffer (`pa.allocate_buffer` copy of the given bytes, read through `pa.BufferReader`)"
 owner = "cam"
-reason = "serializes a segment to bytes; the file itself goes through the OutputDir or FileHandle"
+reason = "reads in-memory Parquet (a vault segment, a pinned lookup) from Arrow-owned memory with the thread pools off, so no Python buffer is left on an Arrow thread at exit (apache/arrow#54536); no file is opened"
 
 [[entry]]
 module = "decoy_engine/connectors/postgres_snapshot.py"

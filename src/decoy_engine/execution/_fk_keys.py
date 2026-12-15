@@ -484,18 +484,6 @@ def to_pandas_fk_safe(
     )
 
 
-def _rebuilds_with_source_type(arrow_type: pa.DataType) -> bool:
-    """The nested types a Parquet source can hold and `pa.array(..., type=...)` rebuilds exactly
-    from pandas cells. List views and unions are left out: Parquet cannot store them."""
-    return bool(
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-        or pa.types.is_struct(arrow_type)
-        or pa.types.is_map(arrow_type)
-    )
-
-
 __all__ = [
     "FK_KEY_DTYPE_UNSUPPORTED_CODE",
     "NULL_FK_KEY",
