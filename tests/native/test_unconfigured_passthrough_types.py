@@ -27,7 +27,6 @@ from hypothesis import strategies as st
 from decoy_engine import run_mask_pipeline_chunked
 from decoy_engine._arrow_types import CALENDAR_LAST_DAY_NUMBER
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._fk_keys import _rebuilds_with_source_type
 from decoy_engine.io.bounded_reader import SourceDateUnrepresentableError
 from decoy_engine.io.source_dates import _span
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
@@ -52,6 +51,7 @@ from tests.native._chunked_entry_support import (
     redact,
     truncate,
 )
+from tests.native._passthrough_nested_support import rebuilds_with_source_type
 from tests.native._rev9_type_catalogue import CATALOGUE
 from tests.unit.execution._auto_chunk_support import (
     fixed_list_job,
@@ -478,9 +478,9 @@ def test_catalogue_nested_types_are_placed(name: str, null: bool) -> None:
     runs (plan section 4), so a source file cannot hold it."""
     arr = CATALOGUE[name](null)
     if not _storable(CATALOGUE[name](False)):
-        assert not _rebuilds_with_source_type(arr.type)
+        assert not rebuilds_with_source_type(arr.type)
         return
-    assert _rebuilds_with_source_type(arr.type)
+    assert rebuilds_with_source_type(arr.type)
     if not _storable(arr):
         with pytest.raises(pa.ArrowNotImplementedError):
             pq.write_table(pa.table({"x": arr}), io.BytesIO())
