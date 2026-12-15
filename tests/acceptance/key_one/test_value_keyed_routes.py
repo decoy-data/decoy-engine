@@ -3,7 +3,6 @@ row order and row subsets."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -35,20 +34,13 @@ from tests.parity._d2c_cat_data import payload_shape
 from tests.parity._faker_seq_data import SRC
 
 
-def _ledger_records(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **run_kwargs: Any
-) -> list[dict[str, Any]]:
-    ledger = tmp_path / "ledger"
-    monkeypatch.setenv(_route_ledger.LEDGER_ENV, str(ledger))
-    assert _route_ledger.install()
-    try:
+def _ledger_records(tmp_path: Path, **run_kwargs: Any) -> list[dict[str, Any]]:
+    with _route_ledger.capture(tmp_path / "ledger") as records:
         rows_by_id(k_columns(), tmp_path, **run_kwargs)
-    finally:
-        _route_ledger.uninstall()
-    return [json.loads(line) for f in ledger.glob("*.jsonl") for line in f.read_text().splitlines()]
+    return records
 
 
-def test_default_faker_runs_sequentially(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_faker_runs_sequentially(tmp_path: Path) -> None:
     """AT-E12: the route ledger names the sequential route for the default rule, which needs a
     foreign key, and the values equal the single-table run's."""
     people = write_people(tmp_path)
@@ -84,10 +76,7 @@ def test_default_faker_runs_sequentially(tmp_path: Path, monkeypatch: pytest.Mon
         }
     ]
     dump = PipelineConfig.model_validate(config).model_dump()
-    ledger = tmp_path / "ledger"
-    monkeypatch.setenv(_route_ledger.LEDGER_ENV, str(ledger))
-    assert _route_ledger.install()
-    try:
+    with _route_ledger.capture(tmp_path / "ledger") as records:
         result = run_pipeline(
             dump,
             sources={"people": people, "orders": orders},
@@ -95,11 +84,6 @@ def test_default_faker_runs_sequentially(tmp_path: Path, monkeypatch: pytest.Mon
             key_provider=THROWAWAY_KEY_PROVIDER,
             execution_mode="sequential",
         )
-    finally:
-        _route_ledger.uninstall()
-    records = [
-        json.loads(line) for f in ledger.glob("*.jsonl") for line in f.read_text().splitlines()
-    ]
     assert "sequential" in [r["route"] for r in records if "route" in r], records
     out = result.outputs["people"].to_pylist()
     assert out[0]["first_name"] == out[2]["first_name"]
@@ -107,9 +91,9 @@ def test_default_faker_runs_sequentially(tmp_path: Path, monkeypatch: pytest.Mon
     assert out[3]["city"] is None
 
 
-def test_default_faker_runs_chunked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_faker_runs_chunked(tmp_path: Path) -> None:
     """AT-E12: the route ledger names the chunked lane for the default rule."""
-    records = _ledger_records(tmp_path, monkeypatch, auto_chunk_threshold_rows=1, chunk_size_rows=2)
+    records = _ledger_records(tmp_path, auto_chunk_threshold_rows=1, chunk_size_rows=2)
     assert any(r.get("chunked") for r in records), records
 
 

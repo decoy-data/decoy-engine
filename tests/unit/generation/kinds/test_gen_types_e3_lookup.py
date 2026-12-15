@@ -91,6 +91,33 @@ def test_a_parquet_file_is_read(tmp_path: Path) -> None:
     assert set(out) == {10, 20}
 
 
+def test_a_pinned_parquet_lookup_reads_through_the_memory_helper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The `MemoryHandle` path gives Arrow no `BytesIO` and runs with the thread pools off."""
+    sink = pa.BufferOutputStream()
+    pq.write_table(pa.table({"v": [10, 20]}), sink)
+    seen: list[tuple[object, dict[str, Any]]] = []
+    real = pq.read_table
+
+    def spy(source: Any, **kwargs: Any) -> pa.Table:
+        seen.append((source, kwargs))
+        return real(source, **kwargs)
+
+    monkeypatch.setattr(pq, "read_table", spy)
+    outcome = _lookup._from_parquet(sink.getvalue().to_pybytes(), None, None, "sha256:x", "k")
+    assert outcome.reason is None
+    assert len(seen) == 1
+    source, kwargs = seen[0]
+    assert isinstance(source, pa.BufferReader)
+    assert kwargs == {"use_threads": False, "pre_buffer": False}
+
+
+def test_a_malformed_pinned_parquet_lookup_is_refused_without_text() -> None:
+    outcome = _lookup._from_parquet(b"PAR1 not a table", None, None, "sha256:x", "k")
+    assert outcome.reason == _lookup._UNREADABLE
+
+
 def test_a_shipped_code_set_is_a_list_with_no_file() -> None:
     out = values(one(_col(codeset="hcpcs"), rows=30))
     assert len(out) == 30

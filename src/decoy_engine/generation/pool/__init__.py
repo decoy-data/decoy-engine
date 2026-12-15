@@ -38,7 +38,7 @@ References:
 
 from __future__ import annotations
 
-from decoy_engine.generation.pool._builder import PoolBuilder
+from decoy_engine.generation.pool._builder import PoolBuilder, mask_key_build_seed
 from decoy_engine.generation.pool._cache import (
     CacheStats,
     PoolCache,
@@ -144,6 +144,7 @@ __all__ = [
     "int_from_index",
     "key_column_set",
     "keyed_slots",
+    "mask_key_build_seed",
     "native_type_not_admitted_error",
     "nth_allowed_slot",
     "parse_computed_draw",

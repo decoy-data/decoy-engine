@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._error_base import raise_bare
 from decoy_engine.config import classify_table_kinds
 from decoy_engine.contracts.value_keyed import (
     composite_member_names,
@@ -41,7 +43,7 @@ from decoy_engine.contracts.value_keyed import (
     is_value_keyed_faker,
     relationship_namespace_bindings,
 )
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.profile._types import Profile, Relationship
 
 
@@ -441,14 +443,20 @@ def _check_namespace_name(namespace: str, table: str, columns: tuple[str, ...]) 
     """Refuse an empty or whitespace namespace name: it would bind columns to no real scope."""
     if namespace.strip():
         return
-    raise NamespaceConfigError(
-        code=reasons.config.NAMESPACE_MISSING,
-        path=f"tables.{table}.columns.{'__'.join(columns)}.namespace",
-        message=(
-            f"Column {table}.{columns} is bound to an empty namespace name. "
-            "Give the namespace a non-empty name."
-        ),
-    )
+    # A direct caller can bind a relationship with no columns; the refusal then names the table.
+    if columns:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "columns", Name(columns[0]), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
+    else:
+        blank = config_refusal(
+            config_root_position("tables", Name(table), "namespace"),
+            Problem.EMPTY,
+            hint="Give the namespace a non-empty name",
+        )
+    raise_bare(refusal_error(reasons.config.NAMESPACE_MISSING, blank))
 
 
 def _raise_ambiguity(table: str, columns: tuple[str, ...], conflicting: list[str]) -> None:
