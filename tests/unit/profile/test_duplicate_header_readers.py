@@ -179,6 +179,20 @@ def test_r7_a_missing_projected_column_is_still_refused(tmp_path: Path) -> None:
     assert str(missing.value) != DUPLICATE_REFUSAL
 
 
+def test_r7_a_malformed_unrequested_nested_name_does_not_break_a_projection(
+    tmp_path: Path,
+) -> None:
+    from decoy_engine.profile._readers import LazySource
+
+    path = tmp_path / "nested.parquet"
+    pq.write_table(pa.table({"keep": [1], "nested": [{"leaf_mark": 2}]}), path, store_schema=False)
+    raw = path.read_bytes()
+    assert b"leaf_mark" in raw
+    path.write_bytes(raw.replace(b"leaf_mark", b"\xffeaf_mark"))  # not UTF-8, same length
+    expected = pq.read_table(path, columns=["keep"])
+    assert LazySource(path=path).to_table(columns=["keep"]).equals(expected)
+
+
 def test_r7_strict_policy_gets_the_typed_read_error_with_the_field_key(tmp_path: Path) -> None:
     import os
 

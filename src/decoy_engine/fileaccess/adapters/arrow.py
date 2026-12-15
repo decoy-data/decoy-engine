@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.dataset as pads
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
@@ -71,11 +72,15 @@ _REPEATED_NAMES_REFUSAL = "the file has duplicate field names and cannot be read
 
 
 def _footer_repeats_a_name(path: str) -> bool:
-    """True when the file's footer lists one field name twice. False for any file that cannot
-    be read at all, so the caller's own error is the one that surfaces."""
+    """True when the file's footer lists one top-level field name twice. False for any file that
+    cannot be read at all, so the caller's own outcome is the one that surfaces.
+
+    The names come from the dataset layer's physical schema, which never decodes the nested
+    column paths a ParquetFile would, so a malformed nested name cannot raise here."""
     try:
-        return bool(repeated_names(pq.read_schema(path).names))
-    except (OSError, pa.ArrowException):
+        (fragment,) = pads.dataset(path, format="parquet", schema=pa.schema([])).get_fragments()
+        return bool(repeated_names(fragment.physical_schema.names))
+    except (OSError, ValueError, pa.ArrowException):
         return False
 
 
