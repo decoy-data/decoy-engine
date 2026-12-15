@@ -13,14 +13,18 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine._run_threads import run_native_threads
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
+    from decoy_engine.progress import ProgressChannel
 
 __all__ = [
     "RoutePlan",
     "RouteTransition",
+    "execute_planned_route",
     "final_lane",
     "initial_route_plan",
     "planned_lane",
@@ -127,3 +131,22 @@ def stamp_route_plan(
     if refusals:
         explain[_REFUSALS_KEY] = refusals
     quality_metrics["execution_plan"] = explain
+
+
+def execute_planned_route(
+    ctx: PipelineRunContext,
+    decision: RouteDecision,
+    refusals: dict[Any, Any],
+    progress: ProgressChannel,
+    explain_plan: bool,
+) -> ExecutionResult:
+    """Plan, announce, run and stamp one decided route. `run_pipeline` calls this once."""
+    # Local import: the dispatch module reads `planned_lane` from this one.
+    from decoy_engine.execution import _pipeline_route_dispatch as dispatch
+
+    plan = initial_route_plan(ctx, decision)
+    dispatch.emit_route(progress, decision)
+    with run_native_threads(ctx.native_threads):
+        result = dispatch.execute_route(ctx, decision, refusals)
+    stamp_route_plan(result.quality_metrics, plan, explain_plan=explain_plan)
+    return result
