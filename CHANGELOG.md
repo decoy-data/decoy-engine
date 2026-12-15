@@ -24,6 +24,29 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - the reason code `route.legacy_lane` is now `route.dispatcher_off`, and `safe_output.legacy_withheld` is now `safe_output.unchecked_withheld`.
 - `records.build` of an `evidence` record refuses an inner `cli-local-1` tag from this engine on, so the CLI pin must move with its F3 change. Upgrade every reader (CLI and platform) before enabling a writer of `cli-evidence/v1`: an older engine cannot read the new records. Stored `cli-local-1` records stay readable.
 
+### Fixed (in-memory Parquet reads no longer abort at exit, PARQUET-EXIT-ABORT, 2026-12-15)
+
+Opening a vault, for example with `decoy report vault`, could crash the process at exit after the output was complete. With six workers running at once, 55 of 3000 runs aborted (1.83%); after the change, 0 of 3000. In-memory Parquet, including a pinned lookup file, is now read through one helper that copies the bytes into Arrow-owned memory and turns off threaded column reads and prebuffering. A sentry test fails when engine code passes an in-memory source straight to a Parquet read call.
+
+### Changed (linked-job capacity refusals built by one factory, MEMLIMIT-M1, 2026-12-14)
+
+The four refusals that stop a linked job before it reads (`fk_full_frame_oom_risk_rejected` and
+`fk_full_frame_oom_risk_rejected_estimated`) now share one builder. The codes do not change. The
+text now starts with the code's registered summary, says whether a row count is exact or
+estimated, names the out-of-core and sequential reasons as codes, and no longer points at an
+internal plan file. `ExecutionError` now refuses these two codes unless the builder made it, so
+no other code path can raise them.
+
+### Fixed (macOS peak memory reading, MAC-GATE, 2026-12-14)
+
+On macOS, the peak memory that isolated runs and the memory probe scripts report from `getrusage` is now correct. macOS reports `ru_maxrss` in bytes and Linux in KiB; the old code read both as KiB, so a macOS peak came out 1024 times too high. Linux readings do not change.
+
+### Fixed (Python 3.12 stack and 3.10 stack agree on two source reads, PF-1, 2026-12-13)
+
+On the Python 3.12.16 bundle stack (pyarrow 26) two source reads gave a different result from the 3.10 stack for the same input, and the zone fix keeps the 3.10 result. A zoned nanosecond timestamp near the 1677 or 2262 edge was refused as `source_date_unrepresentable`, because the zone offset came from pyarrow, which changed its time zone library between the two stacks. A dictionary column with unsigned 64-bit indices now converts on both stacks. On the 3.10 stack (pyarrow 24) it was refused as `source_column_unrepresentable`; pyarrow 26 converted it. The index is recast to int64 before the pandas conversion, so values and nulls are unchanged and both stacks give the result of a signed-index dictionary.
+
+A list view column (`list_view`, `large_list_view`) is now profiled as a nested column, so its distinct count is skipped like a list's. Before, the profile failed with `bounded source profile failed (TypeError)`. pyarrow 26 can read a list view from Parquet; a table in memory could always hold one.
+
 ### Changed (unseeded generation is deterministic, MASK-VALUE-KEYED S1, 2026-12-14)
 
 A composite spec with no seed, and a `generate_batch` call with no seed on PoolAdapter, FakerAdapter or MimesisAdapter, now give the same values as an explicit seed of zero. Before, each call drew a fresh seed from the operating system. For fresh values, set `determinism: fresh` in config or pass `seed=fresh_seed()` in the library. A new helper, `resolve_generation_seed`, applies this default in one place. `resolve_seed(None)` now raises `runtime/seed_required` (new reason code) so no masking draw can take OS entropy by accident.
