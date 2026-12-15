@@ -197,7 +197,7 @@ def _iso_main() -> pd.Series:
     rng = np.random.default_rng(0)
     days = rng.integers(0, 14_600, size=2000)  # 1990-01-01 .. ~2030
     base = np.datetime64("1990-01-01")
-    values: list[Any] = [str(base + int(d)) for d in days]
+    values: list[Any] = [str(base + np.timedelta64(int(d), "D")) for d in days]
     for k, idx in enumerate(range(0, 2000, 20)):
         values[idx] = NULLS[k % 4]
     return _obj(values)
