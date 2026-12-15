@@ -70,15 +70,22 @@ MARGIN = 0.02
 # these gates freeze against moves. Prior v6 values, for the record: collision
 # FIRST 0.6430 / LAST 0.5617 / MAIDEN 0.2944; duplicate FIRST 0.9338 / LAST
 # 0.9013 / MAIDEN 0.9017.
+#
+# S1b (MASK-VALUE-KEYED, 2026-12-14) re-measure for the fixed gate key, owner-approved
+# 2026-12-15: value-keyed pools are now built from the mask key, so the values below are
+# the oracle rates for `_bench.FIXED_MASK_KEY` (v7 values were FIRST 0.6530 / LAST 0.5508 /
+# MAIDEN 0.3361; duplicate FIRST 0.9349 / LAST 0.9020 / MAIDEN 0.9014). Per-key variance
+# is open (LAST sd 0.0107 over 61 random keys, 10 of 61 over the threshold) and must be
+# fixed before Task 3.5 wires enforcement into production.
 ORACLE_COLLISION_RATE: Mapping[str, float] = {
-    "FIRST": 0.6530,
-    "LAST": 0.5508,
-    "MAIDEN": 0.3361,
+    "FIRST": 0.6620,
+    "LAST": 0.5600,
+    "MAIDEN": 0.2528,
 }
 ORACLE_POOL_DUPLICATE_RATE: Mapping[str, float] = {
-    "FIRST": 0.9349,
-    "LAST": 0.9020,
-    "MAIDEN": 0.9014,
+    "FIRST": 0.9342,
+    "LAST": 0.9016,
+    "MAIDEN": 0.9016,
 }
 
 # threshold = oracle_observed_rate + MARGIN. Derived here, not hand-copied, so
