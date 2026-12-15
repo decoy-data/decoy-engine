@@ -97,7 +97,8 @@ def _route(
     view: RouteView | None, chunked: bool, native: NativeRoute | None, sink: str | None
 ) -> Route:
     kind = None if view is None else _execution_mode(view.route)
-    chunked = chunked or kind == "chunked"
+    if kind is not None:  # an observed route beats the caller's flag
+        chunked = kind == "chunked"
     reason = None if view is None or view.reason_code is None else _registered(view.reason_code)
     return Route(
         execution_mode="chunked" if chunked else kind,
@@ -234,7 +235,7 @@ def build_run_result(
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
     ``route`` is ``route_summary(quality_metrics)``, read once by the caller; ``chunked`` is the
-    caller's own fact that the ``--chunked`` entry ran, which leaves no route in the metrics.
+    caller's own fact that the ``--chunked`` entry ran, used only when no route was observed.
 
     ``pre_checks`` are checks the caller ran before the engine did (the pre-scan and scan-drift checks, in that order). They come
     first in ``checks``; a blocking one that failed makes the status ``findings``, as
