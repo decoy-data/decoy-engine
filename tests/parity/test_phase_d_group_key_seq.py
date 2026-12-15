@@ -201,11 +201,14 @@ def test_the_kernel_result_is_consumed_not_recomputed(monkeypatch: pytest.Monkey
 
 
 def test_disposition_records_the_native_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_marking(monkeypatch)
+    kernel = _install_marking(monkeypatch)
     result = run_seq(_shape(_STRING_SIB))
     entries = {e["column"]: e for e in result.quality_metrics["sequential_group_key"]}
-    assert entries["g"]["executed_backend"] == "rust_companion"
+    # The lane observes no backend; the kernel call and its marked output are the witness.
+    assert "executed_backend" not in entries["g"]
     assert "reason" not in entries["g"]
+    assert kernel.calls
+    assert all(_GK_MARK in v for v in _col(result, "t", "g") if v is not None)
 
 
 # --- declines: unsupported sibling shapes stay on the Python handler (and still match) ----------

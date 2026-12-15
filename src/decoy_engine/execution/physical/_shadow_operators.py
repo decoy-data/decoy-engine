@@ -143,7 +143,7 @@ class OperatorCallEvidence:
     executed: bool = False
     compiled_kernel_executed: bool = False
     # The strongest backend any of the node's batches reported, copied from each step's result.
-    observed: Observed | None = None
+    observed: Observed | None = field(default=None, kw_only=True)
     batches_run: int = 0
     # Rows the operator was handed, summed per batch. `None` until a batch is recorded, so a
     # hand-built record that never counted reads as non-empty and keeps the strict check.

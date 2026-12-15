@@ -145,13 +145,19 @@ def _build_config(paths: dict[str, Path], out_dir: Path, strategy: str) -> dict[
     }
 
 
+# The paths that record a per-column decision; fk_inherited and fk_remap entries describe key
+# propagation and are counted apart.
+_DECISION_PATHS = frozenset({"scalar", "mask_batch"})
+
+
 def _disposition(quality_metrics: dict[str, Any]) -> dict[str, Any]:
     """Which columns the sequential and out-of-core lanes took native and which declined.
 
-    Those lanes observe no backend, so a column counts as native when its disposition entry
-    carries no decline reason. This is the lane's decision, not proof of execution; the kernel
-    spies in the tests prove the compiled run. Keys are discovered, not enumerated, so a new
-    native operator's entries are not missed.
+    Those lanes observe no backend, so a column counts as native when its decision entry
+    (path `scalar` or `mask_batch`) carries no decline reason. This is the lane's decision, not
+    proof of execution; the kernel spies in the tests prove the compiled run. Inherited and
+    REMAP entries are counted in `key_entries`, never as native. Keys are discovered, not
+    enumerated, so a new native operator's entries are not missed.
     """
     entries = [
         e
@@ -160,10 +166,12 @@ def _disposition(quality_metrics: dict[str, Any]) -> dict[str, Any]:
         for e in v
         if isinstance(e, dict) and "path" in e and "column" in e
     ]
-    declined = [e for e in entries if "reason" in e]
+    decisions = [e for e in entries if e["path"] in _DECISION_PATHS]
+    declined = [e for e in decisions if "reason" in e]
     return {
-        "columns_total": len(entries),
-        "native_columns": len(entries) - len(declined),
+        "columns_total": len(decisions),
+        "native_columns": len(decisions) - len(declined),
+        "key_entries": len(entries) - len(decisions),
         "non_native": [
             {
                 "table": e.get("table"),

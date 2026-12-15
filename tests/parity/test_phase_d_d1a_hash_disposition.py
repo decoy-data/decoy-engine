@@ -215,6 +215,7 @@ def test_null_typed_column_is_declined_but_an_all_null_string_column_is_native(
     assert null_typed["reason"] == "hash_input_type_not_native_admitted:c:null"
     _, all_null = _declined(monkeypatch, pa.array([None, None], pa.string()))
     assert "executed_backend" not in all_null
+    assert "reason" not in all_null  # admitted: no decline reason
 
 
 @pytest.mark.parametrize("companion", ["present", "absent"])

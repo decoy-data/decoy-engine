@@ -58,13 +58,11 @@ from decoy_engine.execution.native._operator_params import (
     OperatorParams,
     PassthroughParams,
     RedactParams,
+    StepResult,
     TextMaskParams,
     TextRedactParams,
     TopCodeParams,
     TruncateParams,
-)
-from decoy_engine.execution.native._step_result import (
-    StepResult,
     arrow_backend,
     companion_if_rows,
     derive_result,

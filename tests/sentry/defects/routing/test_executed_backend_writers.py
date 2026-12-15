@@ -13,7 +13,7 @@ A column's executed backend is what a lane saw run, never what the plan implies.
    a name, another attribute such as `c.planned_backend` or a string. An `Observed` mint never
    takes a planned backend, and only the registry builds `Observed(...)` directly.
 2b. A kernel step names its own backend: `StepResult(...)` is given a backend only inside
-   `execution/native/_operator_step.py` and the `_step_result.py` module that defines the type,
+   `execution/native/_operator_step.py` and the `_operator_params.py` module that defines the type,
    and nowhere else is a backend constant passed to it.
 3. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
 4. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
@@ -226,7 +226,9 @@ def test_the_token_rules_catch_a_plan_field_an_alias_and_a_direct_build() -> Non
     assert not token_misuse(ok)
 
 
-STEP_WRITERS = frozenset({"execution/native/_operator_step.py", "execution/native/_step_result.py"})
+STEP_WRITERS = frozenset(
+    {"execution/native/_operator_step.py", "execution/native/_operator_params.py"}
+)
 BACKEND_CONSTANTS = frozenset(
     {"RUST_COMPANION", "RUST_POOL_SELECT", "ARROW_PYTHON", "PANDAS_ORACLE", "PYTHON_SCALAR"}
 )
