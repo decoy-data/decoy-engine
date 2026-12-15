@@ -25,7 +25,7 @@ import pyarrow as pa
 from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
-from decoy_engine.execution._operator_registry import OPERATORS, record_observed
+from decoy_engine.execution._operator_registry import OPERATORS, Observed, record_observed
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._operator_params import FakerParams
@@ -165,7 +165,7 @@ def assemble_node_evidence(
                 kernel_idle=kernel_idle,
                 compiled_call=evidence.compiled_kernel_executed,
             )
-            record_observed(entry, backend)
+            record_observed(entry, Observed.step(backend))
         node_evidence[node.node_id] = entry
     return node_evidence
 

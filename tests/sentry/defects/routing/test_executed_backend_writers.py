@@ -8,8 +8,12 @@ A column's executed backend is what a lane saw run, never what the plan implies.
    dict literal, subscript store, `setdefault` or keyword that sets the key fails, whatever the
    value is (a plan field, an aliased constant, a literal). The sequential and out-of-core
    disposition entries call it with the backend they observed.
-2. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
-3. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
+2. `record_observed` takes an `Observed` token (mypy), and no caller forwards a plain value to it:
+   its second argument is `None`, a call, or a conditional of those; never a name, an attribute
+   such as `c.planned_backend` or a string. An `Observed` mint never takes a planned backend, and
+   only the registry builds `Observed(...)` directly.
+3. `PANDAS_ORACLE` is named only where the oracle is observed or planned.
+4. `NOT_OBSERVED` is defined in the registry and read only by the summary and its label word.
 """
 
 from __future__ import annotations
@@ -68,6 +72,45 @@ def key_writes(source: str) -> list[tuple[int, str]]:
         if hit:
             out.append((node.lineno, scope))  # type: ignore[attr-defined]
     return out
+
+
+def _plain(node: ast.expr) -> bool:
+    """Whether an argument is a plain value rather than an `Observed` or a call returning one."""
+    if isinstance(node, ast.IfExp):
+        return _plain(node.body) or _plain(node.orelse)
+    if isinstance(node, ast.Constant):
+        return node.value is not None
+    return isinstance(node, ast.Name | ast.Attribute)
+
+
+def _names_planned(node: ast.AST) -> bool:
+    """Whether `planned_backend` is read outside `executed_backend(...)`, the one rule that turns a
+    plan plus the step's own idle and compiled-call evidence into the backend the step ran."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        if node.func.id == "executed_backend":
+            return False
+    if isinstance(node, ast.Attribute) and node.attr == "planned_backend":
+        return True
+    return any(_names_planned(c) for c in ast.iter_child_nodes(node))
+
+
+def token_misuse(source: str, *, registry: bool = False) -> list[tuple[int, str]]:
+    """(line, why) for each plain value handed to `record_observed`, each mint fed a planned
+    backend and each direct `Observed(...)` outside the registry."""
+    bad: list[tuple[int, str]] = []
+    for node, _ in _scopes(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id == "record_observed" and len(node.args) == 2:
+            if _plain(node.args[1]):
+                bad.append((node.lineno, "plain value to record_observed"))
+        elif isinstance(func, ast.Name) and func.id == "Observed" and not registry:
+            bad.append((node.lineno, "Observed built outside the registry"))
+        elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+            if func.value.id == "Observed" and any(_names_planned(a) for a in node.args):
+                bad.append((node.lineno, "planned backend minted as observed"))
+    return bad
 
 
 def _sources() -> dict[str, str]:
@@ -154,3 +197,29 @@ def test_not_observed_is_named_only_by_the_registry_and_the_summary_renderer() -
             ):
                 bad.append(f"{rel}:{node.lineno}")  # type: ignore[attr-defined]
     assert not bad, "NOT_OBSERVED named outside the summary renderer:\n" + "\n".join(bad)
+
+
+def test_no_caller_forwards_a_plain_value_or_a_planned_backend_as_observed() -> None:
+    bad = [
+        f"{rel}:{line} {why}"
+        for rel, text in _sources().items()
+        for line, why in token_misuse(text, registry=rel == WRITER[0])
+    ]
+    assert not bad, "\n".join(bad)
+
+
+def test_the_token_rules_catch_a_plan_field_an_alias_and_a_direct_build() -> None:
+    seeded = {
+        "plan field": "def f(e, c):\n    record_observed(e, c.planned_backend)\n",
+        "aliased constant": "def f(e):\n    record_observed(e, P)\n",
+        "string": 'def f(e):\n    record_observed(e, "pandas_oracle")\n',
+        "conditional": "def f(e, c, ran):\n    record_observed(e, c.planned_backend if ran else None)\n",
+        "mint of a plan field": (
+            "def f(e, c):\n    record_observed(e, Observed.step(c.planned_backend))\n"
+        ),
+        "direct build": "def f(e):\n    record_observed(e, Observed('x'))\n",
+    }
+    for name, source in seeded.items():
+        assert token_misuse(source), name
+    ok = "def f(e, b):\n    record_observed(e, Observed.step(b) if b else None)\n"
+    assert not token_misuse(ok)

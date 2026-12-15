@@ -244,10 +244,11 @@ def test_partial_split_with_an_empty_small_table_stays_compiled_only(tmp_path: P
 
 @pytest.mark.parametrize(
     ("rows", "expected"),
-    [(None, ("pandas_oracle",)), (0, ()), (5, ("pandas_oracle",))],
+    # Compat pin changed (ROA E2 r4): an undispatched split table no longer reads as pandas.
+    [(None, ()), (0, ()), (5, ())],
     ids=["unknown_rows", "empty", "nonempty"],
 )
-def test_split_table_row_count_rule_is_not_a_truthiness_check(
+def test_split_table_source_rows_never_become_a_backend(
     rows: int | None, expected: tuple[str, ...]
 ) -> None:
     metrics = {

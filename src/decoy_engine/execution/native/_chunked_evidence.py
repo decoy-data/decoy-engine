@@ -30,10 +30,14 @@ from decoy_engine.execution._operator_registry import (
     PANDAS_ORACLE,
     RUST_COMPANION,
     RUST_POOL_SELECT,
+    Observed,
     record_observed,
 )
 from decoy_engine.execution.native._chunked_group_key_gate import sibling_resident_sources
-from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
+from decoy_engine.execution.native._faker_positional_admission import (
+    chunked_positional_column,
+    computed_chunk_admissible,
+)
 from decoy_engine.execution.native._plan import compile_native_plan
 from decoy_engine.execution.native._requirements import CHUNKED_ROUTE_VETOED_STRATEGIES
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineRecord, decline_payload
@@ -108,8 +112,8 @@ class ObservedBackends:
             )
         )
 
-    def get(self, column: str) -> str | None:
-        return dict(self.by_column).get(column)
+    def get(self, column: str) -> Observed | None:
+        return Observed.folded(dict(self.by_column).get(column))
 
 
 def _planned_backend(node: Any) -> str:
@@ -120,6 +124,12 @@ def _planned_backend(node: Any) -> str:
         return PANDAS_ORACLE
     spec = NATIVE_OPERATORS.get(strategy)
     return PANDAS_ORACLE if spec is None else spec.planned_backend
+
+
+def _computed_draw(config: dict[str, Any], table: str, column: str, registry: Any) -> bool:
+    entries = (c for t in config.get("tables", ()) if t.get("name") == table for c in t["columns"])
+    entry = next((c for c in entries if c.get("name") == column), None)
+    return entry is not None and computed_chunk_admissible(entry, registry)
 
 
 def plan_column_backends(
@@ -156,7 +166,11 @@ def plan_column_backends(
         positional = node.kind == "scalar" and chunked_positional_column(
             config, table, node.strategy, node.columns[0]
         )
-        backend = RUST_COMPANION if positional else _planned_backend(node)
+        # A computed draw (uuid) runs the compiled hash kernel, not the pool-select kernel.
+        computed = node.strategy == "faker" and _computed_draw(
+            config, table, node.columns[0], registry
+        )
+        backend = RUST_COMPANION if positional or computed else _planned_backend(node)
         out.extend(ColumnPlan(col, node.strategy, backend) for col in node.columns)
     return tuple(out)
 
@@ -185,7 +199,7 @@ def merge_executed_backend(acc: dict[str, Any], col: dict[str, Any]) -> None:
     A chunk that reports nothing adds and erases nothing, and a degenerate first or last chunk
     (which reports `arrow_python`) never hides a later or earlier compiled run. Both the resident
     and the streamed aggregation call this one rule."""
-    record_observed(acc, col.get("executed_backend"))
+    record_observed(acc, Observed.folded(col.get("executed_backend")))
 
 
 def chunk_route_evidence(
@@ -247,14 +261,16 @@ def chunk_route_evidence(
     if observed is None and not native_admitted:
         raise ValueError("chunk_route_evidence needs `observed` when the table runs off native.")
 
-    def backend_of(c: ColumnPlan) -> str | None:
+    def backend_of(c: ColumnPlan) -> Observed | None:
         if native_admitted and c.column not in on_oracle:
             if c.column in unselected:
                 return None
-            return executed_backend(
-                c.planned_backend,
-                kernel_idle=c.column in idle,
-                compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
+            return Observed.step(
+                executed_backend(
+                    c.planned_backend,
+                    kernel_idle=c.column in idle,
+                    compiled_call=c.strategy in _SPAN_KERNEL_STRATEGIES and c.column not in idle,
+                )
             )
         return None if observed is None else observed.get(c.column)
 

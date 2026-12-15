@@ -160,3 +160,14 @@ def test_evidence_for_a_column_off_the_native_route_needs_the_observed_backends(
         observed=ev.ObservedBackends.empty(),
     )
     assert "executed_backend" not in empty["columns"][0]
+
+
+def test_a_computed_draw_plans_the_companion_and_a_pool_faker_plans_pool_select() -> None:
+    from decoy_engine.execution.native._chunked_evidence import _computed_draw
+
+    uuid = {"name": "u", "strategy": "faker", "provider": "uuid", "deterministic": True}
+    pool = support.faker_col("x")
+    cfg = {"tables": [{"name": "t", "columns": [uuid, pool]}]}
+    assert _computed_draw(cfg, "t", "u", None) is True
+    assert _computed_draw(cfg, "t", "x", None) is False
+    assert _computed_draw(cfg, "t", "missing", None) is False

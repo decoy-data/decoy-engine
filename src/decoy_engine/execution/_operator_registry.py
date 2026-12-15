@@ -37,6 +37,7 @@ __all__ = [
     "PYTHON_SCALAR",
     "RUST_COMPANION",
     "RUST_POOL_SELECT",
+    "Observed",
     "OperatorSpec",
     "operator_spec",
     "record_observed",
@@ -388,20 +389,63 @@ def operator_spec(strategy: str) -> OperatorSpec:
     return OPERATORS[strategy]
 
 
+@dataclass(frozen=True)
+class Observed:
+    """A backend a lane saw run: the only thing `record_observed` accepts.
+
+    It is minted only where work ran, by the constructors below, so a planned, declared or
+    admitted backend (a plain string) cannot become evidence: `mypy` rejects it and a sentry
+    pins the call sites. `dispatched`: a completed adapter dispatch. `step`: the native operator
+    step's own backend. `minted`: a positive count of rows a lane really minted. `parent`: the
+    parent's completed disposition. `folded`: an entry a lane already published, re-read when
+    chunks, batches or tables are merged. `idle`: the fixed word for a call that ran nothing."""
+
+    backend: str
+
+    @classmethod
+    def dispatched(cls, backend: str) -> Observed:
+        return cls(backend)
+
+    @classmethod
+    def step(cls, backend: str) -> Observed:
+        return cls(backend)
+
+    @classmethod
+    def minted(cls, backend: str, rows: int) -> Observed | None:
+        return cls(backend) if rows > 0 else None
+
+    @classmethod
+    def parent(cls, backend: str) -> Observed:
+        return cls(backend)
+
+    @classmethod
+    def folded(cls, backend: str | None) -> Observed | None:
+        return None if backend is None else cls(backend)
+
+    @classmethod
+    def idle(cls, word: str) -> Observed:
+        return cls(word)
+
+    @classmethod
+    def when(cls, ran: bool, backend: str, idle_word: str) -> Observed:
+        """The step's own backend when it ran, else the fixed `idle_word`."""
+        return cls(backend if ran else idle_word)
+
+
 def _rank(backend: str) -> int:
     return 2 if backend in COMPILED_BACKENDS else 1 if backend == ARROW_PYTHON else 0
 
 
-def record_observed(entry: dict[str, Any], backend: str | None) -> None:
+def record_observed(entry: dict[str, Any], observed: Observed | None) -> None:
     """The one writer of a column entry's `executed_backend` (a sentry pins it).
 
-    `backend` is what a lane saw run: the adapter's dispatch, a compiled call, or the Arrow work
-    of a call that made no compiled kernel. None means nothing ran and writes nothing, so an
-    unselected `when:` or a carried column never reports a backend. The strongest observation
+    `observed` is what a lane saw run (see `Observed`). None means nothing ran and writes
+    nothing, so an unselected `when:` or a carried column never reports a backend. The strongest observation
     wins (a compiled backend, then Arrow work in Python, then the oracle), so the result does
     not depend on the order of chunks, batches or tables; the oracle fills only an empty slot."""
-    if backend is None:
+    if observed is None:
         return
+    backend = observed.backend
     have = entry.get("executed_backend")
     if have is None or (_rank(backend), backend) > (_rank(have), have):
         entry["executed_backend"] = backend

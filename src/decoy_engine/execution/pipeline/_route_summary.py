@@ -296,16 +296,6 @@ def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecl
     return tuple(chunked)
 
 
-def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
-    """A split table that was not dispatched ran full frame on the pandas adapter.
-
-    `source_rows` of 0 means nothing ran; `None` (unknown) counts as not empty."""
-    return any(
-        t.get("dispatched") is False and t.get("source_rows") != 0
-        for t in _mappings(_block(metrics, "auto_chunk"), "tables")
-    )
-
-
 def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
     """The backends the adapter observed for the columns it masked, on any lane that ran it."""
     # What the adapter's dispatch point can record: the oracle, or the compiled kernel that drew.
@@ -323,10 +313,6 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
         if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
     }
     found |= _full_frame_backends(metrics)
-    # A record without `route_plan` predates `full_frame_backends`: guess from the split table
-    # entries. With the plan, the evidence block is the witness and a guess would only repeat it.
-    if "route_plan" not in metrics and _split_ran_pandas(metrics):
-        found.add(PANDAS_ORACLE)
     return tuple(sorted(found))
 
 

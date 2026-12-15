@@ -41,7 +41,7 @@ from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.declared_casting._boundary import plan_native_date_shapes
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, record_observed
+from decoy_engine.execution._operator_registry import PYTHON_SCALAR, Observed, record_observed
 from decoy_engine.execution.native import FpeChecksumContext, fpe_checksum_config_rejection
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import native_categorical
@@ -97,7 +97,7 @@ def _declined_entry(table: str, column: str, reason: str) -> dict[str, Any]:
         "path": PATH_KEY_DECLINED,
         "reason": reason,
     }
-    record_observed(entry, PYTHON_SCALAR)
+    record_observed(entry, Observed.step(PYTHON_SCALAR))
     return entry
 
 

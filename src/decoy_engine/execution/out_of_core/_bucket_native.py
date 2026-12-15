@@ -33,7 +33,12 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_PANDAS, RUST_COMPANION, record_observed
+from decoy_engine.execution._operator_registry import (
+    PYTHON_PANDAS,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution.native._bucket_perturb_ext import (
     native_bucket_perturb,
 )
@@ -108,7 +113,7 @@ class BucketColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, self.backend if ran else _NO_BACKEND_RAN)
+        record_observed(entry, Observed.when(ran, self.backend, _NO_BACKEND_RAN))
         if reason is not None:
             entry["reason"] = reason
         if self.counts_preserved:

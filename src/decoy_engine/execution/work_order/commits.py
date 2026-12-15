@@ -16,6 +16,7 @@ from decoy_engine._run_threads import kernel_witness
 from decoy_engine.execution._operator_registry import (
     PANDAS_ORACLE,
     RUST_POOL_SELECT,
+    Observed,
     record_observed,
 )
 from decoy_engine.execution.work_order.compile import WorkOrder
@@ -70,7 +71,7 @@ class WorkOrderRun:
         columns = []
         for (table, column), backend in self._backends.items():
             entry = {"table": table, "column": column}
-            record_observed(entry, backend)
+            record_observed(entry, Observed.dispatched(backend))
             columns.append(entry)
         return {"full_frame_backends": {"columns": columns}}
 

@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
@@ -117,7 +117,7 @@ class HashColumnDecision:
 
     @property
     def native(self) -> bool:
-        return self.backend == RUST_COMPANION
+        return self.backend == reg.RUST_COMPANION
 
     def entry(self) -> dict[str, Any]:
         ran = self.rows > 0
@@ -127,7 +127,7 @@ class HashColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, self.backend if ran else _NO_KERNEL_RAN)
+        reg.record_observed(entry, reg.Observed.when(ran, self.backend, _NO_KERNEL_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -394,7 +394,7 @@ class OocHashRun:
             decisions[column] = HashColumnDecision(
                 table_name,
                 column,
-                RUST_COMPANION if native else PYTHON_SCALAR,
+                reg.RUST_COMPANION if native else reg.PYTHON_SCALAR,
                 reason,
                 input_type,
             )
@@ -581,7 +581,7 @@ def _remap_entry(table: str, column: str, site: str, rows: int | None = None) ->
         "column": column,
         "path": "fk_remap",
     }
-    record_observed(entry, PYTHON_SCALAR)
+    reg.record_observed(entry, reg.Observed.step(reg.PYTHON_SCALAR))
     minted = {"python_rows": rows} if rows else {}
     return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
 

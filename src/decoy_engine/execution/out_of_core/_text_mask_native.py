@@ -32,7 +32,12 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
+from decoy_engine.execution._operator_registry import (
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution.native import executed_backend
 from decoy_engine.execution.native._kernels_scalar import native_text_mask
 from decoy_engine.execution.native._operator_config_rejections import text_mask_config_rejection
@@ -143,7 +148,7 @@ class TextMaskColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, backend if ran else _NO_BACKEND_RAN)
+        record_observed(entry, Observed.when(ran, backend, _NO_BACKEND_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry

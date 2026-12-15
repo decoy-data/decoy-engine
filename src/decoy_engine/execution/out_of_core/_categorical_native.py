@@ -27,7 +27,12 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
+from decoy_engine.execution._operator_registry import (
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution.native._categorical_ext import native_categorical
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
@@ -111,7 +116,7 @@ class CategoricalColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, self.backend if ran else _NO_BACKEND_RAN)
+        record_observed(entry, Observed.when(ran, self.backend, _NO_BACKEND_RAN))
         if reason is not None:
             entry["reason"] = reason
         return entry

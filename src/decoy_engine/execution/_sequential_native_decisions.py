@@ -14,7 +14,12 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons as reason_codes
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION, record_observed
+from decoy_engine.execution._operator_registry import (
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution._sequential_native_ops import (
     BUCKET_PERTURB,
     DATE_SHIFT,
@@ -83,7 +88,7 @@ class ColumnDecision:
             "column": self.column,
             "path": PATH_SCALAR,
         }
-        record_observed(entry, backend if ran else _NO_KERNEL_RAN)
+        record_observed(entry, Observed.when(ran, backend, _NO_KERNEL_RAN))
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
@@ -118,7 +123,7 @@ class RemapRecord:
             "column": self.column,
             "path": PATH_REMAP,
         }
-        record_observed(entry, backend)
+        record_observed(entry, Observed.step(backend))
         if self.reasons:
             entry["reason"] = self.reasons[0]
         return entry
