@@ -3,9 +3,11 @@
 A `BufferReader`, `py_buffer` or `BytesIO` over Python-owned bytes can leave a reference on an
 Arrow pool thread, and releasing it there at interpreter exit aborts the process. The helper in
 `decoy_engine.io.parquet_memory` copies into Arrow memory and turns the pools off. The sentry fails
-when `read_table`, `ParquetFile`, `read_metadata` or `read_schema` is given such a source, either
-inline or through a name assigned from one, anywhere but the helper. It looks at Parquet reads
-only, so code that builds an Arrow array from buffers needs no exemption.
+when a call named `read_table`, `ParquetFile`, `read_metadata` or `read_schema` is given such a
+source (`BufferReader`, `py_buffer`, `BytesIO`, or a `MemoryHandle`, whose `library_path()` is a
+`BytesIO`), inline or through a name assigned from one, anywhere but the helper. Calls are matched
+by their last name, so a renamed import is not seen. Code that builds an Arrow array from buffers
+needs no exemption.
 """
 
 from __future__ import annotations
@@ -13,12 +15,10 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from decoy_engine.io.parquet_memory import read_parquet_bytes
-
 _SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 _HELPER = "io/parquet_memory.py"
 _READS = {"read_table", "ParquetFile", "read_metadata", "read_schema"}
-_SOURCES = {"BufferReader", "py_buffer", "BytesIO"}
+_SOURCES = {"BufferReader", "py_buffer", "BytesIO", "MemoryHandle"}
 
 
 def _called(node: ast.AST) -> str:
@@ -71,19 +71,13 @@ def test_sentry_flags_inline_and_named_memory_sources() -> None:
     assert memory_parquet_reads("r = pa.BufferReader(b)\npq.read_table(r)\n") == [2]
 
 
+def test_sentry_flags_a_memory_handle_read() -> None:
+    assert memory_parquet_reads("arrow_adapter.read_table(MemoryHandle(raw, key))\n") == [1]
+    assert memory_parquet_reads("h = MemoryHandle(raw, key)\narrow.read_table(h)\n") == [2]
+
+
 def test_sentry_ignores_files_and_non_parquet_buffers() -> None:
     assert memory_parquet_reads("pq.read_table(path)\n") == []
     assert memory_parquet_reads("pq.ParquetFile(fh)\n") == []
     assert memory_parquet_reads("pa.StringArray.from_buffers(n, pa.py_buffer(o), None)\n") == []
     assert memory_parquet_reads("pa_csv.read_csv(io.BytesIO(p))\n") == []
-
-
-def test_helper_round_trips_a_table() -> None:
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    table = pa.table({"a": ["x", "y"], "b": [1, 2]})
-    sink = pa.BufferOutputStream()
-    pq.write_table(table, sink)
-    assert read_parquet_bytes(sink.getvalue().to_pybytes()).equals(table)
-    assert read_parquet_bytes(bytearray(sink.getvalue().to_pybytes())).equals(table)

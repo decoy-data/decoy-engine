@@ -2,7 +2,7 @@
 
 `read_table` defaults to `use_threads=True`; an Arrow worker then holds the Python-backed segment
 buffer and releases it on a dying thread at interpreter exit, which aborts the process after the
-output is complete. The sentry in `tests/unit/io/test_parquet_memory_sentry.py` keeps in-memory reads
+output is complete. The sentry in `tests/sentry/defects/test_in_memory_parquet_reads.py` keeps in-memory reads
 behind one helper; this regression test
 opens a vault in fresh interpreters, because the abort only shows at shutdown and only some of
 the time.
