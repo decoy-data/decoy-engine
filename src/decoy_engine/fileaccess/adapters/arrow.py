@@ -10,7 +10,6 @@ from typing import Any, TypeVar
 
 import pandas as pd
 import pyarrow as pa
-import pyarrow.dataset as pads
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
@@ -68,18 +67,37 @@ def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
     return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
 
 
-def _read_unique_table(path: str, columns: list[str] | None) -> pa.Table:
-    """`pq.read_table` after a footer check for a repeated field name anywhere in the file.
+_REPEATED_NAMES_REFUSAL = "the file has duplicate field names and cannot be read as a table"
 
-    The footer is read through the dataset layer, which `pq.read_table` also uses, so a missing
-    or malformed file fails with the same text as `read_table`. The explicit empty schema stops
-    the dataset from unifying the file's schema, which is where pyarrow refuses a repeated name
-    in its own text. That text differs between versions and can name the field, so the refusal
-    is decided here with a fixed text."""
-    (fragment,) = pads.dataset(path, format="parquet", schema=pa.schema([])).get_fragments()
-    if repeated_names(fragment.physical_schema.names):
-        raise pa.ArrowInvalid("the file has duplicate field names and cannot be read as a table")
-    return pq.read_table(path, **({} if columns is None else {"columns": columns}))
+
+def _footer_repeats_a_name(path: str) -> bool:
+    """True when the file's footer lists one field name twice. False for any file that cannot
+    be read at all, so the caller's own error is the one that surfaces."""
+    try:
+        return bool(repeated_names(pq.read_schema(path).names))
+    except (OSError, pa.ArrowException):
+        return False
+
+
+def _read_unique_table(path: str, columns: list[str] | None) -> pa.Table:
+    """`pq.read_table`, except a file with a repeated field name is refused with a fixed text.
+
+    `pq.read_table` runs first, so a missing or malformed file raises exactly what it raises on
+    the installed Arrow. Arrow's own refusal of a repeated name differs between versions and can
+    name the field, and Arrow 26 reads a projection that leaves the repeated name out. The
+    footer is therefore asked after a failed read and after any projected read; an unreadable
+    footer or a unique one leaves the original outcome as it is."""
+    try:
+        table = pq.read_table(path, **({} if columns is None else {"columns": columns}))
+    except pa.ArrowException as exc:
+        failure = exc
+    else:
+        if columns is not None and _footer_repeats_a_name(path):
+            raise pa.ArrowInvalid(_REPEATED_NAMES_REFUSAL)
+        return table
+    if _footer_repeats_a_name(path):
+        raise pa.ArrowInvalid(_REPEATED_NAMES_REFUSAL)
+    raise failure
 
 
 def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> pa.Table:
