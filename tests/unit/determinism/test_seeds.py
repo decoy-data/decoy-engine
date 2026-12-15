@@ -5,9 +5,12 @@ from __future__ import annotations
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.contracts.job_seed import DEFAULT_SEED
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
+    DeterminismError,
     fresh_seed,
+    resolve_generation_seed,
     resolve_seed,
     seed_bytes_to_int,
 )
@@ -45,11 +48,52 @@ def test_resolve_seed_refuses_every_other_width(width: int) -> None:
         resolve_seed(b"\x07" * width)
 
 
-def test_resolve_seed_draws_one_fresh_eight_byte_seed_for_none() -> None:
-    first, second = resolve_seed(None), resolve_seed(None)
-    assert len(first) == len(second) == 8
-    assert first != second
-    assert first != b"\x00" * 8
+def test_resolve_seed_refuses_none_with_seed_required() -> None:
+    """AT-15: the strict primitive never takes OS entropy for a missing seed."""
+    with pytest.raises(DeterminismError) as exc:
+        resolve_seed(None)
+    assert exc.value.code == reasons.runtime.SEED_REQUIRED
+    assert exc.value.code == "seed_required"
+
+
+def test_resolve_seed_none_never_reads_entropy(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    def boom(_n: int) -> bytes:
+        raise AssertionError("os.urandom was read")
+
+    monkeypatch.setattr(os, "urandom", boom)
+    with pytest.raises(DeterminismError):
+        resolve_seed(None)
+
+
+def test_resolve_generation_seed_gives_the_job_default_for_none() -> None:
+    """A missing generation seed is the job's default seed, zero, on every call."""
+    assert DEFAULT_SEED == 0
+    first, second = resolve_generation_seed(None), resolve_generation_seed(None)
+    assert first == second == b"\x00" * 8
+
+
+def test_resolve_generation_seed_spends_no_entropy(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    def boom(_n: int) -> bytes:
+        raise AssertionError("os.urandom was read")
+
+    monkeypatch.setattr(os, "urandom", boom)
+    assert resolve_generation_seed(None) == b"\x00" * 8
+
+
+def test_resolve_generation_seed_keeps_explicit_seeds_unchanged() -> None:
+    eight, thirty_two = b"\x01" * 8, bytes(range(32))
+    assert resolve_generation_seed(eight) is eight
+    assert resolve_generation_seed(thirty_two) is thirty_two
+
+
+@pytest.mark.parametrize("width", [0, 4, 9, 31, 33])
+def test_resolve_generation_seed_refuses_every_other_width(width: int) -> None:
+    with pytest.raises(ValueError):
+        resolve_generation_seed(b"\x07" * width)
 
 
 def test_fresh_seed_is_eight_bytes_of_entropy() -> None:
