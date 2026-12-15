@@ -130,7 +130,8 @@ def test_a_composite_reason_gives_the_registered_prefix_only() -> None:
 @pytest.mark.parametrize("reason", ["free text: with a colon", "not a code", None, 7])
 def test_an_unregistered_reason_never_reaches_a_transition(reason: Any) -> None:
     (t,) = completed_route_plan(_plan("mixed"), _metrics("full_frame", reason)).transitions
-    assert t.code == "unknown"
+    assert t.code == reasons.route.OTHER
+    assert reasons.find("route", t.code) is not None
 
 
 def test_no_execution_block_means_no_transition() -> None:

@@ -274,7 +274,8 @@ def test_a_fully_dispatched_split_has_no_full_frame_evidence(tmp_path: Path) -> 
 def test_a_single_table_lane_has_no_full_frame_evidence(tmp_path: Path) -> None:
     metrics = _single_chunked(tmp_path)[0].quality_metrics
     assert "full_frame_backends" not in metrics
-    assert route_summary(metrics).label.startswith("chunked")
+    # The legacy lane masks every column on pandas, so the backend word is fixed.
+    assert route_summary(metrics).label == "chunked (python)"
 
 
 def test_the_unified_slice_and_the_legacy_adapter_never_both_write_evidence(
@@ -291,3 +292,50 @@ def test_a_generated_table_and_an_empty_table_are_not_evidence(tmp_path: Path) -
     (tmp_path / "empty").mkdir()
     cfg, sources = _tables(tmp_path / "empty", {"a": mt.SMALL, "b": 0})
     assert {t for t, _ in _evidence(_metrics_of(cfg, sources))} == {"a"}
+
+
+def test_a_stored_transition_with_free_text_never_reaches_the_summary() -> None:
+    plan = {
+        "job_type": "both",
+        "route": "mixed",
+        "route_reason": "not a registered code",
+        "lane": None,
+        "transitions": [
+            {"from_route": "mixed", "to_route": "full_frame", "code": "mixed_runtime_declined:/p"},
+            {"from_route": "mixed", "to_route": "/private/input.csv", "code": "other"},
+            {"from_route": "mixed", "to_route": "full_frame", "code": "mixed_runtime_declined"},
+        ],
+    }
+    summary = route_summary({**_legacy(PYTHON), "route_plan": plan})
+    assert summary.transitions == (
+        {"from_route": "mixed", "to_route": "full_frame", "code": "mixed_runtime_declined"},
+    )
+    assert summary.planned_reason_code is None
+    assert summary.label == "full_frame (python), planned mixed: mixed_runtime_declined"
+
+
+def test_a_plan_naming_no_known_route_reads_as_absent() -> None:
+    plan = {"route": "/private/input.csv", "route_reason": "x", "lane": "x", "transitions": []}
+    summary = route_summary({**_legacy(PYTHON), "route_plan": plan})
+    assert (summary.planned_route, summary.lane, summary.transitions) == (None, None, ())
+
+
+def test_a_stream_run_has_no_full_frame_evidence(tmp_path: Path) -> None:
+    from decoy_engine.execution import run_pipeline
+    from decoy_engine.profile._readers import LazySource
+    from tests.unit.execution.run_stream import _support as rs
+
+    cfg, resident = _tables(tmp_path, {n: mt.BIG for n in "abc"})
+    lazy = {n: LazySource(tmp_path / f"{n}.parquet") for n in resident}
+    sink, _ = rs.real_sink(tmp_path)
+    result = run_pipeline(
+        cfg,
+        sources=lazy,
+        sink=sink,
+        engine_version=sc.ENGINE_VERSION,
+        execution_mode="stream",
+        chunk_size_rows=5,
+        native_threads=1,
+    )
+    assert "full_frame_backends" not in result.quality_metrics
+    assert (route_summary(result.quality_metrics).label or "").startswith("chunked")

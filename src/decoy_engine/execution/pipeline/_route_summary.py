@@ -27,6 +27,7 @@ from decoy_engine.execution.pipeline._route_plan import (
     final_lane,
     native_state,
     read_route_plan,
+    registered_reason_code,
     route_label,
 )
 from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN, route_name
@@ -417,7 +418,7 @@ def route_summary(
         compiled_kernel_ran=kernel_ran,
         backend_mix=mix,
         planned_route=None if plan is None else route_name(plan.route, plan.lane),
-        planned_reason_code=None if plan is None else plan.route_reason.partition(":")[0] or None,
+        planned_reason_code=None if plan is None else registered_reason_code(plan.route_reason),
         lane=None if plan is None else plan.lane,
         transitions=tuple(asdict(t) for t in planned_transitions),
         label=route_label(route_name(route), mix, planned_transitions),

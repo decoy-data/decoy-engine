@@ -489,3 +489,5 @@ def test_default_runs_stamp_nothing_new(
     # Whatever else is present is the route's own evidence, on its admitted shape only.
     assert set(metrics) <= {"execution", "route_plan"} | own_evidence
     assert "route_plan" in metrics
+    if route == "full_frame":  # the slice records its nodes, the legacy adapter its own backend
+        assert ("full_frame_backends" in metrics) != ("unified_slice_activation" in metrics)

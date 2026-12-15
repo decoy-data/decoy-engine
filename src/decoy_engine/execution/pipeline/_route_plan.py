@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
-from decoy_engine.run_result._route_names import LANE_CHUNKED, ROUTE_UNKNOWN, route_name
+from decoy_engine.run_result._route_names import (
+    LANE_CHUNKED,
+    ROUTE_AUTO_CHUNK,
+    ROUTE_NAMES,
+    route_name,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -33,6 +38,7 @@ __all__ = [
     "native_state",
     "planned_lane",
     "read_route_plan",
+    "registered_reason_code",
     "route_label",
     "stamp_route_plan",
 ]
@@ -42,6 +48,8 @@ __all__ = [
 NATIVE_STATE_VOCABULARY: str = "backend"
 
 _TRANSITION_KEYS: Final = ("from_route", "to_route", "code")
+# The layer-1 routes a plan can start on, with the chunked alias `route_summary` uses.
+_PLAN_ROUTES: Final = ROUTE_NAMES | {ROUTE_AUTO_CHUNK}
 # `backend_mix` as a reader says it: the engine's `compiled` is the word `native`.
 _BACKEND_WORD: Final = {
     "compiled": "native",
@@ -126,11 +134,12 @@ def _transition_code(reason: object) -> str:
 
     The mixed fallback records ``mixed_runtime_declined:<decline>``. Only the registered prefix
     is kept: the suffix is free text for a reader of the run log, never a field. A reason that is
-    not registered reads ``unknown``, so no unregistered text reaches the plan."""
+    not registered reads ``other``, a registered route code, so no unregistered text reaches the
+    plan."""
     if not isinstance(reason, str):
-        return ROUTE_UNKNOWN
+        return reasons.route.OTHER
     prefix = reason.partition(":")[0]
-    return prefix if reasons.find("route", prefix) is not None else ROUTE_UNKNOWN
+    return prefix if reasons.find("route", prefix) is not None else reasons.route.OTHER
 
 
 def completed_route_plan(plan: RoutePlan, quality_metrics: Mapping[str, Any]) -> RoutePlan:
@@ -159,7 +168,7 @@ def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
     chunk fields are not stamped there, so they read as absent. A malformed transition entry
     reads as absent."""
     block = quality_metrics.get("route_plan")
-    if not isinstance(block, Mapping) or not isinstance(block.get("route"), str):
+    if not isinstance(block, Mapping) or block.get("route") not in _PLAN_ROUTES:
         return None
     stamped_route_reason = block.get("route_reason")
     if not isinstance(stamped_route_reason, str):
@@ -169,17 +178,35 @@ def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
     found = [
         RouteTransition(*(e[k] for k in _TRANSITION_KEYS))
         for e in (entries if isinstance(entries, (list, tuple)) else ())
-        if isinstance(e, Mapping) and all(isinstance(e.get(k), str) for k in _TRANSITION_KEYS)
+        if isinstance(e, Mapping) and _is_transition(e)
     ]
     return RoutePlan(
         job_type=job if isinstance(job, str) else "",
         route=block["route"],
         route_reason=stamped_route_reason,
-        lane=lane if isinstance(lane, str) else None,
+        lane=LANE_CHUNKED if lane == LANE_CHUNKED else None,
         chunk_class=None,
         chunk_class_reason=None,
         transitions=tuple(found),
     )
+
+
+def _is_transition(entry: Mapping[str, Any]) -> bool:
+    """A stamped transition whose routes are route names and whose code is a registered code.
+
+    The summary is public and reads any metrics mapping, so a stored entry is checked here
+    rather than trusted: free text never reaches a label."""
+    return (
+        entry.get("from_route") in ROUTE_NAMES
+        and entry.get("to_route") in ROUTE_NAMES
+        and reasons.find("route", entry.get("code")) is not None
+    )
+
+
+def registered_reason_code(route_reason: str) -> str | None:
+    """The registered route code at the front of a route reason, or None when it names none."""
+    prefix = route_reason.partition(":")[0]
+    return prefix if reasons.find("route", prefix) is not None else None
 
 
 def route_label(
