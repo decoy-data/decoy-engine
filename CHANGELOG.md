@@ -9,6 +9,81 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.17] - 2026-12-15
+
+### Breaking for consumers
+
+- `resolve_seed` refuses a missing seed with `seed_required`; composite `generate_bundle` and `build_pool`, `PoolAdapter.generate_batch`, `FakerAdapter.generate_batch` and `MimesisAdapter.generate_batch` with no seed use the default seed zero
+- `run_mask_pipeline_chunked` and `run_pipeline` with `execution_mode="stream"` refuse a foreign-key pair of `decimal32`, `decimal64`, differently sized decimal or differently typed aware timestamp keys; declare the same type on both key columns.
+- a top-level masking `faker` rule outside a composite group now uses the mask key and its source value when `deterministic` is omitted and the mode is omitted or `reuse`, so its output changes and it needs the mask secret; set `deterministic: false` to keep the position draw. A value-keyed `faker` rule also builds its pool without its namespace, so an explicit `deterministic: true` rule with a namespace gets different values too. The testflight job `a_healthcare_claims` is re-recorded for this reason.
+- the reason code `route.legacy_lane` is now `route.dispatcher_off`, and `safe_output.legacy_withheld` is now `safe_output.unchecked_withheld`.
+- `records.build` of an `evidence` record refuses an inner `cli-local-1` tag from this engine on, so the CLI pin must move with its F3 change
+
+### Changed (unseeded generation is deterministic, MASK-VALUE-KEYED S1, 2026-12-14)
+
+A composite spec with no seed, and a `generate_batch` call with no seed on PoolAdapter, FakerAdapter or MimesisAdapter, now give the same values as an explicit seed of zero. Before, each call drew a fresh seed from the operating system. For fresh values, set `determinism: fresh` in config or pass `seed=fresh_seed()` in the library. A new helper, `resolve_generation_seed`, applies this default in one place. `resolve_seed(None)` now raises `runtime/seed_required` (new reason code) so no masking draw can take OS entropy by accident.
+
+The six composite factories (address, city_state_zip, custom, name_email, person, provider) no longer keep a pool between calls, so a changed slot config shows in the next call.
+
+The new acceptance harness, `tests/acceptance/mask_value_keyed/`, holds the case registry and one delivery checkpoint (`run_case`) for the value-keyed masking row. Cells that fail on the base are strict expected failures; each later slice removes its own.
+
+### Fixed (keyed `faker` default, KEY-ONE E3 review, 2026-12-12)
+
+- A `faker` column over non-null floats or timezone-naive timestamps no longer fails under the value-keyed default. One boundary, `faker_key_bytes`, decides faker key bytes for every draw, the pool draw and the uuid draw. An integral float of any size keys like the integer (-0.0 is 0), any other float as `FF 01` plus its binary64 bytes, and a naive timestamp as `FF 02` plus its epoch nanoseconds. The tags cannot start any text, bool or integer key, so no real value aliases them. The hash strategies still refuse both types. These keys never reached a release.
+- Text keys are normalized with pinned Unicode 17.0.0 data (new dependency `unicodedata2==17.0.1`) on the Python route, the version the native companion already uses. Before, text with characters newer than the interpreter's Unicode version, such as U+105D2 U+0307, got a different fake on each route. This changes `hash` and other text-keyed output only for such characters.
+- An orphan foreign key under `orphan_policy: remap` is masked from its own value, so its fake does not change when a parent row with that key appears. That holds for a declared set of key type pairs: bool with bool, any integer width with any integer width, float32 or float64 with either, string or large string with either, naive timestamps of any unit, and identical zone-aware timestamp, date32 or decimal128 types. Every other pair is refused before a row is read with `out_of_core_fk_key_dtype_unsupported` on every route; its message names the two columns and types, never a value. This changes the sequential and pandas routes, which used to run bool with int, int with float, and decimal with int or float. On the out-of-core route an orphan boolean under a boolean parent is keyed as a boolean, not folded to the integer 1, so that output changes for any parent strategy, `hash` included.
+- The default namespace `<table>.<column>` escapes a dot or backslash inside a name, so table `sales.eu` with column `name` and table `sales` with column `eu.name` no longer share a namespace. Names without those characters keep their namespace.
+- A key column that mixes classes (a naive and a zone-aware datetime, a bool and an integer, text and a number) is refused with `runtime/key_column_mixed_types`, with or without the native companion, instead of being keyed by its first value. `derive_validated_indices` without a `kernel` accepts only an Arrow array of a type the compiled kernel admits, on both installs.
+- The key pair check now runs at one choke point that both orphan-mint paths require. It judges the types after any declared cast, for every parent of a child with several parents. A missing parent type is refused as `orphan_remap_parent_missing`. `run()` also refuses when a remap parent table is missing from the sources, instead of minting without it. There is no early check: the refusal comes when the child table reaches its join, never before a table is read twice. A one-shot source loader is read once per table.
+- A refusal at the join leaves the child table unwritten, and a `TransactionalSink` publishes nothing. A plain callable sink may already hold the parent tables, as it does for `orphan_policy: fail`. This replaces the earlier rule of zero sink calls before the refusal.
+- The module-level `run_sequential` and the physical driver are internal entry points. Called outside `run_pipeline`, they refuse an unpaired key at the choke only, after the parent table is written. The result is a refusal, never a wrong value.
+- A zone-aware timestamp held in an object column is keyed through the reference path with its full nanosecond value, so the native kernel and the reference agree.
+- Chunked and stream foreign-key keys follow the same pair rule as every other route. A `decimal32` or `decimal64` key, a decimal pair with different precision, and an aware timestamp pair with a different unit or zone are now refused with `chunked_fk_child_key_dtype_mismatch` at compile time, or `chunked_fk_declared_dtype_mismatch` when a chunk's real type differs from the declared one. Declare the same `decimal128` or timestamp type on both columns.
+- `StrategyContext.source_schemas` is keyword-only, so positional callers of the exported constructor are unchanged.
+- On the out-of-core route a `float`/`int`, `float`/`decimal` or naive/aware timestamp key pair is refused by the key-hashing check of the parent column before any output, with `float_canonicalization_unsupported` or `timezone_naive_datetime`, not with `out_of_core_fk_key_dtype_unsupported`. Nothing is published.
+
+### Changed (masking `faker` is keyed by value by default, KEY-ONE E3, 2026-12-11)
+
+A masking `faker` rule that omits `deterministic` (with `cardinality_mode` omitted or `reuse`, outside a `coherent_with` group, not a `nested` child) now draws by its source value from the mask key. Equal source values give equal fake values in every row order, subset and route. With no mask secret the run refuses with `keyed_strategy_requires_secret` before any source is read. A rule with no `namespace` gets the namespace bound by a `namespaces:` block or relationship, else `<table>.<column>`; the same default now covers an explicit `deterministic: true` and `allow_collisions: true` on `faker`, which were refused before. `deterministic: false`, `unique`, `match_source_cardinality`, `scale_source_cardinality`, composite groups, `nested` children, every other strategy and generation keep their bytes. `config/_pipeline.py` writes the default into the validated config, and the new `decoy_engine.contracts.value_keyed` module holds the one resolver that the pre-validation secret walk shares. The fingerprints of `a_healthcare_claims` and `a_healthcare_claims.data` move; no determinism golden moves.
+
+The keyed pick is cheaper for repeated and wide inputs. A value-keyed rule builds one pool per provider, locale, config and size and keys only the pick by namespace, so a table with 20 `faker` columns builds one pool, not 20. The compiled index kernel hashes each distinct string or integer value once per batch, and the native companion reuses one scratch buffer per row range and skips the normalizer for text that is already NFC. The companion change needs a new `decoy-engine-native` build to take effect; the Python path is unchanged without it.
+
+### Added (experimental `RunTuning` for the `run_pipeline` rollout switches, PRE-FREEZE E2a, 2026-12-13)
+
+`decoy_engine.RunTuning` is a frozen options object with the six rollout switches: `chunked_dispatcher`, `multi_table_dispatch`, `unified_slice`, `byte_estimate_routing`, `probe_routing` and `resident_fallback`. `run_pipeline` takes it as the new keyword `tuning`. The six old keywords still work. Passing `tuning` together with an old keyword set away from its default raises `TypeError` and names the keyword. `RunTuning` is in the experimental tier.
+
+### Changed (reason codes renamed, PRE-FREEZE E1, 2026-12-13)
+
+A run with the chunked dispatcher turned off now reports `route/dispatcher_off` where it reported `route/legacy_lane`. The older log line placeholder code `safe_output/legacy_withheld` is now `safe_output/unchecked_withheld`. Both old codes stay in the reason registry as tombstones that name their replacement, so saved evidence that carries them still reads.
+
+### Added (own-value draw helpers, NO-OWN-VALUE S0c, 2026-12-13)
+
+`keyed_slots` and `nth_allowed_slot` in `decoy_engine.generation.pool`: a keyed draw over a replacement set that takes a second keyed draw when the first pick is the row's own source value. Small sets are checked against the pair rules first and refused with the S0b reasons when they disagree. Nothing calls them yet, so no output changes.
+
+### Changed (the evidence record writes `cli-evidence/v1`, PRE-FREEZE E4b, 2026-12-13)
+
+The `evidence` record kind stamps `cli-evidence/v1` on new records. Records already stored under `cli-local-1` keep their bytes and ids, still decode, and still export with paths stripped, because the kind lists `cli-local-1` as an exact read alias. The manifest's own `schema_version` must match the tag on the envelope, so a new record carries `cli-evidence/v1` in both places. An engine older than this change does not read a `cli-evidence/v1` record, so the CLI and platform pins move together with this release. A `cli-evidence/v1` or `cli-local-1` manifest with no statement `schema` is still reported as unsigned legacy evidence. A new compat corpus entry holds the `cli-evidence/v1` manifest and one stored `cli-local-1` record with its original id and digest.
+
+### Added (record kinds can read older schema tags, PRE-FREEZE E4a, 2026-12-13)
+
+A record kind can list exact older payload tags it still reads (`KindSpec.read_aliases`). An aliased record decodes with the kind's current read model and is stripped in a default export instead of withheld. Any other tag is refused as before. No kind lists an alias yet and no write tag changes.
+
+### Changed (the 1.x contract notice, PRE-FREEZE D-E, 2026-12-13)
+
+`docs/compatibility-contract.md` gains section 3.7, the 1.x notice. It lists what can change in 1.x: the per-route metrics blocks are not a stable contract, the reported route value may change (`chunked` may be added, `mixed` may be removed), and a new `when:` function uses call syntax and adds no reserved word. It also lists what stays: the nine held `when:` words stay reserved and case-sensitive, and `execution_mode="sequential"` is deprecated but still supported. The two exit-code lines now point to the CLI exit-code table, and the evidence payload text names `cli-evidence/v1` with `cli-local-1` as an exact read alias. Docs only; no behavior changes.
+
+### Added (own-value run refusals, NO-OWN-VALUE S0b, 2026-12-13)
+
+Three pending runtime reasons for masking draws that would deliver the row's own source value or have no other value to deliver: `runtime/own_value_no_alternative`, `runtime/own_value_forced_swap` and `runtime/own_value_comparison_unproven`. Each message names the table and column and nothing from the data. A run raises them before delivery and before a second draw. Nothing raises them yet.
+
+### Changed (shared own-value identity helpers, NO-OWN-VALUE S0a, 2026-12-13)
+
+The leakage check's cell comparison and cell reader moved to one internal module that later own-value slices share. The leakage check gives the same results as before. No public API changes.
+
+### Fixed (subset preflight no longer prints key categories, AE-PREFLIGHT-DTYPE, 2026-12-13)
+
+Subset preflight refusals for float keys and key type mismatches named the full column type. For an Enum or a fixed-category Categorical key, that text listed the categories, which are cell values. The messages now name the type family only, for example `Enum`.
+
 ## [0.28.16] - 2026-12-13
 
 ### Fixed (post-run leak scans see rows a declared-type quarantine dropped, POST-CHECK-FIX-B, 2026-12-12)

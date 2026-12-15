@@ -19,5 +19,5 @@ INVALID = _d(
 UNCHECKED_WITHHELD = _d(
     "unchecked_withheld",
     "Older log lines were withheld because their text was not checked.",
-    since=UNRELEASED,
+    since="1.44.0",
 )
