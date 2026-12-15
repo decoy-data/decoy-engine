@@ -19,6 +19,8 @@ one) cannot hide behind three callers that all happen to pass the same one.
 
 from __future__ import annotations
 
+from decoy_engine._opaque import OpaqueBox
+from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
 from decoy_engine.generation.pool._runtime_pool_size import DEFAULT_POOL_SIZE
@@ -84,8 +86,10 @@ def _resolve(
         plan_pool_size=plan_pool_size,
         namespace=namespace,
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed),
+        deterministic=False,
         cfg=cfg,
-    )
+    )[:4]
 
 
 # ---------------------------------------------------------------------------
@@ -261,3 +265,48 @@ def test_absent_pool_size_everywhere_falls_back_to_the_shared_default() -> None:
         cfg={},
     )
     assert actual[0] == DEFAULT_POOL_SIZE
+
+
+_MASK_KEY = bytes(range(32))
+
+
+def _full(*, job_seed: bytes, key: bytes, deterministic: bool) -> tuple:
+    return resolve_faker_pool_identity(
+        builder=_builder(),
+        provider="person_first_name",
+        plan_pool_size=40,
+        namespace=None,
+        job_seed=job_seed,
+        key_box=OpaqueBox(key),
+        deterministic=deterministic,
+        cfg={},
+    )
+
+
+def test_a_value_keyed_rule_builds_from_the_mask_key_not_the_job_seed() -> None:
+    """The build seed is `derive(mask_key, "faker/pool-build", b"")[:8]`: the job seed never
+    reaches the pool identity or the pool values of a value-keyed rule."""
+    one = _full(job_seed=(1).to_bytes(8, "big"), key=_MASK_KEY, deterministic=True)
+    two = _full(job_seed=(2).to_bytes(8, "big"), key=_MASK_KEY, deterministic=True)
+    other_key = _full(job_seed=(1).to_bytes(8, "big"), key=bytes(32), deterministic=True)
+    assert one[3] == two[3]
+    assert one[4].open()[0] == two[4].open()[0] == derive(_MASK_KEY, "faker/pool-build", b"")[:8]
+    assert one[3] != other_key[3]
+
+
+def test_a_position_rule_still_builds_from_the_job_seed() -> None:
+    job_seed = (3).to_bytes(8, "big")
+    resolved = _full(job_seed=job_seed, key=_MASK_KEY, deterministic=False)
+    assert resolved[4].open()[0] == job_seed
+    other = _full(job_seed=(4).to_bytes(8, "big"), key=_MASK_KEY, deterministic=False)
+    assert resolved[3] != other[3]
+
+
+def test_the_identity_holds_neither_the_mask_key_nor_the_build_seed() -> None:
+    resolved = _full(job_seed=(5).to_bytes(8, "big"), key=_MASK_KEY, deterministic=True)
+    build_seed = resolved[4].open()[0]
+    assert build_seed not in resolved[3]
+    text = repr(resolved[3]) + repr(resolved[4])
+    assert repr(build_seed) not in text
+    assert repr(_MASK_KEY) not in text
+    assert _MASK_KEY not in resolved[3]

@@ -26,6 +26,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
 from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
@@ -103,6 +104,7 @@ def _context(registry, *, max_pool_bytes=64 * 1024 * 1024, builder=None):
     return OocFakerPoolContext(
         registry=registry,
         job_seed=_JOB_SEED,
+        key_box=OpaqueBox(_JOB_SEED),
         max_pool_bytes=max_pool_bytes,
         builder=builder,
     )
@@ -111,7 +113,7 @@ def _context(registry, *, max_pool_bytes=64 * 1024 * 1024, builder=None):
 def test_one_build_across_many_batches(registry):
     builder = _CountingPoolBuilder(registry)
     ctx = _context(registry, builder=builder)
-    prepared = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=_CFG)
+    prepared = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=_CFG)
 
     pools = [ctx.get_pool(prepared) for _ in range(5)]  # five simulated batches
 
@@ -126,8 +128,8 @@ def test_one_build_across_many_batches(registry):
 def test_identical_identity_shares_one_pool(registry):
     builder = _CountingPoolBuilder(registry)
     ctx = _context(registry, builder=builder)
-    p1 = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
-    p2 = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    p1 = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    p2 = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
 
     assert p1.identity == p2.identity
     pool1 = ctx.get_pool(p1)
@@ -150,7 +152,12 @@ def test_distinct_inputs_give_distinct_identity(registry, mutate):
     # across every dimension (provider/namespace/locale/config) with no
     # dependence on whether the changed provider or locale can actually be built.
     ctx = _context(registry)
-    base_kwargs = {"provider": _PROVIDER, "namespace": "ns", "cfg": dict(_CFG)}
+    base_kwargs = {
+        "deterministic": False,
+        "provider": _PROVIDER,
+        "namespace": "ns",
+        "cfg": dict(_CFG),
+    }
     changed_kwargs = {**base_kwargs, **mutate}
     base = ctx.prepare(**base_kwargs)
     changed = ctx.prepare(**changed_kwargs)
@@ -162,8 +169,8 @@ def test_distinct_identities_build_separately(registry):
     # pools build safely; two distinct identities must each build and be cached.
     builder = _CountingPoolBuilder(registry)
     ctx = _context(registry, builder=builder)
-    a = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
-    b = ctx.prepare(provider=_PROVIDER, namespace="other_ns", cfg=dict(_CFG))
+    a = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    b = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="other_ns", cfg=dict(_CFG))
     assert a.identity != b.identity
     ctx.get_pool(a)
     ctx.get_pool(b)
@@ -174,13 +181,17 @@ def test_distinct_identities_build_separately(registry):
 def test_second_context_has_independent_state(registry):
     builder1 = _CountingPoolBuilder(registry)
     ctx1 = _context(registry, builder=builder1)
-    prepared1 = ctx1.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    prepared1 = ctx1.prepare(
+        deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)
+    )
     ctx1.get_pool(prepared1)
     assert builder1.build_calls == 1
 
     builder2 = _CountingPoolBuilder(registry)
     ctx2 = _context(registry, builder=builder2)
-    prepared2 = ctx2.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    prepared2 = ctx2.prepare(
+        deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)
+    )
     ctx2.get_pool(prepared2)
     # A fresh context rebuilds; it does not read ctx1's pools.
     assert builder2.build_calls == 1
@@ -195,7 +206,7 @@ def test_reservation_refused_before_provider_allocation(registry):
     # A 1-byte allowance cannot hold any pool: the lower-bound check must
     # refuse before the provider is ever allocated.
     ctx = _context(registry, max_pool_bytes=1, builder=builder)
-    prepared = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    prepared = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
 
     with pytest.raises(ExecutionError) as exc:
         ctx.get_pool(prepared)
@@ -207,7 +218,9 @@ def test_reservation_refused_before_provider_allocation(registry):
 def test_w1b_a_huge_pool_size_is_refused_before_any_build(registry):
     builder = _CountingPoolBuilder(registry)
     ctx = _context(registry, builder=builder)
-    prepared = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg={"pool_size": 10**9})
+    prepared = ctx.prepare(
+        deterministic=False, provider=_PROVIDER, namespace="ns", cfg={"pool_size": 10**9}
+    )
     with pytest.raises(ExecutionError) as exc:
         ctx.get_pool(prepared)
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
@@ -222,7 +235,9 @@ def test_w1b_the_floor_is_the_real_cpython_str_cost_not_four_bytes(registry):
     # real floor (about 28 MB), so the refusal must come before any build.
     builder = _CountingPoolBuilder(registry)
     ctx = _context(registry, max_pool_bytes=8 * 1024 * 1024, builder=builder)
-    prepared = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg={"pool_size": 500_000})
+    prepared = ctx.prepare(
+        deterministic=False, provider=_PROVIDER, namespace="ns", cfg={"pool_size": 500_000}
+    )
     with pytest.raises(ExecutionError) as exc:
         ctx.get_pool(prepared)
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
@@ -235,13 +250,17 @@ def test_a_pool_that_measures_over_the_allowance_is_dropped_after_the_build(regi
     builder = _FixedWidthPoolBuilder(registry, width=100)
     probe = _context(registry, builder=builder)
     measured = measured_pool_bytes(
-        probe.get_pool(probe.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        probe.get_pool(
+            probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     )
     assert construction_floor(_CFG["pool_size"], strings=True) < measured - 1
     builder.build_calls = 0
     ctx = _context(registry, max_pool_bytes=measured - 1, builder=builder)
     with pytest.raises(ExecutionError) as exc:
-        ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        ctx.get_pool(
+            ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert builder.build_calls == 1
     assert (ctx.builds, ctx.pool_count, ctx.reserved_bytes) == (0, 0, 0)
@@ -255,7 +274,9 @@ def test_w1d_the_construction_peak_guard_runs_before_the_build(registry):
     builder = _FixedWidthPoolBuilder(registry, width=6)
     probe = _context(registry, builder=builder)
     measured = measured_pool_bytes(
-        probe.get_pool(probe.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        probe.get_pool(
+            probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     )
     floor = construction_floor(size, strings=True)
     assert measured < floor
@@ -263,14 +284,16 @@ def test_w1d_the_construction_peak_guard_runs_before_the_build(registry):
 
     ctx = _context(registry, max_pool_bytes=floor - 1, builder=builder)
     with pytest.raises(ExecutionError) as exc:
-        ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        ctx.get_pool(
+            ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert builder.build_calls == 0
     assert (ctx.builds, ctx.pool_count, ctx.reserved_bytes) == (0, 0, 0)
 
     # At the floor itself the build is allowed.
     ok = _context(registry, max_pool_bytes=floor, builder=builder)
-    ok.get_pool(ok.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+    ok.get_pool(ok.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
     assert builder.build_calls == 1
 
 
@@ -287,14 +310,18 @@ def test_w1e_a_pool_of_ints_that_fits_is_admitted_and_a_string_pool_over_budget_
 
     ints = _FixedWidthPoolBuilder(registry, width=0, ints=True)
     ctx = _context(registry, max_pool_bytes=allowance, builder=ints)
-    pool = ctx.get_pool(ctx.prepare(provider=int_provider, namespace="ns", cfg=dict(_CFG)))
+    pool = ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=int_provider, namespace="ns", cfg=dict(_CFG))
+    )
     assert ints.build_calls == 1
     assert measured_pool_bytes(pool) <= allowance
 
     strings = _FixedWidthPoolBuilder(registry, width=6)
     sctx = _context(registry, max_pool_bytes=allowance, builder=strings)
     with pytest.raises(ExecutionError) as exc:
-        sctx.get_pool(sctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        sctx.get_pool(
+            sctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert strings.build_calls == 0
 
@@ -312,15 +339,21 @@ def test_w1f_the_floor_follows_the_resolved_adapter_not_the_provider_name(regist
     ) // 2
 
     swapped = swap_adapter_registry(CountingAdapter(lambda i: 1000 + i))
-    ctx = OocFakerPoolContext(registry=swapped, job_seed=_JOB_SEED, max_pool_bytes=allowance)
-    pool = ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+    ctx = OocFakerPoolContext(
+        registry=swapped, job_seed=_JOB_SEED, key_box=OpaqueBox(_JOB_SEED), max_pool_bytes=allowance
+    )
+    pool = ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )
     assert ctx.builds == 1
     assert measured_pool_bytes(pool) <= allowance
 
     stock_builder = _CountingPoolBuilder(registry)
     stock = _context(registry, max_pool_bytes=allowance, builder=stock_builder)
     with pytest.raises(ExecutionError) as exc:
-        stock.get_pool(stock.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+        stock.get_pool(
+            stock.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert stock_builder.build_calls == 0
 
@@ -340,7 +373,9 @@ def test_the_ledger_and_the_cache_charge_the_same_bytes_for_long_strings(registr
     builder = _FixedWidthPoolBuilder(registry, width=30)
     budget = construction_floor(size, strings=True)
     ctx = _context(registry, max_pool_bytes=budget, builder=builder)
-    pool = ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+    pool = ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )
     assert ctx.reserved_bytes == measured_pool_bytes(pool)
     assert ctx._cache.stats().bytes_used == ctx.reserved_bytes
     assert ctx.pool_count == 1
@@ -352,7 +387,7 @@ def test_a_second_pool_the_ledger_admits_is_not_evicted_by_the_cache(registry):
     one = measured_pool_bytes(
         _context(registry, builder=builder).get_pool(
             _context(registry, builder=builder).prepare(
-                provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)
+                deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)
             )
         )
     )
@@ -361,7 +396,11 @@ def test_a_second_pool_the_ledger_admits_is_not_evicted_by_the_cache(registry):
     builder.build_calls = 0
     ctx = _context(registry, max_pool_bytes=budget, builder=builder)
     for namespace in ("ns", "ns2"):
-        ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace=namespace, cfg=dict(_CFG)))
+        ctx.get_pool(
+            ctx.prepare(
+                deterministic=False, provider=_PROVIDER, namespace=namespace, cfg=dict(_CFG)
+            )
+        )
     assert builder.build_calls == 2
     assert ctx.pool_count == 2
     assert ctx._cache.stats().evictions == 0
@@ -372,17 +411,22 @@ def test_pool_bytes_bounded_by_allowance_not_row_count(registry):
     # bound is the allowance, independent of any batch size.
     builder = _FixedWidthPoolBuilder(registry, width=100)
     probe = _context(registry, builder=builder)
-    first = probe.get_pool(probe.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+    first = probe.get_pool(
+        probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )
     one_pool = measured_pool_bytes(first)
     ctx = OocFakerPoolContext(
         registry=registry,
         job_seed=_JOB_SEED,
+        key_box=OpaqueBox(_JOB_SEED),
         max_pool_bytes=one_pool,
         builder=builder,
     )
-    ctx.get_pool(ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))  # fits exactly
+    ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )  # fits exactly
     assert ctx.reserved_bytes == one_pool
-    other = ctx.prepare(provider=_PROVIDER, namespace="ns2", cfg=dict(_CFG))
+    other = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns2", cfg=dict(_CFG))
     with pytest.raises(ExecutionError) as exc:
         ctx.get_pool(other)
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
@@ -392,7 +436,7 @@ def test_pool_bytes_bounded_by_allowance_not_row_count(registry):
 def test_invalid_pool_size_rejected(registry):
     ctx = _context(registry)
     with pytest.raises(ExecutionError) as exc:
-        ctx.prepare(provider=_PROVIDER, namespace="ns", cfg={"pool_size": 0})
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg={"pool_size": 0})
     assert exc.value.code == "out_of_core_faker_pool_size_invalid"
 
 
@@ -400,7 +444,7 @@ def test_context_pool_matches_direct_builder(registry):
     """The context must not alter pool construction: the pool it builds for an
     identity is byte-identical to one PoolBuilder builds directly."""
     ctx = _context(registry)
-    prepared = ctx.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    prepared = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
     ctx_pool = ctx.get_pool(prepared)
 
     direct = PoolBuilder(registry).build(
@@ -419,9 +463,12 @@ def test_distinct_job_seed_distinct_pool(registry):
     builder = _CountingPoolBuilder(registry)
     ctx1 = _context(registry, builder=builder)
     ctx2 = OocFakerPoolContext(
-        registry=registry, job_seed=_OTHER_SEED, max_pool_bytes=64 * 1024 * 1024
+        registry=registry,
+        job_seed=_OTHER_SEED,
+        key_box=OpaqueBox(_OTHER_SEED),
+        max_pool_bytes=64 * 1024 * 1024,
     )
-    p1 = ctx1.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
-    p2 = ctx2.prepare(provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    p1 = ctx1.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    p2 = ctx2.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
     # job_seed enters the pool seed, so the identity differs across runs.
     assert p1.identity != p2.identity

@@ -67,6 +67,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
 from decoy_engine.execution.native._dispatch import (
@@ -298,7 +299,9 @@ def test_criterion2_partition_invariance_across_batch_boundaries(
 def test_criterion2_de02_seam_holds_for_frozen_c1_recipe() -> None:
     config, patients, _observations = _tier_tables(_PARITY_N_ROWS)
 
-    # mask_key re-keys SELECTION only: same pool identity, different output.
+    # S1b (MASK-VALUE-KEYED, 2026-12-14; docs/compatibility-contract.md): a value-keyed
+    # faker pool is built from `derive(mask_key, "faker/pool-build")`, so a new mask key
+    # gives a new pool identity and different output.
     cache_a = PoolCache()
     out_a, ev_a, _ = _run_native_table(
         config, patients, "patients", 2_500, mask_key=_bench.FIXED_MASK_KEY, pool_cache=cache_a
@@ -310,11 +313,11 @@ def test_criterion2_de02_seam_holds_for_frozen_c1_recipe() -> None:
     )
     assert ev_a.native_admitted is True
     assert ev_b.native_admitted is True
-    assert set(cache_a._entries) == set(cache_b._entries)
+    assert set(cache_a._entries) != set(cache_b._entries)
     assert out_a.column("FIRST").to_pylist() != out_b.column("FIRST").to_pylist()
 
-    # job_seed re-keys the POOL BUILD: a different config seed lands on a
-    # different pool identity (build_config unchanged, seed changed).
+    # Per the same S1b entry, changing only `global_settings.seed` keeps the pool
+    # identity (the pool seed comes from the mask key, not the job seed).
     config_diff_seed = {**config, "global_settings": {**config["global_settings"]}}
     config_diff_seed["global_settings"]["seed"] = config["global_settings"]["seed"] + 1
     cache_c = PoolCache()
@@ -327,7 +330,7 @@ def test_criterion2_de02_seam_holds_for_frozen_c1_recipe() -> None:
         pool_cache=cache_c,
     )
     assert ev_c.native_admitted is True
-    assert set(cache_c._entries) != set(cache_a._entries)
+    assert set(cache_c._entries) == set(cache_a._entries)
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +363,10 @@ def test_criterion3_pool_quality_passes_frozen_thresholds(
     table_seed = next(ts for name, ts in plan.seed_envelope.per_table if name == "patients")
     col_seed_by_name = dict(table_seed.per_column)
     pools_by_column = _resolve_faker_pools(
-        col_seed_by_name, job_seed=plan.seed_envelope.job_seed, pool_cache=cache
+        col_seed_by_name,
+        job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
+        pool_cache=cache,
     )
 
     for column in ("FIRST", "LAST", "MAIDEN"):

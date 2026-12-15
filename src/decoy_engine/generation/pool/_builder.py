@@ -30,6 +30,7 @@ import numpy as np
 
 from decoy_engine import reasons
 from decoy_engine._canonical import seed_fingerprint_bytes
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import derive
 from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.generation.pool._value_pool import ValuePool, _freeze_array
@@ -111,6 +112,17 @@ def _derive_pool_seed(
     except BaseException:
         del job_seed
         raise
+
+
+# Derivation label of the pool build seed of a value-keyed rule.
+POOL_BUILD_LABEL = "faker/pool-build"
+
+
+def mask_key_build_seed(key_box: OpaqueBox) -> bytes:
+    """The 8-byte seed a value-keyed rule's pool is built from: derived from the mask key held in
+    `key_box`, so `global_settings.seed` never moves a value-keyed output. Kept beside
+    `PoolBuilder`, the one module that derives pool seeds."""
+    return derive(key_box.item(0), POOL_BUILD_LABEL, b"")[:8]
 
 
 class PoolBuilder:

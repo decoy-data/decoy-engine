@@ -14,8 +14,10 @@ from typing import Any
 
 import numpy as np
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, seed_bytes_to_int
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
+from decoy_engine.generation.pool import mask_key_build_seed
 from decoy_engine.generators.derivation import GenDeriveContext
 
 # ---------------------------------------------------------------------------
@@ -312,6 +314,23 @@ class FakerPoolBuildProvider(DrawSiteProvider):
         except BaseException:
             del job_seed
             raise
+
+
+class FakerKeyedPoolBuildProvider(DrawSiteProvider):
+    """``gen.pool_build_faker_keyed``: the pool build seed of a value-keyed rule.
+
+    ``derive(mask_key, "faker/pool-build", b"")[:8]``. The provider calls the production helper
+    on the key holder, so it never binds the raw key and cannot drift from it.
+    """
+
+    draw_site_id = "gen.pool_build_faker_keyed"
+
+    def build_seed(self, key_box: OpaqueBox) -> bytes:
+        return mask_key_build_seed(key_box)
+
+    def partitioned_draw(self, key_box: OpaqueBox) -> bytes:
+        self.assert_partitionable()
+        return self.build_seed(key_box)
 
 
 # ---------------------------------------------------------------------------
