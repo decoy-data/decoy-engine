@@ -16,6 +16,8 @@ from decoy_engine.run_result import NativeRoute, RunResult
 
 __all__ = ["RunResultExport"]
 
+# Kept as a literal for the type checker; `test_the_export_states_cover_the_writer_states` fails when
+# the writer gains a word this set lacks.
 HistoricalNativeState = Literal["native", "arrow", "python", "mixed", "pandas", "unified_slice"]
 
 # The writer's own route model, reached through its field so the record code needs no private name.

@@ -421,3 +421,21 @@ def test_an_unknown_native_state_is_still_withheld() -> None:
     record["payload"]["route"]["native"]["state"] = "zz_marker_state"
     header = json.loads(export([seal(record)])[0])
     assert len(header["withheld_records"]) == 1
+
+
+def test_the_export_states_cover_the_writer_states() -> None:
+    from typing import get_args
+
+    from decoy_engine.records._historical import RunResultExport
+    from decoy_engine.run_result import NativeRoute
+
+    def words(model: Any) -> set[str]:
+        (literal,) = (
+            a for a in get_args(model.model_fields["state"].annotation) if a is not type(None)
+        )
+        return set(get_args(literal))
+
+    export_native = RunResultExport.model_fields["route"].annotation.model_fields["native"]
+    (export_route,) = (a for a in get_args(export_native.annotation) if a is not type(None))
+    assert words(NativeRoute) <= words(export_route)
+    assert {"pandas", "unified_slice"} <= words(export_route)

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
-from decoy_engine.run_result import ROUTE_NAMES, route_name
-from decoy_engine.run_result._route_names import LANE_CHUNKED, ROUTE_AUTO_CHUNK
+from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
+from decoy_engine.run_result._route_names import LANE_CHUNKED
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
@@ -40,7 +40,8 @@ __all__ = [
 ]
 
 # Q2 option A (owner pending): `native_state` speaks the backend vocabulary. `"legacy"` is
-# option B, the old `pandas | native | unified_slice` words; switching is this one constant.
+# option B, the old `pandas | native | unified_slice` words, which `NativeState` now rejects, so it
+# is a design alternative only: using it also needs a writer enum change.
 NATIVE_STATE_VOCABULARY: str = "backend"
 
 _TRANSITION_KEYS: Final = ("from_route", "to_route", "code")
