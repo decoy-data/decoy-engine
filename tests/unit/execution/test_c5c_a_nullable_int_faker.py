@@ -122,7 +122,7 @@ def test_sampler_sees_exact_values_at_both_kernel_boundaries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     compiled = _compiled_or_skip()
-    ref = _sampler.reference_index_kernel()
+    ref = _sampler._faker_reference_kernel()
     compiled_seen: list[list[Any]] = []
     ref_seen: list[list[Any]] = []
 
@@ -142,7 +142,9 @@ def test_sampler_sees_exact_values_at_both_kernel_boundaries(
     assert compiled_seen == [exact]
 
     monkeypatch.setattr(_sampler, "_COMPILED_INDEX_KERNEL", None)
-    monkeypatch.setattr(_sampler, "_REFERENCE_INDEX_KERNEL", _Capture(ref, ref_seen))
+    # The faker keys through its own reference kernel (`faker_key_bytes`), not the hash one.
+    capture = _Capture(ref, ref_seen)
+    monkeypatch.setattr(_sampler, "_faker_reference_kernel", lambda: capture)
     sup.run(_plan(), table)
     wide = [2**64 - 1, None, 2**63 + 5]
     sup.run(_plan(), pa.table({"n": pa.array(wide, type=pa.uint64())}))
