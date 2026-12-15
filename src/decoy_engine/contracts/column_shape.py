@@ -17,7 +17,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._arrow_types import is_text
+from decoy_engine._arrow_types import is_text, type_kind
 
 __all__ = [
     "EXACT_FLOAT_DECIMAL_DIGITS",
@@ -111,17 +111,25 @@ def source_facts_of(
     )
 
 
+_NESTED_KINDS = frozenset(
+    {
+        "list",
+        "large_list",
+        "fixed_size_list",
+        "list_view",
+        "large_list_view",
+        "struct",
+        "map",
+        "union",
+    }
+)
+
+
 def is_nested_type(arrow_type: pa.DataType) -> bool:
-    """A list, struct, map or union type: its cells are unhashable to pandas."""
-    t = pa.types
-    return bool(
-        t.is_list(arrow_type)
-        or t.is_large_list(arrow_type)
-        or t.is_fixed_size_list(arrow_type)
-        or t.is_struct(arrow_type)
-        or t.is_map(arrow_type)
-        or t.is_union(arrow_type)
-    )
+    """A list, list view, struct, map or union type: its cells are unhashable to pandas.
+
+    The kind comes from `type_kind`, the one place that knows the layouts a newer pyarrow adds."""
+    return type_kind(arrow_type) in _NESTED_KINDS
 
 
 class ColumnShape(str, Enum):

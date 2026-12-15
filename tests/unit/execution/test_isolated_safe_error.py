@@ -304,11 +304,28 @@ class TestSummaryBuilders:
         exc = ExecutionError(code=CODES.GRAPH_CYCLE, message=_SENTINEL)
         assert exception_error_text(exc) == "ExecutionError [graph.cycle]"
 
-    @pytest.mark.parametrize("code", ["customer_secret_123", "fk_full_frame_oom_risk_rejected"])
+    @pytest.mark.parametrize("code", ["customer_secret_123", "customer_code_456"])
     def test_an_unregistered_code_is_never_echoed_however_it_is_shaped(self, code):
         from decoy_engine.execution._errors import ExecutionError
 
         assert exception_error_text(ExecutionError(code=code)) == "ExecutionError"
+        coded = ValueError("m")
+        coded.code = code  # type: ignore[attr-defined]
+        assert exception_error_text(coded) == "ValueError"
+
+    def test_a_registered_runtime_code_outside_the_allowlist_stays_out_of_the_text(self):
+        from decoy_engine import reasons
+        from decoy_engine.execution._errors import UnpricedCapacity, fk_capacity_refusal
+
+        code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        err = fk_capacity_refusal(
+            UnpricedCapacity(code, "byte_estimate"),
+            sequential_reason="customer_secret_123",
+            ooc_code="customer_secret_123",
+        )
+        assert err.code == code
+        assert "customer_secret_123" not in exception_error_text(err)
+        assert exception_error_text(err) == "ExecutionError"
         coded = ValueError("m")
         coded.code = code  # type: ignore[attr-defined]
         assert exception_error_text(coded) == "ValueError"
