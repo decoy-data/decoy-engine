@@ -218,8 +218,12 @@ def seed_of(namespace: str | None, *, deterministic: bool = False, mode: str = "
     )
 
 
-def oracle_pool_for(seed: Any, job_seed: bytes) -> ValuePool:
-    """The pool the oracle handler itself builds and caches for `seed`."""
+def oracle_pool_for(seed: Any, job_seed: bytes, mask_key: bytes | None = None) -> ValuePool:
+    """The pool the oracle handler itself builds and caches for `seed`.
+
+    A deterministic seed keys its pool on the mask key, so a caller that runs the engine under
+    a distinct mask key passes it here; the default is the job seed.
+    """
     import pandas as pd
 
     from decoy_engine.execution._adapter import StrategyContext
@@ -234,7 +238,7 @@ def oracle_pool_for(seed: Any, job_seed: bytes) -> ValuePool:
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
         job_seed=job_seed,
-        mask_key=job_seed,
+        mask_key=job_seed if mask_key is None else mask_key,
         current_table=TABLE,
         row_offset=0,
     )
