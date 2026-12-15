@@ -128,8 +128,14 @@ def expect(request: pytest.FixtureRequest, test: str, case_id: str) -> None:
         # which cells fail after delivery (F) and which pass (G).
         request.applymarker(pytest.mark.xfail(strict=False, reason=f"MVK|{test}|{case_id}"))
     elif slice_name is not None:
+        # `raises` keeps a crash, a refusal or a harness error from counting as the expected
+        # failure: only a failed assertion on the delivered values is a recorded base failure.
         request.applymarker(
-            pytest.mark.xfail(strict=True, reason=f"MASK-VALUE-KEYED: {slice_name} fixes {test}")
+            pytest.mark.xfail(
+                raises=AssertionError,
+                strict=True,
+                reason=f"MASK-VALUE-KEYED: {slice_name} fixes {test}",
+            )
         )
 
 
@@ -146,3 +152,7 @@ BASE_DELIVERY_REFUSALS: dict[tuple[str, str], str] = {
     ("CAT-weighted-true", "fractional_float"): "float_canonicalization_unsupported",
     ("CAT-weighted-true", "naive_timestamp"): "timezone_naive_datetime",
 }
+# Cases whose null-bearing delivery the base refuses with a row-error failure: case id -> the row
+# error trigger. A masked integer next to a null is widened to float and the mask cannot take it.
+# S4 fixes the widening and removes the row.
+BASE_NEIGHBOR_REFUSALS: dict[str, str] = {"CG-int": "mask_error"}

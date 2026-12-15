@@ -122,7 +122,7 @@ def mask_key_build_seed(key_box: OpaqueBox) -> bytes:
     """The 8-byte seed a value-keyed rule's pool is built from: derived from the mask key held in
     `key_box`, so `global_settings.seed` never moves a value-keyed output. Kept beside
     `PoolBuilder`, the one module that derives pool seeds."""
-    return derive(key_box.open()[0], POOL_BUILD_LABEL, b"")[:8]
+    return derive(key_box.item(0), POOL_BUILD_LABEL, b"")[:8]
 
 
 class PoolBuilder:

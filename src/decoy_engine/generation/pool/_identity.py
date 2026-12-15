@@ -80,7 +80,7 @@ def resolve_faker_pool_identity(
     leak into the config hash the other kwargs feed.
 
     `key_box` holds the mask key and `build_box` the seed the pool is built from, both in
-    `OpaqueBox` holders so no frame keeps the bytes. Every caller passes `build_box.open()[0]` on
+    `OpaqueBox` holders so no frame keeps the bytes. Every caller passes `build_box.item(0)` on
     to `PoolBuilder.build`. A value-keyed rule builds from the mask key
     (`derive(mask_key, "faker/pool-build", b"")[:8]`), so `global_settings.seed` never moves its
     output. Any other rule builds from `job_seed`, as before.

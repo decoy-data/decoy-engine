@@ -217,7 +217,7 @@ class OocFakerPoolContext:
         pool = self._builder.build(
             prepared.provider,
             size=prepared.pool_size,
-            job_seed=prepared.build_box.open()[0],
+            job_seed=prepared.build_box.item(0),
             locale=prepared.locale,
             config=prepared.build_config,
             namespace=prepared.namespace,

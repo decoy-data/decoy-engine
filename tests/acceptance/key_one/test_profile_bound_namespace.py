@@ -298,6 +298,14 @@ def test_a_blank_namespace_written_on_a_column_is_refused(
     assert info.value.code == "namespace_missing"
 
 
+def test_a_blank_namespace_on_a_relationship_with_no_columns_is_refused() -> None:
+    """A direct caller may bind a relationship end with no columns; the refusal still fires."""
+    config = {"relationships": [{"namespace": "", "parent": {"table": "t", "columns": []}}]}
+    with pytest.raises(PlanCompileError) as info:
+        build_namespace_registry(config, _unbound_profile())
+    assert info.value.code == "namespace_missing"
+
+
 def test_seed_namespace_separates_no_binding_from_a_returned_binding(tmp_path: Path) -> None:
     column = _dump(tmp_path)["tables"][0]["columns"][0]
     empty = NamespaceRegistry(bindings=())

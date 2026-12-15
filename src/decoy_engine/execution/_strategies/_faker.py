@@ -198,7 +198,7 @@ class FakerStrategyHandler:
             pool = builder.build(
                 provider=plan.provider,
                 size=pool_size,
-                job_seed=build_box.open()[0],
+                job_seed=build_box.item(0),
                 locale=locale,
                 config=build_config,
                 namespace=built_under,

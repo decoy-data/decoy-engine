@@ -76,6 +76,9 @@ def cleartext_forms(value: Any) -> set[Any]:
         forms |= {int(float(value)), float(value), str(int(float(value)))}
     elif isinstance(value, (dt.datetime, dt.date)):
         forms.add(value.isoformat())
+    if not isinstance(value, str):
+        # An error message can show a typed value as its repr, "datetime.datetime(2001, 1, 1, ...)".
+        forms.add(repr(value))
     return forms
 
 

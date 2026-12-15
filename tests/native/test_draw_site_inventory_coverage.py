@@ -680,7 +680,7 @@ def keyed_build_problems(package_dir: Path, sites: Iterable[DrawSite]) -> list[s
         body = call_site_function_source(package_dir, parse_call_site(_KEYED_BUILD_REF))
     except LookupError as exc:
         return [*found, f"{_KEYED_BUILD_ID}: {exc}"]
-    if "job_seed" in body or "key_box.open()" not in body:
+    if "job_seed" in body or "key_box.item(0)" not in body:
         found.append(f"{_KEYED_BUILD_ID}: the build seed no longer comes from the mask key holder")
     extra = _derive_callers(package_dir, _BUILDER) - _BUILDER_DERIVERS
     found += [f"{_BUILDER}::{name}: a derive call with no inventory row" for name in sorted(extra)]
@@ -703,7 +703,7 @@ def test_the_keyed_build_taking_its_seed_from_job_seed_breaks_the_row(tmp_path: 
         tmp_path,
         _BUILDER,
         lambda t: t.replace(
-            "derive(key_box.open()[0], POOL_BUILD_LABEL", "derive(job_seed, POOL_BUILD_LABEL"
+            "derive(key_box.item(0), POOL_BUILD_LABEL", "derive(job_seed, POOL_BUILD_LABEL"
         ),
     )
     assert any("mask key holder" in p for p in keyed_build_problems(scratch, DRAW_SITES))
