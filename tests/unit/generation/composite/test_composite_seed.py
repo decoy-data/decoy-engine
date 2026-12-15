@@ -2,8 +2,10 @@
 
 A spec with no seed used to draw three different seeds in one call: an all-zero seed for the
 street pool and bundle build, `BundlePool.seed` zeros, and a fresh `os.urandom(8)` for the
-sample. `resolve_seed` now runs first in `generate_bundle` and `build_pool`, and every draw of
-the call reads the resolved spec. The cached pools are keyed by the seed they were built with.
+sample. `resolve_generation_seed` now runs first in `generate_bundle` and `build_pool`, and
+every draw of the call reads the resolved spec. A missing seed is the job's default seed, zero:
+the call gives the values of an explicit zero, and no draw reads OS entropy. The factories keep
+no pool between calls, so a changed slot config shows in the next call (MASK-VALUE-KEYED S1).
 """
 
 from __future__ import annotations
@@ -131,35 +133,82 @@ class _Trace:
         return [s for _, s in self.builds] + self.sample_seeds + self.pool_seeds
 
 
+def _no_entropy(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count every fresh-seed selection; a default call must make none."""
+    drawn: list[int] = []
+    real = _seeds.fresh_seed
+    monkeypatch.setattr(_seeds, "fresh_seed", lambda: (drawn.append(1), real())[1])
+    return drawn
+
+
 @pytest.mark.parametrize("name", sorted(_FACTORIES))
-def test_a_spec_with_no_seed_uses_one_fresh_seed_for_the_whole_call(
+def test_a_spec_with_no_seed_uses_the_default_seed_for_the_whole_call(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """AT-E2-5: street pool, bundle build, BundlePool.seed and the sample share one seed."""
-    drawn: list[bytes] = []
-
-    def fake_fresh() -> bytes:
-        drawn.append(_SEED_B)
-        return _SEED_B
-
-    monkeypatch.setattr(_seeds, "fresh_seed", fake_fresh)
+    """AT-E2-5, AT-15: pool build, bundle build, BundlePool.seed and the sample share seed zero."""
+    drawn = _no_entropy(monkeypatch)
     with _Trace() as trace:
         out = _FACTORIES[name]().generate_bundle(_spec(None), 10)
+    with _Trace() as explicit_trace:
+        explicit = _FACTORIES[name]().generate_bundle(_spec(_ZEROS), 10)
     assert all(len(col) == 10 for col in out.values())
-    assert len(drawn) == 1
-    assert trace.all_seeds() and set(trace.all_seeds()) == {_SEED_B}
-    assert _ZEROS not in trace.all_seeds()
+    assert drawn == []
+    assert trace.all_seeds() and set(trace.all_seeds()) == {_ZEROS}
+    assert trace.metadata() == explicit_trace.metadata()
+    assert _digest(out) == _digest(explicit)
 
 
 @pytest.mark.parametrize("name", sorted(_FACTORIES))
-def test_build_pool_resolves_a_missing_seed_once_and_never_to_zeros(
+def test_build_pool_with_no_seed_is_the_explicit_default_pool(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    drawn: list[bytes] = []
-    monkeypatch.setattr(_seeds, "fresh_seed", lambda: (drawn.append(_SEED_B), _SEED_B)[1])
+    drawn = _no_entropy(monkeypatch)
     pool = _FACTORIES[name]().build_pool(_spec(None))
-    assert len(drawn) == 1
-    assert pool.seed == _SEED_B
+    explicit = _FACTORIES[name]().build_pool(_spec(_ZEROS))
+    assert drawn == []
+    assert pool.seed == _ZEROS
+    assert len(pool.values) > 0
+    assert repr(list(pool.values)) == repr(list(explicit.values))
+
+
+@pytest.mark.parametrize("name", sorted(_FACTORIES))
+def test_a_deterministic_spec_with_no_seed_still_refuses_before_a_draw(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.generation.composite._errors import CompositeError
+
+    drawn = _no_entropy(monkeypatch)
+    spec = ProviderSpec(locale="en_US", deterministic=False, namespace=None, seed=None, extra={})
+    with pytest.raises(CompositeError):
+        _FACTORIES[name]().generate_bundle(
+            spec, 3, source=pd.Series(list("abc")), deterministic=True
+        )
+    assert drawn == []
+
+
+@pytest.mark.parametrize("seed", [None, _SEED_A])
+def test_custom_rereads_a_changed_slot_config_on_the_next_call(seed: bytes | None) -> None:
+    """T1: no private pool survives a call, so a changed slot reaches the next build."""
+    bundle: list[dict[str, Any]] = [
+        {"column": "code", "provider": "synthetic_member_id", "config": {"text": "A####"}}
+    ]
+
+    def make() -> Any:
+        return composite_custom(coherent_namespace="ns", pool_size=50, bundle=bundle)
+
+    reused = make()
+    first = reused.build_pool(_spec(seed))
+    first_bundle = reused.generate_bundle(_spec(seed), 5)
+    assert all(str(v[0]).startswith("A") for v in first.values)
+    assert all(str(v).startswith("A") for v in first_bundle["code"])
+    bundle[0]["config"]["text"] = "B####"
+    second = reused.build_pool(_spec(seed))
+    second_bundle = reused.generate_bundle(_spec(seed), 5)
+    fresh = make()
+    assert repr(list(second.values)) == repr(list(fresh.build_pool(_spec(seed)).values))
+    assert _digest(second_bundle) == _digest(fresh.generate_bundle(_spec(seed), 5))
+    assert all(str(v[0]).startswith("B") for v in second.values)
+    assert all(str(v).startswith("B") for v in second_bundle["code"])
 
 
 @pytest.mark.parametrize("name", sorted(_FACTORIES))
@@ -182,7 +231,7 @@ def test_a_seeded_spec_is_byte_identical_to_main(name: str) -> None:
 def test_a_second_seed_on_one_instance_equals_a_fresh_instance(
     name: str,
 ) -> None:
-    """AT-E2-5: the cached pools are keyed by seed, so the second call rebuilds them."""
+    """AT-E2-5: no pool survives a call, so the second seed gives a fresh instance's result."""
     reused = _FACTORIES[name]()
     reused.generate_bundle(_spec(_SEED_A), 15)
     with _Trace() as second_call:
@@ -202,16 +251,6 @@ def test_a_wrong_width_seed_is_refused_at_the_entry_point(name: str) -> None:
         _FACTORIES[name]().generate_bundle(spec, 3)
     with pytest.raises(ValueError):
         _FACTORIES[name]().build_pool(spec)
-
-
-def test_a_deterministic_spec_without_a_seed_is_still_refused() -> None:
-    from decoy_engine.generation.composite._errors import CompositeError
-
-    spec = ProviderSpec(locale="en_US", deterministic=False, namespace=None, seed=None, extra={})
-    with pytest.raises(CompositeError):
-        composite_person(coherent_namespace="ns", pool_size=50).generate_bundle(
-            spec, 3, source=pd.Series(["a", "b", "c"]), deterministic=True
-        )
 
 
 def test_the_keyed_32_byte_composite_path_keeps_the_full_width_integer(

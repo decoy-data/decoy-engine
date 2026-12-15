@@ -37,6 +37,17 @@ def effective_pool_size(plan_pool_size: int | None, cfg: Mapping[str, Any]) -> i
     return plan_pool_size if plan_pool_size is not None else resolve_runtime_pool_size(cfg)
 
 
+def pool_namespace(namespace: str | None, *, deterministic: bool) -> str | None:
+    """The namespace a faker pool is built under.
+
+    A value-keyed rule picks its fake from the pool by its key, the source value and its
+    namespace, so the namespace already separates columns and the pool itself is shared: one build
+    per provider, locale, config and size serves every namespace. A position rule has no key to
+    separate columns with, so its pool keeps the per-namespace stream.
+    """
+    return None if deterministic else namespace
+
+
 def resolve_faker_pool_identity(
     *,
     builder: PoolBuilder,
@@ -77,5 +88,6 @@ __all__ = [
     "DEFAULT_POOL_SCALE",
     "PoolIdentity",
     "effective_pool_size",
+    "pool_namespace",
     "resolve_faker_pool_identity",
 ]

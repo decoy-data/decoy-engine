@@ -287,25 +287,21 @@ def test_large_string_faker_source_still_admits_native() -> None:
     assert {r.column: r.route for r in sink[0].node_routes} == {"FIRST": "native_pool"}
 
 
-def test_missing_namespace_on_deterministic_column_never_reaches_native_admission() -> None:
-    # A deterministic column with no namespace never reaches
-    # `faker_pool_precondition_met` at all: `compile_plan`'s own namespace
-    # binder (relationships/_namespace.py) already hard-rejects it before
-    # `compile_native_plan` runs. The precondition's own namespace check
-    # (_requirements.py) is defense-in-depth for this same rule, not the
-    # reachable gate for this exact combination.
-    from decoy_engine.relationships._namespace import NamespaceConfigError
+@_NEEDS_COMPANION
+def test_missing_namespace_on_deterministic_column_is_stamped_and_admitted() -> None:
+    # A value-keyed `faker` column with no namespace takes `<table>.<column>` when the config
+    # validates, so the native admission sees an ordinary bound column.
+    decision = plan_native_route(
+        _config(_faker_column(namespace=None)),
+        _profile("FIRST"),
+        table="t",
+        engine_version=_ENGINE_VERSION,
+        registry=get_default_registry(),
+        siblings=NO_SOURCES,
+    ).evidence
 
-    config = _config(_faker_column(namespace=None))
-    with pytest.raises(NamespaceConfigError):
-        plan_native_route(
-            config,
-            _profile("FIRST"),
-            table="t",
-            engine_version=_ENGINE_VERSION,
-            registry=get_default_registry(),
-            siblings=NO_SOURCES,
-        )
+    assert decision.native_admitted is True
+    assert {r.column: r.route for r in decision.node_routes} == {"FIRST": "native_pool"}
 
 
 def test_faker_never_folded_into_native_kernel_strategies() -> None:
@@ -487,9 +483,11 @@ def test_reversed_table_order_still_hits_warm_cache() -> None:
 
 @_NEEDS_COMPANION
 def test_distinct_namespaces_build_distinct_pools() -> None:
+    # Position draws (`deterministic: False`) have no key to separate columns with, so each
+    # namespace keeps its own pool. Value-keyed columns share one pool: see the next test.
     config = _config(
-        _faker_column("FIRST", namespace="ns_a"),
-        _faker_column("LAST", provider="person_first_name", namespace="ns_b"),
+        _faker_column("FIRST", namespace="ns_a", deterministic=False),
+        _faker_column("LAST", provider="person_first_name", namespace="ns_b", deterministic=False),
     )
     source = pa.table(
         {
@@ -506,6 +504,27 @@ def test_distinct_namespaces_build_distinct_pools() -> None:
     first_vals = result.column("FIRST").to_pylist()
     last_vals = result.column("LAST").to_pylist()
     assert first_vals != last_vals
+
+
+@_NEEDS_COMPANION
+def test_value_keyed_distinct_namespaces_share_one_pool_but_select_independently() -> None:
+    # KEY-ONE E3: a value-keyed faker builds its pool without its namespace, so two namespaces
+    # over the same provider cost one build; the namespace still keys the pick, so the columns
+    # do not mirror each other.
+    config = _config(
+        _faker_column("FIRST", namespace="ns_a"),
+        _faker_column("LAST", provider="person_first_name", namespace="ns_b"),
+    )
+    source = pa.table(
+        {
+            "FIRST": pa.array(["a", "b", "c"], type=pa.string()),
+            "LAST": pa.array(["a", "b", "c"], type=pa.string()),
+        }
+    )
+    cache = PoolCache()
+    result, _ = _run_native(config, source, batch_size=2, pool_cache=cache)
+    assert cache.stats().entries == 1
+    assert result.column("FIRST").to_pylist() != result.column("LAST").to_pylist()
 
 
 @_NEEDS_COMPANION
@@ -537,8 +556,14 @@ def test_forced_eviction_still_rebuilds_value_identical_pool() -> None:
     # re-consult for FIRST's identity must rebuild it, byte-identically
     # (deterministic build), not silently reuse LAST's evicted slot.
     config = _config(
-        _faker_column("FIRST", namespace="ns_a", pool_size=300),
-        _faker_column("LAST", provider="person_first_name", namespace="ns_b", pool_size=300),
+        _faker_column("FIRST", namespace="ns_a", pool_size=300, deterministic=False),
+        _faker_column(
+            "LAST",
+            provider="person_first_name",
+            namespace="ns_b",
+            pool_size=300,
+            deterministic=False,
+        ),
     )
     source = pa.table(
         {

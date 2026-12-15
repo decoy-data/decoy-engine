@@ -128,12 +128,30 @@ on that keyword. A caller with a sink that needs resident outputs passes no sink
 still byte-identical to `pq.write_table` of the resident table. The reason `route.streaming_disabled` is retired as a tombstone
 with no successor, because no run takes that decision any more. Its code stays resolvable.
 
+**Pre-GA rename with PRE-FREEZE E1 (2026-12-13).** Two reason codes get clearer names. The old codes stay as
+tombstones that name their successor, so persisted evidence and log lines that carry them still read.
+
+| Old | New | Meaning |
+|---|---|---|
+| `route.legacy_lane` | `route.dispatcher_off` | the chunked dispatcher is turned off, so output stays resident |
+| `safe_output.legacy_withheld` | `safe_output.unchecked_withheld` | older log lines were withheld because their text was not checked |
+
+A run now reports `route.dispatcher_off` where it reported `route.legacy_lane`. A consumer that matches the old
+string must match the new one. `safe_output.legacy_withheld` has no engine emitter; the parked platform emits it.
+
 **Pre-GA additive keyword with RUN-STREAM E8 (2026-12-05).** `run_pipeline(..., stream_tables: frozenset[str] | None =
 None)` is keyword-only (44 frozen parameters; the 43 above plus this one). It is valid only with `execution_mode="stream"`
 and streams just the named mask tables; admission, declared-column checks and FK edge checks still read the whole config.
 A bad value, or the keyword without `execution_mode="stream"`, raises `invalid_execution_knob`. `None` leaves every run
 unchanged. `stream_precheck(config)` is a new config-only helper in `decoy_engine.execution` (not a root export). It
 returns the reason a config alone keeps the output resident, so a `stream` run refuses declared casting before any read.
+
+**Pre-GA additive keyword with PRE-FREEZE E2a (2026-12-13).** `run_pipeline(..., tuning: RunTuning | None =
+None)` is keyword-only (45 frozen parameters; the 44 above plus this one). `RunTuning` is a new experimental root
+export holding the six rollout switches (`chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`,
+`unified_slice_enabled`, `use_byte_estimate_routing`, `use_probe_routing`, `resident_fallback`) under shorter field
+names. `None` leaves every run unchanged. Passing `tuning` together with one of those keywords set away from its default
+raises `TypeError`. The six keywords stay for now; their removal is a separate pre-GA change.
 
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
@@ -368,6 +386,10 @@ and no config seed now samples with seed 0 and raises no warning, where it sampl
 `seed` defaults to `None` where it defaulted to 42, and a starter config has no `seed` key unless one is passed. Every
 config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
 
+**Pre-GA default change (value-keyed `faker`, KEY-ONE E3, 2026-12-11).** Breaking, no shim. A top-level masking `faker` rule outside a composite group, with `deterministic` omitted and `cardinality_mode` omitted or `reuse`, is now value-keyed: config validation writes `deterministic: true` into the dump, and the draw is the existing keyed pick (`derive_pool_indices`, or `computed_mask_draw` for `uuid`, `random_int_range` and `random_choice`) from the mask key. Equal source values give equal fake values, and the value no longer depends on row order, on the rows in the run, or on the route. The rule needs the mask secret: with none, the run refuses with `keyed_strategy_requires_secret` before any source is read. A value-keyed `faker` rule with no `namespace` gets the namespace that the `namespaces:` block or a relationship binds for its column, else `<table>.<column>`. This also applies to an explicit `deterministic: true` and to `allow_collisions: true` on a `faker` rule, which `deterministic_namespace_missing` refused before; `categorical` keeps that refusal. `deterministic: false` keeps the position draw from the seed, byte for byte. `unique`, `match_source_cardinality`, `scale_source_cardinality`, composite groups (`coherent_with`), `nested` children, every other strategy and all of generation keep their bytes. A config validated again after its first dump reads the written `deterministic` as explicit, so only the first validation of a raw config applies the default. No derivation label is added and `SEED_PROTOCOL_VERSION` does not change; no determinism golden moves. The testflight fingerprints for `a_healthcare_claims` and `a_healthcare_claims.data` are re-recorded, because that job's `name` and `email` rules omit `deterministic`. A value-keyed `faker` rule now builds its pool without its namespace: one pool per provider, locale, config and size serves every namespace, and the namespace only keys the pick from it (`generation.pool._identity.pool_namespace`). The pool values of a rule written with an explicit `deterministic: true` and a namespace change with this, as the default rule's do. A position-mode rule keeps its per-namespace pool, and `_derive_pool_seed`, its `pool/{provider}/{locale}/{namespace}` label and `SEED_PROTOCOL_VERSION` do not change. The contract tier gains `decoy_engine.contracts.value_keyed` with `resolve_deterministic`, `composite_member_names`, `default_namespace` and the namespace-binding readers the plan registry shares. Before reverting the engine, write `deterministic: false` on each default `faker` rule to keep the old output.
+
+**Changed (S1, deliberate breaking changes, MASK-VALUE-KEYED, 2026-12-14).** Unseeded composite `generate_bundle` and `build_pool` across all six factories and unseeded `generate_batch` calls on PoolAdapter, FakerAdapter and MimesisAdapter now produce the same values as explicit seed zero, the default job seed. Before, each call drew a fresh seed from the operating system. For fresh generation request `determinism: fresh` in config or pass `fresh_seed()` as the library seed. `resolve_seed(None)` raises `seed_required`; generation callers use `resolve_generation_seed`, which gives zero for a missing seed and passes an explicit 8-byte or 32-byte seed through. The six composite factories keep no pool between calls. `SEED_PROTOCOL_VERSION` does not change. Seeded output keeps its bytes, with one exception: Mimesis `person_dob` now draws years 2000 to the year before the engine DOB anchor, where Mimesis used the year it was imported, so a Mimesis-backed DOB pool built in a later year can change.
+
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
 `decimal_wide`, `boolean`, `other`, `unknown`). Profile JSON gains the field and `schema_version` stays 1: a
@@ -522,7 +544,7 @@ cusip/v1  address/v1  locality/v1  person/v1  provider/v1
 composite/v1  custom/v1   ... (every disguise spec)
 subset-manifest/v1         decoy-run-result/v1
 decoy-record/v1            sample-run/v1         decoy-library-export/v1
-decoy-job-log/v1
+decoy-job-log/v1         cli-evidence/v1
 scan-set/v1             scan-diff/v1
 decoy-resume-run/v1    decoy-resume-table/v1
 lock/v1
@@ -572,13 +594,15 @@ samples (the v1 sample and its cross-minor variants) are in `tests/integration/c
 `decoy-record/v1` is the envelope of the local record library (`decoy_engine.records`): kind, payload tag, a
 content-addressed `id` (SHA-256 of the canonical envelope without `id`, parsed first so a reformatted file keeps
 its id), `payload_digest`, closed `labels`, typed `links`, and the payload. The kind registry owns each kind's payload
-tag and models: `evidence` (`cli-local-1`, the CLI manifest), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
+tag and models: `evidence` (`cli-evidence/v1`, the CLI manifest; the older `cli-local-1` is read as an exact alias), `run-result` (`decoy-run-result/v1`), `sample-run/v1`
 (metadata of a `--sample N` run, never rows), `scan-set` (`scan-set/v1`, the engine's `ScanSetCore`), and the reserved `publication` and `checkpoint`. A record of a
 kind or payload major this version does not know is returned as an opaque record or as `RecordNeedsNewer`, never
 dropped. A default export withholds such a record (its id goes in the header's `withheld_records`); `keep_paths` copies it byte for byte. `decoy-library-export/v1` is the JSON Lines export format and
 `decoy-job-log/v1` the header of a job log. Corpus samples are in `tests/integration/compat_corpus/records/`.
 
-The `evidence` payload (`cli-local-1`) also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
+The `evidence` payload (`cli-evidence/v1`) is written under that tag from PRE-FREEZE E4b on. A record stored under the older tag `cli-local-1` stays valid: the kind lists it as an exact read alias, so it keeps its bytes and id and still decodes. The alias makes it eligible for a default export, which strips its paths. A record whose payload does not fit the write model (for example one with an extra key) is still withheld and listed in `withheld_records`. The alias is an exact string match, not a family match. The manifest's own `schema_version` must equal the tag on the envelope, so a new record carries `cli-evidence/v1` in both places, and `records.build("evidence")` refuses an inner `cli-local-1`. A reader needs an engine with E4b to read a `cli-evidence/v1` record, so a CLI or platform that reads new records must pin that engine or a later one. The `cli-local-1` sample names below are stored corpus files; the `cli-evidence/v1` manifest sits beside them.
+
+The payload also accepts two additive optional keys, `path_base` (exactly `"project"`) and `project_manifest` (path text or `null`), both present or both absent (a reader refuses a half pair, a null `path_base` and any base other than `"project"`), as a run inside a `decoy.yaml` project writes them. Absent keys stay absent, and `project_manifest` is a path field in a default export.
 
 It also accepts the optional `scan_baseline` member (SCAN-CHECKS B-1): the `FileFingerprint` shape (`path`, `fingerprint`, `fingerprint_method`, `size_bytes`) of the baseline file the pipeline points at, hashed at run start. The fingerprint is `null` when the file could not be read. Absent stays absent, so the `manifest_hash` of a run with no baseline is unchanged, and `scan_baseline/path` is a path field in a default export. A reader from before this change refuses the key, so the CLI writes it only after it pins the engine that reads it. The sample is `evidence-cli-local-1-baseline.json`.
 
@@ -859,19 +883,14 @@ for the crypto-crown-jewel mutation ledger (superseding the retired
 Feistel-era `transforms_fpe.md` ledger for `_ff1.py` itself -- `fpe.py`'s own
 wrapper-layer ledger is unaffected). A v6 vault cannot be unmasked under v7.
 
-**Known nuance: text normalization differs by compute path.** The determinism
-guarantee holds within one hash compute path, not necessarily across the two.
-Before hashing, text is normalized with Unicode NFC, and the compiled companion
-(Rust) and the pure-Python path can carry different Unicode versions. For a value
-containing a codepoint assigned in a Unicode version newer than the running
-Python's, the companion and Python paths can derive different tokens; the
-companion result is canonical. This is not a derivation change (`derive` is
-unchanged), so it is not gated by `SEED_PROTOCOL_VERSION`. Plain text is
-identical on both paths. The practical risk is join-stability for such rare text
-when a dataset is masked partly on a Python-only install and partly on a
-companion-present one. Documented for users in `docs/strategies.md` (hash). To
-remove the difference entirely, align the Python runtime's Unicode version with
-the companion's.
+**Text normalization is pinned to one Unicode version (2026-12-12).** Before hashing,
+text is normalized with Unicode NFC. The compiled companion (Rust) carries Unicode 17.0.0
+tables, and the Python path normalizes with `unicodedata2==17.0.1`, which carries the same
+data, instead of the interpreter's own `unicodedata`. Both paths derive the same token for
+every text value. This is not a derivation change (`derive` is unchanged), so it is not
+gated by `SEED_PROTOCOL_VERSION`. Output changes only for text with a character assigned
+after the interpreter's own Unicode version (13.0 on Python 3.10, 14.0 on 3.11, 15.0 on
+3.12): data masked on a Python-only install before this change is re-keyed for such text.
 
 The sequential FK route (`run_sequential`, the bounded route for relationship-bearing
 jobs) also hashes on the companion when it is installed. It uses the same kernel as the
@@ -971,10 +990,9 @@ raises fails the run instead of writing nulls. No seed draw moves and
 (4-byte big-endian) UTF-8 table name, reference name and `\x1f`-joined target columns, so every
 group draws its own stream. Output changes for rows with a null `key_by` and for every row of a
 `mode: gen` group; rows with a non-null `key_by` use the unchanged keyed path and are byte-identical.
-No shim and no flag. Composite specs resolve one seed per call (`resolve_seed`): a seeded spec,
+No shim and no flag. Composite specs resolve one seed per call (`resolve_generation_seed`): a seeded spec,
 including the deterministic composite masking path with a 32-byte mask key, produces the same bytes
-as before, and only a spec with no seed changes (a fresh 8-byte seed per call, not an all-zero pool
-seed). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
+as before, and only a spec with no seed changes (since 2026-12-14 it is the job's default seed, zero; see the S1 entry below). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
 
 **2026-11-14, one canonical JSON owner (pre-GA break, DUP-FREEZE E1).** Every digest, HMAC
 and signature input is now built by `decoy_engine._canonical.canonical_json_bytes`: sorted keys,
@@ -1064,6 +1082,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
   A widenable column whose own conversion fails with a memory error raises that value-free memory
   error and is not widened.
+  For a dictionary column with unsigned 64-bit indices, `types_mapper` must return `None` or a `pd.ArrowDtype`; any other dtype raises `TypeError`.
   The public chunked entry points `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw
@@ -1540,8 +1559,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   refused at load, before any row is read, where it used to run on sm's 0.211. A model that is
   absent or incompatible keeps its own earlier reason. `text_redact` and `text_mask` `ner` columns
   read no rate and are not refused for any model name.
-- **CLI:** verb names, flag names, and the exit-code contract (0 ok, 1
-  validation/usage, 2 deprecated-shim, 3 runtime).
+- **CLI:** verb names, flag names, and the exit-code contract. The CLI owns the exit-code
+  table (the "Exit codes" section of its README and `decoy explain exit-codes`); the engine
+  does not restate the integers.
 - **Config:** the `pipeline.yaml` schema. An old config must keep validating and
   running, or be deprecated through §4.4.
 
@@ -1841,6 +1861,7 @@ FileMeta
 FileSink
 FileSource
 PermanentError
+RunTuning
 SDK_VERSION
 TransientError
 WriteResult
@@ -1854,6 +1875,26 @@ register_faker_provider
 unregister_faker_provider
 widened_columns
 ```
+
+### 3.7 What can change in 1.x (the contract notice)
+
+**(a) What can change in a 1.x release, with no deprecation window.**
+
+- The per-route metrics blocks of the run result (the `quality_metrics` keys a route writes, such as
+  `out_of_core_<strategy>` and `sequential_<strategy>`) are not a stable contract.
+- The reported route value may change. `chunked` may be added and `mixed` may be removed.
+- New `when:` functions use call syntax and add no reserved word.
+
+**(b) What stays promised.**
+
+- The nine held `when:` words (`null`, `true`, `false`, `between`, `like`, `ilike`, `matches`, `startswith`,
+  `endswith`) stay reserved and case-sensitive. A new infix word needs a 2.0 or one of these nine.
+- `execution_mode="sequential"` is deprecated. It is still supported in 1.x, and its removal follows the
+  deprecation path of section 4.4.
+
+Reason code renames are listed in section 1, and the exit codes are in the CLI table named in
+section 3.4. The CLI repository's `docs/release/versioning.md` ("Public surface (the contract MAJOR protects)",
+items 6 and 7 of its list of what is not stable) holds the CLI half of this notice and follows these route names.
 
 ## 4. The rules for adding a feature without breaking anyone
 
@@ -1882,7 +1923,7 @@ The `pre-scan scan` → `pre-scan analyze` rename is the template. To retire or 
 public surface:
 
 1. Keep the old surface working as a shim.
-2. Emit a `DeprecationWarning` to stderr (CLI: exit code 2 lane).
+2. Emit a `DeprecationWarning` to stderr (CLI: the exit code follows the CLI exit-code table, see section 3.4).
 3. Hold it for **at least one minor release.**
 4. Document the removal target version.
 5. Add a `CHANGELOG.md` entry (Keep-a-Changelog).

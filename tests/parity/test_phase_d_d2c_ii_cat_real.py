@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import random
 import string
-import unicodedata
 from typing import Any
 
 import pyarrow as pa
@@ -179,18 +178,16 @@ def test_post_python_version_text_follows_the_native_normalization(
     assert kernel_calls == [7]
 
 
-def test_the_python_handler_keeps_the_older_normalization(
+def test_the_python_handler_normalizes_like_the_companion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if tuple(int(p) for p in unicodedata.unidata_version.split(".")) >= (16, 0, 0):
-        pytest.skip("Python's Unicode tables already match the companion's")
     pool = [f"cat{i}" for i in range(500)]
     cells = [_SENSITIVE, _ORDERED]
     shape = payload_shape({"s": (strs(cells), cat_seed(categories=pool))})
     python = run_full(shape).outputs["P"].column("s").to_pylist()
     native = run_seq(shape).outputs["P"].column("s").to_pylist()
-    assert python[0] != python[1]  # Python < 16 sees two different strings
-    assert native[0] == native[1]  # the companion sees one
-    assert python != native  # the accepted, documented divergence
+    assert python[0] == python[1]  # both spellings are one string (pinned Unicode data)
+    assert native[0] == native[1]
+    assert python == native
     hide_cat(monkeypatch)
     assert run_seq(shape).outputs["P"].column("s").to_pylist() == python

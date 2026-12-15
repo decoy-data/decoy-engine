@@ -47,7 +47,6 @@ contract now covers signed, unsigned, and narrower-than-int64 FK keys, not
 
 from __future__ import annotations
 
-import functools
 import numbers
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -62,6 +61,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
     _decimal_join_token,
+    fk_child_keys,
     fk_join_key,
     fk_join_key_tuple,
     fk_key_value,
@@ -69,6 +69,11 @@ from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for eve
 from decoy_engine.internal.pandas_compat import (
     exact_int_types_mapper,
     table_to_pandas_exact_ints,
+)
+from decoy_engine.internal.remap_pairing import (
+    RemapPairing,
+    remap_key_classes,
+    remap_pairing_of,
 )
 
 if TYPE_CHECKING:
@@ -88,6 +93,7 @@ if TYPE_CHECKING:
 # (tests/parity/SEMANTIC_DIFFERENCES.md, test_out_of_core_fk_parity.py) for a
 # cosmetic rename.
 FK_KEY_DTYPE_UNSUPPORTED_CODE: Final = reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED
+
 
 # pyarrow's safe cast rejects (and this module's own round-trip check treats
 # as lossy) any int64 -> float64 conversion for a magnitude outside this
@@ -478,51 +484,13 @@ def to_pandas_fk_safe(
     )
 
 
-@functools.cache
-def _parquet_stores_list_views() -> bool:
-    """Whether this pyarrow's Parquet writer accepts both list view types.
-
-    Asked of the writer, never read from a version number: pyarrow 24 raises
-    `ArrowNotImplementedError`, pyarrow 26 stores them, so a source file holds one only there."""
-    import pyarrow.parquet as pq
-
-    for make in (getattr(pa, "list_view", None), getattr(pa, "large_list_view", None)):
-        if make is None:
-            return False
-        try:
-            pq.write_table(pa.table({"x": pa.array([], make(pa.int64()))}), pa.BufferOutputStream())
-        except pa.ArrowNotImplementedError:
-            return False
-    return True
-
-
-def _is_list_view(arrow_type: pa.DataType) -> bool:
-    types: Any = pa.types
-    return any(
-        (predicate := getattr(types, name, None)) is not None and predicate(arrow_type)
-        for name in ("is_list_view", "is_large_list_view")
-    )
-
-
-def _rebuilds_with_source_type(arrow_type: pa.DataType) -> bool:
-    """The nested types a Parquet source can hold and `pa.array(..., type=...)` rebuilds exactly
-    from pandas cells. A list view counts only where the Parquet writer stores one; unions are
-    left out: Parquet cannot store them."""
-    return bool(
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-        or pa.types.is_struct(arrow_type)
-        or pa.types.is_map(arrow_type)
-        or (_is_list_view(arrow_type) and _parquet_stores_list_views())
-    )
-
-
 __all__ = [
     "FK_KEY_DTYPE_UNSUPPORTED_CODE",
     "NULL_FK_KEY",
     "LosslessInts",
+    "RemapPairing",
     "fk_all_null_array",
+    "fk_child_keys",
     "fk_columns_for_table",
     "fk_join_key",
     "fk_join_key_tuple",
@@ -531,5 +499,7 @@ __all__ = [
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",
+    "remap_key_classes",
+    "remap_pairing_of",
     "to_pandas_fk_safe",
 ]

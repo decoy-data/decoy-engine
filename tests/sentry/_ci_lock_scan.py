@@ -79,8 +79,8 @@ WRITE_ALLOWLIST: dict[tuple[str, str], frozenset[str]] = {
     ("gate-selfhosted.yml", "gate-verdict"): frozenset({"statuses"}),
 }
 # The one self-hosted job that may bootstrap without the lock-env action: the merge gate, which runs
-# on any decoy-gate runner (the Mac or the Linux GCP runner).
-MAC_GATE = ("gate-selfhosted.yml", "gate", ["self-hosted", "decoy-gate"])
+# on a Linux decoy-gate runner.
+MAC_GATE = ("gate-selfhosted.yml", "gate", ["self-hosted", "decoy-gate", "Linux"])
 
 
 def _step_text(step: dict[str, Any]) -> str:

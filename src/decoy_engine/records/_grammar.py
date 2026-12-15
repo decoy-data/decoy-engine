@@ -27,7 +27,8 @@ __all__ = [
 
 _ID = r"sha256:[0-9a-f]{64}"
 _KIND = r"[a-z][a-z0-9-]{0,63}"
-# A payload tag is `family/vN` or the inherited `family-N` (`cli-local-1`); a major has no
+# A payload tag is `family/vN` or the inherited `family-N` (`cli-local-1`, which the evidence kind
+# reads only as an exact alias; its writer tag is `cli-evidence/v1`); a major has no
 # leading zero and at most four digits. One spelling: the model pattern and the parser share it.
 _FAMILY = _KIND
 _SEP = r"(?:/v|-)"

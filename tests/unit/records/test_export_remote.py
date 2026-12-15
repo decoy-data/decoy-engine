@@ -19,7 +19,14 @@ from decoy_engine import records
 from decoy_engine.reasons import REMOTE_LOCATION
 from decoy_engine.records import canonical_bytes
 from tests.unit.records._export_kinds import BUILDERS, PARITY, RUN_RESULT_CORPUS, export
-from tests.unit.records._helpers import SHA_A, corpus, make, raw_of, sample_payload, seal
+from tests.unit.records._helpers import (
+    SHA_A,
+    evidence_corpus,
+    make,
+    raw_of,
+    sample_payload,
+    seal,
+)
 
 P = REMOTE_LOCATION
 T = "marker"
@@ -27,7 +34,7 @@ URL_USER = f"https://u:{T}@h/x"
 
 
 def _evidence(edit: Callable[[dict[str, Any]], None] | None = None, **kw: Any) -> dict[str, Any]:
-    payload = corpus("evidence-cli-local-1.json")
+    payload = evidence_corpus("evidence-cli-local-1.json")
     if edit is not None:
         edit(payload)
     return raw_of(make("evidence", payload, **kw))
@@ -192,7 +199,7 @@ def test_x2_a_query_token_path_is_the_placeholder() -> None:
 
 
 def test_x3_a_userinfo_key_is_renamed_in_every_map_and_keeps_its_entry() -> None:
-    before = corpus("evidence-cli-local-1.json")
+    before = evidence_corpus("evidence-cli-local-1.json")
     out = _payload(x3())
     assert set(out["row_counts"]) == {P, "médecins"}
     assert out["row_counts"][P] == before["row_counts"]["claims"]

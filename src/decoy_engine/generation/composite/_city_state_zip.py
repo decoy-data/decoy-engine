@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import resolve_seed
+from decoy_engine.determinism import resolve_generation_seed
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
@@ -62,8 +62,6 @@ class CompositeCityStateZip:
         self.coherent_namespace = coherent_namespace
         self._table = load_locality_table()
         self._sampler = PoolSampler()
-        self._pool: BundlePool | None = None
-        self._pool_seed: bytes | None = None
 
     @property
     def locality_table(self) -> tuple[tuple[str, str, str], ...]:
@@ -76,7 +74,7 @@ class CompositeCityStateZip:
         is the table length; the `size` arg is accepted for protocol symmetry
         but a smaller pool would exclude triples, so it is ignored here.
         """
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         table = self._table
         values = np.empty(len(table), dtype=object)
         for i, triple in enumerate(table):
@@ -96,13 +94,6 @@ class CompositeCityStateZip:
             output_columns=self.output_columns,
         )
 
-    def _pool_for(self, spec: ProviderSpec) -> BundlePool:
-        """The pool for `spec.seed`; a different seed rebuilds it (its `seed` is metadata)."""
-        if self._pool is None or self._pool_seed != spec.seed:
-            self._pool = self.build_pool(spec)
-            self._pool_seed = spec.seed
-        return self._pool
-
     def generate_bundle(
         self,
         spec: ProviderSpec,
@@ -116,9 +107,9 @@ class CompositeCityStateZip:
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message="Deterministic composite_city_state_zip requires source + seed.",
             )
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
-        pool = self._pool_for(spec)
+        pool = self.build_pool(spec)
         if deterministic:
             return self._sampler.sample_bundle(
                 pool,

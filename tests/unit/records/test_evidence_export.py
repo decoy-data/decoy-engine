@@ -6,14 +6,14 @@ import copy
 from typing import Any
 
 from decoy_engine import records
-from tests.unit.records._helpers import PRODUCER, T0, corpus, make, raw_of
+from tests.unit.records._helpers import PRODUCER, T0, evidence_corpus, make, raw_of
 
 EMAIL = "jane.doe@example.com"
 CARD = "4111111111111111"
 
 
 def _evidence(**edit: Any) -> dict[str, Any]:
-    payload = copy.deepcopy(corpus("evidence-cli-local-1.json"))
+    payload = copy.deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     payload.update(edit)
     return raw_of(make("evidence", payload, labels={}))
 
@@ -49,7 +49,7 @@ def test_keep_paths_copies_the_warnings_unchanged() -> None:
 
 
 def test_a_layout_that_is_not_structural_withholds_the_record() -> None:
-    payload = copy.deepcopy(corpus("evidence-cli-local-1.json"))
+    payload = copy.deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     payload["output_fingerprints"]["ledger"]["layout"]["note"] = CARD
     rec = raw_of(make("evidence", payload, labels={}))
     header, items, text = _export(rec)
@@ -58,7 +58,7 @@ def test_a_layout_that_is_not_structural_withholds_the_record() -> None:
 
 
 def test_a_layout_column_name_must_be_a_safe_name() -> None:
-    payload = copy.deepcopy(corpus("evidence-cli-local-1.json"))
+    payload = copy.deepcopy(evidence_corpus("evidence-cli-local-1.json"))
     payload["output_fingerprints"]["ledger"]["layout"]["columns"][0]["name"] = f"id {EMAIL} \\x00"
     rec = raw_of(make("evidence", payload, labels={}))
     header, items, _ = _export(rec)

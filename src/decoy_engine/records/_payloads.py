@@ -124,7 +124,9 @@ class _BindingRules(SharedRules):
 
 
 class EvidencePayload(_Model, _BindingRules):
-    schema_version: Literal["cli-local-1"]
+    # Writers stamp `cli-evidence/v1`; `cli-local-1` is the older tag the kind still reads. The
+    # codec holds this field equal to the envelope tag, so a writer cannot stamp the old one.
+    schema_version: Literal["cli-evidence/v1", "cli-local-1"]
     producer: Literal["decoy-cli"]
     run_id: Name
     run_timestamp: Name

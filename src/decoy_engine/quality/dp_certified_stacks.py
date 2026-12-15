@@ -55,6 +55,8 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             "502037cad62e1e645a666eb088b0bc9f69fec82d2ac980b0c2d52a2cc707a7f1",
             "c12baeadc1c64e00df81c3d359ec58eaeef24a7d62a02c2d31098c37bfaa5241",
             "f9708482fe4f95139ce9a1272f0110b38b8de83e8d2a567cca5b5f7c1f1ad2bf",
+            # unicodedata2 17.0.1 lock (KEY-ONE E3), engine 0.28.16.
+            "ec701b76a1c985e54335a54e3f0fc5250b617198caed8b842f6a8b1dfdf3190b",
             # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
             # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
             # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.

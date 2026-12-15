@@ -247,17 +247,12 @@ def test_native_selection_for_a_post_python_version_sequence_is_locked() -> None
     assert _select_through_the_route([_SENSITIVE], native=True) == ["1"]
 
 
-def test_post_python_version_sequence_selects_differently_from_the_python_path() -> None:
-    # Accepted by Cam 2026-10-11 for hash and carried to categorical: native normalizes under
-    # the newer Unicode tables, the Python path under its runtime's. Only meaningful while the
-    # runtime predates Unicode 16, where U+0897 gained its combining class.
-    import unicodedata
-
-    assert tuple(int(p) for p in unicodedata.unidata_version.split(".")) < (16, 0, 0)
+def test_post_python_version_sequence_selects_the_same_on_both_paths() -> None:
+    # Re-decided 2026-12-12 (KEY-ONE E3 review): the Python path normalizes with the pinned
+    # Unicode 17.0.0 data, the version the native crate carries, so both select alike.
     native = _select_through_the_route([_SENSITIVE], native=True)
     python = _select_through_the_route([_SENSITIVE], native=False)
-    assert python == ["0"]
-    assert native != python
+    assert python == native == ["1"]
     # The divergence is the normalization, not the character: the lone codepoint and the
     # already-ordered sequence select the same category on both paths.
     agree = ["ࢗ", "a̖ࢗ"]

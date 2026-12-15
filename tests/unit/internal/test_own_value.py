@@ -169,14 +169,11 @@ def test_canonical_domain_groups_slots_and_keeps_duplicates() -> None:
     assert list(domain.slots[canonical_key(1)]) == [0, 1, 2]
     assert list(domain.slots["b"]) == [3, 4]
     assert list(domain.slots["True"]) == [5]
-    # Raw labels keep their types: 1 and True are apart, the repeated "b" counts once.
-    assert len(domain.labels) == 5
-    assert any(label is True for label in domain.labels)
 
 
 def test_canonical_domain_of_nothing_is_empty() -> None:
     domain = canonical_domain([])
-    assert (domain.size, domain.distinct, domain.labels) == (0, 0, ())
+    assert (domain.size, domain.distinct) == (0, 0)
 
 
 def test_canonical_domain_refuses_undecodable_bytes() -> None:

@@ -11,7 +11,7 @@ agree with the keys before it is drawn from (a later slice owns that pass).
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeAlias
 
@@ -19,11 +19,14 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine.internal.cell_codes import exact_pairs, lane_column
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.identical_rows import identical_rows, row_of
 from decoy_engine.internal.pandas_compat import unwidened
+from decoy_engine.internal.row_select import take_rows
 
 __all__ = [
+    "SMALL_DOMAIN_MAX",
     "CanonicalKey",
     "DomainKeys",
     "canonical_domain",
@@ -36,6 +39,8 @@ __all__ = [
 Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
 CanonicalKey: TypeAlias = float | str
 _UNREAD = object()
+# At or below this many canonical keys a replacement set is checked against the pair rules in full.
+SMALL_DOMAIN_MAX = 64
 
 
 def validator_identical(src: Any, out: Any) -> bool:
@@ -81,13 +86,12 @@ def canonical_key(cell: object) -> CanonicalKey:
 class DomainKeys:
     """A replacement set grouped by canonical key.
 
-    `keys`: the distinct keys in first-seen order. `labels`: the distinct typed raw labels
-    (type and value, so `1`, `True` and `1.0` stay apart). `slots`: for each key the sorted
-    slot positions that hold it, with every duplicate slot kept as one draw weight. `size` is the
-    slot count."""
+    `keys`: the distinct keys in first-seen order. `slots`: for each key the sorted slot positions
+    that hold it, with every duplicate slot kept as one draw weight. `size` is the slot count.
+    The typed labels are not kept here: merging them by Python equality is wrong for zones and
+    decimal scale (`row_codes` in `cell_codes` lists them)."""
 
     keys: tuple[CanonicalKey, ...]
-    labels: tuple[object, ...]
     slots: dict[CanonicalKey, np.ndarray]
     size: int
 
@@ -99,17 +103,12 @@ class DomainKeys:
 def canonical_domain(values: Iterable[object]) -> DomainKeys:
     """Group the slots of `values` by `canonical_key`. Raises as `canonical_key`."""
     by_key: dict[CanonicalKey, list[int]] = {}
-    labels: dict[tuple[type, object], object] = {}
     size = 0
     for position, value in enumerate(values):
         by_key.setdefault(canonical_key(value), []).append(position)
-        try:
-            labels.setdefault((type(value), value), value)
-        except TypeError:  # an unhashable label counts once per slot
-            labels[(type(value), position)] = value
         size = position + 1
     slots = {key: np.asarray(found, dtype=np.int64) for key, found in by_key.items()}
-    return DomainKeys(tuple(by_key), tuple(labels.values()), slots, size)
+    return DomainKeys(tuple(by_key), slots, size)
 
 
 def validator_cells(column: pa.Array | pa.ChunkedArray) -> list[object]:
@@ -153,11 +152,21 @@ def _validator_rows(source: Column, drawn: Column) -> np.ndarray:
     return mask
 
 
+def _whole(source: Column, drawn: Column) -> np.ndarray:
+    """The answer for the two columns as given, row by row, both checks."""
+    return identical_rows(source, drawn) | _validator_rows(source, drawn)
+
+
 def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
     """True per row where `drawn` is that row's own `source` value under either leak check.
 
     Nulls are never own. A pair the identity authority refuses is judged by the validator rule
-    alone. Neither refusal escapes.
+    alone. Neither refusal escapes. A row's answer can depend on the other rows of an object
+    column: the validator reads such a column through Arrow, which infers one type for the whole
+    column. Ask about the two real columns, in delivery order.
+
+    When both columns have one declared element type (`exact_pairs`), each distinct pair of
+    cells is asked once and the answer is spread back to its rows. That is the same answer.
 
     A pandas missing value (NaN, pd.NA, None) counts as null, as it does once the pipeline has
     converted the column to Arrow. A caller that needs a valid NaN kept as a value must pass the
@@ -165,4 +174,46 @@ def own_value_rows(source: Column, drawn: Column) -> np.ndarray:
 
     Raises:
         ValueError: The columns differ in length."""
-    return identical_rows(source, drawn) | _validator_rows(source, drawn)
+    if len(source) != len(drawn):
+        raise ValueError("own_value_rows: the columns differ in length")
+    pairs = exact_pairs(source, drawn)
+    if pairs is None:
+        return _whole(source, drawn)
+    return _whole(pairs.source, pairs.drawn)[pairs.back]
+
+
+def object_series(cells: Sequence[object]) -> pd.Series:
+    """The cells as an object column, each kept as the Python object it is."""
+    arr = np.empty(len(cells), dtype=object)
+    for i, cell in enumerate(cells):
+        arr[i] = cell
+    return pd.Series(arr, dtype=object)
+
+
+def own_value_spellings(groups: Sequence[Sequence[object]], drawn: Column) -> np.ndarray:
+    """True per row where `drawn`, the real delivered column, is own for any spelling in the
+    row's group.
+
+    A column on the lane allowlist has a declared type, so a row selection reads as the whole
+    does. Any other column is asked whole: one spelling column per group position, the same
+    length as `drawn`, so its zone and type are inferred exactly as the validator will infer
+    them. A missing spelling is None, which is a null and never own.
+
+    Raises:
+        ValueError: There is not one group per row."""
+    n = len(drawn)
+    if len(groups) != n:
+        raise ValueError("own_value_spellings: one group per row")
+    own = np.zeros(n, dtype=bool)
+    sizes = [len(g) for g in groups]
+    if not any(sizes):
+        return own
+    if lane_column(drawn) is not None:
+        rows = np.repeat(np.arange(n), sizes)
+        cells = object_series([c for g in groups for c in g])
+        np.logical_or.at(own, rows, own_value_rows(cells, take_rows(drawn, rows)))
+        return own
+    for j in range(max(sizes)):
+        column = object_series([g[j] if j < len(g) else None for g in groups])
+        own |= _whole(column, drawn)
+    return own

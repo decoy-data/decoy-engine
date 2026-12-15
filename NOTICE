@@ -150,6 +150,7 @@ Format: name==version, two spaces, license, two spaces, [runtime] or
   typing-extensions==4.15.0  PSF-2.0  [runtime]
   typing-inspection==0.4.2  MIT  [runtime]
   tzdata==2026.2  Apache-2.0  [runtime]
+  unicodedata2==17.0.1  Apache-2.0  [runtime]
   urllib3==2.8.0  MIT  [extra: cloud, gcs, hashicorp-vault, ner]
   wasabi==1.1.3  MIT  [extra: ner]
   weasel==1.0.0  MIT  [extra: ner]

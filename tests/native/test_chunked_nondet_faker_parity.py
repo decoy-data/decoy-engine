@@ -21,13 +21,17 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.plan._errors import PlanCompileError
+from tests.native._b8_support import with_force
 from tests.native._chunked_entry_support import (
     NEEDS_COMPANION,
     column_values,
+    force_oracle,
     key_provider,
     vault_key,
 )
 from tests.native._chunked_faker_support import (
+    FORCE,
     KAT_CONFIGURED,
     KAT_DEFAULT,
     KAT_EDGE_CONFIGURED,
@@ -55,7 +59,7 @@ _SHAPES: dict[str, list[str | None]] = {
     "null_block_then_valued": [None] * 7 + [f"w{i}" for i in range(9)],
 }
 
-_NAMESPACES = [None, "", "ns_f"]
+_NAMESPACES = [None, "ns_f"]
 
 
 def _cols(namespace: str | None, **kw: Any) -> list[dict[str, Any]]:
@@ -70,7 +74,7 @@ def _cols(namespace: str | None, **kw: Any) -> list[dict[str, Any]]:
 @NEEDS_COMPANION
 @pytest.mark.parametrize("threads", [1, 4])
 @pytest.mark.parametrize("size", [1, 7, 50_000])
-@pytest.mark.parametrize("namespace", _NAMESPACES, ids=["none", "empty", "configured"])
+@pytest.mark.parametrize("namespace", _NAMESPACES, ids=["none", "configured"])
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_native_chunked_equals_oracle_chunked(
     shape: str, namespace: str | None, size: int, threads: int
@@ -82,6 +86,28 @@ def test_native_chunked_equals_oracle_chunked(
     assert native.ev[0].node_routes[0].route == "native_pool"
     for out in native.out:
         assert out.schema.field("f").type == pa.string()
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("threads", [1, 4])
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_a_blank_namespace_is_refused_identically_on_both_legs(shape: str, threads: int) -> None:
+    # KEY-ONE E3 made an explicit empty namespace a refused input (it used to fall back to the
+    # column default). The native leg and the forced-oracle leg must refuse it with the same
+    # code, path and message, before any chunk is read, and neither may produce output.
+    chunks = split(source(_SHAPES[shape]), 7)
+    columns = _cols("")
+    with pytest.raises(PlanCompileError) as native:
+        run_one(make_config(columns), chunks, native_threads=threads)
+    with pytest.raises(PlanCompileError) as forced:
+        run_one(
+            make_config([*columns, force_oracle(FORCE)]),
+            [with_force(c) for c in chunks],
+            native_threads=threads,
+        )
+    assert native.value.code == forced.value.code == "namespace_missing"
+    assert native.value.path == forced.value.path == "tables.t.columns.f.namespace"
+    assert str(native.value) == str(forced.value)
 
 
 @NEEDS_COMPANION
@@ -114,7 +140,7 @@ def test_a_multi_chunk_fifty_thousand_row_run_is_identical_on_both_legs(threads:
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("namespace", _NAMESPACES, ids=["none", "empty", "configured"])
+@pytest.mark.parametrize("namespace", _NAMESPACES, ids=["none", "configured"])
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_chunked_native_equals_the_whole_frame_run(
     shape: str, namespace: str | None, tmp_path: Path
