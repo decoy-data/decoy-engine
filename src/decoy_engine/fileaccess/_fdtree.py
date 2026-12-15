@@ -284,6 +284,13 @@ def remove_confirmed(path: str, *, record: Any = None) -> bool:
 _HOST = sys.platform
 _LINUX = _HOST.startswith("linux")
 _DEVICE_ONLY = _HOST == "darwin"
+
+
+def host_is_darwin() -> bool:
+    """True on macOS. Callers use this instead of a second `sys.platform` read."""
+    return _HOST == "darwin"
+
+
 _MOUNTINFO = "/proc/self/mountinfo"
 _PROC_FD = "/proc/self/fd/"
 _MOUNTINFO_MAX = 4 * 1024 * 1024  # a mount table is a few KiB; this bounds a hostile one

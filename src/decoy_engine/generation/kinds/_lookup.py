@@ -7,7 +7,7 @@ no caller owns a second parser. `lookup_values` draws from a list with the same
 `random.Random(...).choices` call `CategoricalStream` makes.
 
 The bytes are parsed through `profile.read_csv_bytes` (the engine's one CSV reader) or the Arrow
-adapter over a `MemoryHandle` (Parquet), so a malformed file raises the one value-free read error
+the Arrow adapter over a `MemoryHandle` (Parquet, read by `read_parquet_bytes`), so a malformed file raises the one value-free read error
 and no path is opened here. Nothing in a refusal carries a cell, a weight or a path: the outcome
 holds a reason code and nothing else.
 
@@ -184,7 +184,7 @@ def _from_parquet(
     failed = False
     table = None
     try:
-        table = arrow_adapter.read_table(MemoryHandle(raw, key))
+        table = arrow_adapter.read_memory_parquet(MemoryHandle(raw, key))
     except FileAccessReadError:
         failed = True
     if failed or table is None:
