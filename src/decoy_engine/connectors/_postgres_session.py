@@ -28,7 +28,6 @@ from decoy_engine.sdk import PermanentError
 
 __all__ = [
     "ATTACH_ALIAS",
-    "CONNECT_ATTEMPTS",
     "INTERRUPT_CAUSE",
     "PG_CONNECT_TIMEOUT_S",
     "Deadline",
@@ -60,10 +59,6 @@ ATTACH_ALIAS = "decoy_pg_src"
 # libpq connect_timeout, in seconds. The same order as the 5 s S3 and GCS connect timeouts, a
 # little longer because libpq also covers TLS and authentication.
 PG_CONNECT_TIMEOUT_S: Final = 10
-
-# Connection attempts the DuckDB postgres extension makes for one ATTACH, each with the full
-# connect timeout. `connect_timeout_s` divides the deadline by it.
-CONNECT_ATTEMPTS: Final = 2
 
 # Class name DuckDB gives an interrupted statement (``conn.interrupt()`` or Ctrl-C).
 INTERRUPT_CAUSE = "InterruptException"
@@ -248,17 +243,13 @@ def load_postgres_extension(
 
 
 def connect_timeout_s(deadline_s: int) -> int:
-    """The libpq connect timeout for a session deadline, capped at 10 s, floor 2 s.
+    """The libpq connect timeout for a session deadline: 2 s under it, capped at 10 s, floor 2 s.
 
-    DuckDB's postgres extension makes `CONNECT_ATTEMPTS` connection attempts, each with the full
-    timeout (measured on DuckDB 1.5.6: two accepts on a silent host, twice the timeout; 1.5.4
-    made one). The attempts together stay 2 s under the deadline, so a connect failure arrives as
-    ``source_unreachable`` and the deadline timer does not win and report ``deadline_exceeded``.
-
-    The 2 s floor matches older libpq releases. Deadlines under 6 s therefore get a timeout whose
-    attempts together pass the deadline; they fail as ``deadline_exceeded``.
+    The floor matches older libpq releases. Deadlines of 1 to 4 s therefore get 2 s, which is
+    not under a 1 or 2 s deadline. From 4 s up, the 2 s gap keeps a connect failure clear of
+    the deadline timer.
     """
-    return max(2, min(PG_CONNECT_TIMEOUT_S, (deadline_s - 2) // CONNECT_ATTEMPTS))
+    return max(2, min(PG_CONNECT_TIMEOUT_S, deadline_s - 2))
 
 
 def with_connect_timeout(dsn_text: str, seconds: int) -> str:

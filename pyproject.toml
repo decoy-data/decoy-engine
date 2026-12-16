@@ -83,7 +83,10 @@ dependencies = [
     # Capped below 2.0 like polars: the Postgres snapshot loads the postgres
     # extension offline and fails closed on a version mismatch, so a fresh
     # install must not pull an untested DuckDB major. Lift after a 2.x pass.
-    "duckdb>=0.10.0,<2.0",
+    # Also held below 1.5.5: from 1.5.5 on, the postgres extension makes two connect attempts per
+    # ATTACH, each with the full connect_timeout, so the session deadline cannot bound a silent
+    # host. Lifting this needs a deadline design first.
+    "duckdb>=0.10.0,<1.5.5",
     # QA Q16 (2026-05-30): execution/_transforms.py pins df.eval to engine=numexpr
     # so the Python-engine fallback (which can expose @var-based builtin escapes
     # for user-supplied filter / derive expressions) cannot trip silently.
