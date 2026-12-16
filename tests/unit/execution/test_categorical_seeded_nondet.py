@@ -315,30 +315,27 @@ class TestNestedWholeFrame:
                 out.append(item["k"])
         return out
 
-    def test_multiple_leaves_sparse_rows_and_nulls_use_leaf_ordinals_from_zero(self) -> None:
+    def test_multiple_leaves_sparse_rows_and_nulls_pick_by_leaf_value(self) -> None:
+        """A nested categorical child is value-keyed: equal leaves pick equal categories."""
         cells: list[Any] = [
             json.dumps({"items": [{"k": "a"}, {"k": "b"}, {"k": "c"}]}),
             json.dumps({"other": 1}),  # sparse: no matching leaf
             None,
-            json.dumps({"items": [{"k": "d"}, {"k": None}, {"k": "e"}]}),  # null leaf
+            json.dumps({"items": [{"k": "a"}, {"k": None}, {"k": "e"}]}),  # null leaf
             json.dumps({"items": [{"k": "f"}]}),
         ]
         first = self._nested_run(list(cells))
         assert first == self._nested_run(list(cells))  # reproducible
-        # Leaf ordinals count only collected leaves, from zero, in outer-row order.
-        # Leaves: a b c d <null> e f -> 7 leaves; the null leaf keeps its ordinal.
         got = self._leaves(first)
-        expected_idx = KAT_UNIFORM_NS[:7]
-        expected = [CATS[i] for i in expected_idx]
-        expected[4] = None  # type: ignore[call-overload]
-        assert [g for i, g in enumerate(got) if i != 4] == [
-            e for i, e in enumerate(expected) if i != 4
-        ]
+        assert len(got) == 7
+        assert got[0] == got[3]  # the two "a" leaves
+        assert got[4] is None  # the null leaf stays null
+        assert all(g in CATS for i, g in enumerate(got) if i != 4)
 
-    def test_leaf_values_do_not_influence_the_draw(self) -> None:
+    def test_equal_leaf_values_get_equal_picks_across_runs(self) -> None:
         a = [json.dumps({"items": [{"k": "a"}, {"k": "b"}]})]
-        b = [json.dumps({"items": [{"k": "zzz"}, {"k": "yyy"}]})]
-        assert self._leaves(self._nested_run(a)) == self._leaves(self._nested_run(b))
+        b = [json.dumps({"items": [{"k": "b"}, {"k": "a"}]})]
+        assert self._leaves(self._nested_run(a)) == self._leaves(self._nested_run(b))[::-1]
 
 
 # ---- 5.11 when: / FK / orphan reproducibility -------------------------------------------

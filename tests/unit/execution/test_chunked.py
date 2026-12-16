@@ -325,32 +325,21 @@ class TestChunkedCompatibility:
         [column] = cfg["tables"][0]["columns"]
         assert _conditional_admission_failures(column) == []
 
-    def test_faker_non_deterministic_rejected(self, tmp_path) -> None:
-        cfg = _config(
-            tmp_path,
-            [
-                {
-                    "name": "email",
-                    "strategy": "faker",
-                    "provider": "person_dob",
-                    "namespace": "e_ns",
-                    "deterministic": False,
-                    "provider_config": {"pool_size": 10},
-                }
-            ],
-        )
-        with pytest.raises(PlanCompileError) as exc:
-            list(
-                run_mask_pipeline_chunked(
-                    cfg,
-                    [],
-                    table="accounts",
-                    source_schema=declared_schema(cfg, "accounts"),
-                    engine_version=_ENGINE_VERSION,
-                )
+    def test_faker_non_deterministic_is_refused_at_validation(self, tmp_path) -> None:
+        with pytest.raises(ValueError, match="faker_requires_value_key"):
+            _config(
+                tmp_path,
+                [
+                    {
+                        "name": "email",
+                        "strategy": "faker",
+                        "provider": "person_dob",
+                        "namespace": "e_ns",
+                        "deterministic": False,
+                        "provider_config": {"pool_size": 10},
+                    }
+                ],
             )
-        assert exc.value.code == "chunked_strategy_conditions_unmet"
-        assert "deterministic" in str(exc.value)
 
     def test_faker_source_cardinality_mode_rejected(self, tmp_path) -> None:
         cfg = _config(

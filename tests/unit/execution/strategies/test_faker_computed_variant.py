@@ -280,7 +280,7 @@ class _AllNull(_Routes):
 class TestAllNullSchema:
     """Finding 2: the draw owns the output type, so a column of nulls is still `string`."""
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), [("uuid", {}), ("random_choice", CHOICE_KW)])
     def test_the_schema_is_equal_on_every_route(
         self, provider, config, deterministic, tmp_path
@@ -338,7 +338,7 @@ class TestLiveRegistryPin:
         assert pin.deterministic_faker_pin_columns(self.CONFIG, "t", schema, uuid_as_int()) == set()
         assert pin.deterministic_faker_pin_columns(self.CONFIG, "t", schema, _DEFAULT) == {"f"}
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     def test_an_all_null_column_keeps_the_rebound_providers_type_on_both_routes(
         self, deterministic, tmp_path
     ) -> None:

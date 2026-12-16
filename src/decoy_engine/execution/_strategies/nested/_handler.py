@@ -75,7 +75,11 @@ from decoy_engine._nested_json import (
     nested_children,
     parse_target,
 )
-from decoy_engine.contracts.value_keyed import is_always_value_keyed
+from decoy_engine.contracts.value_keyed import (
+    CATEGORICAL_DEFAULT_NAMESPACE,
+    default_namespace,
+    is_always_value_keyed,
+)
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies.nested._apply import (
@@ -163,6 +167,16 @@ class _Rule:
     seed: ColumnSeed
     expr: Any
     rule_index: int | None
+
+
+def _keyed_child_default_namespace(strategy: str, effective: Any) -> str | None:
+    """The scope of a faker or categorical child when neither the rule nor its column names one."""
+    if strategy == "categorical":
+        return CATEGORICAL_DEFAULT_NAMESPACE
+    if strategy != "faker" or not effective.provider:
+        return None
+    config = effective.strategy_config if isinstance(effective.strategy_config, dict) else {}
+    return default_namespace("", {"provider": effective.provider, "provider_config": config})
 
 
 class NestedStrategyHandler:
@@ -256,10 +270,11 @@ class NestedStrategyHandler:
         # class of the strategy it actually runs (e.g. redact ->
         # anonymisation).
         child_seed = ColumnSeed(
-            # A rule may name its own namespace; absent means the column's.
+            # A rule may name its own namespace; absent means the column's, then the kind scope
+            # a top-level rule of the same strategy would get.
             namespace=child.namespace
             if child.index is not None and child.namespace
-            else plan.namespace,
+            else plan.namespace or _keyed_child_default_namespace(child_strategy_name, effective),
             strategy=child_strategy_name,
             provider=effective.provider,
             backend_type=plan.backend_type,

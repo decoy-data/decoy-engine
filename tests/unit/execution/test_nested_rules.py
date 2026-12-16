@@ -393,13 +393,15 @@ class TestEveryPositionKeyedDrawIsBoundToItsRule:
         assert sorted(a) == sorted(b) == list(range(12))
         assert a != b
 
-    def test_two_positional_categorical_rules_draw_independently(self) -> None:
+    def test_two_categorical_rules_pick_by_the_source_value_alone(self) -> None:
+        """A categorical rule is value-keyed: equal source values get equal picks in any rule."""
         cats = [f"c{i}" for i in range(10)]
         rule = {"strategy": "categorical", "strategy_config": {"categories": cats}}
-        out, _, _ = _run(self.CELLS, [{"target": "$.a", **rule}, {"target": "$.b", **rule}])
+        cells = [json.dumps({"a": i, "b": 11 - i}) for i in range(12)]
+        out, _, _ = _run(cells, [{"target": "$.a", **rule}, {"target": "$.b", **rule}])
         a = [json.loads(c)["a"] for c in out["payload"]]
         b = [json.loads(c)["b"] for c in out["payload"]]
-        assert a != b
+        assert b == a[::-1]
 
     def test_one_function_binds_the_rule_into_a_position_keyed_namespace(self) -> None:
         from decoy_engine.execution._positional_keys import rule_bound_namespace

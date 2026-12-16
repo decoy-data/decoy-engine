@@ -105,7 +105,7 @@ EXTRA_FIXTURES: dict[str, tuple[list[dict[str, Any]], dict[str, pa.Array]]] = {
         {"val": pa.array([f"{98100 + i % 17:05d}" for i in range(N)])},
     ),
     "faker:seeded_from_job": (
-        [_col("val", "faker", provider="person_first_name", deterministic=False)],
+        [_col("val", "faker", provider="person_first_name")],
         {"val": _s("x{i}")},
     ),
     "formula": (

@@ -96,7 +96,13 @@ ORACLE = [
     ),
     ("redact only", _cfg(_col("a", "redact")), ()),
     ("faker plain", _cfg(_col("a", "faker")), (K("t", "a", "faker"),)),
-    ("faker position mode", _cfg(_col("a", "faker", deterministic=False)), ()),
+    # Validation refuses the written false; the raw walk still reads a faker as keyed.
+    (
+        "faker written false is still keyed",
+        _cfg(_col("a", "faker", deterministic=False)),
+        (K("t", "a", "faker"),),
+    ),
+    ("categorical plain", _cfg(_col("a", "categorical")), (K("t", "a", "categorical"),)),
     ("faker deterministic", _cfg(_col("a", "faker", deterministic=True)), (K("t", "a", "faker"),)),
     (
         "allow_collisions counts as deterministic",
@@ -107,9 +113,9 @@ ORACLE = [
     ("unknown strategy is keyed", _cfg(_col("a", "mystery")), (K("t", "a", "mystery"),)),
     ("missing strategy is keyed", _cfg({"name": "a"}), (K("t", "a", None),)),
     (
-        "nested unkeyed child",
+        "nested faker child is keyed",
         _cfg(_col("a", "nested", provider_config={"strategy": "faker"})),
-        (),
+        (K("t", "a", "nested"),),
     ),
     (
         "nested keyed child",
@@ -185,8 +191,12 @@ ORACLE = [
     ("relationship with no parent", {"relationships": [{"children": []}]}, ()),
     ("relationship that is not a mapping", {"relationships": ["x"]}, ()),
     *[(f"always keyed {s}", _cfg(_col("a", s)), (K("t", "a", s),)) for s in ALWAYS_KEYED],
-    # A bare faker rule is value-keyed by default (its own row above), so it is not in this sweep.
-    *[(f"known unkeyed {s}", _cfg(_col("a", s)), ()) for s in KNOWN_UNKEYED if s != "faker"],
+    # A bare faker or categorical rule is value-keyed (its own rows above), so it is not in this sweep.
+    *[
+        (f"known unkeyed {s}", _cfg(_col("a", s)), ())
+        for s in KNOWN_UNKEYED
+        if s not in ("faker", "categorical")
+    ],
     *[
         (f"deterministic flips {s}", _cfg(_col("a", s, deterministic=True)), (K("t", "a", s),))
         for s in KNOWN_UNKEYED
