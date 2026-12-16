@@ -11,7 +11,7 @@ breaks one of them surfaces here.
 Fixes covered:
 - H6: ColumnGenerator instance-local RNG (no module-global side effects)
 - H7: reference_date snapshot prevents wall-clock drift
-- H9: PoolSampler UNIQUE+deterministic raises GenerationError
+- H9: PoolSampler UNIQUE+deterministic delivers one value per distinct source (was: raised)
 - M17: per-column-config null seed (no cross-column null-mask collision)
 - M19: missing reference_table raises ValueError
 - M21: per-formula RNG isolation (FormulaStrategy via make_mask_globals)
@@ -29,7 +29,6 @@ from decoy_engine.execution._errors import (
 )
 from decoy_engine.generation.pool import (
     CardinalityMode,
-    GenerationError,
     PoolBuilder,
     PoolSampler,
 )
@@ -75,22 +74,23 @@ def test_qa1_h7_reference_date_freezes_today_e2e():
     assert all(v == "2026-01-01" for v in out_a)
 
 
-def test_qa1_h9_unique_plus_deterministic_raises_e2e():
-    """PoolSampler raise contract through the real pool builder."""
+def test_qa1_h9_unique_plus_deterministic_delivers_one_to_one_e2e():
+    """PoolSampler contract through the real pool builder: a keyed `unique` draw gives each
+    distinct source value its own pool value (MASK-VALUE-KEYED S2 replaced the old refusal)."""
     builder = PoolBuilder(get_default_registry())
     pool = builder.build("person_email", size=50, job_seed=_SEED)
-    source = pd.Series(["a", "b", "c", "d", "e"])
-    with pytest.raises(GenerationError) as excinfo:
-        PoolSampler().sample(
-            pool,
-            n=5,
-            mode=CardinalityMode.UNIQUE,
-            seed=_SEED,
-            source=source,
-            namespace="ns",
-            deterministic=True,
-        )
-    assert excinfo.value.code == "deterministic_mode_unsupported_cardinality"
+    source = pd.Series(["a", "b", "c", "d", "e", "a"])
+    out = PoolSampler().sample(
+        pool,
+        n=6,
+        mode=CardinalityMode.UNIQUE,
+        seed=bytes(range(32)),
+        source=source,
+        namespace="ns",
+        deterministic=True,
+    )
+    assert out.iloc[0] == out.iloc[5]
+    assert out.iloc[:5].nunique() == 5
 
 
 def test_qa1_m17_two_columns_distinct_null_masks_e2e():
