@@ -8,12 +8,8 @@ its exact-vs-estimated flag). It makes no routing decision itself; the fixed
 decision order lives in `_pipeline_routing`, which re-exports these so the
 `run_pipeline` call sites keep a single `_pipeline_routing.<name>` surface.
 
-The size signal is where the SC7a bounded-profiling work pays off: the
-per-table `row_count` the (now cheap) profile carries lets the SC2 size gates
-fire on the LAZY (`sources={}`, `source_loader`) path -- closing the
-consultant-2026-07-09 F2 hole where `largest_mask_table_rows` returned None off
-resident Arrow sources and the reject-before-read was silently disabled for
-exactly the bounded input shape that most needs it.
+The SC7a per-table `row_count` lets the SC2 size gates fire on the LAZY (`sources={}`,
+`source_loader`) path (consultant-2026-07-09 F2).
 """
 
 from __future__ import annotations
@@ -47,6 +43,7 @@ __all__ = [
     "largest_mask_table_rows",
     "largest_mask_table_rows_from_profile",
     "out_of_core_admission",
+    "out_of_core_compatibility",
     "out_of_core_routing_signals",
     "resolve_execution_route",
     "resolve_full_frame_fits_estimate",
@@ -65,20 +62,12 @@ def out_of_core_admission(
 ) -> tuple[bool, str | None]:
     """Static out-of-core compatibility check: `(compatible, primary_code)`.
 
-    Delegates to `check_out_of_core_compatibility` (the same fail-closed gate
-    SC1/SC2-part-1 hardened and the parity harness pins) so routing and the
-    runner's own pre-flight guard cannot disagree on the admitted surface. Pure
-    and cheap: a static read of the compiled plan + relationship graph (no
-    per-row work), safe to call on the dispatch path. `primary_code` names the
-    first rejection so the reject-before-read message and the forced-mode error
-    can explain WHY the route declined.
+    Delegates to `check_out_of_core_compatibility`, the gate the parity harness pins, so routing
+    and the runner's pre-flight cannot disagree. A static read of the plan and graph, no per-row
+    work. `primary_code` names the first rejection so the reject message can say why.
 
-    `source_types` (`(table, column) -> Arrow type`), when a caller has the
-    schema, lets the gate decline a faker column with a non-string source so the
-    job reroutes instead of being admitted and aborting mid-run (B4). It is a
-    cheap schema read, so it stays off the per-row path.
-
-    `sources` lets the code_set gate prove an integer column null-free; `forced` scans a footer
+    `source_types` (`(table, column) -> Arrow type`) lets the gate decline a faker column with a
+    non-string source at routing time (B4). `sources` lets the code_set gate prove an integer column null-free; `forced` scans a footer
     with no count and admits a column missing from `source_types` (the preflight judges it).
     """
     from decoy_engine.execution._runner import build_work_list
@@ -250,6 +239,31 @@ def _source_arrow_types(
     return types
 
 
+def out_of_core_compatibility(
+    plan: Plan,
+    *,
+    registry: ProviderRegistry,
+    graph: RelationshipGraph,
+    caller_sources: dict[str, pa.Table | LazySource],
+    config: dict[str, Any] | None = None,
+    forced: bool = False,
+) -> tuple[bool, str | None]:
+    """`(out_of_core_compatible, reject_code)` from the plan, the graph and the source schemas.
+
+    Reads no row and counts none: a CSV `LazySource` schema is its header."""
+    compatible, reject_code = out_of_core_admission(
+        plan,
+        registry=registry,
+        graph=graph,
+        source_types=_source_arrow_types(caller_sources),
+        sources=caller_sources,
+        forced=forced,
+    )
+    if config is not None:
+        compatible, reject_code = decline_out_of_core(config, compatible, reject_code)
+    return compatible, reject_code
+
+
 def out_of_core_routing_signals(
     profile: Any,
     *,
@@ -279,16 +293,14 @@ def out_of_core_routing_signals(
     """
     if not (getattr(profile, "relationships", None) and has_mask_table):
         return False, None, None, True
-    compatible, reject_code = out_of_core_admission(
+    compatible, reject_code = out_of_core_compatibility(
         plan,
         registry=registry,
         graph=graph,
-        source_types=_source_arrow_types(caller_sources),
-        sources=caller_sources,
+        caller_sources=caller_sources,
+        config=config,
         forced=forced,
     )
-    if config is not None:
-        compatible, reject_code = decline_out_of_core(config, compatible, reject_code)
     rows, exact = _resolve_largest_mask_table_rows(
         profile, caller_sources=caller_sources, table_kinds=table_kinds
     )
@@ -304,31 +316,18 @@ def byte_estimate_full_frame_fits(
     error_band: float = 0.30,
 ) -> bool | None:
     """Byte-level full_frame admission signal (Sprint B1b, docs/plans/
-    2026-07-10-oom-avoidance-routing-redesign.md §13's conservative-filter
-    ruling): whether `_mem_estimate.fits` confirms full_frame fits
-    `budget_bytes` for this job's MASK-kind tables.
+    2026-07-10-oom-avoidance-routing-redesign.md §13): whether `_mem_estimate.fits`
+    confirms full_frame fits `budget_bytes` for this job's MASK-kind tables.
 
-    Scoped to mask-kind tables only. A caller with a generate-kind table in
-    the job (`has_generate_table`) must NOT call this for that job: the
-    estimate would omit the generate tables' bytes entirely, which
-    under-counts a generate+mask job's true full_frame footprint -- the
-    unsafe (under-predicting) direction §13 exists to forbid. That is a
-    documented scope limit of B1b (`decide_execution_route`'s
-    `use_byte_estimate_routing` keeps such jobs on the pre-existing
-    row-count path), not a bug here; a later sprint can extend
-    `table_size_spec_from_generate_table` into this signal once its
-    `TableConfig` plumbing is threaded through `run_pipeline`.
+    Mask-kind tables only: a caller with a generate-kind table must NOT call this, because
+    the estimate would omit the generated bytes and under-predict (the direction §13
+    forbids). `decide_execution_route`'s `use_byte_estimate_routing` keeps such jobs on the
+    row-count path.
 
-    Returns the SAME tri-state `fits` does: `True` (confirmed fit),
-    `False` (confirmed does not fit), or `None` (UNPRICEABLE -- a
-    variable-width mask column with no resident sample to measure, or no
-    mask table at all). `decide_execution_route` treats `None` identically
-    to `False`: §13 forbids trusting an unknown estimate for full_frame
-    admission. A variable-width column only prices when its table is
-    RESIDENT in `caller_sources` (a lazy `source_loader` table has nothing
-    to sample, and `ColumnProfile` does not yet carry a string-length
-    statistic -- see `_mem_estimate_schema`'s module docstring); this is
-    the safe direction, not a hole -- an unsampleable string column routes
+    Returns the tri-state `fits` does: `True` (fits), `False` (does not fit), `None`
+    (UNPRICEABLE: a variable-width mask column with no resident sample, or no mask table).
+    `decide_execution_route` treats `None` like `False`. A variable-width column prices only
+    when its table is resident in `caller_sources`; a lazy `source_loader` table routes
     bounded until B2's probe recovers the fast path.
     """
     from decoy_engine.execution._mem_estimate import fits

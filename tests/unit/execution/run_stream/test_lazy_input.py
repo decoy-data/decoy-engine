@@ -42,6 +42,13 @@ from tests.unit.execution.test_lazy_path_route_admission import (
 )
 
 V = rs.ENGINE_VERSION
+# `bounded_admission` as (eligible, cyclic, ooc_compatible, ooc_reject_code, dtype_hazard).
+EXPECT_ELIGIBLE = (True, False, True, None, False)
+EXPECT_GENERATE = (False, False, True, None, False)
+EXPECT_TRANSFORM = (True, False, False, "per_table_transforms_present", False)
+EXPECT_NULL_CODE = (True, False, False, "out_of_core_code_set_source_not_text", False)
+EXPECT_NULL_FREE = (True, False, True, None, False)
+EXPECT_CSV_CHAIN = (True, False, True, None, True)
 
 
 def _lazy(config_dict: Mapping[str, Any]) -> dict[str, LazySource]:
@@ -1231,6 +1238,140 @@ def test_the_predicate_and_the_router_agree_on_bounded_admission(tmp_path: Path,
         route = "rejected"
     assert admission.admitted == (route == "out_of_core"), (name, admission, route)
     assert admission.admitted == (name == "eligible")
+
+
+# ------------------------------------- bounded admission answers, fixed before the count was dropped
+
+
+def _admission_of(cfg: dict[str, Any], sources: Mapping[str, Any]) -> tuple[Any, ...]:
+    """`bounded_admission` for an FK job, as `(eligible, cyclic, compatible, code, hazard)`."""
+    from decoy_engine.config import classify_table_kinds
+    from decoy_engine.execution import _pipeline_routing as routing
+    from decoy_engine.execution.pipeline._routing_facts import build_routing_facts
+
+    registry = get_default_registry()
+    facts = build_routing_facts(
+        cfg,
+        dict(sources),
+        registry=registry,
+        source_loader_schemas=None,
+        engine_version=V,
+        base_dir=None,
+        instance_default_locale=None,
+    )
+    kinds = classify_table_kinds(cfg)
+    got = routing.bounded_admission(
+        facts.profile,
+        plan=facts.plan,
+        registry=registry,
+        graph=facts.graph,
+        caller_sources=dict(sources),
+        config=cfg,
+        table_kinds=kinds,
+        has_generate_table="generate" in kinds.values(),
+        has_mask_table=True,
+        fidelity_report=False,
+        post_validation=False,
+        vault_writer=None,
+    )
+    return (got.eligible, got.cyclic, got.ooc_compatible, got.ooc_reject_code, got.dtype_hazard)
+
+
+def _csv_chain_case(tmp_path: Path) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    from tests.unit.execution.test_csv_parse_once import chain_job
+
+    return chain_job(tmp_path)
+
+
+def _code_set_case(
+    tmp_path: Path, values: list[Any], pay_type: pa.DataType
+) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    from decoy_engine.config import PipelineConfig
+    from tests._declared_schema import declare_rest
+    from tests.parity.test_ooc_code_set_source import _job_config, _job_tables
+
+    cfg = _job_config(tmp_path, _job_tables(values, pay_type))
+    cfg = PipelineConfig.model_validate(declare_rest(cfg)).model_dump()
+    return cfg, _lazy(cfg)
+
+
+def _transform_case(tmp_path: Path) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    parent = pa.table({"id": [f"p{i}" for i in range(20)], "note": [f"n{i}" for i in range(20)]})
+    child = pa.table(
+        {"cid": [f"c{i}" for i in range(20)], "parent_id": [f"p{i}" for i in range(20)]}
+    )
+    cfg = tk.fk_config(
+        tmp_path, parent, child, parent_transforms=[{"op": "dedupe", "columns": ["id"]}]
+    )
+    return cfg, _lazy(cfg)
+
+
+def _eligible_case(tmp_path: Path) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    return _fk(tmp_path)
+
+
+def _generate_case(tmp_path: Path) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    cfg, _flags = _parity_case(tmp_path, "generate")
+    return cfg, _lazy(cfg)
+
+
+# Each answer was taken on main, before `bounded_admission` stopped counting rows.
+_ADMISSION_CASES = [
+    pytest.param(_eligible_case, EXPECT_ELIGIBLE, id="eligible"),
+    pytest.param(_generate_case, EXPECT_GENERATE, id="disqualifier"),
+    pytest.param(_transform_case, EXPECT_TRANSFORM, id="config-declines"),
+    pytest.param(
+        lambda p: _code_set_case(p, [1, None, 2, 1], pa.int64()), EXPECT_NULL_CODE, id="null-code"
+    ),
+    pytest.param(
+        lambda p: _code_set_case(p, [1, 3, 2, 1], pa.int64()), EXPECT_NULL_FREE, id="null-free-int"
+    ),
+    pytest.param(_csv_chain_case, EXPECT_CSV_CHAIN, id="csv-chain"),
+]
+
+
+@pytest.mark.parametrize(("case", "expected"), _ADMISSION_CASES)
+def test_bounded_admission_answers_are_fixed(
+    tmp_path: Path, case: Callable[[Path], Any], expected: tuple[Any, ...]
+) -> None:
+    # Characterization: green on main and after the change. A pair with `out_of_core_routing_signals`
+    # proves nothing once both call one function, so the answers are written out.
+    cfg, sources = case(tmp_path)
+    got = _admission_of(cfg, sources)
+    assert got == expected, repr(got)
+
+
+def test_an_uncounted_csv_without_relationships_still_refuses_before_a_whole_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The no-relationship path keeps its own count: the CSV is not read whole when the known
+    # ceiling is under its input floor.
+    from decoy_engine.execution import _pipeline_sources, run_pipeline
+    from decoy_engine.execution import out_of_core as ooc
+    from decoy_engine.execution._errors import ExecutionError
+    from decoy_engine.execution.pipeline import _lazy_input
+    from decoy_engine.profile._lazy_csv import CsvLazySource
+
+    path = tmp_path / "t.csv"
+    path.write_text("start\n" + "2020-01-02\n" * 50, encoding="utf-8")
+    cols = [column("start", logical_type="date", parse_format=ISO_DATE, error_policy="null")]
+    cfg = validate(config(cols, source_path=str(path), table="t"))
+    cfg["sources"]["t"].update(format="csv", has_header=True)
+    lazy = CsvLazySource.from_descriptor(cfg["sources"]["t"], table="t")
+    materialized: list[str] = []
+    real = _pipeline_sources.materialize_source
+
+    def spy(value: Any) -> Any:
+        materialized.append("read")
+        return real(value)
+
+    monkeypatch.setattr(_pipeline_sources, "materialize_source", spy)
+    monkeypatch.setattr(_lazy_input, "materialize_source", spy)
+    monkeypatch.setattr(ooc, "detect_effective_memory_bytes", lambda: 1)
+    with pytest.raises(ExecutionError) as caught:
+        run_pipeline(cfg, {"t": lazy}, engine_version=V, resident_fallback=True)
+    assert caught.value.code == reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED
+    assert materialized == []
 
 
 # ---------------------------------------------------- order against the config-only checks

@@ -17,6 +17,6 @@ LEGACY_WITHHELD = _catalog.safe_output("SafeOutput")(
     "legacy_withheld",
     "Older log lines were withheld because they may contain unchecked text.",
     since="1.5.0",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.44.0",
     replaced_by=("safe_output", "unchecked_withheld"),
 )
