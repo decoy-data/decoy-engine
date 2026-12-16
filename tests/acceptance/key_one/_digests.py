@@ -27,11 +27,14 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 
 POSITION_K = "76ab096d30a4b126532fbe9240ebf7f63fdb7ca9bd75dc92a05994a5215ca2ae"
-UNIQUE = "3a95b05e8fbc4e3a2c1a8586b24ea1bd62f1e191fdef875716ef0aaa26e323b8"
-MATCH = "910f10233a4e89ba16ce91aa6ea8847e7995182d0e32a3efb3ff51c364de23ed"
-SCALE = "0557469973e6066b91589ac5158a6bc40cdb65fbb7d17da19150facf44a6c95f"
+# Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): unique, match and scale are keyed one-to-one, so on
+# the `people` fixture all three deliver the same rows.
+UNIQUE = "5812c24d027ab51e0dfa1c6458ab6ef0d11509541c1b79953716cc97bf849584"
+MATCH = UNIQUE
+SCALE = UNIQUE
 COMPOSITE = "d685d50474a1e1fdd443c3d20c0d1228de968d4f0fe9f62462cdbdce5f91625e"
-NESTED = "7048d559afe823478d24cefc9eae364bc1b25ab0f3033e327d4e9e68e24bb289"
+# Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): a nested faker child is value-keyed.
+NESTED = "7a2b8633dcf5f610b01761dfcf8c5f2c93e2a723887602079f530964b3293e30"
 
 # The plan's shared `people` fixture.
 PEOPLE: dict[str, list[Any]] = {

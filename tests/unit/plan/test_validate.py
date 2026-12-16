@@ -104,10 +104,10 @@ class TestValidatePlanFailurePaths:
             compile_plan(config, _profile(), decoy_engine_version=_VERSION, sources=NO_SOURCES)
 
     def test_pool_capacity_error_caught(self) -> None:
-        # A UNIQUE column under --no-profile cannot prove uniqueness (no distinct
-        # counts) and raises PoolCapacityError; validate_plan catches it.
-        config = _valid_config(cardinality_mode="unique")
-        result = validate_plan(config, _profile(), decoy_engine_version=_VERSION, no_profile=True)
+        # A UNIQUE column whose pool cannot hold the exact distinct count raises
+        # PoolCapacityError; validate_plan catches it.
+        config = _valid_config(cardinality_mode="unique", pool_size=3)
+        result = validate_plan(config, _profile(), decoy_engine_version=_VERSION)
         assert result.ok is False
         assert isinstance(result.error, PlanCheckError)
         assert result.error.path is None  # PoolCapacityError carries no YAML path

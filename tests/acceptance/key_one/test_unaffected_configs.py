@@ -21,9 +21,11 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 
-DUMP_DIGEST = "c43660dcab904796c1f9934bd04e634a21c52aff10119789ed100efeebac147f"
-CONFIG_HASH = "27ee8a9771a24516ce46234c0c828865f65d6f96d9ef01927d4a7b1179ebae7f"
-OUTPUT_DIGEST = "ec3f93a88129169f4d8c7d9a08af43be185193c3e65298fe87352ffe42aa4de8"
+# Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): the `categorical` rule is value-keyed, so its dump
+# carries `deterministic: true` and its rows follow the keyed pick.
+DUMP_DIGEST = "80dfb281449008731fa5efa505718fc22b4a0f7f451f671bab829ffd06614483"
+CONFIG_HASH = "3273d4a57a856fd41931e237c57e826c4a44411b179ff1b851f66737661b7790"
+OUTPUT_DIGEST = "fad4912df75cc45bc8f41b51d895e60e57bedaee3840f020d9e0e9ee29f1e036"
 
 _CSV = "id,ssn,note,dept\n1,111,x,a\n2,222,y,b\n3,111,z,a\n"
 
@@ -70,7 +72,7 @@ def test_unaffected_configs_keep_their_dump(tmp_path: Path) -> None:
     # Source and target paths are data binding and differ per run; the digest covers the rest.
     portable = {k: v for k, v in dump.items() if k not in ("sources", "targets")}
     assert hashlib.sha256(canonical_json_bytes(portable)).hexdigest() == DUMP_DIGEST
-    assert [c["deterministic"] for c in dump["tables"][0]["columns"]] == [False] * 4
+    assert [c["deterministic"] for c in dump["tables"][0]["columns"]] == [False, False, False, True]
     assert pipeline_config_hash(dump) == CONFIG_HASH
 
 

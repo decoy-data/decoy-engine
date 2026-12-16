@@ -182,14 +182,12 @@ class TestCheckCategoricalCategories:
             check_categorical_categories(cfg)
         assert exc.value.code == "categorical_categories_missing"
 
-    def test_from_profile_exempts_missing_categories(self) -> None:
-        check_categorical_categories(_config("categorical", {"from_profile": True}))  # no raise
-
-    def test_from_profile_exempts_string_categories(self) -> None:
-        """Defensive: from_profile short-circuits before the shape check."""
-        check_categorical_categories(
-            _config("categorical", {"from_profile": True, "categories": "whatever"})
-        )  # no raise
+    def test_from_profile_is_refused_on_a_masking_categorical(self) -> None:
+        """MASK-VALUE-KEYED S2: a pick keyed on the source value needs a fixed category list."""
+        for provider_config in ({"from_profile": True}, {"from_profile": True, "categories": "x"}):
+            with pytest.raises(PlanCompileError) as exc:
+                check_categorical_categories(_config("categorical", provider_config))
+            assert exc.value.code == "categorical_categories_missing"
 
     def test_valid_list_categories_compiles(self) -> None:
         check_categorical_categories(

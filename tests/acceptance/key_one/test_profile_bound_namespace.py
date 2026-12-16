@@ -208,9 +208,11 @@ def test_an_unrelated_written_namespace_still_conflicts_with_the_profile(tmp_pat
     assert info.value.code == "namespace_ambiguity"
 
 
-def test_allow_collisions_only_faker_keeps_the_default_in_its_seed(tmp_path: Path) -> None:
-    dump = _dump(tmp_path, id_extra={"deterministic": False, "allow_collisions": True})
-    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == KIND_UUID
+def test_a_faker_cannot_write_the_position_flag(tmp_path: Path) -> None:
+    """MASK-VALUE-KEYED S2: `deterministic: false` on a faker outside a group is refused, so a
+    faker namespace is always a default or a written name."""
+    with pytest.raises(ValueError, match="faker_requires_value_key"):
+        _dump(tmp_path, id_extra={"deterministic": False})
 
 
 _FIXTURES: dict[str, dict[str, Any]] = {
@@ -219,7 +221,6 @@ _FIXTURES: dict[str, dict[str, Any]] = {
     "hand_typed": {"id_extra": {"namespace": KIND_UUID}},
     "hand_typed_e3": {"id_extra": {"namespace": E3_STAMP}},
     "relationship": {"rel_namespace": "customer_key"},
-    "collisions": {"id_extra": {"deterministic": False, "allow_collisions": True}},
 }
 
 
@@ -260,32 +261,22 @@ def _block(dump: dict[str, Any], name: str = "shared") -> dict[str, Any]:
     return dump
 
 
-_POSITIONAL = {"deterministic": False, "namespace": "other"}
-_COLLISIONS_ONLY = {"deterministic": False, "allow_collisions": True, "namespace": "other"}
-
-
 @pytest.mark.parametrize(
     "id_extra",
-    [_POSITIONAL, {"deterministic": False, "namespace": KIND_UUID}],
-    ids=["written", "own-scope-text"],
-)
-def test_a_positional_faker_keeps_its_written_namespace(
-    tmp_path: Path, id_extra: dict[str, Any]
-) -> None:
-    """A `deterministic: false` faker is not value-keyed, so its text is never a default."""
-    dump = _dump(tmp_path, id_extra=id_extra)
-    assert _seed(dump, _unbound_profile(), "customers", "id").namespace == id_extra["namespace"]
-
-
-@pytest.mark.parametrize(
-    "id_extra",
-    [_POSITIONAL, {"deterministic": False, "namespace": KIND_UUID}, _COLLISIONS_ONLY],
-    ids=["positional", "positional-own-scope-text", "allow-collisions-only"],
+    [
+        {"namespace": "other"},
+        {"namespace": KIND_UUID},
+        {"allow_collisions": True, "namespace": "other"},
+    ],
+    ids=["written", "own-scope-text", "allow-collisions"],
 )
 def test_a_block_binding_never_replaces_a_written_faker_namespace(
     tmp_path: Path, id_extra: dict[str, Any]
 ) -> None:
     dump = _block(_dump(tmp_path, id_extra=id_extra))
+    if id_extra["namespace"] == KIND_UUID:
+        build_namespace_registry(dump, _unbound_profile())  # the kind scope is a default
+        return
     with pytest.raises(PlanCompileError) as info:
         build_namespace_registry(dump, _unbound_profile())
     assert info.value.code == "namespace_ambiguity"
@@ -304,7 +295,7 @@ def test_an_empty_or_blank_namespace_name_is_refused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("name", ["", "  "])
-@pytest.mark.parametrize("flags", [{}, {"deterministic": False}], ids=["value-keyed", "positional"])
+@pytest.mark.parametrize("flags", [{}], ids=["value-keyed"])
 def test_a_blank_namespace_written_on_a_column_is_refused(
     tmp_path: Path, name: str, flags: dict[str, Any]
 ) -> None:

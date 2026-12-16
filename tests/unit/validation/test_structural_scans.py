@@ -147,6 +147,7 @@ class TestCardinality:
     def test_unique_mode_repeat_fails(self) -> None:
         ctx = _ctx(
             outputs={"t": pa.table({"id": ["a", "b", "a"]})},
+            sources={"t": pa.table({"id": ["x", "y", "z"]})},
             profile_cols=(_cp("id", distinct=3),),
             plan_cols=(("id", _seed("unique")),),
         )
@@ -156,6 +157,7 @@ class TestCardinality:
     def test_match_source_deviation_warns_not_fails(self) -> None:
         ctx = _ctx(
             outputs={"t": pa.table({"g": ["a", "b", "c"]})},  # 3 distinct
+            sources={"t": pa.table({"g": ["x", "x", "y"]})},
             profile_cols=(_cp("g", distinct=2),),  # source had 2
             plan_cols=(("g", _seed("match_source_cardinality")),),
         )
@@ -483,20 +485,21 @@ class TestCardinalityCollisions:
         assert seen[0] == seen[1]
         assert seen[0]["pool_size"] == 10 and seen[0]["distinct_lost"] > 0
 
-    def test_scale_and_match_modes_are_covered(self, tmp_path: Path) -> None:
-        """AT-Z6b."""
-        r = self._run(
-            tmp_path,
-            [
-                _fcol("a", pool_size=10, cardinality_mode="scale_source_cardinality"),
-                _fcol("b", pool_size=10, cardinality_mode="match_source_cardinality"),
-            ],
-        )
+    def test_match_mode_is_one_to_one_so_it_reports_no_collision(self, tmp_path: Path) -> None:
+        """AT-Z6b: a keyed match column delivers one pool value per source value, with no
+        collision and no deviation warning."""
+        r = self._run(tmp_path, [_fcol("b", cardinality_mode="match_source_cardinality")])
         warns = r.quality_metrics["quality_summary"]["quality_warnings"]
-        coll = {_w(w, "column") for w in warns if _w(w, "code") == "cardinality_collisions"}
-        dev = {_w(w, "column") for w in warns if _w(w, "code") == "cardinality_match_deviation"}
-        assert coll == {"a", "b"}
-        assert "b" in dev
+        codes = {_w(w, "code") for w in warns}
+        assert "cardinality_collisions" not in codes
+        assert "cardinality_match_deviation" not in codes
+
+    def test_match_and_scale_refuse_a_pool_smaller_than_the_source(self, tmp_path: Path) -> None:
+        """AT-Z6b: 200 distinct sources into 10 pool values refuses before any output."""
+        for mode in ("match_source_cardinality", "scale_source_cardinality"):
+            with pytest.raises(Exception) as info:
+                self._run(tmp_path, [_fcol("b", pool_size=10, cardinality_mode=mode)])
+            assert getattr(info.value, "code", None) == "uniqueness_impossible"
 
 
 def _pool_seed(*, pool_size: int | None = None, when: str | None = None) -> ColumnSeed:

@@ -275,7 +275,7 @@ class TestBasicUniquenessPreFlight:
         }
         with pytest.raises(PlanCompileError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
-        assert exc.value.code == "pool_capacity_pre_flight_unique"
+        assert exc.value.code == "uniqueness_impossible"
 
     def test_accepts_pool_unique_with_sufficient_capacity(self, simple_profile: Profile) -> None:
         config = {
@@ -327,7 +327,7 @@ class TestBasicUniquenessPreFlight:
         }
         with pytest.raises(PlanCompileError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
-        assert exc.value.code == "pool_capacity_pre_flight_unique"
+        assert exc.value.code == "uniqueness_impossible"
 
     def test_accepts_pool_unique_sufficient_capacity_provider_config_location(
         self, simple_profile: Profile

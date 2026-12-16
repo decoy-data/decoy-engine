@@ -164,33 +164,35 @@ def test_explicit_reuse_is_value_keyed(tmp_path: Path) -> None:
     assert rows_by_id(reuse, tmp_path) == rows_by_id(k_columns(), tmp_path)
 
 
-@pytest.mark.no_default_secret
-def test_unique_with_no_flag_stays_positional_and_needs_no_secret(tmp_path: Path) -> None:
-    """AT-E7a, config half: the dump says position, the rows are distinct, no secret is needed."""
-    columns = [
-        {"name": "id", "strategy": "passthrough"},
-        {**FIRST, "cardinality_mode": "unique"},
-        {"name": "city", "strategy": "passthrough"},
-    ]
-    assert _column(_dump(columns, tmp_path, seed=42), "first_name")["deterministic"] is False
-    rows = rows_by_id(columns, tmp_path, seed=42, key_provider=None)
-    assert len({r["first_name"] for r in rows.values()}) == 5
-
-
 def _refusal_code(columns: list[dict[str, Any]], tmp_path: Path, data: Any = None) -> Any:
     with pytest.raises(Exception) as info:
         rows_by_id(columns, tmp_path, data=data)
     return getattr(info.value, "code", None)
 
 
-def test_explicit_true_with_unique_still_refuses(tmp_path: Path) -> None:
-    """AT-E7c: `deterministic: true` with `unique` keeps its refusal."""
+def test_unique_with_no_flag_is_value_keyed_and_one_to_one(tmp_path: Path) -> None:
+    """MASK-VALUE-KEYED S2: `unique` takes the keyed default, so equal sources agree and the
+    delivered values are one per distinct source."""
+    columns = [
+        {"name": "id", "strategy": "passthrough"},
+        {**FIRST, "cardinality_mode": "unique"},
+        {"name": "city", "strategy": "passthrough"},
+    ]
+    assert _column(_dump(columns, tmp_path, seed=42), "first_name")["deterministic"] is True
+    rows = rows_by_id(columns, tmp_path, seed=42)
+    assert rows["1"]["first_name"] == rows["3"]["first_name"]
+    assert len({r["first_name"] for r in rows.values()}) == 4
+
+
+def test_explicit_true_with_unique_is_accepted(tmp_path: Path) -> None:
+    """MASK-VALUE-KEYED S2: `deterministic: true` with `unique` no longer refuses."""
     columns = [
         {"name": "id", "strategy": "passthrough"},
         {**FIRST, "cardinality_mode": "unique", "deterministic": True, "namespace": "n"},
         {"name": "city", "strategy": "passthrough"},
     ]
-    assert _refusal_code(columns, tmp_path) == "deterministic_mode_unsupported_cardinality"
+    rows = rows_by_id(columns, tmp_path)
+    assert len({r["first_name"] for r in rows.values()}) == 4
 
 
 def _uuid_rows(tmp_path: Path, seed: int) -> list[dict[str, Any]]:
@@ -234,22 +236,21 @@ def test_explicit_true_without_namespace_on_faker(tmp_path: Path) -> None:
 
 def test_allow_collisions_without_namespace_on_faker(tmp_path: Path) -> None:
     """AT-E10a: the `allow_collisions` alias takes the same default namespace."""
-    columns = k_columns(first_name={"deterministic": False, "allow_collisions": True})
+    columns = k_columns(first_name={"allow_collisions": True})
     assert _column(_dump(columns, tmp_path), "first_name")["namespace"] == KIND_FIRST_NAME
 
 
-def test_categorical_still_needs_a_namespace(tmp_path: Path) -> None:
-    """AT-E10b: only `faker` gets a default namespace."""
+def test_categorical_takes_the_default_mask_namespace(tmp_path: Path) -> None:
+    """MASK-VALUE-KEYED S2: a categorical with no namespace takes `mask.categorical`."""
     columns = [
         {"name": "id", "strategy": "passthrough"},
         {
             "name": "city",
             "strategy": "categorical",
-            "deterministic": True,
             "provider_config": {"categories": ["a", "b"]},
         },
     ]
-    assert _refusal_code(columns, tmp_path) == "categorical_requires_namespace"
+    assert _column(_dump(columns, tmp_path), "city")["namespace"] == "mask.categorical"
 
 
 def test_bound_namespace_wins_from_the_namespaces_block(tmp_path: Path) -> None:

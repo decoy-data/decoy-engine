@@ -164,14 +164,15 @@ class TestScaleReachesRuntime:
                     "strategy": "faker",
                     "provider": "person_email",
                     "cardinality_mode": "scale_source_cardinality",
-                    "scale": 5.0,
+                    "scale": 0.5,
                     "pool_size": 25,
                 }
             ],
         )
+        # 10 sources at scale 0.5 may deliver 5 pool values; the keyed draws land on more.
         with pytest.raises(GenerationError) as exc:
             _write_and_run(tmp_path, df, cfg)
-        assert exc.value.code == "cardinality_target_exceeds_pool"
+        assert exc.value.code == "uniqueness_impossible"
 
 
 class TestPoolSizeLocationConflict:
@@ -334,7 +335,7 @@ class TestProviderOnlyPoolSizeCapacity:
                 decoy_engine_version=_ENGINE_VERSION,
                 sources=NO_SOURCES,
             )
-        assert exc.value.code == "pool_too_small_for_source"
+        assert exc.value.code == "uniqueness_impossible"
 
     def test_provider_only_sufficient_capacity_compiles(self, tmp_path) -> None:
         cfg = _config(
@@ -492,15 +493,7 @@ class TestNestedProviderConfigPoolSizeNull:
 
 
 class TestDeterministicSoftModeCapacityBypass:
-    """The runtime sampler short-circuits to the deterministic path for ANY
-    deterministic column before ever consulting cardinality mode or pool
-    capacity -- derive_index selects via a modulo, so it never needs
-    `pool_size >= source distinct`. The soft-modes branch of
-    `check_pool_capacity_pre_flight` (generation/pool/_validate.py) did not
-    consult `deterministic` and hard-rejected (under
-    `on_pool_exhaustion='fail'`) a deterministic MATCH/SCALE config the runtime
-    would happily accept.
-    """
+    """A keyed match or scale column is sized on its exact distinct source count."""
 
     @staticmethod
     def _config_fail_mode(tmp_path, columns: list[dict], table: str = "people") -> dict:
@@ -522,37 +515,35 @@ class TestDeterministicSoftModeCapacityBypass:
         }
         return PipelineConfig.model_validate(cfg).model_dump()
 
-    def test_deterministic_match_bypasses_capacity_at_compile(self, tmp_path) -> None:
-        # 2 source distinct, pool_size=1: a NON-deterministic MATCH needs
-        # needed=2 > pool_size=1 and hard-raises under on_pool_exhaustion=fail
-        # (see the sibling test below). deterministic=True must skip the
-        # check entirely, mirroring the runtime bypass.
-        cfg = self._config_fail_mode(
-            tmp_path,
-            [
-                {
-                    "name": "email",
-                    "strategy": "faker",
-                    "provider": "person_email",
-                    "cardinality_mode": "match_source_cardinality",
-                    "deterministic": True,
-                    "namespace": "email_ns",
-                    "pool_size": 1,
-                }
-            ],
-        )
-        plan = compile_plan(
-            cfg,
-            _people_profile(row_count=10, distinct_count=2),
-            decoy_engine_version=_ENGINE_VERSION,
-            sources=NO_SOURCES,
-        )
-        assert plan is not None
+    def test_deterministic_match_below_distinct_is_refused_at_compile(self, tmp_path) -> None:
+        """MASK-VALUE-KEYED S2: a keyed match gives each distinct source its own pool value, so a
+        pool smaller than the exact distinct count refuses whatever `deterministic` says."""
+        for extra in ({}, {"deterministic": True, "namespace": "email_ns"}):
+            cfg = self._config_fail_mode(
+                tmp_path,
+                [
+                    {
+                        "name": "email",
+                        "strategy": "faker",
+                        "provider": "person_email",
+                        "cardinality_mode": "match_source_cardinality",
+                        "pool_size": 1,
+                        **extra,
+                    }
+                ],
+            )
+            with pytest.raises(PoolCapacityError) as exc:
+                compile_plan(
+                    cfg,
+                    _people_profile(row_count=10, distinct_count=2),
+                    decoy_engine_version=_ENGINE_VERSION,
+                    sources=NO_SOURCES,
+                )
+            assert exc.value.code == "uniqueness_impossible"
 
-    def test_deterministic_match_runs_at_pool_size_below_distinct(self, tmp_path) -> None:
-        # Mirrors Codex's repro: 2 source-distinct values, pool_size=1,
-        # deterministic=True. Proves the runtime sampler genuinely accepts
-        # this (not just that compile lets it through).
+    def test_deterministic_match_runs_when_the_pool_holds_every_distinct_source(
+        self, tmp_path
+    ) -> None:
         n = 10
         df = pd.DataFrame({"email": [f"user{i % 2}@example.com" for i in range(n)]})
         cfg = self._config_fail_mode(
@@ -563,37 +554,12 @@ class TestDeterministicSoftModeCapacityBypass:
                     "strategy": "faker",
                     "provider": "person_email",
                     "cardinality_mode": "match_source_cardinality",
-                    "deterministic": True,
                     "namespace": "email_ns",
-                    "pool_size": 1,
+                    "pool_size": 100,
                 }
             ],
         )
         result = _write_and_run(tmp_path, df, cfg)
         out = result.outputs["people"].column("email").to_pylist()
         assert len(out) == n
-
-    def test_non_deterministic_match_still_rejected(self, tmp_path) -> None:
-        """Sibling proof: the SAME shape without deterministic=True still
-        hard-raises under on_pool_exhaustion=fail -- only the deterministic
-        case was relaxed, not the check wholesale."""
-        cfg = self._config_fail_mode(
-            tmp_path,
-            [
-                {
-                    "name": "email",
-                    "strategy": "faker",
-                    "provider": "person_email",
-                    "cardinality_mode": "match_source_cardinality",
-                    "pool_size": 1,
-                }
-            ],
-        )
-        with pytest.raises(PoolCapacityError) as exc:
-            compile_plan(
-                cfg,
-                _people_profile(row_count=10, distinct_count=2),
-                decoy_engine_version=_ENGINE_VERSION,
-                sources=NO_SOURCES,
-            )
-        assert exc.value.code == "pool_too_small_for_source"
+        assert len(set(out)) == 2
