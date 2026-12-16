@@ -6,9 +6,10 @@ gate, proven at two boundaries: the shadow coordinator's assembled output
 `schema.field(...).type`), and the production unified-slice `ExecutionResult`
 (flag-off vs flag-on). The seam is proven both ways: the FULL-FRAME route
 EXECUTES native categorical (positive route/kernel evidence), and the CHUNKED
-route admits it only when it is native-admissible (slice C1), declining the rest. The seeded
-non-deterministic variant binds natively at the full-frame binding and runs by global row
-position; the config-only eligibility query still declines it.
+route admits it only when it is native-admissible (slice C1), declining the rest. Since
+MASK-VALUE-KEYED S2 a categorical rule is always value-keyed: a written `deterministic: false`
+reads as true and an omitted namespace takes `mask.categorical`, so the seeded position-keyed
+variant no longer exists on any route.
 """
 
 from __future__ import annotations
@@ -208,8 +209,11 @@ def _compile_plan_for(config: dict, source: pa.Table):
     return compile_physical_plan(inputs)
 
 
-def test_nondeterministic_categorical_declines_on_native_route_config_query(tmp_path: Path) -> None:
-    """Boundary 1: the config-only native-route eligibility query."""
+def test_a_written_false_categorical_is_accepted_on_the_native_route_config_query(
+    tmp_path: Path,
+) -> None:
+    """Boundary 1: the config-only native-route eligibility query reads a categorical as keyed
+    whatever flag it writes (MASK-VALUE-KEYED S2)."""
     config = build_config(
         tmp_path,
         "t",
@@ -217,16 +221,14 @@ def test_nondeterministic_categorical_declines_on_native_route_config_query(tmp_
         [_cat_column({"categories": _UNI}, deterministic=False)],
     )
     result = native_route_eligibility(config, table="t")
-    assert not result.accepted
-    assert any(r == "categorical_not_deterministic:c" for r in result.rejections), result.rejections
+    assert result.accepted, result.rejections
 
 
-def test_nondeterministic_categorical_binds_positionally_on_full_frame_binding(
+def test_a_written_false_categorical_binds_keyed_on_full_frame_binding(
     tmp_path: Path,
 ) -> None:
-    """Boundary 2: the compiled full-frame binding admits the seeded non-deterministic
-    categorical as the position-keyed variant of the native operator: positional prepared
-    categories, keyed on `mask_key`, loading the index kernel."""
+    """Boundary 2: the compiled full-frame binding admits the categorical as the value-keyed
+    native operator whatever flag it writes: keyed on `mask_key`, loading the index kernel."""
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
     write_read_only_fixture(tmp_path, source, "x")
     config = build_config(
@@ -243,13 +245,17 @@ def test_nondeterministic_categorical_binds_positionally_on_full_frame_binding(
         assert binding is not None
         assert binding.operator_id == "native_categorical"
         assert isinstance(binding.params, CategoricalParams)
-        assert binding.params.prepared.positional is True
-        assert binding.categorical_deterministic is False
+        assert binding.params.prepared.positional is False
+        assert binding.categorical_deterministic is True
         assert binding.key_binding == KeyBinding(key_source="mask_key", namespace="ns")
         assert binding.needs_index_kernel is True
 
 
-def test_missing_namespace_categorical_declines(tmp_path: Path) -> None:
+def test_missing_namespace_categorical_takes_the_default_scope(tmp_path: Path) -> None:
+    """A categorical that names no namespace runs on `mask.categorical` (S2), so the config-only
+    query accepts it and the binding carries that scope."""
+    source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
+    write_read_only_fixture(tmp_path, source, "x")
     config = build_config(
         tmp_path,
         "t",
@@ -264,9 +270,12 @@ def test_missing_namespace_categorical_declines(tmp_path: Path) -> None:
         ],
     )
     result = native_route_eligibility(config, table="t")
-    assert not result.accepted
-    assert any(r == "categorical_requires_namespace:c" for r in result.rejections), (
-        result.rejections
+    assert result.accepted, result.rejections
+    plan = _compile_plan_for(config, source)
+    (node,) = [n for tbl in plan.tables for n in tbl.nodes if n.strategy == "categorical"]
+    assert node.execution is not None
+    assert node.execution.key_binding == KeyBinding(
+        key_source="mask_key", namespace="mask.categorical"
     )
 
 
@@ -349,8 +358,8 @@ def test_run_operator_draws_a_positional_categorical_by_global_position(offset: 
     "col_extra, expected",
     [
         ({"deterministic": True}, True),
-        ({"deterministic": False}, False),
-        ({}, False),
+        ({"deterministic": False}, True),
+        ({}, True),
         ({"allow_collisions": True}, True),
         ({"deterministic": True, "allow_collisions": True}, True),
     ],

@@ -1,5 +1,8 @@
-"""C5b-iii acceptance: position-keyed categorical and non-deterministic REUSE Faker on the
-unified full-frame route.
+"""C5b-iii acceptance, re-recorded for MASK-VALUE-KEYED S2: the categorical and the REUSE Faker
+on the unified full-frame route. Both draw by source value now; the position-keyed lanes this
+file first pinned (plan section 5 of `2026-10-06-c5b-iii-unified-positional.md`) are unreachable
+and go in the S7 structure review, so their position cases, binding predicates and idle evidence
+were removed here.
 
 Plan: `docs/plans/2026-10-06-c5b-iii-unified-positional.md` rev 2, section 5. Three rules
 run through the file:
@@ -15,7 +18,6 @@ run through the file:
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,19 +30,18 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.contracts.value_keyed import default_namespace
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
 from decoy_engine.execution.native._chunked_evidence import ARROW_PYTHON
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._plan import native_route_eligibility
-from decoy_engine.execution.physical import _shadow_bindings
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.instrumentation.timing import StrategyTimingRecord
-from tests.native._chunked_faker_support import POOL_SIZE, default_namespace, expected_values
+from tests.native._chunked_faker_support import POOL_SIZE
 from tests.physical.test_unified_slice_faker import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -65,7 +66,7 @@ def cat_col(
     categories: list[Any] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
-    """The seeded non-deterministic categorical: no `deterministic` flag."""
+    """The value-keyed categorical: no `deterministic` flag (a categorical is always keyed)."""
     cfg: dict[str, Any] = {"categories": list(CATEGORIES if categories is None else categories)}
     if weighted:
         cfg["weights"] = list(WEIGHTS)
@@ -76,7 +77,7 @@ def cat_col(
     return col
 
 
-def nd_faker(
+def keyed_faker(
     name: str = "c",
     *,
     namespace: str | None = "ns_faker",
@@ -84,13 +85,8 @@ def nd_faker(
     pool_size: int | None = POOL_SIZE,
     **extra: Any,
 ) -> dict[str, Any]:
-    """The position-mode REUSE Faker: `deterministic: false` written out, explicit `pool_size`."""
-    col: dict[str, Any] = {
-        "name": name,
-        "strategy": "faker",
-        "provider": provider,
-        "deterministic": False,
-    }
+    """The value-keyed REUSE Faker (the default of a masking faker), explicit `pool_size`."""
+    col: dict[str, Any] = {"name": name, "strategy": "faker", "provider": provider}
     if pool_size is not None:
         col["pool_size"] = pool_size
     if namespace is not None:
@@ -103,8 +99,9 @@ def nd_faker(
 VARIANTS: list[tuple[str, Callable[[], dict[str, Any]], str]] = [
     ("cat_uniform", lambda: cat_col(), CATEGORICAL_OP),
     ("cat_weighted", lambda: cat_col(weighted=True), CATEGORICAL_OP),
-    ("faker_ns", lambda: nd_faker(), FAKER_OP),
-    ("faker_no_ns", lambda: nd_faker(namespace=None), FAKER_OP),
+    ("cat_no_ns", lambda: cat_col(namespace=None), CATEGORICAL_OP),
+    ("faker_ns", lambda: keyed_faker(), FAKER_OP),
+    ("faker_no_ns", lambda: keyed_faker(namespace=None), FAKER_OP),
     # A blank namespace is refused at plan compile (test_profile_bound_namespace.py), so it is not
     # an admitted shape here.
 ]
@@ -221,10 +218,11 @@ def test_1_a_second_column_beside_the_variant(
 @NEEDS_COMPANION
 @pytest.mark.parametrize("build, operator", VARIANT_PARAMS)
 @pytest.mark.parametrize("batch", [1, 2, 7, 13, 29])
-def test_2_one_source_value_draws_by_global_position_across_batches(
+def test_2_one_source_value_draws_one_output_whatever_the_batch(
     tmp_path: Path, build: Callable[[], dict[str, Any]], operator: str, batch: int
 ) -> None:
-    # Every row holds the same source value, so only the global position can vary the draw.
+    # Every row holds the same source value: a value-keyed draw gives one output for all of them,
+    # however the rows are batched (the position-keyed draw it replaced varied with the row).
     source = pa.table({"c": pa.array(["same"] * 29, type=pa.string())})
     case = Case(tmp_path, source, [build()])
     parity(case, batch=batch)
@@ -232,7 +230,7 @@ def test_2_one_source_value_draws_by_global_position_across_batches(
         split = lane_run(case).outputs["t"].column("c").to_pylist()
     whole = lane_run(case).outputs["t"].column("c").to_pylist()
     assert split == whole
-    assert len(set(whole)) > 1, "fixture is degenerate: position never changes the draw"
+    assert len(set(whole)) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -246,31 +244,25 @@ def _ctx_for(case: Case) -> ShadowContext:
 
 
 def test_3_the_fixture_keys_are_distinct(tmp_path: Path) -> None:
-    ctx = _ctx_for(Case(tmp_path, str_source(5), [nd_faker()]))
+    ctx = _ctx_for(Case(tmp_path, str_source(5), [keyed_faker()]))
     assert ctx.mask_key != ctx.job_seed
 
 
 @NEEDS_COMPANION
-def test_3_positional_faker_keys_on_job_seed_not_mask_key(tmp_path: Path) -> None:
+def test_3_keyed_faker_keys_on_mask_key_not_job_seed(tmp_path: Path) -> None:
     source = str_source(90, mod=9, null_at=lambda i: i % 10 == 3)
-    case = Case(tmp_path, source, [nd_faker()])
+    case = Case(tmp_path, source, [keyed_faker()])
     base = lane_run(case).outputs["t"].column("c").to_pylist()
-    # The secret feeds mask_key only: a positional Faker draw must not move with it.
-    assert lane_run(case, secret=_ALT_SECRET).outputs["t"].column("c").to_pylist() == base
-    # The draw is the scalar `derive_index(job_seed, namespace, encode_int(g), pool.size)`.
-    want = expected_values(
-        range(90), config=case.config, namespace="ns_faker", job_seed=_ctx_for(case).job_seed
-    )
-    valid = [v is not None for v in source.column("c").to_pylist()]
-    assert base == [w if ok else None for w, ok in zip(want, valid, strict=True)]
-    # job_seed governs the draw: a different job seed changes it.
+    # The secret feeds mask_key: the draw moves with it.
+    assert lane_run(case, secret=_ALT_SECRET).outputs["t"].column("c").to_pylist() != base
+    # The job seed does not feed a value-keyed draw.
     (tmp_path / "s2").mkdir()
-    other = Case(tmp_path / "s2", source, [nd_faker()], seed=777)
-    assert lane_run(other).outputs["t"].column("c").to_pylist() != base
+    other = Case(tmp_path / "s2", source, [keyed_faker()], seed=777)
+    assert lane_run(other).outputs["t"].column("c").to_pylist() == base
 
 
 @NEEDS_COMPANION
-def test_3_positional_categorical_keys_on_mask_key_not_job_seed(tmp_path: Path) -> None:
+def test_3_keyed_categorical_keys_on_mask_key_not_job_seed(tmp_path: Path) -> None:
     source = str_source(120, mod=7, null_at=lambda i: i % 13 == 4)
     case = Case(tmp_path, source, [cat_col()])
     base = lane_run(case).outputs["t"].column("c").to_pylist()
@@ -280,48 +272,6 @@ def test_3_positional_categorical_keys_on_mask_key_not_job_seed(tmp_path: Path) 
     (tmp_path / "s2").mkdir()
     other = Case(tmp_path / "s2", source, [cat_col()], seed=777)
     assert lane_run(other).outputs["t"].column("c").to_pylist() == base
-
-
-def test_3_run_operator_refuses_a_positional_faker_without_a_job_seed(tmp_path: Path) -> None:
-    from decoy_engine.execution.physical._shadow_operators import run_operator
-    from tests.native._chunked_faker_support import pool_of
-
-    case = Case(tmp_path, str_source(4), [nd_faker()])
-    inputs = _inputs(case)
-    (node,) = [n for t in compile_physical_plan(inputs).tables for n in t.nodes]
-    assert node.execution is not None
-    ctx = ShadowContext(mask_key=b"\x09" * 32, job_seed=b"")
-    with pytest.raises(AssertionError, match="no job_seed"):
-        run_operator(
-            pa.array(["a", "b"], type=pa.string()),
-            binding=node.execution,
-            ctx=ctx,
-            evidence=OperatorCallEvidence(planned_operator=node.execution.operator_id),
-            pool=pool_of(namespace="ns_faker", job_seed=inputs.plan.seed_envelope.job_seed),
-            index_kernel=object(),  # type: ignore[arg-type]
-        )
-
-
-# ---------------------------------------------------------------------------
-# 4. Pool identity.
-# ---------------------------------------------------------------------------
-
-
-@NEEDS_COMPANION
-def test_4_a_default_namespace_never_reuses_a_sibling_pool_keyed_by_the_same_string(
-    tmp_path: Path,
-) -> None:
-    # `g` configures, as its own namespace, exactly the string `f`'s default selection
-    # namespace resolves to. Pool identity stays on each column's CONFIGURED namespace, so `f`
-    # builds its own pool instead of reusing `g`'s cached one.
-    source = pa.table(
-        {
-            "g": pa.array(["x"] * 40, type=pa.string()),
-            "f": pa.array(["x"] * 40, type=pa.string()),
-        }
-    )
-    columns = [nd_faker("g", namespace=default_namespace("t", "f")), nd_faker("f", namespace=None)]
-    parity(Case(tmp_path, source, columns), batch=9)
 
 
 # ---------------------------------------------------------------------------
@@ -394,21 +344,6 @@ def test_5_a_zero_row_exemption_is_only_for_the_positional_faker(params: str | N
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("build, operator", VARIANT_PARAMS)
-def test_5_a_zero_row_table_completes_with_idle_evidence(
-    tmp_path: Path, build: Callable[[], dict[str, Any]], operator: str
-) -> None:
-    source = pa.table({"c": pa.array([], type=pa.string())})
-    on = lane_run(Case(tmp_path, source, [build()]))
-    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
-    assert entry["operator"] == operator
-    assert entry["executed"] is True
-    assert entry["compiled_kernel_executed"] is False
-    assert entry["executed_backend"] == ARROW_PYTHON
-    assert entry["calls"] == 1
-
-
-@NEEDS_COMPANION
 def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None:
     from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
     from decoy_engine.execution.physical._shadow_operators import run_operator
@@ -444,7 +379,7 @@ def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None
 # 3e8d259e before this change. The value is the node entry minus its operator name.
 _DETERMINISTIC_ZERO_ROW: dict[str, tuple[Callable[[], dict[str, Any]], dict[str, Any]]] = {
     "det_faker": (
-        lambda: nd_faker(deterministic=True),
+        lambda: keyed_faker(),
         {
             "table": "t",
             "columns": ["c"],
@@ -457,7 +392,7 @@ _DETERMINISTIC_ZERO_ROW: dict[str, tuple[Callable[[], dict[str, Any]], dict[str,
         },
     ),
     "det_categorical": (
-        lambda: cat_col(deterministic=True),
+        lambda: cat_col(),
         {
             "table": "t",
             "columns": ["c"],
@@ -515,12 +450,16 @@ def _timestamps() -> pa.Table:
 
 
 _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] | None]] = {
-    "faker_provider_outside_allowlist": (str_source(30), [nd_faker(provider="person_dob")], None),
-    "faker_unique": (str_source(30), [nd_faker(cardinality_mode="unique")], None),
+    "faker_provider_outside_allowlist": (
+        str_source(30),
+        [keyed_faker(provider="person_dob")],
+        None,
+    ),
+    "faker_unique": (str_source(30), [keyed_faker(cardinality_mode="unique")], None),
     # `faker_when` / `cat_when` moved out of the decline set in C8-iii-d-2: a string-reference
     # `when:` now runs natively (see tests/physical/test_c8_iii_d2_unified_positional_when.py).
-    "faker_vault": (str_source(30), [nd_faker(vault=True)], None),
-    "faker_timestamp_source": (_timestamps(), [nd_faker()], None),
+    "faker_vault": (str_source(30), [keyed_faker(vault=True)], None),
+    "faker_timestamp_source": (_timestamps(), [keyed_faker()], None),
     "cat_from_profile": (
         str_source(30),
         [
@@ -533,18 +472,17 @@ _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] |
         ],
         None,
     ),
-    "cat_no_namespace": (str_source(30), [cat_col(namespace=None)], None),
     "cat_numeric_categories": (str_source(30), [cat_col(categories=[1, 2, 3])], None),
     "cat_vault": (str_source(30), [cat_col(vault=True)], None),
     "cat_int_source": (_typed(pa.int64()), [cat_col()], None),
     "det_faker_provider_outside_allowlist": (
         str_source(30),
-        [nd_faker(provider="person_dob", deterministic=True)],
+        [keyed_faker(provider="person_dob")],
         None,
     ),
     "det_categorical_numeric_categories": (
         str_source(30),
-        [cat_col(categories=[1, 2, 3], deterministic=True)],
+        [cat_col(categories=[1, 2, 3])],
         None,
     ),
 }
@@ -552,7 +490,9 @@ _DECLINES: dict[str, tuple[pa.Table, list[dict[str, Any]], Callable[..., None] |
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize(
-    "column", [nd_faker(), cat_col()], ids=["faker_large_string_source", "cat_large_string_source"]
+    "column",
+    [keyed_faker(), cat_col()],
+    ids=["faker_large_string_source", "cat_large_string_source"],
 )
 def test_6_large_string_source_runs_the_lane_and_equals_the_oracle(
     tmp_path: Path, column: dict[str, Any]
@@ -632,7 +572,7 @@ def _fk_config(
 
 @pytest.mark.parametrize("variant", ["faker", "categorical"])
 def test_6_an_fk_participating_table_declines(tmp_path: Path, variant: str) -> None:
-    make = nd_faker if variant == "faker" else cat_col
+    make = keyed_faker if variant == "faker" else cat_col
     config, sources = _fk_config(tmp_path, [make("c")], [make("c")])
     off = run_pipeline(
         config,
@@ -657,50 +597,40 @@ def test_6_an_fk_participating_table_declines(tmp_path: Path, variant: str) -> N
 # binding must not change: the config-only eligibility query, the chunked compatibility veto
 # and the chunked route's native admission.
 _VERDICT_CORPUS: dict[str, Callable[[], list[dict[str, Any]]]] = {
-    "cat_nd": lambda: [cat_col()],
-    "cat_nd_weighted": lambda: [cat_col(weighted=True)],
-    "cat_nd_no_namespace": lambda: [cat_col(namespace=None)],
-    "cat_det": lambda: [cat_col(deterministic=True)],
-    "cat_det_numeric": lambda: [cat_col(categories=[1, 2], deterministic=True)],
-    "faker_nd": lambda: [nd_faker()],
-    "faker_nd_no_ns": lambda: [nd_faker(namespace=None)],
-    "faker_nd_no_pool": lambda: [nd_faker(pool_size=None)],
-    "faker_nd_provider_outside": lambda: [nd_faker(provider="person_dob")],
-    "faker_det": lambda: [nd_faker(deterministic=True)],
-    "faker_det_no_pool": lambda: [nd_faker(deterministic=True, pool_size=None)],
+    "cat": lambda: [cat_col()],
+    "cat_weighted": lambda: [cat_col(weighted=True)],
+    "cat_no_namespace": lambda: [cat_col(namespace=None)],
+    "cat_numeric": lambda: [cat_col(categories=[1, 2])],
+    "faker": lambda: [keyed_faker()],
+    "faker_no_ns": lambda: [keyed_faker(namespace=None)],
+    "faker_no_pool": lambda: [keyed_faker(pool_size=None)],
+    "faker_provider_outside": lambda: [keyed_faker(provider="person_dob")],
 }
 
 # (eligible, eligibility rejections, chunked veto code, chunked native admitted, chunked reroute
-# reason), recorded on engine main 3e8d259e before this change.
+# reason). Re-recorded for MASK-VALUE-KEYED S2: a categorical and a masking faker are always
+# value-keyed, so the position-keyed rows (no flag, no namespace, `deterministic: false`) now
+# take the keyed rows' verdicts.
 _VERDICTS: dict[str, tuple[bool, tuple[str, ...], str | None, bool, str | None]] = {
-    "cat_det": (True, (), None, True, None),
-    "cat_det_numeric": (
+    "cat": (True, (), None, True, None),
+    "cat_weighted": (True, (), None, True, None),
+    "cat_no_namespace": (True, (), None, True, None),
+    "cat_numeric": (
         False,
         ("categorical_categories_not_all_string:c",),
         None,
         False,
         "fallback_policy_not_native:c:python_only",
     ),
-    "cat_nd": (False, ("categorical_not_deterministic:c",), None, True, None),
-    "cat_nd_no_namespace": (
-        False,
-        ("categorical_not_deterministic:c",),
-        "categorical_nondeterministic_not_chunk_safe",
-        False,
-        "categorical_requires_namespace",
-    ),
-    "cat_nd_weighted": (False, ("categorical_not_deterministic:c",), None, True, None),
-    "faker_det": (False, ("no_native_kernel:c:faker",), None, True, None),
-    "faker_det_no_pool": (False, ("no_native_kernel:c:faker",), None, True, None),
-    "faker_nd": (False, ("no_native_kernel:c:faker",), None, True, None),
-    "faker_nd_no_ns": (False, ("no_native_kernel:c:faker",), None, True, None),
-    "faker_nd_no_pool": (False, ("no_native_kernel:c:faker",), None, True, None),
-    "faker_nd_provider_outside": (
+    "faker": (False, ("no_native_kernel:c:faker",), None, True, None),
+    "faker_no_ns": (False, ("no_native_kernel:c:faker",), None, True, None),
+    "faker_no_pool": (False, ("no_native_kernel:c:faker",), None, True, None),
+    "faker_provider_outside": (
         False,
         ("no_native_kernel:c:faker",),
-        "chunked_strategy_conditions_unmet",
+        None,
         False,
-        "fallback_policy_not_native:c:python_only",
+        "faker_provider_not_native:c:person_dob",
     ),
 }
 
@@ -756,7 +686,7 @@ def _verdict(tmp_path: Path, columns: list[dict[str, Any]]) -> tuple[Any, ...]:
 
 
 @pytest.mark.parametrize("name", sorted(_VERDICT_CORPUS))
-def test_6_route_verdicts_are_unchanged(tmp_path: Path, name: str) -> None:
+def test_6_route_verdicts_for_the_keyed_rules(tmp_path: Path, name: str) -> None:
     got = _verdict(tmp_path, _VERDICT_CORPUS[name]())
     want = _VERDICTS[name]
     assert got[:3] == want[:3]
@@ -794,7 +724,7 @@ def test_8_default_flags_take_the_unified_lane(
 
 
 # ---------------------------------------------------------------------------
-# 8. Binding-boundary predicates, tested directly.
+# 8. Binding of the value-keyed variants.
 # ---------------------------------------------------------------------------
 
 
@@ -804,157 +734,41 @@ def _inputs(case: Case) -> Any:
     )
 
 
-def _slice_of(inputs: Any, column: str = "c") -> Any:
-    (node,) = [n for n in build_work_list(inputs.plan, inputs.registry) if n.columns == (column,)]
-    return node.plan_slice
-
-
-def _bindable(predicate: str, case: Case, *, replace: dict[str, Any] | None = None) -> bool:
-    inputs = _inputs(case)
-    plan_slice = _slice_of(inputs)
-    if replace:
-        plan_slice = dataclasses.replace(plan_slice, **replace)
-    check: Callable[..., bool] = getattr(_shadow_bindings, predicate)
-    return check(plan_slice=plan_slice, table="t", column="c", inputs=inputs)
-
-
-def _cat_case(tmp_path: Path, column: dict[str, Any], **kw: Any) -> Case:
-    mutate = kw.pop("mutate", None)
-    source = kw.pop("source", str_source(20))
-    return Case(tmp_path, source, [column], mutate=mutate)
-
-
-_CAT_PRED = "positional_categorical_bindable"
-_FAKER_PRED = "positional_faker_bindable"
-
-
-def _fresh(tmp_path: Path, name: str) -> Path:
-    path = tmp_path / name
-    path.mkdir()
-    return path
-
-
-def test_8_the_positional_categorical_predicate_holds_for_the_admitted_shape(
+def test_8_the_fk_exclusion_holds_for_a_faker_on_the_multi_table_binding_path(
     tmp_path: Path,
 ) -> None:
-    assert _bindable(_CAT_PRED, _cat_case(_fresh(tmp_path, "u"), cat_col())) is True
-    assert _bindable(_CAT_PRED, _cat_case(_fresh(tmp_path, "w"), cat_col(weighted=True))) is True
-
-
-_CAT_CLAUSES: dict[str, Callable[[Path], tuple[Case, dict[str, Any] | None]]] = {
-    "deterministic": lambda p: (_cat_case(p, cat_col(deterministic=True)), None),
-    "config_not_preparable_numeric": lambda p: (
-        _cat_case(p, cat_col(categories=[1, 2, 3])),
-        None,
-    ),
-    "config_not_preparable_from_profile": lambda p: (
-        _cat_case(
-            p,
-            {
-                "name": "c",
-                "strategy": "categorical",
-                "namespace": "n",
-                "provider_config": {"from_profile": True, "categories": ["a", "b"]},
-            },
-        ),
-        None,
-    ),
-    "vault": lambda p: (_cat_case(p, cat_col(vault=True)), None),
-    "int_source": lambda p: (_cat_case(p, cat_col(), source=_typed(pa.int64())), None),
-    "large_string_source": lambda p: (
-        _cat_case(p, cat_col(), source=_typed(pa.large_string())),
-        None,
-    ),
-}
-
-
-@pytest.mark.parametrize("clause", sorted(_CAT_CLAUSES))
-def test_8_each_positional_categorical_condition_is_enforced(tmp_path: Path, clause: str) -> None:
-    case, replace = _CAT_CLAUSES[clause](tmp_path)
-    assert _bindable(_CAT_PRED, case, replace=replace) is False
-
-
-def test_8_the_categorical_predicate_trusts_the_slice_not_the_config(tmp_path: Path) -> None:
-    """The slice's own determinism decides, whatever the raw config said."""
-    case = _cat_case(tmp_path, cat_col())
-    assert _bindable(_CAT_PRED, case, replace={"deterministic": True}) is False
-
-
-@pytest.mark.parametrize("predicate", [_CAT_PRED, _FAKER_PRED])
-def test_8_a_when_predicate_no_longer_blocks_the_binding_predicate(
-    tmp_path: Path, predicate: str
-) -> None:
-    # C8-iii-d-2: the binding predicate drops its `when:` refusal; `when_columns_admitted` is the
-    # gate that decides whether a positional+`when:` column runs natively.
-    make = nd_faker if predicate == _FAKER_PRED else cat_col
-    assert _bindable(predicate, _cat_case(tmp_path, make(), mutate=_when)) is True
-
-
-def test_8_the_positional_faker_predicate_holds_for_the_admitted_shape(tmp_path: Path) -> None:
-    # A blank namespace written on a column is refused at plan compile (KEY-ONE E3), so it is no
-    # longer an admitted shape; test_a_blank_namespace_written_on_a_column_is_refused covers it.
-    for index, namespace in enumerate(("ns_faker", None)):
-        case = _cat_case(_fresh(tmp_path, f"n{index}"), nd_faker(namespace=namespace))
-        assert _bindable(_FAKER_PRED, case) is True
-
-
-_FAKER_CLAUSES: dict[str, Callable[[Path], tuple[Case, dict[str, Any] | None]]] = {
-    "deterministic": lambda p: (_cat_case(p, nd_faker(deterministic=True)), None),
-    "slice_deterministic": lambda p: (_cat_case(p, nd_faker()), {"deterministic": True}),
-    "not_reuse": lambda p: (_cat_case(p, nd_faker(cardinality_mode="unique")), None),
-    "slice_not_reuse": lambda p: (_cat_case(p, nd_faker()), {"cardinality_mode": "unique"}),
-    "provider_outside_allowlist": lambda p: (_cat_case(p, nd_faker(provider="person_dob")), None),
-    "vault": lambda p: (_cat_case(p, nd_faker(vault=True)), None),
-    "timestamp_source": lambda p: (_cat_case(p, nd_faker(), source=_timestamps()), None),
-}
-
-
-def test_8_a_missing_pool_size_is_not_a_condition(tmp_path: Path) -> None:
-    assert _bindable(_FAKER_PRED, _cat_case(tmp_path, nd_faker(pool_size=None))) is True
-
-
-@pytest.mark.parametrize("clause", sorted(_FAKER_CLAUSES))
-def test_8_each_positional_faker_condition_is_enforced(tmp_path: Path, clause: str) -> None:
-    case, replace = _FAKER_CLAUSES[clause](tmp_path)
-    assert _bindable(_FAKER_PRED, case, replace=replace) is False
-
-
-def test_8_a_provider_the_registry_marks_not_poolable_is_not_bindable(tmp_path: Path) -> None:
-    from decoy_engine.providers_v2 import get_default_registry
-
-    default = get_default_registry()
-    caps = default.get_capabilities("person_first_name").model_copy(update={"poolable": False})
-    registry = default.override("person_first_name", default.get_adapter("person_first_name"), caps)
-    case = _cat_case(_fresh(tmp_path, "p"), nd_faker())
-    assert _bindable(_FAKER_PRED, case) is True
-    inputs = capture_physical_plan_inputs(
-        case.config, {"t": case.source}, engine_version=ENGINE_VERSION, registry=registry
-    )
-    check = _shadow_bindings.positional_faker_bindable
-    assert check(plan_slice=_slice_of(inputs), table="t", column="c", inputs=inputs) is False
-
-
-@pytest.mark.parametrize("variant", ["faker", "categorical"])
-def test_8_the_fk_exclusion_holds_on_the_multi_table_binding_path(
-    tmp_path: Path, variant: str
-) -> None:
     """The shadow compiler binds every table of a multi-table job, without production's
-    single-table admission in front of it. FK parent and child columns stay unbound."""
-    make = nd_faker if variant == "faker" else cat_col
-    config, sources = _fk_config(tmp_path, [make("c")], [make("c")])
-    inputs = capture_physical_plan_inputs(config, sources, engine_version=ENGINE_VERSION)
-    plan = compile_physical_plan(inputs)
-    strategy = "faker" if variant == "faker" else "categorical"
-    nodes = [n for t in plan.tables for n in t.nodes if n.strategy == strategy]
+    single-table admission in front of it. A faker in an FK participating table stays unbound."""
+    config, sources = _fk_config(tmp_path, [keyed_faker("c")], [keyed_faker("c")])
+    plan = compile_physical_plan(
+        capture_physical_plan_inputs(config, sources, engine_version=ENGINE_VERSION)
+    )
+    nodes = [n for t in plan.tables for n in t.nodes if n.strategy == "faker"]
     assert len(nodes) == 2
     assert all(n.execution is None for n in nodes)
+
+
+def test_8_a_categorical_in_an_fk_table_binds_keyed_on_the_value(tmp_path: Path) -> None:
+    """A categorical draws by source value, so the table around it does not change the draw: it
+    binds in an FK participating table (the position-keyed lane could not, a row ordinal being
+    table-dependent). Production still declines the table, see `test_6_an_fk_participating...`."""
+    config, sources = _fk_config(tmp_path, [cat_col("c")], [cat_col("c")])
+    plan = compile_physical_plan(
+        capture_physical_plan_inputs(config, sources, engine_version=ENGINE_VERSION)
+    )
+    nodes = [n for t in plan.tables for n in t.nodes if n.strategy == "categorical"]
+    assert len(nodes) == 2
+    for node in nodes:
+        assert node.execution is not None
+        assert node.execution.key_binding is not None
+        assert node.execution.key_binding.key_source == "mask_key"
 
 
 @pytest.mark.parametrize("variant", ["faker", "categorical"])
 def test_8_a_string_reference_when_binds_on_the_binding_path(tmp_path: Path, variant: str) -> None:
     # C8-iii-d-2: `when:` no longer blocks binding; `_when` uses the string self-reference
     # `c == 'src_1'`, which `when_native_rejection` admits, so the node binds and carries it.
-    make = nd_faker if variant == "faker" else cat_col
+    make = keyed_faker if variant == "faker" else cat_col
     case = Case(tmp_path, str_source(10), [make()], mutate=_when)
     plan = compile_physical_plan(_inputs(case))
     strategy = "faker" if variant == "faker" else "categorical"
@@ -964,29 +778,29 @@ def test_8_a_string_reference_when_binds_on_the_binding_path(tmp_path: Path, var
 
 
 @pytest.mark.parametrize("variant", ["faker", "categorical"])
-def test_8_an_admitted_node_binds_with_the_variant_parameters(tmp_path: Path, variant: str) -> None:
+def test_8_an_admitted_node_binds_with_the_keyed_parameters(tmp_path: Path, variant: str) -> None:
     from decoy_engine.execution.native._operator_params import CategoricalParams, FakerParams
 
-    column = nd_faker(namespace=None) if variant == "faker" else cat_col()
+    column = keyed_faker(namespace=None) if variant == "faker" else cat_col(namespace=None)
     plan = compile_physical_plan(_inputs(Case(tmp_path, str_source(10), [column])))
     (node,) = [n for t in plan.tables for n in t.nodes]
     binding = node.execution
     assert binding is not None
+    assert binding.key_binding is not None
+    assert binding.key_binding.key_source == "mask_key"
+    assert binding.determinism_family == "source_keyed_hmac"
+    assert binding.needs_index_kernel is True
     if variant == "faker":
+        scope = default_namespace(
+            "t", {"name": "c", "provider": "person_first_name", "pool_size": POOL_SIZE}
+        )
         assert isinstance(binding.params, FakerParams)
-        assert binding.params.positional is True
-        assert binding.params.namespace is None
-        assert binding.params.selection_namespace == default_namespace("t", "c")
-        assert binding.key_binding is not None
-        assert binding.key_binding.key_source == "job_seed"
-        assert binding.key_binding.namespace == default_namespace("t", "c")
+        assert binding.params.positional is False
+        assert binding.params.namespace == scope
+        assert binding.key_binding.namespace == scope
         assert binding.pool_binding is not None
-        assert binding.determinism_family == "position_keyed_aes"
     else:
         assert isinstance(binding.params, CategoricalParams)
-        assert binding.params.prepared.positional is True
-        assert binding.key_binding is not None
-        assert binding.key_binding.key_source == "mask_key"
-        assert binding.key_binding.namespace == "ns_cat"
-        assert binding.determinism_family == "position_keyed_aes"
-    assert binding.needs_index_kernel is True
+        assert binding.params.prepared.positional is False
+        assert binding.params.namespace == "mask.categorical"
+        assert binding.key_binding.namespace == "mask.categorical"
