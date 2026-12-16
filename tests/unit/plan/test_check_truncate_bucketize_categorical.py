@@ -198,3 +198,41 @@ class TestCheckCategoricalCategories:
         check_categorical_categories(
             _config("categorical", {"categories": ("gold", "silver")})
         )  # no raise
+
+
+def _nested(child: dict[str, Any], *, rules: bool) -> dict[str, Any]:
+    pc: dict[str, Any] = (
+        {"rules": [{"target": "$.a", "when": "$.k == 1", **child}]}
+        if rules
+        else {"target": "$.a", **child}
+    )
+    return _config("nested", pc)
+
+
+class TestNestedCategorical:
+    """A nested child is held to the checks of a top-level categorical (one site walk)."""
+
+    @pytest.mark.parametrize("rules", [False, True], ids=["single_child", "rule"])
+    @pytest.mark.parametrize(
+        ("strategy_config", "code"),
+        [
+            ({"from_profile": True, "categories": "abc"}, "categorical_categories_missing"),
+            ({"from_profile": True}, "categorical_categories_missing"),
+            ({"categories": "abc"}, "categorical_categories_not_list"),
+            ({}, "categorical_categories_missing"),
+        ],
+        ids=["from_profile_string", "from_profile", "string", "missing"],
+    )
+    def test_a_malformed_nested_categorical_is_refused(
+        self, rules: bool, strategy_config: dict[str, Any], code: str
+    ) -> None:
+        child = {"strategy": "categorical", "strategy_config": strategy_config}
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(_nested(child, rules=rules))
+        assert exc.value.code == code
+        assert ".strategy_config" in exc.value.path
+
+    @pytest.mark.parametrize("rules", [False, True], ids=["single_child", "rule"])
+    def test_a_well_formed_nested_categorical_passes(self, rules: bool) -> None:
+        child = {"strategy": "categorical", "strategy_config": {"categories": ["a", "b"]}}
+        check_categorical_categories(_nested(child, rules=rules))

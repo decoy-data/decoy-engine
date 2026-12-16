@@ -31,8 +31,8 @@ silently iterate the CHARACTERS of a plain-string ``categories`` value
 (e.g. a Studio free-text field submitted with no coercion), corrupting
 the output to single resampled characters instead of masking with the
 intended category set. `run` now raises `StrategyError` when
-``categories`` is present and not a list/tuple (unless ``from_profile``
-is set, per D5). `check_categorical_categories`
+``categories`` is present and not a list/tuple, with or without ``from_profile``
+(a masking rule refuses ``from_profile`` at compile). `check_categorical_categories`
 (plan/_checks_categorical.py) rejects the same shape at compile time;
 this is the defense-in-depth backstop.
 
@@ -247,11 +247,7 @@ class CategoricalStrategyHandler:
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg = provider_config_to_dict(plan.provider_config)
         raw_categories = cfg.get("categories")
-        if (
-            not cfg.get("from_profile")
-            and raw_categories is not None
-            and not isinstance(raw_categories, (list, tuple))
-        ):
+        if raw_categories is not None and not isinstance(raw_categories, (list, tuple)):
             # Invalid shape: fail closed (Sprint 13 GATE-1 Q4). A string
             # value would iterate as characters below, silently corrupting
             # the output instead of masking with the intended categories.
