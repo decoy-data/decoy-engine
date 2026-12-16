@@ -24,7 +24,7 @@ from tests.physical.test_unified_slice_positional import (
     CATEGORICAL_OP,
     FAKER_OP,
     cat_col,
-    nd_faker,
+    keyed_faker,
     node_evidence,
     parity,
 )
@@ -34,7 +34,7 @@ POS_BUILDERS = [
     pytest.param(
         lambda **kw: cat_col(weighted=True, **kw), CATEGORICAL_OP, id="categorical_weighted"
     ),
-    pytest.param(lambda **kw: nd_faker(**kw), FAKER_OP, id="faker"),
+    pytest.param(lambda **kw: keyed_faker(**kw), FAKER_OP, id="faker"),
 ]
 
 
@@ -97,7 +97,7 @@ def test_1_unified_is_byte_identical_to_the_lane_off_oracle(
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("build", [cat_col, nd_faker])
+@pytest.mark.parametrize("build", [cat_col, keyed_faker])
 def test_1a_numeric_reference_falls_to_the_full_frame_oracle(tmp_path: Path, build: Any) -> None:
     # The unified route keeps whole-frame predicate evaluation, so a numeric reference is safe
     # on the ORACLE; the shared native gate still declines it, so the whole table runs lane-off.

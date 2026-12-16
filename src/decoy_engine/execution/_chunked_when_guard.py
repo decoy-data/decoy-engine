@@ -54,32 +54,57 @@ class _PositionalWhenColumn:
 
 
 @dataclass(frozen=True)
+class WhenViolation:
+    """A guarded column with a target or reference that is not text or `null`."""
+
+    column: str
+    refusal_code: str
+    name: str
+    typ: pa.DataType
+
+
+@dataclass(frozen=True)
 class PositionalWhenGuard:
     """The positional+`when:` columns of one table and the per-chunk text-type check."""
 
     columns: tuple[_PositionalWhenColumn, ...]
 
-    def check_schema(self, schema: pa.Schema, *, table: str, chunk_index: int = 0) -> None:
-        """Raise the strategy's code when a guarded name in this chunk is not
-        text or `null`; `null` is an all-null chunk the reader could not type, which is safe."""
+    def violation(self, schema: pa.Schema, *, column: str | None = None) -> WhenViolation | None:
+        """The first guarded column whose target or reference is not text or `null` in `schema`,
+        or None. `column` limits the look to that one column. `null` is an all-null chunk the
+        reader could not type, which is safe.
+
+        The one reference rule: the chunked entry points raise it, and the auto-chunk planner
+        drops a column it flags, so planning and running cannot disagree."""
         for col in self.columns:
+            if column is not None and col.column != column:
+                continue
             for name in col.names:
                 if name not in schema.names:
                     continue
                 typ = schema.field(name).type
-                if is_text_or_null(typ):
-                    continue
-                raise PlanCompileError(
-                    code=col.code,
-                    path=f"tables.{table}.columns",
-                    message=(
-                        f"column {col.column!r} runs a position-keyed draw under a 'when:' "
-                        f"predicate, which the chunked route runs only when its target and every "
-                        f"referenced column is a string; chunk {chunk_index} has {name!r} typed "
-                        f"{typ}, whose per-chunk widening could select different rows than the "
-                        "whole frame."
-                    ),
-                )
+                if not is_text_or_null(typ):
+                    return WhenViolation(col.column, col.code, name, typ)
+        return None
+
+    def check_schema(self, schema: pa.Schema, *, table: str, chunk_index: int = 0) -> None:
+        """Raise the strategy's code when `violation` finds a guarded name that is not text or
+        `null` in this chunk."""
+        col = self.violation(schema)
+        if col is None:
+            return
+        name, typ = col.name, col.typ
+        raise PlanCompileError(
+            code=col.refusal_code,
+            path=f"tables.{table}.columns",
+            message=(
+                f"column {col.column!r} runs a position-keyed draw under a 'when:' "
+                f"predicate, which the chunked route runs only when its target and every "
+                f"referenced column is a string; chunk {chunk_index} has {name!r} typed "
+                f"{typ}, whose per-chunk widening could select different rows than the "
+                "whole frame."
+            ),
+        )
 
     def wrap(self, rest: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:
         """`rest`, unchanged, raising the strategy's code at the first later chunk that drifts
@@ -142,6 +167,7 @@ __all__ = [
     "CAT_WHEN_CODE",
     "FAKER_WHEN_CODE",
     "PositionalWhenGuard",
+    "WhenViolation",
     "closed_grammar_when",
     "plan_positional_when_guard",
 ]

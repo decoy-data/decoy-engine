@@ -127,7 +127,9 @@ def run_rule_child(
     saved: nested dispatch can itself run inside another node). Row errors the child records at a
     leaf position are remapped to the outer row, or the job fails when one cannot be placed.
     """
-    temp_df = leaf_frame(LEAF_COLUMN, leaf_values)
+    temp_df = leaf_frame(
+        LEAF_COLUMN, leaf_values, value_keyed=is_always_value_keyed({"strategy": seed.strategy})
+    )
     prior_outer_column = getattr(ctx, "nested_outer_column", "")
     prior_rule_index = getattr(ctx, "nested_rule_index", None)
     object.__setattr__(ctx, "nested_outer_column", column)

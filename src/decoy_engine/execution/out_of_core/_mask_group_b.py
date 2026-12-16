@@ -45,7 +45,6 @@ per-column pass before `_stream_table`'s batch loop, mirroring how
 
 from __future__ import annotations
 
-import bisect
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -53,14 +52,14 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.detection.detectors import iter_spans
-from decoy_engine.determinism import derive, derive_index
+from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._strategies._categorical import (
-    _WEIGHTED_CDF_RES,
-    _admit_weights,
     _build_cdf,
+    _categorical_config,
+    keyed_categorical_picks,
 )
 from decoy_engine.execution._strategies._fpe import (
     FF1_KEY_LABEL,
@@ -73,7 +72,6 @@ from decoy_engine.execution._strategies._ner_config import (
     resolve_ner_config,
 )
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN, _splice
-from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 from decoy_engine.transforms._fpe_checksum import (
     keep_bin_error,
@@ -335,45 +333,6 @@ def _passthrough_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
 # ---------------------------------------------------------------------------
 
 
-def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | None]:
-    """Resolve + validate categories/weights, fail-closed with the oracle's codes."""
-    raw_categories = cfg.get("categories")
-    if (
-        not cfg.get("from_profile")
-        and raw_categories is not None
-        and not isinstance(raw_categories, (list, tuple))
-    ):
-        raise StrategyError(
-            code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
-            strategy="categorical",
-            message=(
-                f"categorical categories={raw_categories!r} "
-                f"({type(raw_categories).__name__}) is not a list."
-            ),
-        )
-    categories = list(cfg.get("categories", []))
-    if not categories:
-        raise StrategyError(
-            code=reasons.runtime.CATEGORICAL_REQUIRES_CATEGORIES,
-            strategy="categorical",
-            message="categorical strategy provided no categories.",
-        )
-    weights_raw = cfg.get("weights")
-    weights: list[Any] | None = None
-    if weights_raw is not None:
-        if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
-            raise StrategyError(
-                code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
-                strategy="categorical",
-                message=(
-                    f"categorical weights must be a list the same length as categories "
-                    f"({len(categories)})."
-                ),
-            )
-        weights = _admit_weights(weights_raw)
-    return categories, weights
-
-
 def categorical_array(
     values: pa.Array | pa.ChunkedArray,
     *,
@@ -402,28 +361,23 @@ def categorical_array(
                 message="deterministic categorical requires a namespace.",
             )
 
-        out: list[Any] = []
-        if weights is None:
-            pool_size = len(categories)
-            for value in _array_to_pylist(values):
-                if _is_missing(value):
-                    out.append(None)
-                    continue
-                idx = derive_index(job_seed, namespace, faker_key_bytes(value), pool_size=pool_size)
-                out.append(categories[idx])
-        else:
-            cdf = _build_cdf(weights)
-            for value in _array_to_pylist(values):
-                if _is_missing(value):
-                    out.append(None)
-                    continue
-                bucket = derive_index(
-                    job_seed, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
-                )
-                cat_idx = bisect.bisect_right(cdf, bucket)
-                if cat_idx >= len(categories):
-                    cat_idx = len(categories) - 1
-                out.append(categories[cat_idx])
+        if pa.types.is_floating(values.type):
+            # A valid NaN is a value here, not a missing cell, and the oracle's `isna()` mask
+            # says otherwise for an Arrow-extension float. The compat gate reroutes a float
+            # source (and a plan with no schema lands here), so reaching this is a wiring bug.
+            raise ExecutionError(
+                code=reasons.runtime.OUT_OF_CORE_CATEGORICAL_SOURCE_TYPE_DRIFT,
+                message="out-of-core categorical received a floating source (gate should reject).",
+            )
+        array = values.combine_chunks() if isinstance(values, pa.ChunkedArray) else values
+        out = keyed_categorical_picks(
+            array.to_pylist(),
+            array.is_null().to_numpy(zero_copy_only=False),
+            key=job_seed,
+            namespace=namespace,
+            categories=categories,
+            cdf=_build_cdf(weights) if weights is not None else None,
+        )
         return pa.array(out, from_pandas=True)
     except BaseException:
         del job_seed

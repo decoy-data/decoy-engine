@@ -18,6 +18,7 @@ from decoy_engine.declared_casting._refusals import note_declined
 from decoy_engine.execution.native._real_type_admission import faker_provider_decline
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
+from decoy_engine.execution.out_of_core._categorical_native import categorical_source_rejection
 from decoy_engine.execution.out_of_core._null_int_guard import code_set_source_rejection
 
 if TYPE_CHECKING:
@@ -347,18 +348,12 @@ def check_out_of_core_compatibility(
             faker_rej = _faker_conditional_rejection(node, source_types, registry)
             if faker_rej is not None:
                 rejections.append(faker_rej)
-        elif node.strategy == "categorical" and not _is_deterministic(node.plan_slice):
-            # Non-deterministic categorical is keyed by the row ordinal of the frame the
-            # handler sees; the out-of-core kernel has no such ordinal yet, so only the
-            # source-conditioned deterministic path is ported. Reject fail-closed -> full-frame.
-            rejections.append(
-                OutOfCoreRejection(
-                    "out_of_core_categorical_nondeterministic_unsupported",
-                    f"{node.table}.{node.columns}: non-deterministic categorical: "
-                    "position-keyed implementation deferred (C1b-iv); only deterministic "
-                    "categorical is out-of-core-supported. Falls back to full-frame.",
-                )
+        elif node.strategy == "categorical":
+            categorical_rej = categorical_source_rejection(
+                node, source_types, deterministic=_is_deterministic(node.plan_slice)
             )
+            if categorical_rej is not None:
+                rejections.append(categorical_rej)
         elif node.strategy not in _SUPPORTED_WORK_STRATEGIES:
             rejections.append(
                 OutOfCoreRejection(

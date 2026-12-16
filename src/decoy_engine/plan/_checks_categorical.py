@@ -25,7 +25,15 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine._config_text import (
+    Expected,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
+from decoy_engine._error_base import raise_bare
+from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
 
@@ -73,45 +81,46 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
             if not isinstance(pc, dict):
                 pc = {}
 
+            at_categories = config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "categories",
+            )
             if pc.get("from_profile"):
                 # A masking rule draws from categories fixed in the rule; deriving them (and
                 # weights) from the other source values would key the draw on the data around it.
-                raise PlanCompileError(
-                    code=reasons.plan.CATEGORICAL_CATEGORIES_MISSING,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.from_profile",
-                    message=(
-                        f"categorical column {col_name!r} in table {table_name!r} sets "
-                        "'from_profile: true'. A masking categorical rule needs a fixed "
-                        "'categories' list (and 'weights' if wanted) written in the rule."
-                    ),
+                at_profile = config_root_position(
+                    "tables",
+                    Name(table_name),
+                    "columns",
+                    Name(col_name),
+                    "provider_config",
+                    "from_profile",
                 )
+                refusal = config_refusal(
+                    at_profile,
+                    Problem.NOT_ALLOWED,
+                    hint="A masking categorical rule needs a fixed 'categories' list written in the rule",
+                )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_MISSING, refusal))
 
             categories = pc.get("categories")
 
             if categories is not None and not isinstance(categories, (list, tuple)):
-                raise PlanCompileError(
-                    code=reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.categories",
-                    message=(
-                        f"categorical column {col_name!r} in table {table_name!r} has "
-                        f"categories={categories!r} ({type(categories).__name__}), which "
-                        "is not a list. A string value iterates as individual "
-                        "characters at runtime, silently corrupting the output "
-                        "instead of masking with the intended category set. "
-                        "Provide categories as a list, e.g. "
-                        "['gold', 'silver', 'bronze']."
-                    ),
+                # Value-free: the refusal names the position and the kind of value, never the value.
+                refusal = config_refusal(
+                    at_categories, Problem.WRONG_TYPE, expected=Expected.LIST, got=categories
                 )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
 
             if categories is None or len(categories) == 0:
-                raise PlanCompileError(
-                    code=reasons.plan.CATEGORICAL_CATEGORIES_MISSING,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.categories",
-                    message=(
-                        f"categorical column {col_name!r} in table {table_name!r} has "
-                        "no categories. Provide a non-empty 'categories' list."
-                    ),
+                refusal = config_refusal(
+                    at_categories, Problem.MISSING, expected=Expected.NON_EMPTY_LIST
                 )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_MISSING, refusal))
     # A nested child (the single form or a rule) is held to the same checks as a top-level column:
     # the site walk finds each categorical child and the body above runs on it as a plain column.
     # Its `path` names the column's `provider_config`, as the child carries no column of its own.

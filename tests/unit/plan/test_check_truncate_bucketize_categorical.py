@@ -235,3 +235,51 @@ class TestNestedCategorical:
     def test_a_well_formed_nested_categorical_passes(self, rules: bool) -> None:
         child = {"strategy": "categorical", "strategy_config": {"categories": ["a", "b"]}}
         check_categorical_categories(_nested(child, rules=rules))
+
+
+_SENTINEL = "SENTINEL-s3cr3t-https://user:pw@host/x"
+
+
+class TestCategoriesRefusalIsValueFree:
+    """The refusal names the position and the kind of value, never the submitted literal."""
+
+    @pytest.mark.parametrize("form", ["top_level", "single_child", "rule"])
+    def test_compile_refusal_omits_a_bare_string_categories(self, form: str) -> None:
+        if form == "top_level":
+            cfg = _config("categorical", {"categories": _SENTINEL})
+        else:
+            child = {"strategy": "categorical", "strategy_config": {"categories": _SENTINEL}}
+            cfg = _nested(child, rules=form == "rule")
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(cfg)
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "wrong type; expected a list, got string" in exc.value.message
+        assert _SENTINEL not in str(exc.value)
+        assert "SENTINEL" not in str(exc.value)
+
+    @pytest.mark.parametrize(
+        ("provider_config", "code"),
+        [
+            ({"from_profile": True, "categories": _SENTINEL}, "categorical_categories_missing"),
+            ({}, "categorical_categories_missing"),
+        ],
+        ids=["from_profile", "missing"],
+    )
+    def test_the_other_refusals_omit_the_literal(
+        self, provider_config: dict[str, Any], code: str
+    ) -> None:
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(_config("categorical", provider_config))
+        assert exc.value.code == code
+        assert "SENTINEL" not in str(exc.value)
+
+    def test_runtime_backstop_omits_a_bare_string_categories(self) -> None:
+        """The one runtime validation (both routes call it) prints the type, not the value."""
+        from decoy_engine.execution._errors import StrategyError
+        from decoy_engine.execution._strategies._categorical import _categorical_config
+
+        with pytest.raises(StrategyError) as exc:
+            _categorical_config({"categories": _SENTINEL})
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "str" in str(exc.value)
+        assert "SENTINEL" not in str(exc.value)

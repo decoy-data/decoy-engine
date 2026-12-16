@@ -86,9 +86,11 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NATIVE-THREADS-DEFAULT S2d: mask.faker_nondeterministic and mask.faker_computed_position
 # move to the position_keyed_aes family (derivation text, API, call shape); FAMILIES gains that name.
 # S2e: mask.categorical_nondeterministic moves too (call site, derivation text, API, call shape).
+# Re-pinned for MASK-VALUE-KEYED S2 round cap: mask.categorical_deterministic names the one keyed pick
+# (call site and mirror call site are keyed_categorical_picks; notes); metadata only.
 # Re-pinned at the main merge: carries the no-own-value entry changes and MASK-VALUE-KEYED S1b's
 # keyed pool build together.
-_CATALOGUE_DIGEST = "5b99e4aba1476c55fd1473d2694d2261f882c1778605ca88b3b5007eeccba030"
+_CATALOGUE_DIGEST = "9bee2d379ae519d7fb1d2d829735052b989d763b091425957b80950608323caa"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -144,7 +146,7 @@ _ORDERED_IDS = [
 _ENTRY_DIGESTS = [
     "e20e8ee9afc564f34870205cabb2d7ce4da58b391e4d8c5cc754a77eca2185bf",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
-    "bd06bcb22c55f7423682660accf32079fce98bc13403eb3f1111aeabcc764b70",  # mask.categorical_deterministic
+    "680a8aa1292d29066cc68e85249a0c9626aa32da4e188064b3ac4c8c9905d2bc",  # mask.categorical_deterministic
     "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "1250c6e03f61cdc000a73f7f8f76088402fb6f5407e40d8a31e58052130bc571",  # mask.fpe
     "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift

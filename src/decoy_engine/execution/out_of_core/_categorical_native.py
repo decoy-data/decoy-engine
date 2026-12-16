@@ -38,7 +38,9 @@ from decoy_engine.execution.native._categorical_prepared import (
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+    from decoy_engine.execution.out_of_core._compat import OutOfCoreRejection
     from decoy_engine.plan._types import ColumnSeed
 
 REASON_UNAVAILABLE = reasons.route.INDEX_EXTENSION_UNAVAILABLE
@@ -243,7 +245,42 @@ __all__ = [
     "CategoricalColumnDecision",
     "NativeCategorical",
     "TableCategoricalPlan",
+    "categorical_source_rejection",
     "decide_table",
     "decline_reason",
     "native_categorical_array",
 ]
+
+
+def categorical_source_rejection(
+    node: WorkNode,
+    source_types: Mapping[tuple[str, str], pa.DataType] | None,
+    *,
+    deterministic: bool,
+) -> OutOfCoreRejection | None:
+    """Reject a categorical node the out-of-core kernel cannot reproduce; None admits it.
+
+    Non-deterministic categorical is keyed by the row ordinal of the frame the handler sees; the
+    kernel has no such ordinal yet, so only the source-conditioned deterministic path is ported.
+    A floating source declines too: the full-frame handler takes its missing mask from the column's
+    own `isna()` (an Arrow-extension NaN is a value, an Arrow null is missing) and the kernel reads
+    Arrow validity, so the job reroutes to full-frame. With `source_types` None the adapter
+    refuses a floating array fail-closed."""
+    from decoy_engine.execution.out_of_core._compat import OutOfCoreRejection
+
+    if not deterministic:
+        return OutOfCoreRejection(
+            "out_of_core_categorical_nondeterministic_unsupported",
+            f"{node.table}.{node.columns}: non-deterministic categorical: "
+            "position-keyed implementation deferred (C1b-iv); only deterministic "
+            "categorical is out-of-core-supported. Falls back to full-frame.",
+        )
+    for column in node.columns if source_types is not None else ():
+        source_type = (source_types or {}).get((node.table, column))
+        if source_type is not None and pa.types.is_floating(source_type):
+            return OutOfCoreRejection(
+                "out_of_core_strategy_unsupported",
+                f"{node.table}.{column}: out-of-core categorical does not take a "
+                f"{source_type} source; the job reroutes to full-frame, which masks it.",
+            )
+    return None

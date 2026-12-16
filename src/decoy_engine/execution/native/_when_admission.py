@@ -234,6 +234,7 @@ def planner_relaxed_when_columns(
     nothing.
     """
     from decoy_engine.execution._chunked_input import facts_for
+    from decoy_engine.execution._chunked_when_guard import plan_positional_when_guard
 
     src = (source_tables or {}).get(table)
     if src is None:
@@ -241,8 +242,13 @@ def planner_relaxed_when_columns(
     facts = facts_for(source_facts, src, table)
     schema = facts.schema
     entries = table_column_entries(config, table)
+    # The chunk guard owns the reference rule: a column it would refuse on the first chunk is not
+    # chunked, so auto-routing falls back to the whole frame instead of failing mid-run.
+    guard = plan_positional_when_guard(dict(config), table)
     relaxed: set[str] = set()
     for name in admitted_when_columns(config, registry, table=table, schema=schema):
+        if guard is not None and guard.violation(schema, column=name) is not None:
+            continue
         entry = next(e for e in entries if e.get("name") == name)
         ast = parsed_when(entry)
         refs = () if ast is None else when_column_refs(ast)

@@ -47,7 +47,7 @@ from __future__ import annotations
 import bisect
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
@@ -190,6 +190,77 @@ def _weighted_pick(categories: Sequence[str], cdf: Sequence[int], bucket: int) -
     return categories[min(bisect.bisect_right(cdf, bucket), len(categories) - 1)]
 
 
+def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | None]:
+    """Resolve and validate `categories` and `weights`: the one validation both the full-frame
+    handler and the out-of-core adapter run, so a bad config refuses the same way on each route.
+
+    The messages carry the shape and the length only, never a category or a weight value."""
+    raw_categories = cfg.get("categories")
+    if raw_categories is not None and not isinstance(raw_categories, (list, tuple)):
+        # Fail closed (Sprint 13 GATE-1 Q4): a string would iterate as characters and silently
+        # corrupt the output. The compile check refuses it first; this is the runtime backstop.
+        raise StrategyError(
+            code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
+            strategy="categorical",
+            message=(
+                f"categorical categories is a {type(raw_categories).__name__}, not a list. "
+                "Provide categories as a list."
+            ),
+        )
+    categories = list(cfg.get("categories", []))
+    if not categories:
+        raise StrategyError(
+            code=reasons.runtime.CATEGORICAL_REQUIRES_CATEGORIES,
+            strategy="categorical",
+            message="categorical strategy provided no categories.",
+        )
+    weights_raw = cfg.get("weights")
+    weights: list[Any] | None = None
+    if weights_raw is not None:
+        if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
+            raise StrategyError(
+                code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
+                strategy="categorical",
+                message=(
+                    "categorical weights must be a list with the same length as categories "
+                    f"({len(categories)}); got {type(weights_raw).__name__}"
+                    f"{f' len={len(weights_raw)}' if hasattr(weights_raw, '__len__') else ''}."
+                ),
+            )
+        weights = _admit_weights(weights_raw)
+    return categories, weights
+
+
+def keyed_categorical_picks(
+    values: Iterable[Any],
+    missing: Sequence[bool] | np.ndarray[Any, Any],
+    *,
+    key: bytes,
+    namespace: str,
+    categories: Sequence[Any],
+    cdf: Sequence[int] | None,
+) -> list[object]:
+    """Deterministic picks keyed on each source value: the one keyed draw both routes call.
+
+    `missing` is the caller's own missing mask (pandas `isna()`, or Arrow validity) and has no
+    default: a row it marks emits null and draws nothing, so the two routes agree on a valid NaN
+    only because each states what it counts as missing. Uniform: `derive_index` over the pool
+    (V1 byte identity). Weighted: `derive_index` over `_WEIGHTED_CDF_RES` through `_weighted_pick`."""
+    out: list[object] = []
+    for value, is_missing in zip(values, missing, strict=True):
+        if is_missing:
+            out.append(None)
+        elif cdf is None:
+            idx = derive_index(key, namespace, faker_key_bytes(value), pool_size=len(categories))
+            out.append(categories[idx])
+        else:
+            bucket = derive_index(
+                key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
+            )
+            out.append(_weighted_pick(categories, cdf, bucket))
+    return out
+
+
 def _positional_picks(
     ctx: StrategyContext,
     *,
@@ -246,44 +317,7 @@ class CategoricalStrategyHandler:
         ctx: StrategyContext,
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg = provider_config_to_dict(plan.provider_config)
-        raw_categories = cfg.get("categories")
-        if raw_categories is not None and not isinstance(raw_categories, (list, tuple)):
-            # Invalid shape: fail closed (Sprint 13 GATE-1 Q4). A string
-            # value would iterate as characters below, silently corrupting
-            # the output instead of masking with the intended categories.
-            raise StrategyError(
-                code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
-                strategy="categorical",
-                message=(
-                    f"column {column!r} uses categorical with "
-                    f"categories={raw_categories!r} ({type(raw_categories).__name__}), "
-                    "which is not a list. A string value iterates as individual "
-                    "characters at runtime; provide categories as a list."
-                ),
-            )
-        categories = list(cfg.get("categories", []))
-        if not categories:
-            raise StrategyError(
-                code=reasons.runtime.CATEGORICAL_REQUIRES_CATEGORIES,
-                strategy="categorical",
-                message=f"column {column!r} uses categorical but provided no categories.",
-            )
-        # MG-1 S5: optional weights. None = uniform (V1 path).
-        weights_raw = cfg.get("weights")
-        weights: list[Any] | None = None
-        if weights_raw is not None:
-            if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
-                raise StrategyError(
-                    code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
-                    strategy="categorical",
-                    message=(
-                        f"column {column!r}: weights must be a list with the same "
-                        f"length as categories ({len(categories)}); got "
-                        f"{type(weights_raw).__name__} "
-                        f"len={len(weights_raw) if hasattr(weights_raw, '__len__') else 'n/a'}."
-                    ),
-                )
-            weights = _admit_weights(weights_raw)
+        categories, weights = _categorical_config(cfg)
 
         source = df[column]
         na_mask = source.isna().to_numpy()
@@ -326,31 +360,14 @@ class CategoricalStrategyHandler:
             df[column] = picks
             return df, []
         # Deterministic keys on the canonical source value.
-        out: list[object] = []
-        for i, value in enumerate(source):
-            if na_mask[i]:
-                out.append(None)
-                continue
-            if cdf is None:
-                # Uniform path -- V1 byte identity for the deterministic mode.
-                out.append(
-                    categories[
-                        derive_index(
-                            ctx.mask_key,
-                            plan.namespace,
-                            faker_key_bytes(value),
-                            pool_size=len(categories),
-                        )
-                    ]
-                )
-                continue
-            bucket = derive_index(
-                ctx.mask_key,
-                plan.namespace,
-                faker_key_bytes(value),
-                pool_size=_WEIGHTED_CDF_RES,
-            )
-            out.append(_weighted_pick(categories, cdf, bucket))
+        out = keyed_categorical_picks(
+            source,
+            na_mask,
+            key=ctx.mask_key,
+            namespace=plan.namespace,
+            categories=categories,
+            cdf=cdf,
+        )
 
         df[column] = out
         return df, []
