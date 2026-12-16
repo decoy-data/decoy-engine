@@ -24,13 +24,14 @@ import re
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._capacity import keyed_set_exceeds_pool
+from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
 from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
 from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
+from decoy_engine.plan.column_access import has_when
 from decoy_engine.profile._types import Profile
 
 # Strategies under which a null-bearing integer source column is ambiguous: an
@@ -140,12 +141,7 @@ def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) 
     pool before any output. pool_size is resolved from both declaration sites via
     `resolve_pool_size`. Compile-check ownership table row #4.
     """
-    exact_distinct: dict[tuple[str, str], int] = {
-        (table.name, col.name): col.distinct_count
-        for table in profile.tables
-        for col in table.columns
-        if col.distinct_count is not None and not col.sampled
-    }
+    exact_distinct = exact_profiled_columns(profile)
 
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     for table_entry in tables:
@@ -159,14 +155,16 @@ def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) 
             # Resolve from both sites so a provider_config-only pool_size is
             # checked here, not silently deferred to a late runtime failure.
             pool_size = resolve_pool_size(col_entry, table_name=table_name, col_name=col_name)
-            distinct = exact_distinct.get((table_name, col_name))
-            if pool_size is None or distinct is None:
+            profiled = exact_distinct.get((table_name, col_name))
+            if pool_size is None or profiled is None:
                 continue
-            if keyed_set_exceeds_pool(
-                col_entry.get("cardinality_mode", "reuse"),
-                col_entry.get("scale"),
-                distinct,
-                pool_size,
+            distinct, dtype = profiled
+            if profile_proves_keyed_overflow(
+                col_entry,
+                distinct_count=distinct,
+                dtype=dtype,
+                pool_size=pool_size,
+                gated=has_when(col_entry),
             ):
                 raise PoolCapacityError(
                     code=reasons.runtime.UNIQUENESS_IMPOSSIBLE,

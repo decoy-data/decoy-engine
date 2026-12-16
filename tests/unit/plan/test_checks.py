@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import datetime
 
 import pytest
@@ -252,6 +253,20 @@ class TestFkPlanOrdering:
         assert exc.value.code == "fk_cycle"
 
 
+def _integer_keys(profile: Profile) -> Profile:
+    """`profile` with every column read as integer: only such a count proves overflow at compile
+    (`_capacity/profiled.py`); an `object` column defers to the sampler."""
+    return dataclasses.replace(
+        profile,
+        tables=tuple(
+            dataclasses.replace(
+                t, columns=tuple(dataclasses.replace(c, dtype="int64") for c in t.columns)
+            )
+            for t in profile.tables
+        ),
+    )
+
+
 class TestBasicUniquenessPreFlight:
     def test_rejects_pool_unique_with_insufficient_capacity(self, simple_profile: Profile) -> None:
         # customers has 10 distinct customer_id values; pool of 5 is too small.
@@ -275,7 +290,12 @@ class TestBasicUniquenessPreFlight:
             "relationships": SIMPLE_PROFILE_RELATIONSHIPS_BLOCK,
         }
         with pytest.raises(PoolCapacityError) as exc:
-            compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
+            compile_plan(
+                config,
+                _integer_keys(simple_profile),
+                decoy_engine_version="0.1.0",
+                sources=NO_SOURCES,
+            )
         assert exc.value.code == "uniqueness_impossible"
 
     def test_accepts_pool_unique_with_sufficient_capacity(self, simple_profile: Profile) -> None:
@@ -327,7 +347,12 @@ class TestBasicUniquenessPreFlight:
             "relationships": SIMPLE_PROFILE_RELATIONSHIPS_BLOCK,
         }
         with pytest.raises(PoolCapacityError) as exc:
-            compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
+            compile_plan(
+                config,
+                _integer_keys(simple_profile),
+                decoy_engine_version="0.1.0",
+                sources=NO_SOURCES,
+            )
         assert exc.value.code == "uniqueness_impossible"
 
     def test_accepts_pool_unique_sufficient_capacity_provider_config_location(

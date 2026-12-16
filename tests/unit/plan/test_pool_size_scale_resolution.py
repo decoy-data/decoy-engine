@@ -283,7 +283,7 @@ def _people_profile(*, row_count: int, null_count: int = 0, distinct_count: int 
                 columns=(
                     ColumnProfile(
                         name="email",
-                        dtype="object",
+                        dtype="int64",  # an integer key column: only such a count proves overflow at compile
                         row_count=row_count,
                         null_count=null_count,
                         distinct_count=distinct_count if distinct_count is not None else row_count,

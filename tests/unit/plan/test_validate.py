@@ -25,7 +25,7 @@ _VERSION = "0.1.0"
 def _col_profile(name: str, *, distinct: int = 10) -> ColumnProfile:
     return ColumnProfile(
         name=name,
-        dtype="object",
+        dtype="int64",  # an integer key column: only such a count proves overflow at compile
         row_count=10,
         null_count=0,
         distinct_count=distinct,

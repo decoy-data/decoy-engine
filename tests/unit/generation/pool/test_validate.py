@@ -20,7 +20,7 @@ from decoy_engine.profile import (
 def _profile_with_distinct(table: str, col: str, distinct: int) -> Profile:
     cp = ColumnProfile(
         name=col,
-        dtype="object",
+        dtype="int64",  # an integer key column: only such a count proves overflow at compile
         row_count=distinct * 10,
         null_count=0,
         distinct_count=distinct,
@@ -93,7 +93,7 @@ def _profile_email_counts(
     """
     email = ColumnProfile(
         name="email",
-        dtype="object",
+        dtype="int64",  # an integer key column: only such a count proves overflow at compile
         row_count=row_count,
         null_count=null_count,
         distinct_count=distinct_count,

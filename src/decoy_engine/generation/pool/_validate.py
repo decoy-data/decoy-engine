@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._capacity import keyed_set_exceeds_pool
+from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
 from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.generation.pool._identity import effective_pool_size
 
@@ -54,13 +54,9 @@ def check_pool_capacity_pre_flight(
     # Deferred import keeps the generation->plan edge out of module load (matches the deferred
     # registry import in `_resolve_provider_poolable`).
     from decoy_engine.plan._pool_size import resolve_pool_size
+    from decoy_engine.plan.column_access import has_when
 
-    exact_distinct: dict[tuple[str, str], int] = {}
-    if profile is not None and not no_profile:
-        for table in getattr(profile, "tables", ()):
-            for col in getattr(table, "columns", ()):
-                if col.distinct_count is not None and not col.sampled:
-                    exact_distinct[(table.name, col.name)] = col.distinct_count
+    exact_distinct = {} if profile is None or no_profile else exact_profiled_columns(profile)
 
     tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     for table_entry in tables_block:
@@ -80,10 +76,15 @@ def check_pool_capacity_pre_flight(
             # explicit None, so the default belongs only when no site declares one.
             resolved = resolve_pool_size(col_entry, table_name=table_name, col_name=col_name)
             pool_size = effective_pool_size(resolved, {})
-            distinct = exact_distinct.get((table_name, col_name))
-            if distinct is not None and keyed_set_exceeds_pool(
-                mode, col_entry.get("scale"), distinct, pool_size
+            profiled = exact_distinct.get((table_name, col_name))
+            if profiled is not None and profile_proves_keyed_overflow(
+                col_entry,
+                distinct_count=profiled[0],
+                dtype=profiled[1],
+                pool_size=pool_size,
+                gated=has_when(col_entry),
             ):
+                distinct = profiled[0]
                 raise PoolCapacityError(
                     code=reasons.runtime.UNIQUENESS_IMPOSSIBLE,
                     message=(
