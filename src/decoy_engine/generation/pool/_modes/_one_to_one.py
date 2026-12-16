@@ -170,17 +170,14 @@ def _forbidden_sets(
         return None
     if len(forbidden) != n_keys:
         raise ValueError("forbidden and key_bytes must be equal-length")
+    # Exact int lookup: numpy compares mixed uint64 and int64 arrays through float64.
+    internal = {int(v): i for i, v in enumerate(uniq.tolist())}
     out: list[frozenset[int]] = []
     for entry in forbidden:
-        arr = np.asarray(list(entry))
-        if not arr.size:
-            out.append(_NO_VALUES)
-            continue
-        if arr.ndim != 1 or arr.dtype.kind not in "iu":
+        ids = list(entry)
+        if not all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) for v in ids):
             raise ValueError("forbidden ids must be integers")
-        pos = np.searchsorted(uniq, arr)
-        pos = np.minimum(pos, len(uniq) - 1)
-        out.append(frozenset(pos[uniq[pos] == arr].tolist()))
+        out.append(frozenset(internal[int(v)] for v in ids if int(v) in internal))
     return out if any(out) else None
 
 

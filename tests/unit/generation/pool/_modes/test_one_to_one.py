@@ -385,3 +385,11 @@ def test_full_load_where_every_key_is_forbidden_its_home_value_stays_in_a_step_b
     assert len(set(slots)) == k
     assert all(s != i for i, s in enumerate(slots))
     assert steps <= 12 * k
+
+
+def test_a_large_uint64_forbidden_id_is_matched_exactly() -> None:
+    # uint64 pool ids against int64 forbidden ids must not round through float64.
+    n = 2**53
+    pool = np.array([n, n + 1], dtype=np.uint64)
+    slots = place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], pool, [[n + 1]])
+    assert slots.tolist() == [0]
