@@ -42,7 +42,6 @@ approved_growth = [
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
   { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
-  { key = "decoy_engine/_nested_json/_target.py::_step.at::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named closure attribute read, new in S2" },
   { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::keyed_slots::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },

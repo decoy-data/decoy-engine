@@ -172,13 +172,17 @@ def delivered_pairs(
 
 def mode_verdict(source_keys: Sequence[bytes], outputs: Sequence[Any]) -> Verdict:
     """Distinct sources, distinct outputs and distinct (source, output) pairs of the delivery."""
-    populated = [o for o in outputs if o is not None]
-    return Verdict(
-        source_distinct=len(set(source_keys)),
-        output_distinct=len(set(populated)),
-        pair_distinct=len({(k, o) for k, o in zip(source_keys, outputs, strict=True)}),
-        null_outputs=len(outputs) - len(populated),
-    )
+    try:
+        populated = [o for o in outputs if o is not None]
+        return Verdict(
+            source_distinct=len(set(source_keys)),
+            output_distinct=len(set(populated)),
+            pair_distinct=len({(k, o) for k, o in zip(source_keys, outputs, strict=True)}),
+            null_outputs=len(outputs) - len(populated),
+        )
+    except BaseException:
+        del source_keys
+        raise
 
 
 def _not_checked(table: str, column: str, seed: ColumnSeed, reason: str) -> QualityWarning:
