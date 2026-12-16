@@ -169,14 +169,21 @@ class _Rule:
     rule_index: int | None
 
 
-def _keyed_child_default_namespace(strategy: str, effective: Any) -> str | None:
-    """The scope of a faker or categorical child when neither the rule nor its column names one."""
+def _keyed_child_default_namespace(
+    strategy: str, effective: Any, pool_size: int | None
+) -> str | None:
+    """The scope of a faker or categorical child when neither the rule nor its column names one.
+
+    `pool_size` is the one the child seed carries (the enclosing column's), so the scope names the
+    pool the child really draws from, as a scalar faker with that size does."""
     if strategy == "categorical":
         return CATEGORICAL_DEFAULT_NAMESPACE
     if strategy != "faker" or not effective.provider:
         return None
     config = effective.strategy_config if isinstance(effective.strategy_config, dict) else {}
-    return default_namespace("", {"provider": effective.provider, "provider_config": config})
+    return default_namespace(
+        "", {"provider": effective.provider, "provider_config": config, "pool_size": pool_size}
+    )
 
 
 class NestedStrategyHandler:
@@ -274,7 +281,8 @@ class NestedStrategyHandler:
             # a top-level rule of the same strategy would get.
             namespace=child.namespace
             if child.index is not None and child.namespace
-            else plan.namespace or _keyed_child_default_namespace(child_strategy_name, effective),
+            else plan.namespace
+            or _keyed_child_default_namespace(child_strategy_name, effective, plan.pool_size),
             strategy=child_strategy_name,
             provider=effective.provider,
             backend_type=plan.backend_type,
