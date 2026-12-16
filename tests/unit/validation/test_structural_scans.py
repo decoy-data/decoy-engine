@@ -210,6 +210,56 @@ class TestCardinalityPairs:
         assert [w.code for w in outcome.warnings] == ["cardinality_not_checked"]
 
 
+class TestCardinalityNaNSources:
+    """A float NaN is a missing source where pandas reads it as missing (a NumPy-backed column) and
+    a value where it does not (an Arrow-extension column), as the masking path decides."""
+
+    NAN = float("nan")
+
+    def _outcome(self, source: pa.Table, outputs: list[str | None]) -> Any:
+        ctx = _ctx(
+            outputs={"t": pa.table({"g": pa.array(outputs, pa.string())})},
+            sources={"t": source},
+            profile_cols=(_cp("g", distinct=2),),
+            plan_cols=(("g", _seed("unique")),),
+        )
+        return run_cardinality(ctx)
+
+    def _table(self, form: str, values: list[float | None]) -> pa.Table:
+        from tests.native._c5c_i_support import float_table
+
+        return float_table(pa.float64(), form, pa.array(values, pa.float64()), with_p=False)
+
+    def _numpy(self) -> pa.Table:
+        return self._table("numpy", [1.0, self.NAN, 2.0])
+
+    def _extension(self, values: list[float | None]) -> pa.Table:
+        return self._table("arrow_ext", values)
+
+    def test_a_numpy_nan_delivered_as_null_is_a_correct_unique_delivery(self) -> None:
+        outcome = self._outcome(self._numpy(), ["X", None, "Y"])
+        assert outcome.failed is False
+        assert outcome.warnings == ()
+
+    def test_an_extension_nan_is_a_value_that_must_be_delivered(self) -> None:
+        source = self._extension([1.0, self.NAN, 2.0])
+        assert self._outcome(source, ["X", "Z", "Y"]).failed is False
+        assert self._outcome(source, ["X", None, "Y"]).failed is True
+
+    def test_an_extension_arrow_null_is_missing(self) -> None:
+        source = self._extension([1.0, None, 2.0])
+        assert self._outcome(source, ["X", None, "Y"]).failed is False
+
+    def test_a_numpy_nan_does_not_warn_for_match_source_cardinality(self) -> None:
+        ctx = _ctx(
+            outputs={"t": pa.table({"g": pa.array(["X", None, "Y"], pa.string())})},
+            sources={"t": self._numpy()},
+            profile_cols=(_cp("g", distinct=2),),
+            plan_cols=(("g", _seed("match_source_cardinality")),),
+        )
+        assert run_cardinality(ctx).warnings == ()
+
+
 class TestRunnerMergeAndSkip:
     def _runner_summary(self, config: dict[str, Any]) -> QualitySummary | None:
         outputs = {"t": pa.table({"id": ["a", "b", "a"]})}  # duplicate PK + unique violation

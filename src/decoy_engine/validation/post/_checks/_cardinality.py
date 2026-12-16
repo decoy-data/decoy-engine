@@ -139,12 +139,17 @@ class Verdict(NamedTuple):
 def delivered_pairs(
     ctx: ScanContext, table: str, column: str
 ) -> tuple[list[bytes], list[Any]] | None:
-    """The source key bytes and the output values at the delivered rows whose source is not null.
+    """The source key bytes and the output values at the delivered rows whose source is present.
 
     `ctx.sources` is the source the runner aligned to the delivered output (quarantine and cast
-    drops removed), so equal positions are the same row. None (not checked) when the source or the
-    column is missing or the lengths differ.
+    drops removed), so equal positions are the same row. A source is missing by the rule the
+    masking path reads (`faker_missing_mask`: pandas' own `isna()` of the converted column), so a
+    NaN in a NumPy-backed float column is missing, as the handler delivers null for it, and a NaN
+    in an Arrow-extension float column is a value. None (not checked) when the source or the column
+    is missing or the lengths differ.
     """
+    from decoy_engine.execution.native._faker_null_mask import faker_missing_mask
+
     source = ctx.sources.get(table)
     out = ctx.outputs.get(table)
     if source is None or out is None:
@@ -155,10 +160,11 @@ def delivered_pairs(
         return None
     keys: list[bytes] = []
     outputs: list[Any] = []
-    for src, delivered in zip(
-        column_values(source, column), column_values(out, column), strict=True
+    missing = faker_missing_mask(source, column).to_pylist()
+    for src, delivered, absent in zip(
+        column_values(source, column), column_values(out, column), missing, strict=True
     ):
-        if src is not None:
+        if not absent:
             keys.append(faker_key_bytes(src))
             outputs.append(delivered)
     return keys, outputs
