@@ -211,17 +211,25 @@ def test_g2_the_urllib_scan_catches_each_import_spelling(source: str) -> None:
 
 
 def test_g2_the_basename_is_taken_only_after_the_local_check() -> None:
-    tree = ast.parse((RECORDS / "_export_rules.py").read_text(encoding="utf-8"))
-    outside = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "_file_name"]
-    inside = [
-        n
-        for n in ast.walk(_function(tree, "export_name"))
-        if isinstance(n, ast.Name) and n.id == "_file_name"
+    """The rule is `recorded_location`: `export_name` only delegates, and the split into a file
+    name comes after the `is_remote` test in that one function."""
+    rules = ast.parse((RECORDS / "_export_rules.py").read_text(encoding="utf-8"))
+    assert _calls(_function(rules, "export_name"), "recorded_location")
+    rule = _function(
+        ast.parse((SRC / "run_result" / "_location.py").read_text(encoding="utf-8")),
+        "recorded_location",
+    )
+    checks = [
+        n.lineno for n in ast.walk(rule) if isinstance(n, ast.Call) and _calls(n, "is_remote")
     ]
-    assert inside and len(outside) == len(inside)
+    splits = [n.lineno for n in ast.walk(rule) if isinstance(n, ast.Call) and _is_split(n)]
+    assert checks and splits and min(checks) < min(splits)
     for path, other in _modules():
-        if path.name != "_export_rules.py":
-            assert "_file_name" not in _names(other), path
+        assert "_file_name" not in _names(other), path
+
+
+def _is_split(call: ast.Call) -> bool:
+    return isinstance(call.func, ast.Attribute) and call.func.attr == "split"
 
 
 def test_g2_strip_runs_the_declared_pass_and_member_uses_the_rule() -> None:

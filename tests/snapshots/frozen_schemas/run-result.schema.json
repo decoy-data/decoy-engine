@@ -336,6 +336,55 @@
       "title": "NativeRoute",
       "type": "object"
     },
+    "ParamBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "const": "secret_ref",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "cli",
+            "file",
+            "default"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "name",
+        "source"
+      ],
+      "title": "ParamBinding",
+      "type": "object"
+    },
     "PhaseTiming": {
       "additionalProperties": false,
       "properties": {
@@ -814,6 +863,34 @@
     },
     "links": {
       "$ref": "#/$defs/Links"
+    },
+    "params": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/ParamBinding"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Params"
+    },
+    "params_fingerprint": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Params Fingerprint"
     },
     "pipeline_kind": {
       "anyOf": [

@@ -35,17 +35,28 @@ from pydantic import (
     ConfigDict,
     Field,
     Strict,
+    model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from decoy_engine._value_free import (
     Count,
+    SharedRules,
     ValueFree,
+    WriteRules,
     derive_read,
     has_kind,
 )
 from decoy_engine.errors import ConfigRuleError
 from decoy_engine.progress import safe_error_class
-from decoy_engine.reasons import REGISTRY_VERSION_RE, ReasonRecord, approve_name, approve_ref, decoy
+from decoy_engine.reasons import (
+    REGISTRY_VERSION_RE,
+    ReasonRecord,
+    approve_name,
+    approve_ref,
+    decoy,
+)
+from decoy_engine.run_result._location import is_recordable_location
 
 RUN_RESULT_SCHEMA: Final = "decoy-run-result/v1"
 
@@ -140,6 +151,10 @@ InvocationId = Annotated[
     ),
 ]
 RelPath = Annotated[str, ValueFree("rel_path"), AfterValidator(_check("rel_path", _relative_path))]
+# A parameter-bound location as `recorded_location` leaves it: a file name or the placeholder.
+Location = Annotated[
+    str, ValueFree("location"), AfterValidator(_check("location", is_recordable_location))
+]
 
 
 SchemaTag = Annotated[
@@ -177,6 +192,8 @@ NativeState = Literal["pandas", "native", "unified_slice"]
 TableKind = Literal["mask", "generate"]
 TableOutcome = Literal["succeeded", "failed", "not_run"]
 RowsSource = Literal["outputs", "phase", "rate"]
+ParamSource = Literal["cli", "file", "default"]
+ParamKind = Literal["secret_ref"]
 TableDeliveryState = Literal["delivered", "failed", "withheld", "dropped", "none"]
 OutputFormat = Literal["csv", "parquet", "fixed_width"]
 CheckId = Literal[
@@ -378,7 +395,60 @@ class SampleMarker(_Model):
     scratch: RelPath
 
 
-class RunResult(_Model):
+class _ParamRules(SharedRules):
+    """A binding records a redacted location or the secret-reference kind, never both, never none."""
+
+    @model_validator(mode="after")
+    def _one_of_value_or_kind(self) -> _ParamRules:
+        if (self.value is None) == (self.kind is None):  # type: ignore[attr-defined]
+            raise PydanticCustomError("param_binding", "a binding holds a value or a kind")
+        return self
+
+
+class ParamBinding(_Model, _ParamRules):
+    """One run parameter: its name, the layer that supplied it and what may be recorded of it.
+
+    A location parameter records its redacted value. A parameter that supplies the mask secret
+    reference records the kind ``secret_ref`` alone: no scheme, no locator, no store.
+    """
+
+    name: SafeName
+    source: ParamSource
+    value: Location | None = Field(default=None, exclude_if=lambda v: v is None)
+    kind: ParamKind | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class _ParamsListRules(SharedRules):
+    """Both models: a params list that is present is non-empty and names a parameter once."""
+
+    @model_validator(mode="after")
+    def _params_list_is_canonical(self) -> _ParamsListRules:
+        params = self.params  # type: ignore[attr-defined]
+        if params is None:
+            return self
+        if not params:
+            raise PydanticCustomError("params_empty", "an empty params list is not recorded")
+        if len({b.name for b in params}) != len(params):
+            raise PydanticCustomError("params_unique", "a parameter is recorded once")
+        return self
+
+
+class _RunParamRules(WriteRules):
+    """Write side only: ``params`` and ``params_fingerprint`` come together.
+
+    ``params_fingerprint`` is an opaque producer digest, like ``links.evidence.manifest_hash``:
+    the record cannot recompute it, because the bindings it hashes are not kept. A default export
+    drops it, so the read model does not inherit this rule.
+    """
+
+    @model_validator(mode="after")
+    def _params_and_fingerprint_agree(self) -> _RunParamRules:
+        if (self.params is None) != (self.params_fingerprint is None):  # type: ignore[attr-defined]
+            raise PydanticCustomError("params_pair", "params and params_fingerprint come together")
+        return self
+
+
+class RunResult(_Model, _ParamsListRules, _RunParamRules):
     # ``schema`` would shadow ``BaseModel.schema``, so the field has another name and the wire key.
     schema_tag: SchemaTag = Field(default=RUN_RESULT_SCHEMA, alias="schema")
     invocation_id: InvocationId
@@ -399,6 +469,21 @@ class RunResult(_Model):
     # Optional under /v1 (compatibility contract section 3.1): a record that never set it keeps
     # its old wire form, so the key is left out of every dump until a sample sets it.
     sample: SampleMarker | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Optional under /v1: a run with no declared parameter leaves both keys out of the document.
+    params: Annotated[tuple[ParamBinding, ...], MaxLen(256)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    params_fingerprint: Sha256 | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class RunResultExport(RunResult):
+    """The wire model of a default export: the writer's fields and checks, with the fingerprint
+    optional because an export drops it. Only the pair rule is relaxed; the params list rules
+    and every field and reason check stay those of ``RunResult``."""
+
+    @model_validator(mode="after")
+    def _params_and_fingerprint_agree(self) -> RunResultExport:
+        return self
 
 
 # --- read model, derived -----------------------------------------------------------------------

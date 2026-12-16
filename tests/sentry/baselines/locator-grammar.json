@@ -48,9 +48,6 @@
   "reasons/_location.py::<module>::regex": {
    "reason": "allowlist test that a stored location is provably local (whole-value fullmatch); it refuses anything with a scheme or host and extracts nothing, so it cannot answer a credential question; on main via export-remote-path"
   },
-  "records/_export_rules.py::<module>::regex": {
-   "reason": "splits a record path on slash or backslash for export rules; the record is not a file locator"
-  },
   "records/_grammar.py::<module>::regex": {
    "reason": "record tag grammar with a slash-v family separator; not a locator"
   },

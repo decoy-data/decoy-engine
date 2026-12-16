@@ -36,6 +36,7 @@ from decoy_engine.run_result._model import (
     WarningEntry,
 )
 from decoy_engine.run_result._outcome import derive_outcome
+from decoy_engine.run_result._params import BoundParams
 from decoy_engine.run_result._project import ExecutionFacts, ProjectedTables
 
 _MAX_CODES = 64
@@ -225,6 +226,7 @@ def build_run_result(
     pre_checks: Sequence[Check] = (),
     sink: str | None = None,
     sample: SampleMarker | None = None,
+    params: BoundParams | None = None,
 ) -> RunResult:
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
@@ -239,7 +241,10 @@ def build_run_result(
     ``sink`` is the caller's own fact about its output sink: ``"used"`` or one reason code for
     why none was used. It is a ``SafeRef`` on the document, so free text is refused.
 
-    ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key."""
+    ``sample`` is the marker of a ``--sample`` run. Left unset, the document has no ``sample`` key.
+
+    ``params`` is ``bind_params`` output: the recorded bindings and their one fingerprint, copied
+    as they are. Left unset, the document has neither key."""
     if tables.run_failed != (failure is not None):
         raise ValueError("tables.run_failed disagrees with failure")
     pre = tuple(_pre_check(c) for c in pre_checks)
@@ -286,4 +291,6 @@ def build_run_result(
         ),
         links=links,
         sample=sample,
+        params=None if params is None else params.params,
+        params_fingerprint=None if params is None else params.fingerprint,
     )

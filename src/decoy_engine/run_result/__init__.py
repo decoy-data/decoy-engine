@@ -9,6 +9,7 @@ them; they are not part of the top-level API. The per-table projection lives in
 
 from decoy_engine.run_result._build import FailureInput, RouteView, RunFacts, build_run_result
 from decoy_engine.run_result._collect import RunResultCollector
+from decoy_engine.run_result._location import recorded_location
 from decoy_engine.run_result._model import (
     RUN_RESULT_SCHEMA,
     BaselineLink,
@@ -21,8 +22,10 @@ from decoy_engine.run_result._model import (
     Links,
     LogLink,
     NativeRoute,
+    ParamBinding,
     RelPath,
     RunResult,
+    RunResultExport,
     RunResultRead,
     SafeName,
     SafeRef,
@@ -33,6 +36,7 @@ from decoy_engine.run_result._model import (
     Version,
 )
 from decoy_engine.run_result._outcome import derive_outcome
+from decoy_engine.run_result._params import BoundParams, RawParam, bind_params
 from decoy_engine.run_result._project import (
     CollectedFacts,
     DeliveryFacts,
@@ -44,6 +48,7 @@ from decoy_engine.run_result._project import (
 __all__ = [
     "RUN_RESULT_SCHEMA",
     "BaselineLink",
+    "BoundParams",
     "Check",
     "CheckCounts",
     "CollectedFacts",
@@ -56,12 +61,15 @@ __all__ = [
     "Links",
     "LogLink",
     "NativeRoute",
+    "ParamBinding",
     "ProjectedTables",
+    "RawParam",
     "RelPath",
     "RouteView",
     "RunFacts",
     "RunResult",
     "RunResultCollector",
+    "RunResultExport",
     "RunResultRead",
     "SafeName",
     "SafeRef",
@@ -71,7 +79,9 @@ __all__ = [
     "Token",
     "UtcTimestamp",
     "Version",
+    "bind_params",
     "build_run_result",
     "derive_outcome",
     "project_tables",
+    "recorded_location",
 ]
