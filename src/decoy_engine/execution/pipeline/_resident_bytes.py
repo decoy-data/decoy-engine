@@ -55,7 +55,12 @@ def resident_spec(
     integer column; the sequential route passes its own `LosslessInts` selection."""
     ranges = _buffer_ranges(table)
     shared = _arrow_backed_columns(table, exact_ints)
-    widened = frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
+    # The offset charge is a sharing prediction too; the sequential floor makes none.
+    widened = (
+        frozenset()
+        if exact_ints is not None
+        else frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
+    )
     return TableBytesSpec(
         rows=table.num_rows,
         schema=table.schema,
@@ -112,20 +117,19 @@ def _arrow_backed_columns(
     A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
     `ArrowDtype` over the same chunks, so it adds no bytes. An integer column with nulls is the
     exception: the transform frame maps it to a nullable numpy-backed dtype, which copies.
-    `exact_ints` (sequential pricing) replaces that rule with the columns the run converts.
+    `exact_ints` (sequential pricing) replaces that rule: the converter always copies the
+    columns in `exact_int_targets` and the floor charges nothing for any other column, whatever
+    the metadata says, so pricing never predicts which columns pandas shares.
     """
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
     from decoy_engine.internal.pandas_compat import exact_int_targets
 
+    if exact_ints is not None:
+        return frozenset(table.column_names) - set(exact_int_targets(table, exact_ints))
     meta = table.schema.pandas_metadata
     if not meta:
         return frozenset()
-    # The sequential converter copies every column it selects, nulls or not; the transform
-    # frame copies only the null-bearing integers.
-    if exact_ints is None:
-        copied = set(null_bearing_int_columns(table))
-    else:
-        copied = set(exact_int_targets(table, exact_ints))
+    copied = set(null_bearing_int_columns(table))
     names: set[str] = set()
     for entry in meta.get("columns", ()):
         name = entry.get("field_name")

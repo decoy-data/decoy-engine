@@ -1,8 +1,12 @@
 """The memory verdict for a linked `auto` job the router sends to `sequential`.
 
 The sequential route holds every caller table for the whole run and converts one mask table at a
-time to pandas, so its peak is at least the resident input plus the largest single copy (a lazy
-table adds its read bytes). `serial_floor` is that bound. It reads no data and counts no CSV row,
+time to pandas, so its peak is at least the resident input plus the largest certain copy (a lazy
+table adds its read bytes). The only copy pandas always makes is the exact-integer columns the
+converter selects (`exact_int_targets`), so that is the only pandas term: rows times the integer
+width. Every other column is charged zero pandas bytes, because whether pandas copies or shares
+it cannot be known from the schema, and charging too little is safe where a false refusal is a
+function break. `serial_floor` is that bound. It reads no data and counts no CSV row,
 so it can only refuse (bound over the kill ceiling `H`) or leave the fit unverified: never `FIT`.
 `resident_fit_verdict` stays the one place the ceilings are compared; this module gathers facts.
 """
@@ -45,8 +49,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
-    # The run converts exactly the columns `lossless` selects; every other column keeps its Arrow
-    # buffers when its pandas dtype is Arrow-backed.
+    # The run always copies the columns `lossless` selects; every other column is charged zero.
     lossless = lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
     resident = {
         n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
@@ -96,9 +99,9 @@ def _lazy_target_spec(source: object) -> TableBytesSpec | None:
     """A lazy table's spec from facts already known, or `None`; nothing is read or counted.
 
     A CSV or fixed-width source answers from its cached snapshot (the method is found by name,
-    so this module imports no profile identity code); a Parquet source reads its footer. A schema
-    whose pandas metadata names an Arrow-backed column may share buffers with the pandas frame,
-    so it is charged no pandas copy and the bound stays a floor.
+    so this module imports no profile identity code); a Parquet source reads its footer. A lazy
+    target is charged its read bytes only: no pandas term, so the bound stays a floor. A lazy
+    Int64 key that the converter would copy is left uncharged (a known 1.x gap).
     """
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
@@ -111,9 +114,7 @@ def _lazy_target_spec(source: object) -> TableBytesSpec | None:
     if footer is None:
         return None
     rows, schema = footer
-    columns = (schema.pandas_metadata or {}).get("columns", ())
-    shared = any(str(c.get("numpy_type", "")).endswith("[pyarrow]") for c in columns)
-    return lazy_spec(rows, schema, charge_pandas=not shared)
+    return lazy_spec(rows, schema, charge_pandas=False)
 
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:

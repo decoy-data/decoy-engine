@@ -10,6 +10,7 @@ head. New symbols resolve inside the tests so the base head can collect them.
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 from collections import Counter
 from pathlib import Path
@@ -80,6 +81,14 @@ def linked_run(monkeypatch: pytest.MonkeyPatch, routing_overrides: Any) -> None:
     `seq_fk` R3 scenario does. Not autouse: a Hypothesis test takes no function-scoped fixture."""
     monkeypatch.setenv(sr.VAR, "ab" * 32)
     routing_overrides(byte_estimate=False)
+
+
+def _select_exact(monkeypatch: pytest.MonkeyPatch, **columns: set[str]) -> None:
+    """Make the hand-built context's run convert the named integer columns, per table."""
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    picked = LosslessInts({t: frozenset(c) for t, c in columns.items()}, {})
+    monkeypatch.setattr(sf, "lossless_int_columns", lambda plan, registry, graph, work=None: picked)
 
 
 def _ceiling(monkeypatch: pytest.MonkeyPatch, kill: int | None) -> list[str]:
@@ -260,14 +269,15 @@ def test_at_6_the_largest_table_decides_not_the_sum_of_every_table(
         name: _parquet(tmp_path / f"{name}.parquet", rows)
         for name, rows in (("a", 10), ("b", 20), ("c", 30))
     }
-    # One table at a time: its read bytes plus its own pandas copy, 16 bytes a row.
-    _ceiling(monkeypatch, 480)
+    # One table at a time: a lazy target is charged its read bytes only, 8 bytes a row. The
+    # largest is 30 rows (240); the sum of the three would be 480.
+    _ceiling(monkeypatch, 240)
     fit = sf.gather_sequential_fit(_ctx(sources))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == 480
+    assert fit.lower_bound_bytes == 240
     assert fit.code == UNVERIFIED
-    _ceiling(monkeypatch, 479)
+    _ceiling(monkeypatch, 239)
     over = sf.gather_sequential_fit(_ctx(sources))
     assert over is not None
     assert over.verdict == rf.INSUFFICIENT
@@ -303,10 +313,10 @@ def test_at_6b_a_csv_table_with_cached_facts_is_priced_without_a_pass(
     fit = sf.gather_sequential_fit(_ctx({"t": source}))
     assert spy.tables == []
     assert fit is not None
-    expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=True)])
+    expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=False)])
     assert fit.lower_bound_bytes == expected
-    # Two string columns, three rows: 4-byte offsets in, 8-byte pointers in the pandas copy.
-    assert expected == 3 * 4 * 2 + 3 * 8 * 2
+    # Two columns, three rows: read bytes only, no pandas term for a lazy target.
+    assert expected == 3 * 4 * 2
 
 
 def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
@@ -319,8 +329,9 @@ def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
     fit = sf.gather_sequential_fit(_ctx({"t": source, "r": resident}))
     assert spy.tables == []
     assert fit is not None
-    # The resident table is a target with its pandas copy; the unread CSV adds nothing.
-    assert fit.lower_bound_bytes == lower_bound_bytes([resident_spec(resident)])
+    # The resident table is a target and the unread CSV adds nothing; the run selects no exact
+    # integer here, so the floor is the resident input alone.
+    assert fit.lower_bound_bytes == lower_bound_bytes([resident_spec(resident, exact_ints=set())])
 
 
 @RUN
@@ -359,6 +370,7 @@ def test_at_6e_a_declared_cast_target_keeps_its_input_and_omits_its_pandas_copy(
 ) -> None:
     table = pa.table({"v": pa.array(range(40), pa.int64())})
     declared = SimpleNamespace(columns=(SimpleNamespace(table="t", column="v"),))
+    _select_exact(monkeypatch, t={"v"})
     resident_input = input_bytes([resident_spec(table, charge_pandas=False)])
     _ceiling(monkeypatch, resident_input)
     fit = sf.gather_sequential_fit(_ctx({"t": table}, declared=declared))
@@ -430,6 +442,7 @@ def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_panda
     large = pa.table({"w": pa.array(range(100), pa.int64())})
     other = pa.table({"x": pa.array(range(50), pa.int64())})
     _ceiling(monkeypatch, 1 << 40)
+    _select_exact(monkeypatch, small={"v"}, large={"w"}, other={"x"})
     ctx = _ctx(
         {"small": small, "large": large, "other": other},
         loader=lambda name: small,
@@ -439,9 +452,9 @@ def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_panda
     assert fit is not None
     expected = lower_bound_bytes(
         [
-            resident_spec(small, charge_pandas=True),
-            resident_spec(large, charge_pandas=False),
-            resident_spec(other, charge_pandas=False),
+            resident_spec(small, charge_pandas=True, exact_ints={"v"}),
+            resident_spec(large, charge_pandas=False, exact_ints={"w"}),
+            resident_spec(other, charge_pandas=False, exact_ints={"x"}),
         ]
     )
     assert fit.lower_bound_bytes == expected
@@ -505,20 +518,37 @@ def _int_table(rows: int) -> pa.Table:
     return pa.table({"v": pa.array(range(rows), pa.int64())})
 
 
+def _mixed_table(rows: int) -> pa.Table:
+    """An int key plus string and float payloads: only the key is a certain copy."""
+    return pa.table(
+        {
+            "v": pa.array(range(rows), pa.int64()),
+            "s": pa.array([str(i) for i in range(rows)], pa.string()),
+            "f": pa.array([float(i) for i in range(rows)], pa.float64()),
+        }
+    )
+
+
 @given(st.lists(_ROWS, min_size=1, max_size=5), st.data())
 def test_at_13_serial_floor_is_resident_input_plus_the_largest_single_copy(
     sizes: list[int], data: st.DataObject
 ) -> None:
     from decoy_engine.execution.pipeline._resident_bytes import serial_floor
 
-    tables = {f"t{i}": _int_table(n) for i, n in enumerate(sizes)}
-    resident = {n: resident_spec(t, charge_pandas=False) for n, t in tables.items()}
+    tables = {f"t{i}": _mixed_table(n) for i, n in enumerate(sizes)}
+    resident = {
+        n: resident_spec(t, charge_pandas=False, exact_ints={"v"}) for n, t in tables.items()
+    }
     chosen = data.draw(st.lists(st.sampled_from(sorted(tables)), unique=True, min_size=1))
     floor = serial_floor(resident, dict.fromkeys(chosen))
     copies = [pandas_bytes([dataclasses.replace(resident[n], charge_pandas=True)]) for n in chosen]
+    assert copies == [8 * tables[n].num_rows for n in chosen]
     assert floor == input_bytes(resident.values()) + max(copies)
     assert serial_floor(resident, {}) == input_bytes(resident.values())
-    grown = {**resident, "extra": resident_spec(_int_table(3), charge_pandas=False)}
+    grown = {
+        **resident,
+        "extra": resident_spec(_mixed_table(3), charge_pandas=False, exact_ints={"v"}),
+    }
     assert serial_floor(grown, dict.fromkeys(chosen)) >= floor
 
 
@@ -628,3 +658,73 @@ def test_a_selected_float_key_is_not_charged_a_copy() -> None:
     frame = pd.DataFrame({"pid": pd.array([1.0, 2.0, 3.0, 4.0], dtype="double[pyarrow]")})
     table = pa.Table.from_pandas(frame, preserve_index=False)
     assert pandas_bytes([resident_spec(table, exact_ints={"pid"})]) == 0
+
+
+def test_a_wide_string_pyarrow_table_adds_no_pandas_term() -> None:
+    # The metadata says numpy_type "string", which the old rule priced as a copy; the floor
+    # never reads it. No integer is selected, so the pandas term is zero.
+    frame = pd.DataFrame({"s": pd.array(["a", "bb", "ccc"] * 10, dtype="string[pyarrow]")})
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    columns = table.schema.pandas_metadata["columns"]
+    assert columns[0]["numpy_type"] == "string"
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+    assert resident_spec(table, exact_ints=set()).widened_chunks == 0
+
+
+def test_a_table_with_no_pandas_metadata_adds_no_pandas_term() -> None:
+    table = pa.table({"s": ["a", "b", "c"], "f": pa.array([1.0, 2.0, 3.0])})
+    assert table.schema.pandas_metadata is None
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f"})]) == 0
+
+
+@given(
+    st.lists(
+        st.sampled_from(["int8", "int32", "int64", "uint16", "float64", "string", "bool"]),
+        min_size=1,
+        max_size=6,
+    ),
+    st.sampled_from(["none", "numpy", "arrow", "garbage"]),
+    st.integers(min_value=0, max_value=20),
+)
+def test_the_pandas_term_is_rows_times_the_widths_of_the_exact_int_targets(
+    kinds: list[str], metadata: str, rows: int
+) -> None:
+    from decoy_engine.internal.pandas_compat import exact_int_targets
+
+    arrays = {
+        "int8": pa.array(range(rows), pa.int8()),
+        "int32": pa.array(range(rows), pa.int32()),
+        "int64": pa.array(range(rows), pa.int64()),
+        "uint16": pa.array(range(rows), pa.uint16()),
+        "float64": pa.array([float(i) for i in range(rows)], pa.float64()),
+        "string": pa.array([str(i) for i in range(rows)], pa.string()),
+        "bool": pa.array([i % 2 == 0 for i in range(rows)], pa.bool_()),
+    }
+    names = [f"c{i}_{k}" for i, k in enumerate(kinds)]
+    table = pa.table({n: arrays[k] for n, k in zip(names, kinds, strict=True)})
+    if metadata != "none":
+        numpy_type = {"numpy": "int64", "arrow": "int64[pyarrow]", "garbage": "x[pyarrow]"}[
+            metadata
+        ]
+        meta = {"columns": [{"field_name": n, "numpy_type": numpy_type} for n in names]}
+        table = table.replace_schema_metadata({b"pandas": json.dumps(meta).encode()})
+    selected = set(names)
+    widths = sum(
+        table.schema.field(n).type.bit_width // 8 for n in exact_int_targets(table, selected)
+    )
+    assert pandas_bytes([resident_spec(table, exact_ints=selected)]) == rows * widths
+
+
+def test_a_lazy_parquet_target_with_an_int64_foreign_key_adds_no_pandas_term(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Known 1.x gap: the converter copies this key, and the floor does not charge it, because a
+    # lazy target is priced from its read bytes only. Charging too little is the safe side.
+    source = _parquet(tmp_path / "fk.parquet", 25)
+    _select_exact(monkeypatch, fk={"v"})
+    _ceiling(monkeypatch, 25 * 8)
+    fit = sf.gather_sequential_fit(_ctx({"fk": source}))
+    assert fit is not None
+    assert fit.verdict == rf.UNKNOWN
+    assert fit.lower_bound_bytes == 25 * 8
