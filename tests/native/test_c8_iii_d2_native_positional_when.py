@@ -168,11 +168,11 @@ def test_1_native_chunked_is_byte_identical_to_the_d1_oracle(
 # ---------------------------------------------------------------------------
 
 
-def _int_ref_source(big: list[int | None]) -> pa.Table:
+def _ref_source(values: list[Any], typ: pa.DataType) -> pa.Table:
     return pa.table(
         {
-            "c": pa.array([f"src_{i}" for i in range(len(big))], pa.string()),
-            "p": pa.array(big, pa.int64()),
+            "c": pa.array([f"src_{i}" for i in range(len(values))], pa.string()),
+            "p": pa.array(values, typ),
         }
     )
 
@@ -192,12 +192,12 @@ def _delivered(entry: str, cfg: dict[str, Any], chunks: list[pa.Table]) -> list[
 
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
 @pytest.mark.parametrize("parts", [1, 2], ids=["whole", "null_in_later_chunk"])
-def test_1a_integer_reference_past_2_53_is_refused_whatever_the_split(
+def test_1a_numeric_reference_under_a_keyed_rule_is_refused_whatever_the_split(
     entry: str, parts: int
 ) -> None:
     # 2**53 + 1 compares equal to 2**53 once a null in the same chunk widens the column to
     # float64, so the selection would depend on where the chunk boundary falls.
-    source = _int_ref_source([9007199254740993, None])
+    source = _ref_source([9007199254740993, None], pa.int64())
     cfg = make_config([pos_cat(when="p == 9007199254740992"), passthrough("p")])
     with pytest.raises(PlanCompileError) as info:
         _delivered(entry, cfg, [source] if parts == 1 else split(source, 1))
@@ -205,18 +205,25 @@ def test_1a_integer_reference_past_2_53_is_refused_whatever_the_split(
 
 
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_1a_integer_literal_past_2_53_is_refused(entry: str) -> None:
-    source = _int_ref_source([1, 2])
-    cfg = make_config([pos_cat(when="p == 9007199254740993"), passthrough("p")])
+def test_1a_keyed_faker_numeric_reference_is_refused(entry: str) -> None:
+    source = _ref_source([1, None], pa.int64())
+    faker = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "namespace": "ns_f",
+        "when": "p == 1",
+    }
+    cfg = make_config([faker, passthrough("p")])
     with pytest.raises(PlanCompileError) as info:
         _delivered(entry, cfg, split(source, 1))
-    assert info.value.code == CAT_WHEN_CODE
+    assert info.value.code == "chunked_faker_nondeterministic_when_not_supported"
 
 
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_1a_exact_integer_reference_selects_the_same_rows_whatever_the_split(entry: str) -> None:
-    source = _int_ref_source([5, None, 7, 5, None, 5])
-    cfg = make_config([pos_cat(when="p == 5"), passthrough("p")])
+def test_1a_string_reference_selects_the_same_rows_whatever_the_split(entry: str) -> None:
+    source = _ref_source(["a", None, "b", "a", None, "a"], pa.string())
+    cfg = make_config([pos_cat(when="p == 'a'"), passthrough("p")])
     whole = _delivered(entry, cfg, [source])
     assert whole != source.column("c").to_pylist()
     assert _delivered(entry, cfg, split(source, 1)) == whole

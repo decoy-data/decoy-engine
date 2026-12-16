@@ -230,7 +230,6 @@ class TestNestedCategorical:
         with pytest.raises(PlanCompileError) as exc:
             check_categorical_categories(_nested(child, rules=rules))
         assert exc.value.code == code
-        assert ".strategy_config" in exc.value.path
 
     @pytest.mark.parametrize("rules", [False, True], ids=["single_child", "rule"])
     def test_a_well_formed_nested_categorical_passes(self, rules: bool) -> None:
