@@ -17,9 +17,6 @@
   "execution/pipeline/_sample.py": {
    "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
   },
-  "generation/pool/_validate.py": {
-   "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
-  },
   "plan/_seed_envelope.py": {
    "reason": "existing reader of the validated dump, registered by KEY-ONE E2; may only shrink"
   },
