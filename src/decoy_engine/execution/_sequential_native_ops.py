@@ -57,12 +57,12 @@ from decoy_engine.execution.native._operator_config_rejections import (
     date_shift_config_rejection,
     text_redact_config_rejection,
 )
-from decoy_engine.execution.native._operator_step import (
+from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
+from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
+from decoy_engine.execution.native.draw._faker_array import (
     sample_faker_array,
     sample_faker_array_positional,
 )
-from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
-from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 from decoy_engine.execution.out_of_core._bucket_native import (
     decline_reason as bucket_decline_reason,
 )

@@ -147,7 +147,7 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("execution/_positional_keys.py", "row_positions"): _HELPER,
     ("execution/_positional_keys.py", "positional_key_array"): _HELPER,
     ("execution/_strategies/_faker_positional.py", "positional_pool_indices"): _HELPER,
-    ("execution/native/_operator_step.py", "sample_faker_array_positional"): _HELPER,
+    ("execution/native/draw/_faker_array.py", "sample_faker_array_positional"): _HELPER,
     ("execution/_transforms.py", "_reject_nested_keys"): _HELPER,
     ("execution/native/_crypto_reference.py", "_row_error"): _HELPER,
     ("generation/_pinned_compile.py", "_reject_column"): _HELPER,
@@ -229,7 +229,7 @@ NOT_POSITIONAL_SINKS: dict[tuple[str, str], str] = {
     ("execution/_positional_keys.py", "row_positions"): _KW_CODE,
     ("execution/_positional_keys.py", "positional_key_array"): _KW_CODE,
     ("execution/_strategies/_faker_positional.py", "positional_pool_indices"): _KW_CODE,
-    ("execution/native/_operator_step.py", "sample_faker_array_positional"): _KW_CODE,
+    ("execution/native/draw/_faker_array.py", "sample_faker_array_positional"): _KW_CODE,
     ("execution/_transforms.py", "_reject_nested_keys"): _KW_CODE,
     ("plan/_checks_top_code.py", "_reject_unusable_bound"): _KW_CODE,
     ("generation/_pinned_compile.py", "_reject_column"): (
@@ -825,7 +825,7 @@ def test_keyed_draw_helpers_check_the_code_a_caller_passes(tmp_path: Path) -> No
     assert ("keyed_draw_callers.py", "good_sample") not in found
     for identity in (
         ("execution/_strategies/_faker_positional.py", "positional_pool_indices"),
-        ("execution/native/_operator_step.py", "sample_faker_array_positional"),
+        ("execution/native/draw/_faker_array.py", "sample_faker_array_positional"),
     ):
         assert NOT_POSITIONAL_SINKS[identity] == _KW_CODE
 
