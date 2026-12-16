@@ -112,15 +112,16 @@ def _arrow_backed_columns(
     A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
     `ArrowDtype` over the same chunks, so it adds no bytes. An integer column with nulls is the
     exception: the transform frame maps it to a nullable numpy-backed dtype, which copies.
+    `exact_ints` (sequential pricing) replaces that rule with the columns the run converts.
     """
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
 
     meta = table.schema.pandas_metadata
     if not meta:
         return frozenset()
-    null_copied = set(null_bearing_int_columns(table))
-    if exact_ints is not None:
-        null_copied &= set(exact_ints)
+    # The sequential converter copies every column it selects, nulls or not; the transform
+    # frame copies only the null-bearing integers.
+    copied = set(null_bearing_int_columns(table)) if exact_ints is None else set(exact_ints)
     names: set[str] = set()
     for entry in meta.get("columns", ()):
         name = entry.get("field_name")
@@ -128,7 +129,7 @@ def _arrow_backed_columns(
             continue
         if name not in table.column_names:
             continue
-        if name in null_copied:
+        if name in copied:
             continue
         names.add(name)
     return frozenset(names)

@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -608,3 +609,15 @@ def test_an_untouched_nullable_arrow_payload_adds_no_pandas_term(
     assert len(notices) == 1
     assert notices[0].reason is not None
     assert dict(notices[0].reason.context.counts)["lower_bound_bytes"] == ceiling
+
+
+def test_a_selected_null_free_arrow_key_is_charged_its_copy() -> None:
+    # The sequential converter copies every selected integer column, nulls or not.
+    def chunk() -> pa.Table:
+        frame = pd.DataFrame({"pid": pd.array([1, 2], dtype="int64[pyarrow]")})
+        return pa.Table.from_pandas(frame, preserve_index=False)
+
+    child = pa.concat_tables([chunk(), chunk()])
+    assert child.column("pid").num_chunks == 2
+    assert pandas_bytes([resident_spec(child, exact_ints={"pid"})]) == 32
+    assert pandas_bytes([resident_spec(child, exact_ints=set())]) == 0
