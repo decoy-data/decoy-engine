@@ -35,6 +35,7 @@ from decoy_engine.execution._pipeline_routing_signals import (
     largest_mask_table_rows,
     largest_mask_table_rows_from_profile,
     out_of_core_admission,
+    out_of_core_compatibility,
     out_of_core_routing_signals,
     resolve_execution_route,
     resolve_full_frame_fits_estimate,
@@ -73,6 +74,7 @@ __all__ = [
     "largest_mask_table_rows",
     "largest_mask_table_rows_from_profile",
     "out_of_core_admission",
+    "out_of_core_compatibility",
     "out_of_core_routing_signals",
     "resolve_execution_route",
     "resolve_full_frame_fits_estimate",
@@ -206,10 +208,10 @@ def bounded_admission(
 ) -> BoundedAdmission:
     """The bounded-route admission for one job: sequential eligibility, the cross-table cycle
     test, out-of-core admission with the transform decline, and the FK dtype hazard, each from
-    its existing owner. Reads no data row (it may open a file footer for the row count).
+    its existing owner. Reads no data row and counts none.
 
     Off the relationship-with-a-mask-table shape no bounded route applies, so the result is the
-    inert not-compatible one, as `out_of_core_routing_signals` reports."""
+    inert not-compatible one."""
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
 
     eligible, _reason = _sequential_eligible(
@@ -224,15 +226,8 @@ def bounded_admission(
     cyclic = _has_cross_table_fk_cycle(graph)
     if not (getattr(profile, "relationships", None) and has_mask_table):
         return BoundedAdmission(eligible, cyclic, False, None, False)
-    compatible, code, _rows, _exact = out_of_core_routing_signals(
-        profile,
-        plan=plan,
-        registry=registry,
-        graph=graph,
-        caller_sources=caller_sources,
-        table_kinds=table_kinds,
-        has_mask_table=has_mask_table,
-        config=config,
+    compatible, code = out_of_core_compatibility(
+        plan, registry=registry, graph=graph, caller_sources=caller_sources, config=config
     )
     hazard = compatible and fk_out_of_core_dtype_hazard(
         plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
