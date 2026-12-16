@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text_or_null
@@ -51,11 +52,67 @@ class _PositionalWhenColumn:
     names: tuple[str, ...]
 
 
+# An integer converts to float64 without loss up to 2**53. A chunk whose predicate reference holds a
+# null is converted to float64 and one without stays integer, so a value past this bound compares
+# differently by chunk split.
+_EXACT_FLOAT_INT = 2**53
+
+
+@dataclass(frozen=True)
+class _KeyedWhenColumn:
+    """A value-keyed `when:` column: each integer reference must widen without loss in every chunk."""
+
+    column: str
+    code: str
+    # Predicate reference -> the integer literals it is compared with.
+    int_literals: tuple[tuple[str, tuple[int, ...]], ...]
+
+
+def _beyond_exact_float(value: int) -> bool:
+    return abs(value) > _EXACT_FLOAT_INT
+
+
 @dataclass(frozen=True)
 class PositionalWhenGuard:
-    """The positional+`when:` columns of one table and the per-chunk text-type check."""
+    """The `when:` columns of one table that need a chunk-stable predicate, checked per chunk.
+
+    A position-keyed column needs text references. A value-keyed column (`keyed`) reads any
+    reference type but an integer one must stay exact when pandas widens it to float64.
+    """
 
     columns: tuple[_PositionalWhenColumn, ...]
+    keyed: tuple[_KeyedWhenColumn, ...] = ()
+
+    def check_chunk(self, chunk: pa.Table, *, table: str, chunk_index: int = 0) -> None:
+        """`check_schema`, plus the integer-range check of the value-keyed columns."""
+        self.check_schema(chunk.schema, table=table, chunk_index=chunk_index)
+        for col in self.keyed:
+            for name, literals in col.int_literals:
+                if name not in chunk.schema.names:
+                    continue
+                if not pa.types.is_integer(chunk.schema.field(name).type):
+                    continue
+                if any(_beyond_exact_float(v) for v in literals) or self._column_beyond(
+                    chunk, name
+                ):
+                    raise PlanCompileError(
+                        code=col.code,
+                        path=f"tables.{table}.columns",
+                        message=(
+                            f"column {col.column!r} is value-keyed under a 'when:' predicate that "
+                            f"reads integer column {name!r}; chunk {chunk_index} has an integer "
+                            "past 2**53 there or in the predicate, which a chunk holding a null "
+                            "reads as a float and so could select different rows than the whole "
+                            "frame."
+                        ),
+                    )
+
+    @staticmethod
+    def _column_beyond(chunk: pa.Table, name: str) -> bool:
+        column = chunk.column(name)
+        low = pc.min(column).as_py()  # type: ignore[attr-defined, unused-ignore]
+        high = pc.max(column).as_py()  # type: ignore[attr-defined, unused-ignore]
+        return low is not None and (_beyond_exact_float(low) or _beyond_exact_float(high))
 
     def check_schema(self, schema: pa.Schema, *, table: str, chunk_index: int = 0) -> None:
         """Raise the strategy's code when a target or reference in this chunk is not
@@ -83,7 +140,7 @@ class PositionalWhenGuard:
         """`rest`, unchanged, raising the strategy's code at the first later chunk that drifts
         a target or reference off text (`string` or `large_string`) or `null`, before that chunk is yielded."""
         for i, chunk in enumerate(rest, start=1):
-            self.check_schema(chunk.schema, table=table, chunk_index=i)
+            self.check_chunk(chunk, table=table, chunk_index=i)
             yield chunk
 
 
@@ -91,11 +148,16 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
     """The table's positional+`when:` columns and what each must keep as text (`string` or `large_string`), or None when the
     table has no such column. Classification is config-only (the same stage-A verdicts the route
     reads), so a non-positional or config-incomplete column is never guarded here."""
+    from decoy_engine.contracts.value_keyed import composite_member_names, resolve_deterministic
     from decoy_engine.execution.native._categorical_positional import positional_config_of_entry
     from decoy_engine.execution.native._faker_positional_admission import (
         positional_faker_config_of_entry,
     )
-    from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+    from decoy_engine.expressions._when_parser import (
+        parse_when,
+        when_column_refs,
+        when_literals_by_ref,
+    )
 
     table_cfg = next(
         (t for t in config.get("tables") or () if isinstance(t, dict) and t.get("name") == table),
@@ -104,6 +166,8 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
     if table_cfg is None:
         return None
     guarded: list[_PositionalWhenColumn] = []
+    keyed: list[_KeyedWhenColumn] = []
+    composite = composite_member_names(table_cfg.get("columns") or ())
     for entry in table_cfg.get("columns") or ():
         if not isinstance(entry, dict):
             continue
@@ -114,13 +178,30 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
             code = CAT_WHEN_CODE
         elif positional_faker_config_of_entry(entry) is not None:
             code = FAKER_WHEN_CODE
+        elif entry.get("strategy") in ("categorical", "faker") and (
+            resolve_deterministic(entry, composite) or entry.get("allow_collisions")
+        ):
+            # Value-keyed: the draw is chunk-stable, so only the predicate's reference types matter.
+            ast = parse_when(when)
+            ints = {
+                ref: tuple(v for v in lits if isinstance(v, int) and not isinstance(v, bool))
+                for ref, lits in when_literals_by_ref(ast).items()
+            }
+            keyed.append(
+                _KeyedWhenColumn(
+                    str(entry.get("name", "?")),
+                    CAT_WHEN_CODE if entry.get("strategy") == "categorical" else FAKER_WHEN_CODE,
+                    tuple(sorted(ints.items())),
+                )
+            )
+            continue
         else:
             continue
         column = str(entry.get("name", "?"))
         refs = when_column_refs(parse_when(when))
         names = (column, *(r.column for r in refs if r.column != column))
         guarded.append(_PositionalWhenColumn(column, code, names))
-    return PositionalWhenGuard(tuple(guarded)) if guarded else None
+    return PositionalWhenGuard(tuple(guarded), tuple(keyed)) if guarded or keyed else None
 
 
 __all__ = [

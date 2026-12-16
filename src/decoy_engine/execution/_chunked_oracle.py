@@ -218,12 +218,13 @@ def _oracle_preflight_admitted(
 
         # A stored-index change after chunk 0 is schema drift on both public entries.
         chunk_iter = stored_index_guard(first, chunk_iter, table=table)
-        # A positional draw under `when:` runs chunked only with string target and references;
-        # the config veto cannot see Arrow types, so the first chunk is checked here and later
-        # ones through the wrap (C8-iii-d-2). Shared by both entries.
+        # A positional draw under `when:` runs chunked only with string target and references, and
+        # a value-keyed one only with integer references that widen without loss; the config veto
+        # cannot see Arrow types, so the first chunk is checked here and later ones through the
+        # wrap (C8-iii-d-2). Shared by both entries.
         when_guard = plan_positional_when_guard(config, table)
         if when_guard is not None:
-            when_guard.check_schema(first.schema, table=table)
+            when_guard.check_chunk(first, table=table)
             chunk_iter = when_guard.wrap(chunk_iter, table=table)
     # A keyed job with zero rows and a bad mask secret must still fail the fail-closed gate, so
     # the profile/plan/gate sequence runs for an empty source too; its return comes after.

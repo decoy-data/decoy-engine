@@ -24,9 +24,11 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
+from tests._declared_schema import chunked_entry_kwargs
 from tests.native._b8_support import (
     FORCE,
     FORCE_REASON,
@@ -35,8 +37,10 @@ from tests.native._b8_support import (
     run_pair,
 )
 from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
+    key_provider,
     make_config,
     passthrough,
     split,
@@ -162,6 +166,61 @@ def test_1_native_chunked_is_byte_identical_to_the_d1_oracle(
 # ---------------------------------------------------------------------------
 # 1a. Reference chunk-stability (Codex round 1 HIGH).
 # ---------------------------------------------------------------------------
+
+
+def _int_ref_source(big: list[int | None]) -> pa.Table:
+    return pa.table(
+        {
+            "c": pa.array([f"src_{i}" for i in range(len(big))], pa.string()),
+            "p": pa.array(big, pa.int64()),
+        }
+    )
+
+
+def _delivered(entry: str, cfg: dict[str, Any], chunks: list[pa.Table]) -> list[Any]:
+    run = run_mask_chunked if entry == "run_mask_chunked" else run_mask_pipeline_chunked
+    out = run(
+        cfg,
+        chunks,
+        table=TABLE,
+        engine_version=ENGINE_VERSION,
+        key_provider=key_provider(),
+        **chunked_entry_kwargs(run, cfg, TABLE),
+    )
+    return [v for chunk in out for v in chunk.column("c").to_pylist()]
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+@pytest.mark.parametrize("parts", [1, 2], ids=["whole", "null_in_later_chunk"])
+def test_1a_integer_reference_past_2_53_is_refused_whatever_the_split(
+    entry: str, parts: int
+) -> None:
+    # 2**53 + 1 compares equal to 2**53 once a null in the same chunk widens the column to
+    # float64, so the selection would depend on where the chunk boundary falls.
+    source = _int_ref_source([9007199254740993, None])
+    cfg = make_config([pos_cat(when="p == 9007199254740992"), passthrough("p")])
+    with pytest.raises(PlanCompileError) as info:
+        _delivered(entry, cfg, [source] if parts == 1 else split(source, 1))
+    assert info.value.code == CAT_WHEN_CODE
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+def test_1a_integer_literal_past_2_53_is_refused(entry: str) -> None:
+    source = _int_ref_source([1, 2])
+    cfg = make_config([pos_cat(when="p == 9007199254740993"), passthrough("p")])
+    with pytest.raises(PlanCompileError) as info:
+        _delivered(entry, cfg, split(source, 1))
+    assert info.value.code == CAT_WHEN_CODE
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+def test_1a_exact_integer_reference_selects_the_same_rows_whatever_the_split(entry: str) -> None:
+    source = _int_ref_source([5, None, 7, 5, None, 5])
+    cfg = make_config([pos_cat(when="p == 5"), passthrough("p")])
+    whole = _delivered(entry, cfg, [source])
+    assert whole != source.column("c").to_pylist()
+    assert _delivered(entry, cfg, split(source, 1)) == whole
+    assert _delivered(entry, cfg, split(source, 4)) == whole
 
 
 @NEEDS_COMPANION
