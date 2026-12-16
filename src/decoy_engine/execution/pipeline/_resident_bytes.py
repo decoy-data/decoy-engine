@@ -18,9 +18,6 @@ from dataclasses import dataclass
 
 import pyarrow as pa
 
-_OBJECT_POINTER_BYTES = 8
-_DICTIONARY_CODE_BYTES = 1  # pandas narrows categorical codes; one byte is the floor
-
 
 @dataclass(frozen=True)
 class TableBytesSpec:
@@ -31,10 +28,11 @@ class TableBytesSpec:
     every physical buffer of a resident table, so `input_bytes` counts the union of the byte
     ranges: a buffer shared by several tables, or two slices of one allocation that overlap, is
     counted once. `charge_pandas` is false for a table the run holds but never converts to pandas
-    (a generated table in a mixed job). `pandas_shared` names the columns whose pandas form is
-    the Arrow column itself (an Arrow-backed dtype), which add no bytes to the input union.
-    `pandas_widened` are the shared 32-bit-offset string columns, whose frame still allocates 64-bit offsets; `widened_chunks` is their total chunk
-    count, one terminal offset each. Binary is not widened: the frame reuses its offsets.
+    (a generated table in a mixed job). `pandas_row_bytes` is what the converter allocates per
+    row for the whole table, from `pandas_charges`: a full copy of every column except the few
+    types proven zero-copy. `pandas_widened` are the shared 32-bit-offset string columns, whose
+    frame still allocates 64-bit offsets (already in `pandas_row_bytes`); `widened_chunks` is
+    their total chunk count, one terminal offset each.
     """
 
     rows: int
@@ -42,7 +40,7 @@ class TableBytesSpec:
     resident_input_bytes: int | None = None
     charge_pandas: bool = True
     buffer_ranges: tuple[tuple[int, int], ...] = dataclasses.field(default=(), compare=False)
-    pandas_shared: frozenset[str] = frozenset()
+    pandas_row_bytes: int = 0
     pandas_widened: frozenset[str] = frozenset()
     widened_chunks: int = 0
 
@@ -53,23 +51,22 @@ def resident_spec(
     """`exact_ints` names the columns the conversion being priced turns into exact nullable
     integers (a copy). `None` is the transform frame, which does so for every null-bearing
     integer column; the sequential route passes its own `LosslessInts` selection."""
+    from decoy_engine.execution._transforms_table import null_bearing_int_columns
+    from decoy_engine.internal.pandas_compat import pandas_charges
+
     ranges = _buffer_ranges(table)
-    shared = _arrow_backed_columns(table, exact_ints)
-    # The offset charge is a sharing prediction too; the sequential floor makes none.
-    widened = (
-        frozenset()
-        if exact_ints is not None
-        else frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
-    )
+    selected = null_bearing_int_columns(table) if exact_ints is None else exact_ints
+    nulls = [n for n in table.column_names if table.column(n).null_count > 0]
+    charges = pandas_charges(table.schema, selected, nulls)
     return TableBytesSpec(
         rows=table.num_rows,
         schema=table.schema,
         resident_input_bytes=union_bytes(ranges),
         charge_pandas=charge_pandas,
         buffer_ranges=ranges,
-        pandas_shared=shared,
-        pandas_widened=widened,
-        widened_chunks=sum(table.column(n).num_chunks for n in widened),
+        pandas_row_bytes=sum(charges.row_bytes.values()),
+        pandas_widened=charges.widened,
+        widened_chunks=sum(table.column(n).num_chunks for n in charges.widened),
     )
 
 
@@ -109,47 +106,26 @@ def _collect_buffers(array: pa.Array, ranges: list[tuple[int, int]]) -> None:
         _collect_buffers(array.values, ranges)
 
 
-def _arrow_backed_columns(
-    table: pa.Table, exact_ints: Collection[str] | None = None
-) -> frozenset[str]:
-    """Columns `to_transform_frame` hands to pandas as the Arrow column itself.
+def lazy_spec(
+    rows: int,
+    schema: pa.Schema,
+    *,
+    charge_pandas: bool = True,
+    exact_ints: Collection[str] = (),
+) -> TableBytesSpec:
+    """A table known by its rows and schema. `exact_ints` is the selected key set the converter
+    re-reads as exact integers; a null in a lazy column is unknown, so none is charged."""
+    from decoy_engine.internal.pandas_compat import pandas_charges
 
-    A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
-    `ArrowDtype` over the same chunks, so it adds no bytes. An integer column with nulls is the
-    exception: the transform frame maps it to a nullable numpy-backed dtype, which copies.
-    `exact_ints` (sequential pricing) replaces that rule: the converter always copies the
-    columns in `exact_int_targets` and the floor charges nothing for any other column, whatever
-    the metadata says, so pricing never predicts which columns pandas shares.
-    """
-    from decoy_engine.execution._transforms_table import null_bearing_int_columns
-    from decoy_engine.internal.pandas_compat import exact_int_targets
-
-    if exact_ints is not None:
-        return frozenset(table.column_names) - set(exact_int_targets(table, exact_ints))
-    meta = table.schema.pandas_metadata
-    if not meta:
-        return frozenset()
-    copied = set(null_bearing_int_columns(table))
-    names: set[str] = set()
-    for entry in meta.get("columns", ()):
-        name = entry.get("field_name")
-        if not str(entry.get("numpy_type", "")).endswith("[pyarrow]"):
-            continue
-        if name not in table.column_names:
-            continue
-        if name in copied:
-            continue
-        names.add(name)
-    return frozenset(names)
-
-
-def _widens_offsets(arrow_type: pa.DataType) -> bool:
-    """A 32-bit-offset string column: the frame shares the payload, not the offsets."""
-    return pa.types.is_string(arrow_type)
-
-
-def lazy_spec(rows: int, schema: pa.Schema, *, charge_pandas: bool = True) -> TableBytesSpec:
-    return TableBytesSpec(rows=rows, schema=schema, charge_pandas=charge_pandas)
+    charges = pandas_charges(schema, exact_ints)
+    return TableBytesSpec(
+        rows=rows,
+        schema=schema,
+        charge_pandas=charge_pandas,
+        pandas_row_bytes=sum(charges.row_bytes.values()),
+        pandas_widened=charges.widened,
+        widened_chunks=len(charges.widened),  # a floor: one chunk each at least
+    )
 
 
 def input_bytes(specs: Iterable[TableBytesSpec]) -> int:
@@ -174,15 +150,9 @@ _WIDENED_OFFSET_BYTES = 8  # the frame's 64-bit offsets: one per row plus one te
 
 
 def pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
-    """Each charged table's pandas copy, less the columns that share the Arrow buffers."""
+    """Each charged table's pandas copy, less the columns proven to share the Arrow buffers."""
     return sum(
-        s.widened_chunks * _WIDENED_OFFSET_BYTES
-        + s.rows
-        * sum(
-            _WIDENED_OFFSET_BYTES if f.name in s.pandas_widened else _pandas_cell_bytes(f.type)
-            for f in s.schema
-            if f.name in s.pandas_widened or f.name not in s.pandas_shared
-        )
+        s.widened_chunks * _WIDENED_OFFSET_BYTES + s.rows * s.pandas_row_bytes
         for s in specs
         if s.charge_pandas
     )
@@ -251,20 +221,3 @@ def _has_bit_width(t: pa.DataType) -> bool:
         return t.bit_width > 0
     except ValueError:
         return False
-
-
-def _pandas_cell_bytes(arrow_type: pa.DataType) -> int:
-    t = arrow_type
-    if pa.types.is_dictionary(t):
-        return _DICTIONARY_CODE_BYTES
-    if pa.types.is_boolean(t):
-        return 1
-    if (
-        pa.types.is_integer(t)
-        or pa.types.is_floating(t)
-        or pa.types.is_timestamp(t)
-        or pa.types.is_duration(t)
-    ):
-        # An int with nulls widens to float64 (8); the int's own width is the floor.
-        return t.bit_width // 8
-    return _OBJECT_POINTER_BYTES

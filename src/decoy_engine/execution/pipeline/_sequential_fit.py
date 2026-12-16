@@ -49,7 +49,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
-    # The run always copies the columns `lossless` selects; every other column is charged zero.
+    # `pandas_charges` prices every column as a full copy except the types proven zero-copy.
     lossless = lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
     resident = {
         n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
@@ -60,7 +60,9 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     for name in _targets(ctx):
         if name in resident:
             targets[name] = None
-        elif (spec := _lazy_target_spec(ctx.caller_sources.get(name))) is not None:
+        elif (
+            spec := _lazy_target_spec(ctx.caller_sources.get(name), lossless.for_table(name))
+        ) is not None:
             targets[name] = spec
     # No static estimate, so the ladder cannot answer `FIT`: the bound alone never proves a fit.
     facts = rf.ResidentFitFacts(
@@ -95,13 +97,13 @@ def _targets(ctx: PipelineRunContext) -> tuple[str, ...]:
     )
 
 
-def _lazy_target_spec(source: object) -> TableBytesSpec | None:
+def _lazy_target_spec(source: object, exact_ints: set[str]) -> TableBytesSpec | None:
     """A lazy table's spec from facts already known, or `None`; nothing is read or counted.
 
     A CSV or fixed-width source answers from its cached snapshot (the method is found by name,
     so this module imports no profile identity code); a Parquet source reads its footer. A lazy
-    target is charged its read bytes only: no pandas term, so the bound stays a floor. A lazy
-    Int64 key that the converter would copy is left uncharged (a known 1.x gap).
+    target is charged its read bytes plus the pandas copy `pandas_charges` prices for the real
+    selected key set `exact_ints`. A null in a lazy column is unknown and not charged.
     """
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
@@ -114,7 +116,7 @@ def _lazy_target_spec(source: object) -> TableBytesSpec | None:
     if footer is None:
         return None
     rows, schema = footer
-    return lazy_spec(rows, schema, charge_pandas=False)
+    return lazy_spec(rows, schema, exact_ints=exact_ints)
 
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:

@@ -104,7 +104,7 @@ def _ceiling(monkeypatch: pytest.MonkeyPatch, kill: int | None) -> list[str]:
 
 def _int_tables() -> dict[str, pa.Table]:
     """Three linked tables of 2, 3 and 4 rows, one int64 column each: 72 input bytes, and the
-    largest table's pandas copy is 32 more."""
+    largest table's pandas copy (values plus a one-byte mask for the selected key) is 36 more."""
     return {
         "p": pa.table({"id": pa.array([1, 2], pa.int64())}),
         "c1": pa.table({"pid": pa.array([1, 2, 1], pa.int64())}),
@@ -171,7 +171,7 @@ def test_at_4_a_bound_over_the_ceiling_refuses_before_any_table_is_masked(
     err = caught.value
     assert err.code == REFUSED
     assert err.code in errors.CAPACITY_REASON_CODES
-    assert "104" in err.message
+    assert "108" in err.message
     assert "100" in err.message
     assert err.__cause__ is None
     assert err.__context__ is None
@@ -186,7 +186,7 @@ def test_at_4b_a_bound_equal_to_the_ceiling_runs_with_one_notice(
 ) -> None:
     data = _int_tables()
     cfg, _lazy = _job(tmp_path, data)
-    _ceiling(monkeypatch, 104)
+    _ceiling(monkeypatch, 108)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
     assert len(run.notices()) == 1
@@ -203,7 +203,7 @@ def test_at_4c_the_pandas_copy_of_the_largest_table_is_in_the_bound(
     with pytest.raises(ExecutionError) as caught:
         _go(monkeypatch, cfg, data)
     assert caught.value.code == REFUSED
-    assert "104" in caught.value.message
+    assert "108" in caught.value.message
 
 
 # ---- AT-5: the notice, its counts and its place in the event order ---------------------------
@@ -223,7 +223,7 @@ def test_at_5_an_unverified_run_gets_one_notice_with_three_counts_before_the_rou
     notice = notices[0]
     assert notice.reason is not None
     assert dict(notice.reason.context.counts) == {
-        "lower_bound_bytes": 104,
+        "lower_bound_bytes": 108,
         "budget_bytes": resolve_budget(None).budget_bytes,
         "host_limit_bytes": 10_000,
     }
@@ -269,15 +269,15 @@ def test_at_6_the_largest_table_decides_not_the_sum_of_every_table(
         name: _parquet(tmp_path / f"{name}.parquet", rows)
         for name, rows in (("a", 10), ("b", 20), ("c", 30))
     }
-    # One table at a time: a lazy target is charged its read bytes only, 8 bytes a row. The
-    # largest is 30 rows (240); the sum of the three would be 480.
-    _ceiling(monkeypatch, 240)
+    # One table at a time: a lazy target is charged its read bytes and its pandas copy, 16 bytes
+    # a row. The largest is 30 rows (480); the sum of the three would be 960.
+    _ceiling(monkeypatch, 480)
     fit = sf.gather_sequential_fit(_ctx(sources))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == 240
+    assert fit.lower_bound_bytes == 480
     assert fit.code == UNVERIFIED
-    _ceiling(monkeypatch, 239)
+    _ceiling(monkeypatch, 479)
     over = sf.gather_sequential_fit(_ctx(sources))
     assert over is not None
     assert over.verdict == rf.INSUFFICIENT
@@ -313,10 +313,10 @@ def test_at_6b_a_csv_table_with_cached_facts_is_priced_without_a_pass(
     fit = sf.gather_sequential_fit(_ctx({"t": source}))
     assert spy.tables == []
     assert fit is not None
-    expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=False)])
+    expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
     assert fit.lower_bound_bytes == expected
-    # Two columns, three rows: read bytes only, no pandas term for a lazy target.
-    assert expected == 3 * 4 * 2
+    # Two columns, three rows: 4 read bytes a cell, plus a pointer-or-int64 copy of 8 a cell.
+    assert expected == 3 * 4 * 2 + 3 * 8 * 2
 
 
 def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
@@ -346,7 +346,7 @@ def test_at_6d_a_linked_csv_run_counts_each_file_once(
     assert set(Counter(spy.tables).values()) == {1}
 
 
-def test_at_6e_shared_arrow_payload_adds_no_pandas_term(
+def test_at_6e_an_arrow_backed_int_key_is_priced_as_the_selected_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pandas as pd
@@ -358,11 +358,18 @@ def test_at_6e_shared_arrow_payload_adds_no_pandas_term(
     facts = source.footer_facts()
     input_floor = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=False)])
     assert input_floor == 40 * 8
-    _ceiling(monkeypatch, input_floor)
+    # Selected as an exact integer, the converter copies it: values plus a one-byte mask.
+    _select_exact(monkeypatch, s={"v"})
+    _ceiling(monkeypatch, input_floor + 40 * 9)
     fit = sf.gather_sequential_fit(_ctx({"s": source}))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == input_floor
+    assert fit.lower_bound_bytes == input_floor + 40 * 9
+    # Unselected, `int64[pyarrow]` shares its buffers (an allowlisted type) and costs nothing.
+    _select_exact(monkeypatch)
+    plain = sf.gather_sequential_fit(_ctx({"s": source}))
+    assert plain is not None
+    assert plain.lower_bound_bytes == input_floor
 
 
 def test_at_6e_a_declared_cast_target_keeps_its_input_and_omits_its_pandas_copy(
@@ -458,7 +465,7 @@ def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_panda
         ]
     )
     assert fit.lower_bound_bytes == expected
-    assert expected == (4 + 100 + 50) * 8 + 4 * 8
+    assert expected == (4 + 100 + 50) * 8 + 4 * 9
 
 
 # ---- AT-10: no table, column, path or value in the refusal or the notice ---------------------
@@ -519,7 +526,7 @@ def _int_table(rows: int) -> pa.Table:
 
 
 def _mixed_table(rows: int) -> pa.Table:
-    """An int key plus string and float payloads: only the key is a certain copy."""
+    """An int key plus string and float payloads; the converter copies all three."""
     return pa.table(
         {
             "v": pa.array(range(rows), pa.int64()),
@@ -542,7 +549,7 @@ def test_at_13_serial_floor_is_resident_input_plus_the_largest_single_copy(
     chosen = data.draw(st.lists(st.sampled_from(sorted(tables)), unique=True, min_size=1))
     floor = serial_floor(resident, dict.fromkeys(chosen))
     copies = [pandas_bytes([dataclasses.replace(resident[n], charge_pandas=True)]) for n in chosen]
-    assert copies == [8 * tables[n].num_rows for n in chosen]
+    assert copies == [(9 + 8 + 8) * tables[n].num_rows for n in chosen]
     assert floor == input_bytes(resident.values()) + max(copies)
     assert serial_floor(resident, {}) == input_bytes(resident.values())
     grown = {
@@ -609,11 +616,11 @@ def test_c_4_c_5_pricing_leaves_the_decision_and_the_output_alone(
         assert priced.outputs[name].equals(unpriced.outputs[name])
 
 
-# ---- A payload the run never converts to exact integers keeps its Arrow buffers --------------
+# ---- A payload the run never converts to exact integers is still copied by pandas -------------
 
 
 @RUN
-def test_an_untouched_nullable_arrow_payload_adds_no_pandas_term(
+def test_a_nullable_arrow_payload_is_priced_as_the_copy_the_converter_makes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pandas as pd
@@ -630,8 +637,9 @@ def test_an_untouched_nullable_arrow_payload_adds_no_pandas_term(
     data = {"p": pa.table({"id": pa.array([1, 2], pa.int64())}), "c1": child}
     cfg, _lazy = sr.build(tmp_path, data, [("p", ("id",), "c1", ("pid",))])
     resident_input = input_bytes([resident_spec(t, charge_pandas=False) for t in data.values()])
-    # The key is converted (4 rows of int64); the payload is not, so it adds nothing.
-    ceiling = resident_input + 4 * 8
+    # The converter copies the 4-row child: the key as an exact integer (values plus a mask) and
+    # the null-bearing payload as float64, since neither is zero-copy.
+    ceiling = resident_input + 4 * 9 + 4 * 8
     _ceiling(monkeypatch, ceiling)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
@@ -642,40 +650,51 @@ def test_an_untouched_nullable_arrow_payload_adds_no_pandas_term(
 
 
 def test_a_selected_null_free_arrow_key_is_charged_its_copy() -> None:
-    # The sequential converter copies every selected integer column, nulls or not.
+    # The sequential converter copies every selected integer column, nulls or not: the values
+    # plus a one-byte mask. An unselected `int64[pyarrow]` is on the zero-copy allowlist.
     def chunk() -> pa.Table:
         frame = pd.DataFrame({"pid": pd.array([1, 2], dtype="int64[pyarrow]")})
         return pa.Table.from_pandas(frame, preserve_index=False)
 
     child = pa.concat_tables([chunk(), chunk()])
     assert child.column("pid").num_chunks == 2
-    assert pandas_bytes([resident_spec(child, exact_ints={"pid"})]) == 32
+    assert pandas_bytes([resident_spec(child, exact_ints={"pid"})]) == 4 * 9
     assert pandas_bytes([resident_spec(child, exact_ints=set())]) == 0
 
 
-def test_a_selected_float_key_is_not_charged_a_copy() -> None:
-    # The converter re-reads only integer-typed columns, so a float key keeps its buffers.
+def test_a_selected_float_key_is_not_charged_an_exact_int_copy() -> None:
+    # The converter re-reads only integer-typed columns, so a float key keeps its buffers
+    # (`double[pyarrow]` is on the zero-copy allowlist).
     frame = pd.DataFrame({"pid": pd.array([1.0, 2.0, 3.0, 4.0], dtype="double[pyarrow]")})
     table = pa.Table.from_pandas(frame, preserve_index=False)
     assert pandas_bytes([resident_spec(table, exact_ints={"pid"})]) == 0
 
 
-def test_a_wide_string_pyarrow_table_adds_no_pandas_term() -> None:
-    # The metadata says numpy_type "string", which the old rule priced as a copy; the floor
-    # never reads it. No integer is selected, so the pandas term is zero.
+def test_a_string_column_without_a_pyarrow_dtype_is_charged_a_pointer_per_row() -> None:
+    # The metadata says numpy_type "string", which pandas reads back as an object-backed
+    # array, so it is a copy and not on the allowlist.
     frame = pd.DataFrame({"s": pd.array(["a", "bb", "ccc"] * 10, dtype="string[pyarrow]")})
     table = pa.Table.from_pandas(frame, preserve_index=False)
     columns = table.schema.pandas_metadata["columns"]
     assert columns[0]["numpy_type"] == "string"
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 30 * 8
     assert resident_spec(table, exact_ints=set()).widened_chunks == 0
 
 
-def test_a_table_with_no_pandas_metadata_adds_no_pandas_term() -> None:
+def test_a_table_with_no_pandas_metadata_is_charged_every_column() -> None:
     table = pa.table({"s": ["a", "b", "c"], "f": pa.array([1.0, 2.0, 3.0])})
     assert table.schema.pandas_metadata is None
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
-    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f"})]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 3 * (8 + 8)
+    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f"})]) == 3 * (8 + 8)
+
+
+def _plain_row_bytes(arrow_type: pa.DataType) -> int:
+    """The bytes per row of a null-free column the converter copies without selecting it."""
+    if pa.types.is_string(arrow_type):
+        return 8
+    if pa.types.is_boolean(arrow_type):
+        return 1
+    return arrow_type.bit_width // 8
 
 
 @given(
@@ -687,7 +706,7 @@ def test_a_table_with_no_pandas_metadata_adds_no_pandas_term() -> None:
     st.sampled_from(["none", "numpy", "arrow", "garbage"]),
     st.integers(min_value=0, max_value=20),
 )
-def test_the_pandas_term_is_rows_times_the_widths_of_the_exact_int_targets(
+def test_the_pandas_term_is_rows_times_the_copy_widths_whatever_the_metadata(
     kinds: list[str], metadata: str, rows: int
 ) -> None:
     from decoy_engine.internal.pandas_compat import exact_int_targets
@@ -710,21 +729,25 @@ def test_the_pandas_term_is_rows_times_the_widths_of_the_exact_int_targets(
         meta = {"columns": [{"field_name": n, "numpy_type": numpy_type} for n in names]}
         table = table.replace_schema_metadata({b"pandas": json.dumps(meta).encode()})
     selected = set(names)
-    widths = sum(
-        table.schema.field(n).type.bit_width // 8 for n in exact_int_targets(table, selected)
+    targets = set(exact_int_targets(table, selected))
+    per_row = sum(
+        table.schema.field(n).type.bit_width // 8 + 1
+        if n in targets
+        else _plain_row_bytes(table.schema.field(n).type)
+        for n in names
     )
-    assert pandas_bytes([resident_spec(table, exact_ints=selected)]) == rows * widths
+    assert pandas_bytes([resident_spec(table, exact_ints=selected)]) == rows * per_row
 
 
-def test_a_lazy_parquet_target_with_an_int64_foreign_key_adds_no_pandas_term(
+def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_the_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Known 1.x gap: the converter copies this key, and the floor does not charge it, because a
-    # lazy target is priced from its read bytes only. Charging too little is the safe side.
+    # The converter copies the selected key (values plus a one-byte mask) while the read bytes
+    # are still held, so 25 int64 rows need 200 + 225 bytes and a 200-byte ceiling refuses.
     source = _parquet(tmp_path / "fk.parquet", 25)
     _select_exact(monkeypatch, fk={"v"})
     _ceiling(monkeypatch, 25 * 8)
     fit = sf.gather_sequential_fit(_ctx({"fk": source}))
     assert fit is not None
-    assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == 25 * 8
+    assert fit.verdict == rf.INSUFFICIENT
+    assert fit.lower_bound_bytes == 25 * 8 + 25 * 9

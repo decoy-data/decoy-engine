@@ -484,7 +484,7 @@ def test_at_c20c_each_chunk_of_a_widened_string_column_adds_a_terminal_offset() 
 
 
 def test_at_c20c_a_binary_column_the_frame_reuses_is_not_charged(tmp_path: Path) -> None:
-    """The frame reuses binary offsets and payload, so 4,096 one-byte values fit a 30,000 ceiling."""
+    """`binary[pyarrow]` is on the zero-copy allowlist: 4,096 one-byte values fit a 30,000 ceiling."""
     from types import SimpleNamespace
 
     rows = 4096
