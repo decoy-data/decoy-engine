@@ -77,7 +77,10 @@ from decoy_engine.config._targets import (
 )
 from decoy_engine.config._validators import QuarantineConfig, ValidatorEntry
 from decoy_engine.contracts.declared_casting import ProtectedQuarantineConfig
-from decoy_engine.contracts.value_keyed import composite_member_names, stamp_value_keyed_faker
+from decoy_engine.contracts.value_keyed import (
+    stamp_value_keyed_faker,
+    written_false_faker_locations,
+)
 from decoy_engine.errors import ConfigRuleError
 
 _PIPELINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -229,20 +232,10 @@ class PipelineConfig(BaseModel):
         Every such rule draws by source value, so the flag has no position draw left to select.
         Runs before the stamp, which cannot tell a written false from a default. Names only.
         """
-        problems: list[tuple[tuple[str | int, ...], str]] = []
-        for t_index, table in enumerate(self.tables):
-            composite = composite_member_names(
-                [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
-            )
-            for c_index, col in enumerate(table.columns):
-                if (
-                    col.strategy == "faker"
-                    and col.name not in composite
-                    and "deterministic" in col.model_fields_set
-                    and col.deterministic is False
-                ):
-                    loc = ("tables", t_index, "columns", c_index, "deterministic")
-                    problems.append((loc, str(reasons.config.FAKER_REQUIRES_VALUE_KEY)))
+        problems = [
+            (loc, str(reasons.config.FAKER_REQUIRES_VALUE_KEY))
+            for loc in written_false_faker_locations(self.tables)
+        ]
         if problems:
             raise ValidationError.from_exception_data("PipelineConfig", problem_details(problems))
         return self

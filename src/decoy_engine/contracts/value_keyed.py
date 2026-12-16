@@ -47,6 +47,7 @@ __all__ = [
     "resolve_runtime_pool_size",
     "split_pool_config",
     "stamp_value_keyed_faker",
+    "written_false_faker_locations",
 ]
 
 # `provider_config` keys that shape the pool build, not the provider call or a computed draw.
@@ -311,6 +312,28 @@ def relationship_namespace_bindings(
 def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
     """The `allow_collisions` override of one column, read with the same bool rule."""
     return _flag(column.get("allow_collisions"))
+
+
+def written_false_faker_locations(tables: Iterable[Any]) -> list[tuple[str | int, ...]]:
+    """Where a masking `faker` outside a composite group writes `deterministic: false`.
+
+    Every such rule draws by source value, so the flag has no position draw left to select.
+    Read before the stamp, which cannot tell a written false from a default.
+    """
+    found: list[tuple[str | int, ...]] = []
+    for t_index, table in enumerate(tables):
+        composite = composite_member_names(
+            [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
+        )
+        for c_index, col in enumerate(table.columns):
+            if (
+                col.strategy == "faker"
+                and col.name not in composite
+                and "deterministic" in col.model_fields_set
+                and col.deterministic is False
+            ):
+                found.append(("tables", t_index, "columns", c_index, "deterministic"))
+    return found
 
 
 def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:

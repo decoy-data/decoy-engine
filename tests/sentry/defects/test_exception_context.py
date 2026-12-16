@@ -192,8 +192,7 @@ def test_the_profile_entry_names_every_private_fileaccess_module() -> None:
 
 def test_validation_post_reads_both_names_through_the_facades() -> None:
     text = (scan.SRC / "validation" / "post" / "_checks" / "_cardinality.py").read_text()
-    assert "from decoy_engine.kernel import canonicalize_derive_source" in text
-    assert "from decoy_engine.generation.pool import effective_pool_size" in text
+    assert "from decoy_engine.generation.pool import effective_pool_size, faker_key_bytes" in text
 
 
 @pytest.mark.parametrize(
@@ -201,13 +200,15 @@ def test_validation_post_reads_both_names_through_the_facades() -> None:
     [
         (
             "validation/post/_checks/_cardinality.py",
-            "from decoy_engine.kernel import canonicalize_derive_source",
-            "from decoy_engine.kernel._canonicalize import canonicalize_derive_source",
+            "from decoy_engine.generation.pool import effective_pool_size, faker_key_bytes",
+            "from decoy_engine.generation.pool import effective_pool_size\n"
+            "from decoy_engine.generation.pool._canonicalize import faker_key_bytes",
         ),
         (
             "validation/post/_checks/_cardinality.py",
-            "from decoy_engine.generation.pool import effective_pool_size",
-            "from decoy_engine.generation.pool._identity import effective_pool_size",
+            "from decoy_engine.generation.pool import effective_pool_size, faker_key_bytes",
+            "from decoy_engine.generation.pool._identity import effective_pool_size\n"
+            "from decoy_engine.generation.pool import faker_key_bytes",
         ),
         (
             "profile/_cloud_readers.py",

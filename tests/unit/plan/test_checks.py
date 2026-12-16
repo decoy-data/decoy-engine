@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.profile import (
     ColumnProfile,
@@ -273,7 +274,7 @@ class TestBasicUniquenessPreFlight:
             ],
             "relationships": SIMPLE_PROFILE_RELATIONSHIPS_BLOCK,
         }
-        with pytest.raises(PlanCompileError) as exc:
+        with pytest.raises(PoolCapacityError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
         assert exc.value.code == "uniqueness_impossible"
 
@@ -325,7 +326,7 @@ class TestBasicUniquenessPreFlight:
             ],
             "relationships": SIMPLE_PROFILE_RELATIONSHIPS_BLOCK,
         }
-        with pytest.raises(PlanCompileError) as exc:
+        with pytest.raises(PoolCapacityError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
         assert exc.value.code == "uniqueness_impossible"
 
