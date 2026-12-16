@@ -23,7 +23,6 @@ import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ExecutionError, run_pipeline
-from decoy_engine.execution import _pipeline_routing_signals as _signals
 from decoy_engine.execution import _transforms_admission as _admission
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._mem_estimate import (
@@ -79,7 +78,7 @@ def _on_off(
     config: dict[str, Any],
     sources: dict[str, Any],
     *,
-    estimator: tuple[Any, str] = (_signals, "byte_estimate_full_frame_fits"),
+    estimator: tuple[Any, str] = (_admission, "byte_estimate_full_frame_verdict"),
     **kwargs: Any,
 ) -> tuple[ExecutionResult, ExecutionResult]:
     """Run with the default knobs, then with byte-estimate routing off. The on call must reach
@@ -223,7 +222,7 @@ def test_trigger_fk_job_with_a_limit_transform_and_an_untransformed_date_child(
     child = child.append_column("d", pa.array([dt.date(2021, 1, 1)] * child.num_rows, pa.date32()))
     config = fk_config(tmp_path, parent, child, parent_transforms=[{"op": "limit", "n": 4}])
     sources = {"parent": parent, "child": child}
-    on, off = _on_off(config, sources, estimator=(_admission, "_prepared_estimate"))
+    on, off = _on_off(config, sources, estimator=(_admission, "_prepared_verdict"))
     _assert_same_outputs(on, off)
 
 
@@ -373,14 +372,14 @@ def test_catalogue_type_default_knobs_matches_estimate_off(
     )
     knobs = {"auto_chunk_threshold_rows": 10}
     try:
-        with _estimator_calls(_signals, "byte_estimate_full_frame_fits") as off_calls:
+        with _estimator_calls(_admission, "byte_estimate_full_frame_verdict") as off_calls:
             with override_routing(byte_estimate=False):
                 off = _run(config, {"t": table}, **knobs)
     except Exception:
         if name in _REFUSED_WITH_ESTIMATE_OFF:
             pytest.skip(f"{name}: refused by the engine with estimate routing off (known issue)")
         raise
-    with _estimator_calls(_signals, "byte_estimate_full_frame_fits") as on_calls:
+    with _estimator_calls(_admission, "byte_estimate_full_frame_verdict") as on_calls:
         on = _run(config, {"t": table}, **knobs)
     assert on_calls and not off_calls, "only the default-knobs call reaches the estimator"
     _assert_same_outputs(on, off)

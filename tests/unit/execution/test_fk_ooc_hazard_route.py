@@ -80,7 +80,7 @@ _CASES = [
 
 
 def _force_estimate(monkeypatch: pytest.MonkeyPatch, fits: bool | None) -> None:
-    monkeypatch.setattr(signals, "admission_signals", lambda *a, **k: (fits, None, False))
+    monkeypatch.setattr(signals, "admission_signals", lambda *a, **k: (fits, None, False, None))
 
 
 @pytest.mark.parametrize(("fits", "byte_routing", "threshold"), _CASES)
