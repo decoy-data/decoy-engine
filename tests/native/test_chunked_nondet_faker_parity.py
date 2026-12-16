@@ -13,7 +13,18 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine._opaque import OpaqueBox
+from tests._declared_schema import declared_schema
+from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
+    NEEDS_COMPANION,
+    TABLE,
+    key_provider,
+    make_config,
+    passthrough,
+    split,
+)
 from tests.native._chunked_faker_support import (
     default_namespace,
 )
@@ -108,6 +119,7 @@ def test_the_pool_built_natively_equals_the_oracles_pool(namespace: str | None) 
 # ---------------------------------------------------------------------------
 
 
+@NEEDS_COMPANION
 def test_the_streamed_sink_pins_the_same_type(tmp_path: Path) -> None:
     from tests.unit.execution import _auto_chunk_support as support
     from tests.unit.execution import _b6a_support as b6a
@@ -125,6 +137,47 @@ def test_the_streamed_sink_pins_the_same_type(tmp_path: Path) -> None:
     assert sink.schemas[support.TABLE].field("f").type == pa.string()
     expected = b6a.reference(cfg, src)[support.TABLE]
     assert sink.table(support.TABLE).column("f").to_pylist() == expected.column("f").to_pylist()
+
+
+# ---------------------------------------------------------------------------
+# 7. The keyed faker over the chunked entry equals the public oracle.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("chunk_rows", [3, 5, 100])
+def test_the_chunked_entry_gives_the_oracle_values_for_a_keyed_faker(chunk_rows: int) -> None:
+    keyed = {"name": "f", "strategy": "faker", "provider": "person_first_name", "pool_size": 64}
+    config = make_config([keyed, passthrough("p")])
+    table = pa.table(
+        {
+            "f": pa.array(["a", "b", None, "a", "c", "b", "d", None, "a"], pa.string()),
+            "p": pa.array(range(9)),
+        }
+    )
+    chunks = split(table, chunk_rows)
+    got = list(
+        run_mask_chunked(
+            config,
+            list(chunks),
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+        )
+    )
+    want = list(
+        run_mask_pipeline_chunked(
+            config,
+            list(chunks),
+            table=TABLE,
+            source_schema=declared_schema(config, TABLE),
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+        )
+    )
+    assert [c.column("f").to_pylist() for c in got] == [c.column("f").to_pylist() for c in want]
+    values = [v for c in got for v in c.column("f").to_pylist()]
+    assert values[0] == values[3] == values[8]  # one source value, one output, across chunks
+    assert values[2] is None and values[7] is None
 
 
 # ---------------------------------------------------------------------------
