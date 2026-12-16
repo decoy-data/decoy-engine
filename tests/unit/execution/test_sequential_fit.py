@@ -451,7 +451,7 @@ def test_at_10_neither_the_refusal_nor_the_notice_carries_a_name_path_or_value(
         assert str(tmp_path) not in text
 
     _ceiling(monkeypatch, 10)
-    with caplog.at_level(logging.DEBUG, logger=rf.__name__):
+    with caplog.at_level(logging.DEBUG, logger="decoy_engine"):
         with pytest.raises(ExecutionError) as caught:
             run_pipeline(cfg, data, **KW)
     assert caught.value.code == REFUSED
@@ -462,7 +462,7 @@ def test_at_10_neither_the_refusal_nor_the_notice_carries_a_name_path_or_value(
 
     events: list[Any] = []
     _ceiling(monkeypatch, 1 << 40)
-    with caplog.at_level(logging.DEBUG, logger=rf.__name__):
+    with caplog.at_level(logging.DEBUG, logger="decoy_engine"):
         run_pipeline(cfg, data, progress=CallbackSink(events.append), **KW)
     notices = [e for e in events if isinstance(e, WarningEvent) and e.code == UNVERIFIED]
     assert len(notices) == 1
