@@ -380,6 +380,12 @@ defaults. A group forms only when its members span two or more tables, read and 
 stored shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
+**Pre-GA change (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16).** `StarterConfig` gains `reasons`
+(`Mapping[tuple[str, str], ColumnNote]`, one short note per key of `notes`) and `shared_parts`, both with defaults.
+`profiling` exports `ColumnNote`, `NotePart`, `NoteKind`, `NOTE_LEGEND` and `note_legend`. The main kind of a note is
+the `decided_by` word, refined only for `ambiguous`, `date_no_format` and `not_hashable`. The long text in `notes` does
+not change. All additions are additive.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one

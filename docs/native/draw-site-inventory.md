@@ -241,7 +241,7 @@ configured `namespace`, else `faker-nd/{len(table)}:{table}/{len(column)}:{colum
 original namespace; the selection namespace never reaches the build. The key is `job_seed`,
 not `mask_key`: non-deterministic mode generates fresh values and does not re-identify a
 source value. Partitionable by row ordinal. The whole-frame oracle is the reference; the
-chunked native route mirrors it in `execution/native/_operator_step.py`
+chunked native route mirrors it in `execution/native/draw/_faker_array.py`
 (`sample_faker_array_positional`), which calls `derive_position_index_batch` over a dense `uint64`
 row-number array `[row_offset, row_offset + n)` with `root=job_seed`, so every chunk reproduces
 the whole-frame draw from its global offset. The mirror runs only for string-output providers

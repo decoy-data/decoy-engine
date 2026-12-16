@@ -96,6 +96,7 @@ def _canonical_config_json(config: Mapping[str, Any]) -> str:
 
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._mem_estimate import FullFrameFit
     from decoy_engine.execution.pipeline import ResidentFit
     from decoy_engine.plan._types import Plan
     from decoy_engine.profile._types import Profile
@@ -164,6 +165,9 @@ class OutOfCoreRoutingFacts:
     # A fitting job whose FK key types out-of-core would reject although the oracle
     # completes them (`_pipeline_routing_fk_dtype`); defaulted for the same reason.
     fk_ooc_dtype_hazard: bool = False
+    # The figures behind `full_frame_fits_estimate` and the host limit read at capture, so the
+    # compiler raises the refusal `run_pipeline` raises. Not hashed: it is host state.
+    full_frame_fit: FullFrameFit | None = None
 
 
 # ---------------------------------------------------------------------------
