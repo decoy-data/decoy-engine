@@ -159,6 +159,13 @@ def _place_ordered(
     return slots, free.steps
 
 
+def _is_id(v: object) -> bool:
+    """A Python int (not bool) of any size, or a NumPy signed or unsigned integer scalar."""
+    if isinstance(v, np.integer):
+        return np.dtype(type(v)).kind in "iu"
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def _forbidden_sets(
     forbidden: Sequence[Iterable[int]] | None, uniq: NDArray[Any], n_keys: int
 ) -> list[frozenset[int]] | None:
@@ -175,10 +182,7 @@ def _forbidden_sets(
     out: list[frozenset[int]] = []
     for entry in forbidden:
         ids = list(entry)
-        # Allow by dtype kind: bool and timedelta64 pass isinstance checks but are not ids.
-        if not all(
-            isinstance(v, (int, np.integer)) and np.asarray(v).dtype.kind in "iu" for v in ids
-        ):
+        if not all(_is_id(v) for v in ids):
             raise ValueError("forbidden ids must be integers")
         out.append(frozenset(internal[int(v)] for v in ids if int(v) in internal))
     return out if any(out) else None

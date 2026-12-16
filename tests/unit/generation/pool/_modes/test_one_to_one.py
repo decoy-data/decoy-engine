@@ -399,3 +399,9 @@ def test_a_large_uint64_forbidden_id_is_matched_exactly() -> None:
 def test_a_forbidden_id_that_is_not_an_integer_is_refused(bad: object) -> None:
     with pytest.raises(ValueError, match="forbidden ids must be integers"):
         place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], [0, 1], [[bad]])
+
+
+def test_an_off_pool_python_int_above_uint64_forbids_nothing() -> None:
+    plain = place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], [0, 1])
+    slots = place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], [0, 1], [[2**64]])
+    assert slots.tolist() == plain.tolist()
