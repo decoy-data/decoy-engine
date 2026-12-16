@@ -75,6 +75,7 @@ from decoy_engine._nested_json import (
     nested_children,
     parse_target,
 )
+from decoy_engine.contracts.value_keyed import is_always_value_keyed
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies.nested._apply import (
@@ -264,12 +265,17 @@ class NestedStrategyHandler:
             backend_type=plan.backend_type,
             backend_version=plan.backend_version,
             cardinality_mode=effective.cardinality_mode,
-            deterministic=plan.deterministic,
+            # A faker or categorical child draws by source value, as a top-level rule does; the
+            # enclosing column's flag decides any other child.
+            deterministic=is_always_value_keyed({"strategy": child_strategy_name})
+            or plan.deterministic,
             provider_config=child_provider_config,
             coherent_with=plan.coherent_with,
             technique_class=technique_class_for(child_strategy_name),
             when=None,
             ner_model_version=_child_ner_version(plan, child_strategy_name, child_strategy_config),
+            pool_size=plan.pool_size,
+            scale=plan.scale,
         )
         return child_handler, child_seed
 

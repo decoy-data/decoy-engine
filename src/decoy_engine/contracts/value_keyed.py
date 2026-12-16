@@ -7,10 +7,11 @@ stamps the answer into the dump) and the pre-validation secret walk both call
 `resolve_deterministic`, so a raw config and its validated form cannot disagree about keyed-ness.
 This module imports pydantic and the canonical-JSON encoder only.
 
-The default of an omitted flag: a top-level `faker` rule outside a composite group is value-keyed
-when its cardinality mode is omitted or `reuse`. The whole-column modes (`unique`,
-`match_source_cardinality`, `scale_source_cardinality`) and every other strategy keep the
-position draw. A value-keyed rule that names no namespace gets the kind scope of its provider in the
+The default of the flag: a top-level `faker` rule outside a composite group is value-keyed in
+every cardinality mode (`reuse`, `unique`, `match_source_cardinality`,
+`scale_source_cardinality`), and so is a `categorical` rule, whatever flag it writes. Config
+validation refuses `deterministic: false` on such a `faker` rule, so no position draw is left for
+either. A composite member and every other strategy keep their own default. A value-keyed rule that names no namespace gets the kind scope of its provider in the
 dump, `kind/<provider>/<locale>/<pool_size>/<config digest>`, so every column of one provider with the
 same pool settings maps a source value to one fake. That text is a default and decides nothing:
 `build_namespace_registry` is the one resolver of the column's namespace, and it lets any explicit
@@ -28,6 +29,7 @@ from pydantic import TypeAdapter, ValidationError
 from decoy_engine._canonical import canonical_json_bytes
 
 __all__ = [
+    "CATEGORICAL_DEFAULT_NAMESPACE",
     "DEFAULT_POOL_SIZE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
@@ -36,6 +38,7 @@ __all__ = [
     "default_namespace",
     "effective_pool_size",
     "is_own_scope_default",
+    "is_always_value_keyed",
     "is_value_keyed_faker",
     "pool_scope_fields",
     "relationship_namespace_bindings",
@@ -53,10 +56,11 @@ POOL_BUILD_KNOBS = frozenset({"pool_size", "locale"})
 # number so a config that omits pool_size sizes the same pool on every route.
 DEFAULT_POOL_SIZE = 10_000
 
+# The scope of a categorical rule that writes no namespace and has no binding.
+CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
+
 _DEFAULT_LOCALE = "default"
 _NO_BUILD_CONFIG = "default"
-
-_REUSE_MODES = frozenset({None, "reuse"})
 
 # The config model's own bool rule, so a raw spelling reads as it will after validation.
 _CONFIG_BOOL: TypeAdapter[bool] = TypeAdapter(bool)
@@ -92,28 +96,32 @@ def composite_member_names(columns: Iterable[Any]) -> frozenset[str]:
     return frozenset(members)
 
 
-def _defaults_to_value_keyed(column: Mapping[str, Any], composite: Collection[str]) -> bool:
-    return (
-        column.get("strategy") == "faker"
-        and column.get("cardinality_mode") in _REUSE_MODES
-        and column.get("name") not in composite
+def is_always_value_keyed(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
+    """Whether the rule draws by source value whatever flag it writes: a `faker` rule outside every
+    composite group (`composite` names the group members of the column's table), or `categorical`.
+
+    A written `deterministic: false` on such a faker rule is refused at validation, and on a
+    categorical rule it reads as true, so a raw config is never classified as less keyed than its
+    validated form.
+    """
+    strategy = column.get("strategy")
+    return strategy == "categorical" or (
+        strategy == "faker" and column.get("name") not in composite
     )
 
 
 def resolve_deterministic(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
     """The `deterministic` flag of one top-level mask column, from its raw or validated mapping.
 
-    A written flag reads with the config model's bool rule; a value the schema would refuse
-    reads as its truthiness, so a malformed config is never classified as less keyed than it
-    looks. An omitted or null flag takes the default: value-keyed for a `faker` rule whose mode
-    is omitted or `reuse` and that is outside every composite group (`composite` names the
-    group members of the column's table), position-keyed for everything else. `allow_collisions`
-    is a separate override and is not folded in here.
+    A rule `is_always_value_keyed` reads true. Any other written flag reads with the config
+    model's bool rule; a value the schema would refuse reads as its truthiness, so a malformed
+    config is never classified as less keyed than it looks. An omitted or null flag on any other
+    rule (a composite member, another strategy) is position-keyed. `allow_collisions` is a
+    separate override and is not folded in here.
     """
-    written = column.get("deterministic")
-    if written is not None:
-        return _flag(written)
-    return _defaults_to_value_keyed(column, composite)
+    if is_always_value_keyed(column, composite):
+        return True
+    return _flag(column.get("deterministic"))
 
 
 def _escape_part(part: str) -> str:
@@ -244,8 +252,9 @@ def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
 
 
 def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a value-keyed `faker` column of `table` writes a default namespace: its kind scope
-    or the `<table>.<column>` text KEY-ONE E3 stamped.
+    """Whether a value-keyed column of `table` writes a default namespace: a `faker` rule's kind
+    scope or the `<table>.<column>` text KEY-ONE E3 stamped, or a `categorical` rule's
+    `mask.categorical`.
 
     Validation writes the kind scope into a value-keyed faker that named no namespace, before any
     saved profile is known. A dump validated before S1b holds the E3 text, so a saved config still
@@ -253,6 +262,8 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     the text is plain, so both read as a default. The registry is the only reader: an explicit
     binding outranks a default, and any other written namespace keeps its conflict check.
     """
+    if column.get("strategy") == "categorical":
+        return column.get("namespace") == CATEGORICAL_DEFAULT_NAMESPACE
     name = column.get("name")
     return (
         is_value_keyed_faker(column)
@@ -305,8 +316,10 @@ def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
 def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
     """Write the default flag and namespace into the validated column models of `tables`.
 
-    A column that omitted `deterministic` takes `resolve_deterministic`'s answer. A `faker`
-    column outside a composite group that is value-keyed (by that default, by a written
+    A rule that `is_always_value_keyed` is stamped `deterministic: true` (a categorical rule
+    overrides a written false; validation has already refused one on a faker rule), and a
+    categorical rule that names no namespace takes `mask.categorical`. Any other
+    rule keeps its flag as written. A `faker` column outside a composite group that is value-keyed (by that default, by a written
     `deterministic: true` or by `allow_collisions`) and names no namespace takes its kind scope. The stamp never copies a `namespaces:` or
     relationship binding: the registry resolves those. Columns written with a flag or a namespace keep them, so stamping a
     dump again changes nothing.
@@ -316,16 +329,10 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
             [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
         )
         for col in table.columns:
-            omitted = "deterministic" not in col.model_fields_set
-            if omitted and resolve_deterministic(
-                {
-                    "name": col.name,
-                    "strategy": col.strategy,
-                    "cardinality_mode": col.cardinality_mode,
-                },
-                composite,
-            ):
+            if is_always_value_keyed({"name": col.name, "strategy": col.strategy}, composite):
                 col.deterministic = True
+            if col.strategy == "categorical" and col.namespace is None:
+                col.namespace = CATEGORICAL_DEFAULT_NAMESPACE
             if (
                 is_value_keyed_faker(
                     {

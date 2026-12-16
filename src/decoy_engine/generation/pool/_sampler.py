@@ -41,6 +41,7 @@ from decoy_engine.generation.pool._errors import (
     raise_uniqueness_impossible,
 )
 from decoy_engine.generation.pool._keyed_draw import native_key_array, refuse_mixed_key_column
+from decoy_engine.generation.pool._modes._value_keyed_modes import sample_keyed
 from decoy_engine.generation.pool._value_pool import pool_pick
 
 if TYPE_CHECKING:
@@ -273,6 +274,8 @@ class PoolSampler:
         namespace: str | None = None,
         deterministic: bool = False,
         scale: float = 2.0,
+        table: str | None = None,
+        column: str | None = None,
     ) -> pd.Series:
         """Return a length-n pd.Series sampled from pool under mode.
 
@@ -288,19 +291,11 @@ class PoolSampler:
             namespace: required when deterministic=True.
             deterministic: per-column flag from the R6 plan field.
             scale: SCALE_SOURCE_CARDINALITY multiplier (default 2.0).
+            table, column: config names for the `uniqueness_impossible` text of the keyed modes.
 
         Raises:
             GenerationError(code='deterministic_requires_source_and_namespace')
                 if deterministic=True with source or namespace missing.
-            GenerationError(code='deterministic_mode_unsupported_cardinality')
-                if deterministic=True with mode=UNIQUE (QA-1 H9, 2026-06-01).
-                The deterministic path keys output on source row identity,
-                which means N source rows with the same value get the same
-                output value; that's incompatible with UNIQUE which
-                requires N distinct outputs. mode=MATCH_SOURCE_CARDINALITY
-                with deterministic=True returns REUSE semantics (until a
-                future sprint adds a deterministic-source-cardinality
-                mode).
             GenerationError(code='uniqueness_impossible') if UNIQUE and the
                 non-null output-row count exceeds pool.size (DE-11).
         """
@@ -315,21 +310,24 @@ class PoolSampler:
                             f"namespace={namespace!r}."
                         ),
                     )
-                # QA-1 H9 (2026-06-01): reject the impossible combo. Pre-fix
-                # this branch fell through to _deterministic which produces
-                # REUSE semantics (silently ignoring the UNIQUE constraint).
-                if mode is CardinalityMode.UNIQUE:
+                if mode is CardinalityMode.REUSE:
+                    return self._deterministic(pool, n, source, seed, namespace)
+                if len(source) != n:
                     raise GenerationError(
-                        code=reasons.runtime.DETERMINISTIC_MODE_UNSUPPORTED_CARDINALITY,
-                        message=(
-                            "deterministic=True is incompatible with mode=UNIQUE: "
-                            "the deterministic path keys output on source row identity, "
-                            "so identical source values map to identical outputs (which "
-                            "violates UNIQUE). Use deterministic=True with mode=REUSE, "
-                            "or mode=UNIQUE with deterministic=False."
-                        ),
+                        code=reasons.runtime.SOURCE_LENGTH_MISMATCH,
+                        message=f"keyed sample called with source length {len(source)}, n={n}.",
                     )
-                return self._deterministic(pool, n, source, seed, namespace)
+                return sample_keyed(
+                    pool.values,
+                    source,
+                    mode,
+                    mask_key=seed,
+                    namespace=namespace,
+                    scale=scale,
+                    derive_homes=derive_pool_indices,
+                    table=table,
+                    column=column,
+                )
 
             # Non-deterministic dispatch.
             rng = np.random.default_rng(seed_bytes_to_int(seed))

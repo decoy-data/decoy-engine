@@ -244,6 +244,8 @@ class FakerStrategyHandler:
             namespace=plan.namespace,
             deterministic=plan.deterministic,
             scale=scale,
+            table=getattr(ctx, "current_table", None) or None,
+            column=column,
         )
 
         values = list(sampled)

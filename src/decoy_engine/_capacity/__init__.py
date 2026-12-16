@@ -56,3 +56,21 @@ def unique_capacity_ok(
     if null_reusable:
         return True
     return pool_size >= nonnull_output_rows
+
+
+def keyed_set_exceeds_pool(
+    cardinality_mode: str, scale: float | None, distinct_sources: int, pool_size: int
+) -> bool:
+    """Whether a keyed masking column with this many distinct source values cannot fit its pool.
+
+    `unique`, `match_source_cardinality` and a scale of 1 or more give each distinct source value
+    its own pool value, so the pool must hold at least that many (it holds at most `pool_size`
+    distinct values). A scale below 1 and `reuse` need no such room. The one rule the compile
+    checks share, beside the sampler's own check on the built pool.
+    """
+    if cardinality_mode == "scale_source_cardinality":
+        if (2.0 if scale is None else scale) < 1:
+            return False
+    elif cardinality_mode not in ("unique", "match_source_cardinality"):
+        return False
+    return not unique_capacity_ok(pool_size, distinct_sources)
