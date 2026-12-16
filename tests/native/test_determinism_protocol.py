@@ -378,6 +378,16 @@ class TestPoolBuildFakerEmulation:
         assert p.pool_seed(_JOB_SEED, provider, locale, namespace, config_hash) == expected
 
 
+class TestKeyedPoolBuildEmulation:
+    def test_build_seed_is_the_mask_key_derivation(self) -> None:
+        from decoy_engine._opaque import OpaqueBox
+
+        key = bytes(range(32))
+        got = provider_for("gen.pool_build_faker_keyed").build_seed(OpaqueBox(key))
+        assert got == derive(key, "faker/pool-build", b"")[:8]
+        assert provider_for("gen.pool_build_faker_keyed").entropy_root == "mask_key"
+
+
 class TestGenDeriveContextSubstrate:
     def test_passthrough_base_and_row_int(self) -> None:
         ctx = _gen_ctx()

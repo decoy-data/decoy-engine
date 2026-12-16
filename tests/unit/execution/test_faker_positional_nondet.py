@@ -23,6 +23,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import kernel, reasons
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive_index, derive_positional_indices
 from decoy_engine.execution import PandasExecutionAdapter
@@ -136,23 +137,25 @@ def _run(
     return out[column].tolist()
 
 
-def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
+def _pool(seed: ColumnSeed, job_seed: bytes = JOB, mask_key: bytes | None = None) -> ValuePool:
     """The pool the handler builds, rebuilt here: a keyed column shares one pool across namespaces."""
     cfg = provider_config_to_dict(seed.provider_config)
     builder = PoolBuilder(_REG)
     built_under = pool_namespace(seed.namespace, deterministic=seed.deterministic)
-    size, locale, build_config, _ = resolve_faker_pool_identity(
+    size, locale, build_config, _, build_box = resolve_faker_pool_identity(
         builder=builder,
         provider=seed.provider or "",
         plan_pool_size=seed.pool_size,
         namespace=built_under,
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed if mask_key is None else mask_key),
+        deterministic=seed.deterministic,
         cfg=cfg,
     )
     return builder.build(
         provider=seed.provider or "",
         size=size,
-        job_seed=job_seed,
+        job_seed=build_box.open()[0],
         locale=locale,
         config=build_config,
         namespace=built_under,
@@ -498,7 +501,7 @@ class TestOtherModesUnchanged:
     def test_deterministic_reuse_is_value_keyed_on_mask_key(self) -> None:
         seed = _seed(deterministic=True, namespace="ns")
         src = ["a", None, "b", "a"]
-        pool = _pool(seed)
+        pool = _pool(seed, mask_key=MASK)
         expected = [
             None
             if v is None

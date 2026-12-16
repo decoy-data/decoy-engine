@@ -54,6 +54,6 @@ STREAMING_DISABLED = _catalog.route("decoy_engine.execution._chunked_output_sink
 LEGACY_LANE = _catalog.route("decoy_engine.execution._chunked_output_sink")(
     "legacy_lane",
     "The legacy chunked lane keeps its output resident.",
-    deprecated_in=UNRELEASED,
+    deprecated_in="1.44.0",
     replaced_by=("route", "dispatcher_off"),
 )

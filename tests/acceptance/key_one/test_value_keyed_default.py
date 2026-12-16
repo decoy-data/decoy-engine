@@ -32,6 +32,9 @@ from tests.acceptance.key_one._helpers import (
 )
 
 NAMES = [f"name{i:02d}" for i in range(50)]
+# The kind scope of `person_first_name` with no locale, pool size or build config written.
+KIND_FIRST_NAME = "kind/person_first_name/default/10000/default"
+KIND_CITY = "kind/address_city/default/10000/default"
 
 
 def _dump(columns: list[dict[str, Any]], tmp_path: Path, **kw: Any) -> dict[str, Any]:
@@ -134,12 +137,20 @@ _FIRST_RULE = {"name": "first_name", "strategy": "faker", "provider": "person_fi
 
 
 def test_namespace_controls_agreement(tmp_path: Path) -> None:
-    """AT-E5: each column is its own scope until a shared `namespace` joins them."""
-    separate = _two_table_config(tmp_path, dict(_FIRST_RULE), dict(_FIRST_RULE))
-    dump = PipelineConfig.model_validate(separate).model_dump()
+    """AT-E5: columns of one kind share a scope until each writes its own `namespace`."""
+    linked = _two_table_config(tmp_path, dict(_FIRST_RULE), dict(_FIRST_RULE))
+    dump = PipelineConfig.model_validate(linked).model_dump()
     namespaces = [t["columns"][1]["namespace"] for t in dump["tables"]]
-    assert namespaces == ["people.first_name", "staff.first_name"]
-    people, staff = _run_two(tmp_path, separate)
+    assert namespaces == [KIND_FIRST_NAME, KIND_FIRST_NAME]
+    people, staff = _run_two(tmp_path, linked)
+    assert people == staff
+
+    apart = _two_table_config(
+        tmp_path,
+        {**_FIRST_RULE, "namespace": "people_names"},
+        {**_FIRST_RULE, "namespace": "staff_names"},
+    )
+    people, staff = _run_two(tmp_path, apart)
     assert any(people[n] != staff[n] for n in NAMES)
 
     joined = {**_FIRST_RULE, "namespace": "person_name"}
@@ -217,14 +228,14 @@ def test_computed_provider_other_mode_still_refuses(tmp_path: Path) -> None:
 def test_explicit_true_without_namespace_on_faker(tmp_path: Path) -> None:
     """AT-E10a: `deterministic: true` with no namespace takes `<table>.<column>`."""
     columns = k_columns(first_name={"deterministic": True})
-    assert _column(_dump(columns, tmp_path), "first_name")["namespace"] == "people.first_name"
+    assert _column(_dump(columns, tmp_path), "first_name")["namespace"] == KIND_FIRST_NAME
     assert rows_by_id(columns, tmp_path) == rows_by_id(k_columns(), tmp_path)
 
 
 def test_allow_collisions_without_namespace_on_faker(tmp_path: Path) -> None:
     """AT-E10a: the `allow_collisions` alias takes the same default namespace."""
     columns = k_columns(first_name={"deterministic": False, "allow_collisions": True})
-    assert _column(_dump(columns, tmp_path), "first_name")["namespace"] == "people.first_name"
+    assert _column(_dump(columns, tmp_path), "first_name")["namespace"] == KIND_FIRST_NAME
 
 
 def test_categorical_still_needs_a_namespace(tmp_path: Path) -> None:
@@ -243,12 +254,12 @@ def test_categorical_still_needs_a_namespace(tmp_path: Path) -> None:
 
 def test_bound_namespace_wins_from_the_namespaces_block(tmp_path: Path) -> None:
     """AT-E10c: a `namespaces:` binding is taken, so there is no `namespace_ambiguity`. The dump
-    keeps the own-scope default; the plan seed carries the bound name."""
+    keeps the kind-scope default; the plan seed carries the bound name."""
     config = one_table_config(k_columns(), tmp_path)
     config["namespaces"] = {"person_name": {"declared_by": ["people.first_name"]}}
     dump = PipelineConfig.model_validate(config).model_dump()
-    assert _column(dump, "first_name")["namespace"] == "people.first_name"
-    assert _column(dump, "city")["namespace"] == "people.city"
+    assert _column(dump, "first_name")["namespace"] == KIND_FIRST_NAME
+    assert _column(dump, "city")["namespace"] == KIND_CITY
     write_people(tmp_path)
     plan = compile_plan(
         dump, profile_source(dump, seed=1), decoy_engine_version="test", sources=NO_SOURCES
@@ -256,7 +267,7 @@ def test_bound_namespace_wins_from_the_namespaces_block(tmp_path: Path) -> None:
     [(_, table_seed)] = plan.seed_envelope.per_table
     seeds = dict(table_seed.per_column)
     assert seeds["first_name"].namespace == "person_name"
-    assert seeds["city"].namespace == "people.city"
+    assert seeds["city"].namespace == KIND_CITY
     run_pipeline(
         dump,
         sources={"people": write_people(tmp_path)},
@@ -278,8 +289,8 @@ def test_bound_namespace_wins_from_a_relationship(tmp_path: Path) -> None:
     ]
     dump = PipelineConfig.model_validate(config).model_dump()
     assert [t["columns"][1]["namespace"] for t in dump["tables"]] == [
-        "people.first_name",
-        "staff.first_name",
+        KIND_FIRST_NAME,
+        KIND_FIRST_NAME,
     ]
     for name in ("people", "staff"):
         pacsv.write_csv(pa.table({"id": ["1"], "first_name": ["a"]}), tmp_path / f"{name}.csv")
@@ -309,7 +320,7 @@ def test_config_only_checks_accept_the_dump(tmp_path: Path, explicit: bool) -> N
     [(_, table_seed)] = plan.seed_envelope.per_table
     seeds = dict(table_seed.per_column)
     assert seeds["first_name"].deterministic is True
-    assert seeds["first_name"].namespace == "people.first_name"
+    assert seeds["first_name"].namespace == KIND_FIRST_NAME
 
 
 def test_namespaces_share_one_pool_build_and_still_differ(
@@ -329,7 +340,11 @@ def test_namespaces_share_one_pool_build_and_still_differ(
         return real(self, provider, **kw)
 
     monkeypatch.setattr(_builder.PoolBuilder, "build", counting)
-    separate = _two_table_config(tmp_path, dict(_FIRST_RULE), dict(_FIRST_RULE))
-    people, staff = _run_two(tmp_path, separate)
+    apart = _two_table_config(
+        tmp_path,
+        {**_FIRST_RULE, "namespace": "people_names"},
+        {**_FIRST_RULE, "namespace": "staff_names"},
+    )
+    people, staff = _run_two(tmp_path, apart)
     assert builds == ["person_first_name"]
     assert any(people[n] != staff[n] for n in NAMES)

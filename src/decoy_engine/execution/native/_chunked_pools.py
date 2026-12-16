@@ -16,6 +16,7 @@ from decoy_engine.execution.native._categorical_prepared import (
 from decoy_engine.execution.native._chunk_masking import (
     _resolve_faker_pools,
     pool_values_are_strings,
+    state_key_box,
 )
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
@@ -63,6 +64,7 @@ def resolve_admitted_pools(
     pools = _resolve_faker_pools(
         col_seed_by_name,
         job_seed=plan.seed_envelope.job_seed,
+        key_box=state_key_box(state),
         pool_cache=state.pool_cache,
         registry=state.registry,
     )
