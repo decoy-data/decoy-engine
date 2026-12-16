@@ -46,7 +46,7 @@ from tests.native._chunked_faker_support import oracle_pool_for
 from tests.parity import _d2b_shapes as s
 from tests.parity import _d_audit_matrix as mx
 from tests.parity import _seq_witness as hw
-from tests.parity._d1a_hash_data import JOB_SEED, chain_sources, column_seed, run_chain
+from tests.parity._d1a_hash_data import JOB_SEED, MASK_KEY, chain_sources, column_seed, run_chain
 from tests.parity._d1b1_bucket_data import bucket_seed
 from tests.parity._d1b1_bucket_data import install_index_companion as install_bucket_ooc
 from tests.parity._d1b2_categorical_data import categorical_seed
@@ -267,7 +267,7 @@ def _date_shift_cell(mp: pytest.MonkeyPatch) -> Cell:
 
 def _faker_cell(mp: pytest.MonkeyPatch) -> Cell:
     seed = faker_seed()
-    first = str(oracle_pool_for(seed, JOB_SEED).values[0])
+    first = str(oracle_pool_for(seed, JOB_SEED, MASK_KEY).values[0])
     shape = payload_shape({"c": (strs(FAKER_SRC), seed)})
     expected = [None if v is None else first for v in FAKER_SRC]
     cell = Cell(FAKER, shape, "c", expected)

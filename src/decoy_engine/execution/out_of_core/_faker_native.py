@@ -266,6 +266,7 @@ def decide_table(
         prepared = faker_pool.prepare(
             provider=provider,
             namespace=pool_namespace(seed.namespace, deterministic=seed.deterministic),
+            deterministic=seed.deterministic,
             cfg=provider_config_to_dict(seed.provider_config),
             plan_pool_size=seed.pool_size,
         )

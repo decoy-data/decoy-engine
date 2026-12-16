@@ -16,6 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._value_pool import measured_pool_bytes
@@ -514,9 +515,15 @@ def test_w1_a_pool_over_the_floor_is_refused_before_building_and_a_fitting_one_i
 
     def make(size: int) -> tuple[OocFakerPoolContext, Any]:
         ctx = OocFakerPoolContext(
-            registry=registry, job_seed=b"\x05" * 8, max_pool_bytes=room, builder=Spy(registry)
+            registry=registry,
+            job_seed=b"\x05" * 8,
+            key_box=OpaqueBox(b"\x05" * 8),
+            max_pool_bytes=room,
+            builder=Spy(registry),
         )
-        return ctx, ctx.prepare(provider=provider, namespace="ns_w1", cfg={}, plan_pool_size=size)
+        return ctx, ctx.prepare(
+            deterministic=False, provider=provider, namespace="ns_w1", cfg={}, plan_pool_size=size
+        )
 
     ctx, prepared = make(small * 100)  # the floor alone exceeds the budget
     with pytest.raises(ExecutionError) as info:

@@ -29,6 +29,7 @@ from unittest import mock
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution.native import _chunk_masking
 from decoy_engine.execution.native._categorical_prepared import prepare_chunked_categoricals
 from decoy_engine.execution.native._chunk_masking import _resolve_faker_pools
@@ -190,7 +191,10 @@ def compile_column(column: dict[str, Any], table: pa.Table) -> Compiled:
 
 def pools_for(compiled: Compiled) -> dict[str, Any]:
     return _resolve_faker_pools(
-        compiled.col_seed_by_name, job_seed=compiled.job_seed, pool_cache=PoolCache()
+        compiled.col_seed_by_name,
+        job_seed=compiled.job_seed,
+        key_box=OpaqueBox(compiled.job_seed),
+        pool_cache=PoolCache(),
     )
 
 

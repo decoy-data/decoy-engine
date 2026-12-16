@@ -25,7 +25,7 @@ SINK_NOT_STREAMING = _d("sink_not_streaming", "The output sink cannot accept str
 DISPATCHER_OFF = _d(
     "dispatcher_off",
     "The chunked dispatcher is turned off, so the output stays resident.",
-    since=UNRELEASED,
+    since="1.44.0",
 )
 SPLIT_FULL_FRAME_PRESENT = _d(
     "split_full_frame_present",

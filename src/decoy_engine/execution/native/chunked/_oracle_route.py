@@ -12,6 +12,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine.execution import _chunked, _chunked_oracle
+from decoy_engine.execution.native._chunk_masking import state_key_box
 from decoy_engine.execution.native._chunked_evidence import (
     ColumnPlan,
     ObservedBackends,
@@ -37,7 +38,11 @@ def _oracle_route(
 ) -> Iterator[pa.Table]:
     # Eager, like the oracle's own preflight: a provider failure surfaces now.
     _chunked._warm_faker_pools(
-        state.plan, table=table, registry=state.registry, pool_cache=state.pool_cache
+        state.plan,
+        table=table,
+        registry=state.registry,
+        pool_cache=state.pool_cache,
+        key_box=state_key_box(state),
     )
     if rule is None:
         return _chunked_oracle._oracle_masked(

@@ -32,6 +32,51 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.17", "The four refusals that stop a linked job before it reads (`f"): (
+        "the Breaking bullet on constructing ExecutionError with the two capacity codes covers the one call that now fails; the rest is message text"
+    ),
+    ("0.28.17", "On the Python 3.12.16 bundle stack (pyarrow 26) two source r"): (
+        "the Breaking bullet on the arrow_to_frame family refusing a uint64 dictionary under a non-Arrow types_mapper claim covers the one call that now fails; the zone and default dictionary fixes remove failures"
+    ),
+    ("0.28.17", "A composite spec with no seed, and a `generate_batch` call w"): (
+        "the Breaking bullet on resolve_seed and the unseeded generate_batch and composite calls covers it"
+    ),
+    ("0.28.17", "- A `faker` column over non-null floats or timezone-naive ti"): (
+        "the value-keyed faker default never reached a release, so no released call fails; the entry removes a failure the unreleased default had"
+    ),
+    ("0.28.17", "- An orphan foreign key under `orphan_policy: remap` is mask"): (
+        "the Breaking bullet on `orphan_policy: remap` on the sequential and pandas routes covers the pair refusals and the required parent"
+    ),
+    ("0.28.17", "- A key column that mixes classes (a naive and a zone-aware "): (
+        "the Breaking bullet on `derive_validated_indices` without a kernel and mixed-class key columns covers it"
+    ),
+    ("0.28.17", "- The key pair check now runs at one choke point that both o"): (
+        "the Breaking bullet on `orphan_policy: remap` on the sequential and pandas routes names the pair refusals and the missing parent"
+    ),
+    ("0.28.17", "- The module-level `run_sequential` and the physical driver "): (
+        "both functions are internal entry points, not a consumer surface; no public call changes"
+    ),
+    ("0.28.17", "- Chunked and stream foreign-key keys follow the same pair r"): (
+        "the Breaking bullet on run_mask_pipeline_chunked and run_pipeline with execution_mode stream, qualified by remap policy, covers it"
+    ),
+    ("0.28.17", "- On the out-of-core route a `float`/`int`, `float`/`decimal"): (
+        "the same foreign-key pair refusals the Breaking bullet covers, reported by the parent column key-hashing refusal (float_canonicalization_unsupported or timezone_naive_datetime) that fires first; nothing is published"
+    ),
+    ("0.28.17", "A masking `faker` rule that omits `deterministic` (with `car"): (
+        "the Breaking bullet on the top-level faker rule and the mask secret covers it"
+    ),
+    ("0.28.17", "`decoy_engine.RunTuning` is a frozen options object with the"): (
+        "a new options object; the TypeError applies only to mixing tuning with an old keyword, so no existing call changes"
+    ),
+    ("0.28.17", "`keyed_slots` and `nth_allowed_slot` in `decoy_engine.genera"): (
+        "new helpers that nothing calls yet; the refusals apply only to those helpers"
+    ),
+    ("0.28.17", "A record kind can list exact older payload tags it still rea"): (
+        "a new opt-in field on KindSpec; only the evidence kind lists an alias in this release (cli-local-1, read-only), covered by the evidence Breaking bullet, and any other tag is refused as before"
+    ),
+    ("0.28.17", "Three pending runtime reasons for masking draws that would d"): (
+        "new registered reason codes that nothing raises yet, so no existing call changes"
+    ),
     ("0.28.15", "The `cli-local-1` evidence payload accepts the optional `com"): (
         "an optional key is added to the evidence payload; a manifest without it reads as before, and only a reader from before this change refuses the new key, so no existing call changes"
     ),

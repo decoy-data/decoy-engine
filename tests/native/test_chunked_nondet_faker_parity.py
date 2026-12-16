@@ -20,6 +20,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from tests.native._b8_support import with_force
@@ -370,7 +371,9 @@ def test_the_pool_built_natively_equals_the_oracles_pool(namespace: str | None) 
 
     seed = seed_of(namespace)
     job_seed = b"\x00\x00\x00\x00\x01\x35\x28\x89"
-    native = _resolve_faker_pools({"f": seed}, job_seed=job_seed, pool_cache=PoolCache())["f"]
+    native = _resolve_faker_pools(
+        {"f": seed}, job_seed=job_seed, key_box=OpaqueBox(job_seed), pool_cache=PoolCache()
+    )["f"]
     oracle = oracle_pool_for(seed, job_seed)
     assert native.identity == oracle.identity
     assert list(native.values) == list(oracle.values)

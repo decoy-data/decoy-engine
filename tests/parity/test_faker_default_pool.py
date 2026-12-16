@@ -19,6 +19,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import _conditional_admission_failures
 from decoy_engine.execution._errors import ExecutionError
@@ -568,6 +569,7 @@ def _context(plan: Any) -> OocFakerPoolContext:
     return OocFakerPoolContext(
         registry=get_default_registry(),
         job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
         max_pool_bytes=1 << 40,
     )
 
@@ -594,8 +596,10 @@ def test_f6b_the_executable_table_reserves_one_pool_per_identity(tmp_path: Path)
     plan = _compiled(tmp_path)
     pool = _context(plan)
     OocHashRun(faker_pool=pool).prepare_faker_tables(plan, {"P": (_FULL_SCHEMA, frozenset())})
-    assert pool.pool_count == 3
-    assert 0 < pool.reserved_bytes < 3 * DEFAULT * 4096
+    # A value-keyed rule shares one pool per provider, locale, config and size across namespaces
+    # (`pool_namespace`), so f1 (ns_a) and f3 (ns_b), both first names, reserve one pool.
+    assert pool.pool_count == 2
+    assert 0 < pool.reserved_bytes < 2 * DEFAULT * 4096
 
 
 def test_f6b_the_skip_set_is_the_union_of_the_incoming_child_columns() -> None:
@@ -658,13 +662,14 @@ def test_w1_reserved_bytes_are_the_sum_of_the_measured_pools(tmp_path: Path) -> 
     pool = OocFakerPoolContext(
         registry=registry,
         job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
         max_pool_bytes=1 << 40,
         builder=Measuring(registry),
     )
     OocHashRun(faker_pool=pool).prepare_faker_tables(plan, {"P": (_FULL_SCHEMA, frozenset())})
-    assert len(built) == 3
+    assert len(built) == 2  # the two first-name columns share one value-keyed pool
     assert pool.reserved_bytes == sum(built)
-    assert pool.reserved_bytes < 3 * DEFAULT * 4096
+    assert pool.reserved_bytes < 2 * DEFAULT * 4096
 
 
 # ---------------------------------------------------------------------------
