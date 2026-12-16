@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import (
+    CapacityCase,
+    PricedCapacity,
     RowThresholdCapacity,
     UnpricedCapacity,
     fk_capacity_refusal,
@@ -51,6 +53,7 @@ from decoy_engine.reasons import ReasonCode
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from decoy_engine.execution._mem_estimate import FullFrameFit
     from decoy_engine.plan._types import Plan
     from decoy_engine.profile._readers import LazySource
     from decoy_engine.providers_v2 import ProviderRegistry
@@ -279,6 +282,15 @@ def out_of_core_allowed(*, out_of_core_compatible: bool, fk_ooc_dtype_hazard: bo
     return out_of_core_compatible and not fk_ooc_dtype_hazard
 
 
+def _byte_estimate_capacity(fit: FullFrameFit | None) -> CapacityCase:
+    """Priced when the verdict carries its figures and the host limit; else unpriced."""
+    if fit is None or fit.host_limit_bytes is None:
+        return UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate")
+    return PricedCapacity(
+        fit.estimate_bytes, fit.banded_bytes, fit.budget_bytes, fit.host_limit_bytes, "full_frame"
+    )
+
+
 def decide_execution_route(
     profile: Any,
     *,
@@ -299,6 +311,7 @@ def decide_execution_route(
     full_frame_reject_rows: int = FULL_FRAME_REJECT_ROWS_DEFAULT,
     use_byte_estimate_routing: bool = True,
     full_frame_fits_estimate: bool | None = None,
+    full_frame_fit: FullFrameFit | None = None,
     use_probe_routing: bool = True,
     probe_recovers_full_frame: bool | None = None,
     lazy_transform_bearing: bool = False,
@@ -469,7 +482,7 @@ def decide_execution_route(
             reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         )
         raise fk_capacity_refusal(
-            UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate"),
+            _byte_estimate_capacity(full_frame_fit),
             sequential_reason=byte_estimate_full_frame_reason,
             ooc_code=out_of_core_reject_code,
         )

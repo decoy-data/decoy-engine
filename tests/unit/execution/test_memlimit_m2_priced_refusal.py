@@ -10,7 +10,7 @@ limit that cannot be detected, keeps the unpriced text.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -258,7 +258,7 @@ class TestNoProbeForAFit:
     """A job whose estimate fits never starts a probe: the probe decision reads the boolean."""
 
     @pytest.fixture
-    def probes(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
+    def probes(self, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         from decoy_engine.execution import _probe
 
         seen: list[Any] = []
@@ -268,7 +268,7 @@ class TestNoProbeForAFit:
             return _probe.ProbeResult(conclusive=False, reason="inconclusive")
 
         monkeypatch.setattr(_probe, "probe_peak_bytes", spy)
-        yield seen
+        return seen
 
     def test_an_ordinary_fitting_job_starts_no_probe(
         self, tmp_path: Path, probes: list[Any]
