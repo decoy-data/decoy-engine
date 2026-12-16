@@ -371,6 +371,10 @@ id = "faker-pool-size-one-resolver"
 baseline = "tests/sentry/baselines/faker-pool-size-one-resolver.json"
 
 [[sentry]]
+id = "faker-keyed-pick-one-predicate"
+baseline = "tests/sentry/baselines/faker-keyed-pick-one-predicate.json"
+
+[[sentry]]
 id = "faker-native-allowlist-total"
 baseline = "tests/sentry/baselines/faker-native-allowlist-total.json"
 

@@ -63,6 +63,7 @@ IDENTITY: dict[str, Identity] = {
     "date-shift-window-reader": Identity("FN", _E),
     "group-by-single-reader": Identity("FQ", _E),
     "deterministic-default-readers": Identity("F", _E),
+    "faker-keyed-pick-one-predicate": Identity("F", _E + "execution/"),
     "lossless-int-columns": Identity("BFQ", _E),
     "column-shape-classifier": Identity("BF", _E),
     "bucketize-width-contract": Identity("F", _E),
