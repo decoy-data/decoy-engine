@@ -423,7 +423,10 @@ def test_the_review_fold_imports_nothing_from_the_note_or_key_modules() -> None:
         if isinstance(node, ast.ImportFrom):
             names = [node.module or ""]
         for name in names:
-            assert not name.startswith("decoy_engine.profiling.starter._"), name
+            parts = name.split(".")
+            assert parts[:3] != ["decoy_engine", "profiling", "starter"] or not (
+                len(parts) > 3 and parts[3].startswith("_")
+            ), name
 
 
 def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_review(
