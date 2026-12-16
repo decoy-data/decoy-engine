@@ -896,7 +896,7 @@ def test_a_group_that_shrinks_or_dissolves_names_only_its_final_members(tmp_path
 def test_a_confirmed_member_regains_its_claim_and_a_second_review_shrinks_it(
     tmp_path: Path,
 ) -> None:
-    hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")  # type: ignore[arg-type]
+    hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")
     built = _grouped(tmp_path, ("customers", "orders", "invoices"), hit)
     extras = "model says person_name; leading zeros in sample"
     short = built.reasons[CUSTOMER].short

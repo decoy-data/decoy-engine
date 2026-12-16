@@ -87,11 +87,11 @@ def _patch(
 
 
 def _classifier(detector_id: str, band: str = "high") -> ModelHit:
-    return ModelHit("classifier", detector_id, LGBM, band, None)  # type: ignore[arg-type]
+    return ModelHit("classifier", detector_id, LGBM, band, None)
 
 
 def _ner(detector_id: str) -> ModelHit:
-    return ModelHit("ner", detector_id, SPACY, None, ">=50%")  # type: ignore[arg-type]
+    return ModelHit("ner", detector_id, SPACY, None, ">=50%")
 
 
 def _one(tmp_path: Path, **patch: Any) -> StarterConfig:
@@ -122,7 +122,7 @@ def _rows(tmp_path: Path) -> list[tuple[str, StarterConfig, tuple[str, str], tup
     float_text = _patch(
         _scan(tmp_path / "ft", keyed), "a", "customer_id", shape=ColumnShape.FLOAT, matches=[EMAIL]
     )
-    ints = {"a": {"item_id": list(range(1, 31))}, "b": {"item_id": IDS * 2}}
+    ints: Tables = {"a": {"item_id": list(range(1, 31))}, "b": {"item_id": IDS * 2}}
     float_int = _patch(_scan(tmp_path / "fi", ints), "a", "item_id", shape=ColumnShape.FLOAT)
     cloud = {"type": "s3", "format": "csv", "bucket": "b", "key": "in/t.csv"}
     cloud_scan = _patch(

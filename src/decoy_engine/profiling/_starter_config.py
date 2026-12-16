@@ -96,6 +96,10 @@ def _empty_entry() -> Mapping[str, Any]:
     return MappingProxyType({})
 
 
+def _no_reasons() -> Mapping[tuple[str, str], ColumnNote]:
+    return MappingProxyType({})
+
+
 @dataclass(frozen=True)
 class ColumnSuggestion:
     """What the starter writes for one column, before it becomes a config entry.
@@ -169,7 +173,7 @@ class StarterConfig:
     # slot -> (the note without its join claim, the strategy the scan suggested, looks unique)
     # for each inferred shared key member: a review writes the claim from the final groups.
     shared_facts: Mapping[tuple[str, str], tuple[str, str, bool]] = field(default_factory=dict)
-    reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_empty_entry)
+    reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_no_reasons)
     # slot -> the short parts of each shared key member that are not its join claim.
     shared_parts: Mapping[tuple[str, str], tuple[NotePart, ...]] = field(default_factory=dict)
 
@@ -219,7 +223,7 @@ def starter_config(
             columns.append(dict(suggestion.entry))
             keyed = key is not None or suggestion.inferred_key is not None
             slot = (table.name, stats.name)
-            zeros = table.leading_zero_counts.get(stats.name, 0)
+            zeros = table.leading_zero_counts.get(stats.name) or 0
             notes[slot] = long_note(table, stats, lead, key, hits, keyed)
             placeholder = key is not None and key[1]
             short[slot] = column_note(
