@@ -393,3 +393,9 @@ def test_a_large_uint64_forbidden_id_is_matched_exactly() -> None:
     pool = np.array([n, n + 1], dtype=np.uint64)
     slots = place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], pool, [[n + 1]])
     assert slots.tolist() == [0]
+
+
+@pytest.mark.parametrize("bad", [True, np.timedelta64(1, "ns"), 1.0, "1"])
+def test_a_forbidden_id_that_is_not_an_integer_is_refused(bad: object) -> None:
+    with pytest.raises(ValueError, match="forbidden ids must be integers"):
+        place_one_to_one(bytes(range(32)), "t.c|faker|name", [b"k"], [1], [0, 1], [[bad]])

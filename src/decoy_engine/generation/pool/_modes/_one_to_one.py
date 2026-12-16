@@ -175,7 +175,10 @@ def _forbidden_sets(
     out: list[frozenset[int]] = []
     for entry in forbidden:
         ids = list(entry)
-        if not all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) for v in ids):
+        # Allow by dtype kind: bool and timedelta64 pass isinstance checks but are not ids.
+        if not all(
+            isinstance(v, (int, np.integer)) and np.asarray(v).dtype.kind in "iu" for v in ids
+        ):
             raise ValueError("forbidden ids must be integers")
         out.append(frozenset(internal[int(v)] for v in ids if int(v) in internal))
     return out if any(out) else None
