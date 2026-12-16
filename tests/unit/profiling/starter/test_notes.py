@@ -448,3 +448,8 @@ def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_rev
     assert "Model evidence" in result.notes[slot]
     assert result.reasons[slot].names == ()
     assert result.reasons.keys() == result.notes.keys()
+    # The survivor still runs hash, so its legend line must not name another strategy.
+    table = next(t for t in result.config["tables"] if t["name"] == "a")
+    assert next(c for c in table["columns"] if c["name"] == "customer_id")["strategy"] == "hash"
+    legend = note_legend(result.reasons[slot].kinds)
+    assert legend and not any("rule is redact" in line for line in legend)

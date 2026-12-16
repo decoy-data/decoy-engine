@@ -275,7 +275,7 @@ NOTE_LEGEND: Mapping[NoteKind, str] = {
     NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
     NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
     NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: hash keeps joins; use keep to leave the values alone.",
-    NoteKind.FALLBACK: "no PII found, redact for review, check suggested rule: no usable match, so the rule is redact.",
+    NoteKind.FALLBACK: "no PII found, redact for review: no usable match. check suggested rule: confirm the rule set.",
     NoteKind.DATE_NO_FORMAT: "model says date, no single format found: the column stays redact until you pick one.",
     NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",
     NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
