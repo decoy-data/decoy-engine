@@ -621,14 +621,15 @@ def _route_config(
     return mt.build_job(tmp_path, {"t": ([col, support.hash_col("h", "hn")], table)})
 
 
-# (mode, namespace) -> the chunked conditions that stay unmet. Snapshot of engine main 4fe5de9d.
+# (mode, namespace) -> the chunked conditions that stay unmet. Every faker is value-keyed since
+# MASK-VALUE-KEYED S2, so only the cardinality mode keeps a set-level column off the chunked lane.
 # The REUSE rows left this table when C5b-ii admitted a REUSE column that declares a pool_size
 # to the chunked route; `_REUSE_WITHOUT_POOL_SIZE` keeps the rest of that routing pinned. A
 # REUSE column with no `pool_size` takes the default of 10000 and is admitted too.
 _ROUTE_CASES = [
-    ("unique", "ns_f", 2),
-    ("match_source_cardinality", "ns_f", 2),
-    ("scale_source_cardinality", None, 3),
+    ("unique", "ns_f", 1),
+    ("match_source_cardinality", "ns_f", 1),
+    ("scale_source_cardinality", None, 1),
 ]
 _REUSE_WITHOUT_POOL_SIZE = [None, "ns_f"]
 
@@ -668,7 +669,7 @@ class TestRoutingConstant:
         assert chunked.startswith("chunked_strategy_conditions_unmet: column(s) f (faker: ")
         head = chunked.split(". faker/categorical", 1)[0]
         assert head.count("requires ") == unmet
-        assert "requires deterministic: true" in head
+        assert "requires cardinality_mode absent or 'reuse'" in head
 
     @pytest.mark.parametrize("namespace", _REUSE_WITHOUT_POOL_SIZE)
     def test_a_reuse_column_without_a_pool_size_runs_chunked_like_the_declared_default(

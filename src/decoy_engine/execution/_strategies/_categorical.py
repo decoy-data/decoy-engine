@@ -2,7 +2,7 @@
 
 Re-keyed onto S3/S5 (S9 spec §4 row 8): the replacement set is a pool of
 `provider_config["categories"]`; deterministic mode maps each source value to a
-category via `derive_index(job_seed, namespace, _canonicalize_source(value),
+category via `derive_index(job_seed, namespace, faker_key_bytes(value),
 pool_size=len(categories))` (same source -> same category within a namespace).
 Non-deterministic mode is reproducible but NOT source-keyed: the draw for the non-null
 row at ordinal `g = ctx.row_offset + local_index` is the positional PRF of `g` under `mask_key`
@@ -225,36 +225,6 @@ def _positional_picks(
     return out
 
 
-def keyed_category_picks(
-    mask_key: bytes,
-    namespace: str,
-    values: Sequence[Any],
-    categories: Sequence[str],
-    cdf: Sequence[int] | None,
-) -> list[object]:
-    """One category per value, drawn from the value's `faker_key_bytes` and the mask key; null
-    stays null. The one keyed pick, shared by the resident handler and the out-of-core operator.
-    `cdf=None` is the uniform draw."""
-    out: list[object] = []
-    for value in values:
-        if pd.isna(value):
-            out.append(None)
-        elif cdf is None:
-            out.append(
-                categories[
-                    derive_index(
-                        mask_key, namespace, faker_key_bytes(value), pool_size=len(categories)
-                    )
-                ]
-            )
-        else:
-            bucket = derive_index(
-                mask_key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
-            )
-            out.append(_weighted_pick(categories, cdf, bucket))
-    return out
-
-
 class CategoricalStrategyHandler:
     """Remap a column onto a fixed category pool (derive_index-keyed)."""
 
@@ -359,7 +329,32 @@ class CategoricalStrategyHandler:
             )
             df[column] = picks
             return df, []
-        # Value-keyed: every rule draws from the source value and the mask key.
-        out = keyed_category_picks(ctx.mask_key, plan.namespace, list(source), categories, cdf)
+        # Deterministic keys on the canonical source value.
+        out: list[object] = []
+        for i, value in enumerate(source):
+            if na_mask[i]:
+                out.append(None)
+                continue
+            if cdf is None:
+                # Uniform path -- V1 byte identity for the deterministic mode.
+                out.append(
+                    categories[
+                        derive_index(
+                            ctx.mask_key,
+                            plan.namespace,
+                            faker_key_bytes(value),
+                            pool_size=len(categories),
+                        )
+                    ]
+                )
+                continue
+            bucket = derive_index(
+                ctx.mask_key,
+                plan.namespace,
+                faker_key_bytes(value),
+                pool_size=_WEIGHTED_CDF_RES,
+            )
+            out.append(_weighted_pick(categories, cdf, bucket))
+
         df[column] = out
         return df, []
