@@ -50,7 +50,7 @@ REFUSED = getattr(
 )
 UNVERIFIED = getattr(reasons.route, "FK_SEQUENTIAL_FIT_UNVERIFIED", "fk_sequential_fit_unverified")
 KW: dict[str, Any] = {"engine_version": "m3-test", "out_of_core_threshold_rows": 1_000}
-EDGES = [("p", ("id",), "c1", ("pid",)), ("p", ("id",), "c2", ("pid",))]
+EDGES: list[sr.Edge] = [("p", ("id",), "c1", ("pid",)), ("p", ("id",), "c2", ("pid",))]
 RUN = pytest.mark.usefixtures("linked_run")
 
 
