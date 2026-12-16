@@ -51,7 +51,6 @@ from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_POOL_SELECT,
 )
-from decoy_engine.execution.native._operator_step import sample_faker_array
 from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.native._real_type_admission import (
     faker_provider_decline,
@@ -59,6 +58,7 @@ from decoy_engine.execution.native._real_type_admission import (
 )
 from decoy_engine.execution.native._requirements import faker_pool_precondition_met_seed
 from decoy_engine.execution.native.draw import BoundFakerKernel, deterministic_computed_array
+from decoy_engine.execution.native.draw._faker_array import sample_faker_array
 from decoy_engine.generation.pool import ComputedDrawSpec
 from decoy_engine.generation.pool._identity import pool_namespace
 
@@ -268,6 +268,7 @@ def decide_table(
         prepared = faker_pool.prepare(
             provider=provider,
             namespace=pool_namespace(seed.namespace, deterministic=seed.deterministic),
+            deterministic=seed.deterministic,
             cfg=provider_config_to_dict(seed.provider_config),
             plan_pool_size=seed.pool_size,
         )

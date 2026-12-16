@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import re
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from decoy_engine import reasons
 from decoy_engine.config import (
@@ -49,8 +48,22 @@ from decoy_engine.profiling._starter_targets import (
     check_relationship_shapes,
     refuse_shared_destinations,
 )
-from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet, TableScan
-from decoy_engine.profiling.starter import KeyRules, SharedKey, key_rules
+from decoy_engine.profiling.scan_set import SCAN_SET_SCHEMA, ScanSet
+from decoy_engine.profiling.starter import (
+    CLOUD_LEAD,
+    DATE_NO_FORMAT_LEAD,
+    KEY_LEAD,
+    ColumnNote,
+    KeyRules,
+    NoteFacts,
+    NotePart,
+    SharedKey,
+    cloud_note,
+    column_note,
+    key_rules,
+    long_note,
+    one_line,
+)
 from decoy_engine.safe_output import ConfigProblem
 
 __all__ = [
@@ -69,31 +82,6 @@ _KEY_STRATEGY = "hash"
 _REDACT = "redact"
 _DATE_FALLBACK_STRATEGY = _REDACT
 _CHECK_NAMESPACE = "starter-check"
-# A note is one line: model and detector ids come from a pack file, so any control character in
-# one is folded to a space before it can reach a YAML comment or a `.decoy` note.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-
-_KEY_NOTE = (
-    "Key column of a declared relationship. hash with one namespace keeps the join after "
-    "masking; the scan suggested {suggested}."
-)
-_PLACEHOLDER_NOTE = (
-    "Set the same namespace on the relationship and on every key column of it before "
-    "running; `decoy validate` refuses the placeholder."
-)
-_DATE_NO_FORMAT_NOTE = (
-    "A model read this column as a date, but the scan found no single complete date format, so "
-    "it stays redact until you choose one."
-)
-_LEADING_ZERO_NOTE = (
-    "{count} sampled values in this column are a 0 then another digit, after an optional sign. "
-    "The scan read it as a number, but `decoy run` reads CSV as text, so check that the "
-    "strategy keeps leading zeros."
-)
-_CLOUD_NOTE = (
-    "`decoy run` does not read or write S3 or GCS until the CLI-CLOUD row lands. The target "
-    "is a local masked/ directory next to this file."
-)
 
 
 DecidedBy = Literal[
@@ -104,6 +92,10 @@ DECIDED_BY: tuple[DecidedBy, ...] = typing.get_args(DecidedBy)
 
 
 def _empty_entry() -> Mapping[str, Any]:
+    return MappingProxyType({})
+
+
+def _no_reasons() -> Mapping[tuple[str, str], ColumnNote]:
     return MappingProxyType({})
 
 
@@ -168,7 +160,8 @@ class StarterConfig:
     """The starter pipeline and the copy that explains it.
 
     `notes` maps `(table, column)` to REVIEW text. The key `(table, "")` holds a note about the
-    table's source and target (the cloud note).
+    table's source and target (the cloud note). `reasons` holds the short note of each of those
+    slots (`profiling.starter.ColumnNote`), built beside the long text from the same decision.
     """
 
     config: dict[str, Any]
@@ -179,6 +172,9 @@ class StarterConfig:
     # slot -> (the note without its join claim, the strategy the scan suggested, looks unique)
     # for each inferred shared key member: a review writes the claim from the final groups.
     shared_facts: Mapping[tuple[str, str], tuple[str, str, bool]] = field(default_factory=dict)
+    reasons: Mapping[tuple[str, str], ColumnNote] = field(default_factory=_no_reasons)
+    # slot -> the short parts of each shared key member that are not its join claim.
+    shared_parts: Mapping[tuple[str, str], tuple[NotePart, ...]] = field(default_factory=dict)
 
 
 def starter_config(
@@ -206,27 +202,37 @@ def starter_config(
     rules = key_rules(scan, keys, allocated)
     suggestions: list[ColumnSuggestion] = []
     notes: dict[tuple[str, str], str] = {}
+    short: dict[tuple[str, str], ColumnNote] = {}
     facts: dict[tuple[str, str], tuple[str, str, bool]] = {}
+    body_parts: dict[tuple[str, str], tuple[NotePart, ...]] = {}
     sources: dict[str, Any] = {}
     tables: list[dict[str, Any]] = []
     for table in scan.tables:
         sources[table.name] = copy.deepcopy(table.descriptor)
         if table.descriptor["type"] != "file":
-            notes[(table.name, "")] = _CLOUD_NOTE
+            notes[(table.name, "")] = CLOUD_LEAD
+            short[(table.name, "")] = cloud_note()
         columns = []
         for stats in table.profile.fields:
             decision = infer_starter_strategy(stats)
             key = keys.get((table.name, stats.name))
             hits = table.model_hits.get(stats.name, ())
-            suggestion, lead = _decide(table.name, stats, decision, key, hits, rules)
+            suggestion, lead, noted = _decide(table.name, stats, decision, key, hits, rules)
             suggestions.append(suggestion)
             columns.append(dict(suggestion.entry))
             keyed = key is not None or suggestion.inferred_key is not None
-            notes[(table.name, stats.name)] = _note(table, stats, lead, key, hits, keyed)
+            slot = (table.name, stats.name)
+            zeros = table.leading_zero_counts.get(stats.name) or 0
+            notes[slot] = long_note(table, stats, lead, key, hits, keyed)
+            placeholder = key is not None and key[1]
+            short[slot] = column_note(
+                suggestion, noted, stats, hits, placeholder=placeholder, zeros=zeros
+            )
             if suggestion.inferred_key == "shared":
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
-                body = _note(table, stats, "", key, hits, keyed)
-                facts[(table.name, stats.name)] = (body, was, bool(stats.is_likely_unique))
+                body = long_note(table, stats, "", key, hits, keyed)
+                facts[slot] = (body, was, bool(stats.is_likely_unique))
+                body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
 
     config: dict[str, Any] = {
@@ -250,6 +256,8 @@ def starter_config(
         relationship_template=tuple(t.name for t in scan.tables),
         shared_keys=rules.groups,
         shared_facts=MappingProxyType(facts),
+        reasons=MappingProxyType(short),
+        shared_parts=MappingProxyType(body_parts),
     )
 
 
@@ -300,6 +308,14 @@ def _refuse_header_suspect(scan: ScanSet) -> None:
         raise PipelineConfigError.from_problems(problems, prefix="starter config input is invalid")
 
 
+class _Decided(NamedTuple):
+    """A suggestion, the lead sentence of its long note and the facts its short note needs."""
+
+    suggestion: ColumnSuggestion
+    lead: str
+    facts: NoteFacts = NoteFacts()
+
+
 def _decide(
     table: str,
     stats: Any,
@@ -307,26 +323,29 @@ def _decide(
     key: tuple[str, bool] | None,
     hits: Sequence[ModelHit],
     rules: KeyRules,
-) -> tuple[ColumnSuggestion, str]:
+) -> _Decided:
     """The suggestion for one column and the lead sentence of its note.
 
     `_decide_alone` decides the column by itself; the key rules then act on that result: a
     member of a shared key group gets `hash` in the group's namespace, and a key whose stored
     type `hash` cannot read never keeps `hash`. A declared key is never touched.
     """
-    suggestion, lead = _decide_alone(table, stats, decision, key, hits)
-    call = None if suggestion.is_key else rules.call(table, stats.name)
+    alone = _decide_alone(table, stats, decision, key, hits)
+    call = None if alone.suggestion.is_key else rules.call(table, stats.name)
     if call is None:
-        return suggestion, lead
+        return alone
     if call.namespace is None:
-        sentence = _CONTROL.sub(" ", call.head)
-        if suggestion.strategy != _KEY_STRATEGY:
-            return suggestion, f"{sentence} {lead}"
-        return _sealed(ColumnSuggestion(table, stats.name, _REDACT)), sentence
+        sentence = one_line(call.head)
+        warned = dataclasses.replace(alone.facts, copies=call.members, shape=call.shape)
+        if alone.suggestion.strategy != _KEY_STRATEGY:
+            return _Decided(alone.suggestion, f"{sentence} {alone.lead}", warned)
+        redact = _sealed(ColumnSuggestion(table, stats.name, _REDACT))
+        return _Decided(redact, sentence, dataclasses.replace(warned, replaced=True))
     bare = ColumnSuggestion(
         table, stats.name, _KEY_STRATEGY, namespace=call.namespace, inferred_key="shared"
     )
-    return _sealed(bare), _CONTROL.sub(" ", f"{call.head}{suggestion.strategy}{call.tail}")
+    lead = one_line(f"{call.head}{alone.suggestion.strategy}{call.tail}")
+    return _Decided(_sealed(bare), lead, NoteFacts(group=call.members))
 
 
 def _sealed(bare: ColumnSuggestion) -> ColumnSuggestion:
@@ -339,15 +358,14 @@ def _decide_alone(
     decision: StarterDecision,
     key: tuple[str, bool] | None,
     hits: Sequence[ModelHit],
-) -> tuple[ColumnSuggestion, str]:
+) -> _Decided:
     """Order: a declared key, then a confident regex match, then the first high-band classifier
     hit whose detector has a starter entry, then the regex fallback. NER hits and review-band
     hits add evidence to the note only.
     """
     if key is not None:
         bare = ColumnSuggestion(table, stats.name, _KEY_STRATEGY, namespace=key[0], is_key=True)
-        lead = _KEY_NOTE.format(suggested=decision.strategy)
-        return _sealed(bare), lead
+        return _Decided(_sealed(bare), KEY_LEAD.format(suggested=decision.strategy))
     if not confident_matches(stats):
         for hit in hits:
             chosen = _classifier_suggestion(table, stats, hit)
@@ -364,12 +382,10 @@ def _decide_alone(
         confidence_bucket=decision.confidence_bucket,
     )
     named = dataclasses.replace(bare, namespace=stats.name) if _needs_namespace(bare) else bare
-    return _sealed(named), decision.review
+    return _Decided(_sealed(named), decision.review, NoteFacts(signals=decision.signals))
 
 
-def _classifier_suggestion(
-    table: str, stats: Any, hit: ModelHit
-) -> tuple[ColumnSuggestion, str] | None:
+def _classifier_suggestion(table: str, stats: Any, hit: ModelHit) -> _Decided | None:
     """The suggestion a high-band classifier hit writes, or None when it writes nothing.
 
     `hit.detector_id` is already the detector the label maps to (`_model_pass`). A date detector
@@ -382,11 +398,12 @@ def _classifier_suggestion(
     if choice is None:
         return None
     date_format = _complete_date_format(stats, hit.detector_id, choice)
-    if choice.detected_date_format and date_format is None:
+    no_format = choice.detected_date_format and date_format is None
+    if no_format:
         # The hit says date but the scan read no complete format. Falling through would let the
         # inferred strategy decide, and a likely-unique integer column would become `hash`.
         entry: dict[str, Any] | None = build_entry(_DATE_FALLBACK_STRATEGY, stats.name)
-        note = _DATE_NO_FORMAT_NOTE
+        note = DATE_NO_FORMAT_LEAD
     else:
         entry = detector_entry(hit.detector_id, stats.name, date_format=date_format)
         note = choice.review
@@ -406,7 +423,7 @@ def _classifier_suggestion(
         entry=MappingProxyType(entry),
         live=False,
     )
-    return suggestion, note
+    return _Decided(suggestion, note, NoteFacts(date_no_format=no_format))
 
 
 def _complete_date_format(
@@ -511,50 +528,6 @@ def _entry(s: ColumnSuggestion) -> dict[str, Any]:
         provider_config=s.provider_config,
         namespace=s.namespace,
     )
-
-
-def _note(
-    table: TableScan,
-    stats: Any,
-    lead: str,
-    key: tuple[str, bool] | None,
-    hits: Sequence[ModelHit],
-    keyed: bool,
-) -> str:
-    parts = [lead]
-    evidence = _evidence(stats, hits, keyed=keyed)
-    if evidence:
-        parts.append(f"Model evidence: {evidence}.")
-    if key is not None and key[1]:
-        parts.append(_PLACEHOLDER_NOTE)
-    zeros = table.leading_zero_counts.get(stats.name)
-    if zeros:
-        parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
-    return " ".join(p for p in parts if p)
-
-
-def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> str:
-    """One line naming each model hit: ids, versions, bands and buckets, never a value.
-
-    A hit naming a detector other than the confident regex match says the regex was kept,
-    except on a key (declared or inferred), where a key rule replaced the regex choice and the
-    line only lists both views.
-    """
-    confident = confident_matches(stats)
-    regex_id = getattr(confident[0], "detector_id", "") if confident else ""
-    parts = []
-    for hit in hits:
-        qualifier = f"band {hit.band}" if hit.source == "classifier" else f"rate {hit.rate_bucket}"
-        model = f"{hit.source} {hit.model.id} {hit.model.version}"
-        if regex_id and hit.detector_id != regex_id and keyed:
-            parts.append(f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}")
-        elif regex_id and hit.detector_id != regex_id:
-            parts.append(
-                f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}; regex kept"
-            )
-        else:
-            parts.append(f"{model}: {hit.detector_id} ({qualifier})")
-    return " ".join(_CONTROL.sub(" ", "; ".join(parts)).split())
 
 
 def _problems_of(raw: dict[str, Any]) -> tuple[ConfigProblem, ...] | None:

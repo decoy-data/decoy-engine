@@ -32,8 +32,8 @@ from decoy_engine.execution._strategies._faker_positional import (
 )
 from decoy_engine.execution.native._categorical_ext import native_categorical_positional
 from decoy_engine.execution.native._index_ext import reference_index_derivation
-from decoy_engine.execution.native._operator_step import sample_faker_array_positional
 from decoy_engine.execution.native.draw._computed_batch import computed_draw_array
+from decoy_engine.execution.native.draw._faker_array import sample_faker_array_positional
 from decoy_engine.generation.pool import ValuePool, computed_selection_namespace
 from decoy_engine.generation.pool._computed_draw import parse_computed_draw
 from decoy_engine.generation.pool._sampler import compiled_index_kernel

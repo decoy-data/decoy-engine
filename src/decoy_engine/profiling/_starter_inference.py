@@ -69,7 +69,8 @@ class StarterDecision:
 
     `detector_id` names the detector whose descriptor chose the strategy, and
     `confidence_bucket` is that match's bucket. Both are empty when no detector decided (the
-    fallback and the integer-key rule), so a review can name what it is confirming.
+    fallback and the integer-key rule), so a review can name what it is confirming. `signals`
+    holds the detector ids the ambiguous review copy lists, and only then.
     """
 
     strategy: str
@@ -79,6 +80,7 @@ class StarterDecision:
     deterministic: bool = False
     detector_id: str = ""
     confidence_bucket: str | None = None
+    signals: tuple[str, ...] = ()
 
 
 _FALLBACK = StarterDecision(strategy="redact", review=_FALLBACK_REVIEW)
@@ -192,15 +194,17 @@ def infer_starter_strategy(field_stats: Any) -> StarterDecision:
         )
         if not ambiguous:
             return base
-        signals = ", ".join(getattr(m, "detector_id", "?") for m in confident[:3])
+        signals = tuple(getattr(m, "detector_id", "?") for m in confident[:3])
+        joined = ", ".join(signals)
         return StarterDecision(
             strategy=base.strategy,
             provider=base.provider,
             provider_config=base.provider_config,
-            review=_AMBIGUOUS_TEMPLATE.format(signals=signals, chosen=base.strategy),
+            review=_AMBIGUOUS_TEMPLATE.format(signals=joined, chosen=base.strategy),
             deterministic=base.deterministic,
             detector_id=base.detector_id,
             confidence_bucket=base.confidence_bucket,
+            signals=signals,
         )
 
     if getattr(field_stats, "inferred_type", "") == "integer" and getattr(

@@ -149,18 +149,22 @@ def mask_pool_cell(
 
     def draw() -> list[Any]:
         builder = access.PoolBuilder(registry)
-        size, loc, config, _identity = access.resolve_faker_pool_identity(
+        # The default masking route is value-keyed: its pool builds from the mask key, so the
+        # lock uses a fixed synthetic key and the build seed the resolver returns.
+        size, loc, config, _identity, build_box = access.resolve_faker_pool_identity(
             builder=builder,
             provider=provider,
             plan_pool_size=None,
             namespace=None,
             job_seed=MASK_JOB_SEED,
+            key_box=access.OpaqueBox(lock_derive_key("mask-pool")),
+            deterministic=True,
             cfg={"locale": locale},
         )
         pool = builder.build(
             provider=provider,
             size=size,
-            job_seed=MASK_JOB_SEED,
+            job_seed=build_box.open()[0],
             locale=loc,
             config=config,
             namespace=None,

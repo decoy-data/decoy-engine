@@ -64,11 +64,14 @@ class SharedKey:
 class KeyCall:
     """What the rules say about one column. `namespace` set: write `hash` in it, and the note
     lead is `head + suggested + tail`. `namespace` None: the column is a key `hash` cannot read,
-    and `head` is the sentence to add to its note."""
+    and `head` is the sentence to add to its note. `members` are the group (namespace call) or the
+    other copies of the key (not hashable, with the stored `shape`), for the short note."""
 
     namespace: str | None
     head: str
     tail: str = ""
+    members: tuple[tuple[str, str], ...] = ()
+    shape: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,10 +122,12 @@ def key_rules(
             continue
         for table, stats in members:
             if stats.shape in NOT_HASHABLE_SHAPES:
-                others = [f"{t}.{c}" for t, c in slots if (t, c) != (table, stats.name)]
-                shared = f" shared with {_listed(others)}"
+                copies = tuple(s for s in slots if s != (table, stats.name))
+                shared = f" shared with {_listed([f'{t}.{c}' for t, c in copies])}"
                 sentence = _NOT_HASHABLE.format(shared=shared, shape=stats.shape.value)
-                calls[(table, stats.name)] = KeyCall(None, sentence)
+                calls[(table, stats.name)] = KeyCall(
+                    None, sentence, members=copies, shape=stats.shape.value
+                )
         usable = [(t, s) for t, s in members if t in eligible and s.shape in ELIGIBLE_SHAPES]
         if (
             len({t for t, _ in usable}) < 2
@@ -134,7 +139,7 @@ def key_rules(
         namespace = spaces.take(usable[0][1].name)
         groups.append(SharedKey(namespace, tuple(used)))
         head, tail = _claim_parts(used, [t for t, s in usable if s.is_likely_unique])
-        call = KeyCall(namespace, head, tail)
+        call = KeyCall(namespace, head, tail, members=tuple(used))
         for slot in used:
             calls[slot] = call
     return KeyRules(tuple(groups), MappingProxyType(calls))

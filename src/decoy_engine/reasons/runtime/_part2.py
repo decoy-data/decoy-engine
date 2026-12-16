@@ -332,7 +332,7 @@ INDEX_BATCH_NULL_MASK_MISMATCH = _d(
 INDEX_BATCH_OUT_OF_BOUNDS = _d("index_batch_out_of_bounds", "Index batch out of bounds.")
 INDEX_BATCH_TYPE_MISMATCH = _d("index_batch_type_mismatch", "Index batch type mismatch.")
 INVALID_SEED_LENGTH = _d("invalid_seed_length", "Invalid seed length.")
-KEY_COLUMN_MIXED_TYPES = _d("key_column_mixed_types", "Key column mixed types.", since=UNRELEASED)
+KEY_COLUMN_MIXED_TYPES = _d("key_column_mixed_types", "Key column mixed types.", since="1.44.0")
 NATIVE_TYPE_NOT_ADMITTED = _d("native_type_not_admitted", "Native type not admitted.")
 NULL_CANONICALIZATION_UNREACHABLE = _d(
     "null_canonicalization_unreachable", "Null canonicalization unreachable."
@@ -344,7 +344,7 @@ RAW_HEX_BATCH_TYPE_MISMATCH = _d("raw_hex_batch_type_mismatch", "Raw hex batch t
 RAW_HEX_BATCH_UNEXPECTED_NULL = _d(
     "raw_hex_batch_unexpected_null", "Raw hex batch unexpected null."
 )
-SEED_REQUIRED = _d("seed_required", "Seed required.", since=UNRELEASED)
+SEED_REQUIRED = _d("seed_required", "Seed required.", since="1.44.0")
 SOURCE_LENGTH_MISMATCH = _d("source_length_mismatch", "Source length mismatch.")
 SOURCE_REQUIRED_FOR_CARDINALITY_MODE = _d(
     "source_required_for_cardinality_mode", "Source required for cardinality mode."

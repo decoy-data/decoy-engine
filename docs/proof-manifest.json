@@ -1,5 +1,5 @@
 {
-  "engine_version": "0.28.16",
+  "engine_version": "0.28.17",
   "generated_at": "2026-06-14",
   "surface": {
     "mask": 24,
@@ -576,13 +576,13 @@
       ],
       "output": [
         {
-          "first_name": "Nancy"
+          "first_name": "Kimberly"
         },
         {
-          "first_name": "Sarah"
+          "first_name": "Duane"
         },
         {
-          "first_name": "Rhonda"
+          "first_name": "Mary"
         }
       ],
       "invariant": "Values are replaced with synthetic provider output drawn from a value pool, not the originals."

@@ -528,15 +528,15 @@ _d = _catalog.runtime("GenerationError")
 OWN_VALUE_COMPARISON_UNPROVEN = _d(
     "own_value_comparison_unproven",
     "A small replacement set could not be compared with the source column, so the draw was refused.",
-    since=UNRELEASED,
+    since="1.44.0",
 )
 OWN_VALUE_FORCED_SWAP = _d(
     "own_value_forced_swap",
     "A replacement set of two values would force each source value to swap with the other, so the draw was refused.",
-    since=UNRELEASED,
+    since="1.44.0",
 )
 OWN_VALUE_NO_ALTERNATIVE = _d(
     "own_value_no_alternative",
     "A replacement set offers no alternative to the source value, so the draw was refused.",
-    since=UNRELEASED,
+    since="1.44.0",
 )

@@ -12,6 +12,7 @@ import functools
 import random
 from types import SimpleNamespace
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._provider_class import resolve_faker_variant
 from decoy_engine.generation import _faker_pool
@@ -55,6 +56,7 @@ __all__ = [
     "COMPOSITE_BACKEND",
     "TABLE_KEY",
     "GenDeriveContext",
+    "OpaqueBox",
     "PoolBuilder",
     "_faker_pool",
     "anchored_date_of_birth",
