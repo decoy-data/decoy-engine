@@ -497,6 +497,12 @@ def arrow_to_frame_pair(
     return frames[0], frames[1]
 
 
+def exact_int_targets(table: pa.Table, columns: Iterable[str]) -> list[str]:
+    """The named columns `table_to_pandas_exact_ints` re-reads: present and integer-typed."""
+    fields = {f.name: f.type for f in table.schema}
+    return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
+
+
 def table_to_pandas_exact_ints(
     table: pa.Table,
     columns: Iterable[str],
@@ -508,14 +514,11 @@ def table_to_pandas_exact_ints(
     """`arrow_to_frame` with the named integer columns kept exact as nullable integer dtypes.
 
     Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
-    beyond 2**53. Columns not named, or not integer-typed, keep pyarrow's default. A column that
-    does not fit its own dtype calls `on_unconvertible(column)` (or `on_unrepresentable` when none
-    is given), which must raise.
+    beyond 2**53. Other columns keep pyarrow's default (`exact_int_targets`). A column that does
+    not fit its dtype calls `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
-    for col in columns:
-        if col not in table.column_names or not pa.types.is_integer(table.schema.field(col).type):
-            continue
+    for col in exact_int_targets(table, columns):
         series = arrow_to_series(
             table.column(col),
             on_unrepresentable=on_unconvertible or on_unrepresentable,

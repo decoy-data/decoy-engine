@@ -621,3 +621,10 @@ def test_a_selected_null_free_arrow_key_is_charged_its_copy() -> None:
     assert child.column("pid").num_chunks == 2
     assert pandas_bytes([resident_spec(child, exact_ints={"pid"})]) == 32
     assert pandas_bytes([resident_spec(child, exact_ints=set())]) == 0
+
+
+def test_a_selected_float_key_is_not_charged_a_copy() -> None:
+    # The converter re-reads only integer-typed columns, so a float key keeps its buffers.
+    frame = pd.DataFrame({"pid": pd.array([1.0, 2.0, 3.0, 4.0], dtype="double[pyarrow]")})
+    table = pa.Table.from_pandas(frame, preserve_index=False)
+    assert pandas_bytes([resident_spec(table, exact_ints={"pid"})]) == 0

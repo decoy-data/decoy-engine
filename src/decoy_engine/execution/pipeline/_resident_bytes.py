@@ -115,13 +115,17 @@ def _arrow_backed_columns(
     `exact_ints` (sequential pricing) replaces that rule with the columns the run converts.
     """
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
+    from decoy_engine.internal.pandas_compat import exact_int_targets
 
     meta = table.schema.pandas_metadata
     if not meta:
         return frozenset()
     # The sequential converter copies every column it selects, nulls or not; the transform
     # frame copies only the null-bearing integers.
-    copied = set(null_bearing_int_columns(table)) if exact_ints is None else set(exact_ints)
+    if exact_ints is None:
+        copied = set(null_bearing_int_columns(table))
+    else:
+        copied = set(exact_int_targets(table, exact_ints))
     names: set[str] = set()
     for entry in meta.get("columns", ()):
         name = entry.get("field_name")
