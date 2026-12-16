@@ -30,6 +30,7 @@ from decoy_engine.profiling import (
 )
 from decoy_engine.profiling.starter import NOTE_LEGEND, NoteKind, note_legend
 from decoy_engine.profiling.starter._notes import main_part
+from decoy_engine.validation.starter_review import ReviewDecision, ReviewVerdict, apply_review
 
 CANARY = "CANARY-notes-4b1e"
 LGBM = ModelRef("lgbm-v1", "0.1.0")
@@ -425,7 +426,9 @@ def test_the_review_fold_imports_nothing_from_the_note_or_key_modules() -> None:
             assert not name.startswith("decoy_engine.profiling.starter._"), name
 
 
-def test_a_shared_member_whose_only_evidence_agrees_still_has_a_body_part(tmp_path: Path) -> None:
+def test_a_shared_member_whose_only_evidence_agrees_keeps_one_note_through_a_review(
+    tmp_path: Path,
+) -> None:
     scan = _patch(
         _scan(tmp_path, _keyed("a", "b")),
         "a",
@@ -433,7 +436,15 @@ def test_a_shared_member_whose_only_evidence_agrees_still_has_a_body_part(tmp_pa
         matches=[EMAIL],
         hits=(_ner("email"),),
     )
-    result = starter_config(scan)
+    built = starter_config(scan)
     slot = ("a", "customer_id")
-    assert "Model evidence" in result.shared_facts[slot][0]
-    assert [p.text for p in result.shared_parts[slot]] == ["model says email"]
+    assert "Model evidence" in built.shared_facts[slot][0]
+    assert built.reasons[slot].short == "shared key with b.customer_id"
+    decisions = [ReviewDecision(*slot, ReviewVerdict.SKIP)]
+    assert apply_review(built, []).reasons == built.reasons
+    assert apply_review(built, decisions).reasons == built.reasons
+    dropped = [ReviewDecision("b", "customer_id", ReviewVerdict.DROP)]
+    result = apply_review(built, dropped)
+    assert "Model evidence" in result.notes[slot]
+    assert result.reasons[slot].names == ()
+    assert result.reasons.keys() == result.notes.keys()

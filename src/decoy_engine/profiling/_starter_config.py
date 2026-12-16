@@ -60,7 +60,6 @@ from decoy_engine.profiling.starter import (
     SharedKey,
     cloud_note,
     column_note,
-    join_body_parts,
     key_rules,
     long_note,
     one_line,
@@ -233,7 +232,7 @@ def starter_config(
                 was = _decide_alone(table.name, stats, decision, key, hits)[0].strategy
                 body = long_note(table, stats, "", key, hits, keyed)
                 facts[slot] = (body, was, bool(stats.is_likely_unique))
-                body_parts[slot] = join_body_parts(suggestion, stats, hits, zeros=zeros)
+                body_parts[slot] = short[slot].parts[1:]  # after the claim, as first shown
         tables.append({"name": table.name, "columns": columns})
 
     config: dict[str, Any] = {

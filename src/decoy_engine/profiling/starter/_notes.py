@@ -37,7 +37,6 @@ __all__ = [
     "NotePart",
     "cloud_note",
     "column_note",
-    "join_body_parts",
     "long_note",
     "main_part",
     "note_legend",
@@ -255,26 +254,17 @@ def column_note(
     return ColumnNote(tuple(parts), facts.group or facts.copies)
 
 
-def join_body_parts(
-    suggestion: ColumnSuggestion, stats: Any, hits: Sequence[ModelHit], *, zeros: int
-) -> tuple[NotePart, ...]:
-    """The short parts of a shared key member that are not its join claim. A review writes the
-    claim from the final group and keeps these, so they are non-empty whenever the long body is:
-    a hit that agrees with the regex still gets its part."""
-    parts = _extras(
-        hits, (suggestion.detector_id, _regex_id(stats)), placeholder=False, zeros=zeros
-    )
-    agreeing = _model_says(hits, ()) if hits and not parts else None
-    return (agreeing,) if agreeing else parts
-
-
 def with_join_claim(
-    body: Sequence[NotePart], slot: Slot, members: Sequence[Slot]
+    body: Sequence[NotePart], slot: Slot, members: Sequence[Slot], *, has_evidence: bool = False
 ) -> ColumnNote | None:
     """The note of a member of an inferred shared key group: the claim of the final `members`
-    (empty when no group remains), then `body`. None when nothing is left to say."""
+    (empty when no group remains), then `body`, the parts the scan wrote after the claim. With
+    no claim and no body, a long note that still holds model evidence gets the neutral part, so
+    a slot with a long note always has a short one. None when nothing is left to say."""
     others = tuple(m for m in members if m != slot)
     parts = (*((_shared_key(others),) if members else ()), *body)
+    if not parts and has_evidence:
+        parts = (_part(NoteKind.FALLBACK, "check suggested rule"),)
     return ColumnNote(parts, tuple(members)) if parts else None
 
 

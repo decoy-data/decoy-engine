@@ -348,7 +348,9 @@ def _write_join_claims(
             parts = starter.shared_parts.get(slot)
             if parts is None:
                 continue
-            short = with_join_claim(parts, slot, group.columns if group else ())
+            short = with_join_claim(
+                parts, slot, group.columns if group else (), has_evidence=bool(body)
+            )
             if short is not None:
                 reasons[slot] = short
             else:
