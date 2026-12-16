@@ -32,6 +32,7 @@ from decoy_engine.profiling import (
     DETECTOR_DESCRIPTORS,
     ColumnSuggestion,
     ModelHit,
+    NoteKind,
     StarterConfig,
     detector_entry,
     scan_sources,
@@ -706,7 +707,9 @@ def test_review_keeps_shared_keys(tmp_path: Path) -> None:
     assert apply_review(built, decisions).shared_keys == built.shared_keys
 
 
-def _grouped(tmp_path: Path, names: tuple[str, ...] = ("customers", "orders")) -> StarterConfig:
+def _grouped(
+    tmp_path: Path, names: tuple[str, ...] = ("customers", "orders"), hit: ModelHit | None = None
+) -> StarterConfig:
     ids = [f"C{i:03d}" for i in range(1, 31)]
     sources = {}
     for name in names:
@@ -715,7 +718,15 @@ def _grouped(tmp_path: Path, names: tuple[str, ...] = ("customers", "orders")) -
         values = ids if name == names[0] else ids * 2
         pd.DataFrame({column: values, "note": ["x"] * len(values)}).to_csv(path, index=False)
         sources[name] = {"type": "file", "format": "csv", "path": str(path), "has_header": True}
-    return starter_config(scan_sources(sources))
+    scan = scan_sources(sources)
+    if hit is not None:
+        first = dataclasses.replace(
+            scan.tables[0],
+            model_hits={"customer_id": (hit,)},
+            leading_zero_counts={"customer_id": 3},
+        )
+        scan = dataclasses.replace(scan, tables=(first, *scan.tables[1:]))
+    return starter_config(scan)
 
 
 def _members(result: StarterConfig) -> list[tuple[str, str]]:
@@ -835,3 +846,67 @@ def test_a_starter_built_without_scan_facts_reviews_without_error(tmp_path: Path
     bare = dataclasses.replace(built, shared_facts={})
     result = apply_review(bare, [])
     assert result.notes == bare.notes
+
+
+# INIT-REVIEW-QUIET E1: the short note follows the long one through a review -------------------
+CUSTOMER = ("customers", "customer_id")
+ORDERS = ("orders", "CustomerID")
+
+
+def _review(starter: StarterConfig, *decisions: ReviewDecision) -> StarterConfig:
+    result = apply_review(starter, list(decisions))
+    assert result.reasons.keys() == result.notes.keys()
+    return result
+
+
+def test_confirm_edit_and_drop_pop_the_reason_with_the_note(starter: StarterConfig) -> None:
+    slot = ("customers", "email")
+    ref = _ref(_suggestion(starter, *slot))
+    for verdict, extra in (
+        (V.CONFIRM, {"confirmed": ref}),
+        (V.EDIT, {"entry": {"strategy": "redact"}}),
+        (V.DROP, {}),
+    ):
+        result = _review(starter, ReviewDecision(*slot, verdict, **extra))
+        assert slot not in result.notes and slot not in result.reasons
+
+
+def test_reject_writes_a_rejected_reason(starter: StarterConfig, keyed: StarterConfig) -> None:
+    slot = ("customers", "email")
+    was = _suggestion(starter, *slot).strategy
+    result = _review(starter, ReviewDecision(*slot, V.REJECT))
+    reason = result.reasons[slot]
+    assert (reason.kinds, reason.short) == ((NoteKind.REJECTED,), f"rejected, suggested {was}")
+    kept = _review(keyed, ReviewDecision(*slot, V.REJECT))
+    assert (kept.reasons, kept.notes) == (keyed.reasons, keyed.notes)
+
+
+def test_a_group_that_shrinks_or_dissolves_names_only_its_final_members(tmp_path: Path) -> None:
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"))
+    assert built.reasons[CUSTOMER].short == "shared key with orders.CustomerID, invoices.CustomerID"
+    edit = {"strategy": "truncate", "length": 4}
+    result = _review(built, ReviewDecision(*ORDERS, V.EDIT, entry=edit))
+    assert result.reasons[CUSTOMER].short == "shared key with invoices.CustomerID"
+    assert result.reasons[CUSTOMER].names == (CUSTOMER, ("invoices", "CustomerID"))
+    assert ORDERS not in result.reasons
+    pair = _review(_grouped(tmp_path), ReviewDecision(*ORDERS, V.REJECT))
+    assert CUSTOMER not in pair.reasons
+
+
+def test_a_confirmed_member_regains_its_claim_and_a_second_review_shrinks_it(
+    tmp_path: Path,
+) -> None:
+    hit = ModelHit("ner", "person_name", ModelRef("m", "1"), None, ">=50%")  # type: ignore[arg-type]
+    built = _grouped(tmp_path, ("customers", "orders", "invoices"), hit)
+    extras = "model says person_name; leading zeros in sample"
+    short = built.reasons[CUSTOMER].short
+    assert short == f"shared key with orders.CustomerID, invoices.CustomerID; {extras}"
+    confirm = ReviewDecision(*CUSTOMER, V.CONFIRM, confirmed=_ref(_suggestion(built, *CUSTOMER)))
+    confirmed = _review(built, confirm)
+    assert (confirmed.reasons, confirmed.notes) == (built.reasons, built.notes)
+    shrunk = _review(confirmed, ReviewDecision(*ORDERS, V.REJECT))
+    assert shrunk.reasons[CUSTOMER].short == f"shared key with invoices.CustomerID; {extras}"
+    assert shrunk.reasons[CUSTOMER].names == (CUSTOMER, ("invoices", "CustomerID"))
+    gone = _review(shrunk, ReviewDecision("invoices", "CustomerID", V.DROP))
+    assert gone.reasons[CUSTOMER].kinds == (NoteKind.MODEL_SAYS, NoteKind.LEADING_ZEROS)
+    assert gone.reasons[CUSTOMER].names == ()
