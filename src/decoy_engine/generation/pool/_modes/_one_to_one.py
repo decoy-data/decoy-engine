@@ -92,14 +92,6 @@ class _NextFree:
         return slot
 
 
-class _NoPlacementError(Exception):
-    """Raised inside placement when no walk and no swap can seat a value."""
-
-    def __init__(self, key_index: int) -> None:
-        super().__init__("no placement")
-        self.key_index = key_index
-
-
 _NO_VALUES: frozenset[int] = frozenset()
 
 
@@ -109,12 +101,12 @@ def _place_ordered(
     ids: NDArray[np.intp],
     n_values: int,
     forbidden: Sequence[frozenset[int]] | None = None,
-) -> tuple[list[int], int]:
-    """Walk `order`, give each value its first allowed free slot, and return slots and steps.
+) -> tuple[list[int], int, int | None]:
+    """Walk `order`, give each value its first allowed free slot; return slots, steps, stuck key.
 
     `forbidden[i]` holds the distinct pool value ids key `i` may not receive. When every free
-    value is forbidden for a key, it swaps with a placed key (plan 4.4); `_NoPlacementError` carries
-    the key index when no swap works.
+    value is forbidden for a key, it swaps with a placed key (plan 4.4). The third item is the
+    index of the first key that no walk and no swap can seat, or None when every key is placed.
     """
     by_value = np.argsort(ids, kind="stable").tolist()
     ends = np.cumsum(np.bincount(ids, minlength=n_values)).tolist()
@@ -151,12 +143,12 @@ def _place_ordered(
         slot = free.first_allowed_from(home[i], ids_list, forb_of(i))
         if slot == free.size:
             if not swap(i):
-                raise _NoPlacementError(i)
+                return slots, free.steps, i
         else:
             slots[i] = slot
             claim(slot)
         placed.append(i)
-    return slots, free.steps
+    return slots, free.steps, None
 
 
 def _is_id(v: object) -> bool:
@@ -236,13 +228,8 @@ def place_one_to_one(
             return np.empty(0, dtype=np.int64)
         forb = _forbidden_sets(forbidden, uniq, len(homes))
         order = _insertion_order(mask_key, namespace, key_bytes)
-        stuck: int | None = None
-        try:
-            slots, _ = _place_ordered(order, homes.tolist(), ids, n_values, forb)
-        except _NoPlacementError as err:
-            stuck = err.key_index
+        slots, _, stuck = _place_ordered(order, homes.tolist(), ids, n_values, forb)
         if stuck is not None:
-            # Raised outside the handler so the error carries no chained context.
             allowed = n_values - (len(forb[stuck]) if forb else 0)
             raise_uniqueness_impossible(
                 needed=len(homes), available=allowed, table=table, column=column, kind=mode

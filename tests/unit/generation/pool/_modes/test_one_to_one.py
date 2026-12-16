@@ -142,7 +142,8 @@ def test_full_load_of_100k_values_stays_within_a_fixed_step_budget():
     kb = keys(k)
     homes = homes_for(kb, k)
     order = sorted(range(k), key=lambda i: tag(kb[i]))
-    slots, steps = _place_ordered(order, homes.tolist(), np.arange(k, dtype=np.intp), k)
+    slots, steps, stuck = _place_ordered(order, homes.tolist(), np.arange(k, dtype=np.intp), k)
+    assert stuck is None
     assert len(set(slots)) == k
     assert steps <= 12 * k
 
@@ -381,8 +382,9 @@ def test_full_load_where_every_key_is_forbidden_its_home_value_stays_in_a_step_b
     homes = list(range(k))  # key i homes on slot i, which holds value i
     forbidden = [frozenset({i}) for i in range(k)]
     order = sorted(range(k), key=lambda i: tag(kb[i]))
-    slots, steps = _place_ordered(order, homes, np.arange(k, dtype=np.intp), k, forbidden)
+    slots, steps, stuck = _place_ordered(order, homes, np.arange(k, dtype=np.intp), k, forbidden)
     assert len(set(slots)) == k
+    assert stuck is None
     assert all(s != i for i, s in enumerate(slots))
     assert steps <= 12 * k
 
