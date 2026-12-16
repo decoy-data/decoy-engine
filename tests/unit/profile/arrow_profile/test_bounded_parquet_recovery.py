@@ -245,8 +245,6 @@ PARQUET_UNSTORABLE = frozenset(
         "cat_dense_union_null",
         "cat_dictionary_string_view_nonull",
         "cat_dictionary_string_view_null",
-        "cat_fixed_shape_tensor_null",
-        "cat_fixed_size_list_null",
         "cat_month_day_nano_interval_nonull",
         "cat_month_day_nano_interval_null",
         "cat_ree_float_nonull",
@@ -289,7 +287,25 @@ def _parquet_refuses(case: str) -> bool:
     return False
 
 
-_UNSTORABLE_HERE = PARQUET_UNSTORABLE | {c for c in LIST_VIEW_CASES if _parquet_refuses(c)}
+# Cases whose Parquet write differs by pyarrow release, so the writer decides here and not this
+# file. pyarrow 24 refuses the fixed-size list and fixed-shape tensor with a null, and writes
+# a `timestamp[s]` holding INT64_MIN with a wrapped value; pyarrow 26 writes the first two and
+# refuses the third (its seconds-to-milliseconds cast overflows), which is the certified stack.
+STACK_DEPENDENT = frozenset(
+    {"cat_fixed_shape_tensor_null", "cat_fixed_size_list_null", "shape_timestamp_s_min"}
+)
+_CERTIFIED_REFUSED = frozenset({"shape_timestamp_s_min"})  # pyarrow 26
+
+# The two cases pyarrow 26 can write have no pinned base profile (the pins were recorded when no
+# writer could produce their file), so the file-backed kind skips them as it did on pyarrow 24.
+# The resident kind still runs them. Recording their pins is a V2-LOG item.
+_NO_BASE_PIN_LOCAL = frozenset({"cat_fixed_shape_tensor_null", "cat_fixed_size_list_null"})
+
+_UNSTORABLE_HERE = (
+    PARQUET_UNSTORABLE
+    | _NO_BASE_PIN_LOCAL
+    | {c for c in LIST_VIEW_CASES | STACK_DEPENDENT if _parquet_refuses(c)}
+)
 
 _PARITY_PARAMS = [
     pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
@@ -304,7 +320,9 @@ def test_at3_parquet_unstorable_set_is_exact() -> None:
     refused = {case for case in PARITY if _parquet_refuses(case)}
     list_views = refused & LIST_VIEW_CASES
     assert list_views in (set(), set(LIST_VIEW_CASES))  # one writer capability, all four or none
-    assert refused - LIST_VIEW_CASES == PARQUET_UNSTORABLE
+    assert refused - LIST_VIEW_CASES - STACK_DEPENDENT == PARQUET_UNSTORABLE
+    if int(pa.__version__.split(".")[0]) >= 26:
+        assert refused & STACK_DEPENDENT == _CERTIFIED_REFUSED
 
 
 @pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)

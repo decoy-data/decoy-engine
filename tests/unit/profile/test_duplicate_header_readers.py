@@ -152,12 +152,17 @@ def test_r5_local_parquet_schema_keeps_the_duplicate(tmp_path: Path) -> None:
 
 
 def test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize(tmp_path: Path) -> None:
+    from decoy_engine._field_names import DuplicateFieldNamesError
     from decoy_engine.profile._readers import LazySource
 
     lazy = LazySource(path=_dup_parquet(tmp_path))
     assert lazy.schema.names == KEPT
-    with pytest.raises(pa.ArrowInvalid, match="duplicate field names"):
+    # The refusal is the engine's own, value-free and from the footer, so it does not follow the
+    # wording pyarrow's reader gives a duplicate (24: "duplicate field names", 26: "Multiple matches").
+    with pytest.raises(DuplicateFieldNamesError, match=r"1 duplicated field name\(s\)") as caught:
         lazy.to_table()
+    assert "'a'" not in str(caught.value)
+    assert lazy.to_table(columns=["b"]).column_names == ["b"]
 
 
 # ------------------------------------------------------------------ R6 cloud Parquet descriptor
