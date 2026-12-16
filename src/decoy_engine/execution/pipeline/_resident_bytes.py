@@ -13,7 +13,7 @@ string-like cell).
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 import pyarrow as pa
@@ -47,9 +47,14 @@ class TableBytesSpec:
     widened_chunks: int = 0
 
 
-def resident_spec(table: pa.Table, *, charge_pandas: bool = True) -> TableBytesSpec:
+def resident_spec(
+    table: pa.Table, *, charge_pandas: bool = True, exact_ints: Collection[str] | None = None
+) -> TableBytesSpec:
+    """`exact_ints` names the columns the conversion being priced turns into exact nullable
+    integers (a copy). `None` is the transform frame, which does so for every null-bearing
+    integer column; the sequential route passes its own `LosslessInts` selection."""
     ranges = _buffer_ranges(table)
-    shared = _arrow_backed_columns(table)
+    shared = _arrow_backed_columns(table, exact_ints)
     widened = frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
     return TableBytesSpec(
         rows=table.num_rows,
@@ -99,7 +104,9 @@ def _collect_buffers(array: pa.Array, ranges: list[tuple[int, int]]) -> None:
         _collect_buffers(array.values, ranges)
 
 
-def _arrow_backed_columns(table: pa.Table) -> frozenset[str]:
+def _arrow_backed_columns(
+    table: pa.Table, exact_ints: Collection[str] | None = None
+) -> frozenset[str]:
     """Columns `to_transform_frame` hands to pandas as the Arrow column itself.
 
     A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
@@ -112,6 +119,8 @@ def _arrow_backed_columns(table: pa.Table) -> frozenset[str]:
     if not meta:
         return frozenset()
     null_copied = set(null_bearing_int_columns(table))
+    if exact_ints is not None:
+        null_copied &= set(exact_ints)
     names: set[str] = set()
     for entry in meta.get("columns", ()):
         name = entry.get("field_name")

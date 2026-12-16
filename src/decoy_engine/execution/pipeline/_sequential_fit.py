@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
+from decoy_engine.execution._fk_keys import lossless_int_columns
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -44,8 +45,11 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
+    # The run converts exactly the columns `lossless` selects; every other column keeps its Arrow
+    # buffers when its pandas dtype is Arrow-backed.
+    lossless = lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
     resident = {
-        n: resident_spec(t, charge_pandas=False)
+        n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
         for n, t in ctx.caller_sources.items()
         if isinstance(t, pa.Table)
     }

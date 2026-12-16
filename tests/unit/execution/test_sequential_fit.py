@@ -54,6 +54,25 @@ EDGES: list[sr.Edge] = [("p", ("id",), "c1", ("pid",)), ("p", ("id",), "c2", ("p
 RUN = pytest.mark.usefixtures("linked_run")
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _hand_built_ctx_selects_no_exact_ints() -> Any:
+    """A hand-built context has no compiled plan, so its exact-integer selection is empty; a
+    real run keeps the production `lossless_int_columns`."""
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    real = sf.lossless_int_columns
+
+    def pick(plan: Any, registry: Any, graph: Any, work: Any = None) -> Any:
+        if isinstance(plan, SimpleNamespace):
+            return LosslessInts({}, {})
+        return real(plan, registry, graph, work)
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(sf, "lossless_int_columns", pick)
+    yield
+    patch.undo()
+
+
 @pytest.fixture
 def linked_run(monkeypatch: pytest.MonkeyPatch, routing_overrides: Any) -> None:
     """Run-level setup: the mask secret, and routing by the row thresholds the kwargs set, as the
@@ -223,6 +242,8 @@ def _ctx(
         source_loader=loader,
         prepared=SimpleNamespace(prepared=prepared, lazy=lazy),
         plan=SimpleNamespace(declared_casting=declared),
+        registry=None,
+        graph=None,
     )
 
 
