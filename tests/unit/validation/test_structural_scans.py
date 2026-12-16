@@ -218,10 +218,10 @@ class TestCardinalityNaNSources:
 
     def _outcome(self, source: pa.Table, outputs: list[str | None]) -> Any:
         ctx = _ctx(
-            outputs={"t": pa.table({"g": pa.array(outputs, pa.string())})},
+            outputs={"t": pa.table({"f": pa.array(outputs, pa.string())})},
             sources={"t": source},
-            profile_cols=(_cp("g", distinct=2),),
-            plan_cols=(("g", _seed("unique")),),
+            profile_cols=(_cp("f", distinct=2),),
+            plan_cols=(("f", _seed("unique")),),
         )
         return run_cardinality(ctx)
 
@@ -252,10 +252,10 @@ class TestCardinalityNaNSources:
 
     def test_a_numpy_nan_does_not_warn_for_match_source_cardinality(self) -> None:
         ctx = _ctx(
-            outputs={"t": pa.table({"g": pa.array(["X", None, "Y"], pa.string())})},
+            outputs={"t": pa.table({"f": pa.array(["X", None, "Y"], pa.string())})},
             sources={"t": self._numpy()},
-            profile_cols=(_cp("g", distinct=2),),
-            plan_cols=(("g", _seed("match_source_cardinality")),),
+            profile_cols=(_cp("f", distinct=2),),
+            plan_cols=(("f", _seed("match_source_cardinality")),),
         )
         assert run_cardinality(ctx).warnings == ()
 
