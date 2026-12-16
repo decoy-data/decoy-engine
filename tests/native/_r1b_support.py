@@ -46,6 +46,7 @@ CALL_SITE_MODULES = (
     "decoy_engine.execution.physical._shadow_operators",
     "decoy_engine.execution.native._chunk_masking",
     "decoy_engine.execution.native._operator_step",
+    "decoy_engine.execution.native.draw._faker_array",
 )
 KERNEL_NAMES = (
     "native_passthrough",

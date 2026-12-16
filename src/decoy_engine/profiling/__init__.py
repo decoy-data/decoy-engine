@@ -105,7 +105,14 @@ from decoy_engine.profiling.scan_set import (
     scan_sources,
 )
 from decoy_engine.profiling.scan_set_read import ScanSetReadError, read_scan_set
-from decoy_engine.profiling.starter import SharedKey
+from decoy_engine.profiling.starter import (
+    NOTE_LEGEND,
+    ColumnNote,
+    NoteKind,
+    NotePart,
+    SharedKey,
+    note_legend,
+)
 from decoy_engine.profiling.types import (
     ColumnProfile,
     Distribution,
@@ -121,6 +128,7 @@ __all__ = [
     "KEY_BATCH_ROWS",
     "MEMORY_LIMIT",
     "MIN_RELEASE_COUNT",
+    "NOTE_LEGEND",
     "POLICY_RAW",
     "POLICY_REDACTED",
     "REDACTED_COLUMNS_KEY",
@@ -132,6 +140,7 @@ __all__ = [
     "BoundBaseline",
     "ChildFacts",
     "ChildKeyFacts",
+    "ColumnNote",
     "ColumnProfile",
     "ColumnSuggestion",
     "DetectorDescriptor",
@@ -144,6 +153,8 @@ __all__ = [
     "KeyBatches",
     "KeyFacts",
     "ModelHit",
+    "NoteKind",
+    "NotePart",
     "PreScanBlockedError",
     "PreScanFailedError",
     "PreScanVerdict",
@@ -182,6 +193,7 @@ __all__ = [
     "key_facts",
     "known_detector_ids",
     "leading_zero_mask",
+    "note_legend",
     "passes_through",
     "pii_bucket",
     "profile_columns",
