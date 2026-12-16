@@ -43,7 +43,7 @@ from decoy_engine.profiling import (
     declared_key_namespaces,
     swap_placeholder_namespaces,
 )
-from decoy_engine.profiling.starter import join_claim
+from decoy_engine.profiling.starter import ColumnNote, join_claim, rejected, with_join_claim
 from decoy_engine.reasons import ReasonCode
 
 __all__ = [
@@ -236,6 +236,7 @@ def apply_review(
     """
     config = copy.deepcopy(starter.config)
     notes: dict[tuple[str, str], str] = dict(starter.notes)
+    reasons: dict[tuple[str, str], ColumnNote] = dict(starter.reasons)
     tables = {t["name"]: t for t in config["tables"]}
     keys = declared_key_namespaces(config.get("relationships") or ())
     candidates = _candidates(starter)
@@ -273,10 +274,13 @@ def apply_review(
                 )
             dropped.setdefault(decision.table, set()).add(decision.column)
             notes.pop(slot, None)
+            reasons.pop(slot, None)
             continue
         if verdict is ReviewVerdict.REJECT:
             if key is None:
-                notes[slot] = f"rejected (suggested {columns[index]['strategy']})"
+                was = columns[index]["strategy"]
+                notes[slot] = f"rejected (suggested {was})"
+                reasons[slot] = ColumnNote((rejected(was),))
                 columns[index] = column_entry(_REDACT, decision.column)
             continue
         if verdict is ReviewVerdict.CONFIRM:
@@ -287,15 +291,20 @@ def apply_review(
             entry = pin_key_entry(decision.table, decision.column, entry, key[0])
         columns[index] = entry
         notes.pop(slot, None)
+        reasons.pop(slot, None)
     for table_name in sorted(dropped):
         _drop(tables[table_name], dropped[table_name])
     problems = _validation_problems(config, file_access, base_dir)
     if problems:
         raise ReviewEntryError(f"the reviewed config fails validation ({problems})")
     shared = _derived_groups(candidates, tables)
-    _write_join_claims(starter, tables, candidates, shared, notes)
+    _write_join_claims(starter, tables, candidates, shared, notes, reasons)
     return dataclasses.replace(
-        starter, config=config, notes=MappingProxyType(notes), shared_keys=shared
+        starter,
+        config=config,
+        notes=MappingProxyType(notes),
+        reasons=MappingProxyType(reasons),
+        shared_keys=shared,
     )
 
 
@@ -305,10 +314,12 @@ def _write_join_claims(
     candidates: Mapping[str, Sequence[tuple[str, str]]],
     shared: Sequence[SharedKey],
     notes: dict[tuple[str, str], str],
+    reasons: dict[tuple[str, str], ColumnNote],
 ) -> None:
     """Set the note of every column that is still `hash` in an inferred namespace: the join claim
     of its final group, if it has one, then the rest of its note. Nothing else in a note changes
-    on a membership change, and no other call writes a join claim."""
+    on a membership change, and no other call writes a join claim. The short note follows the
+    long one: the same claim from the same final group, over the parts the scan kept."""
     final = {slot: g for g in shared for slot in g.columns}
     for namespace, slots in candidates.items():
         for slot in slots:
@@ -334,6 +345,16 @@ def _write_join_claims(
                 notes[slot] = text
             else:
                 notes.pop(slot, None)
+            parts = starter.shared_parts.get(slot)
+            if parts is None:
+                continue
+            short = with_join_claim(
+                parts, slot, group.columns if group else (), has_evidence=bool(body)
+            )
+            if short is not None:
+                reasons[slot] = short
+            else:
+                reasons.pop(slot, None)
 
 
 def _candidates(starter: StarterConfig) -> dict[str, list[tuple[str, str]]]:

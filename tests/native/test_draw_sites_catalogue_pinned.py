@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 47
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 48
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -86,7 +86,9 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for NATIVE-THREADS-DEFAULT S2d: mask.faker_nondeterministic and mask.faker_computed_position
 # move to the position_keyed_aes family (derivation text, API, call shape); FAMILIES gains that name.
 # S2e: mask.categorical_nondeterministic moves too (call site, derivation text, API, call shape).
-_CATALOGUE_DIGEST = "afd704715f0c18460909d13881c26051ce8d0c62a14925a70d75359bfba7dd3c"
+# Re-pinned at the main merge: carries the no-own-value entry changes and MASK-VALUE-KEYED S1b's
+# keyed pool build together.
+_CATALOGUE_DIGEST = "5b99e4aba1476c55fd1473d2694d2261f882c1778605ca88b3b5007eeccba030"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -121,6 +123,7 @@ _ORDERED_IDS = [
     "gen.unique_pair",
     "mask.faker",
     "gen.pool_build_faker",
+    "gen.pool_build_faker_keyed",
     "gen.identifier_deterministic",
     "gen.identifier_nondeterministic",
     "gen.derive_context",
@@ -170,15 +173,16 @@ _ENTRY_DIGESTS = [
     "931a64ec2c34e8a8fba15a40515bfd857eee935fd30dc23c5cc2f2db6c1c7694",  # gen.categorical_unique
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
-    "916ebf46efe090c9bffbef46663ff183797ad0adb588e13e0a560bc3a6e2fbed",  # mask.faker
-    "cb0c2d260f36b7d2f4e2d1f0755896e082e01822075e5073b6c76ceb08316b60",  # gen.pool_build_faker
+    "6653bfbbd18e21b2c3ce71cacd8c89026d83ea2ea329509e6d21442209613d2e",  # mask.faker
+    "4ce1e1128d0aba6dfdb1d4d2b6f2082638e3ecdebcd6cb6cfd26670fb8cf4e07",  # gen.pool_build_faker
+    "aa602773b489504a72d63b9d19670fd513f9ccd658a6c2ea6e9756e1278557ae",  # gen.pool_build_faker_keyed
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
     "7b68d85b95687299770cd057e6440671d1cb9a16e34d9c74e98a311aeb680295",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
-    "5415998ddb5799372a8d0b81e0efb9c801958d35a52853d1fe61b49cf95768a3",  # mask.faker_nondeterministic
+    "ab21a79e571d91f55562d01fb9786b22bb28da6f0d37a4ba561bf0a1f31608fe",  # mask.faker_nondeterministic
     "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
     "853a020843acba06217afc3f99579ab0118fe54ca0b08b5316744425376a95c2",  # gen.lookup

@@ -368,12 +368,14 @@ class LazySource:
             handle.close()
 
     def to_table(self, columns: list[str] | None = None) -> pa.Table:
-        """Read the file (or just `columns`) into memory. Fallback for small jobs only."""
+        """Read the file (or just `columns`) into memory. Fallback for small jobs only.
+
+        A file that repeats any top-level field name is refused inside the guarded read, whichever
+        columns are requested, with a fixed text: pyarrow's own text differs between versions.
+        Every other failure is what `pq.read_table` raises."""
         handle = self._handle()
         try:
-            return arrow_adapter.read_table(
-                handle, **({} if columns is None else {"columns": columns})
-            )
+            return arrow_adapter.read_unique_table(handle, columns)
         finally:
             handle.close()
 

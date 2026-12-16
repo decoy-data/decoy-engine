@@ -91,8 +91,11 @@ def rows_by_id(
 def written_out_k() -> list[dict[str, Any]]:
     """`K` with the default spelled out: `deterministic: true` and the `<table>.<column>` names."""
     return k_columns(
-        first_name={"deterministic": True, "namespace": "people.first_name"},
-        city={"deterministic": True, "namespace": "people.city"},
+        first_name={
+            "deterministic": True,
+            "namespace": "kind/person_first_name/default/10000/default",
+        },
+        city={"deterministic": True, "namespace": "kind/address_city/default/10000/default"},
     )
 
 

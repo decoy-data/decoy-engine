@@ -228,6 +228,7 @@ def run_fk_out_of_core(
     faker_pool = OocFakerPoolContext(
         registry=registry,
         job_seed=plan.seed_envelope.job_seed,
+        key_box=key_box,
         max_pool_bytes=min(budget_bytes, _faker_pool_cap) if budget_bytes else _faker_pool_cap,
     )
     hash_run = OocHashRun(native_threads=native_threads, faker_pool=faker_pool)
