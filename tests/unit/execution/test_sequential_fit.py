@@ -555,3 +555,35 @@ def test_c_4_c_5_pricing_leaves_the_decision_and_the_output_alone(
     assert [d.resident_fit for d in decisions] == [None, None]
     for name in data:
         assert priced.outputs[name].equals(unpriced.outputs[name])
+
+
+# ---- A payload the run never converts to exact integers keeps its Arrow buffers --------------
+
+
+@RUN
+def test_an_untouched_nullable_arrow_payload_adds_no_pandas_term(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pandas as pd
+
+    child = pa.Table.from_pandas(
+        pd.DataFrame(
+            {
+                "pid": pd.array([1, 2, 1, 2], dtype="int64"),
+                "payload": pd.array([1, None, 3, 4], dtype="int64[pyarrow]"),
+            }
+        ),
+        preserve_index=False,
+    )
+    data = {"p": pa.table({"id": pa.array([1, 2], pa.int64())}), "c1": child}
+    cfg, _lazy = sr.build(tmp_path, data, [("p", ("id",), "c1", ("pid",))])
+    resident_input = input_bytes([resident_spec(t, charge_pandas=False) for t in data.values()])
+    # The key is converted (4 rows of int64); the payload is not, so it adds nothing.
+    ceiling = resident_input + 4 * 8
+    _ceiling(monkeypatch, ceiling)
+    _result, run = _go(monkeypatch, cfg, data)
+    assert run.sequential_calls == 1
+    notices = run.notices()
+    assert len(notices) == 1
+    assert notices[0].reason is not None
+    assert dict(notices[0].reason.context.counts)["lower_bound_bytes"] == ceiling
