@@ -2,7 +2,7 @@
 
 A linked job that no bounded route can take and whose byte estimate does not fit is refused with
 `fk_full_frame_oom_risk_rejected`. The text now carries the estimate, the banded figure, the
-budget and the host limit, from the one calculation that decided. `run_pipeline` and the
+allowance and the host limit, from the one calculation that decided. `run_pipeline` and the
 physical-plan compiler raise the same text for the same job. An unpriceable estimate, or a host
 limit that cannot be detected, keeps the unpriced text.
 """
@@ -99,11 +99,15 @@ def host_limit(monkeypatch: pytest.MonkeyPatch) -> Callable[[int | None], None]:
     return set_limit
 
 
-def _run_kwargs(budget: int) -> dict[str, Any]:
+def _run_kwargs(allowance: int) -> dict[str, Any]:
     # A fidelity report keeps every output resident, so no bounded route applies and the byte
     # estimate alone decides between full-frame and the refusal. The probe stays off so it
     # cannot recover the job before the refusal.
-    return {"out_of_core_budget_bytes": budget, "fidelity_report": True, "use_probe_routing": False}
+    return {
+        "out_of_core_budget_bytes": allowance,
+        "fidelity_report": True,
+        "use_probe_routing": False,
+    }
 
 
 def _measure(cfg: dict[str, Any], sources: dict[str, Any], estimates: list[int]) -> int:
@@ -113,9 +117,9 @@ def _measure(cfg: dict[str, Any], sources: dict[str, Any], estimates: list[int])
     return estimates[-1]
 
 
-def _refused(cfg: dict[str, Any], sources: dict[str, Any], budget: int) -> ExecutionError:
+def _refused(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> ExecutionError:
     with pytest.raises(ExecutionError) as exc:
-        run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(budget))
+        run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance))
     assert exc.value.code == _REJECT
     return exc.value
 
@@ -124,21 +128,21 @@ def _banded(estimate: int) -> int:
     return math.floor(estimate * (1 + _BAND))
 
 
-def _figures(estimate: int, banded: int, budget: int) -> list[str]:
+def _figures(estimate: int, banded: int, allowance: int) -> list[str]:
     return [
         f"estimate is {estimate} bytes",
         f"that is {banded} bytes",
-        f"budget of {budget} bytes",
+        f"budget of {allowance} bytes",
         f"host limit is {_HOST_LIMIT} bytes",
     ]
 
 
 def _between(estimate: int) -> int:
-    """A budget with `estimate < budget < banded`, so only the error band refuses the job."""
-    budget = estimate + (_banded(estimate) - estimate) // 2
-    assert estimate < budget < _banded(estimate)
-    assert _HOST_LIMIT not in (estimate, budget)
-    return budget
+    """An allowance with `estimate < allowance < banded`, so only the error band refuses the job."""
+    allowance = estimate + (_banded(estimate) - estimate) // 2
+    assert estimate < allowance < _banded(estimate)
+    assert _HOST_LIMIT not in (estimate, allowance)
+    return allowance
 
 
 def test_the_band_in_the_message_is_the_band_in_use() -> None:
@@ -152,9 +156,9 @@ class TestPricedRefusal:
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
-        budget = _between(estimate)
-        message = _refused(cfg, sources, budget).message
-        for figure in _figures(estimate, _banded(estimate), budget):
+        allowance = _between(estimate)
+        message = _refused(cfg, sources, allowance).message
+        for figure in _figures(estimate, _banded(estimate), allowance):
             assert figure in message
         assert _UNPRICED_TEXT not in message
 
@@ -164,9 +168,9 @@ class TestPricedRefusal:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
         assert estimate * 13 % 10 != 0, "pick a row count whose band is fractional"
-        budget = _banded(estimate)
-        message = _refused(cfg, sources, budget).message
-        for figure in _figures(estimate, budget, budget):
+        allowance = _banded(estimate)
+        message = _refused(cfg, sources, allowance).message
+        for figure in _figures(estimate, allowance, allowance):
             assert figure in message
 
     def test_a_job_whose_band_fits_is_not_refused(
@@ -185,10 +189,10 @@ class TestPricedRefusal:
         cfg, sources = _wide_job(tmp_path)
         prepared = _measure(cfg, sources, estimates)
         source_only = _measure(cleared(cfg), sources, estimates)
-        budget = _between(prepared)
-        assert _banded(source_only) < budget, "the source columns alone must fit"
-        message = _refused(cfg, sources, budget).message
-        for figure in _figures(prepared, _banded(prepared), budget):
+        allowance = _between(prepared)
+        assert _banded(source_only) < allowance, "the source columns alone must fit"
+        message = _refused(cfg, sources, allowance).message
+        for figure in _figures(prepared, _banded(prepared), allowance):
             assert figure in message
 
 
@@ -197,9 +201,9 @@ class TestUnpricedRefusal:
         self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
     ) -> None:
         cfg, sources = _job(tmp_path)
-        budget = _between(_measure(cfg, sources, estimates))
+        allowance = _between(_measure(cfg, sources, estimates))
         host_limit(None)
-        message = _refused(cfg, sources, budget).message
+        message = _refused(cfg, sources, allowance).message
         assert _UNPRICED_TEXT in message
         assert "host limit is" not in message
 
@@ -215,9 +219,9 @@ class TestUnpricedRefusal:
 
 class TestOneRefusalOnBothPaths:
     @staticmethod
-    def _capture(cfg: dict[str, Any], sources: dict[str, Any], budget: int) -> Any:
+    def _capture(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> Any:
         return capture_physical_plan_inputs(
-            cfg, sources, engine_version=_VERSION, **_run_kwargs(budget)
+            cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance)
         )
 
     def test_the_physical_plan_and_run_pipeline_raise_the_same_figures(
@@ -225,13 +229,13 @@ class TestOneRefusalOnBothPaths:
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
-        budget = _between(estimate)
-        run_message = _refused(cfg, sources, budget).message
+        allowance = _between(estimate)
+        run_message = _refused(cfg, sources, allowance).message
         with pytest.raises(ExecutionError) as exc:
-            compile_physical_plan(self._capture(cfg, sources, budget))
+            compile_physical_plan(self._capture(cfg, sources, allowance))
         assert exc.value.code == _REJECT
         assert exc.value.message == run_message
-        for figure in _figures(estimate, _banded(estimate), budget):
+        for figure in _figures(estimate, _banded(estimate), allowance):
             assert figure in exc.value.message
 
     def test_a_captured_snapshot_keeps_its_host_limit(
@@ -242,8 +246,8 @@ class TestOneRefusalOnBothPaths:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         cfg, sources = _job(tmp_path)
-        budget = _between(_measure(cfg, sources, estimates))
-        inputs = self._capture(cfg, sources, budget)
+        allowance = _between(_measure(cfg, sources, estimates))
+        inputs = self._capture(cfg, sources, allowance)
 
         def forbidden() -> int:
             raise AssertionError("the compiler must not read host state")
