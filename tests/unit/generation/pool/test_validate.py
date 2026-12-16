@@ -189,7 +189,7 @@ class TestPoolCapacityPreFlight:
                 decoy_engine_version="0.1.0",
                 sources=NO_SOURCES,
             )
-        assert excinfo.value.code == "pool_too_small_for_source"
+        assert excinfo.value.code == "uniqueness_impossible"
 
     def test_unique_pool_large_enough_passes(self) -> None:
         # DE-11: UNIQUE capacity is the non-null output-row count. The email
@@ -204,19 +204,16 @@ class TestPoolCapacityPreFlight:
         )
         assert plan is not None
 
-    def test_unique_sized_on_nonnull_rows_not_distinct(self) -> None:
-        """DE-11 regression: 500 non-null rows, 50 source-distinct, pool 200.
-        Pre-fix this compiled (pool 200 >= distinct 50) and then raised
-        uniqueness_impossible at runtime (500 > 200). Post-fix compile fails,
-        matching the runtime contract."""
-        with pytest.raises(PoolCapacityError) as excinfo:
-            compile_plan(
-                _config("unique", pool_size=200),
-                _profile_with_distinct("customers", "email", 50),
-                decoy_engine_version="0.1.0",
-                sources=NO_SOURCES,
-            )
-        assert excinfo.value.code == "pool_too_small_for_source"
+    def test_unique_is_sized_on_distinct_sources_not_rows(self) -> None:
+        """MASK-VALUE-KEYED S2: duplicate source values share one pool value, so 500 rows
+        with 50 distinct sources fit a pool of 200."""
+        plan = compile_plan(
+            _config("unique", pool_size=200),
+            _profile_with_distinct("customers", "email", 50),
+            decoy_engine_version="0.1.0",
+            sources=NO_SOURCES,
+        )
+        assert plan is not None
 
     def test_unique_always_raises_under_scale_up(self) -> None:
         """F3: uniqueness is a correctness contract, not a soft-cardinality
@@ -233,7 +230,7 @@ class TestPoolCapacityPreFlight:
                 decoy_engine_version="0.1.0",
                 sources=NO_SOURCES,
             )
-        assert excinfo.value.code == "pool_too_small_for_source"
+        assert excinfo.value.code == "uniqueness_impossible"
 
     def test_unique_always_raises_under_fall_back(self) -> None:
         config = _config("unique", pool_size=10)
@@ -245,22 +242,21 @@ class TestPoolCapacityPreFlight:
                 decoy_engine_version="0.1.0",
                 sources=NO_SOURCES,
             )
-        assert excinfo.value.code == "pool_too_small_for_source"
+        assert excinfo.value.code == "uniqueness_impossible"
 
-    def test_soft_mode_scale_up_defers_with_warning(self) -> None:
-        """Soft modes (MATCH/SCALE) DO defer under scale_up; the deferral is
-        surfaced as a Plan warning (NF5) rather than silently dropped."""
+    def test_soft_mode_no_longer_defers_a_proven_overflow(self) -> None:
+        """A match column whose exact distinct count exceeds the pool refuses under every
+        `on_pool_exhaustion`: the keyed mode gives each source its own pool value."""
         config = _config("match_source_cardinality", pool_size=10)
         config["global_settings"]["on_pool_exhaustion"] = "scale_up"
-        plan = compile_plan(
-            config,
-            _profile_with_distinct("customers", "email", 50),
-            decoy_engine_version="0.1.0",
-            sources=NO_SOURCES,
-        )
-        assert plan is not None
-        assert any("pool_capacity_deferred" in w for w in plan.plan_compile.warnings)
-        assert "pool_capacity_pre_flight" in plan.plan_compile.checks_passed
+        with pytest.raises(PoolCapacityError) as excinfo:
+            compile_plan(
+                config,
+                _profile_with_distinct("customers", "email", 50),
+                decoy_engine_version="0.1.0",
+                sources=NO_SOURCES,
+            )
+        assert excinfo.value.code == "uniqueness_impossible"
 
     def test_soft_mode_fail_raises(self) -> None:
         """Soft modes still hard-error under on_pool_exhaustion=='fail'."""
@@ -271,7 +267,7 @@ class TestPoolCapacityPreFlight:
                 decoy_engine_version="0.1.0",
                 sources=NO_SOURCES,
             )
-        assert excinfo.value.code == "pool_too_small_for_source"
+        assert excinfo.value.code == "uniqueness_impossible"
 
     def test_reuse_mode_skips_capacity_check(self) -> None:
         """REUSE doesn't need capacity guarantees; check is skipped even
@@ -285,10 +281,7 @@ class TestPoolCapacityPreFlight:
         assert plan is not None
 
     def test_unique_nulls_reduce_required_capacity(self) -> None:
-        """DE-11 regression: 500 rows, 400 nulls => 100 non-null output rows.
-        A pool of 100 is sufficient (nulls consume no pool value); pre-fix the
-        check sized on total rows / source distinct and would over- or
-        under-count."""
+        """500 rows, 400 nulls, 100 distinct sources: a pool of 100 is sufficient."""
         plan = compile_plan(
             _config("unique", pool_size=100),
             _profile_email_counts(row_count=500, null_count=400, distinct_count=100),
@@ -298,7 +291,7 @@ class TestPoolCapacityPreFlight:
         assert plan is not None
 
     def test_unique_nulls_pool_one_short_raises(self) -> None:
-        """Same shape as above but pool 99 < 100 non-null rows: hard error."""
+        """Same shape as above but pool 99 < 100 distinct sources: hard error."""
         with pytest.raises(PoolCapacityError) as excinfo:
             compile_plan(
                 _config("unique", pool_size=99),
@@ -306,13 +299,10 @@ class TestPoolCapacityPreFlight:
                 decoy_engine_version="0.1.0",
                 sources=NO_SOURCES,
             )
-        assert excinfo.value.code == "pool_too_small_for_source"
+        assert excinfo.value.code == "uniqueness_impossible"
 
     def test_unique_verifiable_when_distinct_count_none(self) -> None:
-        """DE-11: distinctness is irrelevant to UNIQUE capacity, so a profile
-        with distinct_count=None but valid row/null counts still compiles (the
-        pre-fix code hard-raised pool_capacity_unverifiable_no_profile purely
-        because distinct_count was None)."""
+        """A profile with no distinct count proves nothing, so the check defers to the sampler."""
         plan = compile_plan(
             _config("unique", pool_size=100),
             _profile_email_counts(row_count=100, null_count=0, distinct_count=None),
@@ -396,20 +386,18 @@ class TestR6PlanCompileSchema:
 class TestNoProfileMode:
     """F4: --no-profile compiles without source distinct counts. The two
     distinct-count-dependent checks are recorded in checks_skipped rather
-    than checks_passed; UNIQUE columns still hard-error because uniqueness
-    cannot be guaranteed or deferred without distinct counts."""
+    than checks_passed; the sampler checks the built pool before output."""
 
-    def test_no_profile_unique_hard_errors(self) -> None:
-        config = _config("unique", pool_size=10_000)
-        with pytest.raises(PoolCapacityError) as excinfo:
-            compile_plan(
-                config,
-                _profile_with_distinct("customers", "email", 50),
-                decoy_engine_version="0.1.0",
-                no_profile=True,
-                sources=NO_SOURCES,
-            )
-        assert excinfo.value.code == "pool_capacity_unverifiable_no_profile"
+    def test_no_profile_unique_defers_to_the_sampler(self) -> None:
+        """Without a profile the distinct count is unknown; the sampler checks the built pool."""
+        plan = compile_plan(
+            _config("unique", pool_size=10_000),
+            _profile_with_distinct("customers", "email", 50),
+            decoy_engine_version="0.1.0",
+            no_profile=True,
+            sources=NO_SOURCES,
+        )
+        assert "pool_capacity_pre_flight" in plan.plan_compile.checks_skipped
 
     def test_no_profile_soft_mode_marks_check_skipped(self) -> None:
         config = _config("match_source_cardinality", pool_size=10)

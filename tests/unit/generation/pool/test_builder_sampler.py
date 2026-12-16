@@ -277,25 +277,22 @@ class TestPoolSamplerNonDeterministic:
         assert len(set(vals)) == 2
         assert set(vals) <= {"x", "y"}
 
-    def test_qa1_h9_unique_plus_deterministic_raises(self) -> None:
-        """QA-1 H9 (2026-06-01): mode=UNIQUE + deterministic=True must
-        raise the typed GenerationError. Pre-fix the combo silently
-        fell through to deterministic mode (REUSE semantics)."""
+    def test_unique_plus_deterministic_places_each_source_on_its_own_value(self) -> None:
+        """MASK-VALUE-KEYED S2: `unique` on the mask key is a one-to-one map, not a refusal."""
         builder = _builder()
-        sampler = PoolSampler()
         pool = builder.build("person_email", size=50, job_seed=_SEED)
-        source = pd.Series(["a", "b", "c", "d", "e"])
-        with pytest.raises(GenerationError) as excinfo:
-            sampler.sample(
-                pool,
-                n=5,
-                mode=CardinalityMode.UNIQUE,
-                seed=_SEED,
-                source=source,
-                namespace="ns",
-                deterministic=True,
-            )
-        assert excinfo.value.code == "deterministic_mode_unsupported_cardinality"
+        source = pd.Series(["a", "b", "c", "d", "e", "a"])
+        out = PoolSampler().sample(
+            pool,
+            n=6,
+            mode=CardinalityMode.UNIQUE,
+            seed=_SEED,
+            source=source,
+            namespace="ns",
+            deterministic=True,
+        )
+        assert out.iloc[0] == out.iloc[5]
+        assert len(set(out.iloc[:5])) == 5
 
     def test_qa1_h9_sample_bundle_unique_plus_deterministic_raises(self) -> None:
         """QA-1 H9 (Dennis gate carry, 2026-06-01): the same UNIQUE +

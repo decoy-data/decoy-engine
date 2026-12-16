@@ -30,7 +30,7 @@ from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._faker_deterministic_admission import (
     DETERMINISTIC_FAKER_SOURCE_TYPES,
-    is_effective_deterministic_faker,
+    is_keyed_reuse_faker_entry,
 )
 from decoy_engine.execution.native._provider_class import draws_computed_string
 from decoy_engine.providers_v2 import ProviderRegistry
@@ -106,7 +106,7 @@ def deterministic_faker_pin_columns(
         ):
             pinned.add(name)
             continue
-        if not is_effective_deterministic_faker(col):
+        if not is_keyed_reuse_faker_entry(col):
             continue
         if col.get("provider") not in _FAKER_PROVIDER_ALLOWLIST:
             continue

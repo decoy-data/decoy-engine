@@ -45,7 +45,6 @@ per-column pass before `_stream_table`'s batch loop, mirroring how
 
 from __future__ import annotations
 
-import bisect
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -53,14 +52,14 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.detection.detectors import iter_spans
-from decoy_engine.determinism import derive, derive_index
+from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._strategies._categorical import (
-    _WEIGHTED_CDF_RES,
     _admit_weights,
     _build_cdf,
+    keyed_category_picks,
 )
 from decoy_engine.execution._strategies._fpe import (
     FF1_KEY_LABEL,
@@ -73,7 +72,6 @@ from decoy_engine.execution._strategies._ner_config import (
     resolve_ner_config,
 )
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN, _splice
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 from decoy_engine.transforms._fpe_checksum import (
     keep_bin_error,
@@ -402,30 +400,8 @@ def categorical_array(
                 message="deterministic categorical requires a namespace.",
             )
 
-        out: list[Any] = []
-        if weights is None:
-            pool_size = len(categories)
-            for value in _array_to_pylist(values):
-                if _is_missing(value):
-                    out.append(None)
-                    continue
-                idx = derive_index(
-                    job_seed, namespace, _canonicalize_source(value), pool_size=pool_size
-                )
-                out.append(categories[idx])
-        else:
-            cdf = _build_cdf(weights)
-            for value in _array_to_pylist(values):
-                if _is_missing(value):
-                    out.append(None)
-                    continue
-                bucket = derive_index(
-                    job_seed, namespace, _canonicalize_source(value), pool_size=_WEIGHTED_CDF_RES
-                )
-                cat_idx = bisect.bisect_right(cdf, bucket)
-                if cat_idx >= len(categories):
-                    cat_idx = len(categories) - 1
-                out.append(categories[cat_idx])
+        cdf = None if weights is None else _build_cdf(weights)
+        out = keyed_category_picks(job_seed, namespace, _array_to_pylist(values), categories, cdf)
         return pa.array(out, from_pandas=True)
     except BaseException:
         del job_seed

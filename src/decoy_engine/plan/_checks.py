@@ -162,7 +162,10 @@ def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) 
             if pool_size is None or distinct is None:
                 continue
             if keyed_set_exceeds_pool(
-                col_entry.get("cardinality_mode", "reuse"), col_entry.get("scale"), distinct, pool_size
+                col_entry.get("cardinality_mode", "reuse"),
+                col_entry.get("scale"),
+                distinct,
+                pool_size,
             ):
                 raise PlanCompileError(
                     code=reasons.runtime.UNIQUENESS_IMPOSSIBLE,

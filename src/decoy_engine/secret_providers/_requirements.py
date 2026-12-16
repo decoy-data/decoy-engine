@@ -231,6 +231,8 @@ def _child_is_keyed(child: NestedChild) -> bool:
     return (
         child.strategy == "nested"
         or child.strategy in ALWAYS_KEYED_STRATEGIES
+        # A faker or categorical child draws by source value, as a top-level rule does.
+        or value_keyed.is_always_value_keyed({"strategy": child.strategy})
         or child_det
         or (child.strategy == "formula" and formula_config_draws(child_cfg))
         or (

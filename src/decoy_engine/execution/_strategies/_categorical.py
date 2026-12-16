@@ -64,7 +64,7 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._positional_keys import row_positions, rule_bound_namespace
 from decoy_engine.generation.pool import derive_positional_indices
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 
@@ -225,6 +225,36 @@ def _positional_picks(
     return out
 
 
+def keyed_category_picks(
+    mask_key: bytes,
+    namespace: str,
+    values: Sequence[Any],
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+) -> list[object]:
+    """One category per value, drawn from the value's `faker_key_bytes` and the mask key; null
+    stays null. The one keyed pick, shared by the resident handler and the out-of-core operator.
+    `cdf=None` is the uniform draw."""
+    out: list[object] = []
+    for value in values:
+        if pd.isna(value):
+            out.append(None)
+        elif cdf is None:
+            out.append(
+                categories[
+                    derive_index(
+                        mask_key, namespace, faker_key_bytes(value), pool_size=len(categories)
+                    )
+                ]
+            )
+        else:
+            bucket = derive_index(
+                mask_key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
+            )
+            out.append(_weighted_pick(categories, cdf, bucket))
+    return out
+
+
 class CategoricalStrategyHandler:
     """Remap a column onto a fixed category pool (derive_index-keyed)."""
 
@@ -329,32 +359,7 @@ class CategoricalStrategyHandler:
             )
             df[column] = picks
             return df, []
-        # Deterministic keys on the canonical source value.
-        out: list[object] = []
-        for i, value in enumerate(source):
-            if na_mask[i]:
-                out.append(None)
-                continue
-            if cdf is None:
-                # Uniform path -- V1 byte identity for the deterministic mode.
-                out.append(
-                    categories[
-                        derive_index(
-                            ctx.mask_key,
-                            plan.namespace,
-                            _canonicalize_source(value),
-                            pool_size=len(categories),
-                        )
-                    ]
-                )
-                continue
-            bucket = derive_index(
-                ctx.mask_key,
-                plan.namespace,
-                _canonicalize_source(value),
-                pool_size=_WEIGHTED_CDF_RES,
-            )
-            out.append(_weighted_pick(categories, cdf, bucket))
-
+        # Value-keyed: every rule draws from the source value and the mask key.
+        out = keyed_category_picks(ctx.mask_key, plan.namespace, list(source), categories, cdf)
         df[column] = out
         return df, []

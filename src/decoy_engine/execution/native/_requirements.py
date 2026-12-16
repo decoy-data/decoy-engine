@@ -195,11 +195,28 @@ def faker_pool_precondition_met_seed(seed: ColumnSeed) -> bool:
     The sequential route admits a column from its bare seed (no WorkNode, so no `plan_slice`),
     and the chunked route reaches the same predicate through the node wrapper above, so one
     definition gates both routes."""
-    if not seed.deterministic:
-        return False
-    if seed.cardinality_mode not in _PARTITION_INDEPENDENT_CARDINALITY_MODES:
-        return False
-    return bool(seed.namespace)
+    return keyed_reuse_pick_met(
+        deterministic=seed.deterministic,
+        cardinality_mode=seed.cardinality_mode,
+        namespace=seed.namespace,
+    )
+
+
+def keyed_reuse_pick_met(
+    *, deterministic: bool, cardinality_mode: str, namespace: str | None
+) -> bool:
+    """The one predicate for a lane that runs the keyed `reuse` pick (`derive_index` into the pool,
+    collisions allowed): a value-keyed faker, in a mode a partition cannot change, with a namespace.
+
+    `unique`, `match_source_cardinality` and scale need the whole set of distinct values, so no
+    lane but the whole-frame handler may run them; mode membership lives here and nowhere else.
+    `ColumnSeed` and config entries both ask this, so a lane cannot admit a set-level mode by
+    reading the flag alone."""
+    return (
+        deterministic
+        and cardinality_mode in _PARTITION_INDEPENDENT_CARDINALITY_MODES
+        and bool(namespace)
+    )
 
 
 def native_pool_rejection(node: Any, name: str, strategy: str) -> str | None:

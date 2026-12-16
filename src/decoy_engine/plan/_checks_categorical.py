@@ -14,11 +14,8 @@ resampled from the string, not the configured category set. This module
 rejects that shape at compile time. The handlers additionally raise
 `StrategyError` on the same shape as a defense-in-depth backstop.
 
-`from_profile: true` is exempted (matches the Sprint 13 guide D5): when set,
-the authoring layer is responsible for resolving real categories from the
-column's profile before the engine ever sees the config; the engine does not
-perform that resolution itself, so it must not reject a from_profile column
-for having no explicit categories.
+`from_profile: true` is refused (MASK-VALUE-KEYED): a masking rule draws from categories fixed
+in the rule, never from the other source values.
 
 This module exports exactly one function: `check_categorical_categories`.
 """
@@ -46,11 +43,7 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
        execution time; surfacing it at compile time gives the same signal
        before a run starts. Raises `categorical_categories_missing`.
 
-    Neither check applies when `from_profile` is truthy: that flag signals
-    the authoring layer resolves real categories from the profile before
-    the engine sees the config (Sprint 13 guide D5); the engine performs no
-    such resolution itself, so it must not reject a from_profile column for
-    lacking explicit categories.
+    A truthy `from_profile` is refused first, under `categorical_categories_missing`.
 
     Config-only (no profile, no source data): safe to run in both compile
     branches and in `run_config_only_checks`. Validation never mutates
@@ -79,7 +72,17 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
                 pc = {}
 
             if pc.get("from_profile"):
-                continue  # authoring layer resolves categories; engine does not
+                # A masking rule draws from categories fixed in the rule; deriving them (and
+                # weights) from the other source values would key the draw on the data around it.
+                raise PlanCompileError(
+                    code=reasons.plan.CATEGORICAL_CATEGORIES_MISSING,
+                    path=f"tables.{table_name}.columns.{col_name}.provider_config.from_profile",
+                    message=(
+                        f"categorical column {col_name!r} in table {table_name!r} sets "
+                        "'from_profile: true'. A masking categorical rule needs a fixed "
+                        "'categories' list (and 'weights' if wanted) written in the rule."
+                    ),
+                )
 
             categories = pc.get("categories")
 
@@ -104,8 +107,6 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
                     path=f"tables.{table_name}.columns.{col_name}.provider_config.categories",
                     message=(
                         f"categorical column {col_name!r} in table {table_name!r} has "
-                        "no categories. Provide a non-empty 'categories' list, or set "
-                        "'from_profile: true' to derive categories from the source "
-                        "column's profile."
+                        "no categories. Provide a non-empty 'categories' list."
                     ),
                 )
