@@ -130,9 +130,19 @@ def test_unknown_kinds_are_refused() -> None:
         _build("not a case")
 
 
-def test_sequential_priced_case_has_no_code_yet() -> None:
+def test_at_11_the_sequential_priced_case_gets_its_code_and_three_integers() -> None:
+    code = getattr(reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded")
+    err = _build(PricedCapacity(1, 1, 3, 4, "sequential"), ooc=None)
+    assert isinstance(err, ExecutionError)
+    assert err.code == code
+    assert err.message == (
+        f"{_summary(code)} The lower bound is 1 bytes, the budget is 3 bytes and the host limit "
+        "is 4 bytes. Run on a machine with more memory, or reduce the job size."
+    )
+    assert err.__cause__ is None
+    assert err.__context__ is None
     with pytest.raises(TypeError):
-        _build(PricedCapacity(1, 1, 1, 1, "sequential"))
+        ExecutionError(code=code, message="built outside the factory")
 
 
 @pytest.mark.parametrize(

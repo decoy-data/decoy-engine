@@ -560,11 +560,23 @@ def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(
     asked: list[str] = []
     monkeypatch.setattr(rf, "kill_ceiling", lambda: asked.append("asked") or 1)
     run_pipeline(cfg, {"t": table}, execution_mode="full_frame", **KW)
+    # A linked `auto` job routes to `sequential`, which asks the ceiling once for its own check
+    # (M3). The no-FK pre-transform and resident-fit checks never price it.
+    gathered: list[str] = []
+    real_gather = rf.gather_resident_fit
+    monkeypatch.setattr(
+        rf, "gather_resident_fit", lambda *a, **k: gathered.append("gathered") or real_gather(*a, **k)
+    )
     fk_cfg, tables = _fk_job(
         tmp_path, parent_transforms=[{"op": "filter", "expression": "id != ''"}]
     )
+    fk_asked: list[str] = []
+    monkeypatch.setattr(rf, "kill_ceiling", lambda: fk_asked.append("asked") or 10**15)
     run_pipeline(fk_cfg, tables, **KW)
     assert asked == []
+    assert gathered == []
+    assert fk_asked == ["asked"]
+    monkeypatch.setattr(rf, "kill_ceiling", lambda: asked.append("asked") or 1)
 
     # The same transform job under `auto` does ask for the ceiling (here it refuses).
     with pytest.raises(ExecutionError):
