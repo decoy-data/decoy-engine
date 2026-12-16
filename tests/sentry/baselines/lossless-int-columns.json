@@ -20,6 +20,9 @@
   "lossless_int_columns::execution/_sequential.py::run_sequential": {
    "reason": "existing entry of defects/test_lossless_int_columns.py, registered when the baseline scan found it unregistered; may only shrink"
   },
+  "lossless_int_columns::execution/pipeline/_sequential_fit.py::gather_sequential_fit": {
+   "reason": "owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST: sequential pricing reads the set run_sequential converts"
+  },
   "lossless_int_columns_from_config::execution/_unified_slice_admission.py::cheap_admission": {
    "reason": "existing entry of defects/test_lossless_int_columns.py, registered when the baseline scan found it unregistered; may only shrink"
   },

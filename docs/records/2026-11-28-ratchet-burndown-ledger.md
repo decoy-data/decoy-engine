@@ -27,7 +27,7 @@ Rules for every slice that uses this ledger:
 |---|---|---|---|---|---|
 | private-file-sinks | 17 | `open_private`, `precreate_private` (`execution/out_of_core/_scratch.py`), `write_private` (`fileaccess/_private.py`) | 14 | BD-E1 | RATCHET-BURNDOWN |
 | table-kind-truth-tests | 26 modules (41 inline tests) | `generate_columns_of` (`config/_tables.py:485`) | 1 module: `config/_tables.py` | BD-E3 | RATCHET-BURNDOWN |
-| lossless-int-columns | 17 | `lossless_int_columns`, `to_pandas_fk_safe` | 16 | BD-E2 | RATCHET-BURNDOWN |
+| lossless-int-columns | 17 | `lossless_int_columns`, `to_pandas_fk_safe` | 17 | BD-E2 | RATCHET-BURNDOWN |
 
 Reasons:
 
@@ -177,3 +177,7 @@ above its current count of 17.
 2026-11-30, BD-E2: lossless-int-columns target 5 -> 16. No existing caller can act as the
 ingestion helper without a new key or a change in FK lane bytes; one Faker planner entry burns by
 taking the `when:` planner's set.
+
+2026-12-16, MEMLIMIT-M3-ALLOWLIST: lossless-int-columns target 16 -> 17. One row, for
+`gather_sequential_fit` in `execution/pipeline/_sequential_fit.py`, which prices the set that
+`run_sequential` converts (owner 2026-12-16).
