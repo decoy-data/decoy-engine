@@ -29,6 +29,7 @@ from decoy_engine.execution import _pipeline_route_exec, run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_budget
 from decoy_engine.execution.pipeline import _resident_fit as rf
+from decoy_engine.execution.pipeline import _sequential_fit as sf
 from decoy_engine.execution.pipeline._resident_bytes import (
     input_bytes,
     lazy_spec,
@@ -117,9 +118,7 @@ def _spy_sequential(monkeypatch: pytest.MonkeyPatch, run: _Run) -> None:
     monkeypatch.setattr(_pipeline_route_exec, "run_sequential", spy)
 
 
-def _go(
-    monkeypatch: pytest.MonkeyPatch, cfg: Any, sources: Any, **extra: Any
-) -> tuple[Any, _Run]:
+def _go(monkeypatch: pytest.MonkeyPatch, cfg: Any, sources: Any, **extra: Any) -> tuple[Any, _Run]:
     run = _Run()
     _spy_sequential(monkeypatch, run)
     result = run_pipeline(cfg, sources, progress=CallbackSink(run.events.append), **KW, **extra)
@@ -241,13 +240,13 @@ def test_at_6_the_largest_table_decides_not_the_sum_of_every_table(
     }
     # One table at a time: its read bytes plus its own pandas copy, 16 bytes a row.
     _ceiling(monkeypatch, 480)
-    fit = rf.gather_sequential_fit(_ctx(sources))
+    fit = sf.gather_sequential_fit(_ctx(sources))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
     assert fit.lower_bound_bytes == 480
     assert fit.code == UNVERIFIED
     _ceiling(monkeypatch, 479)
-    over = rf.gather_sequential_fit(_ctx(sources))
+    over = sf.gather_sequential_fit(_ctx(sources))
     assert over is not None
     assert over.verdict == rf.INSUFFICIENT
     assert over.code == REFUSED
@@ -279,7 +278,7 @@ def test_at_6b_a_csv_table_with_cached_facts_is_priced_without_a_pass(
     facts = source.footer_facts()
     spy = _PassSpy(monkeypatch)
     _ceiling(monkeypatch, 1 << 40)
-    fit = rf.gather_sequential_fit(_ctx({"t": source}))
+    fit = sf.gather_sequential_fit(_ctx({"t": source}))
     assert spy.tables == []
     assert fit is not None
     expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=True)])
@@ -295,7 +294,7 @@ def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
     resident = pa.table({"k": pa.array([1, 2, 3], pa.int64())})
     spy = _PassSpy(monkeypatch)
     _ceiling(monkeypatch, 1 << 40)
-    fit = rf.gather_sequential_fit(_ctx({"t": source, "r": resident}))
+    fit = sf.gather_sequential_fit(_ctx({"t": source, "r": resident}))
     assert spy.tables == []
     assert fit is not None
     # The resident table is a target with its pandas copy; the unread CSV adds nothing.
@@ -327,7 +326,7 @@ def test_at_6e_shared_arrow_payload_adds_no_pandas_term(
     input_floor = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=False)])
     assert input_floor == 40 * 8
     _ceiling(monkeypatch, input_floor)
-    fit = rf.gather_sequential_fit(_ctx({"s": source}))
+    fit = sf.gather_sequential_fit(_ctx({"s": source}))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
     assert fit.lower_bound_bytes == input_floor
@@ -340,12 +339,12 @@ def test_at_6e_a_declared_cast_target_keeps_its_input_and_omits_its_pandas_copy(
     declared = SimpleNamespace(columns=(SimpleNamespace(table="t", column="v"),))
     resident_input = input_bytes([resident_spec(table, charge_pandas=False)])
     _ceiling(monkeypatch, resident_input)
-    fit = rf.gather_sequential_fit(_ctx({"t": table}, declared=declared))
+    fit = sf.gather_sequential_fit(_ctx({"t": table}, declared=declared))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
     assert fit.lower_bound_bytes == resident_input
     # The same job with no declared cast is priced with its copy and is refused.
-    refused = rf.gather_sequential_fit(_ctx({"t": table}))
+    refused = sf.gather_sequential_fit(_ctx({"t": table}))
     assert refused is not None
     assert refused.verdict == rf.INSUFFICIENT
 
@@ -374,9 +373,7 @@ def test_at_8_a_forced_sequential_run_is_never_priced(
     cfg, _lazy = _job(tmp_path, data)
     _ceiling(monkeypatch, 1)
     gathered: list[str] = []
-    monkeypatch.setattr(
-        rf, "gather_sequential_fit", lambda ctx: gathered.append("gathered"), raising=False
-    )
+    monkeypatch.setattr(sf, "gather_sequential_fit", lambda ctx: gathered.append("gathered"))
     result, run = _go(monkeypatch, cfg, data, execution_mode="sequential")
     assert set(result.outputs) == set(data)
     assert run.notices() == []
@@ -416,7 +413,7 @@ def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_panda
         loader=lambda name: small,
         prepared=frozenset({"small"}),
     )
-    fit = rf.gather_sequential_fit(ctx)
+    fit = sf.gather_sequential_fit(ctx)
     assert fit is not None
     expected = lower_bound_bytes(
         [
@@ -508,7 +505,7 @@ def test_at_13_the_sequential_gather_never_proves_a_fit(sizes: list[int], kill: 
     tables = {f"t{i}": _int_table(n) for i, n in enumerate(sizes)}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(rf, "kill_ceiling", lambda: kill)
-        fit = rf.gather_sequential_fit(_ctx(tables))
+        fit = sf.gather_sequential_fit(_ctx(tables))
     assert fit is not None
     assert fit.verdict in (rf.UNKNOWN, rf.INSUFFICIENT)
     assert (fit.verdict == rf.INSUFFICIENT) == (fit.lower_bound_bytes > kill)
@@ -530,7 +527,7 @@ def test_c_2_a_forced_full_frame_or_out_of_core_linked_run_is_not_priced(
         gathered.append("gathered")
         raise AssertionError("a job off the sequential route is priced")
 
-    monkeypatch.setattr(rf, "gather_sequential_fit", fail_on_call, raising=False)
+    monkeypatch.setattr(sf, "gather_sequential_fit", fail_on_call)
     run_pipeline(cfg, data, execution_mode="full_frame", engine_version="m3-test")
     run_pipeline(cfg, data, engine_version="m3-test", out_of_core_threshold_rows=1)
     assert gathered == []

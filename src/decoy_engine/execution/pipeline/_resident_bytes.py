@@ -13,7 +13,7 @@ string-like cell).
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import pyarrow as pa
@@ -174,6 +174,32 @@ def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
     """`input_bytes + pandas_bytes` over `specs`. The one formula; callers do not re-derive it."""
     materialized = tuple(specs)
     return input_bytes(materialized) + pandas_bytes(materialized)
+
+
+def serial_floor(
+    resident: Mapping[str, TableBytesSpec], targets: Mapping[str, TableBytesSpec | None]
+) -> int:
+    """The peak of a serial loop that holds every resident input and one table's pandas copy.
+
+    `resident` are the tables held for the whole run, priced as input only. Each target is
+    converted in turn: a resident target is charged its own pandas copy, a target absent from
+    `resident` (a lazy table) adds its given spec. The floor is the largest of those peaks, or
+    the resident input alone when there is no target.
+    """
+    held = tuple(dataclasses.replace(s, charge_pandas=False) for s in resident.values())
+    peaks = [
+        lower_bound_bytes(
+            (
+                *(
+                    dataclasses.replace(spec, charge_pandas=True) if name == target else spec
+                    for name, spec in zip(resident, held, strict=True)
+                ),
+                *(() if target in resident or lazy is None else (lazy,)),
+            )
+        )
+        for target, lazy in targets.items()
+    ]
+    return max(peaks, default=lower_bound_bytes(held))
 
 
 def _lazy_input_bytes(rows: int, schema: pa.Schema) -> int:

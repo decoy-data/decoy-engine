@@ -33,6 +33,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     lazy_spec,
     lower_bound_bytes,
     resident_spec,
+    serial_floor,
 )
 from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, LazySource
 
@@ -71,6 +72,22 @@ class ResidentFit:
 
 
 @dataclass(frozen=True)
+class FitCodes:
+    """The two registered codes a lower-bound refusal and an unverified verdict carry."""
+
+    refused: str
+    unknown: str
+
+
+NONFK_CODES: Final = FitCodes(
+    reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, reasons.route.NONFK_FULL_FRAME_UNVERIFIED
+)
+SEQUENTIAL_CODES: Final = FitCodes(
+    reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED, reasons.route.FK_SEQUENTIAL_FIT_UNVERIFIED
+)
+
+
+@dataclass(frozen=True)
 class ProbeFacts:
     """What a two-point probe measured: `None` when it could not give a number."""
 
@@ -95,6 +112,7 @@ class ResidentFitFacts:
     complete: bool = True
     probe_applicable: bool = False
     probe: ProbeFacts | None = None
+    codes: FitCodes = NONFK_CODES
 
 
 def admission_ceiling_bytes(kill_ceiling_bytes: int) -> int:
@@ -132,13 +150,11 @@ def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
     ):
         return verdict(FIT, reasons.route.NONFK_FULL_FRAME_FITS, static)
     if lb > kill:
-        return verdict(INSUFFICIENT, reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, lb)
+        return verdict(INSUFFICIENT, facts.codes.refused, lb)
     measured = facts.probe.estimated_bytes if facts.probe is not None else None
     if facts.probe is not None and measured is not None:
         if measured > kill * (1 + band):
-            return verdict(
-                INSUFFICIENT, reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, measured
-            )
+            return verdict(INSUFFICIENT, facts.codes.refused, measured)
         if (
             facts.complete
             and not facts.probe.uniqueness_risk
@@ -147,7 +163,7 @@ def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
             and measured * (1 + band) < admit
         ):
             return verdict(FIT, reasons.route.NONFK_FULL_FRAME_PROBE_FITS, measured)
-    return verdict(UNKNOWN, reasons.route.NONFK_FULL_FRAME_UNVERIFIED, measured or static or 0)
+    return verdict(UNKNOWN, facts.codes.unknown, measured or static or 0)
 
 
 def require_resident_fit(fit: ResidentFit) -> None:
@@ -198,7 +214,12 @@ def store_resident_fit(
     The pre-transform verdict (a bound that fell in `[A, H]`) caps a fit at `UNKNOWN`; on a route
     this check does not price, it is carried on its own.
     """
+    from decoy_engine.execution.pipeline import _sequential_fit as sequential_fit
+
     pre_transform = ctx.prepared.pre_transform_fit
+    if sequential_fit.in_scope(ctx, decision):
+        sequential_fit.price(ctx, decision)
+        return decision
     if not _in_scope(ctx, decision):
         return (
             decision
@@ -258,7 +279,7 @@ def check_pre_read(
     specs: list[TableBytesSpec] = []
     for name in sorted(tables):
         source = sources.get(name)
-        footer = _footer_or_none(source) if isinstance(source, LazySource) else None
+        footer = footer_or_none(source) if isinstance(source, LazySource) else None
         if footer is not None:
             specs.append(lazy_spec(*footer, charge_pandas=False))
     if specs:
@@ -295,13 +316,7 @@ def check_pre_transform(
     kill = kill_ceiling_bytes if kill_ceiling_bytes is not None else kill_ceiling()
     if kill is None:
         return None
-    bound = max(
-        lower_bound_bytes(
-            dataclasses.replace(spec, charge_pandas=name == target)
-            for name, spec in resident.items()
-        )
-        for target in targets
-    )
+    bound = serial_floor(resident, dict.fromkeys(targets))
     # No static estimate exists yet. Zero lets the ladder answer `FIT` for a bound under `A`,
     # which here only means "this check constrains nothing".
     fit = _lower_bound_verdict(bound, kill, len(targets), static_estimate_bytes=0)
@@ -398,7 +413,7 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         if isinstance(source, pa.Table):
             specs.append(resident_spec(source))
         elif isinstance(source, LazySource):
-            footer = _footer_or_none(source)
+            footer = footer_or_none(source)
             if footer is None:
                 complete = False
             else:
@@ -408,7 +423,7 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
     return _PricedTables(tuple(specs), complete)
 
 
-def _footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
+def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
     # A footer that cannot be read leaves the table unpriced; the whole read later raises its
     # own coded error, so nothing is hidden by declining to price it here.
     try:

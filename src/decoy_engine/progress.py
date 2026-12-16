@@ -293,8 +293,17 @@ class ProgressChannel:
             )
         )
 
-    def warning(self, code: str, *, table: str | None = None, column: str | None = None) -> None:
-        self.emit(WarningEvent(code, table=table, column=column, object_ref=_ident(table)))
+    def warning(
+        self,
+        code: str,
+        *,
+        table: str | None = None,
+        column: str | None = None,
+        reason: ReasonRecord | None = None,
+    ) -> None:
+        self.emit(
+            WarningEvent(code, table=table, column=column, object_ref=_ident(table), reason=reason)
+        )
 
     # -- owner reports (retry / checkpoint) ------------------------------------
     def retry_report(

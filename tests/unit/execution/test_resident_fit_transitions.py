@@ -565,7 +565,9 @@ def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(
     gathered: list[str] = []
     real_gather = rf.gather_resident_fit
     monkeypatch.setattr(
-        rf, "gather_resident_fit", lambda *a, **k: gathered.append("gathered") or real_gather(*a, **k)
+        rf,
+        "gather_resident_fit",
+        lambda *a, **k: gathered.append("gathered") or real_gather(*a, **k),
     )
     fk_cfg, tables = _fk_job(
         tmp_path, parent_transforms=[{"op": "filter", "expression": "id != ''"}]

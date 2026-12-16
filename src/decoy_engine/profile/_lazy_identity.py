@@ -66,10 +66,15 @@ class LazyFileIdentity:
         """Routing calls this several times, so the snapshot is reused while a single stat says
         the file is the one it describes; otherwise one pass refreshes it. Nothing else
         refreshes the snapshot."""
+        return self.cached_facts() or self._count_pass()
+
+    def cached_facts(self) -> FooterFacts | None:
+        """The snapshot when one stat says the file is the one it describes, else `None`. It
+        never runs a counting pass, so a caller that must not read the file can ask."""
         if "facts" in self._seen and self._identity() == self._seen["identity"]:
             facts: FooterFacts = self._seen["facts"]
             return facts
-        return self._count_pass()
+        return None
 
     def _count_pass(self) -> FooterFacts:
         """`_measure()` between two identity reads."""

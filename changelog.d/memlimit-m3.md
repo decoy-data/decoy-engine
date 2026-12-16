@@ -1,0 +1,3 @@
+### Added (memory check for linked jobs on the sequential route, MEMLIMIT-REFUSE M3, 2026-12-16)
+
+A linked job that `execution_mode="auto"` sends to the sequential route is now priced before the first table is masked. When the lowest memory it can need is above the host or cgroup limit, the run stops with the new code `runtime/fk_sequential_capacity_exceeded` (exit 5) before any output opens. Otherwise it runs, and the progress channel gets one warning with the new code `route/fk_sequential_fit_unverified`. The warning carries three counts: `lower_bound_bytes`, `budget_bytes` and `host_limit_bytes`. A forced `execution_mode="sequential"` is not priced. Routes, plan hashes and output bytes do not change.

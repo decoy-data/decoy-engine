@@ -12,6 +12,7 @@ from decoy_engine import reasons
 # keep its own copy that drifts when an engine route adds a refusal.
 CAPACITY_REASON_CODES: frozenset[str] = frozenset(
     {
+        reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
         reasons.runtime.GENERATION_BUDGET_EXCEEDED,
         reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED,
         reasons.runtime.OUT_OF_CORE_INSUFFICIENT_MEMORY,

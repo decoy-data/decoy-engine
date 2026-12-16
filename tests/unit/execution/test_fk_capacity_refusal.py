@@ -131,7 +131,9 @@ def test_unknown_kinds_are_refused() -> None:
 
 
 def test_at_11_the_sequential_priced_case_gets_its_code_and_three_integers() -> None:
-    code = getattr(reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded")
+    code = getattr(
+        reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded"
+    )
     err = _build(PricedCapacity(1, 1, 3, 4, "sequential"), ooc=None)
     assert isinstance(err, ExecutionError)
     assert err.code == code
