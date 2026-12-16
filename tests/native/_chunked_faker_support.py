@@ -18,6 +18,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.generation.pool import PoolBuilder, ValuePool
@@ -150,12 +151,14 @@ def pool_of(
 ) -> ValuePool:
     """The pool both routes build: CONFIGURED namespace, `job_seed`, never the selection one."""
     builder = PoolBuilder(get_default_registry())
-    size, locale, build_config, _ = resolve_faker_pool_identity(
+    size, locale, build_config, _, _ = resolve_faker_pool_identity(
         builder=builder,
         provider=provider,
         plan_pool_size=POOL_SIZE,
         namespace=namespace,
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed),
+        deterministic=False,
         cfg={},
     )
     return builder.build(
@@ -215,8 +218,12 @@ def seed_of(namespace: str | None, *, deterministic: bool = False, mode: str = "
     )
 
 
-def oracle_pool_for(seed: Any, job_seed: bytes) -> ValuePool:
-    """The pool the oracle handler itself builds and caches for `seed`."""
+def oracle_pool_for(seed: Any, job_seed: bytes, mask_key: bytes | None = None) -> ValuePool:
+    """The pool the oracle handler itself builds and caches for `seed`.
+
+    A deterministic seed keys its pool on the mask key, so a caller that runs the engine under
+    a distinct mask key passes it here; the default is the job seed.
+    """
     import pandas as pd
 
     from decoy_engine.execution._adapter import StrategyContext
@@ -231,7 +238,7 @@ def oracle_pool_for(seed: Any, job_seed: bytes) -> ValuePool:
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=NamespaceRegistry(bindings=()),
         job_seed=job_seed,
-        mask_key=job_seed,
+        mask_key=job_seed if mask_key is None else mask_key,
         current_table=TABLE,
         row_offset=0,
     )

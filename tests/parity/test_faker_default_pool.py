@@ -19,6 +19,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import _conditional_admission_failures
 from decoy_engine.execution._errors import ExecutionError
@@ -568,6 +569,7 @@ def _context(plan: Any) -> OocFakerPoolContext:
     return OocFakerPoolContext(
         registry=get_default_registry(),
         job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
         max_pool_bytes=1 << 40,
     )
 
@@ -660,6 +662,7 @@ def test_w1_reserved_bytes_are_the_sum_of_the_measured_pools(tmp_path: Path) -> 
     pool = OocFakerPoolContext(
         registry=registry,
         job_seed=plan.seed_envelope.job_seed,
+        key_box=OpaqueBox(plan.seed_envelope.job_seed),
         max_pool_bytes=1 << 40,
         builder=Measuring(registry),
     )

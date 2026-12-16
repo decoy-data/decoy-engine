@@ -519,12 +519,15 @@ class TestFrozenThresholdProvenance:
         # protocol bump reshuffles the keyed faker pool draw, so the observed
         # baseline moves; the formula and MARGIN are unchanged. See the
         # ORACLE_* provenance note in `_pool_quality.py` for the v6 values.
-        assert COLLISION_RATE_THRESHOLD["FIRST"] == pytest.approx(0.6730)
-        assert COLLISION_RATE_THRESHOLD["LAST"] == pytest.approx(0.5708)
-        assert COLLISION_RATE_THRESHOLD["MAIDEN"] == pytest.approx(0.3561)
-        assert POOL_DUPLICATE_RATE_THRESHOLD["FIRST"] == pytest.approx(0.9549)
-        assert POOL_DUPLICATE_RATE_THRESHOLD["LAST"] == pytest.approx(0.9220)
-        assert POOL_DUPLICATE_RATE_THRESHOLD["MAIDEN"] == pytest.approx(0.9214)
+        # S1b (MASK-VALUE-KEYED, 2026-12-14) builds value-keyed pools from the
+        # mask key, so the oracle rates were re-measured for the fixed gate key
+        # (owner-approved 2026-12-15); the formula and MARGIN are unchanged.
+        assert COLLISION_RATE_THRESHOLD["FIRST"] == pytest.approx(0.6720)
+        assert COLLISION_RATE_THRESHOLD["LAST"] == pytest.approx(0.5992)
+        assert COLLISION_RATE_THRESHOLD["MAIDEN"] == pytest.approx(0.3367)
+        assert POOL_DUPLICATE_RATE_THRESHOLD["FIRST"] == pytest.approx(0.9542)
+        assert POOL_DUPLICATE_RATE_THRESHOLD["LAST"] == pytest.approx(0.9216)
+        assert POOL_DUPLICATE_RATE_THRESHOLD["MAIDEN"] == pytest.approx(0.9216)
 
 
 class TestUnrecognizedObligationAndColumn:

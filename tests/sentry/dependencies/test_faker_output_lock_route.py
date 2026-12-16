@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine._opaque import OpaqueBox
 from tests.sentry.dependencies._faker_lock_lists import EXPECTED_RAISES, EXPECTED_UNSTABLE
 from tests.sentry.dependencies._faker_output_lock_support import (
     TOOL_DIR,
@@ -221,12 +222,14 @@ def test_the_default_mask_pool_is_ten_thousand_values() -> None:
     registry = access.default_registry()
     builder = access.PoolBuilder(registry)
     for provider in route_cells.mask_pool_providers(registry, access, "en_US"):
-        size, _loc, _cfg, _identity = access.resolve_faker_pool_identity(
+        size, _loc, _cfg, _identity, _seed = access.resolve_faker_pool_identity(
             builder=builder,
             provider=provider,
             plan_pool_size=None,
             namespace=None,
             job_seed=route_cells.MASK_JOB_SEED,
+            key_box=OpaqueBox(route_cells.MASK_JOB_SEED),
+            deterministic=False,
             cfg={"locale": "en_US"},
         )
         assert size == 10_000, f"{provider}: default masking pool is {size}"

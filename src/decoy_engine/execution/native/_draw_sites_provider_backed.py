@@ -33,7 +33,7 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         provider_version=_V6,
         notes=(
             "The masking 'faker' strategy, deterministic selection: the draw is the pool SELECTION "
-            "(gen.pool_deterministic); the pool BUILD is gen.pool_build_faker, on job_seed. "
+            "(gen.pool_deterministic); the pool BUILD is gen.pool_build_faker_keyed, from the mask key. "
             "Non-deterministic reuse is mask.faker_nondeterministic; its other modes are "
             "whole-column numpy draws. Native (2.3): derive_index_batch per chunk."
         ),
@@ -67,8 +67,34 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
             "(providers_v2/mimesis/_adapter.py:167)."
         ),
         mirror_call_sites=(
+            "generation/pool/_builder.py::_derive_pool_seed",
             "providers_v2/_faker_adapter.py::FakerAdapter.generate_batch",
             "providers_v2/mimesis/_adapter.py::MimesisAdapter._generic",
+        ),
+    ),
+    # -- Generation: keyed Faker value-pool build (mask-key seed) ------------
+    DrawSite(
+        draw_site_id="gen.pool_build_faker_keyed",
+        family="faker_seed_instance",
+        call_site="generation/pool/_builder.py::mask_key_build_seed",
+        entropy_root="mask_key",
+        seed_derivation=(
+            "pool_seed = derive(mask_key, 'faker/pool-build', b'')[:8]  # mask_key_build_seed"
+        ),
+        api_operation="adapter.generate_batch(spec=ProviderSpec(seed=pool_seed))",
+        call_shape="build 'size' fresh values via a pool_seed-seeded Faker/provider batch",
+        consumes_variable_draws=True,
+        identity="none",
+        null_draw_behavior="build-time; the pool is filled before any output row is drawn",
+        partitionable=True,
+        config_fingerprint_source="PoolBuilder.identity_for(provider, seed, locale, config, namespace)",
+        provider_version=f"{_V6} (pool_seed via derive); Faker/provider adapter",
+        notes=(
+            "The pool build of a value-keyed rule (deterministic selection). The build seed is "
+            "one fixed derivation of the mask key, shared by every namespace, so "
+            "global_settings.seed never moves a value-keyed output. Any other rule builds under "
+            "gen.pool_build_faker, from job_seed. The physical seeding is the adapters' "
+            "(mirrored by gen.pool_build_faker)."
         ),
     ),
     # -- Providers_v2: synthetic-identifier adapters -------------------------
