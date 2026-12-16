@@ -636,3 +636,92 @@ def test_an_unlisted_function_calling_the_entry_breaks_rule_3(tmp_path: Path) ->
         lambda t: t + "\n\ndef _unlisted(p):\n    return derive_positional_indices(p)\n",
     )
     assert any(p.startswith("rule 3") for p in aes_guard_problems(scratch, DRAW_SITES))
+
+
+# --------------------------------------------------------------------------
+# The keyed fake-pool build is its own mask-key-rooted row (MASK-VALUE-KEYED S1b).
+# --------------------------------------------------------------------------
+# The path-based checks above cannot tell the job-seeded build (`gen.pool_build_faker`) from the
+# mask-key build: both live in `_builder.py`, so a change that moved the keyed build back onto
+# `job_seed` would still pass under the job-seeded row. This guard reads the two functions.
+_KEYED_BUILD_ID = "gen.pool_build_faker_keyed"
+_BUILDER = "generation/pool/_builder.py"
+_KEYED_BUILD_REF = f"{_BUILDER}::mask_key_build_seed"
+
+
+def _derive_callers(package_dir: Path, rel: str) -> set[str]:
+    tree = ast.parse((package_dir / rel).read_text(encoding="utf-8"))
+    callers: set[str] = set()
+    for qualified, node in _functions(tree):
+        for call in ast.walk(node):
+            if (
+                isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id == "derive"
+            ):
+                callers.add(qualified)
+    return callers
+
+
+def _inventoried_functions(sites: Iterable[DrawSite], rel: str) -> set[str]:
+    """Every function of `rel` that an inventory row names, as its call site or a mirror."""
+    refs = (parse_call_site(r) for s in sites for r in (s.call_site, *s.mirror_call_sites))
+    return {ref.qualified for ref in refs if ref.path == rel}
+
+
+def keyed_build_problems(package_dir: Path, sites: Iterable[DrawSite]) -> list[str]:
+    sites = list(sites)
+    found: list[str] = []
+    rows = [s for s in sites if s.draw_site_id == _KEYED_BUILD_ID]
+    if len(rows) != 1:
+        return [f"{_KEYED_BUILD_ID}: expected exactly one inventory row, found {len(rows)}"]
+    row = rows[0]
+    if row.entropy_root != "mask_key":
+        found.append(f"{_KEYED_BUILD_ID}: entropy_root is {row.entropy_root!r}, not 'mask_key'")
+    if row.call_site != _KEYED_BUILD_REF:
+        found.append(f"{_KEYED_BUILD_ID}: call_site is {row.call_site!r}, not {_KEYED_BUILD_REF}")
+    try:
+        body = call_site_function_source(package_dir, parse_call_site(_KEYED_BUILD_REF))
+    except LookupError as exc:
+        return [*found, f"{_KEYED_BUILD_ID}: {exc}"]
+    if "job_seed" in body or "key_box.item(0)" not in body:
+        found.append(f"{_KEYED_BUILD_ID}: the build seed no longer comes from the mask key holder")
+    extra = _derive_callers(package_dir, _BUILDER) - _inventoried_functions(sites, _BUILDER)
+    found += [f"{_BUILDER}::{name}: a derive call with no inventory row" for name in sorted(extra)]
+    chooser = call_site_function_source(
+        package_dir, parse_call_site("generation/pool/_identity.py::_build_seed")
+    )
+    if "mask_key_build_seed(key_box)" not in chooser:
+        found.append(
+            "generation/pool/_identity.py::_build_seed: keyed rules skip the mask key build"
+        )
+    return found
+
+
+def test_the_keyed_pool_build_has_a_mask_key_rooted_row() -> None:
+    assert keyed_build_problems(_PKG_DIR, DRAW_SITES) == []
+
+
+def test_the_keyed_build_taking_its_seed_from_job_seed_breaks_the_row(tmp_path: Path) -> None:
+    scratch = _mutated_package(
+        tmp_path,
+        _BUILDER,
+        lambda t: t.replace(
+            "derive(key_box.item(0), POOL_BUILD_LABEL", "derive(job_seed, POOL_BUILD_LABEL"
+        ),
+    )
+    assert any("mask key holder" in p for p in keyed_build_problems(scratch, DRAW_SITES))
+
+
+def test_an_unlisted_derive_in_the_pool_builder_breaks_the_row(tmp_path: Path) -> None:
+    scratch = _mutated_package(
+        tmp_path,
+        _BUILDER,
+        lambda t: t + "\n\ndef _unlisted(seed):\n    return derive(seed, 'x', b'')\n",
+    )
+    assert any("_unlisted" in p for p in keyed_build_problems(scratch, DRAW_SITES))
+
+
+def test_dropping_the_keyed_row_is_reported() -> None:
+    rest = [s for s in DRAW_SITES if s.draw_site_id != _KEYED_BUILD_ID]
+    assert keyed_build_problems(_PKG_DIR, rest)
