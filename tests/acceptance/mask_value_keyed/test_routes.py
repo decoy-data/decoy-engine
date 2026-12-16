@@ -121,3 +121,55 @@ def test_at18_set_level_modes_agree_with_the_whole_frame_map(
     expect(request, f"AT-18-{route}", case.id)
     assert _by_key(whole) == _by_key(other)
     assert len(set(other.values())) == len(set(keys))
+
+
+_AT18_NAMESPACE = "mvk_at18"
+_AT18_POOL = 64
+
+
+def _colliding_pair() -> tuple[str, str]:
+    """Two raw text keys whose home slot is the same slot of the 64-slot pool (scalar oracle)."""
+    from decoy_engine.determinism._derive import derive_index
+    from decoy_engine.generation.pool import faker_key_bytes
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+
+    mask_key = THROWAWAY_KEY_PROVIDER.mask_key()
+    seen: dict[int, str] = {}
+    for i in range(10_000):
+        key = f"Zq{i:04d}k"
+        slot = derive_index(mask_key, _AT18_NAMESPACE, faker_key_bytes(key), pool_size=_AT18_POOL)
+        if slot in seen:
+            return seen[slot], key
+        seen[slot] = key
+    raise AssertionError("no colliding pair in 10000 keys")
+
+
+def _pinned_pool(columns: list[dict[str, Any]]) -> None:
+    columns[1]["pool_size"] = _AT18_POOL
+    columns[1]["namespace"] = _AT18_NAMESPACE
+
+
+@pytest.mark.parametrize("route", ["whole", "chunked", "sequential", "out_of_core"])
+@pytest.mark.parametrize("case", case_params("U", "M"))
+def test_at18_two_keys_on_one_home_slot_deliver_two_values(
+    case: Case, route: str, request: pytest.FixtureRequest, tmp_path: Path
+):
+    """A lane that ran the `reuse` pick would give both keys the slot's one value."""
+    a, b = _colliding_pair()
+    delivered = _run(case, route, tmp_path, keys=[a, b, a, b], mutate=_pinned_pool)
+    if delivered is None:
+        return  # the documented decline of this route, checked by `_run`
+    expect(request, f"AT-18-pinned-{route}", case.id)
+    by_key = _by_key(delivered)[case.targets[0].label]
+    assert by_key[a] != by_key[b]
+
+
+@pytest.mark.parametrize("case", case_params("S+"))
+def test_at18_scale_up_refuses_two_keys_on_one_home_slot_before_output(case: Case, tmp_path: Path):
+    a, b = _colliding_pair()
+    for rows in ([a, b, a, b], [b, a, a]):
+        outcome = attempt_case(
+            case, "whole", tmp_path / str(len(rows)), keys=rows, mutate=_pinned_pool
+        )
+        assert isinstance(outcome, Refused)
+        assert outcome.code == "uniqueness_impossible"

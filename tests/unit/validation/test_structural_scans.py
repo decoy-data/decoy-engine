@@ -167,6 +167,49 @@ class TestCardinality:
         assert "cardinality_match_deviation" in codes
 
 
+class TestCardinalityPairs:
+    """The verdict reads delivered (source, output) pairs, so equal distinct counts cannot hide a mix."""
+
+    def _outcome(self, mode: str, sources: list[str], outputs: list[str | None]) -> Any:
+        ctx = _ctx(
+            outputs={"t": pa.table({"g": pa.array(outputs, pa.string())})},
+            sources={"t": pa.table({"g": pa.array(sources, pa.string())})},
+            profile_cols=(_cp("g", distinct=len(set(sources))),),
+            plan_cols=(("g", _seed(mode)),),
+        )
+        return run_cardinality(ctx)
+
+    def test_equal_distinct_counts_over_three_pairs_fail_unique(self) -> None:
+        # Sources [a, a, b] and outputs [X, Y, Y]: two distinct on each side, three distinct pairs.
+        outcome = self._outcome("unique", ["a", "a", "b"], ["X", "Y", "Y"])
+        assert outcome.failed is True
+
+    def test_equal_distinct_counts_over_three_pairs_warn_for_match(self) -> None:
+        outcome = self._outcome("match_source_cardinality", ["a", "a", "b"], ["X", "Y", "Y"])
+        assert outcome.failed is False
+        assert "cardinality_match_deviation" in [w.code for w in outcome.warnings]
+
+    def test_a_one_to_one_map_with_repeats_passes_both(self) -> None:
+        for mode in ("unique", "match_source_cardinality"):
+            outcome = self._outcome(mode, ["a", "a", "b"], ["X", "X", "Y"])
+            assert outcome.failed is False
+            assert outcome.warnings == ()
+
+    def test_a_populated_output_replaced_by_null_fails_unique(self) -> None:
+        assert self._outcome("unique", ["a", "b"], ["X", None]).failed is True
+
+    def test_a_length_mismatch_is_not_checked_and_never_a_verdict(self) -> None:
+        ctx = _ctx(
+            outputs={"t": pa.table({"g": ["X", "Y"]})},
+            sources={"t": pa.table({"g": ["a", "b", "c"]})},
+            profile_cols=(_cp("g", distinct=3),),
+            plan_cols=(("g", _seed("unique")),),
+        )
+        outcome = run_cardinality(ctx)
+        assert outcome.failed is False
+        assert [w.code for w in outcome.warnings] == ["cardinality_not_checked"]
+
+
 class TestRunnerMergeAndSkip:
     def _runner_summary(self, config: dict[str, Any]) -> QualitySummary | None:
         outputs = {"t": pa.table({"id": ["a", "b", "a"]})}  # duplicate PK + unique violation
