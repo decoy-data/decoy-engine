@@ -40,8 +40,10 @@ from decoy_engine.run_result._project import (
     TableDelivery,
     project_tables,
 )
+from decoy_engine.run_result._route_names import ROUTE_NAMES, route_name
 
 __all__ = [
+    "ROUTE_NAMES",
     "RUN_RESULT_SCHEMA",
     "BaselineLink",
     "Check",
@@ -74,4 +76,5 @@ __all__ = [
     "build_run_result",
     "derive_outcome",
     "project_tables",
+    "route_name",
 ]

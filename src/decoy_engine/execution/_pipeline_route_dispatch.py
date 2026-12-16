@@ -26,6 +26,7 @@ from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.out_of_core._duckdb import bind_duckdb_run, current_duckdb_run
+from decoy_engine.execution.pipeline._route_plan import planned_lane
 from decoy_engine.execution.pipeline.post_scan import attach_cast_run, tee_reader
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.validators import (
@@ -281,13 +282,7 @@ def execute_mixed_route(ctx: PipelineRunContext, decision: RouteDecision) -> Exe
     return _route_exec.run_mixed_route(ctx, decision)
 
 
-def emit_route(channel: ProgressChannel, decision: Any) -> None:
-    """One route event per run: the layer-1 route and, when the planner picked a
-    lane below it, that lane's mode (identifiers only, no sizes or paths)."""
-    plan_decision = getattr(decision, "execution_plan_decision", None)
-    lane = getattr(plan_decision, "mode", None)
-    if getattr(decision, "route_chunked", False):
-        lane = "chunked"
-    channel.route(
-        str(getattr(decision, "route", "unknown")), lane=None if lane is None else str(lane)
-    )
+def emit_route(channel: ProgressChannel, decision: RouteDecision) -> None:
+    """One route event per run: the layer-1 route and the planned lane (`"chunked"` or none).
+    The lane is the plan's, never the chunk class (identifiers only, no sizes or paths)."""
+    channel.route(decision.route, lane=planned_lane(decision))
