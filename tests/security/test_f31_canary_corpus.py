@@ -516,6 +516,7 @@ def test_connector_scan_failure(
     assert_no_canary(seen.surfaces)
 
 
+@pytest.mark.pg_integration
 def test_connector_auth_failure(tmp_path: Path, ext_dir: Path, closing_port: int) -> None:  # noqa: F811
     seen = _cell_connector_auth(tmp_path, ext_dir, closing_port)
     assert_path_ran(seen, code="source_unreachable")
