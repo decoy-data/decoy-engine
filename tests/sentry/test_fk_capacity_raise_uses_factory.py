@@ -63,6 +63,7 @@ def test_a_code_outside_the_set_still_constructs() -> None:
         RowThresholdCapacity(5, 4, "exact"),
         RowThresholdCapacity(5, 4, "estimated"),
         PricedCapacity(1, 2, 3, 4, "full_frame"),
+        PricedCapacity(1, 1, 3, 4, "sequential"),
     ],
 )
 def test_the_factory_builds_each_case(case: object) -> None:

@@ -1428,7 +1428,10 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `chunked_dispatcher_enabled=False` the full-frame types return. Also under `auto`, a no-FK job
   that stays on the full-frame route and cannot fit the host or cgroup memory ceiling is refused
   with `runtime/nonfk_full_frame_capacity_exceeded` (a capacity code, `decoy run` exit 5) before
-  output opens, in place of an out-of-memory kill. No frozen artifact shape changes.
+  output opens, in place of an out-of-memory kill. A linked `auto` job on the sequential route
+  whose lower bound passes the same ceiling is refused with `runtime/fk_sequential_capacity_exceeded`
+  (exit 5) before output opens; a job under it runs and sends one `route/fk_sequential_fit_unverified`
+  progress warning. No frozen artifact shape changes.
   `run_pipeline` gains one more keyword-only argument (2026-10-02),
   `multi_table_dispatch_enabled: bool = True`: with no FK edge in the job, each mask table
   that would auto-chunk alone dispatches on the same lane, so the auto-chunk shape above now

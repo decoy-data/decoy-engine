@@ -24,6 +24,8 @@ from decoy_engine.execution.pipeline._host import (
 )
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
+    caller_table_spec,
+    fit_bound_bytes,
     lazy_spec,
     lower_bound_bytes,
     resident_spec,
@@ -84,10 +86,12 @@ __all__ = [
     "RunTuning",
     "TableBytesSpec",
     "assemble_mixed",
+    "caller_table_spec",
     "check_pre_read",
     "check_pre_transform",
     "check_readback",
     "detect_usable_cpus",
+    "fit_bound_bytes",
     "group_drivers_into_python",
     "kill_ceiling",
     "lazy_spec",

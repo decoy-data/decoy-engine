@@ -83,3 +83,14 @@ def widen_columns(table: pa.Table, names: Iterable[str]) -> tuple[pa.Table, dict
         wide = widen_array(table.column(position))
         table = table.set_column(position, field.with_type(wide.type), wide)
     return table, record
+
+
+def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> list[str]:
+    """The named columns `table_to_pandas_exact_ints` re-reads: present and integer-typed.
+
+    Takes a table or just its schema, so the converter and the memory pricing that predicts it
+    share this one selector.
+    """
+    schema = source if isinstance(source, pa.Schema) else source.schema
+    fields = {f.name: f.type for f in schema}
+    return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
