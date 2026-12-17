@@ -129,3 +129,23 @@ class TestWideText:
         current = pd.Series(["a" * 30, "b" * 30, "c" * 2], dtype="string[pyarrow]")
         out = _write(current, ["z" * 50], [0], 3)
         assert [len(v) for v in pd.Series(out)] == [50, 30, 2]
+
+
+class TestSharedResourceRethrow:
+    def test_both_conversion_directions_use_one_rethrow(self) -> None:
+        from decoy_engine.execution.pipeline import _source_types
+        from decoy_engine.internal import pandas_compat, resource_raise
+
+        assert pandas_compat._raise_resource is resource_raise.raise_resource
+        assert _source_types.raise_if_resource.__module__ == resource_raise.__name__
+
+    def test_a_memory_failure_is_raised_value_free_and_unchained(self) -> None:
+        from decoy_engine.execution.pipeline._source_types import _converted
+
+        def convert() -> pa.Table:
+            raise pa.ArrowMemoryError(_MARKER)
+
+        with pytest.raises(pa.ArrowMemoryError) as exc:
+            _converted(pd.DataFrame({"a": [1]}), convert)
+        assert _MARKER not in str(exc.value)
+        assert exc.value.__cause__ is None and exc.value.__context__ is None
