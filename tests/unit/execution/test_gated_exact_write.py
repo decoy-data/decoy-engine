@@ -174,6 +174,11 @@ class TestNullableIntegerTarget:
 
 
 class TestUint64:
+    def test_a_narrower_retained_integer_is_widened_exactly(self) -> None:
+        out = _write(pd.Series(np.array([1, 2], dtype="int8")), [1000], [0], 2)
+        assert [int(v) for v in out] == [1000, 2]
+        assert pa.array(out).type == pa.int16() or pa.array(out).type == pa.int64()
+
     def test_signed_produced_keeps_the_unsigned_column(self) -> None:
         out = _write(pd.Series(np.array([3, 9], dtype="uint64")), [1], [0], 2)
         assert [int(v) for v in out] == [1, 9]
