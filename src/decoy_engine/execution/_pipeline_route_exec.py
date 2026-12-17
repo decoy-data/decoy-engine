@@ -140,13 +140,9 @@ def run_sequential_route(
     apply to the pandas adapter) is threaded into the constructor here rather
     than silently reverting to `PandasExecutionAdapter`'s class default.
 
-    `explain_plan` / `execution_plan_decision` (S3 reconciliation, P2 x S2):
-    `run_pipeline` computes the planner classification BEFORE this route's
-    early return specifically so a relationship-route-deferred FK job (this
-    route's own eligible shape) still gets an `execution_plan` explain stamp
-    -- without this, `explain_plan=True` would silently produce no
-    classification at all for exactly the jobs where "why didn't this take
-    a faster mode" (relationship-route DEFERRED) is most informative.
+    `explain_plan` / `execution_plan_decision` are kept for the signature freeze; the explain
+    block is stamped once after dispatch by `pipeline._route_plan.stamp_route_plan`, so this
+    route writes none.
     """
     declared_route_guard("sequential", plan=plan, raise_on_decline=True)
     seq_result = run_sequential(
@@ -172,12 +168,6 @@ def run_sequential_route(
         source_loader=source_loader,
         sources_resident=sources_resident,
     )
-    if explain_plan and execution_plan_decision is not None:
-        seq_quality_metrics["execution_plan"] = {
-            "mode": execution_plan_decision.mode,
-            "reason": execution_plan_decision.reason,
-            "rejections": dict(execution_plan_decision.rejections),
-        }
     return ExecutionResult(
         outputs=dict(seq_result.outputs),  # {} when a sink was provided
         timings=seq_result.timings,
@@ -440,12 +430,6 @@ def run_out_of_core_route(
         quality_metrics["residency"] = {
             "caller_managed": True,
             "shapes": list(caller_managed_shapes),
-        }
-    if explain_plan and execution_plan_decision is not None:
-        quality_metrics["execution_plan"] = {
-            "mode": execution_plan_decision.mode,
-            "reason": execution_plan_decision.reason,
-            "rejections": dict(execution_plan_decision.rejections),
         }
     return ExecutionResult(
         outputs=dict(ooc_result.outputs),  # {} when a sink was provided

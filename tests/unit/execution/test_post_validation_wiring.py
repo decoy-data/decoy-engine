@@ -784,7 +784,7 @@ class TestChunkAndSplitDeclineForPostValidation:
         )
         assert r.quality_metrics["execution"]["execution_mode"] == "full_frame"
         plan = r.quality_metrics["execution_plan"]
-        assert plan["reason"] == "post_validation_requested"
+        assert plan["chunk_class_reason"] == "post_validation_requested"
         assert plan["rejections"]["chunked"] == "post_validation_requested"
         # The routes the planner judged keep their own reasons.
         assert plan["rejections"]["sequential_relationship"]

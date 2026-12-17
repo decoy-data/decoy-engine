@@ -717,7 +717,12 @@ class TestRoutingConstant:
         assert block["mode"] == "full_frame"
         assert block["reason"].startswith("chunked_strategy_conditions_unmet")
         # The slice lane reports its own decline next to the chunked one.
-        assert set(res.quality_metrics) == {"auto_chunk", "execution", "unified_slice_decline"}
+        assert set(res.quality_metrics) == {
+            "auto_chunk",
+            "execution",
+            "route_plan",
+            "unified_slice_decline",
+        }
         assert reasons.find("route", res.quality_metrics["unified_slice_decline"]["code"])
 
     @pytest.mark.parametrize("mode", ["unique", "match_source_cardinality"])
