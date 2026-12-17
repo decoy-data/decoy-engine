@@ -54,8 +54,8 @@ def _lazy(schema: pa.Schema, rows: int = ROWS) -> TableBytesSpec:
         ([("t", pa.timestamp("us")), ("d", pa.date32())], 8000 + 4000, ROWS * (8 + 8)),
         # small ints keep their own width as the floor (an int with nulls widens to float64).
         ([("a", pa.int8()), ("b", pa.float32())], 1000 + 4000, ROWS * (1 + 4)),
-        # dictionary: Arrow index width in the file; the pandas codes are charged at that width.
-        ([("d", pa.dictionary(pa.int32(), pa.string()))], 4000, ROWS * 4),
+        # dictionary: Arrow index width in the file, one byte per row of pandas codes.
+        ([("d", pa.dictionary(pa.int32(), pa.string()))], 4000, ROWS * 1),
         # nested: list offsets, struct children summed, one pointer per row in pandas.
         ([("l", pa.list_(pa.int64()))], 4000, ROWS * 8),
         (
@@ -87,7 +87,7 @@ def test_shared_dictionary_is_counted_once() -> None:
     table = _shared_dictionary_table()
     # indices: 2 chunks x 4 rows x 4 bytes = 32; dictionary: 4 offsets x 4 + 6 data bytes = 22
     assert resident_table_bytes(table) == 32 + 22
-    assert lower_bound_bytes([resident_spec(table)]) == (32 + 22) + 8 * 4
+    assert lower_bound_bytes([resident_spec(table)]) == (32 + 22) + 8 * 1
 
 
 def test_distinct_dictionaries_are_counted_per_dictionary() -> None:
@@ -288,12 +288,12 @@ def test_disjoint_allocations_and_touching_ranges_are_still_summed() -> None:
     assert input_bytes([resident_spec(t, charge_pandas=False) for t in (one, two)]) == 16000
 
 
-def test_every_column_priced_as_shared_is_really_shared_by_the_transform_frame() -> None:
-    """A column `pandas_charges` prices at zero bytes comes back over the source chunks.
+def test_the_shared_pandas_columns_are_the_ones_the_transform_frame_really_shares() -> None:
+    """The prediction `resident_spec` prices with matches `to_transform_frame` buffer for buffer.
 
-    An integer with nulls and a `string[pyarrow]` column come back copied, and are charged; the
-    other Arrow-backed columns come back over the source chunks. A zero charge on a column that
-    is really copied would uncharge a real copy.
+    An integer column with nulls and a `string[pyarrow]` column come back copied; the other
+    Arrow-backed columns come back over the source chunks. A wrong prediction would uncharge a
+    real copy.
     """
     import pandas as pd
 
@@ -321,9 +321,4 @@ def test_every_column_priced_as_shared_is_really_shared_by_the_transform_frame()
         if (backing := getattr(out[name].array, "_pa_array", None)) is not None
         and addresses(backing) == addresses(table.column(name))
     }
-    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
-
-    # The transform frame re-reads every null-bearing integer ("n"); "f" holds a null but is not one.
-    charges = pandas_charges(table.schema, ["n"], ["f", "n"]).row_bytes
-    priced_shared = {name for name, per_row in charges.items() if per_row == 0}
-    assert priced_shared == really == {"a", "f", "u"}
+    assert resident_spec(table).pandas_shared == frozenset(really) == {"a", "f", "u"}

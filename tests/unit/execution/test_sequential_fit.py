@@ -250,7 +250,7 @@ def _ctx(
         caller_sources=sources,
         table_kinds=dict.fromkeys(sources, "mask"),
         source_loader=loader,
-        prepared=SimpleNamespace(prepared=prepared, lazy=lazy),
+        prepared=SimpleNamespace(prepared=prepared, lazy=lazy, raw_ranges=()),
         plan=SimpleNamespace(declared_casting=declared),
         registry=None,
         graph=None,
@@ -730,13 +730,23 @@ def test_the_pandas_term_is_rows_times_the_copy_widths_whatever_the_metadata(
         table = table.replace_schema_metadata({b"pandas": json.dumps(meta).encode()})
     selected = set(names)
     targets = set(exact_int_targets(table, selected))
-    per_row = sum(
-        table.schema.field(n).type.bit_width // 8 + 1
-        if n in targets
-        else _plain_row_bytes(table.schema.field(n).type)
+    shared = metadata in ("arrow", "garbage")  # a `[pyarrow]` spelling keeps the Arrow column
+
+    def per_row_bytes(n: str) -> int:
+        arrow_type = table.schema.field(n).type
+        if n in targets:
+            return arrow_type.bit_width // 8 + 1
+        if shared:
+            return 8 if pa.types.is_string(arrow_type) else 0  # a string pays 64-bit offsets
+        return _plain_row_bytes(arrow_type)
+
+    terminal_offsets = sum(
+        8
         for n in names
+        if shared and n not in targets and pa.types.is_string(table.schema.field(n).type)
     )
-    assert pandas_bytes([resident_spec(table, exact_ints=selected)]) == rows * per_row
+    priced = pandas_bytes([resident_spec(table, exact_ints=selected)])
+    assert priced == rows * sum(per_row_bytes(n) for n in names) + terminal_offsets
 
 
 def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_the_copy(
@@ -795,3 +805,48 @@ def test_a_lazy_when_read_column_without_nulls_is_shared_and_with_nulls_is_a_cop
     assert price({"c": 0}) == 0  # a predicate-only, null-free column keeps its Arrow buffers
     assert price({"c": None}) == 0  # an unknown count never raises the price
     assert price({"c": 2}) == 3 * 9  # execution selects it: values plus a mask
+
+
+def test_a_transformed_table_with_disjoint_buffers_floors_at_raw_plus_prepared_plus_pandas_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`run_pipeline` keeps its `sources` argument bound, so the raw table stays resident beside
+    the transformed copy the context carries. Their buffers are disjoint, so both count."""
+    raw = pa.table({"v": pa.array(range(100), pa.int64())})
+    prepared = pa.table({"v": pa.array(range(100), pa.int64())})
+    raw_ranges = resident_spec(raw, charge_pandas=False).buffer_ranges
+    _ceiling(monkeypatch, 1 << 40)
+    _select_exact(monkeypatch, t={"v"})
+    ctx = _ctx({"t": prepared}, prepared=frozenset({"t"}))
+    ctx.prepared.raw_ranges = raw_ranges
+    fit = sf.gather_sequential_fit(ctx)
+    assert fit is not None
+    assert fit.lower_bound_bytes == 800 + 800 + 100 * 9
+    ctx.prepared.raw_ranges = ()
+    without = sf.gather_sequential_fit(ctx)
+    assert without is not None
+    assert without.lower_bound_bytes == 800 + 100 * 9
+
+
+def test_prepare_records_the_raw_buffer_ranges_without_holding_the_table() -> None:
+    import gc
+    import weakref
+
+    from decoy_engine.execution import _transforms_prepare as tp
+
+    raw = pa.table({"v": pa.array(range(100), pa.int64())})
+    expected = resident_spec(raw, charge_pandas=False).buffer_ranges
+    transformed = pa.table({"v": pa.array(range(100), pa.int64())})
+    config = {"tables": {}}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tp, "transform_bearing_mask_tables", lambda cfg: {"t"})
+        patch.setattr(tp, "apply_resident_table", lambda cfg, name, table: transformed)
+        patch.setattr(tp._transforms, "check_transform_source_schema", lambda *a: None)
+        patch.setattr(tp, "check_source_dates", lambda *a, **k: None)
+        declared = SimpleNamespace(date_read=lambda name, schema: None)
+        out = tp.prepare_resident_transforms(config, {"t": raw}, declared=declared)  # type: ignore[arg-type]
+    assert out.raw_ranges == expected
+    ref = weakref.ref(raw)
+    del raw
+    gc.collect()
+    assert ref() is None  # the prepared record keeps ranges, not the table

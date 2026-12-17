@@ -1,13 +1,15 @@
 """The memory verdict for a linked `auto` job the router sends to `sequential`.
 
-The sequential route holds every caller table for the whole run and converts one mask table at a
-time to pandas, so its peak is at least the resident input plus the largest certain copy (a lazy
-table adds its read bytes). The only copy pandas always makes is the exact-integer columns the
-converter selects (`exact_int_targets`), so that is the only pandas term: rows times the integer
-width. Every other column is charged zero pandas bytes, because whether pandas copies or shares
-it cannot be known from the schema, and charging too little is safe where a false refusal is a
-function break. `serial_floor` is that bound. It reads no data and counts no CSV row,
-so it can only refuse (bound over the kill ceiling `H`) or leave the fit unverified: never `FIT`.
+The sequential route holds every caller table for the whole run and converts one mask table at
+a time to pandas, so its peak is at least the resident input (raw tables the transforms replaced
+included, since the caller still holds them) plus the largest pandas copy the schema alone proves
+(a lazy table adds its read bytes). The pricing table is a one-way floor: a column is charged
+only the bytes the converter must allocate for its Arrow type, and an exact-integer column
+(`exact_int_targets`) is charged its values plus a one-byte mask. Anything the schema cannot
+bound (an extension type, a type the table does not name) is charged zero, because a false
+refusal is a function break and a missed one only runs with the unverified notice. No data is read
+and no row is counted: the guard sees the schema, row counts and buffer addresses only. So the
+check can only refuse (bound over the kill ceiling `H`) or leave the fit unverified: never `FIT`.
 `resident_fit_verdict` stays the one place the ceilings are compared; this module gathers facts.
 """
 
@@ -49,7 +51,6 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
-    # `pandas_charges` prices every column as a full copy except the types proven zero-copy.
     lossless = lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
     resident = {
         n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
@@ -65,7 +66,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     # No static estimate, so the ladder cannot answer `FIT`: the bound alone never proves a fit.
     facts = rf.ResidentFitFacts(
         table_count=len(targets),
-        lower_bound_bytes=serial_floor(resident, targets),
+        lower_bound_bytes=serial_floor(resident, targets, raw_ranges=ctx.prepared.raw_ranges),
         static_estimate_bytes=None,
         risk_columns=False,
         kill_ceiling_bytes=kill,
@@ -101,8 +102,8 @@ def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> Tab
     A CSV or fixed-width source answers from its cached snapshot (the method is found by name,
     so this module imports no profile identity code); a Parquet source reads its footer. The
     selected key set comes from `LosslessInts.for_schema` with the footer's null counts, the
-    rule execution applies to the table in hand, and the same counts mark the null-bearing
-    columns. A null count the footer does not carry is unknown and charges nothing.
+    rule execution applies to the table in hand. The counts pick which integer columns are
+    exact; they price nothing else.
     """
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
@@ -118,7 +119,6 @@ def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> Tab
         facts.num_rows,
         facts.schema,
         exact_ints=lossless.for_schema(table, facts.schema, counts),
-        null_counts=counts,
     )
 
 

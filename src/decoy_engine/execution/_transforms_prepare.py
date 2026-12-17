@@ -23,7 +23,7 @@ import pyarrow as pa
 from decoy_engine.execution import _transforms
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution._transforms_table import apply_resident_table
-from decoy_engine.execution.pipeline import ResidentFit, check_pre_transform
+from decoy_engine.execution.pipeline import ResidentFit, check_pre_transform, resident_spec
 from decoy_engine.io.source_dates import check_source_dates
 from decoy_engine.profile import PreparedDeclaredSources
 from decoy_engine.profile._readers import LazySource
@@ -36,12 +36,16 @@ class PreparedSources:
     """`sources` with every resident transform-bearing table replaced by its
     transformed table; `prepared` names them; `lazy` names the transform-bearing
     tables that stay raw (lazy or loader-supplied). `pre_transform_fit` is the unverified
-    verdict of the bound checked before the copies, or `None` (see `check_pre_transform`)."""
+    verdict of the bound checked before the copies, or `None` (see `check_pre_transform`).
+    `raw_ranges` are the `(address, size)` buffer ranges of the raw tables the transforms replaced:
+    `run_pipeline` keeps its `sources` argument bound until dispatch, so those bytes stay resident
+    beside the transformed copies. Ranges only: holding the table here would keep it alive."""
 
     sources: dict[str, pa.Table | LazySource]
     prepared: frozenset[str]
     lazy: frozenset[str]
     pre_transform_fit: ResidentFit | None = None
+    raw_ranges: tuple[tuple[int, int], ...] = ()
 
 
 def prepare_transform_sources(
@@ -96,6 +100,7 @@ def prepare_resident_transforms(
     bearing = transform_bearing_mask_tables(config)
     sources: dict[str, pa.Table | LazySource] = dict(caller_sources)
     prepared: set[str] = set()
+    raw_ranges: list[tuple[int, int]] = []
     for name in sorted(bearing):
         source = sources.get(name)
         if isinstance(source, pa.Table):
@@ -105,12 +110,14 @@ def prepare_resident_transforms(
             check_source_dates(
                 source, table=name, date_read=declared.date_read(name, source.schema)
             )
+            raw_ranges.extend(resident_spec(source, charge_pandas=False).buffer_ranges)
             sources[name] = apply_resident_table(config, name, source)
             prepared.add(name)
         # The raw table is no longer referenced from `sources`; the caller's own
-        # mapping still owns it.
+        # mapping still owns it, so `raw_ranges` keeps its bytes in the sequential floor.
     return PreparedSources(
         sources=sources,
         prepared=frozenset(prepared),
         lazy=frozenset(bearing - prepared),
+        raw_ranges=tuple(raw_ranges),
     )

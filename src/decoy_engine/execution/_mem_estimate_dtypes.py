@@ -88,34 +88,6 @@ def is_fixed_width_dtype(dtype: str) -> bool:
     return dtype in _FIXED_WIDTH_DTYPE_BYTES
 
 
-# Whether the Arrow-to-pandas converter hands equal values ONE shared Python object. pyarrow's
-# `to_pandas` default `deduplicate_objects=True` does so for dates, times and bytes (across
-# chunks too) and never for a Decimal. A price that charges the object once per cell for a
-# deduplicated kind charges objects that never exist, so only a distinct count may size it.
-# `tests/unit/internal/test_pandas_charges.py` converts repeated values through the engine's
-# own converter and fails if pyarrow changes any entry.
-_OBJECTS_DEDUPLICATED: dict[str, bool] = {
-    "pyobject[date]": True,
-    "pyobject[time]": True,
-    "pyobject[decimal]": False,
-    "bytes": True,
-}
-
-
-def converter_deduplicates_objects(kind: str) -> bool:
-    """Whether equal cells of object `kind` (a `pyobject[...]` label, or `bytes`) share one
-    object after conversion; `KeyError` for a kind not recorded."""
-    return _OBJECTS_DEDUPLICATED[kind]
-
-
-def fixed_width_dtype_bytes(label: str) -> int:
-    """The resident bytes per cell of a fixed-width cost `label`; `KeyError` for any other.
-
-    Public so a pricing caller reads the one width table instead of keeping a second one.
-    """
-    return _FIXED_WIDTH_DTYPE_BYTES[label]
-
-
 # CPython's compact-ASCII str object carries a fixed 49-byte header
 # regardless of length (measured: `sys.getsizeof("")` is 49 on CPython
 # 3.10-3.13 x86-64; PEP 393's flexible string representation keeps the
@@ -140,15 +112,11 @@ def fixed_width_dtype_bytes(label: str) -> int:
 # (default) count only sees the 8-byte pointers and silently drops the
 # string payload. See `K_FULL_FRAME_SLOPE`'s docstring for how this
 # per-cell pricing interacts with the k-constant when a column IS pooled.
-OBJECT_POINTER_BYTES = 8  # the PyObject* every cell of a numpy object array holds
-_STR_OBJECT_POINTER_BYTES = OBJECT_POINTER_BYTES
+_STR_OBJECT_POINTER_BYTES = 8
 _STR_OBJECT_HEADER_BYTES = 49
 _STR_OBJECT_OVERHEAD_BYTES = _STR_OBJECT_POINTER_BYTES + _STR_OBJECT_HEADER_BYTES  # 57
 
 
 __all__ = [
-    "OBJECT_POINTER_BYTES",
-    "converter_deduplicates_objects",
-    "fixed_width_dtype_bytes",
     "is_fixed_width_dtype",
 ]

@@ -305,17 +305,20 @@ def check_pre_transform(
 
     if execution_mode != "auto" or graph.edges:
         return None
-    resident = {
-        n: resident_spec(t, charge_pandas=False)
-        for n, t in sources.items()
-        if isinstance(t, pa.Table)
-    }
-    targets = sorted(transform_bearing_mask_tables(config) & resident.keys())
+    targets = sorted(
+        transform_bearing_mask_tables(config)
+        & {n for n, t in sources.items() if isinstance(t, pa.Table)}
+    )
     if not targets:
         return None
     kill = kill_ceiling_bytes if kill_ceiling_bytes is not None else kill_ceiling()
     if kill is None:
         return None
+    resident = {
+        n: resident_spec(t, charge_pandas=False)
+        for n, t in sources.items()
+        if isinstance(t, pa.Table)
+    }
     bound = serial_floor(resident, dict.fromkeys(targets))
     # No static estimate exists yet. Zero lets the ladder answer `FIT` for a bound under `A`,
     # which here only means "this check constrains nothing".
