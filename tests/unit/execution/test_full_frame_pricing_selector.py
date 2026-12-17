@@ -201,6 +201,24 @@ def test_a_lazy_table_with_a_pending_transform_adds_nothing_and_is_incomplete(
     assert priced.complete is False
 
 
+@pytest.mark.parametrize("reshape", ["declared-cast", "subset"])
+def test_a_lazy_table_reshaped_table_by_table_adds_nothing_and_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reshape: str
+) -> None:
+    # A declared cast or a subset materializes each lazy table in turn, so raw inputs need
+    # not coexist: summing them could refuse a job whose real peak fits.
+    monkeypatch.setattr(_fk_keys, "lossless_int_columns", lambda *a, **k: LosslessInts({}, {}))
+    ctx = _lazy_ctx(_lazy_tables(tmp_path, ("a", "b")), set())
+    if reshape == "declared-cast":
+        columns = (SimpleNamespace(table="a"), SimpleNamespace(table="b"))
+        ctx.plan = SimpleNamespace(declared_casting=SimpleNamespace(columns=columns))
+    else:
+        ctx.config = {"subset": {"root": "a"}}
+    priced = rf._priced_tables(ctx, ("a", "b"))
+    assert priced.specs == ()
+    assert priced.complete is False
+
+
 def test_transform_free_lazy_tables_sum_both_footers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

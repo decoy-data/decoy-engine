@@ -438,13 +438,24 @@ def input_held_whole(ctx: PipelineRunContext, name: str, source: object) -> bool
 
     Adding a table's input bytes to the simultaneous sum is a floor only if the table is held
     for the whole run. A caller `pa.Table` is. A `LazySource` is read and held together with the
-    rest only when it has no pending lazy transform: a transform-bearing table is loaded,
-    transformed and shrunk in turn (`resolve_resident_sources`), so its raw bytes never
-    coexist with the others'. Anything else is charged 0, which keeps the floor one-way.
+    rest only when nothing reshapes it table by table: a pending lazy transform
+    (`resolve_resident_sources` loads, transforms and shrinks each in turn), a declared cast (the
+    cast loop keeps each typed result and releases its raw input), or a subset. Anything else is
+    charged 0, which keeps the floor one-way.
     """
     if isinstance(source, pa.Table):
         return True
-    return isinstance(source, LazySource) and name not in ctx.prepared.lazy
+    return (
+        isinstance(source, LazySource)
+        and name not in ctx.prepared.lazy
+        and name not in _declared_cast_tables(ctx)
+        and ctx.config.get("subset") is None
+    )
+
+
+def _declared_cast_tables(ctx: PipelineRunContext) -> set[str]:
+    declared = getattr(ctx.plan, "declared_casting", None)
+    return {c.table for c in declared.columns} if declared is not None else set()
 
 
 def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
@@ -456,12 +467,10 @@ def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
     one the loader already prepared. Anything else is unproven and is charged no reread, which
     keeps the floor one-way. Every pricing path asks this one question.
     """
-    declared = getattr(ctx.plan, "declared_casting", None)
-    cast = {c.table for c in declared.columns} if declared is not None else set()
     prepared = ctx.prepared
     return (
         ctx.table_kinds.get(table) == "mask"
-        and table not in cast
+        and table not in _declared_cast_tables(ctx)
         and table not in prepared.lazy
         and ctx.config.get("subset") is None
         and (ctx.source_loader is None or table in prepared.prepared)
