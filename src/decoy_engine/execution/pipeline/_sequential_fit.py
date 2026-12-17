@@ -99,13 +99,14 @@ def _lazy_target_spec(source: object) -> TableBytesSpec | None:
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
         facts = cached()
+        footer = None if facts is None else (facts.num_rows, facts.schema)
     elif isinstance(source, LazySource):
-        facts = rf.footer_facts_or_none(source)
+        footer = rf.footer_or_none(source)
     else:
-        facts = None
-    if facts is None:
+        footer = None
+    if footer is None:
         return None
-    return lazy_spec(facts.num_rows, facts.schema)
+    return lazy_spec(*footer)
 
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:

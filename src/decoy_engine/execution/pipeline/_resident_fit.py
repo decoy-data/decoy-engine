@@ -37,7 +37,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     resident_spec,
     serial_floor,
 )
-from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, FooterFacts, LazySource
+from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, LazySource
 
 if TYPE_CHECKING:
     from decoy_engine.execution._fk_keys import LosslessInts
@@ -445,14 +445,14 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
             selected = lossless.for_table(name, source) if proven else ()
             specs.append(caller_table_spec(source, exact_ints=selected))
         elif isinstance(source, LazySource):
-            facts = footer_facts_or_none(source)
+            footer = footer_or_none(source)
             held = input_held_whole(ctx, name, source)
-            if facts is None:
+            if footer is None:
                 complete = False
             else:
                 # A table reshaped in turn is not proven held with the others, so the refusal
                 # floor skips its input; the fit bound counts it, as main did.
-                spec = lazy_spec(facts.num_rows, facts.schema)
+                spec = lazy_spec(*footer)
                 specs.append(spec if held else dataclasses.replace(spec, input_proven=False))
             complete = complete and held
         else:
@@ -512,18 +512,14 @@ def ctx_lossless(ctx: PipelineRunContext) -> LosslessInts:
     return lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
 
 
-def footer_facts_or_none(source: LazySource) -> FooterFacts | None:
+def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
     # A footer that cannot be read leaves the table unpriced; the whole read later raises its
     # own coded error, so nothing is hidden by declining to price it here.
     try:
-        return source.footer_facts()
+        facts = source.footer_facts()
     except Exception:
         return None
-
-
-def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
-    facts = footer_facts_or_none(source)
-    return None if facts is None else (facts.num_rows, facts.schema)
+    return facts.num_rows, facts.schema
 
 
 def _profile_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> list[Any]:
