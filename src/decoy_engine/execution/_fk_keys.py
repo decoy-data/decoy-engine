@@ -342,23 +342,14 @@ class LosslessInts:
         `when:`-read column is included (a superset: naming a non-integer column is harmless)."""
         if source is None:
             return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
-        counts = {n: source.column(n).null_count for n in source.schema.names}
-        return self.for_schema(table, source.schema, counts)
-
-    def for_schema(
-        self, table: str, schema: pa.Schema, null_counts: Mapping[str, int | None]
-    ) -> set[str]:
-        """The one selection rule, from a schema and its null counts: `for_table` calls it with
-        the table's own counts, and lazy pricing with the footer's. A `when:`-read integer
-        column joins only when its null count is known and above zero; an unknown count leaves
-        it out, so a price built on this set can only undercount."""
+        schema = source.schema
         cols = set(self.exact.get(table, ()))
         return cols | {
             n
             for n in self.when_read.get(table, frozenset())
             if n in schema.names
             and pa.types.is_integer(schema.field(n).type)
-            and (null_counts.get(n) or 0) > 0
+            and source.column(n).null_count > 0
         }
 
 

@@ -275,16 +275,16 @@ def test_at_6_the_largest_table_decides_not_the_sum_of_every_table(
         name: _parquet(tmp_path / f"{name}.parquet", rows)
         for name, rows in (("a", 10), ("b", 20), ("c", 30))
     }
-    # One table at a time: a lazy target is charged its read bytes and its exact-int copy, 17
-    # bytes a row (8 read, 9 copied). The largest is 30 rows (510); the sum of the three is 1,020.
+    # One table at a time: a lazy target is charged its read bytes only, 8 bytes a row and no
+    # exact-int copy. The largest is 30 rows (240); the sum of the three is 480.
     _select_exact(monkeypatch, a={"v"}, b={"v"}, c={"v"})
-    _ceiling(monkeypatch, 510)
+    _ceiling(monkeypatch, 240)
     fit = sf.gather_sequential_fit(_ctx(sources))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == 510
+    assert fit.lower_bound_bytes == 240
     assert fit.code == UNVERIFIED
-    _ceiling(monkeypatch, 509)
+    _ceiling(monkeypatch, 239)
     over = sf.gather_sequential_fit(_ctx(sources))
     assert over is not None
     assert over.verdict == rf.INSUFFICIENT
@@ -354,7 +354,7 @@ def test_at_6d_a_linked_csv_run_counts_each_file_once(
     assert set(Counter(spy.tables).values()) == {1}
 
 
-def test_at_6e_an_arrow_backed_int_key_is_priced_as_the_selected_copy(
+def test_at_6e_a_selected_lazy_arrow_backed_int_key_is_charged_no_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pandas as pd
@@ -366,18 +366,12 @@ def test_at_6e_an_arrow_backed_int_key_is_priced_as_the_selected_copy(
     facts = source.footer_facts()
     input_floor = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema, charge_pandas=False)])
     assert input_floor == 40 * 8
-    # Selected as an exact integer, the converter copies it: values plus a one-byte mask.
-    _select_exact(monkeypatch, s={"v"})
-    _ceiling(monkeypatch, input_floor + 40 * 9)
-    fit = sf.gather_sequential_fit(_ctx({"s": source}))
-    assert fit is not None
-    assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == input_floor + 40 * 9
-    # Unselected, `int64[pyarrow]` shares its buffers (an allowlisted type) and costs nothing.
-    _select_exact(monkeypatch)
-    plain = sf.gather_sequential_fit(_ctx({"s": source}))
-    assert plain is not None
-    assert plain.lower_bound_bytes == input_floor
+    # Selected or not, a lazy table is priced with no exact-integer reread.
+    for picked in ({"s": {"v"}}, {}):
+        _select_exact(monkeypatch, **picked)
+        fit = sf.gather_sequential_fit(_ctx({"s": source}))
+        assert fit is not None
+        assert fit.lower_bound_bytes == input_floor
 
 
 def test_at_6e_a_declared_cast_target_keeps_its_input_and_omits_its_pandas_copy(
@@ -735,18 +729,60 @@ def test_the_pandas_term_is_rows_times_the_exact_int_widths_whatever_the_metadat
     assert priced == expected  # the exact-int reread, and nothing else, whatever the metadata
 
 
-def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_the_copy(
+def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_no_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The converter copies the selected key (values plus a one-byte mask) while the read bytes
-    # are still held, so 25 int64 rows need 200 + 225 bytes and a 200-byte ceiling refuses.
     source = _parquet(tmp_path / "fk.parquet", 25)
     _select_exact(monkeypatch, fk={"v"})
     _ceiling(monkeypatch, 25 * 8)
     fit = sf.gather_sequential_fit(_ctx({"fk": source}))
     assert fit is not None
-    assert fit.verdict == rf.INSUFFICIENT
-    assert fit.lower_bound_bytes == 25 * 8 + 25 * 9
+    assert fit.verdict == rf.UNKNOWN
+    assert fit.lower_bound_bytes == 25 * 8
+
+
+def test_a_lazy_table_with_a_nullable_int_column_gets_no_reread_charge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "n.parquet"
+    pq.write_table(pa.table({"v": pa.array([None, 1, 2, 3], pa.int64())}), path)
+    source = LazySource(path)
+    facts = source.footer_facts()
+    input_only = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
+    _select_exact(monkeypatch, n={"v"})
+    _ceiling(monkeypatch, input_only)
+    fit = sf.gather_sequential_fit(_ctx({"n": source}))
+    assert fit is not None
+    assert fit.lower_bound_bytes == input_only
+    assert fit.verdict != rf.INSUFFICIENT
+
+
+def test_an_ambiguous_dotted_parquet_leaf_does_not_refuse_a_lazy_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Top-level `a.b` (null-free) and struct `a` with a null child `b` share the footer path
+    `a.b`; the lazy price takes no part in the selection, so the ceiling between the two prices
+    never refuses."""
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    struct = pa.StructArray.from_arrays([pa.array([None, 3], pa.int64())], names=["b"])
+    path = tmp_path / "amb.parquet"
+    pq.write_table(pa.table({"a.b": pa.array([1, 2], pa.int64()), "a": struct}), path)
+    source = LazySource(path)
+    facts = source.footer_facts()
+    input_only = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
+    # What the old footer-count pricing charged for the reread of `a.b`.
+    assert input_only + 2 * 9 > input_only
+    lossless = LosslessInts({}, {"t": frozenset({"a.b"})})
+    monkeypatch.setattr(
+        "decoy_engine.execution._fk_keys.lossless_int_columns",
+        lambda plan, registry, graph, work=None: lossless,
+    )
+    _ceiling(monkeypatch, input_only + 2 * 9 - 1)
+    fit = sf.gather_sequential_fit(_ctx({"t": source}))
+    assert fit is not None
+    assert fit.lower_bound_bytes == input_only
+    assert fit.verdict != rf.INSUFFICIENT
 
 
 # ---- One selection rule for a resident table and a lazy one --------------------------------------
@@ -758,39 +794,14 @@ def _footer(schema: pa.Schema, rows: int, counts: dict[str, int | None]) -> Any:
     return FooterFacts(rows, schema, tuple(counts.items()), 1, rows)
 
 
-@pytest.mark.parametrize(
-    ("count", "selected"), [(0, False), (None, False), (3, True)], ids=["clean", "unknown", "nulls"]
-)
-def test_a_when_read_integer_is_selected_only_on_a_known_null(
-    count: int | None, selected: bool
-) -> None:
+@pytest.mark.parametrize("nulls", [False, True])
+def test_a_when_read_integer_is_selected_only_on_a_known_null(nulls: bool) -> None:
     from decoy_engine.execution._fk_keys import LosslessInts
 
     lossless = LosslessInts({}, {"t": frozenset({"c"})})
-    schema = pa.schema([pa.field("c", pa.int64())])
-    assert (lossless.for_schema("t", schema, {"c": count}) == {"c"}) is selected
-    # The resident path gives the same answer from the table's own count.
-    values = [None, 1, 2] if count else [1, 2, 3]
+    values = [None, 1, 2] if nulls else [1, 2, 3]
     table = pa.table({"c": pa.array(values, pa.int64())})
-    assert (lossless.for_table("t", table) == {"c"}) is bool(count)
-
-
-def test_a_lazy_when_read_column_without_nulls_is_shared_and_with_nulls_is_a_copy() -> None:
-    from decoy_engine.execution._fk_keys import LosslessInts
-
-    frame = pd.DataFrame({"c": pd.array([1, 2, 3], dtype="int64[pyarrow]")})
-    schema = pa.Table.from_pandas(frame, preserve_index=False).schema
-    lossless = LosslessInts({}, {"t": frozenset({"c"})})
-
-    def price(counts: dict[str, int | None]) -> int:
-        source = SimpleNamespace(cached_facts=lambda: _footer(schema, 3, counts))
-        spec = sf._lazy_target_spec(source, lossless, "t")
-        assert spec is not None
-        return pandas_bytes([spec])
-
-    assert price({"c": 0}) == 0  # a predicate-only, null-free column keeps its Arrow buffers
-    assert price({"c": None}) == 0  # an unknown count never raises the price
-    assert price({"c": 2}) == 3 * 9  # execution selects it: values plus a mask
+    assert (lossless.for_table("t", table) == {"c"}) is nulls
 
 
 def test_a_transformed_table_with_disjoint_buffers_floors_at_raw_plus_prepared_plus_pandas_term(

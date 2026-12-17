@@ -5,7 +5,8 @@ a time to pandas, so its peak is at least the resident input (raw tables the tra
 included, since the caller still holds them) plus the largest pandas copy the schema alone proves
 (a lazy table adds its read bytes). The pricing table is a one-way floor: a column is charged
 only the bytes the converter must allocate for its Arrow type, and an exact-integer column
-(`exact_int_targets`, the converter's own selector) is charged its values plus a one-byte mask. Anything the schema cannot
+(`exact_int_targets`, the converter's own selector) is charged its values plus a one-byte mask,
+on a resident table only. Anything the schema cannot
 bound (an extension type, a type the table does not name) is charged zero, because a false
 refusal is a function break and a missed one only runs with the unverified notice. No data is read
 and no row is counted: the guard sees the schema, row counts and buffer addresses only. So the
@@ -20,7 +21,6 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -61,7 +61,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     for name in _targets(ctx):
         if name in resident:
             targets[name] = None
-        elif (spec := _lazy_target_spec(ctx.caller_sources.get(name), lossless, name)) is not None:
+        elif (spec := _lazy_target_spec(ctx.caller_sources.get(name))) is not None:
             targets[name] = spec
     # No static estimate, so the ladder cannot answer `FIT`: the bound alone never proves a fit.
     facts = rf.ResidentFitFacts(
@@ -85,14 +85,14 @@ def _targets(ctx: PipelineRunContext) -> tuple[str, ...]:
     return tuple(n for n in ctx.table_kinds if rf.conversion_shape_proven(ctx, n))
 
 
-def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> TableBytesSpec | None:
+def _lazy_target_spec(source: object) -> TableBytesSpec | None:
     """A lazy table's spec from facts already known, or `None`; nothing is read or counted.
 
     A CSV or fixed-width source answers from its cached snapshot (the method is found by name,
-    so this module imports no profile identity code); a Parquet source reads its footer. The
-    selected key set comes from `LosslessInts.for_schema` with the footer's null counts, the
-    rule execution applies to the table in hand. The counts pick which integer columns are
-    exact; they price nothing else.
+    so this module imports no profile identity code); a Parquet source reads its footer.
+    A lazy table is priced with no exact-integer reread: the reread is a floor only where the
+    selector runs on the actual Arrow table (`LosslessInts.for_table`), and footer or snapshot
+    counts can disagree with that table. A lower price can only miss a refusal.
     """
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
@@ -103,12 +103,7 @@ def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> Tab
         facts = None
     if facts is None:
         return None
-    counts = dict(facts.null_counts)
-    return lazy_spec(
-        facts.num_rows,
-        facts.schema,
-        exact_ints=lossless.for_schema(table, facts.schema, counts),
-    )
+    return lazy_spec(facts.num_rows, facts.schema)
 
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:

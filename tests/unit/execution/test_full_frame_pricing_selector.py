@@ -99,9 +99,9 @@ def test_a_selected_null_free_integer_is_priced_and_refuses(
     assert _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
 
 
-@pytest.mark.parametrize(("selected", "expect"), [({"n"}, True), (set(), False)])
-def test_a_lazy_full_frame_table_is_priced_from_its_selected_integers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: set[str], expect: bool
+@pytest.mark.parametrize("selected", [{"n"}, set()])
+def test_a_lazy_full_frame_table_is_charged_no_reread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: set[str]
 ) -> None:
     table = _table(nulls=False)
     path = tmp_path / "t.parquet"
@@ -110,8 +110,8 @@ def test_a_lazy_full_frame_table_is_priced_from_its_selected_integers(
     facts = lazy.footer_facts()
     input_only = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
     priced = rf._priced_tables(_ctx(lazy, selected, monkeypatch), ("t",))
-    refused = _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
-    assert refused is expect
+    assert lower_bound_bytes(priced.specs) == input_only
+    assert _verdict(priced.specs, _between(input_only)) != rf.INSUFFICIENT
 
 
 def test_a_pending_cast_keeps_the_input_charge_and_does_not_refuse(
@@ -156,7 +156,7 @@ def test_a_loader_prepared_table_is_proven(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize("cast", [True, False])
-def test_a_lazy_full_frame_table_with_a_pending_cast_is_not_charged(
+def test_a_lazy_full_frame_table_never_refuses_on_a_reread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cast: bool
 ) -> None:
     path = tmp_path / "t.parquet"
@@ -166,4 +166,4 @@ def test_a_lazy_full_frame_table_with_a_pending_cast_is_not_charged(
     input_only = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
     priced = rf._priced_tables(_ctx(lazy, {"n"}, monkeypatch, cast=cast), ("t",))
     refused = _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
-    assert refused is (not cast)
+    assert refused is False

@@ -410,7 +410,8 @@ class _PricedTables:
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
     """A size spec per table the run holds whole; a table with no readable size marks the set
-    incomplete. A lazy table is priced from its footer: nothing is read."""
+    incomplete. A lazy table is priced from its footer with no reread term: nothing is read, and
+    the reread is charged only where the selector sees the real table."""
     # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
@@ -426,9 +427,7 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
             if facts is None:
                 complete = False
             else:
-                counts = dict(facts.null_counts)
-                selected = lossless.for_schema(name, facts.schema, counts) if proven else ()
-                specs.append(lazy_spec(facts.num_rows, facts.schema, exact_ints=selected))
+                specs.append(lazy_spec(facts.num_rows, facts.schema))
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)
