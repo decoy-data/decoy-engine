@@ -30,7 +30,6 @@ from decoy_engine.internal.arrow_widening import (
     widen_columns,
     widens_exactly,
 )
-from decoy_engine.internal.resource_raise import raise_resource as _raise_resource
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -213,6 +212,21 @@ def _classify(exc: Exception) -> ClassifiedFailure | None:
     return classified_failure(exc)
 
 
+def raise_resource(failure: ClassifiedFailure | None, original: BaseException) -> None:
+    """Raise a memory or resource failure value-free (`fresh` has fixed text and no chain).
+    Any other kind, and a text-memory failure the caller reports as a column failure, returns."""
+    if failure is None or failure.kind == "text_memory":
+        return
+    raise failure.fresh if failure.fresh is not None else original
+
+
+def raise_if_resource(exc: Exception) -> None:
+    """`raise_resource` for an exception the caller has not classified yet."""
+    from decoy_engine.fileaccess import classified_failure  # late: fileaccess imports this tree
+
+    raise_resource(classified_failure(exc), exc)
+
+
 def _first_failing_column(
     table: pa.Table, types_mapper: _Mapper | None, *, collect: bool = False
 ) -> list[tuple[str, ClassifiedFailure | None]]:
@@ -233,7 +247,7 @@ def _first_failing_column(
             original = exc
         else:
             continue
-        _raise_resource(failure, original)
+        raise_resource(failure, original)
         failing.append((name, failure))
         if not collect:
             break
@@ -379,7 +393,7 @@ def _convert(
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
-        _raise_resource(failure, original)
+        raise_resource(failure, original)
         twin = failure.fresh if failure is not None else None
         # Probed outside the handler above, so no exception raised from here carries a context
         # that quotes the value.
@@ -431,7 +445,7 @@ def arrow_to_series(
         except _UNREPRESENTABLE as exc:
             failure = _classify(exc)
             original = exc
-        _raise_resource(failure, original)
+        raise_resource(failure, original)
         if attempt or not widen or not is_widenable(array.type):
             break
         if failure is not None and failure.fresh is not None:
@@ -449,7 +463,7 @@ def arrow_to_series(
         else:
             raise twin from None
         # The retry can hit a typed allocation failure the first attempt reported ambiguously.
-        _raise_resource(retry_failure, retry_original)
+        raise_resource(retry_failure, retry_original)
     _fail(on_unrepresentable, name)
 
 

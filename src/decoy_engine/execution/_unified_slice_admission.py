@@ -368,7 +368,7 @@ def cheap_admission(
         return table_decline(Decline.SLICE_SOURCE_NULL_TYPED_FIELD, table)
     # A declared lossless integer stays a frame column even if no rule reads it: the output's
     # pandas hint comes from the nullable-dtype read, which a carried column would not give.
-    exact = lossless_int_columns_from_config(config, table, source)
+    exact = lossless_int_columns_from_config(config, table, source, registry)
     rule_columns = set(
         frame_columns(config, table, source.column_names, registry or _default_registry())
     )

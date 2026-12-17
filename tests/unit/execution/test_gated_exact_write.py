@@ -341,10 +341,9 @@ class TestGuardTouchesNoWholeColumn:
 class TestSharedResourceRethrow:
     def test_both_conversion_directions_use_one_rethrow(self) -> None:
         from decoy_engine.execution.pipeline import _source_types
-        from decoy_engine.internal import pandas_compat, resource_raise
+        from decoy_engine.internal import pandas_compat
 
-        assert pandas_compat._raise_resource is resource_raise.raise_resource
-        assert _source_types.raise_if_resource.__module__ == resource_raise.__name__
+        assert _source_types.raise_if_resource is pandas_compat.raise_if_resource
 
     def test_a_memory_failure_is_raised_value_free_and_unchained(self) -> None:
         from decoy_engine.execution.pipeline._source_types import _converted

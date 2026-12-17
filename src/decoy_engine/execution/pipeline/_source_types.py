@@ -17,8 +17,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.pandas_compat import arrow_to_frame
-from decoy_engine.internal.resource_raise import raise_if_resource
+from decoy_engine.internal.pandas_compat import arrow_to_frame, raise_if_resource
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
