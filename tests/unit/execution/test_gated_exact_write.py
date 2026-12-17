@@ -355,3 +355,60 @@ class TestSharedResourceRethrow:
             _converted(pd.DataFrame({"a": [1]}), convert)
         assert _MARKER not in str(exc.value)
         assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+
+class TestProofDecidesTheTarget:
+    def test_integer_redact_with_a_selected_null_stays_integer(self, tmp_path: Path) -> None:
+        col = {
+            "name": "c",
+            "strategy": "redact",
+            "when": "g <= 2",
+            "provider_config": {"redact_with": 7},
+        }
+        out = _run_col(tmp_path, pa.array([5, None, 9], pa.int64()), col)
+        assert out.type == pa.int64()
+        assert out.to_pylist() == [7, None, 9]
+
+    def test_decimal256_passthrough_of_one_row_returns_the_column(self, tmp_path: Path) -> None:
+        from decimal import Decimal
+
+        wide = Decimal("9" * 40)
+        values = pa.array([Decimal(1), wide], pa.decimal256(40, 0))
+        col = {"name": "c", "strategy": "passthrough", "when": "g == 1"}
+        out = _run_col(tmp_path, values, col)
+        assert out.type == pa.decimal256(40, 0)
+        assert out.to_pylist() == [Decimal(1), wide]
+
+    def test_a_pair_no_rule_names_is_decided_by_the_proof(self) -> None:
+        from decimal import Decimal
+
+        current = pd.Series(pa.array([Decimal(1), Decimal(2)], pa.decimal128(10, 0)).to_pandas())
+        produced = pd.Series([Decimal(5)], dtype=object)
+        out = gated_column(
+            current,
+            produced,
+            np.array([0], dtype=np.int64),
+            2,
+            table="t",
+            column="c",
+            strategy="formula",
+        )
+        assert [int(v) for v in out] == [5, 2]
+
+    def test_a_fractional_float_beside_retained_integers_refuses_value_free(self) -> None:
+        with pytest.raises(ExecutionError) as exc:
+            _write(pd.Series(np.array([1, 2], dtype="int64")), [7.5], [0], 2)
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert "7.5" not in str(exc.value)
+
+    def test_an_out_of_range_value_refuses_value_free(self) -> None:
+        big = 2**70
+        with pytest.raises(ExecutionError) as exc:
+            _write(pd.Series(np.array([1, 2], dtype="int64")), [big], [0], 2)
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert str(big) not in str(exc.value)
+
+    def test_the_target_list_starts_with_the_retained_then_produced_type(self) -> None:
+        got = _gated_string_guard._targets(pa.decimal256(40, 0), pa.decimal128(1, 0))
+        assert got[:2] == (pa.decimal256(40, 0), pa.decimal128(1, 0))
+        assert _gated_string_guard._targets(pa.int64(), pa.int64()) == (pa.int64(),)

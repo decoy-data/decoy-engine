@@ -115,16 +115,20 @@ def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
 
 
 def _targets(retained: pa.DataType, produced: pa.DataType) -> tuple[pa.DataType, ...]:
-    """The types that may hold both sides, read from the types alone (`_exact` proves each).
+    """The types to try for holding both sides, in order. `_exact` proves each; none is trusted.
 
-    Empty when no lossless type does. Mixed-sign integers give three, because only the values
-    decide whether one holds both."""
-    a, b = retained, produced
-    if a == b:
-        return (a,)
+    The retained type comes first, then the produced type, then the wider types the rules below
+    name. Types of different kinds give the retained type alone. A pair no rule names is still decided by the proof, never refused for the pair alone.
+    Mixed-sign integers add two wider candidates, because only the values decide."""
+    if kind_of_arrow_type(retained) != kind_of_arrow_type(produced):
+        # Integers beside retained floats: the column stays float, so a float column never turns
+        # into an integer one just because its values are whole numbers.
+        return (retained,)
+    return tuple(dict.fromkeys((retained, produced, *_widened(retained, produced))))
+
+
+def _widened(a: pa.DataType, b: pa.DataType) -> tuple[pa.DataType, ...]:
     kind = kind_of_arrow_type(a)
-    if kind == FLOAT and kind_of_arrow_type(b) == INTEGER:
-        return (a,)  # exact only if every integer converts
     if kind != kind_of_arrow_type(b):
         return ()
     if kind == STRING:
@@ -136,7 +140,7 @@ def _targets(retained: pa.DataType, produced: pa.DataType) -> tuple[pa.DataType,
     if kind == INTEGER:
         if pa.types.is_signed_integer(a) == pa.types.is_signed_integer(b):
             return (a if a.bit_width >= b.bit_width else b,)
-        return (a, pa.int64(), pa.uint64())
+        return (pa.int64(), pa.uint64())
     if kind == FLOAT:
         return (a if a.bit_width >= b.bit_width else b,)
     if kind == DECIMAL and pa.types.is_decimal128(a) and pa.types.is_decimal128(b):
@@ -159,12 +163,9 @@ def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:
     return out
 
 
-class _NotStorableError(ValueError):
-    """The merged column does not convert to pandas. Carries no text."""
-
-
 def _not_storable(_column: str) -> NoReturn:
-    raise _NotStorableError
+    # A bare ValueError: `gated_column` turns it into the coded refusal, with no value text.
+    raise ValueError()
 
 
 def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa.DataType]]) -> Any:
@@ -173,7 +174,7 @@ def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa
     A dictionary type anywhere in the column is refused, so no dictionary can carry a masked
     value out. A null-bearing integer column stays integer (nullable), never float64."""
     if any(pa.types.is_dictionary(node) for node in type_nodes(merged.type)):
-        raise _NotStorableError
+        raise ValueError()
     has_null = merged.null_count > 0
 
     def mapper(arrow_type: pa.DataType) -> Any:
