@@ -16,7 +16,7 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
             "e3242949a9d0ecb3905bd184312f0ee7c4155713914652123e1ad24c23e8c443",
-            "ab2f0b2e63c01535717ddf82226ebce2d0f18358b8c2bd07adc43f621c41fca4",
+            "f16d90e0e4e24ccbd08c68f7d5ff8e7492ca8afe33fecdf863ece930769840f5",
             # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
             # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
         }
