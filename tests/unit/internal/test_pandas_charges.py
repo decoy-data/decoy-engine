@@ -87,11 +87,13 @@ def _object_bytes(array: Any) -> int:
     if getattr(array, "dtype", None) != np.dtype(object):
         return 0
     kinds = (bytes, decimal.Decimal, datetime.date, datetime.time)
-    return sum(
-        sys.getsizeof(v)
+    # One object per identity: the converter hands equal dates, times and bytes one shared object.
+    unique = {
+        id(v): v
         for v in array
         if isinstance(v, kinds) and not (isinstance(v, bytes) and len(v) <= 1)
-    )
+    }
+    return sum(sys.getsizeof(v) for v in unique.values())
 
 
 def _with_dtype(table: pa.Table, numpy_type: str | None) -> pa.Table:
@@ -246,10 +248,10 @@ def test_priced_bytes_are_at_least_the_converted_bytes(
     assert priced >= _new_bytes(frame, _ranges(table)), (kind, nulls, numpy_type)
     if not nulls:
         # A lazy table whose footer proves no nulls and counts one chunk prices a null-free
-        # single-chunk column the same, except a binary column, whose cell lengths it cannot
-        # know: its price is the floor.
+        # single-chunk column the same, except a date or binary column, whose distinct count it
+        # cannot know: its price is the pointers, a floor.
         lazy = pandas_bytes([lazy_spec(table.num_rows, table.schema, null_counts={"c": 0})])
-        assert lazy == priced or (kind == "binary" and lazy < priced)
+        assert lazy == priced or (kind in ("binary", "date32") and lazy < priced)
 
 
 @pytest.mark.parametrize("kind", ["int8", "int64", "uint64"])
@@ -315,3 +317,70 @@ def test_binary_and_decimal_cells_are_priced_as_the_python_objects_they_become()
     # A null cell holds no object: only the pointer is charged for it.
     holey = pa.table({"d": pa.array([None] * rows, pa.decimal128(10, 2))})
     assert pandas_bytes([resident_spec(holey, exact_ints=set())]) == rows * 8
+
+
+_REPEATED: dict[str, tuple[pa.DataType, list[Any]]] = {
+    "date": (pa.date32(), [datetime.date(2020, 1, d) for d in (1, 2, 3)]),
+    "time": (pa.time64("us"), [datetime.time(1, 2, d) for d in (1, 2, 3)]),
+    "binary": (pa.binary(), [f"payload-{d:030d}".encode() for d in (1, 2, 3)]),
+    "large_binary": (pa.large_binary(), [f"payload-{d:030d}".encode() for d in (1, 2, 3)]),
+    "fixed_binary": (pa.binary(16), [f"payload-{d:08d}".encode() for d in (1, 2, 3)]),
+    "decimal": (pa.decimal128(10, 2), [decimal.Decimal(f"{d}.25") for d in (1, 2, 3)]),
+}
+
+
+def _repeated_table(kind: str, rows: int, *, chunks: int = 1) -> pa.Table:
+    arrow_type, distinct = _REPEATED[kind]
+    values = [distinct[i % len(distinct)] for i in range(rows)]
+    size = rows // chunks
+    parts = [pa.array(values[i : i + size], arrow_type) for i in range(0, rows, size)]
+    return pa.table({"c": pa.chunked_array(parts, arrow_type)})
+
+
+@pytest.mark.parametrize("kind", sorted(_REPEATED))
+@pytest.mark.parametrize("chunks", [1, 3], ids=["one_chunk", "three_chunks"])
+def test_repeated_values_are_priced_for_the_objects_that_exist(kind: str, chunks: int) -> None:
+    """Equal dates, times and bytes are one object after conversion, across chunks too, so the
+    price counts one per distinct value and never exceeds what is allocated; a Decimal is one
+    object per cell and the price counts every cell."""
+    rows = 60
+    table = _repeated_table(kind, rows, chunks=chunks)
+    frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
+    allocated = _new_bytes(frame, _ranges(table))
+    priced = pandas_bytes([resident_spec(table, exact_ints=set())])
+    assert priced <= allocated, kind
+    assert priced == allocated, kind
+    objects = len({id(v) for v in frame["c"].array})
+    assert objects == (rows if kind == "decimal" else 3), kind
+
+
+@pytest.mark.parametrize("kind", ["date", "time", "binary", "fixed_binary"])
+def test_a_lazy_table_charges_no_objects_for_a_deduplicated_kind(kind: str) -> None:
+    schema = _repeated_table(kind, 6).schema
+    assert pandas_bytes([lazy_spec(1000, schema, null_counts={"c": 0})]) == 1000 * 8
+
+
+def test_a_lazy_decimal_column_charges_each_known_non_null_cell() -> None:
+    schema = _repeated_table("decimal", 6).schema
+    assert pandas_bytes([lazy_spec(10, schema, null_counts={"c": 4})]) == 10 * 8 + 6 * 104
+    assert pandas_bytes([lazy_spec(10, schema, null_counts={"c": None})]) == 10 * 8
+    assert pandas_bytes([lazy_spec(10, schema)]) == 10 * 8
+
+
+def test_the_deduplication_fact_matches_the_real_converter() -> None:
+    """The registry says which kinds share one object per distinct value. It is read off pyarrow's
+    `to_pandas` default, so a pyarrow that changes it turns this red."""
+    from decoy_engine.execution._mem_estimate_dtypes import converter_deduplicates_objects
+
+    kinds = {
+        "date": "pyobject[date]",
+        "time": "pyobject[time]",
+        "decimal": "pyobject[decimal]",
+        "binary": "bytes",
+        "fixed_binary": "bytes",
+    }
+    for name, label in kinds.items():
+        table = _repeated_table(name, 12)
+        frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
+        shared = len({id(v) for v in frame["c"].array}) < 12
+        assert shared == converter_deduplicates_objects(label), name

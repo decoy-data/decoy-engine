@@ -17,7 +17,11 @@ import pyarrow as pa
 
 from decoy_engine._pandas_meta import pandas_nullable_columns
 from decoy_engine.execution._mem_estimate_arrow import Fixed, classify_column
-from decoy_engine.execution._mem_estimate_dtypes import fixed_width_dtype_bytes
+from decoy_engine.execution._mem_estimate_dtypes import (
+    OBJECT_POINTER_BYTES,
+    converter_deduplicates_objects,
+    fixed_width_dtype_bytes,
+)
 
 pc: Any = importlib.import_module("pyarrow.compute")
 
@@ -52,10 +56,10 @@ _ZERO_COPY_PAIRS: Final[dict[pa.DataType, frozenset[str]]] = {
     pa.string(): frozenset({"string[pyarrow]", "large_string[pyarrow]"}),
     pa.large_string(): frozenset({"string[pyarrow]", "large_string[pyarrow]"}),
 }
-_OBJECT_POINTER_BYTES: Final = 8
 _OFFSET_BYTES: Final = 8  # pandas keeps a string payload with 64-bit offsets
 _BYTES_HEADER: Final = 33  # sys.getsizeof(b""); a bytes of length 0 or 1 is a shared singleton
 _POINTER_LABEL_PREFIX: Final = "pyobject["
+_BYTES_KIND: Final = "bytes"
 
 
 @dataclass(frozen=True)
@@ -65,14 +69,17 @@ class PandasCharges:
     `row_bytes` is the bytes per row the converted column allocates beyond the Arrow buffers
     (0 for a column that shares them). `widened` names the shared 32-bit-offset string columns:
     pandas rebuilds their offsets at 64 bits, so each chunk adds one terminal offset too.
-    `object_cells` is the Python object each non-null cell of an object column holds (a Decimal,
-    a date, a time), on top of its pointer in `row_bytes`; `bytes_columns` are the binary
-    columns whose cells become `bytes` objects, sized by `resident_object_bytes`.
+    Python objects beyond the row pointers: `object_cells` is the object each non-null cell of
+    a column holds when equal values do NOT share one (a Decimal); `shared_objects` is the object
+    each DISTINCT non-null value holds when the converter deduplicates equal values (a date, a
+    time), and `bytes_columns` the binary columns, whose `bytes` objects are deduplicated the same
+    way. The converter's deduplication is one fact per kind in `_mem_estimate_dtypes`.
     """
 
     row_bytes: Mapping[str, int]
     widened: frozenset[str]
     object_cells: Mapping[str, int] = field(default_factory=dict)
+    shared_objects: Mapping[str, int] = field(default_factory=dict)
     bytes_columns: frozenset[str] = frozenset()
 
 
@@ -92,28 +99,29 @@ def _nullable_label(t: pa.DataType) -> str:
     return f"{'' if pa.types.is_signed_integer(t) else 'U'}Int{t.bit_width}"
 
 
-def _copy_cost(t: pa.DataType, *, nullable: bool, has_nulls: bool) -> tuple[int, int, bool]:
-    """`(row bytes, object bytes per non-null cell, cells are bytes)` of the pandas column built
-    from a column of type `t`, read off the one width table (`fixed_width_dtype_bytes`).
+def _copy_cost(t: pa.DataType, *, nullable: bool, has_nulls: bool) -> tuple[int, int, str | None]:
+    """`(row bytes, object bytes, object kind)` of the pandas column built from a column of type
+    `t`, read off the one width table (`fixed_width_dtype_bytes`). The object kind is a
+    `pyobject[...]` label, or `bytes`, and is `None` when the cells hold no object of their own.
 
     `nullable` is a pandas nullable extension array: the engine's exact-integer read, or a
     column the pandas metadata marks. A dictionary keeps codes no wider than its index type.
-    A binary column is one pointer per row and one `bytes` per non-null cell. A type the width
-    table does not price (strings, lists) is an object column charged its pointer only.
+    A binary column is one pointer per row and a `bytes` per value. A type the width table does
+    not price (strings, lists) is an object column charged its pointer only.
     """
     if pa.types.is_dictionary(t):
-        return t.index_type.bit_width // 8, 0, False
+        return t.index_type.bit_width // 8, 0, None
     if pa.types.is_binary(t) or pa.types.is_large_binary(t) or pa.types.is_fixed_size_binary(t):
-        return _OBJECT_POINTER_BYTES, 0, True
+        return OBJECT_POINTER_BYTES, 0, _BYTES_KIND
     if nullable and (pa.types.is_integer(t) or pa.types.is_boolean(t)):
-        return fixed_width_dtype_bytes(_nullable_label(t)), 0, False
+        return fixed_width_dtype_bytes(_nullable_label(t)), 0, None
     priced = classify_column(t, has_nulls=has_nulls, masked=nullable)
     if not isinstance(priced, Fixed):
-        return _OBJECT_POINTER_BYTES, 0, False
+        return OBJECT_POINTER_BYTES, 0, None
     width = fixed_width_dtype_bytes(priced.label)
-    if priced.label.startswith(_POINTER_LABEL_PREFIX):
-        return _OBJECT_POINTER_BYTES, width - _OBJECT_POINTER_BYTES, False
-    return width, 0, False
+    if priced.label.startswith(_POINTER_LABEL_PREFIX) and width > OBJECT_POINTER_BYTES:
+        return OBJECT_POINTER_BYTES, width - OBJECT_POINTER_BYTES, priced.label
+    return width, 0, None
 
 
 def _zero_copy_dtypes(arrow_type: pa.DataType) -> frozenset[str]:
@@ -144,6 +152,7 @@ def pandas_charges(
     masked = pandas_nullable_columns(schema)
     row_bytes: dict[str, int] = {}
     object_cells: dict[str, int] = {}
+    shared_objects: dict[str, int] = {}
     bytes_columns: set[str] = set()
     widened: set[str] = set()
     for field_ in schema:
@@ -155,15 +164,19 @@ def pandas_charges(
             if widens:
                 widened.add(name)
             continue
-        row, cell, is_bytes = _copy_cost(
-            t, nullable=reread or name in masked, has_nulls=name in nulls
-        )
+        row, size, kind = _copy_cost(t, nullable=reread or name in masked, has_nulls=name in nulls)
         row_bytes[name] = row
-        if cell:
-            object_cells[name] = cell
-        if is_bytes:
+        if kind == _BYTES_KIND:
             bytes_columns.add(name)
-    return PandasCharges(row_bytes, frozenset(widened), object_cells, frozenset(bytes_columns))
+        elif kind is not None:
+            (shared_objects if converter_deduplicates_objects(kind) else object_cells)[name] = size
+    return PandasCharges(
+        row_bytes,
+        frozenset(widened),
+        object_cells,
+        shared_objects,
+        frozenset(bytes_columns),
+    )
 
 
 def known_object_bytes(
@@ -171,8 +184,10 @@ def known_object_bytes(
 ) -> int:
     """The Python objects the converted columns hold, from row and null counts alone.
 
-    A column whose null count is unknown is charged none, and a `bytes` cell none either (its
-    length is unknown), so the figure is a floor.
+    Only an object that every non-null cell must have is charged: a Decimal, when its column's
+    null count is known. A deduplicated kind (date, time, bytes) needs a distinct count the
+    footer does not give, so it is charged none, and so is a column with an unknown null count.
+    The figure is a floor, because a refusal needs a proven lower bound.
     """
     total = 0
     for name, cell in charges.object_cells.items():
@@ -183,21 +198,28 @@ def known_object_bytes(
 
 
 def resident_object_bytes(table: pa.Table, charges: PandasCharges) -> int:
-    """`known_object_bytes` from the table's own null counts, plus each `bytes` cell exactly."""
+    """`known_object_bytes` from the table's own null counts, plus one object per DISTINCT
+    non-null value of each deduplicated column (across chunks, as the converter shares them)."""
     counts = {n: table.column(n).null_count for n in charges.object_cells}
     total = known_object_bytes(table.num_rows, counts, charges)
+    for name, size in charges.shared_objects.items():
+        total += size * int(pc.count_distinct(table.column(name), mode="only_valid").as_py())
     for name in charges.bytes_columns:
-        total += _bytes_cell_bytes(table.column(name))
+        total += _bytes_object_bytes(table.column(name))
     return total
 
 
-def _bytes_cell_bytes(column: pa.ChunkedArray) -> int:
-    """Bytes of the `bytes` objects a binary column becomes: header plus payload per cell longer
-    than one byte (shorter ones are shared singletons)."""
+def _bytes_object_bytes(column: pa.ChunkedArray) -> int:
+    """Bytes of the `bytes` objects a binary column becomes: header plus payload for each distinct
+    value longer than one byte (a shorter one is a shared singleton)."""
     t = column.type
     if pa.types.is_fixed_size_binary(t):
-        valid = len(column) - column.null_count
-        return valid * (_BYTES_HEADER + t.byte_width) if t.byte_width > 1 else 0
-    lengths = pc.binary_length(column)
+        if t.byte_width <= 1:
+            return 0
+        return int(pc.count_distinct(column, mode="only_valid").as_py()) * (
+            _BYTES_HEADER + t.byte_width
+        )
+    values = pc.unique(column) if converter_deduplicates_objects(_BYTES_KIND) else column
+    lengths = pc.binary_length(values)
     long = pc.filter(lengths, pc.greater(lengths, 1))
     return _BYTES_HEADER * len(long) + int(pc.sum(long).as_py() or 0)
