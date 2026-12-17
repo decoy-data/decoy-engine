@@ -382,6 +382,7 @@ def test_all_null_group_key_sibling_runs_no_compiled_kernel(
     )
 
 
+@pytest.mark.serial
 @NEEDS_COMPANION
 @pytest.mark.parametrize(
     "operator", ["native_keyed_hash", "native_categorical", "native_faker_select"]
