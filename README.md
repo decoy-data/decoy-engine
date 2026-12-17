@@ -40,7 +40,7 @@ git clone https://github.com/decoy-data/decoy-engine && cd decoy-engine
 pip install -e ".[dev]"
 ```
 
-Python 3.10, 3.11 and 3.12 are supported. pandas, Polars and PyArrow install as dependencies.
+Python 3.12 is supported (decided 2026-12-11). pandas, Polars and PyArrow install as dependencies.
 [docs/native/supported-matrix.md](docs/native/supported-matrix.md) lists the supported systems.
 
 ### Optional extras
@@ -65,7 +65,7 @@ the same bytes as the Python code and exist for speed. Without the companion, th
 pandas path for those columns. The result is correct and slower. The CLI bundle always includes
 the companion. The engine has no `native` extra yet, because the companion has no package release.
 Build it from a clone with `maturin develop` inside `decoy-engine-native/`. Wheels are built for
-Linux x86-64, Linux ARM64, macOS arm64 and Windows x86-64 on Python 3.10 to 3.12.
+Linux x86-64, Linux ARM64, macOS arm64 and Windows x86-64 on Python 3.12.
 
 ## Quickstart
 
