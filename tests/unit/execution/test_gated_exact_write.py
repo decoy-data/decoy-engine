@@ -407,6 +407,12 @@ class TestProofDecidesTheTarget:
         assert pa.array(out).type == pa.int64()
         assert pa.array(out).to_pylist() == [3, None, 2**53 + 1, 128]
 
+    def test_a_produced_unsigned_type_is_offered_beside_retained_signed(self) -> None:
+        current = pd.Series(np.array([1, 2], dtype="int64"))
+        out = _write(current, [2**63 + 5], [0], 2)
+        assert pa.array(out).type == pa.uint64()
+        assert pa.array(out).to_pylist() == [2**63 + 5, 2]
+
     def test_an_out_of_range_value_refuses_value_free(self) -> None:
         big = 2**70
         with pytest.raises(ExecutionError) as exc:
