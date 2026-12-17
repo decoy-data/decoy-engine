@@ -235,6 +235,11 @@ def gated_column(
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     if retained_kinds and produced_kinds and not _may_share(retained_kinds, produced_kinds):
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
+    if current is not None and not retained_kinds and not produced_kinds:
+        # No value on either side: keep the column's own representation, nulls written in place.
+        kept = current.copy()
+        kept.iloc[positions] = produced.array
+        return kept.array
     if selected_all:
         return produced.array
     result = None
