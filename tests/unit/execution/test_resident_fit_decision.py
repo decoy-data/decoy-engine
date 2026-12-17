@@ -23,7 +23,7 @@ from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND as BAND
 from decoy_engine.execution.pipeline import _resident_fit as rf
-from decoy_engine.execution.pipeline import lower_bound_bytes, resident_spec
+from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes
 from decoy_engine.profile._readers import LazySource
 from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
@@ -96,7 +96,9 @@ def _cfg(table: pa.Table | None = None) -> dict[str, Any]:
 
 
 def _lb(table: pa.Table) -> int:
-    return lower_bound_bytes([resident_spec(table)])
+    """The floor of a table the engine reads itself: priced from rows and schema (a caller table
+    adds no input bytes, so these tests hand the run a `LazySource`)."""
+    return lower_bound_bytes([lazy_spec(table.num_rows, table.schema)])
 
 
 def _kill_for_admission(admission: int) -> int:
@@ -109,7 +111,9 @@ def _kill_for_admission(admission: int) -> int:
 
 
 def _run(table: pa.Table, **extra: Any) -> Any:
-    return support.run_full_frame(_cfg(table), table, **extra)
+    cfg = _cfg(table)
+    source = LazySource(Path(cfg["sources"][support.TABLE]["path"]))
+    return support.run_full_frame(cfg, source, **extra)  # type: ignore[arg-type]
 
 
 def _fit(result: Any) -> dict[str, Any]:
@@ -136,14 +140,23 @@ def _decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(full_frame, "run_full_frame_route", spy)
 
 
+def _run_caller(table: pa.Table, **extra: Any) -> Any:
+    """The run with the table handed over whole: the one input a probe can measure. A caller table
+    adds no input bytes, so its estimate is incomplete and never proves a fit."""
+    return support.run_full_frame(_cfg(table), table, **extra)
+
+
 def _refusal(table: pa.Table, **extra: Any) -> ExecutionError:
     with pytest.raises(ExecutionError) as caught:
         _run(table, **extra)
     return caught.value
 
 
-def test_at_c1_a_small_job_fits_and_its_output_is_unchanged(probe: _Probe) -> None:
+def test_at_c1_a_small_job_fits_and_its_output_is_unchanged(
+    probe: _Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
     table = _table()
+    _static(monkeypatch, 1)
     got = _run(table)
     block = _fit(got)
     assert block["verdict"] == "FIT"
@@ -206,7 +219,7 @@ def test_at_c2_lb_equal_to_the_kill_ceiling_runs_and_one_byte_more_refuses(
     assert probe.calls == []
 
 
-def test_at_c3_a_probe_below_the_admission_ceiling_recovers_the_job(
+def test_at_c3_a_probe_below_the_admission_ceiling_cannot_admit_a_caller_table(
     monkeypatch: pytest.MonkeyPatch, probe: _Probe
 ) -> None:
     table = _table()
@@ -215,8 +228,9 @@ def test_at_c3_a_probe_below_the_admission_ceiling_recovers_the_job(
     _ceiling(monkeypatch, kill)
     _static(monkeypatch, admit)  # over A with the band, so step 1 does not admit
     probe.measures(int(admit / (1 + BAND)) - 1)
-    block = _fit(_run(table))
-    assert (block["verdict"], block["code"]) == ("FIT", CODE_PROBE)
+    # A caller table is never proven resident, so a measurement below A cannot admit it.
+    block = _fit(_run_caller(table))
+    assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
     assert len(probe.calls) == 1
     assert probe.calls[0]["risk_policy"] == "measure"
     assert probe.calls[0]["mem_cap_bytes"] == kill
@@ -230,15 +244,15 @@ def test_at_c4_probe_thresholds(monkeypatch: pytest.MonkeyPatch, probe: _Probe) 
     _static(monkeypatch, admit)
     upper_edge = int(admit / (1 + BAND))
     refuse_above = int(kill * (1 + BAND))
-    for measured, verdict in [
-        (upper_edge - 1, "FIT"),
-        (upper_edge + 2, "UNKNOWN"),
-        (refuse_above, "UNKNOWN"),
-    ]:
+    # The caller table is incomplete, so no measurement admits it; only a measurement beyond the
+    # band refuses.
+    for measured in (upper_edge - 1, upper_edge + 2, refuse_above):
         probe.measures(measured)
-        assert _fit(_run(table))["verdict"] == verdict, measured
+        assert _fit(_run_caller(table))["verdict"] == "UNKNOWN", measured
     probe.measures(refuse_above + 1)
-    assert _refusal(table).code == CODE_REFUSED
+    with pytest.raises(ExecutionError) as caught:
+        _run_caller(table)
+    assert caught.value.code == CODE_REFUSED
 
 
 def test_at_c2_a_probe_never_admits_a_job_whose_lower_bound_is_at_or_above_a(
@@ -249,7 +263,7 @@ def test_at_c2_a_probe_never_admits_a_job_whose_lower_bound_is_at_or_above_a(
     _ceiling(monkeypatch, _kill_for_admission(lb))
     _static(monkeypatch, 1)
     probe.measures(1)
-    block = _fit(_run(table))
+    block = _fit(_run_caller(table))
     assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
     assert len(probe.calls) == 1
 
@@ -267,6 +281,8 @@ def test_at_c5_only_the_full_frame_table_is_priced(
         },
     )
     small = _lb(sources["c"])
+    # The engine reads each table from its file; a caller table adds no input bytes.
+    sources = {n: LazySource(Path(cfg["sources"][n]["path"])) for n in sources}  # type: ignore[misc]
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, small)
     got = run_pipeline(cfg, sources=sources, **mt.kw())
@@ -360,10 +376,10 @@ def test_at_c7_the_refusal_and_the_block_name_no_table_column_or_value(
     kwargs = support.run_kwargs(auto_chunk=False)
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, _lb(table) * 20)
-    ok = run_pipeline(cfg, sources={"SENTINEL_TABLE": table}, **kwargs)
+    ok = run_pipeline(cfg, sources={"SENTINEL_TABLE": LazySource(Path(path))}, **kwargs)
     _ceiling(monkeypatch, _lb(table) - 1)
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, sources={"SENTINEL_TABLE": table}, **kwargs)
+        run_pipeline(cfg, sources={"SENTINEL_TABLE": LazySource(Path(path))}, **kwargs)
     rendered = f"{caught.value} {_fit(ok)}"
     assert not any(s in rendered for s in SENTINELS)
 
@@ -480,9 +496,10 @@ def test_at_c15_through_the_isolated_entry_the_refusal_comes_back_crashed(
     table = _table()
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, _lb(table) - 1)
+    cfg = _cfg(table)
     result = run_pipeline_isolated(
-        _cfg(table),
-        {support.TABLE: table},
+        cfg,
+        {support.TABLE: LazySource(Path(cfg["sources"][support.TABLE]["path"]))},
         isolate=False,
         **support.run_kwargs(auto_chunk=False),
     )

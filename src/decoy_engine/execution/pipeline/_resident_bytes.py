@@ -65,9 +65,24 @@ def resident_spec(
     )
 
 
-def resident_ranges(tables: Iterable[object]) -> tuple[tuple[int, int], ...]:
-    """The `(address, size)` buffer ranges of every `pa.Table` in `tables`; other items are skipped."""
-    return tuple(r for t in tables if isinstance(t, pa.Table) for r in _buffer_ranges(t))
+def caller_table_spec(
+    table: pa.Table, *, charge_pandas: bool = True, exact_ints: Collection[str] = ()
+) -> TableBytesSpec:
+    """A caller-held table: its pandas reread is a term, its input bytes are not.
+
+    The caller's buffers can be a memory map or a small slice of a large allocation, so their
+    size says nothing about what is resident. Only bytes the engine allocates itself (a lazy
+    table it reads, a pandas copy) are a proven floor, so this spec adds 0 input bytes. The one
+    place a caller table's size is left out of the floor.
+    """
+    selected = frozenset(exact_int_targets(table.schema, exact_ints))
+    return TableBytesSpec(
+        rows=table.num_rows,
+        schema=table.schema,
+        resident_input_bytes=0,
+        charge_pandas=charge_pandas,
+        exact_ints=selected,
+    )
 
 
 def union_bytes(ranges: Iterable[tuple[int, int]]) -> int:
@@ -158,31 +173,18 @@ def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
 def serial_floor(
     resident: Mapping[str, TableBytesSpec],
     targets: Mapping[str, TableBytesSpec | None],
-    *,
-    raw_ranges: Iterable[tuple[int, int]] = (),
 ) -> int:
     """The peak of a serial loop that holds every resident input and one table's pandas copy.
 
     `resident` are the tables held for the whole run, priced as input only. Each target is
     converted in turn: a resident target is charged its own pandas copy, a target absent from
     `resident` (a lazy table) adds its given spec. The floor is the largest of those peaks, or
-    the resident input alone when there is no target. `raw_ranges` are the buffers of raw tables
-    the run still holds although `resident` carries their transformed copies; they join the input
-    union.
+    the resident input alone when there is no target.
     """
     held = tuple(dataclasses.replace(s, charge_pandas=False) for s in resident.values())
-    raw = tuple(raw_ranges)
-    raw_spec = TableBytesSpec(
-        rows=0,
-        schema=pa.schema([]),
-        resident_input_bytes=union_bytes(raw),
-        charge_pandas=False,
-        buffer_ranges=raw,
-    )
     peaks = [
         lower_bound_bytes(
             (
-                raw_spec,
                 *(
                     dataclasses.replace(spec, charge_pandas=True) if name == target else spec
                     for name, spec in zip(resident, held, strict=True)
@@ -192,7 +194,7 @@ def serial_floor(
         )
         for target, lazy in targets.items()
     ]
-    return max(peaks, default=lower_bound_bytes((raw_spec, *held)))
+    return max(peaks, default=lower_bound_bytes(held))
 
 
 def _lazy_input_bytes(rows: int, schema: pa.Schema) -> int:

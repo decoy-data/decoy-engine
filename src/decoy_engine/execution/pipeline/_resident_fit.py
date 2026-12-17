@@ -30,6 +30,7 @@ import pyarrow as pa
 from decoy_engine import fileaccess, reasons
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
+    caller_table_spec,
     lazy_spec,
     lower_bound_bytes,
     resident_spec,
@@ -317,7 +318,7 @@ def check_pre_transform(
     if kill is None:
         return None
     resident = {
-        n: resident_spec(t, charge_pandas=False, exact_ints=null_bearing_int_columns(t))
+        n: caller_table_spec(t, charge_pandas=False, exact_ints=null_bearing_int_columns(t))
         for n, t in sources.items()
         if isinstance(t, pa.Table)
     }
@@ -410,8 +411,10 @@ class _PricedTables:
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
     """A size spec per table proven held with the others; any other table adds 0 bytes and marks
-    the set incomplete. A lazy table is priced from its footer with no reread term: nothing is
-    read, and the reread is charged only where the selector sees the real table."""
+    the set incomplete. A caller table adds no input bytes (its buffers may be mapped or shared,
+    so their size proves nothing) and so is always incomplete; its reread is charged where the
+    conversion shape is proven. A lazy table is priced from its footer with no reread term:
+    nothing is read, and the reread is charged only where the selector sees the real table."""
     # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
@@ -421,7 +424,8 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         proven = conversion_shape_proven(ctx, name)
         if isinstance(source, pa.Table):
             selected = lossless.for_table(name, source) if proven else ()
-            specs.append(resident_spec(source, exact_ints=selected))
+            specs.append(caller_table_spec(source, exact_ints=selected))
+            complete = False
         elif isinstance(source, LazySource) and input_held_whole(ctx, name, source):
             facts = footer_facts_or_none(source)
             if facts is None:
@@ -436,21 +440,13 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
 def input_held_whole(ctx: PipelineRunContext, name: str, source: object) -> bool:
     """True only when `name`'s input bytes are resident at the same moment as the other tables'.
 
-    Adding a table's input bytes to the simultaneous sum is a floor only if the table is held
-    for the whole run. A caller `pa.Table` is. A `LazySource` is read and held together with the
-    rest only when nothing reshapes it table by table: a pending lazy transform
-    (`resolve_resident_sources` loads, transforms and shrinks each in turn), a declared cast (the
-    cast loop keeps each typed result and releases its raw input), or a subset. Anything else is
-    charged 0, which keeps the floor one-way.
+    Adding a table's input bytes to the simultaneous sum is a floor only if the engine itself
+    holds those bytes for the whole run. A `LazySource` is read into the engine's pool and held
+    together with the rest only when nothing reshapes it table by table (`_reshaped_in_turn`).
+    A caller `pa.Table` is never charged: its buffers can be memory-mapped or shared slices, so
+    their size is not a proven floor. Anything else is charged 0, which keeps the floor one-way.
     """
-    if isinstance(source, pa.Table):
-        return True
-    return (
-        isinstance(source, LazySource)
-        and name not in ctx.prepared.lazy
-        and name not in _declared_cast_tables(ctx)
-        and ctx.config.get("subset") is None
-    )
+    return isinstance(source, LazySource) and not _reshaped_in_turn(ctx, name)
 
 
 def _declared_cast_tables(ctx: PipelineRunContext) -> set[str]:
@@ -458,22 +454,30 @@ def _declared_cast_tables(ctx: PipelineRunContext) -> set[str]:
     return {c.table for c in declared.columns} if declared is not None else set()
 
 
+def _reshaped_in_turn(ctx: PipelineRunContext, name: str) -> bool:
+    """True when `name` is changed table by table before the mask: a pending lazy transform
+    (`resolve_resident_sources` loads, transforms and shrinks each in turn), a declared cast (the
+    cast loop keeps each typed result and releases its raw input), or a subset (it drops rows).
+    The one list of those cases; both the input and the conversion predicate ask it."""
+    return (
+        name in ctx.prepared.lazy
+        or name in _declared_cast_tables(ctx)
+        or ctx.config.get("subset") is not None
+    )
+
+
 def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
     """True only when `table` reaches the pandas adapter with exactly the rows and columns priced.
 
     The pandas reread term is a floor only if the converted table is the priced one. An allowlist:
-    a mask table with no declared cast (a cast can quarantine rows first), no transform left
-    pending (a lazy transform-bearing table), no subset (it drops rows), and, for a loader job,
-    one the loader already prepared. Anything else is unproven and is charged no reread, which
-    keeps the floor one-way. Every pricing path asks this one question.
+    a mask table that nothing reshapes in turn (`_reshaped_in_turn`) and, for a loader job, one
+    the loader already prepared. Anything else is unproven and is charged no reread, which keeps
+    the floor one-way. Every pricing path asks this one question.
     """
-    prepared = ctx.prepared
     return (
         ctx.table_kinds.get(table) == "mask"
-        and table not in _declared_cast_tables(ctx)
-        and table not in prepared.lazy
-        and ctx.config.get("subset") is None
-        and (ctx.source_loader is None or table in prepared.prepared)
+        and not _reshaped_in_turn(ctx, table)
+        and (ctx.source_loader is None or table in ctx.prepared.prepared)
     )
 
 

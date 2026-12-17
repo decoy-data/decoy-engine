@@ -24,8 +24,8 @@ import pyarrow as pa
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
+    caller_table_spec,
     lazy_spec,
-    resident_spec,
     serial_floor,
 )
 from decoy_engine.profile import LazySource
@@ -53,7 +53,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
         return None
     lossless = rf.ctx_lossless(ctx)
     resident = {
-        n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
+        n: caller_table_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
         for n, t in ctx.caller_sources.items()
         if isinstance(t, pa.Table)
     }
@@ -66,7 +66,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     # No static estimate, so the ladder cannot answer `FIT`: the bound alone never proves a fit.
     facts = rf.ResidentFitFacts(
         table_count=len(targets),
-        lower_bound_bytes=serial_floor(resident, targets, raw_ranges=ctx.prepared.raw_ranges),
+        lower_bound_bytes=serial_floor(resident, targets),
         static_estimate_bytes=None,
         risk_columns=False,
         kill_ceiling_bytes=kill,

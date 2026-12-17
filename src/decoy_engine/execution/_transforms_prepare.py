@@ -36,17 +36,12 @@ class PreparedSources:
     """`sources` with every resident transform-bearing table replaced by its
     transformed table; `prepared` names them; `lazy` names the transform-bearing
     tables that stay raw (lazy or loader-supplied). `pre_transform_fit` is the unverified
-    verdict of the bound checked before the copies, or `None` (see `check_pre_transform`).
-    `raw_ranges` are the `(address, size)` buffer ranges of the resident tables in the caller's own
-    mapping: `run_pipeline` keeps its `sources` argument bound until dispatch, so those bytes stay
-    resident beside the transformed copies. The context fills them from that mapping, never from
-    a table a fallback read built. Ranges only: holding the table here would keep it alive."""
+    verdict of the bound checked before the copies, or `None` (see `check_pre_transform`)."""
 
     sources: dict[str, pa.Table | LazySource]
     prepared: frozenset[str]
     lazy: frozenset[str]
     pre_transform_fit: ResidentFit | None = None
-    raw_ranges: tuple[tuple[int, int], ...] = ()
 
 
 def prepare_transform_sources(

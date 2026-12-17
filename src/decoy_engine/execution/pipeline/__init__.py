@@ -26,7 +26,6 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     lazy_spec,
     lower_bound_bytes,
-    resident_ranges,
     resident_spec,
 )
 from decoy_engine.execution.pipeline._resident_fit import (
@@ -102,7 +101,6 @@ __all__ = [
     "plan_for_nodes",
     "relative_to_root",
     "require_resident_fit",
-    "resident_ranges",
     "resident_spec",
     "route_summary",
     "run_native_threads",

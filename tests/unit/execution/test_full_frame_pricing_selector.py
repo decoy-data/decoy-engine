@@ -19,7 +19,7 @@ import pytest
 from decoy_engine.execution import _fk_keys
 from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.pipeline import _resident_fit as rf
-from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes, resident_spec
+from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes
 from decoy_engine.profile import LazySource
 
 ROWS = 400
@@ -84,7 +84,7 @@ def test_an_unselected_nullable_integer_is_not_priced_and_does_not_refuse(
 ) -> None:
     table = _table(nulls=True)
     priced = rf._priced_tables(_ctx(table, set(), monkeypatch), ("t",))
-    input_only = lower_bound_bytes([resident_spec(table)])
+    input_only = 0  # a caller table adds no input bytes; only its reread can be charged
     assert lower_bound_bytes(priced.specs) == input_only
     assert _verdict(priced.specs, _between(input_only)) != rf.INSUFFICIENT
 
@@ -94,7 +94,7 @@ def test_a_selected_null_free_integer_is_priced_and_refuses(
 ) -> None:
     table = _table(nulls=False)
     priced = rf._priced_tables(_ctx(table, {"n"}, monkeypatch), ("t",))
-    input_only = lower_bound_bytes([resident_spec(table)])
+    input_only = 0  # a caller table adds no input bytes; only its reread can be charged
     assert lower_bound_bytes(priced.specs) == input_only + REREAD
     assert _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
 
@@ -114,12 +114,12 @@ def test_a_lazy_full_frame_table_is_charged_no_reread(
     assert _verdict(priced.specs, _between(input_only)) != rf.INSUFFICIENT
 
 
-def test_a_pending_cast_keeps_the_input_charge_and_does_not_refuse(
+def test_a_pending_cast_charges_no_reread_and_does_not_refuse(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A sibling declared column can quarantine rows before the reread, so the reread is unproven."""
     table = _table(nulls=False)
-    input_only = lower_bound_bytes([resident_spec(table)])
+    input_only = 0  # a caller table adds no input bytes; only its reread can be charged
     ceiling = _between(input_only)
     cast = rf._priced_tables(_ctx(table, {"n"}, monkeypatch, cast=True), ("t",))
     assert lower_bound_bytes(cast.specs) == input_only
@@ -142,7 +142,7 @@ def test_every_unproven_shape_charges_no_reread(
     monkeypatch: pytest.MonkeyPatch, pending: dict[str, Any]
 ) -> None:
     table = _table(nulls=False)
-    input_only = lower_bound_bytes([resident_spec(table)])
+    input_only = 0  # a caller table adds no input bytes; only its reread can be charged
     ctx = _ctx(table, {"n"}, monkeypatch, **pending)
     assert not rf.conversion_shape_proven(ctx, "t")
     priced = rf._priced_tables(ctx, ("t",))

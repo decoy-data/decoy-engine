@@ -33,11 +33,11 @@ from decoy_engine.execution.out_of_core import resolve_budget
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import _sequential_fit as sf
 from decoy_engine.execution.pipeline._resident_bytes import (
+    caller_table_spec,
     input_bytes,
     lazy_spec,
     lower_bound_bytes,
     pandas_bytes,
-    resident_ranges,
     resident_spec,
 )
 from decoy_engine.profile import _lazy_identity
@@ -168,7 +168,7 @@ def test_at_4_a_bound_over_the_ceiling_refuses_before_any_table_is_masked(
 ) -> None:
     data = _int_tables()
     cfg, _lazy = _job(tmp_path, data)
-    _ceiling(monkeypatch, 100)
+    _ceiling(monkeypatch, 35)
     run = _Run()
     _spy_sequential(monkeypatch, run)
     with pytest.raises(ExecutionError) as caught:
@@ -176,8 +176,8 @@ def test_at_4_a_bound_over_the_ceiling_refuses_before_any_table_is_masked(
     err = caught.value
     assert err.code == REFUSED
     assert err.code in errors.CAPACITY_REASON_CODES
-    assert "108" in err.message
-    assert "100" in err.message
+    assert "36" in err.message
+    assert "35" in err.message
     assert err.__cause__ is None
     assert err.__context__ is None
     assert run.sequential_calls == 0
@@ -191,7 +191,7 @@ def test_at_4b_a_bound_equal_to_the_ceiling_runs_with_one_notice(
 ) -> None:
     data = _int_tables()
     cfg, _lazy = _job(tmp_path, data)
-    _ceiling(monkeypatch, 108)
+    _ceiling(monkeypatch, 36)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
     assert len(run.notices()) == 1
@@ -203,12 +203,13 @@ def test_at_4c_the_pandas_copy_of_the_largest_table_is_in_the_bound(
 ) -> None:
     data = _int_tables()
     cfg, _lazy = _job(tmp_path, data)
-    _ceiling(monkeypatch, 73)
-    # Without the pandas term the bound is 72 and the job would run.
+    _ceiling(monkeypatch, 35)
+    # The caller tables add no input bytes, so the pandas copy (4 rows, 9 bytes each) is the whole
+    # bound; without it the bound is 0 and the job would run.
     with pytest.raises(ExecutionError) as caught:
         _go(monkeypatch, cfg, data)
     assert caught.value.code == REFUSED
-    assert "108" in caught.value.message
+    assert "36" in caught.value.message
 
 
 # ---- AT-5: the notice, its counts and its place in the event order ---------------------------
@@ -228,7 +229,7 @@ def test_at_5_an_unverified_run_gets_one_notice_with_three_counts_before_the_rou
     notice = notices[0]
     assert notice.reason is not None
     assert dict(notice.reason.context.counts) == {
-        "lower_bound_bytes": 108,
+        "lower_bound_bytes": 36,
         "budget_bytes": resolve_budget(None).budget_bytes,
         "host_limit_bytes": 10_000,
     }
@@ -255,7 +256,7 @@ def _ctx(
         caller_sources=sources,
         table_kinds=dict.fromkeys(sources, "mask"),
         source_loader=loader,
-        prepared=SimpleNamespace(prepared=prepared, lazy=lazy, raw_ranges=()),
+        prepared=SimpleNamespace(prepared=prepared, lazy=lazy),
         plan=SimpleNamespace(declared_casting=declared),
         config={},
         registry=None,
@@ -338,8 +339,11 @@ def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
     assert spy.tables == []
     assert fit is not None
     # The resident table is a target and the unread CSV adds nothing; the run selects no exact
-    # integer here, so the floor is the resident input alone.
-    assert fit.lower_bound_bytes == lower_bound_bytes([resident_spec(resident, exact_ints=set())])
+    # integer here and a caller table adds no input, so the floor is 0.
+    assert fit.lower_bound_bytes == lower_bound_bytes(
+        [caller_table_spec(resident, exact_ints=set())]
+    )
+    assert fit.lower_bound_bytes == 0
 
 
 @RUN
@@ -374,18 +378,17 @@ def test_at_6e_a_selected_lazy_arrow_backed_int_key_is_charged_no_copy(
         assert fit.lower_bound_bytes == input_floor
 
 
-def test_at_6e_a_declared_cast_target_keeps_its_input_and_omits_its_pandas_copy(
+def test_at_6e_a_declared_cast_target_omits_its_pandas_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     table = pa.table({"v": pa.array(range(40), pa.int64())})
     declared = SimpleNamespace(columns=(SimpleNamespace(table="t", column="v"),))
     _select_exact(monkeypatch, t={"v"})
-    resident_input = input_bytes([resident_spec(table, charge_pandas=False)])
-    _ceiling(monkeypatch, resident_input)
+    _ceiling(monkeypatch, 1)
     fit = sf.gather_sequential_fit(_ctx({"t": table}, declared=declared))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == resident_input
+    assert fit.lower_bound_bytes == 0  # a caller table adds no input; the copy is unproven
     # The same job with no declared cast is priced with its copy and is refused.
     refused = sf.gather_sequential_fit(_ctx({"t": table}))
     assert refused is not None
@@ -444,7 +447,7 @@ def test_at_9_a_loader_job_with_no_resident_input_gets_a_floor_of_zero_and_a_not
     assert dict(notices[0].reason.context.counts)["lower_bound_bytes"] == 0
 
 
-def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_pandas_copy(
+def test_at_9_a_loader_job_prices_only_a_prepared_pandas_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     small = pa.table({"v": pa.array(range(4), pa.int64())})
@@ -461,13 +464,13 @@ def test_at_9_a_loader_job_prices_every_resident_input_and_only_a_prepared_panda
     assert fit is not None
     expected = lower_bound_bytes(
         [
-            resident_spec(small, charge_pandas=True, exact_ints={"v"}),
-            resident_spec(large, charge_pandas=False, exact_ints={"w"}),
-            resident_spec(other, charge_pandas=False, exact_ints={"x"}),
+            caller_table_spec(small, charge_pandas=True, exact_ints={"v"}),
+            caller_table_spec(large, charge_pandas=False, exact_ints={"w"}),
+            caller_table_spec(other, charge_pandas=False, exact_ints={"x"}),
         ]
     )
     assert fit.lower_bound_bytes == expected
-    assert expected == (4 + 100 + 50) * 8 + 4 * 9
+    assert expected == 4 * 9  # only the prepared table's reread; caller tables add no input
 
 
 # ---- AT-10: no table, column, path or value in the refusal or the notice ---------------------
@@ -497,7 +500,7 @@ def test_at_10_neither_the_refusal_nor_the_notice_carries_a_name_path_or_value(
     _ceiling(monkeypatch, 10)
     with caplog.at_level(logging.DEBUG, logger="decoy_engine"):
         with pytest.raises(ExecutionError) as caught:
-            run_pipeline(cfg, data, **KW)
+            run_pipeline(cfg, _lazy, **KW)  # engine-read tables carry the input charge
     assert caught.value.code == REFUSED
     for text in (str(caught.value), repr(caught.value), caught.value.message):
         clean(text)
@@ -638,10 +641,10 @@ def test_an_unselected_nullable_arrow_payload_is_not_charged_a_copy(
     )
     data = {"p": pa.table({"id": pa.array([1, 2], pa.int64())}), "c1": child}
     cfg, _lazy = sr.build(tmp_path, data, [("p", ("id",), "c1", ("pid",))])
-    resident_input = input_bytes([resident_spec(t, charge_pandas=False) for t in data.values()])
     # The converter copies only the key, as an exact integer (values plus a mask). The payload
-    # is not selected, so its `int64[pyarrow]` buffers are kept even with a null in them.
-    ceiling = resident_input + 4 * 9
+    # is not selected, so its `int64[pyarrow]` buffers are kept even with a null in them. Caller
+    # tables add no input bytes, so the key's copy is the whole bound.
+    ceiling = 4 * 9
     _ceiling(monkeypatch, ceiling)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
@@ -804,42 +807,6 @@ def test_a_when_read_integer_is_selected_only_on_a_known_null(nulls: bool) -> No
     assert (lossless.for_table("t", table) == {"c"}) is nulls
 
 
-def test_a_transformed_table_with_disjoint_buffers_floors_at_raw_plus_prepared_plus_pandas_term(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`run_pipeline` keeps its `sources` argument bound, so the raw table stays resident beside
-    the transformed copy the context carries. Their buffers are disjoint, so both count."""
-    raw = pa.table({"v": pa.array(range(100), pa.int64())})
-    prepared = pa.table({"v": pa.array(range(100), pa.int64())})
-    raw_ranges = resident_spec(raw, charge_pandas=False).buffer_ranges
-    _ceiling(monkeypatch, 1 << 40)
-    _select_exact(monkeypatch, t={"v"})
-    ctx = _ctx({"t": prepared}, prepared=frozenset({"t"}))
-    ctx.prepared.raw_ranges = raw_ranges
-    fit = sf.gather_sequential_fit(ctx)
-    assert fit is not None
-    assert fit.lower_bound_bytes == 800 + 800 + 100 * 9
-    ctx.prepared.raw_ranges = ()
-    without = sf.gather_sequential_fit(ctx)
-    assert without is not None
-    assert without.lower_bound_bytes == 800 + 100 * 9
-
-
-def test_caller_ranges_come_from_the_resident_tables_and_hold_no_table() -> None:
-    import gc
-    import weakref
-
-    raw = pa.table({"v": pa.array(range(100), pa.int64())})
-    lazy = SimpleNamespace()  # not a resident table: it has no buffers to count
-    expected = resident_spec(raw, charge_pandas=False).buffer_ranges
-    assert resident_ranges([raw, lazy]) == expected
-    assert resident_ranges([]) == ()
-    ref = weakref.ref(raw)
-    del raw
-    gc.collect()
-    assert ref() is None  # the record keeps ranges, not the table
-
-
 def _spy_gather(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     seen: list[Any] = []
     real = sf.gather_sequential_fit
@@ -850,32 +817,3 @@ def _spy_gather(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     monkeypatch.setattr(sf, "gather_sequential_fit", spy)
     return seen
-
-
-@RUN
-def test_the_run_context_retains_the_ranges_of_the_callers_resident_tables(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    data = _int_tables()
-    cfg, _lazy = _job(tmp_path, data)
-    _ceiling(monkeypatch, 1 << 40)
-    seen = _spy_gather(monkeypatch)
-    run_pipeline(cfg, data, **KW)
-    assert [c.prepared.raw_ranges for c in seen] == [resident_ranges(data.values())]
-
-
-@RUN
-def test_a_lazy_source_the_fallback_read_whole_adds_no_ranges_of_the_temporary_table(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The caller still owns only the `LazySource`; the table a fallback read built is the
-    context's own, already counted as the resident input. It is not a second raw copy."""
-    data = _int_tables()
-    cfg, lazy = _job(tmp_path, data)
-    cfg["post_scan"] = {"integrity": True}  # a post-scan check makes the run read each source whole
-    _ceiling(monkeypatch, 1 << 40)
-    seen = _spy_gather(monkeypatch)
-    run_pipeline(cfg, lazy, resident_fallback=True, **KW)
-    assert len(seen) == 1
-    assert all(isinstance(t, pa.Table) for t in seen[0].caller_sources.values())
-    assert seen[0].prepared.raw_ranges == ()

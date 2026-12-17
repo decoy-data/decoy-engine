@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
@@ -60,8 +61,9 @@ def _clean(err: BaseException) -> None:
 
 
 def _transform_spec(table: pa.Table) -> rb.TableBytesSpec:
-    """The pre-transform check prices the transform frame: every null-bearing integer."""
-    return resident_spec(table, exact_ints=null_bearing_int_columns(table))
+    """The pre-transform check prices the transform frame: every null-bearing integer. The caller
+    table's own bytes are not a floor, so the spec holds the reread only."""
+    return rb.caller_table_spec(table, exact_ints=null_bearing_int_columns(table))
 
 
 def _footer_bytes(lazy: LazySource, *, pandas: bool) -> int:
@@ -356,9 +358,7 @@ def test_at_c20_a_resident_table_whose_transform_copy_cannot_fit_is_refused_firs
 ) -> None:
     cfg, table = _transform_job(tmp_path)
     needed_bytes = _lb(table)
-    assert _transform_spec(table).resident_input_bytes < rf.admission_ceiling_bytes(
-        needed_bytes - 1
-    )
+    assert _transform_spec(table).resident_input_bytes == 0  # only the reread can refuse
     _ceiling(monkeypatch, needed_bytes - 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(cfg, {"t": table}, **KW)
@@ -395,10 +395,8 @@ def test_at_c20c_a_pandas_copy_that_shares_the_input_buffers_is_not_charged(
 ) -> None:
     """Mutation M-A2: charge a column that is not an exact int; the refusal below then fires."""
     cfg, table = _arrow_backed_job(tmp_path, shared_strings=True)
-    need = rb.input_bytes([resident_spec(table, charge_pandas=False)])
-    assert _lb(table) == need  # every pandas column shares: the bound is the input alone
-    assert 2 * need > need  # the old double charge would exceed the ceiling set next
-    _ceiling(monkeypatch, need)
+    assert _lb(table) == 0  # every pandas column shares and a caller table adds no input
+    _ceiling(monkeypatch, 1)  # any charge for a shared column would exceed it
     _static(monkeypatch)
     got = run_pipeline(cfg, {"t": table}, **FULL_FRAME_KW)
     assert got.outputs["t"].num_rows == 1
@@ -417,7 +415,7 @@ def test_at_c20c_a_binary_column_the_frame_reuses_is_not_charged(tmp_path: Path)
         transforms=[{"op": "limit", "n": 1}],
         columns=[{"name": "b", "strategy": "redact"}],
     )
-    assert _lb(table) == rb.input_bytes([resident_spec(table, charge_pandas=False)]) < 30_000
+    assert _lb(table) == 0
     rf.check_pre_transform(
         cfg, {"t": table}, SimpleNamespace(edges=[]), "auto", kill_ceiling_bytes=30_000
     )
@@ -426,7 +424,18 @@ def test_at_c20c_a_binary_column_the_frame_reuses_is_not_charged(tmp_path: Path)
 def test_at_c20_a_lazy_fallback_source_is_read_once_then_refused_before_its_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copies: list[str], reads: list[str]
 ) -> None:
-    cfg, table = _transform_job(tmp_path)
+    # One null-bearing integer column: the footer bound (8 bytes a row) passes the ceiling, and the
+    # transform frame's exact-integer reread (9 bytes a row) is what the pre-transform check
+    # refuses once the source has been read.
+    table = pa.table(
+        {"n": pa.array([None if i % 7 == 0 else i % 7 for i in range(ROWS)], pa.int64())}
+    )
+    cfg = tk.single_table_config(
+        tmp_path,
+        table,
+        transforms=[{"op": "limit", "n": KEPT}],
+        columns=[{"name": "n", "strategy": "passthrough"}],
+    )
     cfg["post_scan"] = {"integrity": True}
     lazy = LazySource(Path(cfg["sources"]["t"]["path"]))
     _ceiling(monkeypatch, _lb(table) - 1)
@@ -470,8 +479,15 @@ def test_at_c20_a_bound_under_the_admission_ceiling_leaves_the_verdict_alone(
     cfg, table = _transform_job(tmp_path)
     _ceiling(monkeypatch, _lb(table) * 20)
     _static(monkeypatch)
+    assert (
+        rf.check_pre_transform(
+            cfg, {"t": table}, SimpleNamespace(edges=[]), "auto", kill_ceiling_bytes=_lb(table) * 20
+        )
+        is None
+    )
     run_pipeline(cfg, {"t": table}, **FULL_FRAME_KW)
-    assert routed[-1][0].resident_fit.verdict == "FIT"
+    # A caller table is never proven resident, so the run itself is unverified.
+    assert routed[-1][0].resident_fit.verdict == "UNKNOWN"
 
 
 def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(
