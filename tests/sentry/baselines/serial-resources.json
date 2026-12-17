@@ -80,9 +80,6 @@
   "tests/physical/test_unified_route_evidence.py::test_calls_counts_batch_invocations": {
    "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
   },
-  "tests/physical/test_unified_route_evidence.py::test_empty_table_hash_categorical_faker_keep_their_planned_backend": {
-   "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
-  },
   "tests/physical/test_unified_route_evidence.py::test_empty_table_is_idle_for_value_dependent_kernels": {
    "reason": "Name-only match triaged in P2: the test reads no clock, process memory, fixed port or rlimit."
   },
