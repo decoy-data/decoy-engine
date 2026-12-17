@@ -28,6 +28,7 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from collections.abc import Mapping
+from functools import cache
 from pathlib import Path
 
 from tests.sentry.defects._defect_scan import attr_chain, resolve_from
@@ -46,6 +47,22 @@ def read_sources(src: Path = SRC) -> dict[str, str]:
         p.relative_to(src).as_posix(): p.read_text(encoding="utf-8")
         for p in sorted(src.rglob("*.py"))
     }
+
+
+@cache
+def _parse(rel: str, text: str) -> ast.Module:
+    """One parse per (path, text). The walkers only read the tree, so sharing it is safe."""
+    return ast.parse(text, filename=rel)
+
+
+@cache
+def _file_hits(rel: str, text: str, pandas_names: frozenset[str]) -> tuple[tuple[int, Key], ...]:
+    """Hits of one file. The only cross-file input to a walk is which names bind to pandas."""
+    tree = _parse(rel, text)
+    walker = _Walker(rel, tree)
+    walker.bind.pandas = set(pandas_names)
+    walker.visit(tree)
+    return tuple(walker.hits)
 
 
 def _module_name(rel: str) -> tuple[str, bool]:
@@ -149,16 +166,36 @@ class _Walker(ast.NodeVisitor):
                 self._hit(node, "private_import")
 
 
-def _pandas_exports(trees: Mapping[str, ast.Module]) -> dict[str, set[str]]:
+@cache
+def _import_bases(rel: str, text: str) -> frozenset[str]:
+    """Modules this file takes names from, as absolute dotted names."""
+    mod, is_pkg = _module_name(rel)
+    return frozenset(
+        resolve_from(mod, is_pkg, n)
+        for n in ast.walk(_parse(rel, text))
+        if isinstance(n, ast.ImportFrom)
+    )
+
+
+@cache
+def _pandas_bound(
+    rel: str, text: str, imported: frozenset[tuple[str, frozenset[str]]]
+) -> frozenset[str]:
+    """Names this file binds to pandas, given what each module it imports from exports."""
+    return frozenset(_Bindings(rel, _parse(rel, text), dict(imported)).pandas)
+
+
+def _pandas_exports(sources: Mapping[str, str]) -> dict[str, frozenset[str]]:
     """Module name to the names it binds to pandas, with names re-imported from such modules.
 
-    Repeats until no module gains a name, so a chain of re-imports resolves."""
-    exported: dict[str, set[str]] = {}
+    Repeats until no module gains a name, so a chain of re-imports resolves. Each file is looked at
+    again only when a module it imports from changed its exports."""
+    exported: dict[str, frozenset[str]] = {}
     while True:
-        grown = {
-            _module_name(rel)[0]: _Bindings(rel, tree, exported).pandas
-            for rel, tree in trees.items()
-        }
+        grown = {}
+        for rel, text in sources.items():
+            seen = frozenset((b, exported[b]) for b in _import_bases(rel, text) if exported.get(b))
+            grown[_module_name(rel)[0]] = _pandas_bound(rel, text, seen)
         if grown == exported:
             return exported
         exported = grown
@@ -167,12 +204,11 @@ def _pandas_exports(trees: Mapping[str, ast.Module]) -> dict[str, set[str]]:
 def hits(sources: Mapping[str, str]) -> list[tuple[int, Key]]:
     """Every hit as (line, key), for `{path below src/decoy_engine: source text}`."""
     out: list[tuple[int, Key]] = []
-    trees = {rel: ast.parse(sources[rel], filename=rel) for rel in sorted(sources)}
-    exported = _pandas_exports(trees)
-    for rel, tree in trees.items():
-        walker = _Walker(rel, tree, exported)
-        walker.visit(tree)
-        out += walker.hits
+    ordered = {rel: sources[rel] for rel in sorted(sources)}
+    exported = _pandas_exports(ordered)
+    for rel, text in ordered.items():
+        seen = frozenset((b, exported[b]) for b in _import_bases(rel, text) if exported.get(b))
+        out += _file_hits(rel, text, _pandas_bound(rel, text, seen))
     return out
 
 
