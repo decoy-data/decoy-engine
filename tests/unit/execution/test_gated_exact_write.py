@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import math
 from pathlib import Path
 from typing import Any
 
@@ -400,6 +401,31 @@ class TestProofDecidesTheTarget:
             _write(pd.Series(np.array([1, 2], dtype="int64")), [7.5], [0], 2)
         assert exc.value.code == "gated_string_output_on_numeric_unsupported"
         assert "7.5" not in str(exc.value)
+
+    def test_a_whole_float_literal_keeps_the_integer_column(self) -> None:
+        out = _write(pd.Series(np.array([1, 2], dtype="int64")), [7.0], [0], 2)
+        assert pa.array(out).type == pa.int64()
+        assert pa.array(out).to_pylist() == [7, 2]
+
+    def test_negative_zero_beside_retained_integers_refuses_value_free(self) -> None:
+        with pytest.raises(ExecutionError) as exc:
+            _write(pd.Series(np.array([1, 2], dtype="int64")), [-0.0], [0], 2)
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert "0.0" not in str(exc.value)
+
+    def test_negative_zero_beside_retained_floats_keeps_its_sign(self) -> None:
+        out = _write(pd.Series(np.array([1.0, 2.0])), [-0.0], [0], 2)
+        got = pa.array(out)
+        assert got.type == pa.float64()
+        assert math.copysign(1, got.to_pylist()[0]) == -1
+
+    def test_an_empty_child_beside_a_typed_list_keeps_its_refusal(self, tmp_path: Path) -> None:
+        values = pa.array([[1], [2]], pa.list_(pa.int64()))
+        for expr in ("[]", "[None]"):
+            with pytest.raises(ExecutionError) as exc:
+                _run_col(tmp_path, values, _formula_col(expr, "g == 1"))
+            assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+            assert "None" not in str(exc.value)
 
     def test_whole_floats_beside_retained_integers_keep_the_integer_column(self) -> None:
         current = pd.Series(pd.array([3, None, 2**53 + 1, 5], dtype="Int64"))

@@ -163,6 +163,11 @@ def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:
     """`array` as `target`, proven lossless by a safe cast and a typed round trip."""
     if array.type == target:
         return array
+    if pa.types.is_floating(array.type) and pa.types.is_integer(target):
+        # Integer zero has no sign, so a negative zero would change on the way in.
+        values = np.asarray(array.drop_null().to_numpy(zero_copy_only=False))
+        if bool(np.any(np.signbit(values) & (values == 0))):
+            raise ValueError("not exact")
     out = array.cast(target, safe=True)
     if not out.cast(array.type, safe=True).equals(array):
         raise ValueError("not exact")

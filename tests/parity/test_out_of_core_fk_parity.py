@@ -41,6 +41,7 @@ boundary. The kernel's raw-list fallback for mixed pandas columns
 
 from __future__ import annotations
 
+import ast
 import math
 from decimal import Decimal
 from types import SimpleNamespace
@@ -72,6 +73,7 @@ _JOB_SEED = b"\x11" * 8
 _FAIL_CLOSED_CODES = frozenset({"out_of_core_fk_key_dtype_unsupported"})
 # A preserved orphan key beside hashed keys cannot become one Arrow column. The oracle refuses at
 # assembly and the out-of-core route declines the key dtype; both fail closed with their own code.
+# Only the saved shape may differ (see `_fk_pair_eligible`); every other case needs equal codes.
 _ORACLE_AND_OOC_REFUSAL_CODES = (
     "masked_output_not_convertible",
     "out_of_core_fk_key_dtype_unsupported",
@@ -188,8 +190,12 @@ def _assert_parity_or_faithful_rejection(
     *,
     expect_reject_code: str | None = None,
     unconfigured_column_policy: str | None = None,
+    accept_code_pair: tuple[str, str] | None = None,
 ) -> str:
     """Run both routes and enforce the invariant. Returns an outcome tag.
+
+    `accept_code_pair` is the one ordered (oracle, ooc) code pair allowed to differ; None means
+    the two codes must be equal.
 
     When `expect_reject_code` is set and the oracle rejects, BOTH routes must raise
     a coded error with exactly that code (so an uncoded OOC failure cannot pass as a
@@ -234,7 +240,7 @@ def _assert_parity_or_faithful_rejection(
                 f"got oracle {o_code!r} / ooc {c_code!r}"
             )
         elif o_code is not None and c_code is not None:
-            assert o_code == c_code or (o_code, c_code) == _ORACLE_AND_OOC_REFUSAL_CODES, (
+            assert o_code == c_code or (o_code, c_code) == accept_code_pair, (
                 f"{label}: both raised but codes differ: oracle {o_code} vs ooc {c_code}"
             )
         return "both-raised"
@@ -476,9 +482,133 @@ def test_single_edge_fk_parity(
     case: tuple[Any, dict[str, pa.Table], RelationshipGraph, str],
 ) -> None:
     plan, sources, graph, label = case
+    strategy, kinds, policy_name, _nan, refs = _parse_single_edge_label(label)
+    parent_kind, child_kind = kinds.split("->")
+    eligible = _fk_pair_eligible(strategy, parent_kind, child_kind, OrphanPolicy[policy_name], refs)
     _assert_parity_or_faithful_rejection(
-        plan, sources, graph, label, unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+        plan,
+        sources,
+        graph,
+        label,
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+        accept_code_pair=_ORACLE_AND_OOC_REFUSAL_CODES if eligible else None,
     )
+
+
+def _parse_single_edge_label(label: str) -> tuple[str, str, str, str, list[int | None]]:
+    head, nan, refs = label.split("/nan=")[0], *label.split("/nan=")[1].split("/refs=")
+    strategy, kinds, policy_name = head.split("/")
+    return strategy, kinds, policy_name, nan, ast.literal_eval(refs)
+
+
+_PAIR_STRATEGIES = frozenset({"hash", "redact", "truncate"})
+# Policies that keep an orphan key as it is. REMAP rewrites the orphan and FAIL raises the same
+# code on both routes, so neither belongs here.
+_PAIR_POLICIES = frozenset({OrphanPolicy.PRESERVE, OrphanPolicy.WARN})
+
+
+def _fk_pair_eligible(
+    strategy: str,
+    parent_kind: str,
+    child_kind: str,
+    policy: OrphanPolicy,
+    child_refs: list[int | None],
+) -> bool:
+    """The probed shape where the two routes refuse with different code names: a masked numeric
+    key with a kept (PRESERVE or WARN) orphan beside a match. The oracle refuses at assembly and out-of-core
+    refuses the key dtype; both fail closed."""
+    return (
+        strategy in _PAIR_STRATEGIES
+        and parent_kind in ("int", "float")
+        and child_kind in ("int", "float")
+        and policy in _PAIR_POLICIES
+        and any(r is not None and r >= 0 for r in child_refs)
+        and any(r == -1 for r in child_refs)
+    )
+
+
+def test_the_fk_code_pair_exception_is_eligible_only_for_the_probed_shape() -> None:
+    refs: list[int | None] = [0, -1]
+    keep = OrphanPolicy.PRESERVE
+    for strategy in ("hash", "redact", "truncate"):
+        for parent, child in (
+            ("int", "int"),
+            ("int", "float"),
+            ("float", "int"),
+            ("float", "float"),
+        ):
+            assert _fk_pair_eligible(strategy, parent, child, keep, refs)
+    assert not _fk_pair_eligible("passthrough", "int", "int", keep, refs)
+    assert not _fk_pair_eligible("hash", "str", "str", keep, refs)
+    assert not _fk_pair_eligible("hash", "str", "int", keep, refs)
+    assert not _fk_pair_eligible("hash", "int", "str", keep, refs)
+    assert not _fk_pair_eligible("hash", "int", "bool", keep, refs)
+    assert not _fk_pair_eligible("hash", "bool", "int", keep, refs)
+    assert not _fk_pair_eligible("hash", "int", "int", OrphanPolicy.REMAP, refs)
+    assert _fk_pair_eligible("hash", "int", "int", OrphanPolicy.WARN, refs)
+    assert not _fk_pair_eligible("hash", "int", "int", OrphanPolicy.FAIL, refs)
+    assert not _fk_pair_eligible("hash", "int", "int", keep, [-1, None])
+    assert not _fk_pair_eligible("hash", "int", "int", keep, [0, None])
+
+
+def _saved_hash_fixture(
+    child_kind: str = "int",
+    strategy: str = "hash",
+    parent_kind: str = "int",
+    policy: OrphanPolicy = OrphanPolicy.PRESERVE,
+) -> tuple[Any, dict[str, pa.Table], RelationshipGraph]:
+    return _build_single_edge(
+        parent_kind=parent_kind,
+        child_kind=child_kind,
+        strategy=strategy,
+        policy=policy,
+        parent_rows=2,
+        child_refs=[0, -1],
+        parent_nan_row=None,
+    )
+
+
+@pytest.mark.parametrize("policy", [OrphanPolicy.PRESERVE, OrphanPolicy.WARN])
+@pytest.mark.parametrize(
+    ("strategy", "parent_kind", "child_kind"),
+    [
+        ("hash", "int", "int"),
+        ("hash", "int", "float"),
+        ("redact", "int", "int"),
+        ("redact", "int", "float"),
+        ("redact", "float", "int"),
+        ("redact", "float", "float"),
+        ("truncate", "int", "int"),
+        ("truncate", "int", "float"),
+        ("truncate", "float", "int"),
+        ("truncate", "float", "float"),
+    ],
+)
+def test_g8_masked_numeric_key_with_an_orphan_raises_the_ordered_code_pair(
+    strategy: str, parent_kind: str, child_kind: str, policy: OrphanPolicy
+) -> None:
+    """A masked numeric key beside a kept orphan: the oracle refuses at assembly, the
+    out-of-core route declines the key dtype. Both raise, so neither writes output."""
+    plan, sources, graph = _saved_hash_fixture(child_kind, strategy, parent_kind, policy)
+    kw = {"unconfigured_column_policy": UNDECLARED_ON_PURPOSE}
+    codes: list[str | None] = []
+    for run in (_run_oracle, _run_ooc):
+        with pytest.raises(ExecutionError) as exc:
+            run(plan, sources, graph, **kw)
+        codes.append(exc.value.code)
+    assert tuple(codes) == _ORACLE_AND_OOC_REFUSAL_CODES
+
+
+def test_the_helper_rejects_the_saved_code_pair_unless_it_is_named() -> None:
+    plan, sources, graph = _saved_hash_fixture()
+    args = (plan, sources, graph, "saved")
+    kw = {"unconfigured_column_policy": UNDECLARED_ON_PURPOSE}
+    with pytest.raises(AssertionError):
+        _assert_parity_or_faithful_rejection(*args, **kw)
+    got = _assert_parity_or_faithful_rejection(
+        *args, **kw, accept_code_pair=_ORACLE_AND_OOC_REFUSAL_CODES
+    )
+    assert got == "both-raised"
 
 
 # ---------------------------------------------------------------------------

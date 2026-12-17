@@ -1674,12 +1674,14 @@ every non-null row may change the column's kind. An integer and a float never sh
 column, with one exception: a float column may take integers that a float64 holds exactly,
 that is within `-2**53` to `2**53` inclusive, and a float32 column becomes float64 when it
 must. Whole-number floats may sit beside retained integers when each converts to the integer type
-exactly, because a handler that reads a null reads its input as float64. Any other mix is
+exactly, because a handler that reads a null reads its input as float64. A negative zero is
+refused beside integers, since an integer has no sign. Any other mix is
 refused, so a value is never rounded to fit. When the two sides
 have different types of the same kind, the column keeps its type if the new values fit, else
 it takes Arrow's common type (for example a wider decimal). A list or struct column must hold
-the same kinds inside. The error names the table, column and strategy and the
-two kinds, never a value. A `categorical` rule keeps its own source-type check at ingest.
+the same kinds inside. A gated write whose output has an empty or all-null nested child beside a
+typed nested column is refused, with no value in the message, as before. The error names the
+table, column and strategy and the two kinds, never a value. A `categorical` rule keeps its own source-type check at ingest.
 
 Everything else is refused with the error code `when_outside_closed_grammar`. Error messages
 name the position and the construct, never the predicate text, because a predicate can embed
