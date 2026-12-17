@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.errors import ConfigError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._routing_overrides import override_routing
 
@@ -58,6 +59,7 @@ def _config(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table]]:
                         "name": "f",
                         "strategy": "categorical",
                         "namespace": "ns_f",
+                        "deterministic": True,
                         "provider_config": {"categories": ["X"]},
                     },
                 ],
@@ -97,6 +99,9 @@ def test_an_arrow_extension_nan_gets_the_same_label_on_the_routed_job_as_on_full
     assert auto.outputs["parent"].column("f").to_pylist() == expected
     # The decline sends the job to a route that masks it: not the out-of-core kernel.
     assert auto.quality_metrics["execution"]["execution_mode"] != "out_of_core"
+    # Forcing the route names the recorded decline reason.
+    with pytest.raises(ConfigError, match="out_of_core_strategy_unsupported"):
+        run_pipeline(config, sources, engine_version="0.1.0", execution_mode="out_of_core")
 
 
 def _compat(source_types: dict[tuple[str, str], pa.DataType] | None) -> Any:
