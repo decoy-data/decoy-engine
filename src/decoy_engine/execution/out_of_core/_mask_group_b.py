@@ -51,6 +51,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine.contracts.value_keyed import category_output_type
 from decoy_engine.detection.detectors import iter_spans
 from decoy_engine.determinism import derive
 from decoy_engine.errors import FpeChecksumError, FpeUnencryptableError
@@ -59,7 +60,6 @@ from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._strategies._categorical import (
     _build_cdf,
     _categorical_config,
-    category_output_type,
     keyed_categorical_picks,
 )
 from decoy_engine.execution._strategies._fpe import (

@@ -23,6 +23,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import duplicate_names_message
+from decoy_engine.contracts.value_keyed import category_label_kind, gated_source_admitted
+from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
@@ -254,6 +256,48 @@ def reject_gated_hash_on_integer(
         )
 
 
+def reject_gated_categorical_source_type(
+    plan: Plan,
+    schemas: Mapping[str, pa.Schema],
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+) -> None:
+    """Raise if a `when:`-gated categorical reads a source type off the allowlist.
+
+    Rows the gate leaves keep their source values beside the labels, so the source Arrow type
+    must be on `gated_source_admitted` for the label kind. Keyed on the schema, so the verdict
+    does not depend on the pandas form, the gate, or whether a row matched. FK children are
+    exempt (resolved through the edge). The message names the column, the type and the label
+    kind only.
+    """
+    for node in build_work_list(plan, registry):
+        gate = getattr(node.plan_slice, "when", None)
+        if node.kind != "scalar" or node.strategy != "categorical" or gate is None:
+            continue
+        schema = schemas.get(node.table)
+        column = node.columns[0]
+        if schema is None or column not in schema.names:
+            continue
+        labels = provider_config_to_dict(node.plan_slice.provider_config).get("categories")
+        if not isinstance(labels, (list, tuple)) or category_label_kind(labels) is None:
+            continue  # the label refusal owns a malformed pool
+        source_type = schema.field(column).type
+        if gated_source_admitted(source_type, labels):
+            continue
+        if relationship_graph.parents_of(node.table, node.columns):
+            continue
+        raise ExecutionError(
+            code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
+            message=(
+                f"Column {node.table}.{column} is a {source_type} column masked under "
+                f"'categorical' with a `when:` condition and {category_label_kind(labels)} "
+                "labels. The rows the condition leaves keep their values, so the source type "
+                "must match the label kind (string, int64 or float64). Mask the whole column "
+                "or convert it upstream."
+            ),
+        )
+
+
 def prepare_declared_execution_sources(
     request: DeclarationRequest,
     *,
@@ -324,12 +368,9 @@ def resident_ingest_admits(
     oracle on False, where the same guards then refuse with their typed error."""
     try:
         reject_null_bearing_int(plan, sources, registry, relationship_graph)
-        reject_gated_hash_on_integer(
-            plan,
-            {name: tbl.schema for name, tbl in sources.items()},
-            registry,
-            relationship_graph,
-        )
+        schemas = {name: tbl.schema for name, tbl in sources.items()}
+        reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
+        reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
     except ExecutionError:
         return False
     return True
@@ -355,9 +396,9 @@ def run_chunk_ingest_guards(
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
     reject_null_bearing_int(plan, sources, registry, relationship_graph)
-    reject_gated_hash_on_integer(
-        plan, {name: tbl.schema for name, tbl in sources.items()}, registry, relationship_graph
-    )
+    schemas = {name: tbl.schema for name, tbl in sources.items()}
+    reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
+    reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
 
 
 __all__ = [
@@ -371,6 +412,7 @@ __all__ = [
     "refuse_undeclared_loader_tables",
     "refused_per_chunk",
     "refusing_source_loader",
+    "reject_gated_categorical_source_type",
     "reject_gated_hash_on_integer",
     "reject_null_bearing_int",
     "resident_ingest_admits",

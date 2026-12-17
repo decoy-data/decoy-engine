@@ -5,7 +5,7 @@ pattern of Delphix Secure Lookup, which hashes the input with a key to pick from
 a random pick an explicit setting. The engine has no second rule for it: config validation (which
 stamps the answer into the dump) and the pre-validation secret walk both call
 `resolve_deterministic`, so a raw config and its validated form cannot disagree about keyed-ness.
-This module imports pydantic and the canonical-JSON encoder only.
+This module imports pydantic, pyarrow and the canonical-JSON encoder only.
 
 The default of the flag: a top-level `faker` rule outside a composite group is value-keyed in
 every cardinality mode (`reuse`, `unique`, `match_source_cardinality`,
@@ -24,6 +24,7 @@ import hashlib
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any, NamedTuple
 
+import pyarrow as pa
 from pydantic import TypeAdapter, ValidationError
 
 from decoy_engine._canonical import canonical_json_bytes
@@ -33,10 +34,12 @@ __all__ = [
     "DEFAULT_POOL_SIZE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
+    "category_output_type",
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
     "effective_pool_size",
+    "gated_source_admitted",
     "is_always_value_keyed",
     "is_own_scope_default",
     "is_value_keyed_faker",
@@ -395,3 +398,32 @@ def category_label_kind(labels: Iterable[Any]) -> str | None:
     if items and all(type(v) is float for v in items):
         return "float"
     return None
+
+
+def category_output_type(categories: Iterable[Any]) -> pa.DataType:
+    """The Arrow type of a categorical column: the one mapping from label kind to type that
+    every route uses. The labels have already passed `category_label_kind`."""
+    return {"str": pa.string(), "int": pa.int64(), "float": pa.float64()}[
+        str(category_label_kind(categories))
+    ]
+
+
+# The source Arrow types a `when`-gated categorical may keep beside its labels, by label kind.
+# Rows the gate leaves keep their source values, so the source type must be the label type (or
+# the same kind in a wider string form), and an all-null `null` source holds no value at all.
+_GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
+    "str": (pa.string(), pa.large_string()),
+    "int": (pa.int64(),),
+    "float": (pa.float64(),),
+}
+
+
+def gated_source_admitted(source_type: pa.DataType, categories: Iterable[Any]) -> bool:
+    """Whether a `when`-gated categorical with these labels may read a source of this type.
+
+    False for every type off the table, so the verdict depends on the schema only, never on
+    the pandas form of the column, the gate, or whether any row matched."""
+    if pa.types.is_null(source_type):
+        return True
+    kind = category_label_kind(categories)
+    return kind is not None and source_type in _GATED_SOURCE_TYPES[kind]

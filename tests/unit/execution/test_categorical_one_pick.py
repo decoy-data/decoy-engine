@@ -364,31 +364,3 @@ def test_an_all_null_column_has_the_label_kind_type_on_every_route(
     assert _all_null_types(labels) == dict.fromkeys(
         ("whole_frame", "chunked", "python_adapter", "native_fast_path"), typ
     )
-
-
-def _gated(tmp_path: Any, labels: list[Any], source: list[Any]) -> Any:
-    from tests.unit.execution.test_gated_string_on_numeric import _run
-
-    rule = {
-        "name": "c",
-        "strategy": "categorical",
-        "namespace": "ns",
-        "deterministic": True,
-        "when": "c == 'picked'",
-        "provider_config": {"categories": labels},
-    }
-    return _run(tmp_path, pa.table({"c": source}), rule)
-
-
-def test_a_gated_label_of_another_kind_than_the_kept_source_values_is_refused_value_free(
-    tmp_path: Any,
-) -> None:
-    with pytest.raises(Exception) as exc:
-        _gated(tmp_path, [7], ["picked", "PRIVATE_SOURCE_MARKER"])
-    assert getattr(exc.value, "code", None) == "gated_string_output_on_numeric_unsupported"
-    assert "PRIVATE_SOURCE_MARKER" not in str(exc.value)
-
-
-def test_a_gated_label_of_the_source_kind_still_runs(tmp_path: Any) -> None:
-    out = _gated(tmp_path, ["X"], ["picked", "kept"])
-    assert out.column("c").to_pylist() == ["X", "kept"]

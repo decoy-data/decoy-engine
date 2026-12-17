@@ -63,22 +63,6 @@ def _column_would_be_mixed(source: pd.Series, produced: pd.Series, mask: pd.Seri
     return retained_number or produced_has_other
 
 
-def _text_column_would_be_mixed(source: pd.Series, produced: pd.Series, mask: pd.Series) -> bool:
-    """Whether a gated write would leave a text column holding strings and non-strings.
-
-    Rows the gate leaves keep their original strings; selected rows take `produced`. If any
-    retained non-null source value is a string and `produced` holds a non-string value, the
-    column mixes types and fails at Arrow reconstruction with a message that quotes a cell."""
-    if pd.api.types.is_numeric_dtype(source) or pd.api.types.is_bool_dtype(source):
-        return False
-    _, produced_has_other = _string_and_number_flags(produced)
-    if not produced_has_other:
-        return False
-    selected = mask.fillna(False).astype(bool)
-    retained = source[~selected].dropna()
-    return bool(len(retained)) and any(isinstance(v, str) for v in retained.tolist())
-
-
 def reject_gated_string_on_numeric(
     source: pd.Series,
     produced: pd.Series,
@@ -94,21 +78,18 @@ def reject_gated_string_on_numeric(
     gated subset, `mask` the gate. Boolean columns are not numeric here. Not raised: numeric-only
     output (values passed through), and uniformly-string output that replaces every non-null row.
     """
-    numeric = pd.api.types.is_numeric_dtype(source) and not pd.api.types.is_bool_dtype(source)
-    if numeric:
-        mixed = _column_would_be_mixed(source, produced, mask)
-    else:
-        mixed = _text_column_would_be_mixed(source, produced, mask)
-    if not mixed:
+    if not pd.api.types.is_numeric_dtype(source) or pd.api.types.is_bool_dtype(source):
+        return
+    if not _column_would_be_mixed(source, produced, mask):
         return
     raise ExecutionError(
         code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
         message=(
-            f"Column {table}.{column} is masked under {strategy!r} with a `when:` row gate, "
-            "and the result would hold both strings and numbers (the strategy's output type "
-            "differs from the rows that keep their original values). One column cannot hold "
-            "both, and it fails at reconstruction. Mask the whole column (drop `when:`), "
-            "convert the column upstream, or use labels of the column's own kind."
+            f"Column {table}.{column} is a numeric column masked under {strategy!r} with a "
+            "`when:` row gate, and the result would hold both strings and numbers (the "
+            "strategy produces strings while some rows keep their numbers). One column "
+            "cannot hold both, and it fails at reconstruction. Mask the whole column (drop "
+            "`when:`), stringify the column upstream, or use a strategy that returns numbers."
         ),
     )
 

@@ -544,8 +544,9 @@ def run_with_when_gate(
     positions = selected_positions(mask)
     if selection is not None:
         selection.positions = positions
+    finalize = getattr(handler, "finalize_gated", None)
     if not positions.size:
-        return df, []
+        return (df if finalize is None else finalize(df, column, plan)), []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
     # for the row-count check), snapshots are read at the same positions (`snapshot_rows`) and the
@@ -580,4 +581,6 @@ def run_with_when_gate(
         stitch_rows(df, out_col, produced, positions)
         if out_col != column:
             release_written_output(ctx, out_col)
+    if finalize is not None:
+        df = finalize(df, column, plan)
     return df, warnings

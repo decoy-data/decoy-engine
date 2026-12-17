@@ -40,7 +40,7 @@ from ._chunked_fk_runtime import (
     fk_remap_key_columns_for_table,
 )
 from ._chunked_profile import profile_input
-from ._guards import reject_gated_hash_on_integer
+from ._guards import reject_gated_categorical_source_type, reject_gated_hash_on_integer
 from ._transforms import reject_config_references_stored_index
 from .chunked import OracleChunkStep, oracle_chunk_step
 
@@ -306,6 +306,7 @@ def _oracle_preflight_admitted(
     # A `when:`-gated hash of an integer column is unsupported; checked on the Arrow schema
     # here so a null-free first chunk cannot start masking before a later chunk's null crashes.
     reject_gated_hash_on_integer(plan, {table: first.schema}, resolved_registry, graph)
+    reject_gated_categorical_source_type(plan, {table: first.schema}, resolved_registry, graph)
     group_key.reject_unsafe_group_key_group_by_dtype(
         plan, first.schema, table=table, registry=resolved_registry, relationship_graph=graph
     )

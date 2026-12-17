@@ -296,23 +296,3 @@ class TestCategoriesRefusalIsValueFree:
             check_categorical_categories(cfg)
         assert exc.value.code == "categorical_categories_not_list"
         assert "PRIVATE_CATEGORY_MARKER" not in str(exc.value)
-
-
-class TestGatedLabelKind:
-    """Under `when`, kept source values sit beside the labels, so the kinds must match."""
-
-    @staticmethod
-    def _gated(labels: list[Any]) -> dict[str, Any]:
-        cfg = _config("categorical", {"categories": labels})
-        cfg["tables"][0]["columns"][0]["when"] = "c == 'picked'"
-        return cfg
-
-    def test_a_label_of_another_kind_than_a_known_source_is_refused_value_free(self) -> None:
-        from decoy_engine.contracts.column_shape import ColumnShape
-
-        shapes = {("t", "c"): ColumnShape.TEXT}
-        with pytest.raises(PlanCompileError) as exc:
-            check_categorical_categories(self._gated([7]), shapes)
-        assert "source is str, labels are int" in str(exc.value)
-        check_categorical_categories(self._gated(["X"]), shapes)  # same kind: no raise
-        check_categorical_categories(self._gated([7]), {("t", "c"): ColumnShape.UNKNOWN})

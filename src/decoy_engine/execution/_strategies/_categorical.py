@@ -52,10 +52,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.contracts.value_keyed import category_label_kind
+from decoy_engine.contracts.value_keyed import category_label_kind, category_output_type
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -241,14 +240,6 @@ def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | Non
     return categories, weights
 
 
-def category_output_type(categories: Sequence[Any]) -> pa.DataType:
-    """The Arrow type of the masked column: the one mapping from label kind to type that both
-    routes use. `_categorical_config` has already admitted a single kind."""
-    return {"str": pa.string(), "int": pa.int64(), "float": pa.float64()}[
-        str(category_label_kind(categories))
-    ]
-
-
 def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
     """`picks` as a column value for the frame, typed from the label kind, never inferred.
 
@@ -346,6 +337,15 @@ class CategoricalStrategyHandler:
         option("deterministic", "bool", True, location="column"),
     )
     offer_in_wizard: bool = True
+
+    def finalize_gated(self, df: pd.DataFrame, column: str, plan: ColumnSeed) -> pd.DataFrame:
+        """The gate's last word on the column: when no row holds a value (the gate matched
+        none of the non-null rows, or the source is all null), build it in the label type, so
+        the output type is the one `category_output_type` names and not the source's."""
+        if df[column].isna().all():
+            categories, _ = _categorical_config(provider_config_to_dict(plan.provider_config))
+            df[column] = labels_column([None] * len(df), categories)
+        return df
 
     def run(
         self,

@@ -187,7 +187,7 @@ def _static_group_by_source_type(node: WorkNode, source_type: pa.DataType) -> pa
         categories = cfg.get("categories")
         if not categories:
             return None  # from_profile / unresolved: content-dependent.
-        from decoy_engine.execution._strategies._categorical import category_output_type
+        from decoy_engine.contracts.value_keyed import category_output_type
 
         return category_output_type(categories)
     if strategy == "date_shift":

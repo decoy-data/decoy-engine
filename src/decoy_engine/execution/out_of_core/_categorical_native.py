@@ -25,10 +25,10 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import category_output_type
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
-from decoy_engine.execution._strategies._categorical import category_output_type
 from decoy_engine.execution.native._categorical_ext import native_categorical
 from decoy_engine.execution.native._categorical_prepared import (
     PreparedCategorical,
