@@ -247,17 +247,23 @@ def keyed_categorical_picks(
     only because each states what it counts as missing. Uniform: `derive_index` over the pool
     (V1 byte identity). Weighted: `derive_index` over `_WEIGHTED_CDF_RES` through `_weighted_pick`."""
     out: list[object] = []
-    for value, is_missing in zip(values, missing, strict=True):
-        if is_missing:
-            out.append(None)
-        elif cdf is None:
-            idx = derive_index(key, namespace, faker_key_bytes(value), pool_size=len(categories))
-            out.append(categories[idx])
-        else:
-            bucket = derive_index(
-                key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
-            )
-            out.append(_weighted_pick(categories, cdf, bucket))
+    try:
+        for value, is_missing in zip(values, missing, strict=True):
+            if is_missing:
+                out.append(None)
+            elif cdf is None:
+                idx = derive_index(
+                    key, namespace, faker_key_bytes(value), pool_size=len(categories)
+                )
+                out.append(categories[idx])
+            else:
+                bucket = derive_index(
+                    key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
+                )
+                out.append(_weighted_pick(categories, cdf, bucket))
+    except BaseException:
+        del key
+        raise
     return out
 
 
