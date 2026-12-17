@@ -12,7 +12,7 @@
 # readers (scripts/dev/licenses.py locked_versions, quality/dp_provenance.py) need tomllib or tomli.
 set -euo pipefail
 
-PROFILE_PYTHON=3.10.20   # the dp-certified-gate profile ci.yml syncs
+PROFILE_PYTHON=3.12.16   # the dp-certified-gate profile ci.yml syncs
 KEY_DEPS="duckdb pyarrow polars pandas"
 
 lock=$(cd "$(dirname "$0")/../.." && pwd)/uv.lock

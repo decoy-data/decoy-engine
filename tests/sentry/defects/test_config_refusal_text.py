@@ -90,12 +90,8 @@ def _base_counts(base: str) -> Counter[str]:
 def _approved_keys() -> frozenset[str]:
     """Keys the registry lists as owner-approved growth for this sentry, read by the ratchet's
     own parser (no second TOML reader)."""
-    import sys
+    import tomllib
 
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
     doc = tomllib.loads((ROOT / _ratchet.REGISTRY).read_text(encoding="utf-8"))
     approvals, findings = _ratchet.parse_approvals(doc)
     assert findings == []
@@ -154,12 +150,8 @@ def test_the_baseline_equals_the_live_counts() -> None:
 
 def test_the_pin_is_registered_with_the_merge_base_ratchet() -> None:
     text = (ROOT / _ratchet.REGISTRY).read_text(encoding="utf-8")
-    import sys
+    import tomllib
 
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
     rows, findings = _ratchet.parse_registry(tomllib.loads(text))
     assert findings == []
     assert rows[SENTRY_ID] == str(BASELINE.relative_to(ROOT))

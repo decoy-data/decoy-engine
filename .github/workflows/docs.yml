@@ -41,7 +41,6 @@ jobs:
       - uses: ./.github/actions/lock-env
         with:
           extras: "docs"
-          python: "3.11.9"
       - name: Build (warnings as errors)
         # -W: treat warnings as errors. Mirrors the local `make html-strict`
         # contract — a green local build is what lands on Pages.

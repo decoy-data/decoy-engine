@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import sys
 import tempfile
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -24,11 +24,6 @@ from typing import NamedTuple
 import pandas as pd
 import pyarrow as pa
 import yaml
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline

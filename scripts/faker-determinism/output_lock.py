@@ -24,15 +24,11 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -63,7 +59,7 @@ LOCK_VERSION = 3
 SAMPLES = 8
 CLOCK_A = "2026-10-16T12:00:00Z"  # the F0 parity oracle instant (tests/parity/_f0_fixtures.py)
 CLOCK_B = "2030-01-16T12:00:00Z"  # same day and time as A, across month, year and decade
-WRITER_PYTHON = (3, 10, 20)
+WRITER_PYTHON = (3, 12, 16)
 WORKER_TIMEOUT_S = 150
 A_SEEDS = tuple(range(8))  # PYTHONHASHSEED values of the clock-A workers; never fewer than 8
 # Seeds of the raw call shapes: HMAC-derived 4-byte values in text_mask, so spread over 32 bits.
@@ -540,7 +536,7 @@ def write_lock(path: Path = LOCK_PATH) -> int:
     pinned = pinned_faker()
     if sys.version_info[:3] != WRITER_PYTHON or version("faker") != pinned:
         print(
-            "output_lock: refused: write only under CPython 3.10.20 with the pinned Faker",
+            "output_lock: refused: write only under CPython 3.12.16 with the pinned Faker",
             file=sys.stderr,
         )
         return 1

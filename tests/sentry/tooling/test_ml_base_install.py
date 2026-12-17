@@ -7,16 +7,11 @@ run inside this suite, so these tests pin the wiring the lane depends on.
 
 from __future__ import annotations
 
-import sys
+import tomllib
 
 import yaml
 
 from tests.sentry._ci_lock_scan import ROOT
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 CI = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
