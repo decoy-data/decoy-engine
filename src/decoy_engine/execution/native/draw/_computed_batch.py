@@ -24,7 +24,7 @@ from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._positional_keys import positional_key_array
 from decoy_engine.execution.native._operator_params import ComputedDrawSource, FakerParams
-from decoy_engine.execution.native._operator_step import (
+from decoy_engine.execution.native.draw._faker_array import (
     sample_faker_array,
     sample_faker_array_positional,
 )

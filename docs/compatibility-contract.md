@@ -378,6 +378,12 @@ defaults. A group forms only when its members span two or more tables, read and 
 stored shape, text or integer. `apply_review` rebuilds `shared_keys` from the reviewed config. A consumer that indexes by `decided_by` must read `DECIDED_BY`. No key is ever written as `hash` when its stored
 type is `float` or `timestamp_naive`, which the hash canonicalizer refuses.
 
+**Pre-GA change (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16).** `StarterConfig` gains `reasons`
+(`Mapping[tuple[str, str], ColumnNote]`, one short note per key of `notes`) and `shared_parts`, both with defaults.
+`profiling` exports `ColumnNote`, `NotePart`, `NoteKind`, `NOTE_LEGEND` and `note_legend`. The main kind of a note is
+the `decided_by` word, refined only for `ambiguous`, `date_no_format` and `not_hashable`. The long text in `notes` does
+not change. All additions are additive.
+
 **Pre-GA change (optional seed, KEY-ONE E1, 2026-12-09).** `global_settings.seed` is optional: the frozen config
 schema drops it from `required` and types it `integer` or `null`, default `null`. A config with no seed, or `seed: null`,
 runs as seed 0, as it did in the plan compiler already. `decoy_engine.contracts.job_seed.DEFAULT_SEED` (0) is the one
@@ -387,6 +393,8 @@ and no config seed now samples with seed 0 and raises no warning, where it sampl
 config valid before stays valid and keeps its output. `pipeline_config_hash` treats an omitted or null seed as 0. Before reverting the engine, set `seed: 0` in seedless or null-seed configs so the old schema accepts them.
 
 **Pre-GA default change (value-keyed `faker`, KEY-ONE E3, 2026-12-11).** Breaking, no shim. A top-level masking `faker` rule outside a composite group, with `deterministic` omitted and `cardinality_mode` omitted or `reuse`, is now value-keyed: config validation writes `deterministic: true` into the dump, and the draw is the existing keyed pick (`derive_pool_indices`, or `computed_mask_draw` for `uuid`, `random_int_range` and `random_choice`) from the mask key. Equal source values give equal fake values, and the value no longer depends on row order, on the rows in the run, or on the route. The rule needs the mask secret: with none, the run refuses with `keyed_strategy_requires_secret` before any source is read. A value-keyed `faker` rule with no `namespace` gets the namespace that the `namespaces:` block or a relationship binds for its column, else `<table>.<column>`. This also applies to an explicit `deterministic: true` and to `allow_collisions: true` on a `faker` rule, which `deterministic_namespace_missing` refused before; `categorical` keeps that refusal. `deterministic: false` keeps the position draw from the seed, byte for byte. `unique`, `match_source_cardinality`, `scale_source_cardinality`, composite groups (`coherent_with`), `nested` children, every other strategy and all of generation keep their bytes. A config validated again after its first dump reads the written `deterministic` as explicit, so only the first validation of a raw config applies the default. No derivation label is added and `SEED_PROTOCOL_VERSION` does not change; no determinism golden moves. The testflight fingerprints for `a_healthcare_claims` and `a_healthcare_claims.data` are re-recorded, because that job's `name` and `email` rules omit `deterministic`. A value-keyed `faker` rule now builds its pool without its namespace: one pool per provider, locale, config and size serves every namespace, and the namespace only keys the pick from it (`generation.pool._identity.pool_namespace`). The pool values of a rule written with an explicit `deterministic: true` and a namespace change with this, as the default rule's do. A position-mode rule keeps its per-namespace pool, and `_derive_pool_seed`, its `pool/{provider}/{locale}/{namespace}` label and `SEED_PROTOCOL_VERSION` do not change. The contract tier gains `decoy_engine.contracts.value_keyed` with `resolve_deterministic`, `composite_member_names`, `default_namespace` and the namespace-binding readers the plan registry shares. Before reverting the engine, write `deterministic: false` on each default `faker` rule to keep the old output.
+
+**Changed (S1, deliberate breaking changes, MASK-VALUE-KEYED, 2026-12-14).** Unseeded composite `generate_bundle` and `build_pool` across all six factories and unseeded `generate_batch` calls on PoolAdapter, FakerAdapter and MimesisAdapter now produce the same values as explicit seed zero, the default job seed. Before, each call drew a fresh seed from the operating system. For fresh generation request `determinism: fresh` in config or pass `fresh_seed()` as the library seed. `resolve_seed(None)` raises `seed_required`; generation callers use `resolve_generation_seed`, which gives zero for a missing seed and passes an explicit 8-byte or 32-byte seed through. The six composite factories keep no pool between calls. `SEED_PROTOCOL_VERSION` does not change. Seeded output keeps its bytes, with one exception: Mimesis `person_dob` now draws years 2000 to the year before the engine DOB anchor, where Mimesis used the year it was imported, so a Mimesis-backed DOB pool built in a later year can change. **Changed (S1b, MASK-VALUE-KEYED, 2026-12-14).** A value-keyed `faker` rule that names no namespace and has no `namespaces:` or relationship binding gets the kind scope `kind/<provider>/<locale>/<pool_size>/<config digest>` where it got `<table>.<column>`. Columns of one provider with the same locale, build config and effective pool size now map a source value to one fake. Write `namespace:` on a column to keep it apart. Two columns of one provider that differ in a pool setting are not linked. Shared value-keyed faker pools are built from a seed derived from the mask key (`derive(mask_key, "faker/pool-build", b"")[:8]`), so pooled `reuse` output changes once, even with a written or bound namespace, and changing only `global_settings.seed` keeps masked output. A rule that is not value-keyed still builds from the job seed. New derivation label: `faker/pool-build`. `SEED_PROTOCOL_VERSION` does not change.
 
 **Pre-GA correction (COLUMN-SHAPE E1a, 2026-11-21).** Breaking for stored artifacts, no shim. A profile
 column now carries `shape` (`text`, `date`, `timestamp_tz`, `timestamp_naive`, `integer`, `float`, `decimal`,
@@ -988,10 +996,9 @@ raises fails the run instead of writing nulls. No seed draw moves and
 (4-byte big-endian) UTF-8 table name, reference name and `\x1f`-joined target columns, so every
 group draws its own stream. Output changes for rows with a null `key_by` and for every row of a
 `mode: gen` group; rows with a non-null `key_by` use the unchanged keyed path and are byte-identical.
-No shim and no flag. Composite specs resolve one seed per call (`resolve_seed`): a seeded spec,
+No shim and no flag. Composite specs resolve one seed per call (`resolve_generation_seed`): a seeded spec,
 including the deterministic composite masking path with a 32-byte mask key, produces the same bytes
-as before, and only a spec with no seed changes (a fresh 8-byte seed per call, not an all-zero pool
-seed). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
+as before, and only a spec with no seed changes (since 2026-12-14 it is the job's default seed, zero; see the S1 entry below). `SEED_PROTOCOL_VERSION` is unchanged: no `derive` input layout changes, only two new sources.
 
 **2026-11-14, one canonical JSON owner (pre-GA break, DUP-FREEZE E1).** Every digest, HMAC
 and signature input is now built by `decoy_engine._canonical.canonical_json_bytes`: sorted keys,
@@ -1081,6 +1088,7 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `datetime64[ms]` or `timedelta64[ns]`, and `widened_columns(frame)` names its Arrow type.
   A widenable column whose own conversion fails with a memory error raises that value-free memory
   error and is not widened.
+  For a dictionary column with unsigned 64-bit indices, `types_mapper` must return `None` or a `pd.ArrowDtype`; any other dtype raises `TypeError`.
   The public chunked entry points `run_mask_chunked` and `run_mask_pipeline_chunked` raise the same
   coded `ExecutionError` for such a column (`runtime/source_column_unrepresentable` from the
   first-chunk profile read, `full_frame_value_unrepresentable` from a later chunk) where a raw

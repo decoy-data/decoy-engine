@@ -7,6 +7,7 @@ identifiers) land in sibling subpackages as S6+ sprints add them.
 
 from __future__ import annotations
 
+import importlib
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine.generation._numeric_typing import generated_table_to_pandas, reader_types
@@ -15,8 +16,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from decoy_engine.generation._bounds import FloorShortfall, GeneratedTerms
+    from decoy_engine.generation._dob_anchor import DOB_ANCHOR as DOB_ANCHOR
 
 __all__ = [
+    "DOB_ANCHOR",
     "detected_memory_bytes",
     "generated_lifecycle_terms",
     "generated_table_to_pandas",
@@ -25,6 +28,19 @@ __all__ = [
     "resident_floor_shortfall",
     "runtime_identity",
 ]
+
+
+# The DOB anchor module imports Faker, so the constant is resolved on first access.
+_LAZY_EXPORTS = {"DOB_ANCHOR": "_dob_anchor"}
+
+
+def __getattr__(name: str) -> Any:
+    submodule = _LAZY_EXPORTS.get(name)
+    if submodule is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(f"{__name__}.{submodule}"), name)
+    globals()[name] = value
+    return value
 
 
 # Both import lazily: every generation submodule imports this package, and the floor pulls in

@@ -47,6 +47,18 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# The Parquet footer carries its writer as `parquet-cpp-arrow version <pyarrow>`. The pinned
+# digests were taken under pyarrow 24.0.0, so the stamp is read back as that writer and every other
+# byte of the file (schema, row groups, order, values) is still hashed. The stamp is the one part
+# of the file that follows the library version.
+_PINNED_WRITER = b"parquet-cpp-arrow version 24.0.0"
+
+
+def _parquet_sha(data: bytes) -> str:
+    stamp = f"parquet-cpp-arrow version {pa.__version__}".encode()
+    return _sha(data.replace(stamp, _PINNED_WRITER))
+
+
 def test_every_legacy_type_has_a_captured_digest() -> None:
     assert set(MAIN_IPC_DIGESTS) == set(LEGACY_TEN)
 
@@ -64,8 +76,18 @@ def test_sink_parquet_and_ipc_bytes_equal_the_pre_take_digest(
 ) -> None:
     cfg = faker_config(faker_type, _ROWS, null_probability=0.1)
     _, tables = run_streamed(cfg, tmp_path)
-    assert _sha((tmp_path / "t.parquet").read_bytes()) == MAIN_PARQUET_DIGESTS[faker_type]
+    assert _parquet_sha((tmp_path / "t.parquet").read_bytes()) == MAIN_PARQUET_DIGESTS[faker_type]
     assert _sha(ipc_bytes(tables["t"])) == MAIN_IPC_DIGESTS[faker_type]
+
+
+def test_the_parquet_digest_still_fails_on_one_changed_cell(tmp_path: Path) -> None:
+    """The writer stamp is normalised, nothing else: one flipped byte in the data changes the digest."""
+    cfg = faker_config("first_name", _ROWS, null_probability=0.1)
+    run_streamed(cfg, tmp_path)
+    data = bytearray((tmp_path / "t.parquet").read_bytes())
+    assert _parquet_sha(bytes(data)) == MAIN_PARQUET_DIGESTS["first_name"]
+    data[len(data) // 2] ^= 0x01
+    assert _parquet_sha(bytes(data)) != MAIN_PARQUET_DIGESTS["first_name"]
 
 
 @pytest.mark.parametrize("null_probability", [0.1, 0.5, 1.0])

@@ -222,7 +222,12 @@ def capture_physical_plan_inputs(
         config=config,
         forced=execution_mode == "out_of_core",
     )
-    full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing = admission_signals(
+    (
+        full_frame_fits_estimate,
+        probe_recovers_full_frame,
+        lazy_transform_bearing,
+        full_frame_fit,
+    ) = admission_signals(
         config,
         profile=routing_profile(profile, caller_sources, prepared.prepared),
         caller_sources=caller_sources,
@@ -247,6 +252,7 @@ def capture_physical_plan_inputs(
         largest_table_rows=largest_table_rows,
         largest_table_rows_exact=largest_table_rows_exact,
         full_frame_fits_estimate=full_frame_fits_estimate,
+        full_frame_fit=full_frame_fit,
         probe_recovers_full_frame=probe_recovers_full_frame,
         budget_bytes=resolved_budget.budget_bytes,
         reorder_threshold_rows=resolved_reorder_threshold,

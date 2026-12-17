@@ -12,12 +12,13 @@ adapter per column at execute time; S5 ships the wrapping primitive.
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from collections.abc import Sequence
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive_index, resolve_generation_seed
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._errors import GenerationError
@@ -172,7 +173,9 @@ class PoolAdapter:
         count: int,
     ) -> Sequence[Any]:
         """Always delegates to wrapped (batch is non-deterministic by design;
-        per S4 spec §2: 'generate_batch has no per-row source value to key on')."""
+        per S4 spec §2: 'generate_batch has no per-row source value to key on'). A batch with
+        no seed runs on the job's default seed, as the wrapped adapter would."""
+        spec = dataclasses.replace(spec, seed=resolve_generation_seed(spec.seed))
         return self._wrapped.generate_batch(provider, spec=spec, count=count)
 
     def serving_adapter(self, locale: str | None) -> BackendAdapter:

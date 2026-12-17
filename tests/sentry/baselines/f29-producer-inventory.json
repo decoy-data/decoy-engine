@@ -299,6 +299,12 @@
   "execution/_errors.py::StrategyError.__init__::kw::code": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
+  "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED": {
+   "reason": "memlimit M1: the four linked-job capacity raises moved behind one factory; one row per code it returns"
+  },
+  "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED": {
+   "reason": "memlimit M1: the four linked-job capacity raises moved behind one factory; one row per code it returns"
+  },
   "execution/_exact_int_sources.py::sampling_source::kw::'exact_int_null_mask_mismatch'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
@@ -405,15 +411,6 @@
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "execution/_pipeline_route_exec.py::_parent_table_row_counts::kw::'out_of_core_parent_rows_unresolved'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
-  "execution/_pipeline_routing.py::decide_execution_route::kw::'fk_full_frame_oom_risk_rejected'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
-  "execution/_pipeline_routing.py::decide_execution_route::kw::'fk_full_frame_oom_risk_rejected_estimated'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
-  "execution/_pipeline_routing.py::lazy_transform_route::kw::'fk_full_frame_oom_risk_rejected'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "execution/_pipeline_sources.py::resolve_sequential_loader.load::kw::'transform_source_missing'": {
@@ -935,22 +932,22 @@
   "execution/native/_kernels_scalar.py::native_truncate::kw::'truncate_mask_char_invalid'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::_checked_batch::kw::'index_batch_length_mismatch'": {
+  "execution/native/draw/_faker_array.py::_checked_batch::kw::'index_batch_length_mismatch'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::_checked_batch::kw::'index_batch_type_mismatch'": {
+  "execution/native/draw/_faker_array.py::_checked_batch::kw::'index_batch_type_mismatch'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::_gather_pool_values::kw::'index_batch_out_of_bounds'": {
+  "execution/native/draw/_faker_array.py::_gather_pool_values::kw::'index_batch_out_of_bounds'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::sample_faker_array::kw::'index_batch_null_mask_mismatch'": {
+  "execution/native/draw/_faker_array.py::sample_faker_array::kw::'index_batch_null_mask_mismatch'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::sample_faker_array_positional::kw::'faker_position_out_of_domain'": {
+  "execution/native/draw/_faker_array.py::sample_faker_array_positional::kw::'faker_position_out_of_domain'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "execution/native/_operator_step.py::sample_faker_array_positional::kw::'index_batch_null_mask_mismatch'": {
+  "execution/native/draw/_faker_array.py::sample_faker_array_positional::kw::'index_batch_null_mask_mismatch'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
   "execution/native/_pool_quality.py::PoolQualityError::class_attr::'pool_quality.threshold_exceeded'": {

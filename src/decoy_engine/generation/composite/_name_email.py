@@ -31,7 +31,12 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, resolve_seed, seed_bytes_to_int
+from decoy_engine.determinism import (
+    COMPOSITE_SEED_WIDTHS,
+    derive,
+    resolve_generation_seed,
+    seed_bytes_to_int,
+)
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
@@ -68,40 +73,33 @@ class CompositeNameEmail:
         self.coherent_namespace = coherent_namespace
         self._registry = registry
         self._pool_size = pool_size
-        self._first: np.ndarray[Any, Any] | None = None
-        self._last: np.ndarray[Any, Any] | None = None
-        self._names_seed: bytes | None = None
 
     def _name_pools(self, spec: ProviderSpec) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
-        """Build the first/last scalar pools for `spec.seed`; a different seed rebuilds them."""
+        """Build the first/last scalar pools for `spec.seed`. Nothing is memoized."""
         assert spec.seed is not None  # noqa: S101 -- resolved by the entry point
-        if self._first is None or self._last is None or self._names_seed != spec.seed:
-            from decoy_engine.generation.pool._builder import PoolBuilder
-            from decoy_engine.providers_v2 import get_default_registry
+        from decoy_engine.generation.pool._builder import PoolBuilder
+        from decoy_engine.providers_v2 import get_default_registry
 
-            registry = self._registry if self._registry is not None else get_default_registry()
-            builder = PoolBuilder(registry)
-            locale = spec.locale or "en_US"
-            first_pool = builder.build(
-                provider="person_first_name",
-                size=self._pool_size,
-                job_seed=spec.seed,
-                locale=locale,
-                config={},
-                namespace=self.coherent_namespace,
-            )
-            last_pool = builder.build(
-                provider="person_last_name",
-                size=self._pool_size,
-                job_seed=spec.seed,
-                locale=locale,
-                config={},
-                namespace=self.coherent_namespace,
-            )
-            self._first = first_pool.values
-            self._last = last_pool.values
-            self._names_seed = spec.seed
-        return self._first, self._last
+        registry = self._registry if self._registry is not None else get_default_registry()
+        builder = PoolBuilder(registry)
+        locale = spec.locale or "en_US"
+        first_pool = builder.build(
+            provider="person_first_name",
+            size=self._pool_size,
+            job_seed=spec.seed,
+            locale=locale,
+            config={},
+            namespace=self.coherent_namespace,
+        )
+        last_pool = builder.build(
+            provider="person_last_name",
+            size=self._pool_size,
+            job_seed=spec.seed,
+            locale=locale,
+            config={},
+            namespace=self.coherent_namespace,
+        )
+        return first_pool.values, last_pool.values
 
     def _resolve_domains(self, spec: ProviderSpec) -> tuple[str, ...]:
         configured = spec.extra.get("domain_pool")
@@ -130,7 +128,7 @@ class CompositeNameEmail:
 
     def build_pool(self, spec: ProviderSpec, *, size: int | None = None) -> BundlePool:
         """Build a BundlePool of coherent (first, last, email) tuples (non-det path)."""
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         n = size if size is not None else self._pool_size
         first_arr, last_arr = self._name_pools(spec)
@@ -210,7 +208,7 @@ class CompositeNameEmail:
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message="Deterministic composite_name_email requires source + seed.",
             )
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
             assert source is not None  # noqa: S101 -- checked above

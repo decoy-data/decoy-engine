@@ -30,7 +30,12 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, resolve_seed, seed_bytes_to_int
+from decoy_engine.determinism import (
+    COMPOSITE_SEED_WIDTHS,
+    derive,
+    resolve_generation_seed,
+    seed_bytes_to_int,
+)
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
@@ -66,31 +71,25 @@ class CompositeProvider:
         self.coherent_namespace = coherent_namespace
         self._registry = registry
         self._pool_size = pool_size
-        self._names: np.ndarray | None = None
-        self._names_seed: bytes | None = None
         self._locality = load_locality_table()
 
     def _name_pool(self, spec: ProviderSpec) -> np.ndarray:
-        """Build the name pool for `spec.seed`; a different seed rebuilds it."""
+        """Build the name pool for `spec.seed`. Nothing is memoized (see `_custom.py`)."""
         assert spec.seed is not None  # noqa: S101 -- resolved by the entry point
-        if self._names is None or self._names_seed != spec.seed:
-            from decoy_engine.generation.pool._builder import PoolBuilder
-            from decoy_engine.providers_v2 import get_default_registry
+        from decoy_engine.generation.pool._builder import PoolBuilder
+        from decoy_engine.providers_v2 import get_default_registry
 
-            registry = self._registry if self._registry is not None else get_default_registry()
-            builder = PoolBuilder(registry)
-            locale = spec.locale or "en_US"
-            pool = builder.build(
-                provider="person_name",
-                size=self._pool_size,
-                job_seed=spec.seed,
-                locale=locale,
-                config={},
-                namespace=self.coherent_namespace,
-            )
-            self._names = pool.values
-            self._names_seed = spec.seed
-        return self._names
+        registry = self._registry if self._registry is not None else get_default_registry()
+        builder = PoolBuilder(registry)
+        pool = builder.build(
+            provider="person_name",
+            size=self._pool_size,
+            job_seed=spec.seed,
+            locale=spec.locale or "en_US",
+            config={},
+            namespace=self.coherent_namespace,
+        )
+        return pool.values
 
     def _check_pool_size(self, size: int) -> None:
         if size > _POOL_SIZE_MAX:
@@ -115,7 +114,7 @@ class CompositeProvider:
         return NpiDomain().from_bytes(b + b"\x00" * 24)
 
     def build_pool(self, spec: ProviderSpec, *, size: int | None = None) -> BundlePool:
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         n = size if size is not None else self._pool_size
         names = self._name_pool(spec)
@@ -195,7 +194,7 @@ class CompositeProvider:
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message="Deterministic composite_provider requires source + seed.",
             )
-        chosen = resolve_seed(spec.seed)
+        chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
             assert source is not None  # noqa: S101 -- checked above

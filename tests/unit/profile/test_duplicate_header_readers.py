@@ -151,13 +151,75 @@ def test_r5_local_parquet_schema_keeps_the_duplicate(tmp_path: Path) -> None:
     assert src.schema().names == KEPT
 
 
+DUPLICATE_REFUSAL = "the file has duplicate field names and cannot be read as a table"
+
+
 def test_r7_lazy_source_keeps_the_duplicate_and_cannot_materialize(tmp_path: Path) -> None:
     from decoy_engine.profile._readers import LazySource
 
     lazy = LazySource(path=_dup_parquet(tmp_path))
     assert lazy.schema.names == KEPT
-    with pytest.raises(pa.ArrowInvalid, match="duplicate field names"):
+    with pytest.raises(pa.ArrowInvalid) as caught:
         lazy.to_table()
+    assert str(caught.value) == DUPLICATE_REFUSAL
+    with pytest.raises(pa.ArrowInvalid) as projected:  # the reader refuses whatever is projected
+        lazy.to_table(columns=["b"])
+    assert str(projected.value) == DUPLICATE_REFUSAL
+
+
+def test_r7_a_missing_projected_column_is_still_refused(tmp_path: Path) -> None:
+    from decoy_engine.profile._readers import LazySource
+
+    path = tmp_path / "unique.parquet"
+    pq.write_table(pa.table({"a": [1], "b": [2]}), path)
+    lazy = LazySource(path=path)
+    assert lazy.to_table(columns=["b"]).column_names == ["b"]
+    with pytest.raises(pa.ArrowInvalid) as missing:  # a present and an absent column, as on main
+        lazy.to_table(columns=["b", "missing"])
+    assert str(missing.value) != DUPLICATE_REFUSAL
+
+
+def test_r7_a_malformed_unrequested_nested_name_does_not_break_a_projection(
+    tmp_path: Path,
+) -> None:
+    from decoy_engine.profile._readers import LazySource
+
+    path = tmp_path / "nested.parquet"
+    pq.write_table(pa.table({"keep": [1], "nested": [{"leaf_mark": 2}]}), path, store_schema=False)
+    raw = path.read_bytes()
+    assert b"leaf_mark" in raw
+    path.write_bytes(raw.replace(b"leaf_mark", b"\xffeaf_mark"))  # not UTF-8, same length
+    expected = pq.read_table(path, columns=["keep"])
+    assert LazySource(path=path).to_table(columns=["keep"]).equals(expected)
+
+
+def test_r7_strict_policy_gets_the_typed_read_error_with_the_field_key(tmp_path: Path) -> None:
+    import os
+
+    from decoy_engine.fileaccess import FileAccessReadError, FileRole, Root, RootedFileAccess
+    from decoy_engine.fileaccess._openat2 import openat2_usable
+    from decoy_engine.profile._readers import LazySource
+
+    if not openat2_usable():
+        pytest.skip("rooted file access needs Linux openat2")
+    root = tmp_path / "root"
+    root.mkdir()
+    _dup_parquet(root)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        roots = [Root("main", fd, frozenset({FileRole.SOURCE}), frozenset({"read", "stat"}))]
+        lazy = LazySource(Path("dup.parquet"), RootedFileAccess(roots), "source.events_path")
+        with pytest.raises(FileAccessReadError) as caught:
+            lazy.to_table()
+        pq.write_table(pa.table({"a": [1], "b": [2]}), root / "unique.parquet")
+        unique = LazySource(Path("unique.parquet"), RootedFileAccess(roots), "source.events_path")
+        with pytest.raises(FileAccessReadError) as absent:
+            unique.to_table(columns=["b", "missing"])
+    finally:
+        os.close(fd)
+    assert caught.value.field_key == "source.events_path"
+    assert "duplicate" not in str(caught.value)
+    assert absent.value.field_key == "source.events_path"
 
 
 # ------------------------------------------------------------------ R6 cloud Parquet descriptor

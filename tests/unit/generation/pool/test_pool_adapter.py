@@ -220,6 +220,12 @@ class TestNonDeterministicDelegation:
         spec = ProviderSpec(locale="en_US", deterministic=False, namespace=None, seed=None)
         out = adapter.generate_batch("person_email", spec=spec, count=5)
         assert len(out) == 5
+        assert all(isinstance(v, str) and "@" in v for v in out)
+        # No seed means the job's default seed: a replay and the explicit zero agree.
+        again = _adapter().generate_batch("person_email", spec=spec, count=5)
+        zero = ProviderSpec(locale="en_US", deterministic=False, namespace=None, seed=b"\x00" * 8)
+        explicit = _adapter().generate_batch("person_email", spec=zero, count=5)
+        assert list(out) == list(again) == list(explicit)
 
 
 class TestProtocolConformance:
