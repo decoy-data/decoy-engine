@@ -340,17 +340,25 @@ class LosslessInts:
     def for_table(self, table: str, source: pa.Table | None = None) -> set[str]:
         """The columns of `table` to pass to `to_pandas_fk_safe`. Without `source` every
         `when:`-read column is included (a superset: naming a non-integer column is harmless)."""
-        cols = set(self.exact.get(table, ()))
-        names = self.when_read.get(table, frozenset())
         if source is None:
-            return cols | set(names)
-        schema = source.schema
+            return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
+        counts = {n: source.column(n).null_count for n in source.schema.names}
+        return self.for_schema(table, source.schema, counts)
+
+    def for_schema(
+        self, table: str, schema: pa.Schema, null_counts: Mapping[str, int | None]
+    ) -> set[str]:
+        """The one selection rule, from a schema and its null counts: `for_table` calls it with
+        the table's own counts, and lazy pricing with the footer's. A `when:`-read integer
+        column joins only when its null count is known and above zero; an unknown count leaves
+        it out, so a price built on this set can only undercount."""
+        cols = set(self.exact.get(table, ()))
         return cols | {
             n
-            for n in names
+            for n in self.when_read.get(table, frozenset())
             if n in schema.names
             and pa.types.is_integer(schema.field(n).type)
-            and source.column(n).null_count > 0
+            and (null_counts.get(n) or 0) > 0
         }
 
 

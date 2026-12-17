@@ -620,7 +620,7 @@ def test_c_4_c_5_pricing_leaves_the_decision_and_the_output_alone(
 
 
 @RUN
-def test_a_nullable_arrow_payload_is_priced_as_the_copy_the_converter_makes(
+def test_an_unselected_nullable_arrow_payload_is_not_charged_a_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pandas as pd
@@ -637,9 +637,9 @@ def test_a_nullable_arrow_payload_is_priced_as_the_copy_the_converter_makes(
     data = {"p": pa.table({"id": pa.array([1, 2], pa.int64())}), "c1": child}
     cfg, _lazy = sr.build(tmp_path, data, [("p", ("id",), "c1", ("pid",))])
     resident_input = input_bytes([resident_spec(t, charge_pandas=False) for t in data.values()])
-    # The converter copies the 4-row child: the key as an exact integer (values plus a mask) and
-    # the null-bearing payload as float64, since neither is zero-copy.
-    ceiling = resident_input + 4 * 9 + 4 * 8
+    # The converter copies only the key, as an exact integer (values plus a mask). The payload
+    # is not selected, so its `int64[pyarrow]` buffers are kept even with a null in them.
+    ceiling = resident_input + 4 * 9
     _ceiling(monkeypatch, ceiling)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1
@@ -751,3 +751,47 @@ def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_the_copy(
     assert fit is not None
     assert fit.verdict == rf.INSUFFICIENT
     assert fit.lower_bound_bytes == 25 * 8 + 25 * 9
+
+
+# ---- One selection rule for a resident table and a lazy one --------------------------------------
+
+
+def _footer(schema: pa.Schema, rows: int, counts: dict[str, int | None]) -> Any:
+    from decoy_engine.profile._readers import FooterFacts
+
+    return FooterFacts(rows, schema, tuple(counts.items()), 1, rows)
+
+
+@pytest.mark.parametrize(
+    ("count", "selected"), [(0, False), (None, False), (3, True)], ids=["clean", "unknown", "nulls"]
+)
+def test_a_when_read_integer_is_selected_only_on_a_known_null(
+    count: int | None, selected: bool
+) -> None:
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    lossless = LosslessInts({}, {"t": frozenset({"c"})})
+    schema = pa.schema([pa.field("c", pa.int64())])
+    assert (lossless.for_schema("t", schema, {"c": count}) == {"c"}) is selected
+    # The resident path gives the same answer from the table's own count.
+    values = [None, 1, 2] if count else [1, 2, 3]
+    table = pa.table({"c": pa.array(values, pa.int64())})
+    assert (lossless.for_table("t", table) == {"c"}) is bool(count)
+
+
+def test_a_lazy_when_read_column_without_nulls_is_shared_and_with_nulls_is_a_copy() -> None:
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    frame = pd.DataFrame({"c": pd.array([1, 2, 3], dtype="int64[pyarrow]")})
+    schema = pa.Table.from_pandas(frame, preserve_index=False).schema
+    lossless = LosslessInts({}, {"t": frozenset({"c"})})
+
+    def price(counts: dict[str, int | None]) -> int:
+        source = SimpleNamespace(cached_facts=lambda: _footer(schema, 3, counts))
+        spec = sf._lazy_target_spec(source, lossless, "t")
+        assert spec is not None
+        return pandas_bytes([spec])
+
+    assert price({"c": 0}) == 0  # a predicate-only, null-free column keeps its Arrow buffers
+    assert price({"c": None}) == 0  # an unknown count never raises the price
+    assert price({"c": 2}) == 3 * 9  # execution selects it: values plus a mask

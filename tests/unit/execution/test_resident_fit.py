@@ -323,6 +323,7 @@ def test_every_column_priced_as_shared_is_really_shared_by_the_transform_frame()
     }
     from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
 
-    charges = pandas_charges(table.schema, [], ["f", "n"]).row_bytes
+    # The transform frame re-reads every null-bearing integer ("n"); "f" holds a null but is not one.
+    charges = pandas_charges(table.schema, ["n"], ["f", "n"]).row_bytes
     priced_shared = {name for name, per_row in charges.items() if per_row == 0}
     assert priced_shared == really == {"a", "f", "u"}

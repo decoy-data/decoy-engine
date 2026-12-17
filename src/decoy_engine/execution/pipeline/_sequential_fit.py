@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine.execution._fk_keys import lossless_int_columns
+from decoy_engine.execution._fk_keys import LosslessInts, lossless_int_columns
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -60,9 +60,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     for name in _targets(ctx):
         if name in resident:
             targets[name] = None
-        elif (
-            spec := _lazy_target_spec(ctx.caller_sources.get(name), lossless.for_table(name))
-        ) is not None:
+        elif (spec := _lazy_target_spec(ctx.caller_sources.get(name), lossless, name)) is not None:
             targets[name] = spec
     # No static estimate, so the ladder cannot answer `FIT`: the bound alone never proves a fit.
     facts = rf.ResidentFitFacts(
@@ -97,26 +95,31 @@ def _targets(ctx: PipelineRunContext) -> tuple[str, ...]:
     )
 
 
-def _lazy_target_spec(source: object, exact_ints: set[str]) -> TableBytesSpec | None:
+def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> TableBytesSpec | None:
     """A lazy table's spec from facts already known, or `None`; nothing is read or counted.
 
     A CSV or fixed-width source answers from its cached snapshot (the method is found by name,
-    so this module imports no profile identity code); a Parquet source reads its footer. A lazy
-    target is charged its read bytes plus the pandas copy `pandas_charges` prices for the real
-    selected key set `exact_ints`. A null in a lazy column is unknown and not charged.
+    so this module imports no profile identity code); a Parquet source reads its footer. The
+    selected key set comes from `LosslessInts.for_schema` with the footer's null counts, the
+    rule execution applies to the table in hand, and the same counts mark the null-bearing
+    columns. A null count the footer does not carry is unknown and charges nothing.
     """
     cached = getattr(source, "cached_facts", None)
     if callable(cached):
         facts = cached()
-        footer = None if facts is None else (facts.num_rows, facts.schema)
     elif isinstance(source, LazySource):
-        footer = rf.footer_or_none(source)
+        facts = rf.footer_facts_or_none(source)
     else:
-        footer = None
-    if footer is None:
+        facts = None
+    if facts is None:
         return None
-    rows, schema = footer
-    return lazy_spec(rows, schema, exact_ints=exact_ints)
+    counts = dict(facts.null_counts)
+    return lazy_spec(
+        facts.num_rows,
+        facts.schema,
+        exact_ints=lossless.for_schema(table, facts.schema, counts),
+        null_counts=counts,
+    )
 
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime
 import decimal
 import json
+import sys
 from typing import Any, NoReturn
 
 import numpy as np
@@ -69,12 +70,28 @@ def _new_bytes(frame: Any, ranges: list[tuple[int, int]]) -> int:
             total += array._data.nbytes + array._mask.nbytes
         elif hasattr(array, "_ndarray"):
             data = array._ndarray
-            total += 0 if _inside(data.ctypes.data, ranges) else data.nbytes
+            total += 0 if _inside(data.ctypes.data, ranges) else data.nbytes + _object_bytes(data)
         elif hasattr(array, "codes"):
             total += array.codes.nbytes
         else:
-            total += array.nbytes
+            total += array.nbytes + _object_bytes(array)
     return total
+
+
+def _object_bytes(array: Any) -> int:
+    """Bytes of the Python objects an object column holds, counted with `sys.getsizeof`.
+
+    A `bytes` of length 0 or 1 is a shared singleton and is not new. A `str` is left out: the
+    pricing charges a string cell its pointer only (a floor), outside this slice.
+    """
+    if getattr(array, "dtype", None) != np.dtype(object):
+        return 0
+    kinds = (bytes, decimal.Decimal, datetime.date, datetime.time)
+    return sum(
+        sys.getsizeof(v)
+        for v in array
+        if isinstance(v, kinds) and not (isinstance(v, bytes) and len(v) <= 1)
+    )
 
 
 def _with_dtype(table: pa.Table, numpy_type: str | None) -> pa.Table:
@@ -126,7 +143,7 @@ def test_an_allowlisted_column_shares_its_payload_with_the_input(
 
 
 @pytest.mark.parametrize("arrow_type", [pa.int64(), pa.uint8()], ids=str)
-def test_an_allowlisted_integer_that_is_selected_or_null_bearing_is_a_copy(
+def test_an_allowlisted_integer_is_a_copy_only_when_selected(
     arrow_type: pa.DataType,
 ) -> None:
     name = pd.ArrowDtype(arrow_type).name
@@ -135,8 +152,14 @@ def test_an_allowlisted_integer_that_is_selected_or_null_bearing_is_a_copy(
     assert pandas_bytes([resident_spec(clean, exact_ints={"c"})]) == _ROWS * (
         arrow_type.bit_width // 8 + 1
     )
+    # A null alone does not copy an Arrow-backed integer: the converter keeps its buffers.
     holey = _with_dtype(pa.table({"c": pa.array([None, 1, 2], arrow_type)}), name)
-    assert pandas_bytes([resident_spec(holey, exact_ints=set())]) == 3 * 8
+    frame = table_to_pandas_exact_ints(holey, set(), on_unrepresentable=_refuse)
+    assert _new_bytes(frame, _ranges(holey)) == 0
+    assert pandas_bytes([resident_spec(holey, exact_ints=set())]) == 0
+    assert pandas_bytes([resident_spec(holey, exact_ints={"c"})]) == 3 * (
+        arrow_type.bit_width // 8 + 1
+    )
 
 
 _CORPUS: dict[str, pa.DataType] = {
@@ -222,9 +245,11 @@ def test_priced_bytes_are_at_least_the_converted_bytes(
     priced = pandas_bytes([resident_spec(table, exact_ints=set())])
     assert priced >= _new_bytes(frame, _ranges(table)), (kind, nulls, numpy_type)
     if not nulls:
-        # A lazy table knows no nulls and counts one chunk: for a null-free single-chunk column
-        # its price is the same.
-        assert pandas_bytes([lazy_spec(table.num_rows, table.schema)]) == priced
+        # A lazy table whose footer proves no nulls and counts one chunk prices a null-free
+        # single-chunk column the same, except a binary column, whose cell lengths it cannot
+        # know: its price is the floor.
+        lazy = pandas_bytes([lazy_spec(table.num_rows, table.schema, null_counts={"c": 0})])
+        assert lazy == priced or (kind == "binary" and lazy < priced)
 
 
 @pytest.mark.parametrize("kind", ["int8", "int64", "uint64"])
@@ -243,3 +268,50 @@ def test_a_boolean_with_a_null_is_priced_as_the_object_column_it_becomes() -> No
     frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
     assert frame["c"].dtype == np.dtype(object)
     assert pandas_bytes([resident_spec(table, exact_ints=set())]) >= frame["c"].to_numpy().nbytes
+
+
+@pytest.mark.parametrize(
+    ("dtype", "values", "priced"),
+    [
+        ("int64[pyarrow]", [1, None, 3], 0),
+        ("boolean", [True, None, False], 6),
+        ("boolean", [True, False, True], 6),
+    ],
+    ids=["arrow_int_with_null", "nullable_boolean_with_null", "nullable_boolean_no_null"],
+)
+def test_an_unselected_arrow_int_and_a_nullable_boolean_are_priced_as_converted(
+    dtype: str, values: list[Any], priced: int
+) -> None:
+    """The three cases of the review check: no charge for a buffer the converter keeps, and the
+    two bytes a row (data plus mask) a nullable boolean takes, null or not."""
+    table = pa.Table.from_pandas(
+        pd.DataFrame({"c": pd.array(values, dtype=dtype)}), preserve_index=False
+    )
+    frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
+    spec = resident_spec(table, exact_ints=set())
+    assert pandas_bytes([spec]) == _new_bytes(frame, _ranges(table)) == priced
+
+
+def test_a_plain_boolean_with_a_known_null_is_charged_the_object_column_in_a_lazy_table() -> None:
+    schema = pa.schema([pa.field("c", pa.bool_())])
+    assert pandas_bytes([lazy_spec(10, schema)]) == 10  # a null is unknown: the floor
+    assert pandas_bytes([lazy_spec(10, schema, null_counts={"c": 1})]) == 10 * 8
+    assert pandas_bytes([lazy_spec(10, schema, null_counts={"c": None})]) == 10
+
+
+def test_binary_and_decimal_cells_are_priced_as_the_python_objects_they_become() -> None:
+    rows = 20
+    table = pa.table(
+        {
+            "b": pa.array([f"payload-{i:040d}".encode() for i in range(rows)], pa.binary()),
+            "d": pa.array([decimal.Decimal(f"{i}.25") for i in range(rows)], pa.decimal128(10, 2)),
+        }
+    )
+    frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
+    measured = _new_bytes(frame, _ranges(table))
+    assert measured > rows * 8 * 2  # the objects, not only the two pointer arrays
+    priced = pandas_bytes([resident_spec(table, exact_ints=set())])
+    assert priced >= measured
+    # A null cell holds no object: only the pointer is charged for it.
+    holey = pa.table({"d": pa.array([None] * rows, pa.decimal128(10, 2))})
+    assert pandas_bytes([resident_spec(holey, exact_ints=set())]) == rows * 8

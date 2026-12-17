@@ -32,7 +32,9 @@ class TableBytesSpec:
     row for the whole table, from `pandas_charges`: a full copy of every column except the few
     types proven zero-copy. `pandas_widened` are the shared 32-bit-offset string columns, whose
     frame still allocates 64-bit offsets (already in `pandas_row_bytes`); `widened_chunks` is
-    their total chunk count, one terminal offset each.
+    their total chunk count, one terminal offset each. `pandas_object_bytes` is the Python
+    objects (`bytes`, `Decimal`, dates, times) the converted object columns hold beyond their
+    row pointers.
     """
 
     rows: int
@@ -43,6 +45,7 @@ class TableBytesSpec:
     pandas_row_bytes: int = 0
     pandas_widened: frozenset[str] = frozenset()
     widened_chunks: int = 0
+    pandas_object_bytes: int = 0
 
 
 def resident_spec(
@@ -52,7 +55,10 @@ def resident_spec(
     integers (a copy). `None` is the transform frame, which does so for every null-bearing
     integer column; the sequential route passes its own `LosslessInts` selection."""
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
-    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
+    from decoy_engine.execution.pipeline._pandas_charges import (
+        pandas_charges,
+        resident_object_bytes,
+    )
 
     ranges = _buffer_ranges(table)
     selected = null_bearing_int_columns(table) if exact_ints is None else exact_ints
@@ -67,6 +73,7 @@ def resident_spec(
         pandas_row_bytes=sum(charges.row_bytes.values()),
         pandas_widened=charges.widened,
         widened_chunks=sum(table.column(n).num_chunks for n in charges.widened),
+        pandas_object_bytes=resident_object_bytes(table, charges),
     )
 
 
@@ -112,12 +119,19 @@ def lazy_spec(
     *,
     charge_pandas: bool = True,
     exact_ints: Collection[str] = (),
+    null_counts: Mapping[str, int | None] | None = None,
 ) -> TableBytesSpec:
     """A table known by its rows and schema. `exact_ints` is the selected key set the converter
-    re-reads as exact integers; a null in a lazy column is unknown, so none is charged."""
-    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
+    re-reads as exact integers. `null_counts` are the footer's exact counts: a column with a
+    count above zero is priced as null-bearing, and a column with no count (`None` or absent) is
+    priced as null-free, so the figure stays a floor."""
+    from decoy_engine.execution.pipeline._pandas_charges import (
+        known_object_bytes,
+        pandas_charges,
+    )
 
-    charges = pandas_charges(schema, exact_ints)
+    counts = null_counts or {}
+    charges = pandas_charges(schema, exact_ints, [n for n, c in counts.items() if c])
     return TableBytesSpec(
         rows=rows,
         schema=schema,
@@ -125,6 +139,7 @@ def lazy_spec(
         pandas_row_bytes=sum(charges.row_bytes.values()),
         pandas_widened=charges.widened,
         widened_chunks=len(charges.widened),  # a floor: one chunk each at least
+        pandas_object_bytes=known_object_bytes(rows, counts, charges),
     )
 
 
@@ -152,7 +167,9 @@ _WIDENED_OFFSET_BYTES = 8  # the frame's 64-bit offsets: one per row plus one te
 def pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
     """Each charged table's pandas copy, less the columns proven to share the Arrow buffers."""
     return sum(
-        s.widened_chunks * _WIDENED_OFFSET_BYTES + s.rows * s.pandas_row_bytes
+        s.widened_chunks * _WIDENED_OFFSET_BYTES
+        + s.rows * s.pandas_row_bytes
+        + s.pandas_object_bytes
         for s in specs
         if s.charge_pandas
     )

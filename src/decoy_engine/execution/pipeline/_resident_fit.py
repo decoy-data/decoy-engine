@@ -35,7 +35,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     resident_spec,
     serial_floor,
 )
-from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, LazySource
+from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, FooterFacts, LazySource
 
 if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
@@ -423,14 +423,18 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
     return _PricedTables(tuple(specs), complete)
 
 
-def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
+def footer_facts_or_none(source: LazySource) -> FooterFacts | None:
     # A footer that cannot be read leaves the table unpriced; the whole read later raises its
     # own coded error, so nothing is hidden by declining to price it here.
     try:
-        facts = source.footer_facts()
+        return source.footer_facts()
     except Exception:
         return None
-    return facts.num_rows, facts.schema
+
+
+def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
+    facts = footer_facts_or_none(source)
+    return None if facts is None else (facts.num_rows, facts.schema)
 
 
 def _profile_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> list[Any]:

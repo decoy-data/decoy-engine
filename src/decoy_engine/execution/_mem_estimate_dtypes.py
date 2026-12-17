@@ -88,6 +88,14 @@ def is_fixed_width_dtype(dtype: str) -> bool:
     return dtype in _FIXED_WIDTH_DTYPE_BYTES
 
 
+def fixed_width_dtype_bytes(label: str) -> int:
+    """The resident bytes per cell of a fixed-width cost `label`; `KeyError` for any other.
+
+    Public so a pricing caller reads the one width table instead of keeping a second one.
+    """
+    return _FIXED_WIDTH_DTYPE_BYTES[label]
+
+
 # CPython's compact-ASCII str object carries a fixed 49-byte header
 # regardless of length (measured: `sys.getsizeof("")` is 49 on CPython
 # 3.10-3.13 x86-64; PEP 393's flexible string representation keeps the
@@ -118,5 +126,6 @@ _STR_OBJECT_OVERHEAD_BYTES = _STR_OBJECT_POINTER_BYTES + _STR_OBJECT_HEADER_BYTE
 
 
 __all__ = [
+    "fixed_width_dtype_bytes",
     "is_fixed_width_dtype",
 ]
