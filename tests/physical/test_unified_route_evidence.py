@@ -264,7 +264,8 @@ def test_exact_evidence_per_operator(
         operator=operator,
         compiled=compiled,
         planned=planned,
-        executed=planned,
+        # A carried passthrough column runs no step, so it names no backend.
+        executed=None if operator == "native_passthrough" else planned,
         calls=1,
         table="t",
         columns=[_col],
@@ -299,7 +300,7 @@ def test_exact_evidence_for_a_mixed_table_holding_every_operator(
                 operator=operator,
                 compiled=compiled,
                 planned=planned,
-                executed=planned,
+                executed=None if operator == "native_passthrough" else planned,
                 calls=1,
                 table="t",
                 columns=list(ev["columns"]),
@@ -326,7 +327,7 @@ def test_empty_table_is_idle_for_value_dependent_kernels(
         operator=operator,
         compiled=False,
         planned=RUST_COMPANION,
-        executed=ARROW_PYTHON,
+        executed=None,
         calls=1,
         table="t",
         columns=[_col],
@@ -385,7 +386,7 @@ def test_all_null_group_key_sibling_runs_no_compiled_kernel(
 @pytest.mark.parametrize(
     "operator", ["native_keyed_hash", "native_categorical", "native_faker_select"]
 )
-def test_empty_table_hash_categorical_faker_keep_their_planned_backend(
+def test_empty_table_hash_categorical_faker_claim_no_executed_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operator: str
 ) -> None:
     columns, _col, planned, _compiled = OPERATORS[operator]
@@ -395,7 +396,7 @@ def test_empty_table_hash_categorical_faker_keep_their_planned_backend(
         operator=operator,
         compiled=True,
         planned=planned,
-        executed=planned,
+        executed=None,
         calls=1,
         table="t",
         columns=[_col],

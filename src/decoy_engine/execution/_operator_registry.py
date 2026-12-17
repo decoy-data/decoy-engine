@@ -18,7 +18,7 @@ without a cycle. `native/_chunked_evidence.py` re-exports the vocabulary names.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sized
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Final, Literal, Protocol
@@ -394,6 +394,9 @@ class _NamesBackend(Protocol):
     @property
     def backend(self) -> str | None: ...
 
+    @property
+    def out(self) -> Sized: ...
+
 
 @dataclass(frozen=True)
 class Observed:
@@ -404,21 +407,24 @@ class Observed:
     evidence: `mypy` rejects it and a sentry pins the call sites. `from_step`: the step's own
     backend, None when it observed nothing. `dispatched`: a completed adapter dispatch.
     `folded`: an entry a lane already published, re-read when chunks, batches or tables are
-    merged."""
+    merged. `rows` is the row count the work site processed: `record_observed` writes nothing for
+    0, so no call site can claim a backend for an empty input."""
 
     backend: str
+    rows: int
 
     @classmethod
     def from_step(cls, step: _NamesBackend) -> Observed | None:
-        return None if step.backend is None else cls(step.backend)
+        return None if step.backend is None else cls(step.backend, len(step.out))
 
     @classmethod
-    def dispatched(cls, backend: str) -> Observed:
-        return cls(backend)
+    def dispatched(cls, backend: str, rows: int) -> Observed:
+        return cls(backend, rows)
 
     @classmethod
     def folded(cls, backend: str | None) -> Observed | None:
-        return None if backend is None else cls(backend)
+        # A published entry already passed the row guard when it was written.
+        return None if backend is None else cls(backend, 1)
 
 
 def _rank(backend: str) -> int:
@@ -435,13 +441,13 @@ def strongest(have: Observed | None, new: Observed | None) -> Observed | None:
 def record_observed(entry: dict[str, Any], observed: Observed | None) -> None:
     """The one writer of a column entry's `executed_backend` (a sentry pins it).
 
-    `observed` is what a lane saw run (see `Observed`). None means nothing ran and writes
-    nothing, so an unselected `when:` or a carried column never reports a backend. The strongest observation
-    wins (a compiled backend, then Arrow work in Python, then the oracle), so the result does
-    not depend on the order of chunks, batches or tables; the oracle fills only an empty slot."""
-    if observed is None:
+    `observed` is what a lane saw run (see `Observed`). None, or an observation over 0 rows,
+    means no work ran and writes nothing, so an unselected `when:`, an empty input or a carried
+    column never reports a backend. The strongest observation wins (`strongest`: a compiled
+    backend, then Arrow work in Python, then the oracle), so the result does not depend on the
+    order of chunks, batches or tables; the oracle fills only an empty slot."""
+    if observed is None or observed.rows <= 0:
         return
-    backend = observed.backend
-    have = entry.get("executed_backend")
-    if have is None or (_rank(backend), backend) > (_rank(have), have):
-        entry["executed_backend"] = backend
+    best = strongest(Observed.folded(entry.get("executed_backend")), observed)
+    if best is not None:
+        entry["executed_backend"] = best.backend

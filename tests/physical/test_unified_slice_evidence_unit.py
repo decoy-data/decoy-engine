@@ -66,7 +66,7 @@ def ev(
         actual_operator=operator if actual is None else actual,
         executed=executed,
         compiled_kernel_executed=compiled,
-        observed=None if backend is None else Observed.dispatched(backend),
+        observed=None if backend is None else Observed.dispatched(backend, 1),
         batches_run=calls,
     )
 
@@ -303,7 +303,7 @@ def test_the_chunked_report_is_the_steps_observation() -> None:
         columns=[ColumnPlan("c", "hash", RUST_COMPANION)],
         elapsed_ms={"c": 1.0},
         observed=None,
-        ran_backend={"c": Observed.dispatched(ARROW_PYTHON)},
+        ran_backend={"c": Observed.dispatched(ARROW_PYTHON, 1)},
     )
     assert chunked["columns"][0]["executed_backend"] == ARROW_PYTHON
 

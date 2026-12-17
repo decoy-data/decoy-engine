@@ -130,6 +130,7 @@ class TextMaskColumnDecision:
     config: TextMaskConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    native_rows: int = 0
     spliced: bool = False
 
     @property
@@ -145,7 +146,12 @@ class TextMaskColumnDecision:
             "path": "mask_batch",
         }
         backend = ARROW_PYTHON if self.native and not self.spliced else self.backend
-        record_observed(entry, Observed.dispatched(backend) if ran else None)
+        record_observed(
+            entry,
+            Observed.dispatched(backend, self.native_rows if self.native else self.rows)
+            if ran
+            else None,
+        )
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -268,6 +274,7 @@ def native_text_mask_array(
         # An empty array makes no call, so it is no run.
         if len(values):
             native.decision.native_calls += 1
+            native.decision.native_rows += len(values)
             native.decision.spliced = native.decision.spliced or spliced
         if sub_floor_notices is not None:
             for detector_id, count in notices.items():

@@ -57,7 +57,7 @@ class WorkOrderRun:
         self.selection = Selection()
         self.exact_outputs = exact_outputs
         # (table, column) -> the backend that ran its node, from `dispatch` alone.
-        self._backends: dict[tuple[str, str], str] = {}
+        self._backends: dict[tuple[str, str], Observed] = {}
 
     @property
     def backend_metrics(self) -> dict[str, Any]:
@@ -69,9 +69,9 @@ class WorkOrderRun:
         if not self._backends:
             return {}
         columns = []
-        for (table, column), backend in self._backends.items():
-            entry = {"table": table, "column": column}
-            record_observed(entry, Observed.dispatched(backend))
+        for key in self._backends:
+            entry = {"table": key[0], "column": key[1]}
+            record_observed(entry, self._backends[key])
             columns.append(entry)
         return {"full_frame_backends": {"columns": columns}}
 
@@ -84,8 +84,9 @@ class WorkOrderRun:
         if positions is not None and not positions.size:
             return
         backend = RUST_POOL_SELECT if compiled else PANDAS_ORACLE
+        rows = len(frames[node.table]) if positions is None else int(positions.size)
         for column in node.columns:
-            self._backends[(node.table, column)] = backend
+            self._backends[(node.table, column)] = Observed.dispatched(backend, rows)
 
     def dispatch(
         self,

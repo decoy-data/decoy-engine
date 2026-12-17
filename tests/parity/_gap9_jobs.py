@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
+from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.out_of_core import _budget as _ooc_budget
 from decoy_engine.execution.out_of_core import _runner
 from decoy_engine.profile._readers import LazySource
@@ -357,18 +358,14 @@ def digest(tables: dict[str, pa.Table]) -> str:
 
 
 def native_columns(quality_metrics: dict[str, Any]) -> set[tuple[str, str]]:
-    """(table, column) pairs whose disposition entry carries no decline reason.
-
-    These lanes observe no backend, so this is the lane's decision, not proof of execution; the
-    kernel spies are what prove the compiled kernels ran."""
+    """(table, column) pairs a disposition entry says executed on the compiled kernel."""
     return {
         (e["table"], e["column"])
         for v in quality_metrics.values()
         if isinstance(v, list)
         for e in v
         if isinstance(e, dict)
-        and "reason" not in e
-        and "executed_backend" not in e
+        and e.get("executed_backend") == RUST_COMPANION
         and "column" in e
         and "table" in e
     }

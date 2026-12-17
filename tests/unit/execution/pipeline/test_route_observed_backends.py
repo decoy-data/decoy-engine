@@ -175,7 +175,7 @@ def test_the_reported_backend_is_the_completed_steps_not_the_plan() -> None:
             columns=columns,
             elapsed_ms={},
             observed=None,
-            ran_backend={"u": Observed.dispatched("rust_companion")},
+            ran_backend={"u": Observed.dispatched("rust_companion", 1)},
         )
         assert out["columns"][0]["executed_backend"] == "rust_companion", planned
 

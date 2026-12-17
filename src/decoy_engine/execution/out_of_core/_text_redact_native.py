@@ -110,6 +110,7 @@ class TextRedactColumnDecision:
     config: TextRedactConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    native_rows: int = 0
     spliced: bool = False
 
     @property
@@ -125,7 +126,12 @@ class TextRedactColumnDecision:
             "path": "mask_batch",
         }
         backend = ARROW_PYTHON if self.native and not self.spliced else self.backend
-        record_observed(entry, Observed.dispatched(backend) if ran else None)
+        record_observed(
+            entry,
+            Observed.dispatched(backend, self.native_rows if self.native else self.rows)
+            if ran
+            else None,
+        )
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -237,6 +243,7 @@ def native_text_redact_array(
     # An empty array makes no call, so it is no run.
     if len(values):
         native.decision.native_calls += 1
+        native.decision.native_rows += len(values)
         native.decision.spliced = native.decision.spliced or spliced
     if (
         not isinstance(out, (pa.Array, pa.ChunkedArray))

@@ -126,7 +126,7 @@ class HashColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        reg.record_observed(entry, reg.Observed.dispatched(self.backend) if ran else None)
+        reg.record_observed(entry, reg.Observed.dispatched(self.backend, self.rows))
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -580,7 +580,7 @@ def _remap_entry(table: str, column: str, site: str) -> dict[str, Any]:
 
 def _minted(declared: dict[str, Any], rows: int | None) -> dict[str, Any]:
     entry = {**declared, **({"python_rows": rows} if rows else {})}
-    reg.record_observed(entry, reg.Observed.dispatched(reg.PYTHON_SCALAR) if rows else None)
+    reg.record_observed(entry, reg.Observed.dispatched(reg.PYTHON_SCALAR, rows or 0))
     return entry
 
 

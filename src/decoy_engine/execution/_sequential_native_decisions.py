@@ -89,7 +89,7 @@ class ColumnDecision:
         backend = self.backend
         if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native and not self.spliced:
             backend = ARROW_PYTHON
-        record_observed(entry, Observed.dispatched(backend) if ran else None)
+        record_observed(entry, Observed.dispatched(backend, self.rows) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
@@ -125,10 +125,10 @@ class RemapRecord:
     def _minted(self) -> Observed | None:
         """What the positive mint counts saw run; empty declarations claim nothing."""
         if self.native_rows and self.python_rows:
-            return Observed.dispatched(MIXED)
+            return Observed.dispatched(MIXED, self.native_rows + self.python_rows)
         if self.native_rows:
-            return Observed.dispatched(RUST_COMPANION)
-        return Observed.dispatched(PYTHON_SCALAR) if self.python_rows else None
+            return Observed.dispatched(RUST_COMPANION, self.native_rows)
+        return Observed.dispatched(PYTHON_SCALAR, self.python_rows)
 
 
 Key = tuple[str, str]

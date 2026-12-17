@@ -107,7 +107,7 @@ class FpeColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
+        record_observed(entry, Observed.dispatched(self.backend, self.rows) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry
