@@ -96,7 +96,9 @@ def test_mixed_table_values_equal_each_columns_reference() -> None:
     assert {n.column: n.route for n in decision.node_routes}["f"] == "oracle"
     agg = aggregate_chunked_route_evidence(sink)
     assert agg["mixed"] is True
-    backends = {c["column"]: c["executed_backend"] for c in agg["columns"]}
+    by_column = {c["column"]: c for c in agg["columns"]}
+    assert "executed_backend" not in by_column["p"], "a passthrough column did no work"
+    backends = {name: by_column[name]["executed_backend"] for name in ("a", "b", "f")}
     assert backends["f"] == PANDAS_ORACLE
     assert backends["a"] != PANDAS_ORACLE and backends["b"] != PANDAS_ORACLE
     assert mixed.column_names == _source().column_names
@@ -116,12 +118,11 @@ def test_native_columns_of_a_table_with_a_python_column_report_native_evidence()
     the oracle and every column reported `pandas_oracle`."""
     _, sink, decision = _mixed(make_config(_columns()))
     assert decision.native_admitted
-    backends = {
-        c["column"]: c["executed_backend"]
-        for c in aggregate_chunked_route_evidence(sink)["columns"]
-    }
+    by_column = {c["column"]: c for c in aggregate_chunked_route_evidence(sink)["columns"]}
+    assert "executed_backend" not in by_column["p"], "a passthrough column did no work"
+    backends = {name: by_column[name]["executed_backend"] for name in ("a", "b", "f")}
     assert backends["f"] == PANDAS_ORACLE
-    assert {backends[c] for c in ("a", "b", "p")} == {backends["a"]} != {PANDAS_ORACLE}
+    assert {backends[c] for c in ("a", "b")} == {backends["a"]} != {PANDAS_ORACLE}
 
 
 def test_same_values_for_any_chunk_size() -> None:

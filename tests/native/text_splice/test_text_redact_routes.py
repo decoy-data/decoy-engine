@@ -53,12 +53,11 @@ TOKEN = "<X>"
 MARK = "~M"
 SENTINEL = "SENTINEL-4f9a"
 ROUTES = ["unified", "chunked", "sequential", "out_of_core"]
-# Only these lanes read a backend from their kernel steps; the others report none (not observed).
-OBSERVING = frozenset({"unified", "chunked"})
+# Every route records the backend its work site saw (sequential and out-of-core included).
 
 
-def seen(route: str, backend: str) -> str | None:
-    return backend if route in OBSERVING else None
+def seen(_route: str, backend: str) -> str:
+    return backend
 
 
 SPLICED = ["mail a@b.com now", None, "plain"]

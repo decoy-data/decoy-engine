@@ -206,7 +206,16 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
-    assert on_without_leaf == off.quality_metrics
+    # The unified slice carries its backend evidence in the leaf; only the full-frame run writes
+    # the `full_frame_backends` block, with the oracle for every column that did row work.
+    assert "full_frame_backends" not in on.quality_metrics
+    off_backends = off.quality_metrics["full_frame_backends"]["columns"]
+    assert off_backends
+    assert {c["executed_backend"] for c in off_backends} == {"pandas_oracle"}
+    off_without_backends = {
+        k: v for k, v in off.quality_metrics.items() if k != "full_frame_backends"
+    }
+    assert on_without_leaf == off_without_backends
     assert leaf["activated"] is True
     assert leaf["nodes"], "activation evidence must cover at least one node"
     for evidence in leaf["nodes"].values():

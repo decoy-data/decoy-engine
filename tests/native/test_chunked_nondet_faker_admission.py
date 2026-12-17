@@ -38,6 +38,7 @@ from tests.native._b8_support import (
     with_force,
 )
 from tests.native._chunked_entry_support import (
+    COMPANION_PRESENT,
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
@@ -364,7 +365,9 @@ def test_a_non_string_source_runs_the_chunked_oracle_leg_and_equals_whole_frame(
         for col in r.quality_metrics["chunked_route"]["columns"]
         if col["column"] == "f"
     }
-    assert executed == {"pandas_oracle"}
+    # The oracle leg is a whole-frame draw: the compiled index kernel when the companion is
+    # installed (the work site that drew), the pandas oracle otherwise.
+    assert executed == {"rust_pool_select" if COMPANION_PRESENT else "pandas_oracle"}
     assert {o.schema.field("f").type for o in run.out} == {pa.string()}
     again = run_one(config, split(table, 4))
     assert column_values(again.out, "f") == column_values(run.out, "f")

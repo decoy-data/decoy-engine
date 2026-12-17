@@ -98,7 +98,7 @@ def test_t3b_1_a_date32_column_runs_natively_and_equals_the_oracle(tmp_path: Pat
     backend = {p.column: p.planned_backend for p in planned}["d"]
     assert backend == RUST_COMPANION
     evidence = native.sink[0].quality_metrics["chunked_route"]["columns"]
-    assert {c["column"]: c["executed_backend"] for c in evidence}["d"] == backend
+    assert {c["column"]: c.get("executed_backend") for c in evidence}["d"] == backend
 
 
 @NEEDS_COMPANION
