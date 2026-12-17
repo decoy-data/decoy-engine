@@ -40,6 +40,7 @@ from decoy_engine.io.source_dates import (
     date_scan_fields,
 )
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import config_date_reads, created_columns, plan_date_reads
 from decoy_engine.profile import (
     DeclarationRequest,
@@ -278,7 +279,10 @@ def reject_gated_categorical_source_type(
         column = node.columns[0]
         if schema is None or column not in schema.names:
             continue
-        labels = provider_config_to_dict(node.plan_slice.provider_config).get("categories")
+        seed = node.plan_slice
+        if not isinstance(seed, ColumnSeed):
+            continue
+        labels = provider_config_to_dict(seed.provider_config).get("categories")
         if not isinstance(labels, (list, tuple)) or category_label_kind(labels) is None:
             continue  # the label refusal owns a malformed pool
         source_type = schema.field(column).type
