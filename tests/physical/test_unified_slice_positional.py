@@ -861,15 +861,11 @@ def test_9_keyed_degenerate_output_pins_to_string(tmp_path: Path, shape: str) ->
 def test_9_keyed_faker_over_float_declines_with_the_oracle_output(
     tmp_path: Path, typ: pa.DataType
 ) -> None:
-    # Float is not a keyed target family (`_canonicalize_source` hard-errors on float).
+    # A keyed faker draws on a float source (the key is the float's canonical bytes), but the
+    # unified lane does not take the type: the job still succeeds on the oracle route.
     case = Case(tmp_path, _one_col(typed_array(typ, nulls=False)), [keyed_faker()])
-    try:
-        off = case.run(lane=False)
-    except Exception as exc:  # a config the oracle rejects must be rejected identically
-        with pytest.raises(type(exc)) as info:
-            case.run(lane=True)
-        assert str(info.value) == str(exc)
-        return
+    off = case.run(lane=False)
     on = case.run(lane=True)
     assert QUALITY_METRICS_KEY not in on.quality_metrics
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
+    assert tuple(on.warnings) == tuple(off.warnings)

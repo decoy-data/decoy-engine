@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._arrow_types import is_text
@@ -34,8 +35,6 @@ from decoy_engine.internal.pandas_compat import arrow_to_series
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
-
-    import pandas as pd
 
     from decoy_engine.execution.physical._plan import PhysicalNode
     from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence
@@ -178,6 +177,12 @@ def _when_mask_of(
     return mask
 
 
+def _label_typed_nulls(length: int) -> pd.api.extensions.ExtensionArray:
+    """An all-null or empty categorical column in its label type, as the oracle handler builds it
+    (an Arrow-backed string column), so it leaves the frame as `string` and not as `null`."""
+    return pd.array([None] * length, dtype=pd.ArrowDtype(pa.string()))
+
+
 def _write_back_when(
     frame: pd.DataFrame,
     column: str,
@@ -214,10 +219,17 @@ def reconstruct_source_shaped_output(
     # `to_pandas()`, which carries the coordinator's empty dtype for the column.
     empty = masked_table.num_rows == 0
     keep_types: list[str] = []
+    label_typed: set[str] = set()
     for node in nodes:
         if node.strategy == "passthrough":
             continue
         column = node.columns[0]
+        if (
+            node.strategy == "categorical"
+            and node.execution is not None
+            and node.execution.output_schema.field(column).type == pa.string()
+        ):
+            label_typed.add(column)
         if (
             node.strategy == "date_shift"
             and node.execution is not None
@@ -228,6 +240,11 @@ def reconstruct_source_shaped_output(
         masked_col = masked_table.column(column)
         if node.execution is not None and node.execution.when_expression is not None:
             _write_back_when(frame, column, masked_col, _when_mask_of(node, when_selected))
+            if column in label_typed and frame[column].isna().all():
+                frame[column] = _label_typed_nulls(len(frame))
+            continue
+        if column in label_typed and masked_col.null_count == len(masked_col):
+            frame[column] = _label_typed_nulls(len(frame))
             continue
         frame[column] = (
             arrow_to_series(

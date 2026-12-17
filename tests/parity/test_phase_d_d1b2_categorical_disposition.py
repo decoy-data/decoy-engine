@@ -23,10 +23,13 @@ from decoy_engine.errors import ConfigError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests._routing_overrides import override_routing
 from tests.parity._d1a_hash_data import chain_plan, column_seed, run_chain
 from tests.parity._d1b2_categorical_data import (
     CATEGORIES,
+    EXPECTED_NON_STRING,
+    NS,
     WEIGHTS,
     categorical_seed,
     install_index_companion,
@@ -34,6 +37,7 @@ from tests.parity._d1b2_categorical_data import (
 )
 from tests.parity._kernel_witness import force_companion_unavailable
 from tests.parity.test_phase_d_d1a_hash_baseline import mode_kwargs
+from tests.physical._helpers import build_config
 from tests.unit.execution.test_out_of_core_routing import _fk_ooc_config, _sources
 
 KEY = "out_of_core_categorical"
@@ -164,75 +168,61 @@ def test_every_stage_a_rejection_declines_with_a_value_free_reason(
 def _non_string_config(tmp_path: Path, name: str, column: pa.Array) -> dict[str, Any]:
     """A hash-keyed parent and child (so the job is out-of-core-eligible) whose parent also
     carries one categorical column over `column`."""
-    n = len(column)
-    ids = pa.array([f"p{i}" for i in range(n)], pa.string())
-    tables = {
-        "parent": pa.table({"id": ids, name: column}),
-        "child": pa.table({"parent_id": ids}),
-    }
-    config: dict[str, Any] = {
-        "version": 2,
-        "global_settings": {"job_name": "d1b2-non-string", "seed": 7},
-        "sources": {},
-        "targets": {},
-    }
-    for table_name, table in tables.items():
-        path = tmp_path / f"{table_name}.parquet"
-        pq.write_table(table, path)
-        config["sources"][table_name] = {"type": "file", "path": str(path), "format": "parquet"}
-        config["targets"][table_name] = {
-            "type": "file",
-            "path": str(tmp_path / f"{table_name}.out.parquet"),
-            "format": "parquet",
-        }
-    config["tables"] = [
-        {
-            "name": "parent",
-            "columns": [
-                {"name": "id", "strategy": "hash", "namespace": "ns"},
-                {
-                    "name": name,
-                    "strategy": "categorical",
-                    "deterministic": True,
-                    "namespace": "ns_c",
-                    "provider_config": {"categories": list(CATEGORIES[:3])},
-                },
-            ],
-        },
-        {
-            "name": "child",
-            "columns": [{"name": "parent_id", "strategy": "hash", "namespace": "ns"}],
-        },
-    ]
-    config["relationships"] = [
-        {
-            "parent": {"table": "parent", "columns": ["id"]},
-            "children": [{"table": "child", "columns": ["parent_id"]}],
-            "orphan_policy": "preserve",
-            "namespace": "ns",
-        }
-    ]
-    return config
+    ids = pa.array([f"p{i}" for i in range(len(column))], pa.string())
+    return build_config(
+        tmp_path,
+        {"parent": pa.table({"id": ids, name: column}), "child": pa.table({"parent_id": ids})},
+        [
+            {
+                "name": "parent",
+                "columns": [
+                    {"name": "id", "strategy": "hash", "namespace": "ns"},
+                    {
+                        "name": name,
+                        "strategy": "categorical",
+                        "namespace": NS,
+                        "provider_config": {"categories": list(CATEGORIES[:3])},
+                    },
+                ],
+            },
+            {
+                "name": "child",
+                "columns": [{"name": "parent_id", "strategy": "hash", "namespace": "ns"}],
+            },
+        ],
+        relationships=[
+            {
+                "parent": {"table": "parent", "columns": ["id"]},
+                "children": [{"table": "child", "columns": ["parent_id"]}],
+                "orphan_policy": "preserve",
+                "namespace": "ns",
+            }
+        ],
+    )
 
 
 @pytest.mark.parametrize("name", sorted(non_string_sources()))
-def test_a_non_string_source_reroutes_to_full_frame_and_matches_it(
+def test_a_non_string_source_falls_back_to_sequential_and_keeps_its_selection(
     name: str, tmp_path: Path
 ) -> None:
     column = non_string_sources()[name]
     config = _non_string_config(tmp_path, name, column)
     sources = {t: pq.read_table(spec["path"]) for t, spec in config["sources"].items()}
+    run = {"engine_version": "0.1.0", "key_provider": THROWAWAY_KEY_PROVIDER}
     # Forced out-of-core refuses the job with the one reason code.
     with pytest.raises(ConfigError, match="out_of_core_strategy_unsupported"):
-        run_pipeline(config, sources, engine_version="0.1.0", execution_mode="out_of_core")
-    # Auto routing, with a threshold that would otherwise choose out-of-core, reroutes.
-    full = run_pipeline(config, sources, engine_version="0.1.0", execution_mode="full_frame")
+        run_pipeline(config, sources, execution_mode="out_of_core", **run)
+    # Auto routing, with a threshold that would otherwise choose out-of-core, falls back.
+    full = run_pipeline(config, sources, execution_mode="full_frame", **run)
     with override_routing(byte_estimate=False):
-        auto = run_pipeline(config, sources, engine_version="0.1.0", out_of_core_threshold_rows=1)
-    assert auto.quality_metrics["execution"]["execution_mode"] != "out_of_core"
+        auto = run_pipeline(config, sources, out_of_core_threshold_rows=1, **run)
+    assert auto.quality_metrics["execution"]["execution_mode"] == "sequential"
     for table_name in ("parent", "child"):
         assert auto.outputs[table_name].equals(full.outputs[table_name])
-    assert full.outputs["parent"].column(name).type == pa.string()
+    # An expected sequence fixed ahead of time (key THROWAWAY_KEY_PROVIDER, namespace NS), so a
+    # selection error shared by both routes still fails.
+    assert auto.outputs["parent"].column(name).type == pa.string()
+    assert auto.outputs["parent"].column(name).to_pylist() == EXPECTED_NON_STRING[name]
 
 
 def test_a_large_string_source_is_declined_because_only_string_is_admitted(

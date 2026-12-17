@@ -51,6 +51,9 @@ _TOKENIZING_STRATEGIES = frozenset(
 _NULL_ON_EMPTY_STRATEGIES = frozenset(
     spec.strategy for spec in OPERATORS.values() if spec.full_frame_assembly == "null_on_empty"
 )
+_LABEL_TYPED_STRATEGIES = frozenset(
+    spec.strategy for spec in OPERATORS.values() if spec.full_frame_assembly == "label_typed"
+)
 
 
 def assemble_column(
@@ -71,6 +74,10 @@ def assemble_column(
     reconciliation track the oracle's real behavior instead of the
     profiler's.
     """
+    if strategy in _LABEL_TYPED_STRATEGIES:
+        # categorical builds its column in the label type (MASK-VALUE-KEYED S2), so an empty or
+        # all-null column stays `string` and is not reconciled to the pandas round trip.
+        return join_text_parts(parts)
     if strategy not in _TOKENIZING_STRATEGIES and strategy not in _NULL_ON_EMPTY_STRATEGIES:
         # passthrough is value-identity: every pandas-built route writes the column as the source
         # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output
