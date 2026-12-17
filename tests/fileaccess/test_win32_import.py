@@ -16,6 +16,7 @@ import pytest
 
 _CHILD = """
 import importlib.util, os, sys
+sys.path[:0] = {paths!r}
 import decoy_engine.fileaccess._fdtree as shipped
 sys.modules["fcntl"] = None  # `import fcntl` now raises ImportError
 spec = importlib.util.spec_from_file_location("fdtree_nofcntl", shipped.__file__)
@@ -26,9 +27,16 @@ print(leaf.hold_stage_lock(fd), leaf.fcntl is None)
 """
 
 
+def _import_roots() -> list[str]:
+    """Where this run imports decoy_engine from: `-I` drops PYTHONPATH, so the child is told."""
+    import decoy_engine
+
+    return [str(Path(decoy_engine.__file__).resolve().parent.parent)]
+
+
 def test_fileaccess_imports_without_fcntl(tmp_path: Path) -> None:
     done = subprocess.run(  # noqa: S603 -- static argv: sys.executable and a literal script
-        [sys.executable, "-I", "-c", _CHILD],
+        [sys.executable, "-I", "-c", _CHILD.format(paths=_import_roots())],
         cwd=tmp_path,
         capture_output=True,
         text=True,

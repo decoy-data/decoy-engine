@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -15,11 +15,6 @@ from decoy_engine.detection.ner import (
     DEFAULT_NER_MODEL_VERSION,
     NER_MODEL_WHEELS,
 )
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[3]
 RELEASES = "https://github.com/explosion/spacy-models/releases/download/"
