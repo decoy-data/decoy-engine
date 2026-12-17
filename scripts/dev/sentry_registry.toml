@@ -347,6 +347,10 @@ approved_growth = [
 [[sentry]]
 id = "compile-once"
 baseline = "tests/sentry/baselines/compile-once.json"
+approved_growth = [
+  { key = "_guards.py::gated_strategy_candidates::build_work_list", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's work-list read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+  { key = "_guards.py::gated_strategy_candidates::parents_of", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's parents_of read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+]
 
 [[sentry]]
 id = "column-shape-classifier"
