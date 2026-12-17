@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import re
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pandas as pd
 import pyarrow as pa
@@ -25,6 +27,7 @@ from decoy_engine.execution._fk_keys import (
     fk_nullable_int_array,
     to_pandas_fk_safe,
 )
+from decoy_engine.execution._strategies._categorical import CategoricalStrategyHandler
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -139,11 +142,36 @@ def _assert_value_free(
             assert needle not in form, f"{needle!r} leaked in: {form[:400]!r}"
 
 
+_INT64 = range(-(2**63), 2**63)
+
+
+@contextmanager
+def _parent_resolves_key(key: int) -> Iterator[None]:
+    """Make the parent's categorical strategy resolve `key`, a key no lossless dtype holds.
+
+    A categorical label must fit int64 (MASK-VALUE-KEYED S2), so no configured label can reach
+    this range. The resolved key still arrives at the FK write-back from any strategy that
+    returns Python ints outside it; this stands in for one by replacing the handler's `run`, so
+    the write-back's refusal is exercised through the real full-frame route."""
+
+    def run(self: Any, df: pd.DataFrame, column: str, plan: Any, ctx: Any) -> Any:
+        df[column] = [key] * len(df)
+        return df, []
+
+    with patch.object(CategoricalStrategyHandler, "run", run):
+        yield
+
+
 def _run(route: str, category: int, parent: pa.Array, child: pa.Array) -> ExecutionError:
-    plan, graph = _job(category)
+    in_range = category in _INT64
+    plan, graph = _job(category if in_range else 1)
     sources = {"parent": pa.table({"pk": parent}), "child": pa.table({"fk": child})}
     with pytest.raises(ExecutionError) as caught:
-        _ROUTES[route](plan, sources, graph)
+        if in_range:
+            _ROUTES[route](plan, sources, graph)
+        else:
+            with _parent_resolves_key(category):
+                _ROUTES[route](plan, sources, graph)
     return caught.value
 
 

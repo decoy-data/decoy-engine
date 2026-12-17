@@ -167,11 +167,14 @@ def test_the_oracle_types_a_when_column_by_chunk_contents(
 ) -> None:
     """A degenerate column (no rows, or only nulls) comes back Arrow `null` from both the
     whole-frame run and the chunked oracle; any column holding a value comes back `string`.
-    That chunk-content dependence is why the chunked output type is pinned (plan 3f)."""
+    That chunk-content dependence is why the chunked output type is pinned (plan 3f). The one
+    exception is `categorical` (MASK-VALUE-KEYED S2): it builds its column in the label type, so
+    a degenerate column is `string` too."""
     source, predicate = _scenario(scenario)
     config = when_config(kind, predicate)
     chunks = chunk_by_sizes(source, [5, 6]) if source.num_rows else [source]
-    expected = pa.null() if scenario in _DEGENERATE else pa.string()
+    degenerate_null = scenario in _DEGENERATE and kind != "categorical"
+    expected = pa.null() if degenerate_null else pa.string()
     chunked = run_public_oracle_below_gate(config, chunks)
     assert [t.schema.field("s").type for t in chunked] == [expected] * len(chunks)
     assert _whole_frame(config, source, tmp_path).schema.field("s").type == expected

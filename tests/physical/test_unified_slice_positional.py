@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -41,6 +42,7 @@ from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.instrumentation.timing import StrategyTimingRecord
+from tests.native._c5c_i_support import SIGNED, UNSIGNED, type_id, typed_array
 from tests.native._chunked_faker_support import POOL_SIZE
 from tests.physical.test_unified_slice_faker import (
     ENGINE_VERSION,
@@ -804,3 +806,70 @@ def test_8_an_admitted_node_binds_with_the_keyed_parameters(tmp_path: Path, vari
         assert binding.params.prepared.positional is False
         assert binding.params.namespace == "mask.categorical"
         assert binding.key_binding.namespace == "mask.categorical"
+
+
+# ---------------------------------------------------------------------------
+# 9. Numeric sources under the keyed Faker (moved from the retired
+#    test_c5c_i_unified_positional.py, which pinned the removed position lane).
+# ---------------------------------------------------------------------------
+
+
+def _one_col(array: pa.Array, *, meta: dict[bytes, bytes] | None = None) -> pa.Table:
+    table = pa.table({"c": array})
+    return table.replace_schema_metadata(meta) if meta is not None else table
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("typ", [*SIGNED, *UNSIGNED, pa.bool_()], ids=type_id)
+def test_9_keyed_faker_over_bool_int_uint_admits(tmp_path: Path, typ: pa.DataType) -> None:
+    # The keyed variant draws from the source value, so the unified route admits bool, int and
+    # uint (the round-trip gate having proved the pandas conversion is value-identical).
+    case = Case(tmp_path, _one_col(typed_array(typ, nulls=False)), [keyed_faker()])
+    leaf = parity(case, batch=5)
+    assert node_evidence(leaf, FAKER_OP)["compiled_kernel_executed"] is True
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize(
+    "pandas_dtype, typ", [("Int64", pa.int64()), ("UInt64", pa.uint64())], ids=["Int64", "UInt64"]
+)
+def test_9_keyed_faker_over_nullable_integer_admits(
+    tmp_path: Path, pandas_dtype: str, typ: pa.DataType
+) -> None:
+    # A pandas nullable Int64/UInt64 round-trips exactly, so the unified route admits it even
+    # though the conservative chunked allowlist declines the same column.
+    series = pd.Series(pd.array([1, None, 3, 4, None, 6, 7, 8, 9], dtype=pandas_dtype))
+    meta = dict(
+        pa.Table.from_pandas(pd.DataFrame({"c": series}), preserve_index=False).schema.metadata
+    )
+    case = Case(tmp_path, _one_col(pa.array(series, type=typ), meta=meta), [keyed_faker()])
+    parity(case, batch=4)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("shape", ["all_null", "empty"])
+def test_9_keyed_degenerate_output_pins_to_string(tmp_path: Path, shape: str) -> None:
+    array = pa.nulls(9, pa.int64()) if shape == "all_null" else pa.array([], pa.int64())
+    case = Case(tmp_path, _one_col(array), [keyed_faker()])
+    off = case.run(lane=False)
+    on = case.run(lane=True)
+    assert on.outputs["t"].column("c").type == pa.string()
+    assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
+
+
+@pytest.mark.parametrize("typ", [pa.float64(), pa.float32()], ids=type_id)
+def test_9_keyed_faker_over_float_declines_with_the_oracle_output(
+    tmp_path: Path, typ: pa.DataType
+) -> None:
+    # Float is not a keyed target family (`_canonicalize_source` hard-errors on float).
+    case = Case(tmp_path, _one_col(typed_array(typ, nulls=False)), [keyed_faker()])
+    try:
+        off = case.run(lane=False)
+    except Exception as exc:  # a config the oracle rejects must be rejected identically
+        with pytest.raises(type(exc)) as info:
+            case.run(lane=True)
+        assert str(info.value) == str(exc)
+        return
+    on = case.run(lane=True)
+    assert QUALITY_METRICS_KEY not in on.quality_metrics
+    assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
