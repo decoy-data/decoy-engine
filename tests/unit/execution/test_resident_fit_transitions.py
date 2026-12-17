@@ -488,6 +488,7 @@ def test_at_c20_a_bound_under_the_admission_ceiling_leaves_the_verdict_alone(
     assert routed[-1][0].resident_fit.verdict == "FIT"
 
 
+@pytest.mark.serial
 def test_at_c20_a_mapped_caller_slice_is_capped_unverified_and_never_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -706,7 +706,7 @@ def test_a_table_with_no_pandas_metadata_is_charged_only_its_selected_integers()
 def test_the_pandas_term_is_rows_times_the_exact_int_widths_whatever_the_metadata(
     kinds: list[str], metadata: str, rows: int
 ) -> None:
-    from decoy_engine.internal.pandas_compat import exact_int_targets
+    from decoy_engine.internal.arrow_widening import exact_int_targets
 
     arrays = {
         "int8": pa.array(range(rows), pa.int8()),
@@ -760,6 +760,7 @@ def test_a_lazy_table_with_a_nullable_int_column_gets_no_reread_charge(
     assert fit.verdict != rf.INSUFFICIENT
 
 
+@pytest.mark.serial
 def test_an_ambiguous_dotted_parquet_leaf_does_not_refuse_a_lazy_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

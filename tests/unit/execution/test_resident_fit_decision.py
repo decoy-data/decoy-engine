@@ -279,6 +279,7 @@ def test_at_c2_a_probe_never_admits_a_job_whose_lower_bound_is_at_or_above_a(
     assert len(probe.calls) == 1
 
 
+@pytest.mark.serial
 def test_a_mapped_caller_slice_is_not_a_fit_but_a_plain_copy_is(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: _Probe
 ) -> None:

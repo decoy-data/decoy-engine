@@ -58,6 +58,7 @@ def _job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, LazySource]]:
     return validated(raw), lazy
 
 
+@pytest.mark.serial
 def test_lazy_tables_with_a_limit_transform_run_below_the_raw_sum(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

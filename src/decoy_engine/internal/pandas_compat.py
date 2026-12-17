@@ -25,6 +25,7 @@ from decoy_engine.internal.arrow_widening import (
     ARROW_INT64_MIN,
     WIDENABLE,
     WidenedTypeName,
+    exact_int_targets,
     is_widenable,
     widen_array,
     widen_columns,
@@ -495,17 +496,6 @@ def arrow_to_frame_pair(
         record = _record_from_frame(frame, physical, on_unrepresentable)
         frames.append(_stamped(frame, record))
     return frames[0], frames[1]
-
-
-def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> list[str]:
-    """The named columns `table_to_pandas_exact_ints` re-reads: present and integer-typed.
-
-    Takes a table or just its schema, so the converter and the memory pricing that predicts it
-    share this one selector.
-    """
-    schema = source if isinstance(source, pa.Schema) else source.schema
-    fields = {f.name: f.type for f in schema}
-    return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
 
 
 def table_to_pandas_exact_ints(

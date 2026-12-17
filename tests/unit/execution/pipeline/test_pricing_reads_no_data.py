@@ -126,6 +126,7 @@ def test_pricing_a_multi_chunk_table_allocates_no_arrow_memory() -> None:
     assert _arrow_growth("ok") == (0, 0)
 
 
+@pytest.mark.serial
 def test_the_arrow_allocation_sentry_sees_a_combine_chunks_temporary() -> None:
     held, peak = _arrow_growth("combine")
     assert held == 0  # the copy is freed again: only the peak shows it

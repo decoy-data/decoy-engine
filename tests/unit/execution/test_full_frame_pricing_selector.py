@@ -201,6 +201,7 @@ def _assert_unproven_only(specs: tuple[Any, ...], count: int) -> None:
     assert fit_bound_bytes(specs) > 0
 
 
+@pytest.mark.serial
 def test_a_lazy_table_with_a_pending_transform_adds_nothing_and_is_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -211,6 +212,7 @@ def test_a_lazy_table_with_a_pending_transform_adds_nothing_and_is_incomplete(
     assert priced.complete is False
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("reshape", ["declared-cast", "subset"])
 def test_a_lazy_table_reshaped_table_by_table_adds_nothing_and_is_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reshape: str

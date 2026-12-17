@@ -161,6 +161,7 @@ def test_t5_an_unproven_table_sharing_a_buffer_is_counted_once_in_the_fit_bound(
     assert fit_bound_bytes(both) == 800
 
 
+@pytest.mark.serial
 def test_t2_the_gatherers_pass_the_fit_bound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

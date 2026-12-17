@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import pyarrow as pa
 
-from decoy_engine.internal.pandas_compat import exact_int_targets
+from decoy_engine.internal.arrow_widening import exact_int_targets
 
 _EXACT_INT_MASK_BYTES = 1  # a selected integer becomes a nullable one: values plus a byte mask
 _OBJECT_POINTER_BYTES = 8

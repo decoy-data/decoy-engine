@@ -77,11 +77,13 @@ def test_fit_bound_equals_main_for_a_lazy_table() -> None:
     assert fit_bound_bytes([lazy_spec(1000, schema)]) == 44_000
 
 
+@pytest.mark.serial
 def test_the_refusal_floor_stays_below_the_fit_bound_for_a_caller_table() -> None:
     spec = caller_table_spec(_float())
     assert lower_bound_bytes([spec]) == 0 < fit_bound_bytes([spec])
 
 
+@pytest.mark.serial
 def test_codex_case_a_plain_float64_caller_slice_stays_unknown() -> None:
     """1,024 float64 rows over a backing buffer 4 KiB under the admission ceiling. Main's 8 KiB
     pandas term lifts the bound over admission, so main said UNKNOWN."""
