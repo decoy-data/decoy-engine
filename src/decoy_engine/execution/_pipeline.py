@@ -74,7 +74,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
-from decoy_engine._run_threads import run_native_threads
 from decoy_engine.declared_casting._refusals import collect_refusals
 from decoy_engine.execution import _pipeline_context as _ctx
 from decoy_engine.execution import _pipeline_finalize
@@ -88,6 +87,7 @@ from decoy_engine.execution._planner import (
 from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
 from decoy_engine.execution.pipeline._native_notice import with_native_notice
+from decoy_engine.execution.pipeline._route_plan import execute_planned_route
 from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
 from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
@@ -365,7 +365,5 @@ def run_pipeline(
         ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
         with collect_refusals() as refusals:
             decision = _ctx.decide_route(ctx)
-            _dispatch.emit_route(_progress, decision)
-            with run_native_threads(ctx.native_threads):
-                result = _dispatch.execute_route(ctx, decision, refusals)
+            result = execute_planned_route(ctx, decision, refusals, _progress, explain_plan)
         return stage.stamp(with_native_notice(result, ctx.plan))

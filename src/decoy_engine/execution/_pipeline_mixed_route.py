@@ -297,12 +297,6 @@ def _run_admitted(
             caller_sources={},
             execution_plan_decision=None,
         )
-        if ctx.explain_plan:
-            quality_metrics["execution_plan"] = {
-                "mode": "chunked",
-                "reason": "mixed generate+mask: generation resident, mask tables chunked",
-                "rejections": {},
-            }
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
         outputs = {} if streamed else stitch_generate_mask_outputs(generate_outputs, mask_outputs)
         if outputs and active_validation_session() is not None:

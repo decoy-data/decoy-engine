@@ -29,6 +29,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution import _pipeline_routing_signals as signals
+from decoy_engine.execution._mem_estimate import FullFrameFit
 
 
 class _Spy:
@@ -80,11 +81,13 @@ def _wire(
     decider returns, which gates the OOC-D disk-preflight call site."""
     import decoy_engine.execution._pipeline_routing as routing_mod
     import decoy_engine.execution._pipeline_routing_fk_dtype as fk_dtype_mod
+    import decoy_engine.execution._transforms_admission as admission_mod
     import decoy_engine.execution.out_of_core._spill_estimate as spill_mod
     import decoy_engine.execution.out_of_core._vault_collect as vault_mod
 
     oocrs = _Spy(ret=oocrs_tuple)
-    rffe = _Spy(ret=False)  # full_frame_fits_estimate (non-None: pins the #34 forward)
+    # full_frame_fits_estimate is its `.fits` (non-None: pins the #34 forward)
+    rffe = _Spy(ret=FullFrameFit(False, 1, 2, 3, 4))
     rpr = _Spy(ret=False)  # probe_recovers_full_frame
     decide = _Spy(ret=(decide_route, "spy_reason"))
     enforce = _Spy(ret=None)
@@ -94,7 +97,7 @@ def _wire(
     monkeypatch.setattr(fk_dtype_mod, "fk_out_of_core_dtype_hazard", hazard)
     monkeypatch.setattr(vault_mod, "vault_ooc_safe", vault_safe)
     monkeypatch.setattr(signals, "out_of_core_routing_signals", oocrs)
-    monkeypatch.setattr(signals, "resolve_full_frame_fits_estimate", rffe)
+    monkeypatch.setattr(admission_mod, "resolve_full_frame_fit_verdict", rffe)
     monkeypatch.setattr(signals, "resolve_probe_recovery", rpr)
     monkeypatch.setattr(routing_mod, "decide_execution_route", decide)
     monkeypatch.setattr(spill_mod, "enforce_ooc_disk_preflight", enforce)
@@ -180,6 +183,7 @@ def test_route_forwards_every_decide_execution_route_argument(
     assert kw.get("use_byte_estimate_routing") is False  # #81
     assert kw.get("use_probe_routing") is False  # #83
     assert kw.get("fk_ooc_dtype_hazard") is True
+    assert kw.get("full_frame_fit") is spies["rffe"].ret
     h_args, h_kw = spies["hazard"].last
     assert h_args == (_PLAN, _GRAPH)
     assert h_kw == {"caller_sources": _CALLER, "source_loader_schemas": _LOADER_SCHEMAS}
@@ -387,8 +391,8 @@ def test_byte_estimate_forwards_error_band_to_fits(monkeypatch: pytest.MonkeyPat
     import decoy_engine.execution._mem_estimate as mem_mod
     import decoy_engine.execution._mem_estimate_schema as schema_mod
 
-    fits_spy = _Spy(ret=True)
-    monkeypatch.setattr(mem_mod, "fits", fits_spy)
+    fits_spy = _Spy(ret=None)
+    monkeypatch.setattr(mem_mod, "fit_verdict", fits_spy)
     monkeypatch.setattr(schema_mod, "table_size_spec_from_profile", _Spy(ret="SPEC"))
 
     profile = SimpleNamespace(tables=[SimpleNamespace(name="m", columns=[])])

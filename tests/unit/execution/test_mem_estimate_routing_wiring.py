@@ -89,11 +89,10 @@ def test_byte_estimate_full_frame_fits_receives_masked_int64(
 ) -> None:
     seen: list[tuple[Any, ...]] = []
 
-    def fake_fits(specs: Any, *args: Any, **kwargs: Any) -> bool:
+    def fake_fits(specs: Any, *args: Any, **kwargs: Any) -> None:
         seen.append(tuple(specs))
-        return True
 
-    monkeypatch.setattr(_mem_estimate, "fits", fake_fits)
+    monkeypatch.setattr(_mem_estimate, "fit_verdict", fake_fits)
     source = _resident() if kind == "resident" else _lazy(tmp_path)
     signals.byte_estimate_full_frame_fits(
         _FakeProfile((_profile_table(),)),

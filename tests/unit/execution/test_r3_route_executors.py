@@ -124,6 +124,16 @@ def test_full_frame_jobs_reach_no_bounded_executor(
     assert got == _BASELINE[name]
 
 
+# `run_pipeline` stamps both blocks once, after the dispatch (`stamp_route_plan`); an executor
+# called directly writes neither, so the direct re-execution is compared without them.
+_PLAN_STAMPS = ("route_plan", "execution_plan")
+
+
+def _assert_plan_stamps_absent(projected: dict[str, Any]) -> None:
+    assert projected["execution_plan"] is None
+    assert "route_plan" not in projected["quality_metrics"]
+
+
 def _rekeyed(ctx: Any) -> Any:
     # run_pipeline closed the context's prepared secret when the first run ended; the direct
     # re-execution gets the same throwaway secret the admission seam supplied to that run.
@@ -139,11 +149,12 @@ def _assert_direct_call_matches_baseline(
         again = executor(_rekeyed(ctx), decision)
     expected = _BASELINE[name]
     projected = sc._relocate(sc.snapshot(sc.Run(again)), tmp_path)
-    for key in ("tables", "warnings", "row_errors", "table_kinds", "execution", "execution_plan"):
+    for key in ("tables", "warnings", "row_errors", "table_kinds", "execution"):
         assert projected[key] == expected[key], key
+    _assert_plan_stamps_absent(projected)
     # The post-scan gate stamps its evidence in `execute_route`, which a direct executor call
     # bypasses; every other key must match.
-    gate_keys = {"post_scan_integrity", "post_scan_gate_deferred"}
+    gate_keys = {"post_scan_integrity", "post_scan_gate_deferred", *_PLAN_STAMPS}
     kept = {k: v for k, v in expected["quality_metrics"].items() if k not in gate_keys}
     assert projected["quality_metrics"] == kept
 
@@ -266,9 +277,10 @@ def test_full_frame_dispatch_witness_and_parity(
     with sc.without_companion():
         again = witness.real(_rekeyed(ctx), decision)
     projected = sc._relocate(sc.snapshot(sc.Run(again)), tmp_path)
-    for key in ("tables", "warnings", "row_errors", "table_kinds", "execution", "execution_plan"):
+    for key in ("tables", "warnings", "row_errors", "table_kinds", "execution"):
         assert projected[key] == _BASELINE[name][key], key
-    gate_keys = {"post_scan_integrity", "post_scan_gate_deferred"}
+    _assert_plan_stamps_absent(projected)
+    gate_keys = {"post_scan_integrity", "post_scan_gate_deferred", *_PLAN_STAMPS}
     kept = {k: v for k, v in _BASELINE[name]["quality_metrics"].items() if k not in gate_keys}
     assert projected["quality_metrics"] == kept
 

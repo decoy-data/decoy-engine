@@ -483,4 +483,5 @@ def test_default_runs_stamp_nothing_new(
     assert set(metrics["execution"]) == EXECUTION_KEYS  # no out_of_core_declined etc.
     assert metrics["execution"]["execution_mode"] == route
     # Whatever else is present is the route's own evidence, on its admitted shape only.
-    assert set(metrics) <= {"execution"} | own_evidence
+    assert set(metrics) <= {"execution", "route_plan"} | own_evidence
+    assert "route_plan" in metrics

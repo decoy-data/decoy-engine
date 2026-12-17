@@ -336,6 +336,7 @@ def _assert_success(result: Any, work: str, *, ooc: bool) -> None:
     else:
         assert child.num_rows == 10
     route_keys = set(result.quality_metrics)
+    assert "route_plan" in route_keys
     assert ("out_of_core_hash" in route_keys) is ooc
 
 

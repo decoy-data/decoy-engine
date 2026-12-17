@@ -10,9 +10,11 @@ from typing import Any, TypeVar
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.dataset as pads
 import pyarrow.ipc
 import pyarrow.parquet as pq
 
+from decoy_engine._field_names import repeated_names
 from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
 from decoy_engine.fileaccess._errors import guarded, guarded_iter
@@ -64,6 +66,53 @@ def ipc_read_path(handle: FileHandle) -> pa.Table:
 
 def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
     return guarded(handle.display, _strict(handle), pq.read_table, handle.library_path(), **kwargs)
+
+
+_REPEATED_NAMES_REFUSAL = "the file has duplicate field names and cannot be read as a table"
+
+
+def _footer_repeats_a_name(handle: FileHandle) -> bool:
+    """True when the file's footer lists one top-level field name twice. False for any file that
+    cannot be read at all, so the caller's own outcome is the one that surfaces.
+
+    The names come from the dataset layer's physical schema, which never decodes the nested
+    column paths a ParquetFile would, so a malformed nested name cannot raise here."""
+    try:
+        (fragment,) = pads.dataset(
+            handle.library_path(), format="parquet", schema=pa.schema([])
+        ).get_fragments()
+        return bool(repeated_names(fragment.physical_schema.names))
+    except (OSError, ValueError, pa.ArrowException):
+        return False
+
+
+def _read_unique_table(handle: FileHandle, columns: list[str] | None) -> pa.Table:
+    """`pq.read_table`, except a file with a repeated field name is refused with a fixed text.
+
+    `pq.read_table` runs first, so a missing or malformed file raises exactly what it raises on
+    the installed Arrow. Arrow's own refusal of a repeated name differs between versions and can
+    name the field, and Arrow 26 reads a projection that leaves the repeated name out. The
+    footer is therefore asked after a failed read and after any projected read; an unreadable
+    footer or a unique one leaves the original outcome as it is."""
+    try:
+        table = pq.read_table(
+            handle.library_path(), **({} if columns is None else {"columns": columns})
+        )
+    except pa.ArrowException as exc:
+        failure = exc
+    else:
+        if columns is not None and _footer_repeats_a_name(handle):
+            raise pa.ArrowInvalid(_REPEATED_NAMES_REFUSAL)
+        return table
+    if _footer_repeats_a_name(handle):
+        raise pa.ArrowInvalid(_REPEATED_NAMES_REFUSAL)
+    raise failure
+
+
+def read_unique_table(handle: FileHandle, columns: list[str] | None = None) -> pa.Table:
+    """`read_table` that refuses a repeated field name; under a strict policy the refusal
+    becomes the typed `FileAccessReadError` like any other library failure."""
+    return guarded(handle.display, _strict(handle), _read_unique_table, handle, columns)
 
 
 def read_memory_parquet(handle: FileHandle) -> pa.Table:

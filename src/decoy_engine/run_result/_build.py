@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, get_args
+from typing import Any, Protocol, cast, get_args
 
 from decoy_engine.progress import EVENT_SCHEMA_VERSION, safe_error_class, safe_registered_code
 from decoy_engine.reason_adapter import report_unavailable
@@ -37,19 +37,12 @@ from decoy_engine.run_result._model import (
 )
 from decoy_engine.run_result._outcome import derive_outcome
 from decoy_engine.run_result._project import ExecutionFacts, ProjectedTables
+from decoy_engine.run_result._route_names import ROUTE_UNKNOWN, route_name
 
 _MAX_CODES = 64
 _MAX_WARNINGS = 256
 _Key = tuple[str, str | None, str | None]
-# The route vocabulary of ``route_summary`` against the model's ``ExecutionMode``. A route the
-# table lacks (a later one) reads "other", never raises; the exhaustiveness test keeps every
-# route the engine writes listed here on purpose.
-_ROUTE_MODE: dict[str, ExecutionMode | None] = {
-    **{m: m for m in get_args(ExecutionMode) if m != "other"},
-    "auto_chunk": "chunked",
-    "mixed": "other",
-    "unknown": None,
-}
+_MODES = frozenset(get_args(ExecutionMode))
 
 
 class RunFacts(ExecutionFacts, Protocol):
@@ -88,11 +81,24 @@ def _registered(raw: Any) -> str:
     )
 
 
+def _execution_mode(route: str) -> ExecutionMode | None:
+    """The run record's mode for a route: the shared name, narrowed to the frozen enum.
+
+    A name the enum lacks (``mixed`` today, or a later route) reads ``other``, never raises; an
+    absent route reads ``None``. The exhaustiveness test keeps every route the engine writes
+    listed in ``ROUTE_NAMES`` on purpose."""
+    name = route_name(route)
+    if name == ROUTE_UNKNOWN:
+        return None
+    return cast(ExecutionMode, name) if name in _MODES else "other"
+
+
 def _route(
     view: RouteView | None, chunked: bool, native: NativeRoute | None, sink: str | None
 ) -> Route:
-    kind = None if view is None else _ROUTE_MODE.get(view.route, "other")
-    chunked = chunked or kind == "chunked"
+    kind = None if view is None else _execution_mode(view.route)
+    if kind is not None:  # an observed route beats the caller's flag
+        chunked = kind == "chunked"
     reason = None if view is None or view.reason_code is None else _registered(view.reason_code)
     return Route(
         execution_mode="chunked" if chunked else kind,
@@ -229,7 +235,7 @@ def build_run_result(
     """``producer`` is the CLI version; the engine and registry versions are the builder's own.
 
     ``route`` is ``route_summary(quality_metrics)``, read once by the caller; ``chunked`` is the
-    caller's own fact that the ``--chunked`` entry ran, which leaves no route in the metrics.
+    caller's own fact that the ``--chunked`` entry ran, used only when no route was observed.
 
     ``pre_checks`` are checks the caller ran before the engine did (the pre-scan and scan-drift checks, in that order). They come
     first in ``checks``; a blocking one that failed makes the status ``findings``, as

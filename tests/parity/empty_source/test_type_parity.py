@@ -37,14 +37,15 @@ LAYOUT: dict[str, Any] = {
 DECLARED = {"i": pa.int64(), "s": pa.string(), "f": pa.float64()}
 ONE_RECORD = b"   1abcdef   1.5ghijkl\n"
 
-# route -> (source is lazy, run_pipeline knobs, lane the route event must report).
+# route -> (source is lazy, run_pipeline knobs, lane the route event must report). The lane is
+# "chunked" or None; the planner class (`pandas_fallback`) is `chunk_class`, not a lane (ROA-E1).
 # The chunked lanes need `execution_mode="stream"`: the size threshold cannot admit a
 # zero-row source, and a stream run skips it.
 _STREAM = {"execution_mode": "stream", "chunk_size_rows": 1}
 ROUTES: dict[str, tuple[bool, dict[str, Any], str | None]] = {
     "full_frame": (False, {"auto_chunk": False, "unified_slice_enabled": False}, None),
     "chunked": (False, _STREAM, "chunked"),
-    "lazy": (True, {"resident_fallback": True}, "pandas_fallback"),
+    "lazy": (True, {"resident_fallback": True}, None),
     "lazy_chunked": (True, _STREAM, "chunked"),
 }
 UNIFIED_ACTIVATION = "unified_slice_activation"
