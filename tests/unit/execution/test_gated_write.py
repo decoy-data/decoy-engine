@@ -154,3 +154,15 @@ def test_integers_beside_retained_floats_keep_float64_when_exact() -> None:
 
 def test_integers_that_float64_cannot_hold_exactly_are_refused() -> None:
     _refused(pd.Series([1.0, 2.0, None]), [2**53 + 1], [0], 3)
+
+
+@pytest.mark.parametrize(
+    ("value", "passes"),
+    [(2**53, True), (-(2**53), True), (2**53 + 1, False), (-(2**53 + 1), False)],
+)
+def test_float64_boundary_cells(value: int, passes: bool) -> None:
+    current = pd.Series([1.0, 2.0, None])
+    if passes:
+        assert _write(current, [value], [0], 3)[0] == float(value)
+    else:
+        _refused(current, [value], [0], 3)

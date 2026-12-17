@@ -1670,8 +1670,10 @@ boolean, temporal or binary. A rule whose output kind differs from the retained 
 column) is refused with `gated_string_output_on_numeric_unsupported` when some row is selected
 and another row keeps a value. The refusal depends on the rows the gate selects, so a gate that
 matches no row, or every row, does not trigger it. A null has no kind: a gate that selects
-every non-null row may change the column's kind. Integers and floats never share a column,
-so an integer is never rounded to fit. The error names the table, column and strategy and the
+every non-null row may change the column's kind. An integer and a float never share a
+column, with one exception: a float64 column that came from an integer source may take
+integers it holds exactly, that is within `-2**53` to `2**53` inclusive. Any other integer is
+refused, so an integer is never rounded to fit. The error names the table, column and strategy and the
 two kinds, never a value. A `categorical` rule keeps its own source-type check at ingest.
 
 Everything else is refused with the error code `when_outside_closed_grammar`. Error messages

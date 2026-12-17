@@ -11,7 +11,8 @@ check compares the produced values with the values left in the column, row by ro
 kind (`contracts/value_kind.py`): a mismatch, or a pair of kinds that no lossless Arrow type holds
 together, raises `gated_string_output_on_numeric_unsupported` with fixed kind names and no value.
 A null on either side has no kind, so a gate that selects every non-null row may replace the whole
-column with another kind. Integers and floats never share a column, so an integer is never rounded.
+column with another kind. Integers and floats never share a column, except integers beside
+retained floats when each converts to float64 exactly, so an integer is never rounded.
 
 `require_same_rows` is the other guard at this choke point: a mask handler must hand back
 the rows it was given. Every pandas handler runs through `run_with_when_gate` (plain or gated)
@@ -29,6 +30,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_text, scatter_text
 from decoy_engine.contracts.value_kind import (
     BINARY,
     DECIMAL,
@@ -83,16 +85,25 @@ def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
     return retained == produced or (retained == {FLOAT} and produced == {INTEGER})
 
 
-def _wider_int(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
-    signed_a, signed_b = pa.types.is_signed_integer(a), pa.types.is_signed_integer(b)
-    if signed_a == signed_b:
+def _wider_int(retained: pa.Array, produced: pa.Array) -> pa.DataType | None:
+    a, b = retained.type, produced.type
+    if pa.types.is_signed_integer(a) == pa.types.is_signed_integer(b):
         return a if a.bit_width >= b.bit_width else b
-    unsigned = b if signed_a else a
-    return pa.int64() if unsigned.bit_width <= 32 else None
+    # Mixed signedness: no type holds every value of both, so the actual values decide. The
+    # retained type first (the column keeps its type), then a type that holds both sides.
+    for target in (a, pa.int64(), pa.uint64()):
+        try:
+            _exact(produced, target)
+            _exact(retained, target)
+        except _CONVERSION_ERRORS:
+            continue
+        return target
+    return None
 
 
-def _common_type(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
+def _common_type(retained: pa.Array, produced: pa.Array) -> pa.DataType | None:
     """The one Arrow type that holds values of both, or None when no lossless type does."""
+    a, b = retained.type, produced.type
     if a == b:
         return a
     if pa.types.is_dictionary(a) or pa.types.is_dictionary(b):
@@ -115,7 +126,7 @@ def _common_type(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
             else pa.binary()
         )
     if kind == INTEGER:
-        return _wider_int(a, b)
+        return _wider_int(retained, produced)
     if kind == FLOAT:
         return a if a.bit_width >= b.bit_width else b
     if kind == DECIMAL and pa.types.is_decimal128(a) and pa.types.is_decimal128(b):
@@ -146,7 +157,7 @@ def _not_storable(_column: str) -> NoReturn:
     raise _NotStorableError
 
 
-def _installed(merged: pa.Array, preferred: list[tuple[Any, pa.DataType]]) -> Any:
+def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa.DataType]]) -> Any:
     """The merged Arrow column as a pandas array, keeping a compatible extension dtype.
 
     A null-bearing integer column stays integer (nullable), never float64."""
@@ -165,6 +176,18 @@ def _installed(merged: pa.Array, preferred: list[tuple[Any, pa.DataType]]) -> An
         return None
 
     return arrow_to_series(merged, on_unrepresentable=_not_storable, types_mapper=mapper).array
+
+
+def _all_null(current: pd.Series, n_rows: int) -> Any:
+    """A fresh all-null column of `current`'s type. Nothing of the source survives: a copy with
+    nulls written in place would keep a category or dictionary entry that held a masked value."""
+    if isinstance(current.dtype, pd.CategoricalDtype):
+        arrow_type = pa.array(current.cat.categories).type
+    else:
+        arrow_type = _arrow(current).type
+        if pa.types.is_dictionary(arrow_type):
+            arrow_type = arrow_type.value_type
+    return _installed(pa.nulls(n_rows, arrow_type), [(current.dtype, arrow_type)])
 
 
 def _merge(
@@ -188,7 +211,7 @@ def _merge(
     elif not retained_kinds:
         target = produced_arr.type
     else:
-        common = _common_type(retained_arr.type, produced_arr.type)
+        common = _common_type(retained_arr, produced_arr)
         if common is None:
             return None
         target = common
@@ -202,7 +225,18 @@ def _merge(
     order = np.empty(n_rows, dtype=np.int64)
     order[retained_idx] = np.arange(len(retained_idx))
     order[positions] = len(retained_idx) + np.arange(len(positions))
-    merged = pa.concat_arrays([retained_part, produced_part]).take(pa.array(order))
+    if is_text(target):
+        # Width-aware: the replaced rows may push the text past 32-bit offsets.
+        base = pa.concat_arrays([retained_part, pa.nulls(len(positions), target)]).take(
+            pa.array(order)
+        )
+        merged = scatter_text(
+            base,
+            pa.array(selected),
+            produced_part.take(pa.array(np.argsort(positions, kind="stable"))),
+        )
+    else:
+        merged = pa.concat_arrays([retained_part, produced_part]).take(pa.array(order))
     preferred = [(produced.dtype, produced_arr.type)]
     if current is not None and retained_arr is not None:
         preferred.insert(0, (current.dtype, retained_arr.type))
@@ -236,10 +270,7 @@ def gated_column(
     if retained_kinds and produced_kinds and not _may_share(retained_kinds, produced_kinds):
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     if current is not None and not retained_kinds and not produced_kinds:
-        # No value on either side: keep the column's own representation, nulls written in place.
-        kept = current.copy()
-        kept.iloc[positions] = produced.array
-        return kept.array
+        return _all_null(current, n_rows)
     if selected_all:
         return produced.array
     result = None

@@ -281,7 +281,7 @@ def columns_equal(left: pa.Array | pa.ChunkedArray, right: pa.Array | pa.Chunked
 def _byte_lengths(column: pa.Array | pa.ChunkedArray) -> np.ndarray[Any, Any]:
     """UTF-8 bytes of each row of a text column, null rows as zero."""
     lengths = pc.fill_null(pc.binary_length(column), 0)  # type: ignore[attr-defined, unused-ignore]
-    return np.asarray(lengths.to_numpy(zero_copy_only=False), dtype=np.int64)
+    return np.array(lengths.to_numpy(zero_copy_only=False), dtype=np.int64)
 
 
 def _span_bytes(chunk: pa.Array) -> int:

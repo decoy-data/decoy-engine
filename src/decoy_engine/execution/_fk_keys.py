@@ -328,7 +328,9 @@ class LosslessInts:
     """The columns that must ingest as exact nullable integers, per table.
 
     `exact` columns always do (FK keys, source anchors, `top_code`, `group_key` siblings, declared
-    integers). `when_read` columns are only the ones a `when:` predicate reads: a null-free integer
+    integers). `when_read` columns are the ones a `when:` predicate reads plus the columns a
+    `when:`-gated write targets (secondary outputs included), so the retained rows of a gated
+    write are never rounded before the guard sees them: a null-free integer
     column is already exact in NumPy, so converting it would change how a strategy may write to it
     (an integer redacted to `0.5` fails on a nullable `Int64`). Only a column that holds a null
     needs the exact dtype, and only the table in hand can say which.
@@ -371,11 +373,13 @@ def lossless_int_columns(
     from decoy_engine.declared_casting._boundary import declared_integer_columns
     from decoy_engine.execution._runner import (
         _nodes,
+        _writer_output_columns,
         group_key_group_by_columns,
         source_anchor_columns,
         top_code_columns,
     )
     from decoy_engine.execution.sequential._when_reads import when_read_columns
+    from decoy_engine.plan._types import ColumnSeed
 
     nodes = list(_nodes(plan, registry, work))
     exact: dict[str, set[str]] = {}
@@ -390,7 +394,14 @@ def lossless_int_columns(
     ):
         for table, cols in source.items():
             exact[table] = exact.get(table, set()) | set(cols)
-    return LosslessInts({t: frozenset(c) for t, c in exact.items()}, when_read_columns(plan))
+    when_read = {t: set(c) for t, c in when_read_columns(plan).items()}
+    for node in nodes:
+        seed = node.plan_slice
+        if isinstance(seed, ColumnSeed) and isinstance(seed.when, str):
+            when_read.setdefault(node.table, set()).update(_writer_output_columns(node))
+    return LosslessInts(
+        {t: frozenset(c) for t, c in exact.items()}, {t: frozenset(c) for t, c in when_read.items()}
+    )
 
 
 def lossless_int_columns_from_config(
@@ -416,8 +427,15 @@ def lossless_int_columns_from_config(
         group_by = group_by_sibling(entry.get("provider_config"))
         if entry.get("strategy") == "group_key" and group_by is not None:
             exact.add(group_by)
-    when_read = when_columns_of(e.get("when") for e in entries)
-    return LosslessInts({table: frozenset(exact)}, {table: when_read}).for_table(table, source)
+    when_read = set(when_columns_of(e.get("when") for e in entries))
+    for entry in entries:
+        if isinstance(entry.get("when"), str) and "name" in entry:
+            written = (entry.get("provider_config") or {}).get("columns")
+            when_read.update(written if entry.get("strategy") == "joint_mask" and written else ())
+            when_read.add(entry["name"])
+    return LosslessInts({table: frozenset(exact)}, {table: frozenset(when_read)}).for_table(
+        table, source
+    )
 
 
 _FULL_FRAME_NOTE = (

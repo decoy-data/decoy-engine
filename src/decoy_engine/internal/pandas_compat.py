@@ -30,6 +30,7 @@ from decoy_engine.internal.arrow_widening import (
     widen_columns,
     widens_exactly,
 )
+from decoy_engine.internal.resource_raise import raise_resource as _raise_resource
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -210,19 +211,6 @@ def _classify(exc: Exception) -> ClassifiedFailure | None:
     from decoy_engine.fileaccess import classified_failure
 
     return classified_failure(exc)
-
-
-def _raise_resource(failure: ClassifiedFailure | None, original: BaseException) -> None:
-    """Raise a memory or resource failure value-free; return for any other kind.
-
-    Called after the handler has closed. `fresh` carries no chain and fixed text; a type that
-    cannot be rebuilt keeps the original object.
-    """
-    if failure is None or failure.kind == "text_memory":
-        return
-    if failure.fresh is not None:
-        raise failure.fresh
-    raise original
 
 
 def _first_failing_column(
