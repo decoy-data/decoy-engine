@@ -126,7 +126,7 @@ class TestWideText:
             return real(arrays)
 
         monkeypatch.setattr(pa, "concat_arrays", strict)
-        current = pd.Series(["a" * 30, "b" * 30, "c" * 2], dtype="string[pyarrow]")
+        current = pd.Series(["a" * 30, "b" * 30, "c" * 2], dtype=object)
         out = _write(current, ["z" * 50], [0], 3)
         assert [len(v) for v in pd.Series(out)] == [50, 30, 2]
 
