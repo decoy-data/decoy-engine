@@ -129,8 +129,9 @@ def test_per_batch_shape_matches_the_pinned_output(
     for name, _ in SHAPE_SEEDS:
         assert run.tables["t"].column(name).to_pylist() == EXPECTED[name], name
     entries = {e["column"]: e for e in run.result.quality_metrics[KEY]}
-    # Nothing in these two columns can be perturbed, so no compiled call ran for them.
-    assert entries["b_allnull"]["executed_backend"] == "none"
+    # Nothing in this column can be perturbed, so no compiled call ran for it. A column with no
+    # observed work names no backend (ROA E2): the reason carries the explanation.
+    assert "executed_backend" not in entries["b_allnull"]
     assert entries["b_allnull"]["reason"] == "no_native_kernel_calls"
     for name in ("b_tail_null", "b_head_null"):
         assert entries[name]["executed_backend"] == RUST_COMPANION, name
