@@ -111,17 +111,10 @@ def lazy_spec(
     schema: pa.Schema,
     *,
     charge_pandas: bool = True,
-    exact_ints: Collection[str] = (),
 ) -> TableBytesSpec:
-    """A table known by its rows and schema. `exact_ints` is the selected key set the converter
-    re-reads as exact integers. Nothing else about the data is known, so the figure is a floor."""
-    selected = frozenset(exact_int_targets(schema, exact_ints))
-    return TableBytesSpec(
-        rows=rows,
-        schema=schema,
-        charge_pandas=charge_pandas,
-        exact_ints=selected,
-    )
+    """A table known by its rows and schema. It never charges a reread: the selector needs the
+    real table, so a lazy table's figure stays a floor."""
+    return TableBytesSpec(rows=rows, schema=schema, charge_pandas=charge_pandas)
 
 
 def input_bytes(specs: Iterable[TableBytesSpec]) -> int:

@@ -167,3 +167,47 @@ def test_a_lazy_full_frame_table_never_refuses_on_a_reread(
     priced = rf._priced_tables(_ctx(lazy, {"n"}, monkeypatch, cast=cast), ("t",))
     refused = _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
     assert refused is False
+
+
+def _lazy_ctx(sources: dict[str, LazySource], pending: set[str]) -> Any:
+    return SimpleNamespace(
+        caller_sources=sources,
+        plan=SimpleNamespace(declared_casting=None),
+        registry=None,
+        graph=None,
+        table_kinds={n: "mask" for n in sources},
+        config={},
+        prepared=SimpleNamespace(lazy=frozenset(pending), prepared=frozenset()),
+        source_loader=None,
+    )
+
+
+def _lazy_tables(tmp_path: Path, names: tuple[str, ...]) -> dict[str, LazySource]:
+    out: dict[str, LazySource] = {}
+    for name in names:
+        path = tmp_path / f"{name}.parquet"
+        pq.write_table(_table(nulls=False), path)
+        out[name] = LazySource(path)
+    return out
+
+
+def test_a_lazy_table_with_a_pending_transform_adds_nothing_and_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_fk_keys, "lossless_int_columns", lambda *a, **k: LosslessInts({}, {}))
+    ctx = _lazy_ctx(_lazy_tables(tmp_path, ("t",)), {"t"})
+    priced = rf._priced_tables(ctx, ("t",))
+    assert priced.specs == ()
+    assert priced.complete is False
+
+
+def test_transform_free_lazy_tables_sum_both_footers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_fk_keys, "lossless_int_columns", lambda *a, **k: LosslessInts({}, {}))
+    sources = _lazy_tables(tmp_path, ("a", "b"))
+    priced = rf._priced_tables(_lazy_ctx(sources, set()), ("a", "b"))
+    one = sources["a"].footer_facts()
+    single = lower_bound_bytes([lazy_spec(one.num_rows, one.schema)])
+    assert priced.complete is True
+    assert lower_bound_bytes(priced.specs) == 2 * single

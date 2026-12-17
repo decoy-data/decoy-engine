@@ -275,8 +275,8 @@ def test_a_cell_is_priced_the_exact_int_reread_or_zero(
     else:
         assert priced == 0, (kind, nulls, numpy_type, chunks)  # unverified: no charge
         assert priced <= allocated
-    # A lazy table sees only the schema and prices the same.
-    assert pandas_bytes([lazy_spec(table.num_rows, table.schema, exact_ints=names)]) == priced
+    # A lazy table sees only the schema and never charges a reread.
+    assert pandas_bytes([lazy_spec(table.num_rows, table.schema)]) == 0
 
 
 def test_an_unnamed_extension_type_over_int8_is_priced_zero() -> None:
@@ -348,7 +348,7 @@ def test_a_timestamp_pyarrow_column_is_priced_zero_because_the_frame_keeps_the_a
     frame = table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
     assert _new_bytes(frame, _ranges(table)) == 0
     assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
-    assert pandas_bytes([lazy_spec(table.num_rows, table.schema, exact_ints=set())]) == 0
+    assert pandas_bytes([lazy_spec(table.num_rows, table.schema)]) == 0
 
 
 def test_a_timestamp_without_the_pyarrow_spelling_is_a_numpy_copy_priced_zero() -> None:
@@ -407,4 +407,4 @@ def test_object_backed_cells_are_priced_zero(kind: str, chunks: int) -> None:
     table = _repeated_table(kind, 60, chunks=chunks)
     table_to_pandas_exact_ints(table, set(), on_unrepresentable=_refuse)
     assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0, kind
-    assert pandas_bytes([lazy_spec(60, table.schema, exact_ints=set())]) == 0, kind
+    assert pandas_bytes([lazy_spec(60, table.schema)]) == 0, kind

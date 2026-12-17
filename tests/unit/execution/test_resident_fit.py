@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import builtins
 import gc
+import inspect
 from collections.abc import Callable
 
 import pyarrow as pa
@@ -69,12 +70,13 @@ def test_lazy_lower_bound_is_the_input_bytes_when_no_column_is_an_exact_int(
 
 
 @pytest.mark.parametrize("arrow_type", [pa.int8(), pa.int32(), pa.int64()], ids=str)
-def test_lazy_lower_bound_charges_a_selected_int_its_width_plus_a_mask_byte(
-    arrow_type: pa.DataType,
-) -> None:
+def test_lazy_spec_never_charges_a_reread(arrow_type: pa.DataType) -> None:
     schema = pa.schema([("k", arrow_type), ("s", pa.string())])
-    spec = lazy_spec(ROWS, schema, exact_ints={"k", "s"})  # only an integer column counts
-    assert pandas_bytes([spec]) == ROWS * (arrow_type.bit_width // 8 + 1)
+    assert pandas_bytes([lazy_spec(ROWS, schema)]) == 0
+
+
+def test_lazy_spec_has_no_exact_ints_parameter() -> None:
+    assert "exact_ints" not in inspect.signature(lazy_spec).parameters
 
 
 def _shared_dictionary_table() -> pa.Table:
@@ -118,7 +120,7 @@ def test_a_table_the_run_never_converts_costs_input_only() -> None:
 
 
 def test_bound_sums_over_tables() -> None:
-    one = lazy_spec(10, pa.schema([("a", pa.int64())]), exact_ints={"a"})
+    one = resident_spec(pa.table({"a": pa.array(range(10), pa.int64())}), exact_ints={"a"})
     two = _lazy(pa.schema([("s", pa.string())]), 20)
     assert lower_bound_bytes([one, two]) == (80 + 90) + 80
     assert lower_bound_bytes([]) == 0

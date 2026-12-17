@@ -409,9 +409,9 @@ class _PricedTables:
 
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
-    """A size spec per table the run holds whole; a table with no readable size marks the set
-    incomplete. A lazy table is priced from its footer with no reread term: nothing is read, and
-    the reread is charged only where the selector sees the real table."""
+    """A size spec per table proven held with the others; any other table adds 0 bytes and marks
+    the set incomplete. A lazy table is priced from its footer with no reread term: nothing is
+    read, and the reread is charged only where the selector sees the real table."""
     # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
@@ -422,7 +422,7 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         if isinstance(source, pa.Table):
             selected = lossless.for_table(name, source) if proven else ()
             specs.append(resident_spec(source, exact_ints=selected))
-        elif isinstance(source, LazySource):
+        elif isinstance(source, LazySource) and input_held_whole(ctx, name, source):
             facts = footer_facts_or_none(source)
             if facts is None:
                 complete = False
@@ -431,6 +431,20 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)
+
+
+def input_held_whole(ctx: PipelineRunContext, name: str, source: object) -> bool:
+    """True only when `name`'s input bytes are resident at the same moment as the other tables'.
+
+    Adding a table's input bytes to the simultaneous sum is a floor only if the table is held
+    for the whole run. A caller `pa.Table` is. A `LazySource` is read and held together with the
+    rest only when it has no pending lazy transform: a transform-bearing table is loaded,
+    transformed and shrunk in turn (`resolve_resident_sources`), so its raw bytes never
+    coexist with the others'. Anything else is charged 0, which keeps the floor one-way.
+    """
+    if isinstance(source, pa.Table):
+        return True
+    return isinstance(source, LazySource) and name not in ctx.prepared.lazy
 
 
 def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
