@@ -136,22 +136,27 @@ def test_t5_a_slice_and_a_plain_copy_share_a_floor_but_not_a_fit_bound(tmp_path:
     caller_slice = caller_table_spec(sliced, exact_ints={"v"})
     caller_plain = caller_table_spec(plain, exact_ints={"v"})
     assert lower_bound_bytes([caller_slice]) == lower_bound_bytes([caller_plain]) == 2 * 9
-    assert fit_bound_bytes([caller_slice]) >= backing + 2 * 9
-    assert fit_bound_bytes([caller_plain]) == resident_spec(plain).resident_input_bytes + 2 * 9
+    # Main's bound: the backing plus a pandas copy of two int64 rows.
+    assert fit_bound_bytes([caller_slice]) == backing + 2 * 8
+    assert fit_bound_bytes([caller_plain]) == resident_spec(plain).resident_input_bytes + 2 * 8
 
 
-def test_t5_an_engine_held_or_lazy_table_has_one_figure() -> None:
+def test_t5_the_floor_charges_the_exact_int_reread_and_the_fit_bound_main_s_copy() -> None:
     table = pa.table({"v": pa.array(range(100), pa.int64())})
-    for spec in (
-        resident_spec(table, exact_ints={"v"}),
-        lazy_spec(100, table.schema),
-    ):
-        assert lower_bound_bytes([spec]) == fit_bound_bytes([spec])
+    lazy = lazy_spec(100, table.schema)
+    assert lower_bound_bytes([lazy]) == 800
+    assert fit_bound_bytes([lazy]) == 800 + 100 * 8  # main's copy of a lazy table
+    resident = resident_spec(table, exact_ints={"v"})
+    assert lower_bound_bytes([resident]) == 800 + 100 * 9  # the reread: values plus a mask byte
+    assert fit_bound_bytes([resident]) == 800 + 100 * 8
 
 
 def test_t5_an_unproven_table_sharing_a_buffer_is_counted_once_in_the_fit_bound() -> None:
     table = pa.table({"v": pa.array(range(100), pa.int64())})
-    both = [resident_spec(table), caller_table_spec(table)]
+    both = [
+        resident_spec(table, charge_pandas=False),
+        caller_table_spec(table, charge_pandas=False),
+    ]
     assert lower_bound_bytes(both) == 800
     assert fit_bound_bytes(both) == 800
 

@@ -23,7 +23,12 @@ from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND as BAND
 from decoy_engine.execution.pipeline import _resident_fit as rf
-from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes, resident_spec
+from decoy_engine.execution.pipeline import (
+    fit_bound_bytes,
+    lazy_spec,
+    lower_bound_bytes,
+    resident_spec,
+)
 from decoy_engine.execution.pipeline._resident_bytes import caller_table_spec
 from decoy_engine.profile._readers import LazySource
 from tests._routing_overrides import override_routing
@@ -196,13 +201,13 @@ def test_at_c2_admission_boundary(
     monkeypatch: pytest.MonkeyPatch, delta: int, verdict: str, code: str
 ) -> None:
     table = _table()
-    lb = _lb(table)
-    kill = _kill_for_admission(lb + delta)
+    fb = fit_bound_bytes([lazy_spec(table.num_rows, table.schema)])  # main's bound: input + copy
+    kill = _kill_for_admission(fb + delta)
     _ceiling(monkeypatch, kill)
     _static(monkeypatch, 1)
     block = _fit(_run(table))
     assert (block["verdict"], block["code"]) == (verdict, code)
-    assert block["admission_ceiling_bytes"] == lb + delta
+    assert block["admission_ceiling_bytes"] == fb + delta
     assert block["kill_ceiling_bytes"] == kill
 
 

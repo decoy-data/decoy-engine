@@ -192,13 +192,22 @@ def _lazy_tables(tmp_path: Path, names: tuple[str, ...]) -> dict[str, LazySource
     return out
 
 
+def _assert_unproven_only(specs: tuple[Any, ...], count: int) -> None:
+    """A reshaped lazy table adds nothing to the refusal floor but still counts in the fit bound
+    (main priced it), so the set stays incomplete and never proves a fit."""
+    assert len(specs) == count
+    assert all(not s.input_proven for s in specs)
+    assert lower_bound_bytes(specs) == 0
+    assert fit_bound_bytes(specs) > 0
+
+
 def test_a_lazy_table_with_a_pending_transform_adds_nothing_and_is_incomplete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_fk_keys, "lossless_int_columns", lambda *a, **k: LosslessInts({}, {}))
     ctx = _lazy_ctx(_lazy_tables(tmp_path, ("t",)), {"t"})
     priced = rf._priced_tables(ctx, ("t",))
-    assert priced.specs == ()
+    _assert_unproven_only(priced.specs, 1)
     assert priced.complete is False
 
 
@@ -216,7 +225,7 @@ def test_a_lazy_table_reshaped_table_by_table_adds_nothing_and_is_incomplete(
     else:
         ctx.config = {"subset": {"root": "a"}}
     priced = rf._priced_tables(ctx, ("a", "b"))
-    assert priced.specs == ()
+    _assert_unproven_only(priced.specs, 2)
     assert priced.complete is False
 
 

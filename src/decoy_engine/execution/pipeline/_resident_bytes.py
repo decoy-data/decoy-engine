@@ -1,11 +1,15 @@
 """Byte pricing for the resident-fit decision: `TableBytesSpec` facts and the strict lower bound.
 
-`lower_bound_bytes` and `fit_bound_bytes` are the two formulas: `input_bytes + pandas_bytes` over
-the table facts a caller supplies (an in-memory table, or a row count and a schema from a Parquet
-footer). Both are pure: no file is opened, no lazy source read, no host memory detected and no
-probe run. They differ only in a caller-held table's input. `lower_bound_bytes` leaves it out, so
-the real peak cannot undercut it (it can refuse). `fit_bound_bytes` counts it, so the real peak
-cannot exceed the input term (it can grant a fit).
+`lower_bound_bytes` and `fit_bound_bytes` are the two formulas over the table facts a caller
+supplies (an in-memory table, or a row count and a schema from a Parquet footer). Both are pure:
+no file is opened, no lazy source read, no host memory detected and no probe run.
+
+`fit_bound_bytes` is the bound `origin/main` computed, unchanged: every input byte (a caller-held
+table's buffers and a lazy table the refusal floor skips included) plus the whole pandas-copy term
+(`fit_pandas_bytes`). Every FIT, probe-FIT and UNKNOWN-cap decision reads it, so this slice cannot
+grant a fit that main would not. `lower_bound_bytes` is the tighter refusal floor: it leaves out
+an input that is not proven resident and charges only the exact-int reread, so the real peak
+cannot undercut it (it can refuse).
 
 The floor counts only allocations the converter is proven to make: the exact-int reread.
 Everything else is unverified and gets the notice. pandas can hand back a zero-copy view of an
@@ -25,6 +29,9 @@ import pyarrow as pa
 from decoy_engine.internal.pandas_compat import exact_int_targets
 
 _EXACT_INT_MASK_BYTES = 1  # a selected integer becomes a nullable one: values plus a byte mask
+_OBJECT_POINTER_BYTES = 8
+_DICTIONARY_CODE_BYTES = 1  # pandas narrows categorical codes; one byte is the floor
+_WIDENED_OFFSET_BYTES = 8  # the frame's 64-bit offsets: one per row plus one terminal per chunk
 
 
 @dataclass(frozen=True)
@@ -41,7 +48,10 @@ class TableBytesSpec:
     the floor charges. `input_proven` is false for a caller-held table: its buffers can be a
     memory map or a small slice of a large allocation, so their size is a ceiling on what is
     resident, never a floor. `lower_bound_bytes` skips an unproven table's input; `fit_bound_bytes`
-    counts it.
+    counts it. `pandas_shared`, `pandas_widened` and `widened_chunks` are main's pandas-copy facts
+    for `fit_pandas_bytes`: the columns whose pandas form is the Arrow column itself, the shared
+    32-bit-offset string columns whose frame still allocates 64-bit offsets, and their total chunk
+    count (one terminal offset each).
     """
 
     rows: int
@@ -51,6 +61,9 @@ class TableBytesSpec:
     buffer_ranges: tuple[tuple[int, int], ...] = dataclasses.field(default=(), compare=False)
     exact_ints: frozenset[str] = frozenset()
     input_proven: bool = True
+    pandas_shared: frozenset[str] = frozenset()
+    pandas_widened: frozenset[str] = frozenset()
+    widened_chunks: int = 0
 
 
 def resident_spec(
@@ -61,6 +74,8 @@ def resident_spec(
     passes nothing and is charged zero, which keeps the floor one-way."""
     selected = frozenset(exact_int_targets(table.schema, exact_ints))
     ranges = _buffer_ranges(table)
+    shared = _arrow_backed_columns(table)
+    widened = frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
     return TableBytesSpec(
         rows=table.num_rows,
         schema=table.schema,
@@ -68,6 +83,9 @@ def resident_spec(
         charge_pandas=charge_pandas,
         buffer_ranges=ranges,
         exact_ints=selected,
+        pandas_shared=shared,
+        pandas_widened=widened,
+        widened_chunks=sum(table.column(n).num_chunks for n in widened),
     )
 
 
@@ -122,6 +140,37 @@ def _collect_buffers(array: pa.Array, ranges: list[tuple[int, int]]) -> None:
         _collect_buffers(array.values, ranges)
 
 
+def _arrow_backed_columns(table: pa.Table) -> frozenset[str]:
+    """Columns `to_transform_frame` hands to pandas as the Arrow column itself.
+
+    A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
+    `ArrowDtype` over the same chunks, so it adds no bytes. An integer column with nulls is the
+    exception: the transform frame maps it to a nullable numpy-backed dtype, which copies.
+    """
+    from decoy_engine.execution._transforms_table import null_bearing_int_columns
+
+    meta = table.schema.pandas_metadata
+    if not meta:
+        return frozenset()
+    null_copied = set(null_bearing_int_columns(table))
+    names: set[str] = set()
+    for entry in meta.get("columns", ()):
+        name = entry.get("field_name")
+        if not str(entry.get("numpy_type", "")).endswith("[pyarrow]"):
+            continue
+        if name not in table.column_names:
+            continue
+        if name in null_copied:
+            continue
+        names.add(name)
+    return frozenset(names)
+
+
+def _widens_offsets(arrow_type: pa.DataType) -> bool:
+    """A 32-bit-offset string column: the frame shares the payload, not the offsets."""
+    return pa.types.is_string(arrow_type)
+
+
 def lazy_spec(
     rows: int,
     schema: pa.Schema,
@@ -168,21 +217,37 @@ def pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
     )
 
 
-def _bound(specs: Iterable[TableBytesSpec], *, count_unproven: bool) -> int:
-    materialized = tuple(specs)
-    return input_bytes(materialized, count_unproven=count_unproven) + pandas_bytes(materialized)
+def fit_pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
+    """Each charged table's pandas copy, less the columns that share the Arrow buffers.
+
+    This is `origin/main`'s pandas term, kept for the FIT bound. It is an estimate of the whole
+    copy, not a floor, so the refusal floor does not use it.
+    """
+    return sum(
+        s.widened_chunks * _WIDENED_OFFSET_BYTES
+        + s.rows
+        * sum(
+            _WIDENED_OFFSET_BYTES if f.name in s.pandas_widened else _pandas_cell_bytes(f.type)
+            for f in s.schema
+            if f.name in s.pandas_widened or f.name not in s.pandas_shared
+        )
+        for s in specs
+        if s.charge_pandas
+    )
 
 
 def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
-    """The refusal floor: only bytes proven resident. A caller table's input is left out, so
-    the figure can only be too low. Gates that refuse use this formula."""
-    return _bound(specs, count_unproven=False)
+    """The refusal floor: only bytes proven resident, and only the exact-int reread. The figure
+    can only be too low. Gates that refuse use this formula."""
+    materialized = tuple(specs)
+    return input_bytes(materialized, count_unproven=False) + pandas_bytes(materialized)
 
 
 def fit_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
-    """The FIT bound: every input counts, a caller table's buffers included, so the figure can
-    only be too high. Gates that grant a fit use this formula."""
-    return _bound(specs, count_unproven=True)
+    """The FIT bound: `origin/main`'s lower bound, unchanged. Every input counts (a caller table's
+    buffers included) and the whole pandas-copy term. Gates that grant a fit use this formula."""
+    materialized = tuple(specs)
+    return input_bytes(materialized) + fit_pandas_bytes(materialized)
 
 
 def serial_floor(
@@ -245,3 +310,20 @@ def _has_bit_width(t: pa.DataType) -> bool:
         return t.bit_width > 0
     except ValueError:
         return False
+
+
+def _pandas_cell_bytes(arrow_type: pa.DataType) -> int:
+    t = arrow_type
+    if pa.types.is_dictionary(t):
+        return _DICTIONARY_CODE_BYTES
+    if pa.types.is_boolean(t):
+        return 1
+    if (
+        pa.types.is_integer(t)
+        or pa.types.is_floating(t)
+        or pa.types.is_timestamp(t)
+        or pa.types.is_duration(t)
+    ):
+        # An int with nulls widens to float64 (8); the int's own width is the floor.
+        return t.bit_width // 8
+    return _OBJECT_POINTER_BYTES

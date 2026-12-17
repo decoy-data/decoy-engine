@@ -426,12 +426,14 @@ class _PricedTables:
 
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
-    """A size spec per table proven held with the others; any other table adds 0 bytes and marks
-    the set incomplete. A caller table adds no input bytes to the refusal floor (its buffers may be
-    mapped or shared, so their size proves no residency) but counts in the fit bound; its reread is charged where the conversion
-    shape is proven. Its static estimate comes from the profile and stays exact, so it is still a
-    complete table. A lazy table is priced from its footer with no reread term: nothing is read,
-    and the reread is charged only where the selector sees the real table."""
+    """A size spec per table the run holds; a table with no readable size marks the set incomplete.
+
+    The fit bound is main's bound, so it sees every table main priced. The refusal floor sees less:
+    a caller table adds no input bytes to it (its buffers may be mapped or shared, so their size
+    proves no residency), and neither does a lazy table that is reshaped in turn. Both carry
+    `input_proven=False`. A caller table's reread is charged where the conversion shape is proven.
+    Its static estimate comes from the profile and stays exact, so it is still a complete table. A
+    lazy table is priced from its footer with no reread term: nothing is read."""
     # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
@@ -442,12 +444,17 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         if isinstance(source, pa.Table):
             selected = lossless.for_table(name, source) if proven else ()
             specs.append(caller_table_spec(source, exact_ints=selected))
-        elif isinstance(source, LazySource) and input_held_whole(ctx, name, source):
+        elif isinstance(source, LazySource):
             facts = footer_facts_or_none(source)
+            held = input_held_whole(ctx, name, source)
             if facts is None:
                 complete = False
             else:
-                specs.append(lazy_spec(facts.num_rows, facts.schema))
+                # A table reshaped in turn is not proven held with the others, so the refusal
+                # floor skips its input; the fit bound counts it, as main did.
+                spec = lazy_spec(facts.num_rows, facts.schema)
+                specs.append(spec if held else dataclasses.replace(spec, input_proven=False))
+            complete = complete and held
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)

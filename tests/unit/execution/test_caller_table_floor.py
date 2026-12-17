@@ -57,7 +57,7 @@ def test_a_caller_spec_adds_no_input_to_the_floor_and_all_of_it_to_the_fit_bound
     table = pa.table({"v": pa.array(range(100), pa.int64())})
     assert lower_bound_bytes([resident_spec(table)]) == 800  # an engine-held table keeps its charge
     assert lower_bound_bytes([caller_table_spec(table)]) == 0
-    assert fit_bound_bytes([caller_table_spec(table)]) == 800
+    assert fit_bound_bytes([caller_table_spec(table)]) == 800 + 100 * 8  # input and main's copy
 
 
 def test_a_caller_spec_keeps_its_reread_in_the_floor() -> None:
@@ -73,7 +73,7 @@ def test_full_frame_pricing_adds_no_input_for_a_caller_table_and_stays_complete(
     priced = rf._priced_tables(_ctx({"t": table}), ("t",))
     assert priced.complete is True  # the estimate is exact; only the floor term is 0
     assert input_bytes(priced.specs, count_unproven=False) == 0
-    assert fit_bound_bytes(priced.specs) == 800 + 100 * 9  # the buffer, then the reread
+    assert fit_bound_bytes(priced.specs) == 800 + 100 * 8  # the buffer, then main's copy
     assert lower_bound_bytes(priced.specs) == 100 * 9  # the reread only
 
 

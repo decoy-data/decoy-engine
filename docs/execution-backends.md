@@ -619,7 +619,7 @@ The check runs at four points, because a whole-table copy can happen before a ro
 | `run_pipeline` with a `LazySource` | the footer input bytes of the tables about to be read whole, then the full lower bound once the route is known | before the source is read |
 | A table with transforms | every resident input byte plus that table's pandas copy | before the first transform copy |
 | A mixed generate and mask job that declines to full-frame | the same verdict, with the generated tables counted at their input bytes | before the mask sources are read |
-| `run_pipeline`, linked job on `sequential` under `auto` | every resident input plus the largest mask table's pandas copy (plus its read bytes if lazy) | at the end of route selection, before the first mask phase |
+| `run_pipeline`, linked job on `sequential` under `auto` | every proven resident input plus the largest mask table's pandas copy (plus its read bytes if lazy) | at the end of route selection, before the first mask phase |
 
 `decoy run` hands a Parquet `path:` source to the engine as a `LazySource`, so the second row
 applies and nothing is read whole before the check. A source the CLI itself reads whole before it
@@ -628,9 +628,11 @@ with a foreign key is not priced here: it takes the sequential or out-of-core ro
 rejected by `fk_full_frame_oom_risk_rejected`.
 
 A linked job that `auto` sends to `sequential` has its own check. The route keeps every caller
-table for the whole run and converts one mask table at a time to pandas. The lower bound is every
-resident input plus the largest single pandas copy, and plus that table's read bytes if it is
-lazy. A bound above `H` is refused with `runtime/fk_sequential_capacity_exceeded` (a capacity
+table for the whole run and converts one mask table at a time to pandas. The refusal floor is the
+resident inputs the engine proves it holds plus the largest single pandas copy, and plus that
+table's read bytes if it is lazy. Caller-held buffers are not counted in the refusal floor (a
+memory map or a small slice of a large allocation proves nothing about what is resident). They are
+counted in the FIT check, which uses the same bound as before this check existed. A bound above `H` is refused with `runtime/fk_sequential_capacity_exceeded` (a capacity
 code, `decoy run` exit 5) before the first mask phase. Any other bound runs and sends one progress
 warning, `route/fk_sequential_fit_unverified`, with the counts `lower_bound_bytes`,
 `budget_bytes` and `host_limit_bytes`, before the `route` event. No ceiling means no refusal and no
