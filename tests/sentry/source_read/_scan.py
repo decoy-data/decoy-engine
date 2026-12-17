@@ -185,6 +185,13 @@ def _pandas_bound(
     return frozenset(_Bindings(rel, _parse(rel, text), dict(imported)).pandas)
 
 
+def _resolved_pandas(rel: str, text: str, exported: Mapping[str, frozenset[str]]) -> frozenset[str]:
+    """Names this file binds to pandas, given the current exports. The fixpoint and the hit pass
+    both call this, so they cannot disagree on which imports count."""
+    seen = frozenset((b, exported[b]) for b in _import_bases(rel, text) if exported.get(b))
+    return _pandas_bound(rel, text, seen)
+
+
 def _pandas_exports(sources: Mapping[str, str]) -> dict[str, frozenset[str]]:
     """Module name to the names it binds to pandas, with names re-imported from such modules.
 
@@ -194,8 +201,7 @@ def _pandas_exports(sources: Mapping[str, str]) -> dict[str, frozenset[str]]:
     while True:
         grown = {}
         for rel, text in sources.items():
-            seen = frozenset((b, exported[b]) for b in _import_bases(rel, text) if exported.get(b))
-            grown[_module_name(rel)[0]] = _pandas_bound(rel, text, seen)
+            grown[_module_name(rel)[0]] = _resolved_pandas(rel, text, exported)
         if grown == exported:
             return exported
         exported = grown
@@ -207,8 +213,7 @@ def hits(sources: Mapping[str, str]) -> list[tuple[int, Key]]:
     ordered = {rel: sources[rel] for rel in sorted(sources)}
     exported = _pandas_exports(ordered)
     for rel, text in ordered.items():
-        seen = frozenset((b, exported[b]) for b in _import_bases(rel, text) if exported.get(b))
-        out += _file_hits(rel, text, _pandas_bound(rel, text, seen))
+        out += _file_hits(rel, text, _resolved_pandas(rel, text, exported))
     return out
 
 
