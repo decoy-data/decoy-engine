@@ -31,6 +31,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_COMPANION,
+    Observed,
+    record_observed,
 )
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
 from decoy_engine.execution.native._kernels_scalar import splice_text_redact
@@ -120,6 +122,7 @@ class TextRedactColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
+        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry

@@ -35,6 +35,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_COMPANION,
+    Observed,
+    record_observed,
 )
 from decoy_engine.execution.native._kernels_scalar import native_text_mask
 from decoy_engine.execution.native._operator_config_rejections import text_mask_config_rejection
@@ -140,6 +142,7 @@ class TextMaskColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
+        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry

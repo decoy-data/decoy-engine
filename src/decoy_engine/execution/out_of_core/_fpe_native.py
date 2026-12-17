@@ -29,6 +29,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_COMPANION,
+    Observed,
+    record_observed,
 )
 from decoy_engine.execution.native import fpe_checksum_config_rejection
 from decoy_engine.execution.native._crypto_ext import FpeConfig, FpeConfigError
@@ -105,6 +107,7 @@ class FpeColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
+        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry

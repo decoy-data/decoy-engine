@@ -36,6 +36,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_PANDAS,
     RUST_COMPANION,
+    Observed,
+    record_observed,
 )
 from decoy_engine.execution.native._bucket_perturb_ext import (
     native_bucket_perturb,
@@ -110,6 +112,7 @@ class BucketColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
+        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         if self.counts_preserved:

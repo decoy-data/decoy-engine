@@ -126,6 +126,7 @@ class HashColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
+        reg.record_observed(entry, reg.Observed.dispatched(self.backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry
