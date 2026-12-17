@@ -6,6 +6,8 @@ category, a dictionary or a refusal message fails the test.
 
 from __future__ import annotations
 
+import ast
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import _arrow_types
+from decoy_engine.execution import _gated_string_guard
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import lossless_int_columns, lossless_int_columns_from_config
 from decoy_engine.execution._gated_string_guard import gated_column
@@ -69,6 +72,79 @@ class TestAllNullWriteIsFresh:
         out = _run_col(tmp_path, pa.array([_MARKER, None]).dictionary_encode(), col)
         assert out.to_pylist() == [None, None]
         assert all(_MARKER not in d for d in _dictionaries(out))
+
+
+def _dictionary_series(values: list[Any], dictionary: list[str]) -> pd.Series:
+    """An Arrow dictionary column. `values` index into `dictionary`; None is a null row."""
+    codes = pa.array([None if v is None else dictionary.index(v) for v in values], pa.int32())
+    array = pa.DictionaryArray.from_arrays(codes, pa.array(dictionary))
+    return pd.Series(pd.arrays.ArrowExtensionArray(pa.chunked_array([array])))
+
+
+def _current(kind: str) -> pd.Series:
+    values = [_MARKER, "keep", None]
+    if kind == "categorical":
+        return pd.Series(pd.Categorical(values))
+    return _dictionary_series(values, [_MARKER, "keep"])
+
+
+def _produced(kind: str, count: int) -> pd.Series:
+    if kind == "null":
+        return pd.Series([None] * count, dtype=object)
+    if kind == "value":
+        return pd.Series(["new"] * count, dtype=object)
+    # A produced dictionary whose dictionary holds an entry no row uses.
+    return _dictionary_series(["new"] * count, ["new", _MARKER])
+
+
+def _arrow_of(out: Any) -> pa.ChunkedArray:
+    array = pa.Array.from_pandas(pd.Series(out))
+    return array if isinstance(array, pa.ChunkedArray) else pa.chunked_array([array])
+
+
+class TestDictionaryNeverReachesTheOutput:
+    @pytest.mark.parametrize("current_kind", ["categorical", "arrow_dictionary"])
+    @pytest.mark.parametrize("produced_kind", ["null", "value", "marker_dictionary"])
+    @pytest.mark.parametrize("positions", [[0], [0, 1, 2]], ids=["partial", "all_rows"])
+    def test_marker_matrix(
+        self, current_kind: str, produced_kind: str, positions: list[int]
+    ) -> None:
+        out = gated_column(
+            _current(current_kind),
+            _produced(produced_kind, len(positions)),
+            np.array(positions, dtype=np.int64),
+            3,
+            table="t",
+            column="c",
+            strategy="redact",
+        )
+        column = _arrow_of(out)
+        assert not any(pa.types.is_dictionary(c.type) for c in column.chunks)
+        assert _MARKER not in column.to_pylist()
+        head = None if produced_kind == "null" else "new"
+        kept = [_MARKER, "keep", None]
+        expected = [head if row in positions else kept[row] for row in range(3)]
+        assert column.to_pylist() == expected
+
+    def test_a_nested_dictionary_is_refused_value_free(self) -> None:
+        values = pa.DictionaryArray.from_arrays(
+            pa.array([0, 1], pa.int32()), pa.array([_MARKER, "keep"])
+        )
+        nested = pa.ListArray.from_arrays(pa.array([0, 1, 2], pa.int32()), values)
+        current = pd.Series(pd.arrays.ArrowExtensionArray(pa.chunked_array([nested])))
+        with pytest.raises(ExecutionError) as exc:
+            _write(current, [None], [0], 2)
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert _MARKER not in str(exc.value)
+        assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+    def test_mixed_kinds_in_the_selected_rows_are_refused_value_free(self) -> None:
+        current = pd.Series([_MARKER, 5, None], dtype=object)
+        with pytest.raises(ExecutionError) as exc:
+            _write(current, [None, None], [0, 1], 3)
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert _MARKER not in str(exc.value)
+        assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 
 class TestNullableIntegerTarget:
@@ -129,6 +205,132 @@ class TestWideText:
         current = pd.Series(["a" * 30, "b" * 30, "c" * 2], dtype=object)
         out = _write(current, ["z" * 50], [0], 3)
         assert [len(v) for v in pd.Series(out)] == [50, 30, 2]
+
+
+class TestWideTextAcrossChunks:
+    """A resident Arrow column that is already several chunks keeps them: nothing combines it."""
+
+    @staticmethod
+    def _strict(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+        monkeypatch.setattr(_arrow_types, "_OFFSET_LIMIT", limit)
+        real = pa.concat_arrays
+
+        def strict(arrays: Any) -> Any:
+            arrays = list(arrays)
+            first = arrays[0].type if arrays else None
+            if first is not None and (pa.types.is_string(first) or pa.types.is_binary(first)):
+                if sum(_arrow_types._span_bytes(a) for a in arrays) > limit:
+                    raise pa.ArrowInvalid("offset overflow")
+            return real(arrays)
+
+        monkeypatch.setattr(pa, "concat_arrays", strict)
+
+    @staticmethod
+    def _column(arrow_type: pa.DataType, make: Any) -> pd.Series:
+        chunks = [
+            pa.array([make("a", 30), make("b", 30)], arrow_type),
+            pa.array([make("c", 30), None], arrow_type),
+        ]
+        return pd.Series(pd.arrays.ArrowExtensionArray(pa.chunked_array(chunks)))
+
+    @staticmethod
+    def _check(out: Any, expected: list[Any], limit: int) -> None:
+        column = _arrow_of(out)
+        assert column.to_pylist() == expected
+        assert all(_arrow_types._span_bytes(c) <= limit for c in column.chunks)
+
+    @pytest.mark.parametrize("arrow_type", [pa.string(), pa.binary()], ids=["text", "binary"])
+    def test_partial_write(self, monkeypatch: pytest.MonkeyPatch, arrow_type: pa.DataType) -> None:
+        make = (
+            (lambda ch, n: ch * n)
+            if arrow_type == pa.string()
+            else (lambda ch, n: (ch * n).encode())
+        )
+        self._strict(monkeypatch, 64)
+        out = _write(self._column(arrow_type, make), [make("z", 5)], [1], 4)
+        self._check(out, [make("a", 30), make("z", 5), make("c", 30), None], 64)
+
+    def test_all_null_write(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._strict(monkeypatch, 64)
+        out = _write(self._column(pa.string(), lambda ch, n: ch * n), [None] * 4, [0, 1, 2, 3], 4)
+        self._check(out, [None] * 4, 64)
+
+    def test_all_rows_write(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._strict(monkeypatch, 64)
+        out = _write(
+            self._column(pa.string(), lambda ch, n: ch * n), ["z" * 20] * 4, [0, 1, 2, 3], 4
+        )
+        self._check(out, ["z" * 20] * 4, 64)
+
+
+def _calls(source: str) -> list[tuple[str, str, int]]:
+    """Every call as (name called, enclosing function, line). Import aliases resolve to the name."""
+    tree = ast.parse(source)
+    alias = {
+        a.asname: a.name
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom)
+        for a in n.names
+        if a.asname
+    }
+    found: list[tuple[str, str, int]] = []
+
+    def visit(node: ast.AST, scope: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            scope = node.name
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            found.append((alias.get(name, name), scope, node.lineno))
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, "")
+    return found
+
+
+_BANNED = {"combine_chunks", "to_pandas", "to_pylist", "concat_tables"}
+
+
+def _violations(source: str) -> list[str]:
+    out = []
+    for name, scope, _line in _calls(source):
+        if name in _BANNED:
+            out.append(name)
+        if name == "from_pandas" and scope != "_plain":
+            out.append(name)
+        if name == "concat_arrays" and scope != "_scatter":
+            out.append(name)
+    return out
+
+
+class TestGuardTouchesNoWholeColumn:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "def f(x):\n    return x.combine_chunks()",
+            "def f(x):\n    return x.to_pandas()",
+            "def f(x):\n    return x.to_pylist()",
+            "def f(x):\n    return pa.concat_tables([x])",
+            "from pyarrow import concat_tables as ct\ndef f(x):\n    return ct([x])",
+            "def f(x):\n    return pa.Array.from_pandas(x)",
+            "def f(x):\n    return pa.concat_arrays([x])",
+            "def _plain(x):\n    return pa.concat_arrays([x])",
+            "from pyarrow import concat_arrays as ca\ndef g(x):\n    return ca([x])",
+        ],
+    )
+    def test_the_scan_catches_each_spelling(self, source: str) -> None:
+        assert _violations(source)
+
+    def test_the_scan_allows_the_two_owners(self) -> None:
+        owners = (
+            "def _plain(x):\n    return pa.Array.from_pandas(x)\n"
+            "def _scatter(x):\n    return pa.concat_arrays([x])"
+        )
+        assert _violations(owners) == []
+
+    def test_the_guard_module_has_none(self) -> None:
+        assert _violations(inspect.getsource(_gated_string_guard)) == []
 
 
 class TestSharedResourceRethrow:

@@ -302,7 +302,7 @@ def join_text_parts(parts: Iterable[pa.Array | pa.ChunkedArray]) -> pa.Array | p
     chunks = [chunk for part in parts for chunk in array_chunks(part)]
     if not chunks:  # zero-chunk columns still have a type
         return pa.array([], parts[0].type)
-    if pa.types.is_string(chunks[0].type):
+    if pa.types.is_string(chunks[0].type) or pa.types.is_binary(chunks[0].type):
         if sum(_span_bytes(chunk) for chunk in chunks) > _OFFSET_LIMIT:
             return pa.chunked_array(chunks, type=chunks[0].type)
     return pa.concat_arrays(chunks)

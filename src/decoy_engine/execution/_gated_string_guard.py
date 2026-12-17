@@ -30,7 +30,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_text, scatter_text
+from decoy_engine._arrow_types import array_chunks, is_text, scatter_text, type_nodes
 from decoy_engine.contracts.value_kind import (
     BINARY,
     DECIMAL,
@@ -68,11 +68,40 @@ def _refusal(
     )
 
 
-def _arrow(series: pd.Series) -> pa.Array:
+def _decoded_type(arrow_type: pa.DataType) -> pa.DataType:
+    """The plain type a dictionary type decodes to. 32-bit text and binary go to the large type,
+    so a decode cannot pass 2 GiB."""
+    if not pa.types.is_dictionary(arrow_type):
+        return arrow_type
+    values = arrow_type.value_type
+    if pa.types.is_string(values):
+        return pa.large_string()
+    if pa.types.is_binary(values):
+        return pa.large_binary()
+    return values
+
+
+def _decode(chunk: pa.Array) -> pa.Array:
+    if not pa.types.is_dictionary(chunk.type):
+        return chunk
+    values = chunk.dictionary
+    plain = _decoded_type(chunk.type)
+    if values.type != plain:
+        values = values.cast(plain)
+    return values.take(chunk.indices)
+
+
+def _plain(series: pd.Series) -> tuple[pa.ChunkedArray, pa.DataType]:
+    """The one intake: a column as chunks holding plain values, with the type it had before.
+
+    No dictionary comes out, so no dictionary entry of a masked value can reach the output, and
+    the chunks are never combined, so wide text stays within 32-bit offsets."""
     if isinstance(series.dtype, pd.CategoricalDtype):
         series = series.astype(object)
-    array = pa.Array.from_pandas(series)
-    return array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
+    arrow = pa.Array.from_pandas(series)
+    plain = _decoded_type(arrow.type)
+    chunks = [_decode(chunk) for chunk in array_chunks(arrow)]
+    return pa.chunked_array(chunks, type=plain), arrow.type
 
 
 def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
@@ -85,58 +114,39 @@ def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
     return retained == produced or (retained == {FLOAT} and produced == {INTEGER})
 
 
-def _wider_int(retained: pa.Array, produced: pa.Array) -> pa.DataType | None:
-    a, b = retained.type, produced.type
-    if pa.types.is_signed_integer(a) == pa.types.is_signed_integer(b):
-        return a if a.bit_width >= b.bit_width else b
-    # Mixed signedness: no type holds every value of both, so the actual values decide. The
-    # retained type first (the column keeps its type), then a type that holds both sides.
-    for target in (a, pa.int64(), pa.uint64()):
-        try:
-            _exact(produced, target)
-            _exact(retained, target)
-        except _CONVERSION_ERRORS:
-            continue
-        return target
-    return None
+def _targets(retained: pa.DataType, produced: pa.DataType) -> tuple[pa.DataType, ...]:
+    """The types that may hold both sides, read from the types alone (`_exact` proves each).
 
-
-def _common_type(retained: pa.Array, produced: pa.Array) -> pa.DataType | None:
-    """The one Arrow type that holds values of both, or None when no lossless type does."""
-    a, b = retained.type, produced.type
+    Empty when no lossless type does. Mixed-sign integers give three, because only the values
+    decide whether one holds both."""
+    a, b = retained, produced
     if a == b:
-        return a
-    if pa.types.is_dictionary(a) or pa.types.is_dictionary(b):
-        return None
+        return (a,)
     kind = kind_of_arrow_type(a)
     if kind == FLOAT and kind_of_arrow_type(b) == INTEGER:
-        return a  # exact only if every integer converts; `_exact` proves it
+        return (a,)  # exact only if every integer converts
     if kind != kind_of_arrow_type(b):
-        return None
+        return ()
     if kind == STRING:
-        return (
-            pa.large_string()
-            if pa.types.is_large_string(a) or pa.types.is_large_string(b)
-            else pa.string()
-        )
+        large = pa.types.is_large_string(a) or pa.types.is_large_string(b)
+        return (pa.large_string() if large else pa.string(),)
     if kind == BINARY:
-        return (
-            pa.large_binary()
-            if pa.types.is_large_binary(a) or pa.types.is_large_binary(b)
-            else pa.binary()
-        )
+        large = pa.types.is_large_binary(a) or pa.types.is_large_binary(b)
+        return (pa.large_binary() if large else pa.binary(),)
     if kind == INTEGER:
-        return _wider_int(retained, produced)
+        if pa.types.is_signed_integer(a) == pa.types.is_signed_integer(b):
+            return (a if a.bit_width >= b.bit_width else b,)
+        return (a, pa.int64(), pa.uint64())
     if kind == FLOAT:
-        return a if a.bit_width >= b.bit_width else b
+        return (a if a.bit_width >= b.bit_width else b,)
     if kind == DECIMAL and pa.types.is_decimal128(a) and pa.types.is_decimal128(b):
         scale = max(a.scale, b.scale)
         precision = max(a.precision - a.scale, b.precision - b.scale) + scale
-        return pa.decimal128(precision, scale) if precision <= 38 else None
+        return (pa.decimal128(precision, scale),) if precision <= 38 else ()
     if kind == TEMPORAL and pa.types.is_timestamp(a) and pa.types.is_timestamp(b) and a.tz == b.tz:
         units = ["s", "ms", "us", "ns"]
-        return a if units.index(a.unit) >= units.index(b.unit) else b
-    return None
+        return (a if units.index(a.unit) >= units.index(b.unit) else b,)
+    return ()
 
 
 def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:
@@ -158,9 +168,12 @@ def _not_storable(_column: str) -> NoReturn:
 
 
 def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa.DataType]]) -> Any:
-    """The merged Arrow column as a pandas array, keeping a compatible extension dtype.
+    """The one exit: the merged Arrow column as a pandas array, keeping a compatible extension dtype.
 
-    A null-bearing integer column stays integer (nullable), never float64."""
+    A dictionary type anywhere in the column is refused, so no dictionary can carry a masked
+    value out. A null-bearing integer column stays integer (nullable), never float64."""
+    if any(pa.types.is_dictionary(node) for node in type_nodes(merged.type)):
+        raise _NotStorableError
     has_null = merged.null_count > 0
 
     def mapper(arrow_type: pa.DataType) -> Any:
@@ -178,69 +191,65 @@ def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa
     return arrow_to_series(merged, on_unrepresentable=_not_storable, types_mapper=mapper).array
 
 
-def _all_null(current: pd.Series, n_rows: int) -> Any:
-    """A fresh all-null column of `current`'s type. Nothing of the source survives: a copy with
-    nulls written in place would keep a category or dictionary entry that held a masked value."""
-    if isinstance(current.dtype, pd.CategoricalDtype):
-        arrow_type = pa.array(current.cat.categories).type
-    else:
-        arrow_type = _arrow(current).type
-        if pa.types.is_dictionary(arrow_type):
-            arrow_type = arrow_type.value_type
-    return _installed(pa.nulls(n_rows, arrow_type), [(current.dtype, arrow_type)])
+def _is_bytes_like(arrow_type: pa.DataType) -> bool:
+    return (
+        is_text(arrow_type)
+        or pa.types.is_binary(arrow_type)
+        or pa.types.is_large_binary(arrow_type)
+    )
 
 
-def _merge(
-    current: pd.Series | None,
-    produced: pd.Series,
+def _scatter(
+    source: pa.ChunkedArray,
+    selected: np.ndarray[Any, Any],
     positions: np.ndarray[Any, Any],
-    n_rows: int,
+    new: pa.Array | pa.ChunkedArray,
+    target: pa.DataType,
+) -> pa.Array | pa.ChunkedArray:
+    """`source` with the `selected` rows replaced by `new` (in `positions` order), as `target`.
+
+    `source` is the whole current column, or all nulls where the retained side holds no value.
+    Two source chunks are never joined."""
+    if _is_bytes_like(target):
+        # Width-aware: the replaced rows may push the text past 32-bit offsets.
+        in_row_order = (
+            new
+            if bool(np.all(np.diff(positions) > 0))
+            else new.take(pa.array(np.argsort(positions, kind="stable")))
+        )
+        return scatter_text(source.cast(target), pa.array(selected), in_row_order)
+    pieces = array_chunks(new)
+    new_one = pa.concat_arrays(pieces) if pieces else pa.array([], target)
+    rank = np.empty(len(selected), dtype=np.int64)
+    rank[positions] = np.arange(len(positions))
+    parts: list[pa.Array] = []
+    first = 0
+    for chunk in array_chunks(source):
+        mask = selected[first : first + len(chunk)]
+        # Filter before the cast: an old value in a selected row is never cast.
+        kept = _exact(chunk.filter(pa.array(~mask)), target)
+        hit = np.flatnonzero(mask)
+        added = new_one.take(pa.array(rank[first + hit]))
+        order = np.empty(len(chunk), dtype=np.int64)
+        order[~mask] = np.arange(len(kept))
+        order[mask] = len(kept) + np.arange(len(hit))
+        parts.append(pa.concat_arrays([kept, added]).take(pa.array(order)))
+        first += len(chunk)
+    return pa.chunked_array(parts, type=target)
+
+
+def _candidates(
+    current: tuple[pa.ChunkedArray, pa.DataType] | None,
+    produced: pa.DataType,
     retained_kinds: frozenset[str],
     produced_kinds: frozenset[str],
-) -> Any | None:
-    """The whole column after the write, or None when the two sides cannot share one type."""
-    selected = np.zeros(n_rows, dtype=bool)
-    selected[positions] = True
-    produced_arr = _arrow(produced)
-    retained_idx = np.flatnonzero(~selected)
-    retained_arr = _arrow(current).take(pa.array(retained_idx)) if current is not None else None
-    if retained_arr is None:
-        target = produced_arr.type
-    elif not produced_kinds:
-        target = produced_arr.type if pa.types.is_null(retained_arr.type) else retained_arr.type
-    elif not retained_kinds:
-        target = produced_arr.type
-    else:
-        common = _common_type(retained_arr, produced_arr)
-        if common is None:
-            return None
-        target = common
-    produced_part = (
-        pa.nulls(len(produced_arr), target) if not produced_kinds else _exact(produced_arr, target)
-    )
-    if retained_arr is None or not retained_kinds:
-        retained_part = pa.nulls(len(retained_idx), target)
-    else:
-        retained_part = _exact(retained_arr, target)
-    order = np.empty(n_rows, dtype=np.int64)
-    order[retained_idx] = np.arange(len(retained_idx))
-    order[positions] = len(retained_idx) + np.arange(len(positions))
-    if is_text(target):
-        # Width-aware: the replaced rows may push the text past 32-bit offsets.
-        base = pa.concat_arrays([retained_part, pa.nulls(len(positions), target)]).take(
-            pa.array(order)
-        )
-        merged = scatter_text(
-            base,
-            pa.array(selected),
-            produced_part.take(pa.array(np.argsort(positions, kind="stable"))),
-        )
-    else:
-        merged = pa.concat_arrays([retained_part, produced_part]).take(pa.array(order))
-    preferred = [(produced.dtype, produced_arr.type)]
-    if current is not None and retained_arr is not None:
-        preferred.insert(0, (current.dtype, retained_arr.type))
-    return _installed(merged, preferred)
+) -> tuple[pa.DataType, ...]:
+    if current is None or (produced_kinds and not retained_kinds):
+        return (produced,)
+    kept = current[0].type
+    if not produced_kinds:
+        return (produced,) if pa.types.is_null(kept) else (kept,)
+    return _targets(kept, produced)
 
 
 def gated_column(
@@ -259,30 +268,46 @@ def gated_column(
     handler's values for the selected `positions`. Retained rows keep their values and order.
     """
     produced_kinds = kind_of_values(produced)
-    selected_all = len(positions) == n_rows
+    selected = np.zeros(n_rows, dtype=bool)
+    selected[positions] = True
     retained_kinds: frozenset[str] = frozenset()
-    if current is not None and not selected_all:
-        keep = np.ones(n_rows, dtype=bool)
-        keep[positions] = False
-        retained_kinds = kind_of_values(current.iloc[np.flatnonzero(keep)])
+    if current is not None:
+        retained_kinds = kind_of_values(current, rows=~selected)
     if len(produced_kinds) > 1 or len(retained_kinds) > 1:
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     if retained_kinds and produced_kinds and not _may_share(retained_kinds, produced_kinds):
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
-    if current is not None and not retained_kinds and not produced_kinds:
-        return _all_null(current, n_rows)
-    if selected_all:
-        return produced.array
     result = None
-    failed = False
     try:
-        result = _merge(current, produced, positions, n_rows, retained_kinds, produced_kinds)
+        side = _plain(current) if current is not None else None
+        new, produced_before = _plain(produced)
+        source = side[0] if side is not None and retained_kinds else None
+        for target in _candidates(side, new.type, retained_kinds, produced_kinds):
+            try:
+                result = _scatter(
+                    source
+                    if source is not None
+                    else pa.chunked_array([pa.nulls(n_rows, target)], type=target),
+                    selected,
+                    positions,
+                    pa.nulls(len(positions), target) if not produced_kinds else _exact(new, target),
+                    target,
+                )
+            except MemoryError:
+                raise
+            except _CONVERSION_ERRORS:
+                continue
+            preferred = [(produced.dtype, produced_before)]
+            if current is not None and side is not None:
+                preferred.insert(0, (current.dtype, side[1]))
+            result = _installed(result, preferred)
+            break
     except MemoryError:
         raise
     except _CONVERSION_ERRORS:
-        failed = True
+        result = None
     # Raised outside the handler, so no chained exception quotes a cell.
-    if failed or result is None:
+    if result is None:
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     return result
 

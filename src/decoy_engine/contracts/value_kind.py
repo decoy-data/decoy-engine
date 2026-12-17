@@ -111,21 +111,25 @@ _INFERRED: Final[dict[str, str]] = {
 }
 
 
-def kind_of_values(values: pd.Series) -> frozenset[str]:
+def kind_of_values(values: pd.Series, rows: np.ndarray[Any, Any] | None = None) -> frozenset[str]:
     """The kinds among the non-null values of a pandas column.
 
     Empty when no value is present. One entry for a uniform column, more for a mixed one.
     Typed dtypes answer from the dtype; object and categorical columns answer from the values
-    themselves, so `True` beside `1` reads as two kinds.
+    themselves, so `True` beside `1` reads as two kinds. `rows`, a boolean mask by position,
+    limits the answer to those rows. Only an object or categorical column is sliced, so an
+    Arrow-backed column is never copied.
     """
-    if isinstance(values.dtype, pd.CategoricalDtype):
-        values = values.astype(object)
     dtype = values.dtype
     if isinstance(dtype, pd.ArrowDtype):
-        return _if_present(values, kind_of_arrow_type(dtype.pyarrow_dtype))
-    typed = _kind_of_typed_dtype(dtype)
+        return _if_present(values, kind_of_arrow_type(dtype.pyarrow_dtype), rows)
+    typed = None if isinstance(dtype, pd.CategoricalDtype) else _kind_of_typed_dtype(dtype)
     if typed is not None:
-        return _if_present(values, typed)
+        return _if_present(values, typed, rows)
+    if rows is not None:
+        values = values.iloc[np.flatnonzero(rows)]
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype(object)
     return _object_kinds(values)
 
 
@@ -148,8 +152,11 @@ def _kind_of_typed_dtype(dtype: Any) -> str | None:
     return None
 
 
-def _if_present(values: pd.Series, kind: str) -> frozenset[str]:
-    return frozenset({kind}) if bool(values.notna().any()) else frozenset()
+def _if_present(values: pd.Series, kind: str, rows: np.ndarray[Any, Any] | None) -> frozenset[str]:
+    present = values.notna().to_numpy(dtype=bool)
+    if rows is not None:
+        present = present & rows
+    return frozenset({kind}) if bool(present.any()) else frozenset()
 
 
 def _object_kinds(values: pd.Series) -> frozenset[str]:
