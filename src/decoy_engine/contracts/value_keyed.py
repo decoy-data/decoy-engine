@@ -376,3 +376,22 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
                         "pool_size": col.pool_size,
                     },
                 )
+
+
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
+
+
+def category_label_kind(labels: Iterable[Any]) -> str | None:
+    """`"str"`, `"int"` or `"float"` when every label is of that one kind, else None.
+
+    The one allowlist for a categorical rule's labels, read by the compile check and by the
+    runtime validation on every route. A bool is not an int, an int must fit int64, and a mixed
+    list has no kind, so no later step builds a column from labels of two types."""
+    items = list(labels)
+    if items and all(type(v) is str for v in items):
+        return "str"
+    if items and all(type(v) is int and _INT64_MIN <= v <= _INT64_MAX for v in items):
+        return "int"
+    if items and all(type(v) is float for v in items):
+        return "float"
+    return None

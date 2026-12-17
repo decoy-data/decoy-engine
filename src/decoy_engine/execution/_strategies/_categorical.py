@@ -52,8 +52,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import category_label_kind
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -196,16 +198,24 @@ def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | Non
 
     The messages carry the shape and the length only, never a category or a weight value."""
     raw_categories = cfg.get("categories")
-    if raw_categories is not None and not isinstance(raw_categories, (list, tuple)):
+    is_list = isinstance(raw_categories, (list, tuple))
+    if (raw_categories is not None and not is_list) or (
+        is_list and raw_categories and category_label_kind(raw_categories) is None
+    ):
         # Fail closed (Sprint 13 GATE-1 Q4): a string would iterate as characters and silently
-        # corrupt the output. The compile check refuses it first; this is the runtime backstop.
+        # corrupt the output; a list of mixed kinds has no one output type. The compile check
+        # refuses both first; this is the runtime backstop. Only type names are printed.
+        found = (
+            "a list of mixed or unsupported label kinds ("
+            + ", ".join(sorted({type(v).__name__ for v in raw_categories}))
+            + "); use all strings, all integers or all floats"
+            if is_list
+            else f"a {type(raw_categories).__name__}, not a list; provide categories as a list"
+        )
         raise StrategyError(
             code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
             strategy="categorical",
-            message=(
-                f"categorical categories is a {type(raw_categories).__name__}, not a list. "
-                "Provide categories as a list."
-            ),
+            message=f"categorical categories is {found}.",
         )
     categories = list(cfg.get("categories", []))
     if not categories:
@@ -229,6 +239,23 @@ def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | Non
             )
         weights = _admit_weights(weights_raw)
     return categories, weights
+
+
+def category_output_type(categories: Sequence[Any]) -> pa.DataType:
+    """The Arrow type of the masked column: the one mapping from label kind to type that both
+    routes use. `_categorical_config` has already admitted a single kind."""
+    return {"str": pa.string(), "int": pa.int64(), "float": pa.float64()}[
+        str(category_label_kind(categories))
+    ]
+
+
+def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
+    """`picks` as a column value for the frame, typed from the label kind, not inferred: integer
+    labels become a nullable Int64 so a label past 2**53 beside a null stays exact (pandas would
+    infer float64 and round it). String and float labels already infer without loss."""
+    if category_label_kind(categories) == "int":
+        return pd.array(picks, dtype="Int64")
+    return picks
 
 
 def keyed_categorical_picks(
@@ -363,7 +390,7 @@ class CategoricalStrategyHandler:
                 cdf=cdf,
                 namespace=rule_bound_namespace(ctx, plan.namespace),
             )
-            df[column] = picks
+            df[column] = labels_column(picks, categories)
             return df, []
         # Deterministic keys on the canonical source value.
         out = keyed_categorical_picks(
@@ -375,5 +402,5 @@ class CategoricalStrategyHandler:
             cdf=cdf,
         )
 
-        df[column] = out
+        df[column] = labels_column(out, categories)
         return df, []

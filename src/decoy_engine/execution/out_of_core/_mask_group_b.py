@@ -59,6 +59,7 @@ from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._strategies._categorical import (
     _build_cdf,
     _categorical_config,
+    category_output_type,
     keyed_categorical_picks,
 )
 from decoy_engine.execution._strategies._fpe import (
@@ -72,6 +73,7 @@ from decoy_engine.execution._strategies._ner_config import (
     resolve_ner_config,
 )
 from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN, _splice
+from decoy_engine.execution.out_of_core._categorical_native import categorical_source_admitted
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 from decoy_engine.transforms._fpe_checksum import (
     keep_bin_error,
@@ -361,13 +363,12 @@ def categorical_array(
                 message="deterministic categorical requires a namespace.",
             )
 
-        if pa.types.is_floating(values.type):
-            # A valid NaN is a value here, not a missing cell, and the oracle's `isna()` mask
-            # says otherwise for an Arrow-extension float. The compat gate reroutes a float
-            # source (and a plan with no schema lands here), so reaching this is a wiring bug.
+        if not categorical_source_admitted(values.type):
+            # The compat gate declines every source type off the allowlist (and a plan with no
+            # schema lands here), so reaching this is a wiring bug: fail closed.
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_CATEGORICAL_SOURCE_TYPE_DRIFT,
-                message="out-of-core categorical received a floating source (gate should reject).",
+                message="out-of-core categorical received an unadmitted source type.",
             )
         array = values.combine_chunks() if isinstance(values, pa.ChunkedArray) else values
         out = keyed_categorical_picks(
@@ -378,7 +379,7 @@ def categorical_array(
             categories=categories,
             cdf=_build_cdf(weights) if weights is not None else None,
         )
-        return pa.array(out, from_pandas=True)
+        return pa.array(out, type=category_output_type(categories))
     except BaseException:
         del job_seed
         raise
@@ -415,4 +416,4 @@ def group_b_output_type(
         return pa.string()
     # categorical: the masked type is the category values' type.
     categories, _weights = _categorical_config(cfg)
-    return pa.array(categories, from_pandas=True).type
+    return category_output_type(categories)

@@ -64,7 +64,7 @@ def _handler_picks(values: list[Any], cfg: dict[str, Any]) -> list[Any]:
     out, _ = CategoricalStrategyHandler().run(
         pd.DataFrame({"col": values}), "col", _seed(cfg), _Ctx()
     )
-    return out["col"].tolist()
+    return [None if v is pd.NA else v for v in out["col"].tolist()]
 
 
 def _adapter_picks(values: list[Any], cfg: dict[str, Any]) -> list[Any]:
@@ -170,3 +170,120 @@ def test_a_nested_integer_leaf_keeps_its_exact_key_whatever_other_leaves_hold(
     if beside is not None:
         cells.append(json.dumps({"items": [{"k": beside}]}))
     assert _nested_labels(cells)[0] == _PINNED_LABEL
+
+
+# ---- type boundaries: one label allowlist, one output type, one source allowlist ----------------
+
+_MARKER = "PRIVATE_CATEGORY_MARKER"
+
+
+def test_an_integer_label_past_2_53_beside_a_null_stays_exact_on_both_routes() -> None:
+    label = 2**53 + 1
+    cfg = {"categories": [label]}
+    # A single label makes the pick independent of the seed: any rounding is the column's doing.
+    assert _handler_picks(["x", None], cfg) == [label, None]
+    assert _adapter_picks(["x", None], cfg) == [label, None]
+
+
+def test_a_mixed_label_list_is_refused_value_free_on_every_route() -> None:
+    from decoy_engine.execution._errors import StrategyError
+    from decoy_engine.execution.out_of_core._mask import masked_output_type
+
+    cfg = {"categories": [1, _MARKER]}
+    for run in (
+        lambda: _handler_picks(["a"], cfg),
+        lambda: _adapter_picks(["a"], cfg),
+        lambda: masked_output_type(_seed(cfg), pa.string()),
+    ):
+        with pytest.raises(StrategyError) as exc:
+            run()
+        assert exc.value.code == "categorical_categories_not_list"
+        assert _MARKER not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("labels", "kind"),
+    [
+        (["a", "b"], "str"),
+        ([1, 2**63 - 1], "int"),
+        ([1.5, 2.5], "float"),
+        ([1, "a"], None),
+        ([1, 1.5], None),
+        ([True, 2], None),
+        ([2**63], None),
+        ([None, "a"], None),
+        ([], None),
+    ],
+)
+def test_the_label_allowlist(labels: list[Any], kind: str | None) -> None:
+    from decoy_engine.contracts.value_keyed import category_label_kind
+
+    assert category_label_kind(labels) == kind
+
+
+_ADMITTED_SOURCES = [
+    pa.string(),
+    pa.large_string(),
+    pa.int8(),
+    pa.int16(),
+    pa.int32(),
+    pa.int64(),
+    pa.uint8(),
+    pa.uint16(),
+    pa.uint32(),
+    pa.uint64(),
+]
+_DECLINED_SOURCES = [
+    pa.float16(),
+    pa.float32(),
+    pa.float64(),
+    pa.dictionary(pa.int8(), pa.string()),
+    pa.decimal128(10, 2),
+    pa.binary(),
+    pa.large_binary(),
+    pa.bool_(),
+    pa.date32(),
+    pa.timestamp("us"),
+    pa.time64("us"),
+    pa.duration("us"),
+    pa.null(),
+    pa.list_(pa.string()),
+    pa.struct([("a", pa.string())]),
+]
+
+
+def _node_gate(source_type: pa.DataType) -> Any:
+    from types import SimpleNamespace
+
+    from decoy_engine.execution.out_of_core._categorical_native import categorical_source_rejection
+
+    node = SimpleNamespace(table="t", columns=("c",))
+    return categorical_source_rejection(node, {("t", "c"): source_type}, deterministic=True)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("typ", _ADMITTED_SOURCES, ids=str)
+def test_the_source_allowlist_admits_text_and_plain_integers(typ: pa.DataType) -> None:
+    assert _node_gate(typ) is None
+
+
+@pytest.mark.parametrize("typ", _DECLINED_SOURCES, ids=str)
+def test_every_source_type_off_the_allowlist_is_declined_and_the_adapter_refuses_it(
+    typ: pa.DataType,
+) -> None:
+    rejection = _node_gate(typ)
+    assert rejection is not None
+    assert rejection.code == "out_of_core_strategy_unsupported"
+    with pytest.raises(ExecutionError) as exc:
+        categorical_array(
+            pa.nulls(2, typ), job_seed=MK, namespace=NS, deterministic=True, cfg=_UNIFORM
+        )
+    assert exc.value.code == "out_of_core_categorical_source_type_drift"
+
+
+def test_a_dictionary_source_with_a_null_entry_is_declined_not_crashed() -> None:
+    encoded = pa.DictionaryArray.from_arrays(
+        pa.array([0, 1], type=pa.int8()), pa.array(["x", None])
+    )
+    assert _node_gate(encoded.type) is not None
+    with pytest.raises(ExecutionError):
+        categorical_array(encoded, job_seed=MK, namespace=NS, deterministic=True, cfg=_UNIFORM)

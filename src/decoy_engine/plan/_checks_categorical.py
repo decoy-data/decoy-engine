@@ -33,6 +33,7 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine.contracts.value_keyed import category_label_kind
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
@@ -113,6 +114,20 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
                 # Value-free: the refusal names the position and the kind of value, never the value.
                 refusal = config_refusal(
                     at_categories, Problem.WRONG_TYPE, expected=Expected.LIST, got=categories
+                )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
+
+            if (
+                isinstance(categories, (list, tuple))
+                and categories
+                and category_label_kind(categories) is None
+            ):
+                # One allowlist (`category_label_kind`): all strings, all integers or all floats.
+                refusal = config_refusal(
+                    at_categories,
+                    Problem.WRONG_TYPE,
+                    expected=Expected.LIST,
+                    hint="Labels must be all strings, all integers (int64) or all floats",
                 )
                 raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
 

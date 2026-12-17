@@ -283,3 +283,16 @@ class TestCategoriesRefusalIsValueFree:
         assert exc.value.code == "categorical_categories_not_list"
         assert "str" in str(exc.value)
         assert "SENTINEL" not in str(exc.value)
+
+    @pytest.mark.parametrize("form", ["top_level", "single_child", "rule"])
+    def test_a_mixed_label_list_is_refused_value_free_at_compile(self, form: str) -> None:
+        labels = [1, "PRIVATE_CATEGORY_MARKER"]
+        if form == "top_level":
+            cfg = _config("categorical", {"categories": labels})
+        else:
+            child = {"strategy": "categorical", "strategy_config": {"categories": labels}}
+            cfg = _nested(child, rules=form == "rule")
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(cfg)
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "PRIVATE_CATEGORY_MARKER" not in str(exc.value)
