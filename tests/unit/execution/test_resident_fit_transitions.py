@@ -151,7 +151,11 @@ def test_at_c16_a_lazy_table_the_executor_reads_whole_is_refused_before_it_is_re
 ) -> None:
     """The route-time half: priced at its full bound in `decide_route`, before the executor's
     `resolve_resident_sources` reads it."""
-    cfg, lazy = _declared_job(tmp_path)
+    # No declared cast and no transform: nothing reshapes the table, so its footer bytes are held
+    # whole with the run and priced at the route.
+    table = pa.table({"s": [f"value-{i % 9}" for i in range(ROWS)]})
+    cfg = tk.single_table_config(tmp_path, table)
+    lazy = LazySource(Path(cfg["sources"]["t"]["path"]))
     resolved: list[str] = []
     monkeypatch.setattr(
         full_frame._psrc, "resolve_resident_sources", lambda *a, **k: resolved.append("resolve")
@@ -404,7 +408,6 @@ def test_at_c20c_a_pandas_copy_that_shares_the_input_buffers_is_not_charged(
 
 def test_at_c20c_a_binary_column_the_frame_reuses_is_not_charged(tmp_path: Path) -> None:
     """Only an exact int is charged: 4,096 one-byte values fit a 30,000 ceiling."""
-    from types import SimpleNamespace
 
     rows = 4096
     frame = pd.DataFrame({"b": pd.array([b"x"] * rows, dtype=pd.ArrowDtype(pa.binary()))})
@@ -479,15 +482,8 @@ def test_at_c20_a_bound_under_the_admission_ceiling_leaves_the_verdict_alone(
     cfg, table = _transform_job(tmp_path)
     _ceiling(monkeypatch, _lb(table) * 20)
     _static(monkeypatch)
-    assert (
-        rf.check_pre_transform(
-            cfg, {"t": table}, SimpleNamespace(edges=[]), "auto", kill_ceiling_bytes=_lb(table) * 20
-        )
-        is None
-    )
     run_pipeline(cfg, {"t": table}, **FULL_FRAME_KW)
-    # A caller table is never proven resident, so the run itself is unverified.
-    assert routed[-1][0].resident_fit.verdict == "UNKNOWN"
+    assert routed[-1][0].resident_fit.verdict == "FIT"
 
 
 def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(

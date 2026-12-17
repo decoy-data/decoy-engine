@@ -74,13 +74,13 @@ def test_a_caller_spec_keeps_its_reread_in_the_floor() -> None:
     assert lower_bound_bytes([caller_table_spec(table, exact_ints={"v"})]) == 100 * 9
 
 
-def test_full_frame_pricing_adds_no_input_for_a_caller_table_and_is_incomplete(
+def test_full_frame_pricing_adds_no_input_for_a_caller_table_and_stays_complete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _select_v(monkeypatch)
     table = pa.table({"v": pa.array(range(100), pa.int64())})
     priced = rf._priced_tables(_ctx({"t": table}), ("t",))
-    assert priced.complete is False
+    assert priced.complete is True  # the estimate is exact; only the floor term is 0
     assert input_bytes(priced.specs) == 0
     assert lower_bound_bytes(priced.specs) == 100 * 9  # the reread only
 

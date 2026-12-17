@@ -411,10 +411,11 @@ class _PricedTables:
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
     """A size spec per table proven held with the others; any other table adds 0 bytes and marks
-    the set incomplete. A caller table adds no input bytes (its buffers may be mapped or shared,
-    so their size proves nothing) and so is always incomplete; its reread is charged where the
-    conversion shape is proven. A lazy table is priced from its footer with no reread term:
-    nothing is read, and the reread is charged only where the selector sees the real table."""
+    the set incomplete. A caller table adds no input bytes to the floor (its buffers may be mapped
+    or shared, so their size proves no residency); its reread is charged where the conversion
+    shape is proven. Its static estimate comes from the profile and stays exact, so it is still a
+    complete table. A lazy table is priced from its footer with no reread term: nothing is read,
+    and the reread is charged only where the selector sees the real table."""
     # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
@@ -425,7 +426,6 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         if isinstance(source, pa.Table):
             selected = lossless.for_table(name, source) if proven else ()
             specs.append(caller_table_spec(source, exact_ints=selected))
-            complete = False
         elif isinstance(source, LazySource) and input_held_whole(ctx, name, source):
             facts = footer_facts_or_none(source)
             if facts is None:
