@@ -305,3 +305,90 @@ def test_the_output_type_comes_from_the_label_kind_even_when_every_row_is_null(
     )
     assert got.type == typ
     assert masked_output_type(_seed(cfg), pa.string()) == typ
+
+
+def _all_null_types(labels: list[Any]) -> dict[str, pa.DataType]:
+    from types import SimpleNamespace
+
+    from decoy_engine.execution._chunked import concat_masked_chunks
+    from decoy_engine.execution.out_of_core._categorical_native import (
+        CategoricalColumnDecision,
+        NativeCategorical,
+        native_categorical_array,
+    )
+
+    cfg = {"categories": labels}
+    source = pa.array([None, None], pa.string())
+
+    def frame_type() -> pa.DataType:
+        frame, _ = CategoricalStrategyHandler().run(
+            pd.DataFrame({"c": source.to_pylist()}), "c", _seed(cfg), _Ctx()
+        )
+        return pa.Table.from_pandas(frame, preserve_index=False).field("c").type
+
+    chunk = pa.Table.from_pandas(
+        CategoricalStrategyHandler().run(
+            pd.DataFrame({"c": source.to_pylist()}), "c", _seed(cfg), _Ctx()
+        )[0],
+        preserve_index=False,
+    )
+    decision = CategoricalColumnDecision(
+        "t",
+        "c",
+        "rust",
+        None,
+        pa.string(),
+        SimpleNamespace(categories=labels),  # type: ignore[arg-type]
+    )
+    native = NativeCategorical(SimpleNamespace(kernel=None, native_threads=None), decision)  # type: ignore[arg-type]
+    return {
+        "whole_frame": frame_type(),
+        "chunked": concat_masked_chunks([chunk, chunk], table="t").field("c").type,
+        "python_adapter": categorical_array(
+            source, job_seed=MK, namespace=NS, deterministic=True, cfg=cfg
+        ).type,
+        "native_fast_path": native_categorical_array(
+            source, native=native, mask_key=MK, namespace=NS
+        ).type,
+    }
+
+
+@pytest.mark.parametrize(
+    ("labels", "typ"),
+    [(["x"], pa.string()), ([1.5], pa.float64()), ([7], pa.int64())],
+    ids=["str", "float", "int"],
+)
+def test_an_all_null_column_has_the_label_kind_type_on_every_route(
+    labels: list[Any], typ: pa.DataType
+) -> None:
+    assert _all_null_types(labels) == dict.fromkeys(
+        ("whole_frame", "chunked", "python_adapter", "native_fast_path"), typ
+    )
+
+
+def _gated(tmp_path: Any, labels: list[Any], source: list[Any]) -> Any:
+    from tests.unit.execution.test_gated_string_on_numeric import _run
+
+    rule = {
+        "name": "c",
+        "strategy": "categorical",
+        "namespace": "ns",
+        "deterministic": True,
+        "when": "c == 'picked'",
+        "provider_config": {"categories": labels},
+    }
+    return _run(tmp_path, pa.table({"c": source}), rule)
+
+
+def test_a_gated_label_of_another_kind_than_the_kept_source_values_is_refused_value_free(
+    tmp_path: Any,
+) -> None:
+    with pytest.raises(Exception) as exc:
+        _gated(tmp_path, [7], ["picked", "PRIVATE_SOURCE_MARKER"])
+    assert getattr(exc.value, "code", None) == "gated_string_output_on_numeric_unsupported"
+    assert "PRIVATE_SOURCE_MARKER" not in str(exc.value)
+
+
+def test_a_gated_label_of_the_source_kind_still_runs(tmp_path: Any) -> None:
+    out = _gated(tmp_path, ["X"], ["picked", "kept"])
+    assert out.column("c").to_pylist() == ["X", "kept"]

@@ -244,7 +244,7 @@ def compile_plan(
     check_top_code_config(config)
     check_bucket_perturb_config(config, column_shapes)
     # Rows 24-26 (silent-passthrough leaks), then the required strategy settings.
-    check_categorical_categories(config)
+    check_categorical_categories(config, column_shapes)
     check_fpe_charset_config(config)
     check_faker_requires_provider(config)
     check_required_strategy_settings(config, sources=sources, shapes=column_shapes)
@@ -559,7 +559,7 @@ def run_config_only_checks(
     check_bucket_perturb_config(config, config_shapes)
     # Rows 24-26 (categorical shape, fpe charset, faker provider) and the required strategy
     # settings: config-only, so safe for decoy validate.
-    check_categorical_categories(config)
+    check_categorical_categories(config, config_shapes)
     check_fpe_charset_config(config)
     check_faker_requires_provider(config)
     check_required_strategy_settings(config, sources=NO_SOURCES)

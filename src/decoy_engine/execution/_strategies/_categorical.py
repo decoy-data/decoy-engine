@@ -250,9 +250,14 @@ def category_output_type(categories: Sequence[Any]) -> pa.DataType:
 
 
 def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
-    """`picks` as a column value for the frame, typed from the label kind, not inferred: integer
-    labels become a nullable Int64 so a label past 2**53 beside a null stays exact (pandas would
-    infer float64 and round it). String and float labels already infer without loss."""
+    """`picks` as a column value for the frame, typed from the label kind, never inferred.
+
+    Integer labels become a nullable Int64 so a label past 2**53 beside a null stays exact. A
+    column with no label at all (every row null) is built with the label kind's Arrow type, so
+    it leaves the frame as that type and not as Arrow `null`. String and float labels with a
+    value already infer without loss."""
+    if all(v is None for v in picks):
+        return pd.array(picks, dtype=pd.ArrowDtype(category_output_type(categories)))
     if category_label_kind(categories) == "int":
         return pd.array(picks, dtype="Int64")
     return picks

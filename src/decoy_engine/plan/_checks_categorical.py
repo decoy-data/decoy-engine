@@ -33,12 +33,49 @@ from decoy_engine._config_text import (
     config_root_position,
 )
 from decoy_engine._error_base import raise_bare
+from decoy_engine.contracts.column_shape import ColumnShape, ColumnShapes
 from decoy_engine.contracts.value_keyed import category_label_kind
 from decoy_engine.plan._errors import refusal_error
 from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
+_SHAPE_KIND = {ColumnShape.TEXT: "str", ColumnShape.INTEGER: "int", ColumnShape.FLOAT: "float"}
 
-def check_categorical_categories(config: dict[str, Any]) -> None:
+
+def _check_gated_label_kind(
+    col_entry: dict[str, Any],
+    pc: dict[str, Any],
+    categories: Any,
+    shapes: ColumnShapes | None,
+    table_name: Any,
+    col_name: Any,
+) -> None:
+    """Under a `when`, rows the gate leaves keep their source values beside the labels, so the
+    label kind must be the source column's kind. Refused here when the source kind is known;
+    the gate's write-back refuses the same mix at run time when it is not."""
+    if not col_entry.get("when") or shapes is None:
+        return
+    if not isinstance(categories, (list, tuple)) or not categories:
+        return
+    source_kind = _SHAPE_KIND.get(shapes.get((str(table_name), str(col_name)), ColumnShape.UNKNOWN))
+    label_kind = category_label_kind(categories)
+    if source_kind is None or label_kind is None or source_kind == label_kind:
+        return
+    refusal = config_refusal(
+        config_root_position(
+            "tables", Name(table_name), "columns", Name(col_name), "provider_config", "categories"
+        ),
+        Problem.MISMATCH,
+        hint=(
+            f"Under 'when' the labels must be of the source column's kind "
+            f"(source is {source_kind}, labels are {label_kind})"
+        ),
+    )
+    raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
+
+
+def check_categorical_categories(
+    config: dict[str, Any], shapes: ColumnShapes | None = None
+) -> None:
     """Reject categorical (mask) columns whose categories cannot be parsed as a list.
 
     Compile-check ownership table row #24 (Sprint 13 / coercion-13 S3,
@@ -130,6 +167,8 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
                     hint="Labels must be all strings, all integers (int64) or all floats",
                 )
                 raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
+
+            _check_gated_label_kind(col_entry, pc, categories, shapes, table_name, col_name)
 
             if categories is None or len(categories) == 0:
                 refusal = config_refusal(
