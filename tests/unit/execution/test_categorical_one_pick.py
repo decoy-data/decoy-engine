@@ -287,3 +287,21 @@ def test_a_dictionary_source_with_a_null_entry_is_declined_not_crashed() -> None
     assert _node_gate(encoded.type) is not None
     with pytest.raises(ExecutionError):
         categorical_array(encoded, job_seed=MK, namespace=NS, deterministic=True, cfg=_UNIFORM)
+
+
+@pytest.mark.parametrize(
+    ("labels", "typ"),
+    [(["a"], pa.string()), ([7], pa.int64()), ([1.5], pa.float64())],
+    ids=["str", "int", "float"],
+)
+def test_the_output_type_comes_from_the_label_kind_even_when_every_row_is_null(
+    labels: list[Any], typ: pa.DataType
+) -> None:
+    from decoy_engine.execution.out_of_core._mask import masked_output_type
+
+    cfg = {"categories": labels}
+    got = categorical_array(
+        pa.array([None, None], pa.string()), job_seed=MK, namespace=NS, deterministic=True, cfg=cfg
+    )
+    assert got.type == typ
+    assert masked_output_type(_seed(cfg), pa.string()) == typ
