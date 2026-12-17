@@ -25,6 +25,7 @@ from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     caller_table_spec,
+    fit_bound_bytes,
     lazy_spec,
     serial_floor,
 )
@@ -67,6 +68,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     facts = rf.ResidentFitFacts(
         table_count=len(targets),
         lower_bound_bytes=serial_floor(resident, targets),
+        fit_bound_bytes=serial_floor(resident, targets, bound=fit_bound_bytes),
         static_estimate_bytes=None,
         risk_columns=False,
         kill_ceiling_bytes=kill,

@@ -29,6 +29,7 @@ from decoy_engine.profile._readers import LazySource
 from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
+from tests.unit.execution._mapped_support import backing_bytes, mapped_slice
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -271,6 +272,29 @@ def test_at_c2_a_probe_never_admits_a_job_whose_lower_bound_is_at_or_above_a(
     block = _fit(_run_caller(table))
     assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
     assert len(probe.calls) == 1
+
+
+def test_a_mapped_caller_slice_is_not_a_fit_but_a_plain_copy_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: _Probe
+) -> None:
+    """A 6-row slice of a 32 MiB mapping, with the admission ceiling below the mapping.
+
+    The refusal floor leaves the backing out, so the run is not refused; the FIT bound counts it,
+    so the run is not granted a fit either. The same two rows in their own buffer do fit."""
+    # Low cardinality: a near-unique column is a risk column, and a risk column never proves a fit.
+    strings = ["a", "b"] * 3
+    values = [1, 2] * 3
+    sliced = pa.table({"s": strings, "n": mapped_slice(tmp_path, "n", values).column("n")})
+    plain = pa.table({"s": strings, "n": pa.array(values, pa.int64())})
+    kill = 24 << 20
+    assert backing_bytes(sliced) > rf.admission_ceiling_bytes(kill)
+    _ceiling(monkeypatch, kill)
+    _static(monkeypatch, 1 << 20)
+    block = _fit(_run_caller(sliced))
+    assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
+    assert block["lower_bound_bytes"] < 1 << 20
+    control = _fit(_run_caller(plain))
+    assert (control["verdict"], control["code"]) == ("FIT", CODE_FITS)
 
 
 def test_at_c5_only_the_full_frame_table_is_priced(

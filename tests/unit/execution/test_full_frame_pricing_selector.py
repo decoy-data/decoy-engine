@@ -19,7 +19,7 @@ import pytest
 from decoy_engine.execution import _fk_keys
 from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.pipeline import _resident_fit as rf
-from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes
+from decoy_engine.execution.pipeline import fit_bound_bytes, lazy_spec, lower_bound_bytes
 from decoy_engine.profile import LazySource
 
 ROWS = 400
@@ -66,6 +66,7 @@ def _verdict(specs: tuple[Any, ...], kill: int) -> str:
     facts = rf.ResidentFitFacts(
         table_count=1,
         lower_bound_bytes=lower_bound_bytes(specs),
+        fit_bound_bytes=fit_bound_bytes(specs),
         static_estimate_bytes=None,
         risk_columns=False,
         kill_ceiling_bytes=kill,

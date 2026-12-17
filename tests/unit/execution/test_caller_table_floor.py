@@ -1,9 +1,9 @@
-"""A caller-held `pa.Table` adds no input bytes to the resident-fit floor.
+"""A caller-held `pa.Table` adds no input bytes to the refusal floor, and all of them to the FIT bound.
 
 The caller's buffers can be a memory map or a small slice of a large allocation, so their size
-proves nothing about what is resident. The floor counts only bytes the engine allocates itself: a
-lazy table it reads, and the pandas copy. A caller table is priced for its pandas reread alone,
-where the conversion shape is proven, and the estimate stays incomplete.
+proves nothing about what is resident: `lower_bound_bytes` leaves them out and counts the pandas
+reread alone, where the conversion shape is proven. A fit needs the opposite error, so
+`fit_bound_bytes` counts every buffer.
 """
 
 from __future__ import annotations
@@ -21,29 +21,19 @@ from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import _sequential_fit as sf
 from decoy_engine.execution.pipeline._resident_bytes import (
     caller_table_spec,
+    fit_bound_bytes,
     input_bytes,
     lower_bound_bytes,
     resident_spec,
 )
 from tests.unit.execution import _sample_run_support as sr
+from tests.unit.execution._mapped_support import backing_bytes, mapped_slice
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
-BACKING_ROWS = 4_000_000  # 32 MiB of int64
 CEILING = 1 << 20  # above the real need, far below the backing size
 EDGES: list[sr.Edge] = [("p", ("id",), "c1", ("pid",)), ("p", ("id",), "c2", ("pid",))]
 KW: dict[str, Any] = {"engine_version": "caller-floor-test", "out_of_core_threshold_rows": 1_000}
-
-
-def _mapped_slice(tmp_path: Path, column: str, values: list[int]) -> pa.Table:
-    """A table of `values` that is the head of a memory-mapped array `BACKING_ROWS` long."""
-    path = tmp_path / f"{column}.arrow"
-    backing = pa.array([*values, *([0] * (BACKING_ROWS - len(values)))], pa.int64())
-    schema = pa.schema([(column, pa.int64())])
-    with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_file(sink, schema) as writer:
-        writer.write_table(pa.table({column: backing}))
-    mapped = pa.ipc.open_file(pa.memory_map(str(path))).read_all()
-    return mapped.slice(0, len(values))
 
 
 def _ctx(sources: dict[str, Any]) -> Any:
@@ -63,10 +53,11 @@ def _select_v(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rf, "ctx_lossless", lambda ctx: LosslessInts({"t": frozenset({"v"})}, {}))
 
 
-def test_a_caller_spec_adds_no_input_bytes() -> None:
+def test_a_caller_spec_adds_no_input_to_the_floor_and_all_of_it_to_the_fit_bound() -> None:
     table = pa.table({"v": pa.array(range(100), pa.int64())})
-    assert input_bytes([resident_spec(table)]) == 800  # an engine-held table keeps its charge
-    assert input_bytes([caller_table_spec(table)]) == 0
+    assert lower_bound_bytes([resident_spec(table)]) == 800  # an engine-held table keeps its charge
+    assert lower_bound_bytes([caller_table_spec(table)]) == 0
+    assert fit_bound_bytes([caller_table_spec(table)]) == 800
 
 
 def test_a_caller_spec_keeps_its_reread_in_the_floor() -> None:
@@ -81,7 +72,8 @@ def test_full_frame_pricing_adds_no_input_for_a_caller_table_and_stays_complete(
     table = pa.table({"v": pa.array(range(100), pa.int64())})
     priced = rf._priced_tables(_ctx({"t": table}), ("t",))
     assert priced.complete is True  # the estimate is exact; only the floor term is 0
-    assert input_bytes(priced.specs) == 0
+    assert input_bytes(priced.specs, count_unproven=False) == 0
+    assert fit_bound_bytes(priced.specs) == 800 + 100 * 9  # the buffer, then the reread
     assert lower_bound_bytes(priced.specs) == 100 * 9  # the reread only
 
 
@@ -105,11 +97,10 @@ def test_a_linked_auto_job_on_a_mapped_slice_does_not_refuse(
     routing_overrides(byte_estimate=False)
     data = {
         "p": pa.table({"id": pa.array([1, 2], pa.int64())}),
-        "c1": _mapped_slice(tmp_path, "pid", [1, 2]),
+        "c1": mapped_slice(tmp_path, "pid", [1, 2]),
         "c2": pa.table({"pid": pa.array([1, 2, 1, 2], pa.int64())}),
     }
-    backing = max(b.size for b in data["c1"].column("pid").chunk(0).buffers() if b)
-    assert backing >= 16 << 20
+    assert backing_bytes(data["c1"]) >= 16 << 20
     cfg, _lazy = sr.build(tmp_path, data, EDGES)
     monkeypatch.setattr(rf, "kill_ceiling", lambda: CEILING)
     result = run_pipeline(cfg, data, **KW)  # would raise FK_SEQUENTIAL_CAPACITY_EXCEEDED

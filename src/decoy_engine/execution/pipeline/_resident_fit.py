@@ -31,6 +31,7 @@ from decoy_engine import fileaccess, reasons
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     caller_table_spec,
+    fit_bound_bytes,
     lazy_spec,
     lower_bound_bytes,
     resident_spec,
@@ -103,11 +104,14 @@ class ResidentFitFacts:
 
     `complete` is false when a table in the resident set could not be priced (a loader table has
     a schema and no row count), so `lower_bound_bytes` is a floor over the priced tables only:
-    enough to refuse, never enough to prove a fit.
+    enough to refuse, never enough to prove a fit. `lower_bound_bytes` can only be too low and
+    gates the refusal; `fit_bound_bytes` counts a caller table's buffers too, can only be too
+    high, and gates both FIT branches. No gatherer may leave it out.
     """
 
     table_count: int
     lower_bound_bytes: int
+    fit_bound_bytes: int
     static_estimate_bytes: int | None
     risk_columns: bool
     kill_ceiling_bytes: int
@@ -124,9 +128,9 @@ def admission_ceiling_bytes(kill_ceiling_bytes: int) -> int:
 def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
     """The one place the ceilings are compared. First match wins:
 
-    1. `LB < A`, the static estimate with its calibration band under `A`, no risk column: fits.
+    1. `FB < A` (the fit bound), the static estimate with its calibration band under `A`, no risk column: fits.
     2. `LB > H`: refused; the input and one pandas copy alone cannot fit.
-    3. A measured probe: fits when `LB < A` and its upper edge is under `A` with no risk column;
+    3. A measured probe: fits when `FB < A` and its upper edge is under `A` with no risk column;
        refused when its estimate clears `H` by the whole calibration band.
     4. Anything else is unverified and runs as before.
 
@@ -146,7 +150,7 @@ def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
     if (
         facts.complete
         and not facts.risk_columns
-        and lb < admit
+        and facts.fit_bound_bytes < admit
         and static is not None
         and static * (1 + band) < admit
     ):
@@ -161,7 +165,7 @@ def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
             facts.complete
             and not facts.probe.uniqueness_risk
             and not facts.risk_columns
-            and lb < admit
+            and facts.fit_bound_bytes < admit
             and measured * (1 + band) < admit
         ):
             return verdict(FIT, reasons.route.NONFK_FULL_FRAME_PROBE_FITS, measured)
@@ -322,10 +326,14 @@ def check_pre_transform(
         for n, t in sources.items()
         if isinstance(t, pa.Table)
     }
-    bound = serial_floor(resident, dict.fromkeys(targets))
+    pending = dict.fromkeys(targets)
+    bound = serial_floor(resident, pending)
+    fit_bound = serial_floor(resident, pending, bound=fit_bound_bytes)
     # No static estimate exists yet. Zero lets the ladder answer `FIT` for a bound under `A`,
     # which here only means "this check constrains nothing".
-    fit = _lower_bound_verdict(bound, kill, len(targets), static_estimate_bytes=0)
+    fit = _lower_bound_verdict(
+        bound, kill, len(targets), static_estimate_bytes=0, fit_bound=fit_bound
+    )
     require_resident_fit(fit)
     return None if fit.verdict == FIT else fit
 
@@ -351,16 +359,23 @@ def check_readback(
 
 
 def _lower_bound_verdict(
-    bound: int, kill: int, table_count: int, *, static_estimate_bytes: int | None = None
+    bound: int,
+    kill: int,
+    table_count: int,
+    *,
+    static_estimate_bytes: int | None = None,
+    fit_bound: int | None = None,
 ) -> ResidentFit:
     """The verdict a lower bound alone can give: refused beyond `H`, else unverified.
 
     Without a static estimate the ladder cannot answer `FIT`, so a bound alone never proves a fit.
+    `fit_bound` is the figure the FIT branches test; it defaults to `bound`.
     """
     return resident_fit_verdict(
         ResidentFitFacts(
             table_count=table_count,
             lower_bound_bytes=bound,
+            fit_bound_bytes=bound if fit_bound is None else fit_bound,
             static_estimate_bytes=static_estimate_bytes,
             risk_columns=False,
             kill_ceiling_bytes=kill,
@@ -390,6 +405,7 @@ def gather_resident_fit(
     facts = ResidentFitFacts(
         table_count=len(names),
         lower_bound_bytes=lower_bound_bytes(specs),
+        fit_bound_bytes=fit_bound_bytes(specs),
         static_estimate_bytes=_static_estimate(ctx, names),
         risk_columns=bool(_risk_columns(ctx, names)),
         kill_ceiling_bytes=kill,
@@ -411,8 +427,8 @@ class _PricedTables:
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
     """A size spec per table proven held with the others; any other table adds 0 bytes and marks
-    the set incomplete. A caller table adds no input bytes to the floor (its buffers may be mapped
-    or shared, so their size proves no residency); its reread is charged where the conversion
+    the set incomplete. A caller table adds no input bytes to the refusal floor (its buffers may be
+    mapped or shared, so their size proves no residency) but counts in the fit bound; its reread is charged where the conversion
     shape is proven. Its static estimate comes from the profile and stays exact, so it is still a
     complete table. A lazy table is priced from its footer with no reread term: nothing is read,
     and the reread is charged only where the selector sees the real table."""

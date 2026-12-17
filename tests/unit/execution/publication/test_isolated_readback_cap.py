@@ -2,8 +2,9 @@
 
 After a child exits, the driver reads every staged table back into its own memory before it
 publishes, with no memory limit of its own. Before each decode it now checks a strict lower
-bound on what it would then hold (the caller's resident sources, the tables already read at
-their measured bytes, this table and the rest at their Parquet footer floor) against the host
+bound on what it would then hold (the tables already read at their measured bytes, this table
+and the rest at their Parquet footer floor; a caller source is reported but never counted, since
+a mapping or a slice proves no residency) against the host
 or cgroup kill ceiling. Only a bound above the ceiling refuses; a run at or under it returns
 what it always did. A memory failure while reading is a coded memory result, not a
 publication failure.
@@ -36,6 +37,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes, resident_spec
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.publication import PublicationRequest
+from tests.unit.execution._mapped_support import backing_bytes, mapped_slice
 from tests.unit.execution.publication._isolated_support import (
     ENGINE_VERSION,
     install_fake_worker,
@@ -203,18 +205,22 @@ def test_a2_measured_bytes_tighten_the_bound_after_a_decode(
     assert result.extra["readback"]["held_bytes"] == m1
 
 
-def test_a3_the_callers_resident_sources_count(
+def test_a3_a_caller_source_is_reported_but_never_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scratch: Path
 ) -> None:
+    """A 2-row slice of a 32 MiB mapping is held, under a 1 MiB ceiling. The mapping says nothing
+    about what is resident, so it is not a floor: the one small staged table decodes and the run
+    completes. The measured figure still shows the backing."""
     entries = [ints("t1", 100)]
-    big = {"t": pa.table({"a": [f"{'y' * 100}{i}" for i in range(2000)]})}
-    ceiling = floor_of(entries) + bytes_of(big) // 2
-    run = Run(tmp_path, monkeypatch, entries, ceiling=ceiling)
-    refused(run.go(held=big, output=False))
-    assert run.decodes.names == []
-    # The outputs alone fit, so it is the sources that tipped it.
-    result = run.go(held={}, output=False)
-    assert result.outcome == "completed" and run.decodes.names == ["t1.parquet"]
+    held = {"t": mapped_slice(tmp_path, "a", [1, 2])}
+    backing = backing_bytes(held["t"])
+    assert backing >= 16 << 20
+    run = Run(tmp_path, monkeypatch, entries, ceiling=1 << 20)
+    result = run.go(held=held, output=False)
+    assert result.outcome == "completed"
+    assert run.decodes.names == ["t1.parquet"]
+    assert result.extra["readback"]["sources_bytes"] >= backing
+    assert result.extra["readback"]["kill_ceiling_bytes"] == 1 << 20
 
 
 def _pub_equal(result: Any, out: Path) -> None:
@@ -231,8 +237,8 @@ def test_a4_a_bound_at_or_under_the_ceiling_runs_and_returns_what_main_does(
 ) -> None:
     t1, t2 = strings("t1", 500, "z" * 20), ints("t2", 700)
     held = sources(job(tmp_path, 3))
-    # The largest bound any check sees: the sources, t1 as read, and t2 at its floor.
-    needed = bytes_of(held) + measured(tmp_path, t1) + floor_of([t2])
+    # The largest bound any check sees: t1 as read and t2 at its floor. The sources add nothing.
+    needed = measured(tmp_path, t1) + floor_of([t2])
     ceiling = needed if variant == "equal" else -(-needed * 10 // 9)
     assert variant == "equal" or 0.85 * ceiling < needed <= ceiling
     run = Run(tmp_path, monkeypatch, [t1, t2], ceiling=ceiling)
@@ -580,12 +586,10 @@ def test_a4_a_streamed_out_of_core_child_reads_back_once_per_table(
     names = list(probe.outputs)
     read = [resident_spec(probe.outputs[n], charge_pandas=False) for n in names]
     last = probe.outputs[names[-1]]
-    # The largest bound any check sees: the caller's sources, every table but the last as read,
-    # and the last one at its footer floor.
-    needed = (
-        bytes_of(held)
-        + lower_bound_bytes(read[:-1])
-        + lower_bound_bytes([lazy_spec(last.num_rows, last.schema, charge_pandas=False)])
+    # The largest bound any check sees: every table but the last as read, and the last one at its
+    # footer floor. The caller's sources add nothing.
+    needed = lower_bound_bytes(read[:-1]) + lower_bound_bytes(
+        [lazy_spec(last.num_rows, last.schema, charge_pandas=False)]
     )
     ceiling = needed if variant == "equal" else -(-needed * 10 // 9)
     monkeypatch.setattr(f"{COMMIT}.kill_ceiling", lambda: ceiling)

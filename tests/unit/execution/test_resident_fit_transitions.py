@@ -32,6 +32,7 @@ from tests.acceptance._f06_support import ISO_DATE, column, config, validate
 from tests.parity import _f2_mixed_support as mixed
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _transform_testkit as tk
+from tests.unit.execution._mapped_support import backing_bytes, mapped_slice
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -362,7 +363,8 @@ def test_at_c20_a_resident_table_whose_transform_copy_cannot_fit_is_refused_firs
 ) -> None:
     cfg, table = _transform_job(tmp_path)
     needed_bytes = _lb(table)
-    assert _transform_spec(table).resident_input_bytes == 0  # only the reread can refuse
+    assert needed_bytes == lower_bound_bytes([_transform_spec(table)])  # only the reread refuses
+    assert rb.input_bytes([_transform_spec(table)], count_unproven=False) == 0
     _ceiling(monkeypatch, needed_bytes - 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(cfg, {"t": table}, **KW)
@@ -484,6 +486,28 @@ def test_at_c20_a_bound_under_the_admission_ceiling_leaves_the_verdict_alone(
     _static(monkeypatch)
     run_pipeline(cfg, {"t": table}, **FULL_FRAME_KW)
     assert routed[-1][0].resident_fit.verdict == "FIT"
+
+
+def test_at_c20_a_mapped_caller_slice_is_capped_unverified_and_never_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 2-row slice of a 32 MiB mapping under a 1 MiB ceiling. The refusal floor leaves the
+    backing out, so nothing raises; the FIT bound counts it, so the check does not answer
+    `None` (it constrains nothing) but caps the verdict at `UNKNOWN`."""
+    sliced = pa.table({"s": ["a", "b"], "n": mapped_slice(tmp_path, "n", [1, 2]).column("n")})
+    cfg = tk.single_table_config(
+        tmp_path,
+        sliced,
+        transforms=[{"op": "limit", "n": 1}],
+        columns=[{"name": "s", "strategy": "redact"}],
+    )
+    assert backing_bytes(sliced) >= 16 << 20
+    fit = rf.check_pre_transform(
+        cfg, {"t": sliced}, SimpleNamespace(edges=[]), "auto", kill_ceiling_bytes=1 << 20
+    )
+    assert fit is not None
+    assert (fit.verdict, fit.code) == ("UNKNOWN", CODE_UNVERIFIED)
+    assert fit.lower_bound_bytes < 1 << 20
 
 
 def test_at_c20_a_forced_mode_or_a_foreign_key_job_is_not_priced(

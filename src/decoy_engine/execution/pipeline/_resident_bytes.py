@@ -1,9 +1,11 @@
 """Byte pricing for the resident-fit decision: `TableBytesSpec` facts and the strict lower bound.
 
-`lower_bound_bytes` is the one formula: `input_bytes + pandas_bytes` over the table facts a caller
-supplies (an in-memory table, or a row count and a schema from a Parquet footer). It is pure: no
-file is opened, no lazy source read, no host memory detected and no probe run. Every term is a
-floor, so the sum is a bound the real peak cannot undercut.
+`lower_bound_bytes` and `fit_bound_bytes` are the two formulas: `input_bytes + pandas_bytes` over
+the table facts a caller supplies (an in-memory table, or a row count and a schema from a Parquet
+footer). Both are pure: no file is opened, no lazy source read, no host memory detected and no
+probe run. They differ only in a caller-held table's input. `lower_bound_bytes` leaves it out, so
+the real peak cannot undercut it (it can refuse). `fit_bound_bytes` counts it, so the real peak
+cannot exceed the input term (it can grant a fit).
 
 The floor counts only allocations the converter is proven to make: the exact-int reread.
 Everything else is unverified and gets the notice. pandas can hand back a zero-copy view of an
@@ -15,7 +17,7 @@ array (values plus a one-byte mask), so it is the one pandas term.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 import pyarrow as pa
@@ -36,7 +38,10 @@ class TableBytesSpec:
     counted once. `charge_pandas` is false for a table the run holds but never converts to pandas
     (a generated table in a mixed job). `exact_ints` are the integer columns the conversion
     rereads as exact nullable integers (values plus a one-byte mask): the only pandas allocation
-    the floor charges.
+    the floor charges. `input_proven` is false for a caller-held table: its buffers can be a
+    memory map or a small slice of a large allocation, so their size is a ceiling on what is
+    resident, never a floor. `lower_bound_bytes` skips an unproven table's input; `fit_bound_bytes`
+    counts it.
     """
 
     rows: int
@@ -45,6 +50,7 @@ class TableBytesSpec:
     charge_pandas: bool = True
     buffer_ranges: tuple[tuple[int, int], ...] = dataclasses.field(default=(), compare=False)
     exact_ints: frozenset[str] = frozenset()
+    input_proven: bool = True
 
 
 def resident_spec(
@@ -68,20 +74,15 @@ def resident_spec(
 def caller_table_spec(
     table: pa.Table, *, charge_pandas: bool = True, exact_ints: Collection[str] = ()
 ) -> TableBytesSpec:
-    """A caller-held table: its pandas reread is a term, its input bytes are not.
+    """A caller-held table: the same facts as `resident_spec`, with `input_proven=False`.
 
-    The caller's buffers can be a memory map or a small slice of a large allocation, so their
-    size says nothing about what is resident. Only bytes the engine allocates itself (a lazy
-    table it reads, a pandas copy) are a proven floor, so this spec adds 0 input bytes. The one
-    place a caller table's size is left out of the floor.
+    The refusal floor (`lower_bound_bytes`) leaves its input out, since a memory map or a small
+    slice of a large allocation says nothing about what is resident. The FIT bound
+    (`fit_bound_bytes`) counts it, since an upper figure is safe for a gate that grants a fit.
     """
-    selected = frozenset(exact_int_targets(table.schema, exact_ints))
-    return TableBytesSpec(
-        rows=table.num_rows,
-        schema=table.schema,
-        resident_input_bytes=0,
-        charge_pandas=charge_pandas,
-        exact_ints=selected,
+    return dataclasses.replace(
+        resident_spec(table, charge_pandas=charge_pandas, exact_ints=exact_ints),
+        input_proven=False,
     )
 
 
@@ -132,15 +133,18 @@ def lazy_spec(
     return TableBytesSpec(rows=rows, schema=schema, charge_pandas=charge_pandas)
 
 
-def input_bytes(specs: Iterable[TableBytesSpec]) -> int:
+def input_bytes(specs: Iterable[TableBytesSpec], *, count_unproven: bool = True) -> int:
     """Lazy tables from rows and schema; resident tables by the union of their buffer ranges.
 
     Tables read from one source or sliced from one allocation share bytes, so summing each table
-    alone would count them twice and break the lower bound.
+    alone would count them twice and break the lower bound. A table with `input_proven=False`
+    adds nothing unless `count_unproven`.
     """
     total = 0
     ranges: list[tuple[int, int]] = []
     for s in specs:
+        if not (s.input_proven or count_unproven):
+            continue
         if s.resident_input_bytes is None:
             total += _lazy_input_bytes(s.rows, s.schema)
         elif s.buffer_ranges:
@@ -164,26 +168,39 @@ def pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
     )
 
 
-def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
-    """`input_bytes + pandas_bytes` over `specs`. The one formula; callers do not re-derive it."""
+def _bound(specs: Iterable[TableBytesSpec], *, count_unproven: bool) -> int:
     materialized = tuple(specs)
-    return input_bytes(materialized) + pandas_bytes(materialized)
+    return input_bytes(materialized, count_unproven=count_unproven) + pandas_bytes(materialized)
+
+
+def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
+    """The refusal floor: only bytes proven resident. A caller table's input is left out, so
+    the figure can only be too low. Gates that refuse use this formula."""
+    return _bound(specs, count_unproven=False)
+
+
+def fit_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
+    """The FIT bound: every input counts, a caller table's buffers included, so the figure can
+    only be too high. Gates that grant a fit use this formula."""
+    return _bound(specs, count_unproven=True)
 
 
 def serial_floor(
     resident: Mapping[str, TableBytesSpec],
     targets: Mapping[str, TableBytesSpec | None],
+    bound: Callable[[Iterable[TableBytesSpec]], int] = lower_bound_bytes,
 ) -> int:
     """The peak of a serial loop that holds every resident input and one table's pandas copy.
 
     `resident` are the tables held for the whole run, priced as input only. Each target is
     converted in turn: a resident target is charged its own pandas copy, a target absent from
     `resident` (a lazy table) adds its given spec. The floor is the largest of those peaks, or
-    the resident input alone when there is no target.
+    the resident input alone when there is no target. `bound` is the formula that prices each
+    peak: `lower_bound_bytes` to refuse, `fit_bound_bytes` to grant a fit.
     """
     held = tuple(dataclasses.replace(s, charge_pandas=False) for s in resident.values())
     peaks = [
-        lower_bound_bytes(
+        bound(
             (
                 *(
                     dataclasses.replace(spec, charge_pandas=True) if name == target else spec
@@ -194,7 +211,7 @@ def serial_floor(
         )
         for target, lazy in targets.items()
     ]
-    return max(peaks, default=lower_bound_bytes(held))
+    return max(peaks, default=bound(held))
 
 
 def _lazy_input_bytes(rows: int, schema: pa.Schema) -> int:
