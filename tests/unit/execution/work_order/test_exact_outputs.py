@@ -362,3 +362,17 @@ def test_a_32_bit_offset_column_at_the_byte_limit_records_nothing(
 )
 def test_writes_whole_column_reads_the_gate_and_the_nesting(ctx: Any, want: bool) -> None:
     assert exact_outputs.writes_whole_column(ctx) is want
+
+
+@pytest.mark.parametrize(
+    ("ctx", "want"),
+    [
+        (SimpleNamespace(nested_outer_column=""), False),
+        (SimpleNamespace(nested_outer_column="outer"), True),
+        (SimpleNamespace(gate_positions=np.array([0]), nested_outer_column=""), False),
+        (SimpleNamespace(), False),
+    ],
+    ids=["whole", "nested", "gated", "bare"],
+)
+def test_is_nested_child_reads_only_the_nesting(ctx: Any, want: bool) -> None:
+    assert exact_outputs.is_nested_child(ctx) is want

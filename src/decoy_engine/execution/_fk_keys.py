@@ -398,7 +398,8 @@ def lossless_int_columns(
     for node in nodes:
         seed = node.plan_slice
         if isinstance(seed, ColumnSeed) and isinstance(seed.when, str):
-            when_read.setdefault(node.table, set()).update(_writer_output_columns(node))
+            read = when_read.setdefault(node.table, set())
+            read |= set(_writer_output_columns(node))
     return LosslessInts(
         {t: frozenset(c) for t, c in exact.items()}, {t: frozenset(c) for t, c in when_read.items()}
     )
@@ -436,7 +437,7 @@ def lossless_int_columns_from_config(
         if isinstance(entry.get("when"), str) and "name" in entry:
             written = handler_written_columns([entry], registry or get_default_registry())
             # An entry whose outputs cannot be named may write any column: guard them all.
-            when_read.update(source.column_names if written is None else written)
+            when_read |= set(source.column_names if written is None else written)
             when_read.add(entry["name"])
     return LosslessInts({table: frozenset(exact)}, {table: frozenset(when_read)}).for_table(
         table, source

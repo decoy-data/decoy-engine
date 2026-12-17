@@ -401,6 +401,12 @@ class TestProofDecidesTheTarget:
         assert exc.value.code == "gated_string_output_on_numeric_unsupported"
         assert "7.5" not in str(exc.value)
 
+    def test_whole_floats_beside_retained_integers_keep_the_integer_column(self) -> None:
+        current = pd.Series(pd.array([3, None, 2**53 + 1, 5], dtype="Int64"))
+        out = _write(current, [float("nan"), 128.0], [1, 3], 4)
+        assert pa.array(out).type == pa.int64()
+        assert pa.array(out).to_pylist() == [3, None, 2**53 + 1, 128]
+
     def test_an_out_of_range_value_refuses_value_free(self) -> None:
         big = 2**70
         with pytest.raises(ExecutionError) as exc:
@@ -412,3 +418,69 @@ class TestProofDecidesTheTarget:
         got = _gated_string_guard._targets(pa.decimal256(40, 0), pa.decimal128(1, 0))
         assert got[:2] == (pa.decimal256(40, 0), pa.decimal128(1, 0))
         assert _gated_string_guard._targets(pa.int64(), pa.int64()) == (pa.int64(),)
+        assert _gated_string_guard._targets(pa.float32(), pa.int64()) == (
+            pa.float32(),
+            pa.float64(),
+        )
+        assert _gated_string_guard._targets(pa.list_(pa.int64()), pa.list_(pa.string())) == ()
+
+    def test_float32_takes_an_integer_only_float64_holds(self, tmp_path: Path) -> None:
+        col = {
+            "name": "c",
+            "strategy": "redact",
+            "when": "g <= 2",
+            "provider_config": {"redact_with": 16777217},
+        }
+        out = _run_col(tmp_path, pa.array([0.5, None, 1.5], pa.float32()), col)
+        assert out.type == pa.float64()
+        assert out.to_pylist() == [16777217.0, None, 1.5]
+
+    def test_float32_keeps_its_type_when_the_integer_fits(self, tmp_path: Path) -> None:
+        col = {
+            "name": "c",
+            "strategy": "redact",
+            "when": "g <= 2",
+            "provider_config": {"redact_with": 7},
+        }
+        out = _run_col(tmp_path, pa.array([0.5, None, 1.5], pa.float32()), col)
+        assert out.type == pa.float32()
+
+    def test_a_decimal_fraction_beside_a_40_digit_decimal_widens(self, tmp_path: Path) -> None:
+        from decimal import Decimal
+
+        wide = Decimal("9" * 40)
+        values = pa.array([Decimal(1), wide], pa.decimal256(40, 0))
+        out = _run_col(tmp_path, values, _formula_col("value / 2", "g == 1"))
+        assert out.type == pa.decimal256(41, 1)
+        assert out.to_pylist() == [Decimal("0.5"), wide]
+
+    def test_a_list_never_changes_its_inner_kind(self, tmp_path: Path) -> None:
+        values = pa.array([[1], [2]], pa.list_(pa.int64()))
+        with pytest.raises(ExecutionError) as exc:
+            _run_col(tmp_path, values, _formula_col("['7']", "g == 1"))
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+        assert "7" not in str(exc.value)
+        assert exc.value.__cause__ is None
+        assert exc.value.__context__ is None
+
+    def test_a_list_of_a_narrower_integer_is_kept(self) -> None:
+        current = pd.Series(
+            pd.arrays.ArrowExtensionArray(pa.array([[1], [2]], pa.list_(pa.int32())))
+        )
+        produced = pd.Series([[7]], dtype=object)
+        out = gated_column(
+            current,
+            produced,
+            np.array([0], dtype=np.int64),
+            2,
+            table="t",
+            column="c",
+            strategy="formula",
+        )
+        assert pa.array(out).type == pa.list_(pa.int32())
+        assert pa.array(out).to_pylist() == [[7], [2]]
+
+    def test_a_struct_never_renames_a_field(self) -> None:
+        a = pa.struct([("a", pa.int64())])
+        b = pa.struct([("b", pa.int64())])
+        assert _gated_string_guard._targets(a, b) == ()

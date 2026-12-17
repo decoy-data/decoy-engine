@@ -197,18 +197,18 @@ def test_at10_every_output_reads_back_through_parquet(
     assert back.schema.field("c").type == want
 
 
-# AT-14 a gated shuffle keeps today's path
+# AT-14 a gated shuffle writes the retained integer type
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_at14_a_gated_shuffle_is_unchanged(route: str) -> None:
+def test_at14_a_gated_shuffle_keeps_the_integer_type(route: str) -> None:
     out = sup.run(sup.gated_job(), route).outputs["T"]
     assert str(out.schema.field("c").type) == PIN_GATED_TYPE
     assert [repr(v) for v in out.column("c").to_pylist()] == PIN_GATED_VALUES
 
 
-PIN_GATED_TYPE = "double"
-PIN_GATED_VALUES = ["9007199254740992.0", "11.0", "None", "17.0", "7.0", "5.0", "19.0", "13.0"]
+PIN_GATED_TYPE = "int64"
+PIN_GATED_VALUES = ["9007199254740993", "11", "None", "17", "7", "5", "19", "13"]
 
 
 # AT-19 a dictionary keeps today's path

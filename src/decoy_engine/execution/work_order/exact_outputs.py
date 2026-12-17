@@ -154,12 +154,15 @@ class ExactOutputs:
             del self._outputs[key]
 
 
+def is_nested_child(ctx: object) -> bool:
+    """Whether `ctx` is a nested child call: it writes JSON leaves, not the outer column."""
+    return bool(getattr(ctx, "nested_outer_column", ""))
+
+
 def writes_whole_column(ctx: object) -> bool:
     """Whether `ctx` is a plain whole-column call. A gated copy covers only the selected rows,
     and a nested child is not the outer column. A hand-built context with neither field is whole."""
-    return getattr(ctx, "gate_positions", None) is None and not getattr(
-        ctx, "nested_outer_column", ""
-    )
+    return getattr(ctx, "gate_positions", None) is None and not is_nested_child(ctx)
 
 
 def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> None:
@@ -173,4 +176,11 @@ def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> No
     store.gather(getattr(ctx, "current_table", ""), column, indices)
 
 
-__all__ = ["ExactColumn", "ExactOutputs", "Gather", "record_gather", "writes_whole_column"]
+__all__ = [
+    "ExactColumn",
+    "ExactOutputs",
+    "Gather",
+    "is_nested_child",
+    "record_gather",
+    "writes_whole_column",
+]

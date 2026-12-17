@@ -152,16 +152,34 @@ def test_at17_string_redact_on_an_all_null_column_keeps_the_null_type(route: str
     assert out.column("c").type == pa.null()
 
 
-GATED_TODAY = ("double", ["0.0", "0.0", "None", "0.0", "0.0", "0.0", "0.0", "0.0"])  # slice base
+GATED_WRITES = ("int64", ["0", "0", "None", "0", "0", "0", "0", "0"])
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_at17b_a_gated_redact_keeps_todays_write(route: str) -> None:
+def test_at17b_a_gated_redact_writes_the_literal_type(route: str) -> None:
     c = pa.array([2**53 + 1, 5, None, 7, 11, 13, 17, 19], pa.int64())
     table = pa.table({"c": c, "flag": pa.array([1] * 8, pa.int64())})
     shape = sup.job({"T": table}, {}, extra={"T": {"c": rseed(0, when="flag == 1")}})
     got = sup.run(shape, route).outputs["T"].column("c")
-    assert (str(got.type), reprs(got)) == GATED_TODAY
+    assert (str(got.type), reprs(got)) == GATED_WRITES
+
+
+def test_a_nested_redact_keeps_the_earlier_json(tmp_path: Path) -> None:
+    from tests.unit.execution.test_gated_string_on_numeric import _run_two
+
+    col = {
+        "name": "c",
+        "strategy": "nested",
+        "provider_config": {
+            "target": "$.x",
+            "strategy": "redact",
+            "strategy_config": {"redact_with": 7},
+        },
+    }
+    out = _run_two(tmp_path, pa.table({"c": pa.array(['{"x":"s"}', '{"x":null}'])}), [col])
+    rows = out.column("c").to_pylist()
+    assert rows[0] == '{"x": 7.0}'
+    assert '"x": null' in rows[1]
 
 
 # AT-10r read-back, AT-18r field metadata

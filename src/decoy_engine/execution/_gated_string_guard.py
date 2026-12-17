@@ -8,11 +8,12 @@ resolves its provider at run time, and a formula or a date handler can return an
 check compares the produced values with the values left in the column, row by row.
 
 `gated_column` builds the complete column before it is installed. The two sides must hold the same
-kind (`contracts/value_kind.py`): a mismatch, or a pair of kinds that no lossless Arrow type holds
-together, raises `gated_string_output_on_numeric_unsupported` with fixed kind names and no value.
+kind (`contracts/value_kind.py`): a mismatch, or a pair of types whose common type Arrow's own promotion rule
+does not name, raises `gated_string_output_on_numeric_unsupported` with fixed kind names and no value.
 A null on either side has no kind, so a gate that selects every non-null row may replace the whole
 column with another kind. Integers and floats never share a column, except integers beside
-retained floats when each converts to float64 exactly, so an integer is never rounded.
+retained floats when each converts to float64 exactly, and whole floats beside retained integers
+when each converts to the integer type exactly, so a value is never rounded.
 
 `require_same_rows` is the other guard at this choke point: a mask handler must hand back
 the rows it was given. Every pandas handler runs through `run_with_when_gate` (plain or gated)
@@ -32,12 +33,8 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._arrow_types import array_chunks, is_text, scatter_text, type_nodes
 from decoy_engine.contracts.value_kind import (
-    BINARY,
-    DECIMAL,
     FLOAT,
     INTEGER,
-    STRING,
-    TEMPORAL,
     kind_of_arrow_type,
     kind_of_values,
 )
@@ -110,47 +107,56 @@ def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
     The same kind may. So may integers beside retained floats, because a pandas read turns an
     integer column that holds a null into float64, so a float column can be an integer source.
     The integers must still convert to float64 exactly (checked at the merge). Floats beside
-    retained integers never may: they would round or promote the integers."""
-    return retained == produced or (retained == {FLOAT} and produced == {INTEGER})
+    retained integers may only when each converts to the retained integer type exactly (checked at
+    the merge): a handler that sees a null reads its input as float64, so whole numbers come back
+    as floats. A fractional float is refused, so no value is rounded."""
+    return retained == produced or (
+        (retained == {FLOAT} and produced == {INTEGER})
+        or (retained == {INTEGER} and produced == {FLOAT})
+    )
+
+
+def _shape(arrow_type: pa.DataType) -> tuple[Any, ...]:
+    """The type tree with each node named by its kind, and each struct by its field names."""
+    return tuple(
+        tuple(node.field(i).name for i in range(node.num_fields))
+        if pa.types.is_struct(node)
+        else kind_of_arrow_type(node)
+        for node in type_nodes(arrow_type)
+    )
+
+
+def _common(a: pa.DataType, b: pa.DataType) -> tuple[pa.DataType, ...]:
+    """Arrow's own common type for the two, or nothing when Arrow names none."""
+    try:
+        merged = pa.unify_schemas(
+            [pa.schema([("c", a)]), pa.schema([("c", b)])], promote_options="permissive"
+        )
+    except pa.ArrowException:
+        return ()
+    return (merged.field("c").type,)
 
 
 def _targets(retained: pa.DataType, produced: pa.DataType) -> tuple[pa.DataType, ...]:
-    """The types to try for holding both sides, in order. `_exact` proves each; none is trusted.
+    """The types to try for holding both sides, in order. `_exact` proves each one.
 
-    The retained type comes first, then the produced type, then the wider types the rules below
-    name. Types of different kinds give the retained type alone. A pair no rule names is still decided by the proof, never refused for the pair alone.
-    Mixed-sign integers add two wider candidates, because only the values decide."""
-    if kind_of_arrow_type(retained) != kind_of_arrow_type(produced):
-        # Integers beside retained floats: the column stays float, so a float column never turns
-        # into an integer one just because its values are whole numbers.
+    Two types may share a column only when they have the same shape, so no cast changes a
+    kind inside a list or struct. Integers beside floats are the one exception: an integer column
+    takes whole floats and stays integer, and a float column takes integers and stays float (a
+    float32 column may widen to float64). An empty result is
+    the refusal."""
+    a, b = _shape(retained), _shape(produced)
+    if a == b:
+        own: tuple[pa.DataType, ...] = (retained, produced)
+    elif a == (INTEGER,) and b == (FLOAT,):
+        # Whole floats may enter an integer column. Arrow's common type is float64, and that
+        # would round the retained integers, so only the retained type is offered.
         return (retained,)
-    return tuple(dict.fromkeys((retained, produced, *_widened(retained, produced))))
-
-
-def _widened(a: pa.DataType, b: pa.DataType) -> tuple[pa.DataType, ...]:
-    kind = kind_of_arrow_type(a)
-    if kind != kind_of_arrow_type(b):
+    elif a == (FLOAT,) and b == (INTEGER,):
+        own = (retained,)
+    else:
         return ()
-    if kind == STRING:
-        large = pa.types.is_large_string(a) or pa.types.is_large_string(b)
-        return (pa.large_string() if large else pa.string(),)
-    if kind == BINARY:
-        large = pa.types.is_large_binary(a) or pa.types.is_large_binary(b)
-        return (pa.large_binary() if large else pa.binary(),)
-    if kind == INTEGER:
-        if pa.types.is_signed_integer(a) == pa.types.is_signed_integer(b):
-            return (a if a.bit_width >= b.bit_width else b,)
-        return (pa.int64(), pa.uint64())
-    if kind == FLOAT:
-        return (a if a.bit_width >= b.bit_width else b,)
-    if kind == DECIMAL and pa.types.is_decimal128(a) and pa.types.is_decimal128(b):
-        scale = max(a.scale, b.scale)
-        precision = max(a.precision - a.scale, b.precision - b.scale) + scale
-        return (pa.decimal128(precision, scale),) if precision <= 38 else ()
-    if kind == TEMPORAL and pa.types.is_timestamp(a) and pa.types.is_timestamp(b) and a.tz == b.tz:
-        units = ["s", "ms", "us", "ns"]
-        return (a if units.index(a.unit) >= units.index(b.unit) else b,)
-    return ()
+    return tuple(dict.fromkeys((*own, *_common(retained, produced))))
 
 
 def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:

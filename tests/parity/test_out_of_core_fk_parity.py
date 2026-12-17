@@ -70,6 +70,12 @@ _JOB_SEED = b"\x11" * 8
 # Codes the out-of-core route raises as a clean, fail-closed rejection of an
 # admitted-but-unreproducible config: no wrong output is ever emitted.
 _FAIL_CLOSED_CODES = frozenset({"out_of_core_fk_key_dtype_unsupported"})
+# A preserved orphan key beside hashed keys cannot become one Arrow column. The oracle refuses at
+# assembly and the out-of-core route declines the key dtype; both fail closed with their own code.
+_ORACLE_AND_OOC_REFUSAL_CODES = (
+    "masked_output_not_convertible",
+    "out_of_core_fk_key_dtype_unsupported",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +234,7 @@ def _assert_parity_or_faithful_rejection(
                 f"got oracle {o_code!r} / ooc {c_code!r}"
             )
         elif o_code is not None and c_code is not None:
-            assert o_code == c_code, (
+            assert o_code == c_code or (o_code, c_code) == _ORACLE_AND_OOC_REFUSAL_CODES, (
                 f"{label}: both raised but codes differ: oracle {o_code} vs ooc {c_code}"
             )
         return "both-raised"
