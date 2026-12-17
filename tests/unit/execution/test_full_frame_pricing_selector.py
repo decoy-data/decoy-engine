@@ -31,10 +31,35 @@ def _table(*, nulls: bool) -> pa.Table:
     return pa.table({"n": pa.array(values, pa.int64()), "pad": pa.array(["x"] * ROWS)})
 
 
-def _ctx(source: object, selected: set[str], monkeypatch: pytest.MonkeyPatch) -> Any:
+def _ctx(
+    source: object,
+    selected: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cast: bool = False,
+    lazy: bool = False,
+    subset: bool = False,
+    kind: str = "mask",
+    loader: object = None,
+    prepared: bool = False,
+) -> Any:
+    """A run context; each flag adds one pending operation that changes the converted shape."""
     lossless = LosslessInts({"t": frozenset(selected)}, {})
     monkeypatch.setattr(_fk_keys, "lossless_int_columns", lambda *a, **k: lossless)
-    return SimpleNamespace(caller_sources={"t": source}, plan=None, registry=None, graph=None)
+    declared = SimpleNamespace(columns=(SimpleNamespace(table="t", column="v"),)) if cast else None
+    return SimpleNamespace(
+        caller_sources={"t": source},
+        plan=SimpleNamespace(declared_casting=declared),
+        registry=None,
+        graph=None,
+        table_kinds={"t": kind},
+        config={"subset": {"t": 1}} if subset else {},
+        prepared=SimpleNamespace(
+            lazy=frozenset({"t"}) if lazy else frozenset(),
+            prepared=frozenset({"t"}) if prepared else frozenset(),
+        ),
+        source_loader=loader,
+    )
 
 
 def _verdict(specs: tuple[Any, ...], kill: int) -> str:
@@ -87,3 +112,58 @@ def test_a_lazy_full_frame_table_is_priced_from_its_selected_integers(
     priced = rf._priced_tables(_ctx(lazy, selected, monkeypatch), ("t",))
     refused = _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
     assert refused is expect
+
+
+def test_a_pending_cast_keeps_the_input_charge_and_does_not_refuse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sibling declared column can quarantine rows before the reread, so the reread is unproven."""
+    table = _table(nulls=False)
+    input_only = lower_bound_bytes([resident_spec(table)])
+    ceiling = _between(input_only)
+    cast = rf._priced_tables(_ctx(table, {"n"}, monkeypatch, cast=True), ("t",))
+    assert lower_bound_bytes(cast.specs) == input_only
+    assert _verdict(cast.specs, ceiling) != rf.INSUFFICIENT
+    plain = rf._priced_tables(_ctx(table, {"n"}, monkeypatch), ("t",))
+    assert _verdict(plain.specs, ceiling) == rf.INSUFFICIENT
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [
+        {"lazy": True},
+        {"subset": True},
+        {"kind": "generate"},
+        {"loader": object()},
+    ],
+    ids=["pending-transform", "subset", "not-a-mask-table", "loader-unprepared"],
+)
+def test_every_unproven_shape_charges_no_reread(
+    monkeypatch: pytest.MonkeyPatch, pending: dict[str, Any]
+) -> None:
+    table = _table(nulls=False)
+    input_only = lower_bound_bytes([resident_spec(table)])
+    ctx = _ctx(table, {"n"}, monkeypatch, **pending)
+    assert not rf.conversion_shape_proven(ctx, "t")
+    priced = rf._priced_tables(ctx, ("t",))
+    assert lower_bound_bytes(priced.specs) == input_only
+    assert _verdict(priced.specs, _between(input_only)) != rf.INSUFFICIENT
+
+
+def test_a_loader_prepared_table_is_proven(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _ctx(_table(nulls=False), {"n"}, monkeypatch, loader=object(), prepared=True)
+    assert rf.conversion_shape_proven(ctx, "t")
+
+
+@pytest.mark.parametrize("cast", [True, False])
+def test_a_lazy_full_frame_table_with_a_pending_cast_is_not_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cast: bool
+) -> None:
+    path = tmp_path / "t.parquet"
+    pq.write_table(_table(nulls=False), path)
+    lazy = LazySource(path)
+    facts = lazy.footer_facts()
+    input_only = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
+    priced = rf._priced_tables(_ctx(lazy, {"n"}, monkeypatch, cast=cast), ("t",))
+    refused = _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
+    assert refused is (not cast)

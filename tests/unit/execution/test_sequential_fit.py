@@ -257,6 +257,7 @@ def _ctx(
         source_loader=loader,
         prepared=SimpleNamespace(prepared=prepared, lazy=lazy, raw_ranges=()),
         plan=SimpleNamespace(declared_casting=declared),
+        config={},
         registry=None,
         graph=None,
     )

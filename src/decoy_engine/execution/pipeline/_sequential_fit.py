@@ -79,21 +79,10 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
 def _targets(ctx: PipelineRunContext) -> tuple[str, ...]:
     """The mask tables whose pandas copy is a known term, in config order.
 
-    A loader job prices only prepared tables. A table left lazy by its transforms, or one with a
-    declared cast, has a shape at conversion that the source facts cannot give (a cast can
-    quarantine rows first), so only its resident input counts.
+    `rf.conversion_shape_proven` decides: a table whose shape at conversion the source facts
+    cannot give (a pending cast, transform or subset) counts only its resident input.
     """
-    declared = getattr(ctx.plan, "declared_casting", None)
-    cast = {c.table for c in declared.columns} if declared is not None else set()
-    prepared = ctx.prepared
-    return tuple(
-        n
-        for n, kind in ctx.table_kinds.items()
-        if kind == "mask"
-        and n not in prepared.lazy
-        and n not in cast
-        and (ctx.source_loader is None or n in prepared.prepared)
-    )
+    return tuple(n for n in ctx.table_kinds if rf.conversion_shape_proven(ctx, n))
 
 
 def _lazy_target_spec(source: object, lossless: LosslessInts, table: str) -> TableBytesSpec | None:

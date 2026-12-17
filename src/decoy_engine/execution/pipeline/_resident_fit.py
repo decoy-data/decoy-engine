@@ -417,19 +417,42 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
     complete = True
     for name in names:
         source = ctx.caller_sources.get(name)
+        proven = conversion_shape_proven(ctx, name)
         if isinstance(source, pa.Table):
-            specs.append(resident_spec(source, exact_ints=lossless.for_table(name, source)))
+            selected = lossless.for_table(name, source) if proven else ()
+            specs.append(resident_spec(source, exact_ints=selected))
         elif isinstance(source, LazySource):
             facts = footer_facts_or_none(source)
             if facts is None:
                 complete = False
             else:
                 counts = dict(facts.null_counts)
-                selected = lossless.for_schema(name, facts.schema, counts)
+                selected = lossless.for_schema(name, facts.schema, counts) if proven else ()
                 specs.append(lazy_spec(facts.num_rows, facts.schema, exact_ints=selected))
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)
+
+
+def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
+    """True only when `table` reaches the pandas adapter with exactly the rows and columns priced.
+
+    The pandas reread term is a floor only if the converted table is the priced one. An allowlist:
+    a mask table with no declared cast (a cast can quarantine rows first), no transform left
+    pending (a lazy transform-bearing table), no subset (it drops rows), and, for a loader job,
+    one the loader already prepared. Anything else is unproven and is charged no reread, which
+    keeps the floor one-way. Every pricing path asks this one question.
+    """
+    declared = getattr(ctx.plan, "declared_casting", None)
+    cast = {c.table for c in declared.columns} if declared is not None else set()
+    prepared = ctx.prepared
+    return (
+        ctx.table_kinds.get(table) == "mask"
+        and table not in cast
+        and table not in prepared.lazy
+        and ctx.config.get("subset") is None
+        and (ctx.source_loader is None or table in prepared.prepared)
+    )
 
 
 def ctx_lossless(ctx: PipelineRunContext) -> LosslessInts:
