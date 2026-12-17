@@ -573,8 +573,9 @@ def test_categorical_output_type_is_pinned_to_string_on_the_oracle_route() -> No
     assert evidence[0].native_admitted is False
     assert {c.schema.field("c").type for c in got} == {pa.string()}
     assert [c.column("c").to_pylist() for c in got] == [c.column("c").to_pylist() for c in want]
-    unpinned = [c.schema.field("c").type for c in want]
-    assert unpinned[0] != unpinned[1], "the public oracle's per-chunk types differ"
+    # Since MASK-VALUE-KEYED S2 the category list fixes the output type on every route,
+    # so the public oracle agrees with the entry on every chunk, all-null chunks included.
+    assert [c.schema.field("c").type for c in want] == [pa.string()] * len(want)
 
 
 @NEEDS_COMPANION
