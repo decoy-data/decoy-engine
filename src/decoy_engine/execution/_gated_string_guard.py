@@ -73,6 +73,16 @@ def _arrow(series: pd.Series) -> pa.Array:
     return array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
 
 
+def _may_share(retained: frozenset[str], produced: frozenset[str]) -> bool:
+    """Whether retained and produced values may sit in one column.
+
+    The same kind may. So may integers beside retained floats, because a pandas read turns an
+    integer column that holds a null into float64, so a float column can be an integer source.
+    The integers must still convert to float64 exactly (checked at the merge). Floats beside
+    retained integers never may: they would round or promote the integers."""
+    return retained == produced or (retained == {FLOAT} and produced == {INTEGER})
+
+
 def _wider_int(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
     signed_a, signed_b = pa.types.is_signed_integer(a), pa.types.is_signed_integer(b)
     if signed_a == signed_b:
@@ -88,6 +98,8 @@ def _common_type(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
     if pa.types.is_dictionary(a) or pa.types.is_dictionary(b):
         return None
     kind = kind_of_arrow_type(a)
+    if kind == FLOAT and kind_of_arrow_type(b) == INTEGER:
+        return a  # exact only if every integer converts; `_exact` proves it
     if kind != kind_of_arrow_type(b):
         return None
     if kind == STRING:
@@ -221,7 +233,7 @@ def gated_column(
         retained_kinds = kind_of_values(current.iloc[np.flatnonzero(keep)])
     if len(produced_kinds) > 1 or len(retained_kinds) > 1:
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
-    if retained_kinds and produced_kinds and retained_kinds != produced_kinds:
+    if retained_kinds and produced_kinds and not _may_share(retained_kinds, produced_kinds):
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     if selected_all:
         return produced.array

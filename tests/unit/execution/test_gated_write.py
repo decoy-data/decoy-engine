@@ -81,7 +81,7 @@ def test_float_beside_a_retained_large_integer_is_refused_before_assignment() ->
 
 def test_integral_and_floating_never_share_a_column_even_inside_object_output() -> None:
     _refused(pd.Series([1, 2, 3], dtype="int64"), [1, 2.5], [0, 1], 3)
-    _refused(pd.Series([1.5, 2.5], dtype="float64"), [7], [0], 2)
+    _refused(pd.Series([3, 9, 1], dtype="int64"), [0.5], [0], 3)
 
 
 def test_bool_and_integer_are_different_kinds() -> None:
@@ -143,3 +143,14 @@ def test_unequal_unknown_kinds_are_refused() -> None:
 def test_equal_unknown_kinds_pass() -> None:
     out = _write(pd.Series([[1], [2]], dtype=object), [[9]], [0], 2)
     assert [list(v) for v in out] == [[9], [2]]
+
+
+def test_integers_beside_retained_floats_keep_float64_when_exact() -> None:
+    # A pandas read of an integer column with a null is float64, so this is an integer source.
+    out = _write(pd.Series([1.0, 2.0, None]), [7], [0], 3)
+    assert out.dtype == "float64"
+    assert out[0] == 7.0 and out[1] == 2.0 and np.isnan(out[2])
+
+
+def test_integers_that_float64_cannot_hold_exactly_are_refused() -> None:
+    _refused(pd.Series([1.0, 2.0, None]), [2**53 + 1], [0], 3)
