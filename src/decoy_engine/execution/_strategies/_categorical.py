@@ -384,7 +384,7 @@ class CategoricalStrategyHandler:
                 cdf=cdf,
             )
             if tokens is not None:
-                df[column] = tokens
+                df[column] = labels_column(tokens, categories)
                 return df, []
         if not plan.deterministic:
             picks = _positional_picks(

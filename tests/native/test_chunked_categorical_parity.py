@@ -221,8 +221,8 @@ def test_numeric_categories_stay_on_the_oracle_and_are_not_string_cast() -> None
 
 
 def test_all_string_config_over_an_empty_int_source_keeps_the_oracle_type() -> None:
-    """The oracle gives `double` for an empty int64 source, so a wrongful string cast of
-    this column would change a type this slice does not own."""
+    """An empty column takes its type from the labels (string here), never from inference, so
+    the oracle and the entry agree and do not widen an empty int64 source to `double`."""
     config = make_config([cat_col(), passthrough("p")])
     chunks = [
         pa.table({"c": pa.array([], pa.int64()), "p": pa.array([], pa.int64())}),
@@ -230,9 +230,8 @@ def test_all_string_config_over_an_empty_int_source_keeps_the_oracle_type() -> N
     got, evidence = _entry(config, chunks)
     want = _public_oracle(config, chunks)
     assert evidence.native_admitted is False
-    assert want[0].schema.field("c").type == pa.float64()
-    assert got[0].schema.field("c").type == pa.float64()
-    assert got[0].schema.field("c").type != pa.string()
+    assert want[0].schema.field("c").type == pa.string()
+    assert got[0].schema.field("c").type == pa.string()
 
 
 def test_all_string_config_over_a_large_string_source_stays_on_the_oracle() -> None:
