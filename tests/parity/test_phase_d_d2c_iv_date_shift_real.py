@@ -135,7 +135,9 @@ def test_an_all_null_column_matches_the_python_handler_and_makes_no_kernel_call(
     shape = date_payload_shape({"z": (strs([None] * 7), date_shift_seed())})
     _assert_strict(run_full(shape), run_seq(shape))
     assert kernel_rows == []
-    assert _backends(run_seq(shape)) == {"z": "none"}
+    # No observed row work names no backend (ROA E2).
+    (entry,) = run_seq(shape).quality_metrics["sequential_date_shift"]
+    assert entry["column"] == "z" and "executed_backend" not in entry
 
 
 def test_preserved_sentinels_survive_and_the_count_matches_the_python_handler(

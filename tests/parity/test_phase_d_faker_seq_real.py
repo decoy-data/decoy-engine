@@ -173,7 +173,7 @@ def test_f2b_a_when_gate_keeps_the_full_table_keying(
         assert_native_witness(trio.native, "f")
     else:
         # Nothing selected: the handler masks no rows, so no kernel ran.
-        assert entry["native_calls"] == 0 and entry["executed_backend"] == "none"
+        assert entry["native_calls"] == 0 and "executed_backend" not in entry
 
 
 def test_f2b_a_gated_positional_row_draws_what_the_ungated_run_drew_for_it(
@@ -617,7 +617,7 @@ def test_f8_an_empty_table_runs_no_kernel_and_reports_zero_calls(
     assert_trio_strict(trio)
     entry = faker_entry(trio.native, "f")
     assert entry["native_calls"] == 0
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
 
 
 @pytest.mark.parametrize("deterministic", [True, False])
