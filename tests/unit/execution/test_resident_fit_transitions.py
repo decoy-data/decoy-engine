@@ -157,46 +157,6 @@ def test_at_c16_a_lazy_table_the_executor_reads_whole_is_refused_before_it_is_re
     assert resolved == []
 
 
-def test_at_c16_a_vault_run_is_priced_at_input_bytes_so_the_chunked_lane_can_take_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A vault run is not forced to full-frame: the auto-chunk lane still bounds it. Footer input
-    under H and full bound over H must run chunked, not refuse before the read."""
-    from decoy_engine.vault import vault_writer_for_config
-
-    src = pa.table({"h": pa.array([f"u{i}@x.example" for i in range(40)])})
-    path = support.write_source(src, tmp_path / "v.parquet")
-    cfg = support.make_cfg([{**support.hash_col("h"), "vault": True}], path=path)
-    lazy = LazySource(Path(path))
-    full = _footer_bytes(lazy, pandas=True)
-    assert _footer_bytes(lazy, pandas=False) <= full - 1 < full
-    _ceiling(monkeypatch, full - 1)
-    got = run_pipeline(
-        cfg,
-        {"t": lazy},
-        vault_writer=vault_writer_for_config(cfg),
-        resident_fallback=True,
-        **KW,
-    )
-    assert got.quality_metrics["auto_chunk"]["mode"] == "chunked"
-    assert got.outputs["t"].num_rows == 40
-
-
-@pytest.mark.parametrize("kill_factor", [0.8, 1.05], ids=["lb-above-H", "lb-between-A-and-H"])
-def test_at_c16b_a_table_that_routes_chunked_is_not_charged_a_pandas_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kill_factor: float
-) -> None:
-    """Input bytes under A, full bound (input plus pandas) above A. The chunked lane never
-    makes the pandas copy, so the pre-read check must not charge it: it runs today."""
-    cfg, lazy = _declared_job(tmp_path)
-    full = _footer_bytes(lazy, pandas=True)
-    kill = int(full * kill_factor)
-    assert _footer_bytes(lazy, pandas=False) < rf.admission_ceiling_bytes(kill) < full
-    _ceiling(monkeypatch, kill)
-    got = run_pipeline(cfg, {"t": lazy}, resident_fallback=True, **KW)
-    assert got.quality_metrics["auto_chunk"]["mode"] == "chunked"
-
-
 def test_at_c6b_a_subset_job_refused_before_its_read_leaves_no_scratch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -347,8 +307,12 @@ def test_at_c19_a_loader_job_has_a_schema_and_no_row_count_so_it_runs_unverified
 
 def _transform_job(tmp_path: Path) -> tuple[dict[str, Any], pa.Table]:
     # Low cardinality: a near-unique column is a risk column, and a risk column never proves a fit.
+    # `n` carries nulls, so the transform frame rereads it as an exact integer: the one charge.
     table = pa.table(
-        {"s": [f"value-{i % 9}" for i in range(ROWS)], "n": [i % 7 for i in range(ROWS)]}
+        {
+            "s": [f"value-{i % 9}" for i in range(ROWS)],
+            "n": pa.array([None if i % 7 == 0 else i % 7 for i in range(ROWS)], pa.int64()),
+        }
     )
     cfg = tk.single_table_config(
         tmp_path,
@@ -421,7 +385,7 @@ def _arrow_backed_job(tmp_path: Path, *, shared_strings: bool) -> tuple[dict[str
 def test_at_c20c_a_pandas_copy_that_shares_the_input_buffers_is_not_charged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Mutation M-A2: charge the pandas frame in full; the refusal below then fires."""
+    """Mutation M-A2: charge a column that is not an exact int; the refusal below then fires."""
     cfg, table = _arrow_backed_job(tmp_path, shared_strings=True)
     need = rb.input_bytes([resident_spec(table, charge_pandas=False)])
     assert _lb(table) == need  # every pandas column shares: the bound is the input alone
@@ -432,59 +396,8 @@ def test_at_c20c_a_pandas_copy_that_shares_the_input_buffers_is_not_charged(
     assert got.outputs["t"].num_rows == 1
 
 
-def test_at_c20c_a_column_that_does_not_share_is_still_charged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copies: list[str]
-) -> None:
-    cfg, table = _arrow_backed_job(tmp_path, shared_strings=False)
-    need = rb.input_bytes([resident_spec(table, charge_pandas=False)])
-    assert _lb(table) == need + ROWS * 8  # the object column's pointers; `n` shares
-    _ceiling(monkeypatch, need)
-    with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, {"t": table}, **KW)
-    assert caught.value.code == CODE_REFUSED
-    assert copies == []
-
-
-def test_at_c20c_a_32_bit_offset_string_column_is_charged_its_widened_offsets(
-    tmp_path: Path,
-) -> None:
-    """The frame shares the string payload but allocates new 64-bit offsets; refuse at the ceiling.
-
-    4,096 one-char `ArrowDtype(string)` values: 20,484 input bytes, 32,776 bytes of new offsets.
-    """
-    from types import SimpleNamespace
-
-    rows = 4096
-    frame = pd.DataFrame({"s": pd.array(["x"] * rows, dtype=pd.ArrowDtype(pa.string()))})
-    table = pa.Table.from_pandas(frame, preserve_index=False)
-    cfg = tk.single_table_config(
-        tmp_path,
-        table,
-        transforms=[{"op": "limit", "n": 1}],
-        columns=[{"name": "s", "strategy": "redact"}],
-    )
-    ceiling = 30_000
-    assert rb.input_bytes([resident_spec(table, charge_pandas=False)]) < ceiling
-    assert _lb(table) == 53_260  # measured: 20,484 input + 8 * (rows + 1 terminal offset)
-    with pytest.raises(ExecutionError) as caught:
-        rf.check_pre_transform(
-            cfg, {"t": table}, SimpleNamespace(edges=[]), "auto", kill_ceiling_bytes=ceiling
-        )
-    assert caught.value.code == CODE_REFUSED
-
-
-def test_at_c20c_each_chunk_of_a_widened_string_column_adds_a_terminal_offset() -> None:
-    frame = pd.DataFrame({"s": pd.array(["x"] * 10, dtype=pd.ArrowDtype(pa.string()))})
-    one = pa.Table.from_pandas(frame, preserve_index=False)
-    table = pa.concat_tables([one, one, one])
-    assert table.column("s").num_chunks == 3
-    spec = resident_spec(table)
-    assert spec.pandas_widened == frozenset({"s"})
-    assert rb.pandas_bytes([spec]) == (30 + 3) * 8
-
-
 def test_at_c20c_a_binary_column_the_frame_reuses_is_not_charged(tmp_path: Path) -> None:
-    """`binary[pyarrow]` is on the zero-copy allowlist: 4,096 one-byte values fit a 30,000 ceiling."""
+    """Only an exact int is charged: 4,096 one-byte values fit a 30,000 ceiling."""
     from types import SimpleNamespace
 
     rows = 4096

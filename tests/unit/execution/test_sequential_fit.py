@@ -37,6 +37,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     lazy_spec,
     lower_bound_bytes,
     pandas_bytes,
+    resident_ranges,
     resident_spec,
 )
 from decoy_engine.profile import _lazy_identity
@@ -269,15 +270,16 @@ def test_at_6_the_largest_table_decides_not_the_sum_of_every_table(
         name: _parquet(tmp_path / f"{name}.parquet", rows)
         for name, rows in (("a", 10), ("b", 20), ("c", 30))
     }
-    # One table at a time: a lazy target is charged its read bytes and its pandas copy, 16 bytes
-    # a row. The largest is 30 rows (480); the sum of the three would be 960.
-    _ceiling(monkeypatch, 480)
+    # One table at a time: a lazy target is charged its read bytes and its exact-int copy, 17
+    # bytes a row (8 read, 9 copied). The largest is 30 rows (510); the sum of the three is 1,020.
+    _select_exact(monkeypatch, a={"v"}, b={"v"}, c={"v"})
+    _ceiling(monkeypatch, 510)
     fit = sf.gather_sequential_fit(_ctx(sources))
     assert fit is not None
     assert fit.verdict == rf.UNKNOWN
-    assert fit.lower_bound_bytes == 480
+    assert fit.lower_bound_bytes == 510
     assert fit.code == UNVERIFIED
-    _ceiling(monkeypatch, 479)
+    _ceiling(monkeypatch, 509)
     over = sf.gather_sequential_fit(_ctx(sources))
     assert over is not None
     assert over.verdict == rf.INSUFFICIENT
@@ -315,8 +317,9 @@ def test_at_6b_a_csv_table_with_cached_facts_is_priced_without_a_pass(
     assert fit is not None
     expected = lower_bound_bytes([lazy_spec(facts.num_rows, facts.schema)])
     assert fit.lower_bound_bytes == expected
-    # Two columns, three rows: 4 read bytes a cell, plus a pointer-or-int64 copy of 8 a cell.
-    assert expected == 3 * 4 * 2 + 3 * 8 * 2
+    # Two columns, three rows: 4 read bytes a cell. The run selects no exact integer, so the
+    # pandas term is 0: a string or an unselected integer is not a proven allocation.
+    assert expected == 3 * 4 * 2
 
 
 def test_at_6c_a_csv_table_never_read_is_skipped_and_costs_no_pass(
@@ -526,7 +529,7 @@ def _int_table(rows: int) -> pa.Table:
 
 
 def _mixed_table(rows: int) -> pa.Table:
-    """An int key plus string and float payloads; the converter copies all three."""
+    """An int key plus string and float payloads; only the selected key is a proven copy."""
     return pa.table(
         {
             "v": pa.array(range(rows), pa.int64()),
@@ -549,7 +552,7 @@ def test_at_13_serial_floor_is_resident_input_plus_the_largest_single_copy(
     chosen = data.draw(st.lists(st.sampled_from(sorted(tables)), unique=True, min_size=1))
     floor = serial_floor(resident, dict.fromkeys(chosen))
     copies = [pandas_bytes([dataclasses.replace(resident[n], charge_pandas=True)]) for n in chosen]
-    assert copies == [(9 + 8 + 8) * tables[n].num_rows for n in chosen]
+    assert copies == [9 * tables[n].num_rows for n in chosen]
     assert floor == input_bytes(resident.values()) + max(copies)
     assert serial_floor(resident, {}) == input_bytes(resident.values())
     grown = {
@@ -670,31 +673,23 @@ def test_a_selected_float_key_is_not_charged_an_exact_int_copy() -> None:
     assert pandas_bytes([resident_spec(table, exact_ints={"pid"})]) == 0
 
 
-def test_a_string_column_without_a_pyarrow_dtype_is_charged_a_pointer_per_row() -> None:
-    # The metadata says numpy_type "string", which pandas reads back as an object-backed
-    # array, so it is a copy and not on the allowlist.
+def test_a_string_column_is_charged_zero_whatever_its_metadata_spelling() -> None:
+    # pandas may read a string column back as a view of the Arrow buffers, so it is not a proven
+    # allocation. Unselected or "selected", it adds nothing; only an integer can be selected.
     frame = pd.DataFrame({"s": pd.array(["a", "bb", "ccc"] * 10, dtype="string[pyarrow]")})
     table = pa.Table.from_pandas(frame, preserve_index=False)
     columns = table.schema.pandas_metadata["columns"]
     assert columns[0]["numpy_type"] == "string"
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 30 * 8
-    assert resident_spec(table, exact_ints=set()).widened_chunks == 0
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints={"s"})]) == 0
 
 
-def test_a_table_with_no_pandas_metadata_is_charged_every_column() -> None:
-    table = pa.table({"s": ["a", "b", "c"], "f": pa.array([1.0, 2.0, 3.0])})
+def test_a_table_with_no_pandas_metadata_is_charged_only_its_selected_integers() -> None:
+    table = pa.table({"s": ["a", "b", "c"], "f": pa.array([1.0, 2.0, 3.0]), "i": [1, 2, 3]})
     assert table.schema.pandas_metadata is None
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 3 * (8 + 8)
-    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f"})]) == 3 * (8 + 8)
-
-
-def _plain_row_bytes(arrow_type: pa.DataType) -> int:
-    """The bytes per row of a null-free column the converter copies without selecting it."""
-    if pa.types.is_string(arrow_type):
-        return 8
-    if pa.types.is_boolean(arrow_type):
-        return 1
-    return arrow_type.bit_width // 8
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f"})]) == 0
+    assert pandas_bytes([resident_spec(table, exact_ints={"s", "f", "i"})]) == 3 * 9
 
 
 @given(
@@ -706,7 +701,7 @@ def _plain_row_bytes(arrow_type: pa.DataType) -> int:
     st.sampled_from(["none", "numpy", "arrow", "garbage"]),
     st.integers(min_value=0, max_value=20),
 )
-def test_the_pandas_term_is_rows_times_the_copy_widths_whatever_the_metadata(
+def test_the_pandas_term_is_rows_times_the_exact_int_widths_whatever_the_metadata(
     kinds: list[str], metadata: str, rows: int
 ) -> None:
     from decoy_engine.internal.pandas_compat import exact_int_targets
@@ -730,23 +725,9 @@ def test_the_pandas_term_is_rows_times_the_copy_widths_whatever_the_metadata(
         table = table.replace_schema_metadata({b"pandas": json.dumps(meta).encode()})
     selected = set(names)
     targets = set(exact_int_targets(table, selected))
-    shared = metadata in ("arrow", "garbage")  # a `[pyarrow]` spelling keeps the Arrow column
-
-    def per_row_bytes(n: str) -> int:
-        arrow_type = table.schema.field(n).type
-        if n in targets:
-            return arrow_type.bit_width // 8 + 1
-        if shared:
-            return 8 if pa.types.is_string(arrow_type) else 0  # a string pays 64-bit offsets
-        return _plain_row_bytes(arrow_type)
-
-    terminal_offsets = sum(
-        8
-        for n in names
-        if shared and n not in targets and pa.types.is_string(table.schema.field(n).type)
-    )
     priced = pandas_bytes([resident_spec(table, exact_ints=selected)])
-    assert priced == rows * sum(per_row_bytes(n) for n in names) + terminal_offsets
+    expected = rows * sum(table.schema.field(n).type.bit_width // 8 + 1 for n in targets)
+    assert priced == expected  # the exact-int reread, and nothing else, whatever the metadata
 
 
 def test_a_lazy_parquet_target_with_an_int64_foreign_key_is_charged_the_copy(
@@ -828,25 +809,57 @@ def test_a_transformed_table_with_disjoint_buffers_floors_at_raw_plus_prepared_p
     assert without.lower_bound_bytes == 800 + 100 * 9
 
 
-def test_prepare_records_the_raw_buffer_ranges_without_holding_the_table() -> None:
+def test_caller_ranges_come_from_the_resident_tables_and_hold_no_table() -> None:
     import gc
     import weakref
 
-    from decoy_engine.execution import _transforms_prepare as tp
-
     raw = pa.table({"v": pa.array(range(100), pa.int64())})
+    lazy = SimpleNamespace()  # not a resident table: it has no buffers to count
     expected = resident_spec(raw, charge_pandas=False).buffer_ranges
-    transformed = pa.table({"v": pa.array(range(100), pa.int64())})
-    config = {"tables": {}}
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tp, "transform_bearing_mask_tables", lambda cfg: {"t"})
-        patch.setattr(tp, "apply_resident_table", lambda cfg, name, table: transformed)
-        patch.setattr(tp._transforms, "check_transform_source_schema", lambda *a: None)
-        patch.setattr(tp, "check_source_dates", lambda *a, **k: None)
-        declared = SimpleNamespace(date_read=lambda name, schema: None)
-        out = tp.prepare_resident_transforms(config, {"t": raw}, declared=declared)  # type: ignore[arg-type]
-    assert out.raw_ranges == expected
+    assert resident_ranges([raw, lazy]) == expected
+    assert resident_ranges([]) == ()
     ref = weakref.ref(raw)
     del raw
     gc.collect()
-    assert ref() is None  # the prepared record keeps ranges, not the table
+    assert ref() is None  # the record keeps ranges, not the table
+
+
+def _spy_gather(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    seen: list[Any] = []
+    real = sf.gather_sequential_fit
+
+    def spy(ctx: Any) -> Any:
+        seen.append(ctx)
+        return real(ctx)
+
+    monkeypatch.setattr(sf, "gather_sequential_fit", spy)
+    return seen
+
+
+@RUN
+def test_the_run_context_retains_the_ranges_of_the_callers_resident_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = _int_tables()
+    cfg, _lazy = _job(tmp_path, data)
+    _ceiling(monkeypatch, 1 << 40)
+    seen = _spy_gather(monkeypatch)
+    run_pipeline(cfg, data, **KW)
+    assert [c.prepared.raw_ranges for c in seen] == [resident_ranges(data.values())]
+
+
+@RUN
+def test_a_lazy_source_the_fallback_read_whole_adds_no_ranges_of_the_temporary_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller still owns only the `LazySource`; the table a fallback read built is the
+    context's own, already counted as the resident input. It is not a second raw copy."""
+    data = _int_tables()
+    cfg, lazy = _job(tmp_path, data)
+    cfg["post_scan"] = {"integrity": True}  # a post-scan check makes the run read each source whole
+    _ceiling(monkeypatch, 1 << 40)
+    seen = _spy_gather(monkeypatch)
+    run_pipeline(cfg, lazy, resident_fallback=True, **KW)
+    assert len(seen) == 1
+    assert all(isinstance(t, pa.Table) for t in seen[0].caller_sources.values())
+    assert seen[0].prepared.raw_ranges == ()

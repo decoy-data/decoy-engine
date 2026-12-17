@@ -150,18 +150,17 @@ def _string_pyarrow_table(rows: int) -> pa.Table:
     return pa.Table.from_pandas(frame, preserve_index=False)
 
 
-def test_a_string_pandas_column_is_charged_a_pointer_per_row_beside_the_selected_int() -> None:
+def test_a_string_pandas_column_is_charged_zero_beside_the_selected_int() -> None:
     from decoy_engine.execution.pipeline._resident_bytes import pandas_bytes
 
     table = _string_pyarrow_table(50)
-    # The metadata says plain "string" (an object-backed array in pandas), so it is a copy.
+    # pandas may read this string column back as a view of the Arrow buffers: not proven, so 0.
     assert table.schema.pandas_metadata["columns"][1]["numpy_type"] == "string"
-    assert pandas_bytes([resident_spec(table, exact_ints={"k"})]) == 50 * (9 + 8)
-    # Unselected, `int64[pyarrow]` is on the zero-copy allowlist.
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 50 * 8
+    assert pandas_bytes([resident_spec(table, exact_ints={"k"})]) == 50 * 9
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
 
 
-def test_the_sequential_floor_is_not_above_the_input_plus_the_converters_real_copy() -> None:
+def test_the_sequential_floor_is_the_input_plus_exactly_the_exact_int_reread() -> None:
     from decoy_engine.execution.pipeline._resident_bytes import input_bytes, serial_floor
     from decoy_engine.internal.pandas_compat import table_to_pandas_exact_ints
 
@@ -169,19 +168,17 @@ def test_the_sequential_floor_is_not_above_the_input_plus_the_converters_real_co
     spec = resident_spec(table, charge_pandas=False, exact_ints={"k"})
     floor = serial_floor({"t": spec}, {"t": None})
     frame = table_to_pandas_exact_ints(table, {"k"}, on_unrepresentable=_refuse)
-    copy = frame["k"].array.nbytes + frame["s"].array.nbytes
-    assert floor == input_bytes([spec]) + 50 * 17
-    assert floor <= input_bytes([spec]) + copy
+    reread = frame["k"].array  # a new masked array: values plus a one-byte mask
+    assert reread._data.nbytes + reread._mask.nbytes == 50 * 9
+    assert floor == input_bytes([spec]) + reread._data.nbytes + reread._mask.nbytes
 
 
-def test_a_null_free_arrow_boolean_is_charged_the_byte_per_row_the_converter_unpacks() -> None:
-    from decoy_engine.execution._fk_keys import to_pandas_fk_safe
+def test_a_null_free_arrow_boolean_is_charged_zero() -> None:
     from decoy_engine.execution.pipeline._resident_bytes import pandas_bytes
 
+    # The converter unpacks it to a byte a row, but that allocation is not on the proven list.
     table = pa.table({"flag": [True, False] * 512})
-    converted = to_pandas_fk_safe(table, set())["flag"].to_numpy(copy=False).nbytes
-    assert converted == 1024
-    assert pandas_bytes([resident_spec(table, exact_ints=set())]) >= converted
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
 
 
 def _refuse(column: str | None) -> Any:

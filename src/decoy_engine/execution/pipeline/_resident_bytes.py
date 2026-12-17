@@ -2,12 +2,14 @@
 
 `lower_bound_bytes` is the one formula: `input_bytes + pandas_bytes` over the table facts a caller
 supplies (an in-memory table, or a row count and a schema from a Parquet footer). It is pure: no
-file is opened, no lazy source read, no host memory detected and no probe run. Every width is a
+file is opened, no lazy source read, no host memory detected and no probe run. Every term is a
 floor, so the sum is a bound the real peak cannot undercut.
 
-Method follows the Arrow columnar layout (fixed-width values, 4 or 8 offset bytes per
-variable-width row) and the pandas block layout (numpy width per cell, one object pointer per
-string-like cell).
+The floor counts only allocations the converter is proven to make: the exact-int reread.
+Everything else is unverified and gets the notice. pandas can hand back a zero-copy view of an
+Arrow buffer for strings, dictionaries, extension dtypes and a stored index, so none of those is
+charged; their buffers stay in the input union. The exact-int reread always builds a new masked
+array (values plus a one-byte mask), so it is the one pandas term.
 """
 
 from __future__ import annotations
@@ -18,9 +20,6 @@ from dataclasses import dataclass
 
 import pyarrow as pa
 
-_OBJECT_POINTER_BYTES = 8
-_DICTIONARY_CODE_BYTES = 1  # pandas narrows categorical codes; one byte is the floor
-_WIDENED_OFFSET_BYTES = 8  # the frame's 64-bit offsets: one per row plus one terminal per chunk
 _EXACT_INT_MASK_BYTES = 1  # a selected integer becomes a nullable one: values plus a byte mask
 
 
@@ -33,13 +32,9 @@ class TableBytesSpec:
     every physical buffer of a resident table, so `input_bytes` counts the union of the byte
     ranges: a buffer shared by several tables, or two slices of one allocation that overlap, is
     counted once. `charge_pandas` is false for a table the run holds but never converts to pandas
-    (a generated table in a mixed job). `pandas_shared` names the columns whose pandas metadata
-    spells an Arrow-backed dtype (`int64[pyarrow]`): the frame keeps the Arrow column, so they add
-    no bytes. `pandas_widened` are the shared 32-bit-offset string columns, whose frame still
-    allocates 64-bit offsets; `widened_chunks` is their total chunk count, one terminal offset
-    each. `exact_ints` are the integer columns the conversion turns into exact nullable integers
-    (a copy of the values plus a one-byte mask), even when Arrow-backed. Binary is not widened:
-    the frame reuses its offsets.
+    (a generated table in a mixed job). `exact_ints` are the integer columns the conversion
+    rereads as exact nullable integers (values plus a one-byte mask): the only pandas allocation
+    the floor charges.
     """
 
     rows: int
@@ -47,9 +42,6 @@ class TableBytesSpec:
     resident_input_bytes: int | None = None
     charge_pandas: bool = True
     buffer_ranges: tuple[tuple[int, int], ...] = dataclasses.field(default=(), compare=False)
-    pandas_shared: frozenset[str] = frozenset()
-    pandas_widened: frozenset[str] = frozenset()
-    widened_chunks: int = 0
     exact_ints: frozenset[str] = frozenset()
 
 
@@ -64,8 +56,6 @@ def resident_spec(
     selected = _integer_columns(
         table.schema, null_bearing_int_columns(table) if exact_ints is None else exact_ints
     )
-    shared = _arrow_backed_columns(table.schema, selected)
-    widened = frozenset(n for n in shared if _widens_offsets(table.schema.field(n).type))
     ranges = _buffer_ranges(table)
     return TableBytesSpec(
         rows=table.num_rows,
@@ -73,11 +63,13 @@ def resident_spec(
         resident_input_bytes=union_bytes(ranges),
         charge_pandas=charge_pandas,
         buffer_ranges=ranges,
-        pandas_shared=shared,
-        pandas_widened=widened,
-        widened_chunks=sum(table.column(n).num_chunks for n in widened),
         exact_ints=selected,
     )
+
+
+def resident_ranges(tables: Iterable[object]) -> tuple[tuple[int, int], ...]:
+    """The `(address, size)` buffer ranges of every `pa.Table` in `tables`; other items are skipped."""
+    return tuple(r for t in tables if isinstance(t, pa.Table) for r in _buffer_ranges(t))
 
 
 def union_bytes(ranges: Iterable[tuple[int, int]]) -> int:
@@ -123,32 +115,6 @@ def _integer_columns(schema: pa.Schema, names: Collection[str]) -> frozenset[str
     )
 
 
-def _arrow_backed_columns(schema: pa.Schema, exact_ints: Collection[str]) -> frozenset[str]:
-    """Columns `to_transform_frame` hands to pandas as the Arrow column itself.
-
-    A column whose pandas metadata names an Arrow-backed dtype (`int64[pyarrow]`) comes back as
-    `ArrowDtype` over the same chunks, so it adds no bytes. A selected exact integer is the
-    exception: it is a copy. Read from the schema alone.
-    """
-    meta = schema.pandas_metadata
-    if not meta:
-        return frozenset()
-    names: set[str] = set()
-    for entry in meta.get("columns", ()):
-        name = entry.get("field_name")
-        if not str(entry.get("numpy_type", "")).endswith("[pyarrow]"):
-            continue
-        if name not in schema.names or name in exact_ints:
-            continue
-        names.add(name)
-    return frozenset(names)
-
-
-def _widens_offsets(arrow_type: pa.DataType) -> bool:
-    """A 32-bit-offset string column: the frame shares the payload, not the offsets."""
-    return pa.types.is_string(arrow_type)
-
-
 def lazy_spec(
     rows: int,
     schema: pa.Schema,
@@ -159,15 +125,10 @@ def lazy_spec(
     """A table known by its rows and schema. `exact_ints` is the selected key set the converter
     re-reads as exact integers. Nothing else about the data is known, so the figure is a floor."""
     selected = _integer_columns(schema, exact_ints)
-    shared = _arrow_backed_columns(schema, selected)
-    widened = frozenset(n for n in shared if _widens_offsets(schema.field(n).type))
     return TableBytesSpec(
         rows=rows,
         schema=schema,
         charge_pandas=charge_pandas,
-        pandas_shared=shared,
-        pandas_widened=widened,
-        widened_chunks=len(widened),  # a floor: one chunk each at least
         exact_ints=selected,
     )
 
@@ -191,24 +152,17 @@ def input_bytes(specs: Iterable[TableBytesSpec]) -> int:
 
 
 def pandas_bytes(specs: Iterable[TableBytesSpec]) -> int:
-    """Each charged table's pandas copy, less the columns that share the Arrow buffers."""
+    """Each charged table's exact-int rereads: width plus a mask byte per row, nothing else."""
     return sum(
-        s.widened_chunks * _WIDENED_OFFSET_BYTES
-        + s.rows * sum(_column_bytes(s, f) for f in s.schema)
+        s.rows
+        * sum(
+            f.type.bit_width // 8 + _EXACT_INT_MASK_BYTES
+            for f in s.schema
+            if f.name in s.exact_ints
+        )
         for s in specs
         if s.charge_pandas
     )
-
-
-def _column_bytes(spec: TableBytesSpec, field: pa.Field) -> int:
-    t = field.type
-    if field.name in spec.exact_ints and pa.types.is_integer(t):
-        return t.bit_width // 8 + _EXACT_INT_MASK_BYTES
-    if field.name in spec.pandas_widened:
-        return _WIDENED_OFFSET_BYTES
-    if field.name in spec.pandas_shared:
-        return 0
-    return _pandas_cell_bytes(t)
 
 
 def lower_bound_bytes(specs: Iterable[TableBytesSpec]) -> int:
@@ -288,41 +242,3 @@ def _has_bit_width(t: pa.DataType) -> bool:
         return t.bit_width > 0
     except ValueError:
         return False
-
-
-def _pandas_cell_bytes(arrow_type: pa.DataType) -> int:
-    """A floor on the pandas bytes per cell. Extension and unknown types are priced at zero: a
-    refusal needs a strict lower bound, and a type this table does not name cannot be bounded."""
-    t = arrow_type
-    if pa.types.is_dictionary(t):
-        return _DICTIONARY_CODE_BYTES
-    if pa.types.is_boolean(t):
-        return 1
-    if (
-        pa.types.is_integer(t)
-        or pa.types.is_floating(t)
-        or pa.types.is_timestamp(t)
-        or pa.types.is_duration(t)
-    ):
-        # An int with nulls widens to float64 (8); the int's own width is the floor.
-        return t.bit_width // 8
-    return _OBJECT_POINTER_BYTES if _is_object_backed(t) else 0
-
-
-def _is_object_backed(t: pa.DataType) -> bool:
-    return (
-        pa.types.is_string(t)
-        or pa.types.is_large_string(t)
-        or pa.types.is_binary(t)
-        or pa.types.is_large_binary(t)
-        or pa.types.is_fixed_size_binary(t)
-        or pa.types.is_decimal(t)
-        or pa.types.is_date(t)
-        or pa.types.is_time(t)
-        or pa.types.is_list(t)
-        or pa.types.is_large_list(t)
-        or pa.types.is_fixed_size_list(t)
-        or pa.types.is_struct(t)
-        or pa.types.is_map(t)
-        or pa.types.is_null(t)
-    )

@@ -37,6 +37,7 @@ from decoy_engine.execution._transforms_admission import out_of_core_declined, r
 from decoy_engine.execution._transforms_gate import reject_any_per_table_transforms
 from decoy_engine.execution.pipeline._host import ThreadSource, native_threads_for_run
 from decoy_engine.execution.pipeline._lazy_input import read_resident_fallback
+from decoy_engine.execution.pipeline._resident_bytes import resident_ranges
 from decoy_engine.execution.pipeline._resident_fit import store_resident_fit
 from decoy_engine.execution.pipeline._route_decision import decide_split
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
@@ -409,6 +410,9 @@ def build_run_context(
         post_validation=post_validation,
         resolved_substrate=resolved_substrate,
     )
+    # The caller's own resident tables stay bound for the run, whatever a fallback read or a
+    # transform built from them.
+    prepared = replace(prepared, raw_ranges=resident_ranges((sources or {}).values()))
     return PipelineRunContext(
         config=config,
         engine_version=engine_version,

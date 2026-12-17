@@ -329,7 +329,7 @@ def test_at_c6b_a_refused_subset_job_leaves_no_scratch(
     table = _table()
     cfg = _cfg(table)
     lazy = {support.TABLE: LazySource(Path(cfg["sources"][support.TABLE]["path"]))}
-    _ceiling(monkeypatch, 1000)
+    _ceiling(monkeypatch, 1)
     _static(monkeypatch, 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(
