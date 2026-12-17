@@ -1,108 +1,234 @@
-"""Execution guard: a `when:`-gated write that would mix strings into a numeric column.
+"""Execution guard: a `when:`-gated write keeps the retained values and never mixes kinds.
 
-Statically-typed string-output strategies are rejected at plan compile
-(`when_string_output_on_numeric_unsupported`). Everything else that can emit strings
-(`faker`, whose provider return type is only known by running it, `bucketize` range
-labels, and any other pandas-only emitter) reaches `run_with_when_gate`, the single
-choke point for in-core gated writes. The realized output of the gated subset is the
-first point the type exists. Matched rows would hold strings while unmatched non-null
-rows keep their numbers; one Arrow column cannot hold both, and the raw failure is a
-late `pyarrow.ArrowTypeError`/`ArrowInvalid` at reconstruction. This raises a coded
-error instead, before the write. A gate that selects every non-null row replaces the
-whole column with strings and is fine, so it is not rejected.
+`run_with_when_gate` is the single choke point for in-core gated writes. A handler returns values
+for the selected rows only; the rows the gate left keep what they held. One Arrow column cannot
+hold a string beside an integer, and the failure is a late `pyarrow.ArrowInvalid` at
+reconstruction that quotes a cell. What the handler produced is known only once it has run (Faker
+resolves its provider at run time, and a formula or a date handler can return any kind), so the
+check compares the produced values with the values left in the column, row by row.
+
+`gated_column` builds the complete column before it is installed. The two sides must hold the same
+kind (`contracts/value_kind.py`): a mismatch, or a pair of kinds that no lossless Arrow type holds
+together, raises `gated_string_output_on_numeric_unsupported` with fixed kind names and no value.
+A null on either side has no kind, so a gate that selects every non-null row may replace the whole
+column with another kind. Integers and floats never share a column, so an integer is never rounded.
 
 `require_same_rows` is the other guard at this choke point: a mask handler must hand back
 the rows it was given. Every pandas handler runs through `run_with_when_gate` (plain or gated)
 or the composite dispatch in `_pandas_adapter._dispatch_mask_node`, and chunked runs call that
-adapter once per chunk. The gated write-back is index-aligned, so without the check a dropped
+adapter once per chunk. The gated write-back is positional, so without the check a dropped
 row becomes a null and the run reports success.
 """
 
 from __future__ import annotations
 
+from typing import Any
+
+import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_kind import (
+    BINARY,
+    DECIMAL,
+    FLOAT,
+    INTEGER,
+    STRING,
+    TEMPORAL,
+    kind_of_arrow_type,
+    kind_of_values,
+)
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.pandas_compat import exact_int_types_mapper
+
+# Data-conversion failures. Their text quotes a cell, so none is ever chained or shown.
+_CONVERSION_ERRORS = (pa.ArrowException, ValueError, OverflowError, TypeError)
 
 
-def _string_and_number_flags(produced: pd.Series) -> tuple[bool, bool]:
-    """(has_string, has_non_string_value) over the non-null values of `produced`.
-
-    Fast paths on pandas' inferred type; only a mixed column pays an element scan.
-    """
-    if pd.api.types.is_numeric_dtype(produced):
-        return False, bool(produced.notna().any())
-    kind = pd.api.types.infer_dtype(produced, skipna=True)
-    if kind == "string":
-        return True, False
-    if kind == "empty":
-        return False, False
-    # Plain Python iteration, not Series.map/.any(): a categorical `produced` keeps its dtype
-    # through .map(), and .any() on a categorical Series raises TypeError (even a numeric-only
-    # categorical, which is not is_numeric_dtype above and falls through to here).
-    values = produced.dropna().tolist()
-    has_string = any(isinstance(v, str) for v in values)
-    has_other = any(not isinstance(v, str) for v in values)
-    return has_string, has_other
+def _label(kinds: frozenset[str]) -> str:
+    if not kinds:
+        return "none"
+    return next(iter(kinds)) if len(kinds) == 1 else "mixed"
 
 
-def _column_would_be_mixed(source: pd.Series, produced: pd.Series, mask: pd.Series) -> bool:
-    """Whether the column after the gated write holds both a string and a number.
-
-    That is exactly the pyarrow reconstruction crash. Unmatched non-null source rows keep their
-    numbers; matched rows take `produced`. A nullable-boolean predicate yields <NA> for rows it
-    cannot decide, `.loc[mask]` leaves those rows unwritten, and `~NA` stays NA so `.any()`
-    would skip them: normalize missing entries to False first.
-    """
-    has_string, produced_has_other = _string_and_number_flags(produced)
-    if not has_string:
-        return False
-    selected = mask.fillna(False).astype(bool)
-    retained_number = bool((~selected & source.notna()).any())
-    return retained_number or produced_has_other
-
-
-def reject_gated_string_on_numeric(
-    source: pd.Series,
-    produced: pd.Series,
-    mask: pd.Series,
-    *,
-    table: str,
-    column: str,
-    strategy: str,
-) -> None:
-    """Raise if a gated run would leave a numeric column holding both strings and numbers.
-
-    `source` is the full column before the write, `produced` the handler's output for the
-    gated subset, `mask` the gate. Boolean columns are not numeric here. Not raised: numeric-only
-    output (values passed through), and uniformly-string output that replaces every non-null row.
-    """
-    if not pd.api.types.is_numeric_dtype(source) or pd.api.types.is_bool_dtype(source):
-        return
-    if not _column_would_be_mixed(source, produced, mask):
-        return
-    raise ExecutionError(
+def _refusal(
+    table: str, column: str, strategy: str, retained: str, produced: str
+) -> ExecutionError:
+    return ExecutionError(
         code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
         message=(
-            f"Column {table}.{column} is a numeric column masked under {strategy!r} with a "
-            "`when:` row gate, and the result would hold both strings and numbers (the "
-            "strategy produces strings while some rows keep their numbers). One column "
-            "cannot hold both, and it fails at reconstruction. Mask the whole column (drop "
-            "`when:`), stringify the column upstream, or use a strategy that returns numbers."
+            f"Column {table}.{column} is masked under {strategy!r} with a `when:` row gate, and "
+            f"the result would hold {produced} values beside retained {retained} values. One "
+            "column cannot hold both. Mask the whole column (drop `when:`), convert the column "
+            "upstream, or use a strategy that returns the column's own kind."
         ),
     )
 
 
-def widen_numeric_target_for_strings(df: pd.DataFrame, column: str, produced: pd.Series) -> None:
-    """Cast a numeric target column to object before string output replaces all of it.
+def _arrow(series: pd.Series) -> pa.Array:
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        series = series.astype(object)
+    array = pa.Array.from_pandas(series)
+    return array.combine_chunks() if isinstance(array, pa.ChunkedArray) else array
 
-    Reached only after `reject_gated_string_on_numeric` passed, so a string `produced` here is
-    uniformly string and replaces every non-null row. Casting explicitly avoids relying on
-    pandas' deprecated implicit upcast.
+
+def _wider_int(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
+    signed_a, signed_b = pa.types.is_signed_integer(a), pa.types.is_signed_integer(b)
+    if signed_a == signed_b:
+        return a if a.bit_width >= b.bit_width else b
+    unsigned = b if signed_a else a
+    return pa.int64() if unsigned.bit_width <= 32 else None
+
+
+def _common_type(a: pa.DataType, b: pa.DataType) -> pa.DataType | None:
+    """The one Arrow type that holds values of both, or None when no lossless type does."""
+    if a == b:
+        return a
+    if pa.types.is_dictionary(a) or pa.types.is_dictionary(b):
+        return None
+    kind = kind_of_arrow_type(a)
+    if kind != kind_of_arrow_type(b):
+        return None
+    if kind == STRING:
+        return (
+            pa.large_string()
+            if pa.types.is_large_string(a) or pa.types.is_large_string(b)
+            else pa.string()
+        )
+    if kind == BINARY:
+        return (
+            pa.large_binary()
+            if pa.types.is_large_binary(a) or pa.types.is_large_binary(b)
+            else pa.binary()
+        )
+    if kind == INTEGER:
+        return _wider_int(a, b)
+    if kind == FLOAT:
+        return a if a.bit_width >= b.bit_width else b
+    if kind == DECIMAL and pa.types.is_decimal128(a) and pa.types.is_decimal128(b):
+        scale = max(a.scale, b.scale)
+        precision = max(a.precision - a.scale, b.precision - b.scale) + scale
+        return pa.decimal128(precision, scale) if precision <= 38 else None
+    if kind == TEMPORAL and pa.types.is_timestamp(a) and pa.types.is_timestamp(b) and a.tz == b.tz:
+        units = ["s", "ms", "us", "ns"]
+        return a if units.index(a.unit) >= units.index(b.unit) else b
+    return None
+
+
+def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:
+    """`array` as `target`, proven lossless by a safe cast and a typed round trip."""
+    if array.type == target:
+        return array
+    out = array.cast(target, safe=True)
+    if not out.cast(array.type, safe=True).equals(array):
+        raise ValueError("not exact")
+    return out
+
+
+def _installed(merged: pa.Array, preferred: list[tuple[Any, pa.DataType]]) -> Any:
+    """The merged Arrow column as a pandas array, keeping a compatible extension dtype.
+
+    A null-bearing integer column stays integer (nullable), never float64."""
+    has_null = merged.null_count > 0
+
+    def mapper(arrow_type: pa.DataType) -> Any:
+        for dtype, side_type in preferred:
+            if (
+                side_type == arrow_type
+                and isinstance(dtype, pd.api.extensions.ExtensionDtype)
+                and not isinstance(dtype, pd.CategoricalDtype)
+            ):
+                return dtype
+        if has_null and pa.types.is_integer(arrow_type):
+            return exact_int_types_mapper(arrow_type)
+        return None
+
+    return merged.to_pandas(types_mapper=mapper).array
+
+
+def _merge(
+    current: pd.Series | None,
+    produced: pd.Series,
+    positions: np.ndarray[Any, Any],
+    n_rows: int,
+    retained_kinds: frozenset[str],
+    produced_kinds: frozenset[str],
+) -> Any | None:
+    """The whole column after the write, or None when the two sides cannot share one type."""
+    selected = np.zeros(n_rows, dtype=bool)
+    selected[positions] = True
+    produced_arr = _arrow(produced)
+    retained_idx = np.flatnonzero(~selected)
+    retained_arr = _arrow(current).take(pa.array(retained_idx)) if current is not None else None
+    if retained_arr is None:
+        target = produced_arr.type
+    elif not produced_kinds:
+        target = produced_arr.type if pa.types.is_null(retained_arr.type) else retained_arr.type
+    elif not retained_kinds:
+        target = produced_arr.type
+    else:
+        common = _common_type(retained_arr.type, produced_arr.type)
+        if common is None:
+            return None
+        target = common
+    produced_part = (
+        pa.nulls(len(produced_arr), target) if not produced_kinds else _exact(produced_arr, target)
+    )
+    if retained_arr is None or not retained_kinds:
+        retained_part = pa.nulls(len(retained_idx), target)
+    else:
+        retained_part = _exact(retained_arr, target)
+    order = np.empty(n_rows, dtype=np.int64)
+    order[retained_idx] = np.arange(len(retained_idx))
+    order[positions] = len(retained_idx) + np.arange(len(positions))
+    merged = pa.concat_arrays([retained_part, produced_part]).take(pa.array(order))
+    preferred = [(produced.dtype, produced_arr.type)]
+    if current is not None and retained_arr is not None:
+        preferred.insert(0, (current.dtype, retained_arr.type))
+    return _installed(merged, preferred)
+
+
+def gated_column(
+    current: pd.Series | None,
+    produced: pd.Series,
+    positions: np.ndarray[Any, Any],
+    n_rows: int,
+    *,
+    table: str,
+    column: str,
+    strategy: str,
+) -> Any:
+    """The array to install as `column` after a gated write, or a coded refusal.
+
+    `current` is the column before the write (None when the handler creates it), `produced` the
+    handler's values for the selected `positions`. Retained rows keep their values and order.
     """
-    if pd.api.types.is_numeric_dtype(df[column]) and _string_and_number_flags(produced)[0]:
-        df[column] = df[column].astype(object)
+    produced_kinds = kind_of_values(produced)
+    selected_all = len(positions) == n_rows
+    retained_kinds: frozenset[str] = frozenset()
+    if current is not None and not selected_all:
+        keep = np.ones(n_rows, dtype=bool)
+        keep[positions] = False
+        retained_kinds = kind_of_values(current.iloc[np.flatnonzero(keep)])
+    if len(produced_kinds) > 1 or len(retained_kinds) > 1:
+        raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
+    if retained_kinds and produced_kinds and retained_kinds != produced_kinds:
+        raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
+    if selected_all:
+        return produced.array
+    result = None
+    failed = False
+    try:
+        result = _merge(current, produced, positions, n_rows, retained_kinds, produced_kinds)
+    except MemoryError:
+        raise
+    except _CONVERSION_ERRORS:
+        failed = True
+    # Raised outside the handler, so no chained exception quotes a cell.
+    if failed or result is None:
+        raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
+    return result
 
 
 def require_same_rows(

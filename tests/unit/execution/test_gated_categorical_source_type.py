@@ -207,3 +207,13 @@ def test_the_chunked_routes_give_the_same_type_or_the_same_code(
         assert got_type == pa.string()
     else:
         assert got_code in _CODES
+
+
+@pytest.mark.parametrize("gate", GATES)
+def test_a_null_source_under_an_int_label_gives_null_int64_on_every_gate(
+    tmp_path: Path, gate: str
+) -> None:
+    # The pinned cell of the gated write: a retained null beside a null draw keeps the label type.
+    out = _run(tmp_path, pa.null(), [None, None], [7], GATES[gate]).column("c")
+    assert out.type == pa.int64()
+    assert out.to_pylist() == [None, None]

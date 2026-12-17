@@ -1663,6 +1663,17 @@ same error code and is never silently dropped. The accepted forms are:
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
 
+A gate that selects some rows leaves the others as they were, so the column holds the retained
+values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
+boolean, temporal or binary. A rule whose output kind differs from the retained values (a
+`faker` `random_int_range` or a `formula` over a text column, a string `faker` over an integer
+column) is refused with `gated_string_output_on_numeric_unsupported` when some row is selected
+and another row keeps a value. The refusal depends on the rows the gate selects, so a gate that
+matches no row, or every row, does not trigger it. A null has no kind: a gate that selects
+every non-null row may change the column's kind. Integers and floats never share a column,
+so an integer is never rounded to fit. The error names the table, column and strategy and the
+two kinds, never a value. A `categorical` rule keeps its own source-type check at ingest.
+
 Everything else is refused with the error code `when_outside_closed_grammar`. Error messages
 name the position and the construct, never the predicate text, because a predicate can embed
 data values. What is refused: arithmetic, function and method calls, attributes,

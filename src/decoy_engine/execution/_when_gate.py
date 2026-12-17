@@ -43,11 +43,7 @@ from decoy_engine.execution._exact_int_sources import (
     release_written_output,
     selected_positions,
 )
-from decoy_engine.execution._gated_string_guard import (
-    reject_gated_string_on_numeric,
-    require_same_rows,
-    widen_numeric_target_for_strings,
-)
+from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -572,13 +568,7 @@ def run_with_when_gate(
     for out_col in dict.fromkeys((column, *outputs)):
         if out_col not in sub_df.columns:
             continue
-        produced = sub_df[out_col]
-        if out_col in df.columns:
-            reject_gated_string_on_numeric(
-                df[out_col], produced, mask, table=table, column=out_col, strategy=plan.strategy
-            )
-            widen_numeric_target_for_strings(df, out_col, produced)
-        stitch_rows(df, out_col, produced, positions)
+        stitch_rows(df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy)
         if out_col != column:
             release_written_output(ctx, out_col)
     if finalize is not None:

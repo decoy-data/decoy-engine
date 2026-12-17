@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from decoy_engine.execution._gated_string_guard import gated_column
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
@@ -21,19 +22,25 @@ if TYPE_CHECKING:
 
 
 def stitch_rows(
-    df: pd.DataFrame, column: str, produced: pd.Series, positions: np.ndarray[Any, Any]
+    df: pd.DataFrame,
+    column: str,
+    produced: pd.Series,
+    positions: np.ndarray[Any, Any],
+    *,
+    table: str = "",
+    strategy: str = "",
 ) -> None:
     """Write a handler's `produced` values for the gated rows into `df[column]` by position.
 
-    The k-th produced value belongs to row `positions[k]`; labels play no part. An existing
-    column keeps its dtype rules (`iloc` assignment). A column the frame lacks (a creator such as
-    `group_key`) is created with a missing value on every row the gate did not select, the dtype
-    pandas gives a partial fill (`df.loc[mask, column] = ...` on main).
+    The k-th produced value belongs to row `positions[k]`; labels play no part. The whole column
+    is built and checked first (`gated_column`: retained values keep their value and kind, a
+    mismatch is a coded refusal), then installed. A column the frame lacks (a creator such as
+    `group_key`) is created with a missing value on every row the gate did not select.
     """
-    if column in df.columns:
-        df.iloc[positions, df.columns.get_loc(column)] = produced.array
-    else:
-        df[column] = pd.Series(produced.array, index=positions).reindex(range(len(df))).array
+    existing = df[column] if column in df.columns else None
+    df[column] = gated_column(
+        existing, produced, positions, len(df), table=table, column=column, strategy=strategy
+    )
 
 
 class Selection:

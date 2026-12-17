@@ -13,16 +13,15 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._gated_string_guard import (
-    reject_gated_string_on_numeric,
-    widen_numeric_target_for_strings,
-)
+from decoy_engine.execution._exact_int_sources import selected_positions
+from decoy_engine.execution._gated_string_guard import gated_column
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests.unit.execution import _c8_iii_c_support as sup
@@ -31,16 +30,21 @@ from tests.unit.execution import _multi_table_support as mt
 _CODE = "gated_string_output_on_numeric_unsupported"
 
 
-def _guard(source: pd.Series, produced: list[Any], mask: list[bool]) -> None:
-    m = pd.Series(mask, index=source.index)
-    reject_gated_string_on_numeric(
+def _write(source: pd.Series, produced: list[Any], mask: list[bool]) -> Any:
+    positions = selected_positions(pd.Series(mask, index=source.index))
+    return gated_column(
         source,
-        pd.Series(produced, index=source.index[m]),
-        m,
+        pd.Series(produced),
+        positions,
+        len(source),
         table="t",
         column="c",
         strategy="faker",
     )
+
+
+def _guard(source: pd.Series, produced: list[Any], mask: list[bool]) -> None:
+    _write(source, produced, mask)
 
 
 class TestGuardUnit:
@@ -60,8 +64,10 @@ class TestGuardUnit:
     def test_gate_selecting_every_non_null_row_allowed(self) -> None:
         _guard(pd.Series([1.0, None, 3.0]), ["Ann", "Bob"], [True, False, True])
 
-    def test_bool_source_allowed(self) -> None:
-        _guard(pd.Series([True, False, True]), ["Ann", "Bob"], [True, True, False])
+    def test_bool_source_beside_string_output_is_refused(self) -> None:
+        with pytest.raises(ExecutionError) as exc:
+            _guard(pd.Series([True, False, True]), ["Ann", "Bob"], [True, True, False])
+        assert exc.value.code == _CODE
 
 
 def _gate_col(strategy: str, **extra: Any) -> dict[str, Any]:
@@ -187,10 +193,11 @@ class TestNullablePredicateAndBucketPerturb:
         source = pd.Series([10, 20], dtype="int64")
         mask = pd.Series([True, pd.NA], dtype="boolean")
         with pytest.raises(ExecutionError):
-            reject_gated_string_on_numeric(
+            gated_column(
                 source,
-                pd.Series(["Ann"], index=[0]),
-                mask,
+                pd.Series(["Ann"]),
+                selected_positions(mask),
+                2,
                 table="t",
                 column="c",
                 strategy="faker",
@@ -263,32 +270,136 @@ class TestMixedOutput:
     def test_string_with_nulls_in_produced_full_gate_not_fired(self) -> None:
         _guard(pd.Series([1.0, 2.0, 3.0]), ["a", None, "c"], [True, True, True])
 
-    def test_widen_runs_only_on_uniform_string_path(self) -> None:
-        df = pd.DataFrame({"c": pd.Series([1, 2], dtype="int64")})
-        widen_numeric_target_for_strings(df, "c", pd.Series(["a", "b"]))
-        assert df["c"].dtype == object
-        df2 = pd.DataFrame({"c": pd.Series([1, 2], dtype="int64")})
-        widen_numeric_target_for_strings(df2, "c", pd.Series([5, 6]))
-        assert df2["c"].dtype == "int64"
+    def test_full_replacement_keeps_the_produced_dtype(self) -> None:
+        strings = _write(pd.Series([1, 2], dtype="int64"), ["a", "b"], [True, True])
+        assert list(strings) == ["a", "b"]
+        ints = _write(pd.Series([1, 2], dtype="int64"), [5, 6], [True, True])
+        assert ints.dtype == "int64"
 
     def test_categorical_mixed_produced_raises_not_typeerror(self) -> None:
-        # A categorical `produced` must not blow up Series.any() with an uncoded TypeError;
-        # a mixed category set on a partial gate is a real mix -> coded error.
+        # A categorical `produced` with a mixed category set is a real mix -> coded error.
         source = pd.Series([1, 2, 3], dtype="int64")
-        mask = pd.Series([True, True, False], index=source.index)
-        produced = pd.Series(["Ann", 7], index=source.index[mask], dtype="category")
+        produced = pd.Series(["Ann", 7], dtype="category")
         with pytest.raises(ExecutionError) as exc:
-            reject_gated_string_on_numeric(
-                source, produced, mask, table="t", column="c", strategy="categorical"
+            gated_column(
+                source,
+                produced,
+                np.array([0, 1]),
+                3,
+                table="t",
+                column="c",
+                strategy="categorical",
             )
         assert exc.value.code == _CODE
 
     def test_numeric_only_categorical_produced_not_fired(self) -> None:
-        # Regression: a numeric-only categorical is not is_numeric_dtype and used to crash the
-        # Series.any() scan; it must simply not fire (no string present).
         source = pd.Series([1, 2, 3], dtype="int64")
-        mask = pd.Series([True, True, False], index=source.index)
-        produced = pd.Series([7, 7], index=source.index[mask], dtype="category")
-        reject_gated_string_on_numeric(
-            source, produced, mask, table="t", column="c", strategy="categorical"
+        produced = pd.Series([7, 7], dtype="category")
+        out = gated_column(
+            source, produced, np.array([0, 1]), 3, table="t", column="c", strategy="categorical"
         )
+        assert list(out) == [7, 7, 3]
+
+
+# ---------------------------------------------------------------------------
+# GATED-TYPE-LEAK: a gated write keeps the retained values and quotes none of them
+# ---------------------------------------------------------------------------
+
+_MARKER = "zq-retained-marker"
+_GATE_ZERO, _GATE_FIRST, _GATE_BOTH = "g == 99", "g == 1", "g > 0"
+
+
+def _draw_col(when: str, lo: int = 7, hi: int = 7) -> dict[str, Any]:
+    return {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "random_int_range",
+        "deterministic": True,
+        "namespace": "ns",
+        "provider_config": {"min": lo, "max": hi},
+        "when": when,
+    }
+
+
+def _formula_col(formula: str, when: str) -> dict[str, Any]:
+    return {
+        "name": "c",
+        "strategy": "formula",
+        "provider_config": {"formula": formula},
+        "when": when,
+    }
+
+
+def _gate_run(tmp_path: Path, values: list[Any], col: dict[str, Any], typ: pa.DataType) -> pa.Table:
+    table = pa.table(
+        {"c": pa.array(values, typ), "g": pa.array(list(range(1, len(values) + 1)), pa.int64())}
+    )
+    return _run_two(tmp_path, table, [col, {"name": "g", "strategy": "passthrough"}])
+
+
+def _refused_without_value(
+    tmp_path: Path, values: list[Any], col: dict[str, Any], typ: Any
+) -> None:
+    with pytest.raises(ExecutionError) as exc:
+        _gate_run(tmp_path, values, col, typ)
+    assert exc.value.code == _CODE
+    assert _MARKER not in str(exc.value)
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+
+class TestGatedTextSource:
+    def test_zero_match_keeps_the_text(self, tmp_path: Path) -> None:
+        out = _gate_run(tmp_path, ["a", _MARKER], _draw_col(_GATE_ZERO), pa.string())
+        assert out.column("c").to_pylist() == ["a", _MARKER]
+        assert out.schema.field("c").type == pa.string()
+
+    def test_partial_match_is_refused_without_the_retained_value(self, tmp_path: Path) -> None:
+        _refused_without_value(tmp_path, ["a", _MARKER], _draw_col(_GATE_FIRST), pa.string())
+
+    def test_full_match_replaces_the_whole_column(self, tmp_path: Path) -> None:
+        out = _gate_run(tmp_path, ["a", _MARKER], _draw_col(_GATE_BOTH), pa.string())
+        assert out.column("c").to_pylist() == [7, 7]
+        assert out.schema.field("c").type == pa.int64()
+
+    def test_a_retained_null_stays_in_position(self, tmp_path: Path) -> None:
+        out = _gate_run(tmp_path, ["a", None], _draw_col(_GATE_FIRST), pa.string())
+        assert out.column("c").to_pylist() == [7, None]
+        assert out.schema.field("c").type == pa.int64()
+
+    def test_formula_over_text_is_refused(self, tmp_path: Path) -> None:
+        _refused_without_value(
+            tmp_path, ["a", _MARKER], _formula_col("1", _GATE_FIRST), pa.string()
+        )
+
+    def test_string_faker_over_a_retained_integer_is_refused(self, tmp_path: Path) -> None:
+        col = _faker_col(when=_GATE_FIRST)
+        _refused_without_value(tmp_path, [2**53 + 1, 5], col, pa.int64())
+
+
+class TestGatedIntegerSource:
+    def test_float_beside_a_retained_large_integer_is_refused(self, tmp_path: Path) -> None:
+        _refused_without_value(
+            tmp_path, [5, 2**53 + 1], _formula_col("0.5", _GATE_FIRST), pa.int64()
+        )
+
+    def test_same_kind_write_keeps_the_retained_integer_exactly(self, tmp_path: Path) -> None:
+        out = _gate_run(tmp_path, [5, 2**53 + 1], _draw_col(_GATE_FIRST), pa.int64())
+        assert out.column("c").to_pylist() == [7, 2**53 + 1]
+        assert out.schema.field("c").type == pa.int64()
+
+
+class TestGatedDateSource:
+    def test_bucket_perturb_on_a_partial_gate_keeps_the_retained_date(self, tmp_path: Path) -> None:
+        import datetime
+
+        first, kept = datetime.date(2020, 1, 15), datetime.date(2021, 5, 20)
+        base = {"name": "c", "strategy": "bucket_perturb", "namespace": "ns"}
+        base["provider_config"] = {"bucket": "month"}
+        # The date the ungated handler gives the first row under the same key and namespace.
+        ungated = _gate_run(tmp_path, [first, kept], base, pa.date32())
+        moved = ungated.column("c").to_pylist()[0]
+        assert moved != first
+        (tmp_path / "g").mkdir()
+        gated = _gate_run(tmp_path / "g", [first, kept], {**base, "when": _GATE_FIRST}, pa.date32())
+        assert gated.column("c").to_pylist() == [moved, kept]
+        assert gated.schema.field("c").type == pa.date32()
