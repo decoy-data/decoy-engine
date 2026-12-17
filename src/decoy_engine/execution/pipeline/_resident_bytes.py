@@ -52,7 +52,7 @@ def resident_spec(
     integers (a copy). `None` is the transform frame, which does so for every null-bearing
     integer column; the sequential route passes its own `LosslessInts` selection."""
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
-    from decoy_engine.internal.pandas_compat import pandas_charges
+    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
 
     ranges = _buffer_ranges(table)
     selected = null_bearing_int_columns(table) if exact_ints is None else exact_ints
@@ -115,7 +115,7 @@ def lazy_spec(
 ) -> TableBytesSpec:
     """A table known by its rows and schema. `exact_ints` is the selected key set the converter
     re-reads as exact integers; a null in a lazy column is unknown, so none is charged."""
-    from decoy_engine.internal.pandas_compat import pandas_charges
+    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
 
     charges = pandas_charges(schema, exact_ints)
     return TableBytesSpec(

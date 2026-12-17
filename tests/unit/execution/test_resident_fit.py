@@ -321,7 +321,7 @@ def test_every_column_priced_as_shared_is_really_shared_by_the_transform_frame()
         if (backing := getattr(out[name].array, "_pa_array", None)) is not None
         and addresses(backing) == addresses(table.column(name))
     }
-    from decoy_engine.internal.pandas_compat import pandas_charges
+    from decoy_engine.execution.pipeline._pandas_charges import pandas_charges
 
     charges = pandas_charges(table.schema, [], ["f", "n"]).row_bytes
     priced_shared = {name for name, per_row in charges.items() if per_row == 0}

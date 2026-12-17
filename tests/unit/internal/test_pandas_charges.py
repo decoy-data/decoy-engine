@@ -28,9 +28,9 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution.pipeline import lazy_spec, resident_spec
+from decoy_engine.execution.pipeline._pandas_charges import _ZERO_COPY_PAIRS, pandas_charges
 from decoy_engine.execution.pipeline._resident_bytes import pandas_bytes
-from decoy_engine.internal import pandas_compat as pc
-from decoy_engine.internal.pandas_compat import pandas_charges, table_to_pandas_exact_ints
+from decoy_engine.internal.pandas_compat import table_to_pandas_exact_ints
 
 _ROWS = 64
 _MOMENT = datetime.datetime(2020, 1, 1)
@@ -90,7 +90,7 @@ def _with_dtype(table: pa.Table, numpy_type: str | None) -> pa.Table:
 
 _ALLOWED_PAIRS = [
     (arrow_type, numpy_type)
-    for arrow_type, names in pc._ZERO_COPY_PAIRS.items()
+    for arrow_type, names in _ZERO_COPY_PAIRS.items()
     for numpy_type in sorted(names)
 ]
 
