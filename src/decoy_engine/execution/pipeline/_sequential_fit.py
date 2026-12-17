@@ -5,7 +5,7 @@ a time to pandas, so its peak is at least the resident input (raw tables the tra
 included, since the caller still holds them) plus the largest pandas copy the schema alone proves
 (a lazy table adds its read bytes). The pricing table is a one-way floor: a column is charged
 only the bytes the converter must allocate for its Arrow type, and an exact-integer column
-(`exact_int_targets`) is charged its values plus a one-byte mask. Anything the schema cannot
+(`exact_int_targets`, the converter's own selector) is charged its values plus a one-byte mask. Anything the schema cannot
 bound (an extension type, a type the table does not name) is charged zero, because a false
 refusal is a function break and a missed one only runs with the unverified notice. No data is read
 and no row is counted: the guard sees the schema, row counts and buffer addresses only. So the
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 
-from decoy_engine.execution._fk_keys import LosslessInts, lossless_int_columns
+from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -28,7 +28,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
     resident_spec,
     serial_floor,
 )
-from decoy_engine.profile._readers import LazySource
+from decoy_engine.profile import LazySource
 
 if TYPE_CHECKING:
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
@@ -51,7 +51,7 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
-    lossless = lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
+    lossless = rf.ctx_lossless(ctx)
     resident = {
         n: resident_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
         for n, t in ctx.caller_sources.items()

@@ -20,6 +20,8 @@ from dataclasses import dataclass
 
 import pyarrow as pa
 
+from decoy_engine.internal.pandas_compat import exact_int_targets
+
 _EXACT_INT_MASK_BYTES = 1  # a selected integer becomes a nullable one: values plus a byte mask
 
 
@@ -46,16 +48,12 @@ class TableBytesSpec:
 
 
 def resident_spec(
-    table: pa.Table, *, charge_pandas: bool = True, exact_ints: Collection[str] | None = None
+    table: pa.Table, *, charge_pandas: bool = True, exact_ints: Collection[str] = ()
 ) -> TableBytesSpec:
     """`exact_ints` names the columns the conversion being priced turns into exact nullable
-    integers. `None` is the transform frame, which does so for every null-bearing integer column;
-    the sequential route passes its own `LosslessInts` selection."""
-    from decoy_engine.execution._transforms_table import null_bearing_int_columns
-
-    selected = _integer_columns(
-        table.schema, null_bearing_int_columns(table) if exact_ints is None else exact_ints
-    )
+    integers, picked by `exact_int_targets` like the converter. An unknown conversion shape
+    passes nothing and is charged zero, which keeps the floor one-way."""
+    selected = frozenset(exact_int_targets(table.schema, exact_ints))
     ranges = _buffer_ranges(table)
     return TableBytesSpec(
         rows=table.num_rows,
@@ -108,13 +106,6 @@ def _collect_buffers(array: pa.Array, ranges: list[tuple[int, int]]) -> None:
         _collect_buffers(array.values, ranges)
 
 
-def _integer_columns(schema: pa.Schema, names: Collection[str]) -> frozenset[str]:
-    """The named columns that are integers: only those become exact nullable integers."""
-    return frozenset(
-        n for n in names if n in schema.names and pa.types.is_integer(schema.field(n).type)
-    )
-
-
 def lazy_spec(
     rows: int,
     schema: pa.Schema,
@@ -124,7 +115,7 @@ def lazy_spec(
 ) -> TableBytesSpec:
     """A table known by its rows and schema. `exact_ints` is the selected key set the converter
     re-reads as exact integers. Nothing else about the data is known, so the figure is a floor."""
-    selected = _integer_columns(schema, exact_ints)
+    selected = frozenset(exact_int_targets(schema, exact_ints))
     return TableBytesSpec(
         rows=rows,
         schema=schema,

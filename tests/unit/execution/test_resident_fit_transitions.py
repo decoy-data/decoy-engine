@@ -22,6 +22,7 @@ from decoy_engine.execution import _pipeline_full_frame as full_frame
 from decoy_engine.execution import _pipeline_sources, run_pipeline
 from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._transforms_table import null_bearing_int_columns
 from decoy_engine.execution.pipeline import _lazy_input, lazy_spec, lower_bound_bytes, resident_spec
 from decoy_engine.execution.pipeline import _resident_bytes as rb
 from decoy_engine.execution.pipeline import _resident_fit as rf
@@ -50,12 +51,17 @@ def _static(monkeypatch: pytest.MonkeyPatch, value: int | None = 1) -> None:
 
 
 def _lb(table: pa.Table) -> int:
-    return lower_bound_bytes([resident_spec(table)])
+    return lower_bound_bytes([_transform_spec(table)])
 
 
 def _clean(err: BaseException) -> None:
     assert err.__cause__ is None
     assert err.__context__ is None
+
+
+def _transform_spec(table: pa.Table) -> rb.TableBytesSpec:
+    """The pre-transform check prices the transform frame: every null-bearing integer."""
+    return resident_spec(table, exact_ints=null_bearing_int_columns(table))
 
 
 def _footer_bytes(lazy: LazySource, *, pandas: bool) -> int:
@@ -350,7 +356,9 @@ def test_at_c20_a_resident_table_whose_transform_copy_cannot_fit_is_refused_firs
 ) -> None:
     cfg, table = _transform_job(tmp_path)
     needed_bytes = _lb(table)
-    assert resident_spec(table).resident_input_bytes < rf.admission_ceiling_bytes(needed_bytes - 1)
+    assert _transform_spec(table).resident_input_bytes < rf.admission_ceiling_bytes(
+        needed_bytes - 1
+    )
     _ceiling(monkeypatch, needed_bytes - 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(cfg, {"t": table}, **KW)

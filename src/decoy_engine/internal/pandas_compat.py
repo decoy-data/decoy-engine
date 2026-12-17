@@ -497,9 +497,14 @@ def arrow_to_frame_pair(
     return frames[0], frames[1]
 
 
-def exact_int_targets(table: pa.Table, columns: Iterable[str]) -> list[str]:
-    """The named columns `table_to_pandas_exact_ints` re-reads: present and integer-typed."""
-    fields = {f.name: f.type for f in table.schema}
+def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> list[str]:
+    """The named columns `table_to_pandas_exact_ints` re-reads: present and integer-typed.
+
+    Takes a table or just its schema, so the converter and the memory pricing that predicts it
+    share this one selector.
+    """
+    schema = source if isinstance(source, pa.Schema) else source.schema
+    fields = {f.name: f.type for f in schema}
     return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
 
 

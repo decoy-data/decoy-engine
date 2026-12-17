@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution._transforms_table import null_bearing_int_columns
 from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes, resident_spec
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -103,7 +104,7 @@ def test_distinct_dictionaries_are_counted_per_dictionary() -> None:
 
 def test_resident_input_is_the_distinct_buffer_total() -> None:
     table = pa.table({"i": pa.array([1, None, 3], pa.int64()), "s": ["x", "yy", None]})
-    spec = resident_spec(table)
+    spec = resident_spec(table, exact_ints=null_bearing_int_columns(table))
     assert input_bytes([spec]) == table.get_total_buffer_size()
     # `i` holds a null, so the transform frame copies it as a nullable integer (values plus mask).
     assert pandas_bytes([spec]) == 3 * (8 + 1)  # the string column is not charged
@@ -313,6 +314,6 @@ def test_the_only_pandas_term_is_the_exact_int_reread_the_converter_really_makes
     out = to_transform_frame(table)
     reread = out["n"].array
     assert reread._data.nbytes + reread._mask.nbytes == ROWS * 9
-    spec = resident_spec(table)
+    spec = resident_spec(table, exact_ints=null_bearing_int_columns(table))
     assert spec.exact_ints == frozenset({"n"})
     assert pandas_bytes([spec]) == ROWS * 9

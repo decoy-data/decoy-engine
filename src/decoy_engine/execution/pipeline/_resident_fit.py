@@ -38,6 +38,7 @@ from decoy_engine.execution.pipeline._resident_bytes import (
 from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, FooterFacts, LazySource
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._fk_keys import LosslessInts
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
 
 _logger = logging.getLogger(__name__)
@@ -302,6 +303,7 @@ def check_pre_transform(
     `store_resident_fit` folds into the run's final verdict.
     """
     from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
+    from decoy_engine.execution._transforms_table import null_bearing_int_columns
 
     if execution_mode != "auto" or graph.edges:
         return None
@@ -315,7 +317,7 @@ def check_pre_transform(
     if kill is None:
         return None
     resident = {
-        n: resident_spec(t, charge_pandas=False)
+        n: resident_spec(t, charge_pandas=False, exact_ints=null_bearing_int_columns(t))
         for n, t in sources.items()
         if isinstance(t, pa.Table)
     }
@@ -409,21 +411,33 @@ class _PricedTables:
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
     """A size spec per table the run holds whole; a table with no readable size marks the set
     incomplete. A lazy table is priced from its footer: nothing is read."""
+    # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
+    lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
     complete = True
     for name in names:
         source = ctx.caller_sources.get(name)
         if isinstance(source, pa.Table):
-            specs.append(resident_spec(source))
+            specs.append(resident_spec(source, exact_ints=lossless.for_table(name, source)))
         elif isinstance(source, LazySource):
-            footer = footer_or_none(source)
-            if footer is None:
+            facts = footer_facts_or_none(source)
+            if facts is None:
                 complete = False
             else:
-                specs.append(lazy_spec(footer[0], footer[1]))
+                counts = dict(facts.null_counts)
+                selected = lossless.for_schema(name, facts.schema, counts)
+                specs.append(lazy_spec(facts.num_rows, facts.schema, exact_ints=selected))
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)
+
+
+def ctx_lossless(ctx: PipelineRunContext) -> LosslessInts:
+    """The integer columns the run's pandas conversion rereads as exact integers: the one set
+    both the full-frame and the sequential pricing take, built from the run's plan."""
+    from decoy_engine.execution._fk_keys import lossless_int_columns
+
+    return lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
 
 
 def footer_facts_or_none(source: LazySource) -> FooterFacts | None:

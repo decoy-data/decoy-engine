@@ -61,9 +61,10 @@ RUN = pytest.mark.usefixtures("linked_run")
 def _hand_built_ctx_selects_no_exact_ints() -> Any:
     """A hand-built context has no compiled plan, so its exact-integer selection is empty; a
     real run keeps the production `lossless_int_columns`."""
+    from decoy_engine.execution import _fk_keys
     from decoy_engine.execution._fk_keys import LosslessInts
 
-    real = sf.lossless_int_columns
+    real = _fk_keys.lossless_int_columns
 
     def pick(plan: Any, registry: Any, graph: Any, work: Any = None) -> Any:
         if isinstance(plan, SimpleNamespace):
@@ -71,7 +72,7 @@ def _hand_built_ctx_selects_no_exact_ints() -> Any:
         return real(plan, registry, graph, work)
 
     patch = pytest.MonkeyPatch()
-    patch.setattr(sf, "lossless_int_columns", pick)
+    patch.setattr(_fk_keys, "lossless_int_columns", pick)
     yield
     patch.undo()
 
@@ -86,10 +87,13 @@ def linked_run(monkeypatch: pytest.MonkeyPatch, routing_overrides: Any) -> None:
 
 def _select_exact(monkeypatch: pytest.MonkeyPatch, **columns: set[str]) -> None:
     """Make the hand-built context's run convert the named integer columns, per table."""
+    from decoy_engine.execution import _fk_keys
     from decoy_engine.execution._fk_keys import LosslessInts
 
     picked = LosslessInts({t: frozenset(c) for t, c in columns.items()}, {})
-    monkeypatch.setattr(sf, "lossless_int_columns", lambda plan, registry, graph, work=None: picked)
+    monkeypatch.setattr(
+        _fk_keys, "lossless_int_columns", lambda plan, registry, graph, work=None: picked
+    )
 
 
 def _ceiling(monkeypatch: pytest.MonkeyPatch, kill: int | None) -> list[str]:
