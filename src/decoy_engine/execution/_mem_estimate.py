@@ -4,10 +4,9 @@ Sprint B1a -- docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §3.2/§3.
 on the initial B1a pass, 2026-07-11 -- see `K_FULL_FRAME_SLOPE` below).
 
 This module computes bytes; it does not route. `decide_execution_route`
-(`_pipeline_routing.py`) and the reject constants are untouched here --
-wiring this estimator into routing is Sprint B1b. No pandas/DuckDB/platform
-imports: the arithmetic is plain Python over small dataclasses, so it is
-callable from a router, a CLI dry-run, or a test with zero execution cost.
+(`_pipeline_routing.py`) consumes it. No pandas/DuckDB/platform imports: the
+arithmetic is plain Python over small dataclasses, so it is callable from a
+router, a CLI dry-run, or a test with zero execution cost.
 
 Two-factor model (§3.2), kept as two separate terms because collapsing them
 into one row-count constant is exactly what made the prior design
@@ -32,19 +31,13 @@ mis-route on any schema unlike its one calibration shape:
      and it CANNOT be made schema-invariant from a single calibration run:
      `raw_data_bytes` prices every string cell independently (pointer +
      object header + payload, see `_STR_OBJECT_OVERHEAD_BYTES`), but real
-     interpreters/columnar engines share memory for repeated string values
-     (pooling/interning/dictionary-encoding) whenever cardinality is low
-     relative to row count. A fixture built on a small shared string pool
-     (the B1 calibration schema below) therefore has a raw_bytes that is
-     inflated relative to its OWN true peak by however much pooling actually
-     saved it -- and a `k = true_peak / raw_bytes` derived from that fixture
-     silently bakes the fixture's OWN pooling ratio into a number this
-     module then applies to every other schema, including ones with no
-     pooling at all (numeric columns, high-cardinality/unique strings). A
-     byte-level static description cannot know a future run's value
-     cardinality, so there is no schema-invariant k this module can compute
-     -- only a conservative one. See `K_FULL_FRAME_SLOPE`'s docstring
-     for the concrete numbers and the resulting operational constant.
+     engines share memory for repeated string values (pooling, interning,
+     dictionary encoding) when cardinality is low relative to row count.
+     A `k` derived from a fixture with a small shared string pool bakes that
+     fixture's own pooling ratio into a number applied to every other
+     schema. A static description cannot know a future run's cardinality,
+     so no schema-invariant k exists -- only a conservative one. See
+     `K_FULL_FRAME_SLOPE`'s docstring for the numbers.
 
   B1b PRECONDITION (binding on whoever wires this into routing): because
   `k_path` is a coarse, conservative filter and not a precise predictor,
@@ -63,13 +56,8 @@ it is O(cardinality), and a `raw_bytes * k` model is structurally wrong for
 it (§11 §3.2a) -- see that function's docstring.
 
 This module holds only the pure arithmetic over the normalized
-`TableSizeSpec`/`ColumnSizeSpec` shape. Building that shape from the
-engine's real schema representations -- a mask table's `TableProfile`
-(sampling its resident string columns; generation jobs have no input to
-sample, §3.2b/§11) or a generate table's `TableConfig` (pricing string
-columns from provider/strategy metadata instead) -- lives in the sibling
-`_mem_estimate_schema` module, split out to keep this one under the
-600-LOC orchestration cap (CLAUDE.md "Engineering best practices").
+`TableSizeSpec`/`ColumnSizeSpec` shape. Building that shape from the engine's
+schema representations lives in the sibling `_mem_estimate_schema` module.
 """
 
 from __future__ import annotations
@@ -530,6 +518,40 @@ def estimator_basis_bytes(
     raise ValueError(f"unknown execution path {path!r}")
 
 
+@dataclass(frozen=True)
+class FullFrameFit:
+    """The figures one `fit_verdict` compared. The routing signal adds `host_limit_bytes`."""
+
+    fits: bool
+    estimate_bytes: int
+    banded_bytes: int
+    budget_bytes: int
+    host_limit_bytes: int | None = None
+
+
+def fit_verdict(
+    tables: Sequence[TableSizeSpec],
+    path: ExecutionPath,
+    budget_bytes: int,
+    *,
+    error_band: float = K_CALIBRATION_ERROR_BAND,
+    fk_cardinality: FkCardinalityInput | None = None,
+) -> FullFrameFit | None:
+    """`fits`'s comparison with its figures; `banded_bytes` is the product floored.
+    `None` when the estimate is UNPRICEABLE."""
+    if error_band < 0:
+        raise ValueError(f"error_band must be >= 0, got {error_band}.")
+    if budget_bytes <= 0:
+        raise ValueError(f"budget_bytes must be positive, got {budget_bytes}.")
+    estimated_bytes = estimate_peak_bytes(
+        tables, path, fk_cardinality=fk_cardinality
+    ).estimated_bytes
+    if estimated_bytes is None:
+        return None
+    banded = estimated_bytes * (1 + error_band)
+    return FullFrameFit(banded < budget_bytes, estimated_bytes, int(banded), budget_bytes)
+
+
 def fits(
     tables: Sequence[TableSizeSpec],
     path: ExecutionPath,
@@ -538,36 +560,17 @@ def fits(
     error_band: float = K_CALIBRATION_ERROR_BAND,
     fk_cardinality: FkCardinalityInput | None = None,
 ) -> bool | None:
-    """Whether `path` fits `budget_bytes` with the asymmetric margin (§3.6).
+    """Whether `path` fits `budget_bytes` with the asymmetric margin (§3.6): `estimate *
+    (1 + error_band) < budget_bytes`, the margin on the "claims it fits" side only (a false
+    "fits" risks an OOM kill; a false "doesn't fit" costs a slower bounded path).
 
-    Returns `estimate * (1 + error_band) < budget_bytes`. `error_band`
-    starts fat (~30%, the default) and is meant to narrow only as B5
-    telemetry tightens the estimator -- the margin is applied on the
-    "claims it fits" side only (never loosened the other way), because a
-    false "fits" risks an OOM kill while a false "doesn't fit" only costs a
-    downgrade to a slower, still-correct bounded path (§3.6's wall-clock-
-    vs-total-loss asymmetry).
-
-    Returns `None` -- not `False` -- when the estimate is UNPRICEABLE:
-    "does not fit" is a specific claim this function has no basis to make,
-    and coercing an unknown into a fixed boolean would silently reintroduce
-    the guessing §3.5 exists to prevent. A caller must handle `None`
-    explicitly (route to the probe/bounded path), not treat it as `False`.
+    `None`, not `False`, when the estimate is UNPRICEABLE: "does not fit" is a claim this
+    function has no basis to make (§3.5). A caller routes `None` to the probe/bounded path.
     """
-    if error_band < 0:
-        raise ValueError(f"error_band must be >= 0, got {error_band}.")
-    if budget_bytes <= 0:
-        raise ValueError(f"budget_bytes must be positive, got {budget_bytes}.")
-    estimate = estimate_peak_bytes(tables, path, fk_cardinality=fk_cardinality)
-    if estimate.unpriceable:
-        return None
-    estimated_bytes = estimate.estimated_bytes
-    if estimated_bytes is None:
-        raise AssertionError(
-            "PeakEstimate.unpriceable is False but estimated_bytes is None; "
-            "PeakEstimate.__post_init__ should have rejected this construction."
-        )
-    return estimated_bytes * (1 + error_band) < budget_bytes
+    verdict = fit_verdict(
+        tables, path, budget_bytes, error_band=error_band, fk_cardinality=fk_cardinality
+    )
+    return None if verdict is None else verdict.fits
 
 
 __all__ = [
@@ -581,11 +584,13 @@ __all__ = [
     "ColumnSizeSpec",
     "ExecutionPath",
     "FkCardinalityInput",
+    "FullFrameFit",
     "PeakEstimate",
     "RawBytesResult",
     "TableSizeSpec",
     "default_fk_key_size_bytes",
     "estimate_peak_bytes",
+    "fit_verdict",
     "fits",
     "raw_data_bytes",
     "route_intercept_bytes",

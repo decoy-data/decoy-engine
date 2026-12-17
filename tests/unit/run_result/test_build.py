@@ -22,7 +22,6 @@ from decoy_engine.run_result import (
     LogLink,
     NativeRoute,
     RunResultRead,
-    _build,
     build_run_result,
     project_tables,
 )
@@ -328,13 +327,32 @@ def test_route_absent_and_chunked() -> None:
     # The --chunked flag is a caller fact: that path has no quality_metrics route at all.
     flagged = build(chunked=True).to_payload()["route"]
     assert (flagged["execution_mode"], flagged["chunked"]) == ("chunked", True)
-    both = build(result=fake(execution={"execution_mode": "full_frame"}), chunked=True)
-    assert both.to_payload()["route"] == {
-        "execution_mode": "chunked",
-        "route_reason": None,
-        "chunked": True,
-        "native": None,
-    }
+
+
+@pytest.mark.parametrize(
+    ("metrics", "want"),
+    [
+        ({"execution": {"execution_mode": "out_of_core"}}, ("out_of_core", False)),
+        ({"execution": {"execution_mode": "sequential"}}, ("sequential", False)),
+        ({"execution": {"execution_mode": "full_frame"}}, ("full_frame", False)),
+        (
+            {
+                "execution": {"execution_mode": "full_frame"},
+                "auto_chunk": {"lane": "dispatcher", "lane_reason": ELIGIBLE},
+            },
+            ("chunked", True),
+        ),
+    ],
+)
+def test_observed_route_beats_the_chunked_flag(metrics, want) -> None:
+    got = build(result=fake(**metrics), chunked=True).to_payload()["route"]
+    assert (got["execution_mode"], got["chunked"]) == want
+
+
+def test_chunked_flag_without_a_result_keeps_the_caller_fact() -> None:
+    # The pre-dispatch refusal case: the CLI still passes chunked=True with no result (plan C1).
+    got = build(result=None, chunked=True).to_payload()["route"]
+    assert (got["execution_mode"], got["chunked"]) == ("chunked", True)
 
 
 def test_unregistered_route_reason_is_replaced() -> None:
@@ -407,5 +425,8 @@ def test_the_route_scan_reads_both_call_shapes() -> None:
 
 
 def test_every_route_name_is_decided_on_purpose() -> None:
-    undecided = _route_names_the_engine_writes() - set(_build._ROUTE_MODE)
+    from decoy_engine.run_result import ROUTE_NAMES
+    from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK
+
+    undecided = _route_names_the_engine_writes() - ROUTE_NAMES - {ROUTE_AUTO_CHUNK}
     assert not undecided, f"route_summary can return a route the builder does not map: {undecided}"

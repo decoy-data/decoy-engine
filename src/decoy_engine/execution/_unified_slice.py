@@ -394,12 +394,6 @@ def _execute_admitted(
             mask_row_errors=tuple(shadow_result.row_errors),
             quality_metrics=quality_metrics,
         )
-        if explain_plan and execution_plan_decision is not None:
-            quality_metrics["execution_plan"] = {
-                "mode": execution_plan_decision.mode,
-                "reason": execution_plan_decision.reason,
-                "rejections": dict(execution_plan_decision.rejections),
-            }
         quality_metrics["execution"] = _pipeline_route_exec.execution_telemetry(
             route="full_frame",
             route_reason=route_reason,
