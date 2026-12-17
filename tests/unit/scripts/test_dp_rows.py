@@ -78,6 +78,21 @@ def _git(cwd: Path, *args: str) -> str:
     return run.stdout.strip()
 
 
+_SEED = "0" * 64
+_SET_END = '        }\n    ),\n    "3.10.20.final"'
+
+
+def _seed_cli_row(path: Path) -> None:
+    """Give the clone's 3.12.16 CLI block one row, as a released engine's file has.
+
+    The shipped file has none until the bundle row is stamped from a shipped CLI lock, and
+    `insert_rows` refuses an empty block on purpose; the stamp tests need a block with a row.
+    """
+    text = path.read_text("utf-8")
+    assert text.count(_SET_END) == 1
+    path.write_text(text.replace(_SET_END, f'            "{_SEED}",\n{_SET_END}'), "utf-8")
+
+
 @pytest.fixture(scope="module")
 def base_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """This working tree (uncommitted edits included) as a one-commit repository."""
@@ -89,6 +104,7 @@ def base_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
             continue
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / rel, follow_symlinks=False)
+    _seed_cli_row(dest / PROVENANCE)
     _git(dest, "init", "-q", "-b", "main")
     _git(dest, "add", "-A")
     _git(dest, "commit", "-q", "-m", "chore: base")
@@ -129,6 +145,8 @@ def _run(clone: Path, argv: list[str]) -> int:
 
 def _blocks(text: str) -> tuple[list[str], list[str]]:
     """(dev rows, cli rows) in file order, split at the decoy-cli comment."""
+    start = text.index('"3.12.16.final"')  # the stamp targets the lock profile's key
+    text = text[start : text.index('"3.10.20.final"')]
     cut = text.index(_CLI_MARK)
     return _ROW.findall(text[:cut]), _ROW.findall(text[cut:])
 
@@ -161,7 +179,7 @@ def test_inserting_the_same_rows_again_adds_nothing(clone: Path, pins: dict[str,
     assert _run(clone, _args(pins)) == 0
     once = (clone / PROVENANCE).read_text("utf-8")
     dev, cli = _blocks(once)
-    again = dp_rows.insert_rows(once, "3.10.20.final", dev[:1], cli[:2])
+    again = dp_rows.insert_rows(once, "3.12.16.final", dev[:1], cli[:2])
     assert again == once
 
 
@@ -270,3 +288,11 @@ def test_a_dirty_provenance_file_is_refused(clone: Path, pins: dict[str, Path]) 
         (clone / PROVENANCE).read_text("utf-8") + "\n# edit\n", encoding="utf-8"
     )
     assert _run(clone, _args(pins)) == 1
+
+
+def test_the_shipped_3_12_16_cli_block_refuses_a_stamp() -> None:
+    """No bundle row can be stamped into the empty 3.12.16 CLI block from a free pin file."""
+    text = (REPO / PROVENANCE).read_text("utf-8")
+    assert dp_rows.rows_in(text, "3.12.16.final") != []  # the dev row is there
+    with pytest.raises(dp_rows.DpRowError, match="no row to insert above"):
+        dp_rows.insert_rows(text, "3.12.16.final", [_SEED], [_SEED])

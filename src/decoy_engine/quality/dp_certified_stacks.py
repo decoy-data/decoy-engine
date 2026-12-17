@@ -10,6 +10,16 @@ certified manifest"). `dp_provenance._CERTIFIED_STACKS` keys these sets by the c
 from __future__ import annotations
 
 CERTIFIED_ROWS: dict[str, frozenset[str]] = {
+    "3.12.16.final": frozenset(
+        {
+            # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
+            # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
+            # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "f16d90e0e4e24ccbd08c68f7d5ff8e7492ca8afe33fecdf863ece930769840f5",
+            # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
+            # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
+        }
+    ),
     "3.10.20.final": frozenset(
         {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault

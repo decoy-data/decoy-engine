@@ -1203,7 +1203,7 @@ class TestValueChangingPassthroughTeeth:
         src_vals: list[str] = []
         out_vals: list[str] = []
         for _ in range(200):
-            lead = rng.choice(["1", "2"]).item()  # k=2 leading digit
+            lead = str(rng.choice(["1", "2"]))  # k=2 leading digit
             body = [int(x) for x in rng.choice(digits, 9).tolist()]
             src_vals.append(lead + "".join(str(x) for x in body))
             # lead preserved verbatim (structural); body fully permuted.
