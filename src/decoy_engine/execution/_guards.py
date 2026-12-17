@@ -221,6 +221,26 @@ def reject_null_bearing_int(
             raise null_bearing_int_error(node)
 
 
+def gated_strategy_candidates(
+    plan: Plan,
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+    strategy: str,
+) -> Iterator[WorkNode]:
+    """Scalar nodes under `strategy` that carry a `when:` gate, FK children excluded.
+
+    FK children are exempt (resolved through the relationship edge, not masked). The one
+    place the gated-source guards build the work list and apply that exemption.
+    """
+    for node in build_work_list(plan, registry):
+        gate = getattr(node.plan_slice, "when", None)
+        if node.kind != "scalar" or node.strategy != strategy or gate is None:
+            continue
+        if relationship_graph.parents_of(node.table, node.columns):
+            continue
+        yield node
+
+
 def reject_gated_hash_on_integer(
     plan: Plan,
     schemas: Mapping[str, pa.Schema],
@@ -235,17 +255,12 @@ def reject_gated_hash_on_integer(
     absent from `schemas` is skipped; the map is by table so a same-named column of
     another type is not confused. FK children are exempt (resolved through the edge).
     """
-    for node in build_work_list(plan, registry):
-        gate = getattr(node.plan_slice, "when", None)
-        if node.kind != "scalar" or node.strategy != "hash" or gate is None:
-            continue
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "hash"):
         schema = schemas.get(node.table)
         column = node.columns[0]
         if schema is None or column not in schema.names:
             continue
         if not pa.types.is_integer(schema.field(column).type):
-            continue
-        if relationship_graph.parents_of(node.table, node.columns):
             continue
         raise ExecutionError(
             code=reasons.runtime.GATED_HASH_ON_INTEGER_UNSUPPORTED,
@@ -271,10 +286,7 @@ def reject_gated_categorical_source_type(
     exempt (resolved through the edge). The message names the column, the type and the label
     kind only.
     """
-    for node in build_work_list(plan, registry):
-        gate = getattr(node.plan_slice, "when", None)
-        if node.kind != "scalar" or node.strategy != "categorical" or gate is None:
-            continue
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "categorical"):
         schema = schemas.get(node.table)
         column = node.columns[0]
         if schema is None or column not in schema.names:
@@ -287,8 +299,6 @@ def reject_gated_categorical_source_type(
             continue  # the label refusal owns a malformed pool
         source_type = schema.field(column).type
         if gated_source_admitted(source_type, labels):
-            continue
-        if relationship_graph.parents_of(node.table, node.columns):
             continue
         raise ExecutionError(
             code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,

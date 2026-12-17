@@ -101,12 +101,10 @@ ALLOWED: dict[Site, str] = {
         "independent guard: builds its own candidate list"
     ),
     ("_guards.py", "null_bearing_int_candidates", "parents_of"): "independent guard: FK exemption",
-    ("_guards.py", "reject_gated_hash_on_integer", "build_work_list"): (
+    ("_guards.py", "gated_strategy_candidates", "build_work_list"): (
         "independent guard: builds its own candidate list"
     ),
-    ("_guards.py", "reject_gated_hash_on_integer", "parents_of"): (
-        "independent guard: FK exemption"
-    ),
+    ("_guards.py", "gated_strategy_candidates", "parents_of"): ("independent guard: FK exemption"),
     ("physical/_compiler.py", "_build_nodes", "build_work_list"): (
         "physical planning enumerates the work nodes"
     ),

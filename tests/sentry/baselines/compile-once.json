@@ -56,10 +56,10 @@
   "_guards.py::null_bearing_int_candidates::parents_of": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
-  "_guards.py::reject_gated_hash_on_integer::build_work_list": {
+  "_guards.py::gated_strategy_candidates::build_work_list": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
-  "_guards.py::reject_gated_hash_on_integer::parents_of": {
+  "_guards.py::gated_strategy_candidates::parents_of": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
   "_guards.py::reject_null_bearing_int::build_work_list": {
