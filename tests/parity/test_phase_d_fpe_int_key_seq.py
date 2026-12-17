@@ -187,8 +187,7 @@ def test_t1_an_integer_fk_key_is_byte_identical_and_really_native(
     shape = int_shape(parent, child, ptype=ptype)
     native, spy = assert_native_matches_oracle(monkeypatch, shape)
     assert spy.count("pid") >= 2  # the parent pass and the REMAP mint both hit the kernel
-    assert len(fpe_entries(native, "pid")) == 2
-    assert all("executed_backend" not in e for e in fpe_entries(native, "pid"))
+    assert [e["executed_backend"] for e in fpe_entries(native, "pid")] == ["rust_companion"] * 2
     out_p = native.outputs["P"].column("pid").to_pylist()
     out_c = native.outputs["C"].column("cid").to_pylist()
     assert native.outputs["P"].schema.field("pid").type == pa.string()
@@ -444,7 +443,7 @@ def test_t5_an_inherited_intermediate_parent_chain_is_byte_identical(
     native, spy = assert_native_matches_oracle(monkeypatch, _chain_shape())
     assert spy.count("k") >= 3
     middle = [e for e in fpe_entries(native, "k") if e["table"] == "B"]
-    assert all("executed_backend" not in e for e in middle)
+    assert {e["executed_backend"] for e in middle} <= {"rust_companion", "inherited"}
 
 
 # T6: empty versus all-null.
@@ -486,9 +485,9 @@ def test_t7_a_nullable_integer_payload_beside_an_integer_key_stays_python(
     assert spy.count("pid") >= 1  # the key went native
     assert spy.count("pay") == 0  # the payload never reached the kernel
     pay = _declined_entry(native, "pay")
-    assert "executed_backend" not in pay
+    assert pay["executed_backend"] == "python_scalar"
     assert pay["reason"] == "fpe_source_type_not_string:pay:int64"
-    assert "executed_backend" not in _declined_entry(native, "pid")
+    assert _declined_entry(native, "pid")["executed_backend"] == "rust_companion"
 
 
 def _typed_key_shape(array: pa.Array, child: pa.Array) -> s.Shape:
@@ -520,7 +519,7 @@ def test_t7_other_key_types_decline_with_the_string_only_reason(
     assert spy.calls == []
     assert_strict(oracle, native.outputs)
     entry = _declined_entry(native, "pid")
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == "python_scalar"
     assert entry["reason"] == f"fpe_source_type_not_string:pid:{type_text}"
 
 
@@ -647,9 +646,11 @@ def test_t9_integer_string_hash_and_declined_float_keys_do_not_cross_contaminate
     assert spy.count("ik") >= 2 and spy.count("sk") >= 2
     assert spy.count("fk") == 0  # the declined float key never reached the kernel
     by_col = {c: _declined_entry(native, c) for c in ("ik", "sk", "fk")}
-    assert "executed_backend" not in by_col["ik"]
-    assert "executed_backend" not in by_col["sk"]
-    assert "executed_backend" not in by_col["fk"]
+    assert by_col["ik"]["executed_backend"] == "rust_companion"
+    assert by_col["sk"]["executed_backend"] == "rust_companion"
+    assert by_col["fk"]["executed_backend"] == "python_scalar"
     assert by_col["fk"]["reason"] == "fpe_source_type_not_string:fk:double"
     hash_entries = native.quality_metrics["sequential_hash"]
-    assert all("executed_backend" not in e for e in hash_entries if e["path"] != "fk_inherited")
+    assert {e["executed_backend"] for e in hash_entries if e["path"] != "fk_inherited"} == {
+        "rust_companion"
+    }

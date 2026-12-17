@@ -447,7 +447,7 @@ class SeqNativeRun:
         decision, bound = gate
         call = TextRedactCall(detectors, token, label_token)
         result = _OPS[TEXT_REDACT].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.record_splice_call()  # an all-null column still runs it
+        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
         return result.values.to_pylist()
 
     def text_mask_column(
@@ -464,7 +464,7 @@ class SeqNativeRun:
         decision, bound = gate
         call = TextMaskCall(column, **config)
         result = _OPS[TEXT_MASK].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.record_splice_call()  # an all-null column still runs it
+        decision.record_splice_call(spliced=bool(result.ran))  # an all-null column still runs it
         warnings = []
         if result.notices:
             warnings.append(

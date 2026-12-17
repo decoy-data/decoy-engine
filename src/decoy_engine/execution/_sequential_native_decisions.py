@@ -15,6 +15,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons as reason_codes
 from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    PYTHON_SCALAR,
     RUST_COMPANION,
     Observed,
     record_observed,
@@ -60,9 +62,13 @@ class ColumnDecision:
     native_calls: int = 0
     counts_preserved: bool = False
     preserved_rows: int = 0
+    # text_redact and text_mask: some call spliced a real cell in Rust. A column whose calls were
+    # all idle or ran in Python reports `arrow_python`, as the chunked route does.
+    spliced: bool = False
 
-    def record_splice_call(self) -> None:
+    def record_splice_call(self, *, spliced: bool) -> None:
         self.native_calls += 1
+        self.spliced = self.spliced or spliced
 
     @property
     def native(self) -> bool:
@@ -80,7 +86,10 @@ class ColumnDecision:
             "column": self.column,
             "path": PATH_SCALAR,
         }
-        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
+        backend = self.backend
+        if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native and not self.spliced:
+            backend = ARROW_PYTHON
+        record_observed(entry, Observed.dispatched(backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
@@ -110,7 +119,16 @@ class RemapRecord:
         }
         if self.reasons:
             entry["reason"] = self.reasons[0]
+        record_observed(entry, self._minted())
         return entry
+
+    def _minted(self) -> Observed | None:
+        """What the positive mint counts saw run; empty declarations claim nothing."""
+        if self.native_rows and self.python_rows:
+            return Observed.dispatched(MIXED)
+        if self.native_rows:
+            return Observed.dispatched(RUST_COMPANION)
+        return Observed.dispatched(PYTHON_SCALAR) if self.python_rows else None
 
 
 Key = tuple[str, str]

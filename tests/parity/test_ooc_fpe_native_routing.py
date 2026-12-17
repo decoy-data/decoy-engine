@@ -83,7 +83,7 @@ def test_native_fpe_result_is_the_array_the_batch_carries(
         run = run_chain(_payload(), _SEEDS, batch_rows=4, **mode_kwargs(mode, tmp_path))
     witness.assert_consumed(kernel)
     assert kernel.calls == 3  # 12 rows at 4 per batch; one kernel call per batch
-    assert "executed_backend" not in entry(run)
+    assert entry(run)["executed_backend"] == RUST_COMPANION
     assert "reason" not in entry(run)
     got = run.tables["t"].column("a").to_pylist()
     assert got != SOURCE  # the column was really encrypted
@@ -156,7 +156,7 @@ def test_an_all_null_batch_reports_a_native_execution(monkeypatch: pytest.Monkey
     kernel = install_fpe_kernel(monkeypatch)
     run = run_chain(_payload([None, None, None]), _SEEDS, batch_rows=2)
     assert kernel.calls == 2
-    assert "executed_backend" not in entry(run)
+    assert entry(run)["executed_backend"] == RUST_COMPANION
 
 
 # --- O2: declines route to the Python fpe_array, byte-identical, with a coded reason --------
@@ -193,6 +193,7 @@ def test_declined_columns_take_the_python_path_byte_identical(
         "table": "t",
         "column": "a",
         "path": "mask_batch",
+        "executed_backend": PYTHON_SCALAR,
         "reason": reason,
     }
     with pytest.MonkeyPatch.context() as mp:
@@ -279,6 +280,7 @@ def test_companion_absent_runs_the_python_path_with_a_reason(
         "table": "t",
         "column": "a",
         "path": "mask_batch",
+        "executed_backend": PYTHON_SCALAR,
         "reason": "fpe_extension_unavailable",
     }
     got = run.tables["t"].column("a").to_pylist()
@@ -289,7 +291,7 @@ def test_companion_absent_runs_the_python_path_with_a_reason(
 @pytest.mark.skipif(companion_loads(), reason="needs a box without the companion (ci-mirror)")
 def test_without_the_real_companion_the_unpatched_route_is_python() -> None:
     run = run_chain(_payload(), _SEEDS, batch_rows=4)
-    assert "executed_backend" not in entry(run)
+    assert entry(run)["executed_backend"] == PYTHON_SCALAR
     assert entry(run)["reason"] == "fpe_extension_unavailable"
 
 
@@ -455,7 +457,7 @@ def test_fpe_runs_native_beside_hash_and_categorical(
     assert {e["column"] for e in metrics["out_of_core_categorical"]} == {"c"}
     hash_columns = {e["column"] for e in metrics["out_of_core_hash"]}
     assert "a" not in hash_columns and "c" not in hash_columns and "h" in hash_columns
-    assert all("executed_backend" not in e for e in metrics[KEY])
+    assert {e["executed_backend"] for e in metrics[KEY]} == {RUST_COMPANION}
     assert fpe_kernel.calls == 2
     assert index_state["kernel"].calls == 2
     assert hash_state["kernel"].calls > 0
@@ -472,8 +474,8 @@ def test_one_declined_fpe_column_does_not_move_its_neighbour(
         }
     )
     run = run_chain(payload, (("a", fpe_seed()), ("b", fpe_seed(namespace="ns_b"))))
-    assert "executed_backend" not in entry(run, "a")
-    assert "executed_backend" not in entry(run, "b")
+    assert entry(run, "a")["executed_backend"] == RUST_COMPANION
+    assert entry(run, "b")["executed_backend"] == PYTHON_SCALAR
     assert entry(run, "b")["reason"] == "fpe_source_type_not_string:b:large_string"
     assert kernel.calls == 1
 
@@ -506,10 +508,10 @@ def test_run_pipeline_routes_an_fpe_payload_job_and_reports_the_fpe_backend(
     assert set(entries) == {("parent", "ssn"), ("child", "acct")}
     # The unpatched route: native under the companion, the Python loop on ci-mirror.
     if companion_loads():
-        assert all("executed_backend" not in e for e in entries.values())
+        assert {e["executed_backend"] for e in entries.values()} == {RUST_COMPANION}
         assert all("reason" not in e for e in entries.values())
     else:
-        assert all("executed_backend" not in e for e in entries.values())
+        assert {e["executed_backend"] for e in entries.values()} == {PYTHON_SCALAR}
         assert {e["reason"] for e in entries.values()} == {"fpe_extension_unavailable"}
     for table, column in entries:
         assert (

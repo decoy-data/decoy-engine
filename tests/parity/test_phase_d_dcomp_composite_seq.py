@@ -314,9 +314,12 @@ def test_c5a_integer_passthrough_component_keeps_exact_values_and_type_on_ff_and
     # Only the hashed sibling reaches the kernel: three parent rows, plus the two orphans under REMAP.
     assert sorted(c.rows for c in kernel.calls) == ([2, 3] if policy is REMAP else [3])
     assert _emitted(native) == _marked_expectation(shape)
-    scalar = [e for e in native.quality_metrics[SEQ_HASH_DISPOSITION_KEY] if e["path"] == "scalar"]
-    assert [(e["table"], e["column"]) for e in scalar] == [("P", "k")]
-    assert all("executed_backend" not in e for e in scalar)
+    backends = {
+        (e["table"], e["column"]): e["executed_backend"]
+        for e in native.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
+        if e["path"] == "scalar"
+    }
+    assert backends == {("P", "k"): "rust_companion"}
 
 
 def test_c5b_nullable_hashed_integer_component_keeps_its_null_and_agrees_on_ff_and_seq(
@@ -437,10 +440,13 @@ def test_cbound_empty_and_all_null_composites_match_the_oracle_with_honest_compu
     assert sorted(c.rows for c in kernel.calls) == _BOUND_CALLS[name][policy], name
     # Native provenance: whatever the kernel produced is the marked oracle; nothing else is native.
     assert _emitted(native) == _marked_expectation(shape), name
-    entries = native.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
-    paths = {(e["table"], e["column"], e["path"]): e for e in entries}
-    # The sequential lane observes no backend, so no entry claims one (an empty parent included).
-    assert all("executed_backend" not in e for e in entries)
+    paths = {
+        (e["table"], e["column"], e["path"]): e.get("executed_backend")
+        for e in native.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
+    }
+    if parent.num_rows == 0:
+        # An empty parent computed nothing, so it must not claim the companion did.
+        assert {paths[("P", c, "scalar")] for c in ("k", "j")} == {None}
     if name.startswith("child-") and name != "child-empty":
         # No orphan tuple, so no remap compute is reported.
         assert not [p for p in paths if p[2] == "fk_remap"]

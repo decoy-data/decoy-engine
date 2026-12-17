@@ -33,6 +33,7 @@ from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
     PYTHON_SCALAR,
     RUST_COMPANION,
     Observed,
@@ -129,6 +130,7 @@ class TextMaskColumnDecision:
     config: TextMaskConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    spliced: bool = False
 
     @property
     def native(self) -> bool:
@@ -142,7 +144,8 @@ class TextMaskColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
+        backend = ARROW_PYTHON if self.native and not self.spliced else self.backend
+        record_observed(entry, Observed.dispatched(backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -251,7 +254,7 @@ def native_text_mask_array(
                 code=reasons.runtime.OUT_OF_CORE_TEXT_MASK_UNPREPARED,
                 message="a native text_mask column reached the kernel without a resolved config.",
             )
-        out, notices, _ = native_text_mask(
+        out, notices, spliced = native_text_mask(
             values,
             mask_key=mask_key,
             column=native.decision.column,
@@ -265,6 +268,7 @@ def native_text_mask_array(
         # An empty array makes no call, so it is no run.
         if len(values):
             native.decision.native_calls += 1
+            native.decision.spliced = native.decision.spliced or spliced
         if sub_floor_notices is not None:
             for detector_id, count in notices.items():
                 sub_floor_notices[detector_id] = sub_floor_notices.get(detector_id, 0) + count

@@ -56,7 +56,7 @@ def test_a_one_row_frame_runs_natively_and_consumes_the_kernel(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert [c.rows for c in kernel.calls] == [1]
-    assert "executed_backend" not in entry and "reason" not in entry
+    assert entry["executed_backend"] == NATIVE and "reason" not in entry
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -165,7 +165,7 @@ def test_the_seam_refuses_one_day_past_the_reach_and_runs_natively_at_it(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == NATIVE
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 

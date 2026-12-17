@@ -580,6 +580,7 @@ def _remap_entry(table: str, column: str, site: str) -> dict[str, Any]:
 
 def _minted(declared: dict[str, Any], rows: int | None) -> dict[str, Any]:
     entry = {**declared, **({"python_rows": rows} if rows else {})}
+    reg.record_observed(entry, reg.Observed.dispatched(reg.PYTHON_SCALAR) if rows else None)
     return entry
 
 

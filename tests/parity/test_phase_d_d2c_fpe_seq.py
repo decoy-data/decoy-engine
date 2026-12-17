@@ -107,7 +107,7 @@ def test_disposition_reports_every_native_fpe_column_under_its_own_key(
     assert all(
         e["table"] == "P"
         and e["path"] == "scalar"
-        and "executed_backend" not in e
+        and e["executed_backend"] == "rust_companion"
         and "reason" not in e
         for e in entries
     )
@@ -148,7 +148,7 @@ def test_a_checksum_column_declines_before_the_type_check(
     result = run_seq(payload_shape(cols))
     by_column = {e["column"]: e for e in result.quality_metrics[SEQ_FPE_DISPOSITION_KEY]}
     for name in cols:
-        assert "executed_backend" not in by_column[name]
+        assert by_column[name]["executed_backend"] == "python_scalar"
         assert by_column[name]["reason"] == f"fpe_checksum_not_native:{name}"
     assert kernel.calls == []  # neither reached the kernel
     assert (
@@ -197,7 +197,7 @@ def test_a_large_string_column_declines_with_a_value_free_reason(
     cols = {"big": (pa.array(DIGITS, pa.large_string()), fpe_seed())}
     result = run_seq(payload_shape(cols))
     [entry] = result.quality_metrics[SEQ_FPE_DISPOSITION_KEY]
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == "python_scalar"
     assert entry["reason"] == "fpe_source_type_not_string:big:large_string"
     assert kernel.calls == []
     text = repr(result.quality_metrics)
@@ -226,7 +226,7 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     shape = payload_shape()
     result = run_seq(shape)
     entries = result.quality_metrics[SEQ_FPE_DISPOSITION_KEY]
-    assert all("executed_backend" not in e for e in entries)
+    assert {e["executed_backend"] for e in entries} == {"python_scalar"}
     assert {e["reason"] for e in entries} == {"crypto_extension_unavailable"}
     oracle = run_full(shape)
     assert result.outputs["P"].equals(oracle.outputs["P"])
@@ -495,11 +495,11 @@ def test_fpe_companion_absent_degrades_only_fpe(
     install_hash(monkeypatch, MarkingKernel())
     result = run_seq(_mixed_shape(fpe_first))
     [fpe_entry] = result.quality_metrics[SEQ_FPE_DISPOSITION_KEY]
-    assert "executed_backend" not in fpe_entry
+    assert fpe_entry["executed_backend"] == "python_scalar"
     hash_scalar = [
         e for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY] if e["path"] == "scalar"
     ]
-    assert all("executed_backend" not in e for e in hash_scalar)
+    assert {e["executed_backend"] for e in hash_scalar} == {"rust_companion"}
 
 
 @pytest.mark.parametrize("fpe_first", [True, False])
@@ -512,11 +512,11 @@ def test_hash_companion_absent_degrades_only_hash(
     install_fpe(monkeypatch, FpeMarkingKernel())
     result = run_seq(_mixed_shape(fpe_first))
     [fpe_entry] = result.quality_metrics[SEQ_FPE_DISPOSITION_KEY]
-    assert "executed_backend" not in fpe_entry
+    assert fpe_entry["executed_backend"] == "rust_companion"
     hash_scalar = [
         e for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY] if e["path"] == "scalar"
     ]
-    assert all("executed_backend" not in e for e in hash_scalar)
+    assert {e["executed_backend"] for e in hash_scalar} == {"python_scalar"}
 
 
 def test_each_strategy_loads_its_kernel_once_per_run(monkeypatch: pytest.MonkeyPatch) -> None:

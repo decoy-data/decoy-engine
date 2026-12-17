@@ -18,7 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR
+from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
 from tests.parity._d1a_hash_data import chain_plan, column_seed, run_chain
@@ -66,7 +66,7 @@ def test_companion_absent_declines_every_column_with_the_reason(
     entries = by_column(run_chain(_PAYLOAD, _SEEDS, **mode_kwargs(mode, tmp_path)))
     assert set(entries) == {("t", "a"), ("t", "b")}
     for entry in entries.values():
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == PYTHON_SCALAR
         assert entry["reason"] == UNAVAILABLE
         assert entry["path"] == "mask_batch"
 
@@ -79,7 +79,7 @@ def test_eligible_columns_report_the_companion_with_no_reason(
     entries = by_column(run_chain(_PAYLOAD, _SEEDS, **mode_kwargs(mode, tmp_path)))
     assert set(entries) == {("t", "a"), ("t", "b")}
     for entry in entries.values():
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == RUST_COMPANION
         assert "reason" not in entry
         assert entry["path"] == "mask_batch"
 
@@ -92,7 +92,7 @@ def test_a_non_string_category_pool_stays_python_with_its_stage_a_reason(
     seeds = (("a", categorical_seed(categories=(1, 2, 3))),)
     run = run_chain(_PAYLOAD.select(["a"]), seeds, **mode_kwargs(mode, tmp_path))
     entry = by_column(run)[("t", "a")]
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == PYTHON_SCALAR
     assert entry["reason"] == "categorical_categories_not_all_string:a"
 
 
@@ -169,7 +169,7 @@ def test_a_non_string_source_stays_python_and_reports_its_type(
     seeds = ((name, categorical_seed(categories=CATEGORIES[:3])),)
     run = run_chain(pa.table({name: column}), seeds, batch_rows=2, **mode_kwargs(mode, tmp_path))
     entry = by_column(run)[("t", name)]
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == PYTHON_SCALAR
     assert entry["reason"] == f"categorical_source_not_string:{name}:{column.type}"
     assert run.tables["t"].column(name).to_pylist() == EXPECTED_NON_STRING[name]
 
@@ -205,8 +205,9 @@ def test_disposition_is_visible_through_run_pipeline_when_declined(
     force_companion_unavailable(monkeypatch)
     entries = _entries_through_run_pipeline(tmp_path)
     assert set(entries) == {("parent", "note")}
-    assert all("executed_backend" not in e for e in entries.values())
-    assert {e.get("reason") for e in entries.values()} == {UNAVAILABLE}
+    assert {(e["executed_backend"], e["reason"]) for e in entries.values()} == {
+        (PYTHON_SCALAR, UNAVAILABLE)
+    }
 
 
 def test_zero_row_table_reports_no_kernel_executed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,7 +224,7 @@ def test_a_declined_zero_row_table_keeps_its_decline_reason(
     force_companion_unavailable(monkeypatch)
     entries = by_column(run_chain(_PAYLOAD.slice(0, 0), _SEEDS))
     assert all("executed_backend" not in e for e in entries.values())
-    assert {e.get("reason") for e in entries.values()} == {UNAVAILABLE}
+    assert {e["reason"] for e in entries.values()} == {UNAVAILABLE}
 
 
 def test_a_plan_with_no_categorical_column_never_loads_the_index_kernel(
@@ -256,5 +257,6 @@ def test_an_abi_incompatible_companion_declines_with_the_unavailable_reason(
     monkeypatch.setitem(sys.modules, "decoy_engine_native", package)
     monkeypatch.setitem(sys.modules, "decoy_engine_native._kernel", kernel)
     entries = by_column(run_chain(_PAYLOAD, _SEEDS))
-    assert all("executed_backend" not in e for e in entries.values())
-    assert {e.get("reason") for e in entries.values()} == {UNAVAILABLE}
+    assert {(e["executed_backend"], e["reason"]) for e in entries.values()} == {
+        (PYTHON_SCALAR, UNAVAILABLE)
+    }

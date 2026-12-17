@@ -68,7 +68,7 @@ def test_companion_absent_declines_every_column_with_the_reason(
     # child columns (t.fk, child.ck) are replaced by the join and are not hashed.
     assert set(entries) == {("t", "a"), ("t", "b"), ("t", "hk")}
     for entry in entries.values():
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == PYTHON_SCALAR
         assert entry["reason"] == UNAVAILABLE
         assert entry["path"] == "mask_batch"
 
@@ -81,7 +81,7 @@ def test_eligible_columns_report_the_companion_with_no_reason(
     entries = by_column(run_chain(_PAYLOAD, _SEEDS, **mode_kwargs(mode, tmp_path)))
     assert set(entries) == {("t", "a"), ("t", "b"), ("t", "hk")}
     for entry in entries.values():
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == RUST_COMPANION
         assert "reason" not in entry
 
 
@@ -123,6 +123,7 @@ def test_remap_sites_report_the_deferred_reason(
             "table": "child",
             "column": "ck",
             "path": "fk_remap",
+            "executed_backend": PYTHON_SCALAR,
             "reason": f"fk_key_hash_remap_native_deferred:{site}",
         }
     ]
@@ -144,8 +145,9 @@ def test_disposition_is_visible_through_run_pipeline_when_declined(
     entries = _entries_through_run_pipeline(tmp_path)
     # parent.id is a hash parent key, child.cid a hash payload; child.parent_id is the FK.
     assert set(entries) == {("parent", "id"), ("child", "cid")}
-    assert all("executed_backend" not in e for e in entries.values())
-    assert {e.get("reason") for e in entries.values()} == {UNAVAILABLE}
+    assert {(e["executed_backend"], e["reason"]) for e in entries.values()} == {
+        (PYTHON_SCALAR, UNAVAILABLE)
+    }
 
 
 def test_disposition_is_visible_through_run_pipeline_when_native(
@@ -153,7 +155,7 @@ def test_disposition_is_visible_through_run_pipeline_when_native(
 ) -> None:
     install_companion(monkeypatch)
     entries = _entries_through_run_pipeline(tmp_path)
-    assert all("executed_backend" not in e for e in entries.values())
+    assert {e["executed_backend"] for e in entries.values()} == {RUST_COMPANION}
     assert set(entries) == {("parent", "id"), ("child", "cid")}
 
 
@@ -191,7 +193,7 @@ def test_tz_aware_timestamp_is_declined_even_with_the_companion(
     stamp = dt.datetime(2020, 1, 1, tzinfo=dt.timezone.utc)
     column = pa.array([stamp, None], pa.timestamp("us", tz="UTC"))
     run, entry = _declined(monkeypatch, column)
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == PYTHON_SCALAR
     assert entry["reason"] == "hash_input_type_tz_timestamp_deferred:c"
     want = hash_array(column, seed=MASK_KEY, namespace=NS).to_pylist()
     assert run.tables["t"].column("c").to_pylist() == want
@@ -202,7 +204,7 @@ def test_non_admitted_type_runs_python_and_reports_its_type(
 ) -> None:
     column = pa.array([dt.date(2020, 1, 1), None], pa.date32())
     run, entry = _declined(monkeypatch, column)
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == PYTHON_SCALAR
     assert entry["reason"] == "hash_input_type_not_native_admitted:c:date32[day]"
     want = hash_array(column, seed=MASK_KEY, namespace=NS).to_pylist()
     assert run.tables["t"].column("c").to_pylist() == want
@@ -214,8 +216,7 @@ def test_null_typed_column_is_declined_but_an_all_null_string_column_is_native(
     _, null_typed = _declined(monkeypatch, pa.array([None, None], pa.null()))
     assert null_typed["reason"] == "hash_input_type_not_native_admitted:c:null"
     _, all_null = _declined(monkeypatch, pa.array([None, None], pa.string()))
-    assert "executed_backend" not in all_null
-    assert "reason" not in all_null  # admitted: no decline reason
+    assert all_null["executed_backend"] == RUST_COMPANION
 
 
 @pytest.mark.parametrize("companion", ["present", "absent"])
@@ -264,5 +265,6 @@ def test_an_abi_incompatible_companion_declines_with_the_unavailable_reason(
     monkeypatch.setitem(sys.modules, "decoy_engine_native", package)
     monkeypatch.setitem(sys.modules, "decoy_engine_native._kernel", kernel)
     entries = by_column(run_chain(_PAYLOAD, _SEEDS))
-    assert all("executed_backend" not in e for e in entries.values())
-    assert {e.get("reason") for e in entries.values()} == {UNAVAILABLE}
+    assert {(e["executed_backend"], e["reason"]) for e in entries.values()} == {
+        (PYTHON_SCALAR, UNAVAILABLE)
+    }

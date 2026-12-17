@@ -96,7 +96,7 @@ def test_sequential_pandas(monkeypatch: pytest.MonkeyPatch) -> None:
     jitter, bounds = run_seq(_shape(_jitter_seed())), run_seq(_shape(_bounds_seed()))
     for run in (jitter, bounds):
         [entry] = _disposition(run)
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == PYTHON
     assert _column(jitter) == _column(bounds)
     assert _column(jitter) == _column(run_full(_shape(_jitter_seed())))
     _assert_inside_window(_column(jitter))
@@ -107,7 +107,7 @@ def test_sequential_native_lane(monkeypatch: pytest.MonkeyPatch) -> None:
     jitter, bounds = run_seq(_shape(_jitter_seed())), run_seq(_shape(_bounds_seed()))
     for run in (jitter, bounds):
         [entry] = _disposition(run)
-        assert "executed_backend" not in entry
+        assert entry["executed_backend"] == NATIVE
     assert kernel.calls
     assert {c.pool_size for c in kernel.calls} == {2 * JITTER + 1}
     assert _column(jitter) == _column(bounds)

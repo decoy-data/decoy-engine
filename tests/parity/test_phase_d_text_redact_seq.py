@@ -19,7 +19,7 @@ import pytest
 
 from decoy_engine.detection import detectors as detectors_mod
 from decoy_engine.detection import ner as ner_mod
-from decoy_engine.execution import _sequential_native
+from decoy_engine.execution import _sequential_native, _sequential_native_ops
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import out_of_core_admission
@@ -30,7 +30,8 @@ from decoy_engine.execution._sequential_native_ops import (
     TEXT_REDACT,
     text_redact_op,
 )
-from decoy_engine.execution.native import _text_redact_kernel
+from decoy_engine.execution.native import _kernels_scalar, _text_redact_kernel
+from decoy_engine.execution.pipeline import route_summary
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._routing_overrides import override_routing
 from tests.parity import _d2b_shapes as s
@@ -420,8 +421,11 @@ def test_t6_sequential_route_reports_its_text_redact_backend(
         result = _run(tmp_path, **kw)
     assert _visible(result) == _SEQUENTIAL
     [entry] = tr_entries(result)
-    assert (entry["column"], entry["path"]) == ("t", "scalar")
-    assert "executed_backend" not in entry
+    assert (entry["column"], entry["path"], entry["executed_backend"]) == (
+        "t",
+        "scalar",
+        _SEQ_BACKEND,
+    )
     assert entry["native_calls"] == (1 if _SEQ_BACKEND == "rust_companion" else 0)
     assert SEQ_FAKER_DISPOSITION_KEY not in result.quality_metrics
 
@@ -438,3 +442,17 @@ def test_t6_full_frame_and_sequential_routes_return_strictly_equal_tables(
             sc.DIMENSIONS, True
         )
     assert sequential.outputs["P"].column("t").to_pylist()[0] == "mail [REDACTED] now"
+
+
+def test_a_sequential_text_redact_that_fell_back_to_python_reports_arrow_python(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The gate says "present", the call-time load finds no kernel: Python redacted the cells.
+    monkeypatch.setattr(_sequential_native_ops, "load_text_redact_kernel", lambda: object())
+    monkeypatch.setattr(_kernels_scalar, "load_text_redact_kernel", lambda: None)
+    monkeypatch.setattr(_kernels_scalar, "load_text_span_splice", lambda: None)
+    result = run_seq(_shape())
+    entry = tr_entry(result, "t")
+    assert entry["native_calls"] >= 1
+    assert entry["executed_backend"] == "arrow_python"
+    assert route_summary(result.quality_metrics).compiled_kernel_ran is False

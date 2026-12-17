@@ -4868,12 +4868,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -5121,12 +5123,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -5374,12 +5378,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -5627,12 +5633,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -5826,12 +5834,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -6079,12 +6089,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -6324,18 +6336,21 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
     },
     {
      "column": "parent_id",
+     "executed_backend": "python_scalar",
      "path": "fk_remap",
      "python_rows": 20,
      "reason": "fk_key_hash_remap_native_deferred:batch_join",
@@ -6584,12 +6599,14 @@
    "out_of_core_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "mask_batch",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -6903,12 +6920,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -7211,12 +7230,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -7496,12 +7517,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -7781,18 +7804,21 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
     },
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "fk_remap",
      "reason": "hash_remap_parent_stays_python:id",
      "table": "parent"
@@ -8072,12 +8098,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -8359,12 +8387,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -8648,12 +8678,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"
@@ -8936,12 +8968,14 @@
    "sequential_hash": [
     {
      "column": "id",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "parent"
     },
     {
      "column": "cid",
+     "executed_backend": "python_scalar",
      "path": "scalar",
      "reason": "crypto_extension_unavailable",
      "table": "child"

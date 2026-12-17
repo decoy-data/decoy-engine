@@ -310,7 +310,7 @@ def _assert_consumed(cell: Cell, result: Any) -> None:
     assert any(v is not None for v in cell.expected), "inputs must be non-null and maskable"
     assert cell.kernel.calls, "the stand-in kernel was never called"
     entry = _entry(result, cell.strategy, cell.column)
-    assert "executed_backend" not in entry, entry
+    assert entry["executed_backend"] == "rust_companion", entry
     if cell.python_hash_rows is not None:
         assert cell.python_hash_rows == [], "the Python hash handler ran for an admitted cell"
 
@@ -483,7 +483,7 @@ def test_seq_text_operator_runs_compiled_spans_and_never_the_handler_loop(
     assert calls, "the compiled span kernel was never called"
     entry = _entry(result, strategy, "t")
     # The hybrid config splices in Python on the candidates, which earns no Rust splice credit.
-    assert "executed_backend" not in entry and entry["native_calls"] >= 1
+    assert entry["executed_backend"] == "arrow_python" and entry["native_calls"] >= 1
 
     # Mutant (Codex round 2), guarded: discarding the candidates forces a Python recompute of the
     # eligible cells, which every detection guard rejects. The mutant is REQUIRED to raise.
@@ -743,7 +743,7 @@ def test_seq_ner_text_redact_declines_to_the_python_handler(
     shape = payload_shape({"t": (strs(["alice smith", "bob", None]), tr_seed(ner=True))})
     result = run_seq(shape)
     entry = _entry(result, "text_redact", "t")
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == "python_scalar"
     assert entry["reason"] == "text_redact_ner_not_native:t"
     assert result.outputs["P"].column("t").to_pylist()[0].startswith("[REDACTED]")  # NER ran
 
@@ -779,7 +779,7 @@ def test_seq_fk_key_rule_hash_and_fpe_decide_everything_else_declines(strategy: 
         assert declined == []
     else:
         assert {(e["table"], e["column"]) for e in declined} == {("A", "k"), ("B", "k")}
-        assert all("executed_backend" not in e for e in declined)  # a decline runs nothing
+        assert all("executed_backend" not in e for e in declined)
         assert mx.derive_matrix()[(mx.SEQ, strategy, mx.KEY)] == mx.DEDICATED_PYTHON
 
 

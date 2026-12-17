@@ -151,6 +151,7 @@ def test_disposition_reports_every_native_bucket_column_under_its_own_key(
     assert all(
         e["table"] == "P"
         and e["path"] == "scalar"
+        and e["executed_backend"] == NATIVE
         and "reason" not in e
         and "preserved_rows" not in e
         for e in entries
@@ -228,7 +229,7 @@ def test_a_declined_column_runs_python_with_a_value_free_reason(
     shape = bucket_payload_shape({name: (source, seed)})
     result = run_seq(shape)
     [entry] = _entries(result)
-    assert "executed_backend" not in entry and entry["reason"] == reason
+    assert entry["executed_backend"] == PYTHON and entry["reason"] == reason
     assert kernel.calls == []
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
     assert "2024" not in repr(result.quality_metrics)
@@ -278,7 +279,7 @@ def test_companion_absent_runs_the_python_handler_with_a_reason(
     shape = bucket_payload_shape()
     result = run_seq(shape)
     entries = _entries(result)
-    assert all("executed_backend" not in e for e in entries)
+    assert {e["executed_backend"] for e in entries} == {PYTHON}
     assert {e["reason"] for e in entries} == {"crypto_extension_unavailable"}
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
@@ -307,7 +308,7 @@ def test_two_declared_far_sentinels_run_natively_and_count_both(
     result = run_seq(shape)
     oracle = run_full(shape)
     [entry] = _entries(result)
-    assert "executed_backend" not in entry and entry["preserved_rows"] == 2
+    assert entry["executed_backend"] == NATIVE and entry["preserved_rows"] == 2
     assert sum(c.rows for c in kernel.calls) == 4
     assert result.quality_metrics["date_preserve"] == oracle.quality_metrics["date_preserve"]
     assert result.quality_metrics["date_preserve"][0]["preserved_rows"] == 2
@@ -338,7 +339,7 @@ def test_a_preserved_near_boundary_sentinel_survives_without_triggering_the_rang
     seed = bucket_seed("month", extra=_preserve(SENTINEL))
     result, oracle, kernel = _preserve_run(monkeypatch, NEAR_BOUNDARY, seed)
     [entry] = _entries(result)
-    assert "executed_backend" not in entry and entry["preserved_rows"] == 1
+    assert entry["executed_backend"] == NATIVE and entry["preserved_rows"] == 1
     assert result.outputs["P"].column("b").to_pylist()[1] == SENTINEL
     # The kernel saw the four parseable non-preserved rows and never the sentinel.
     assert sum(c.rows for c in kernel.calls) == 4
@@ -388,7 +389,7 @@ def test_a_preserve_list_that_matches_nothing_records_a_zero_count_like_the_orac
     seed = bucket_seed("month", extra=_preserve("2000-01-01"))
     result, oracle, kernel = _preserve_run(monkeypatch, cells, seed)
     [entry] = _entries(result)
-    assert "executed_backend" not in entry and entry["preserved_rows"] == 0
+    assert entry["executed_backend"] == NATIVE and entry["preserved_rows"] == 0
     assert [c.rows for c in kernel.calls] == [1, 2]  # one call per distinct bucket size
     assert result.quality_metrics["date_preserve"][0]["preserved_rows"] == 0
     _assert_matches_oracle(result, oracle)
@@ -566,7 +567,7 @@ def test_a_single_parseable_row_is_enough_to_claim_the_kernel_ran(
     result = run_seq(bucket_payload_shape({"b": (strs(cells), bucket_seed("week"))}))
     [entry] = _entries(result)
     assert [c.rows for c in kernel.calls] == [1]
-    assert "executed_backend" not in entry and "reason" not in entry
+    assert entry["executed_backend"] == NATIVE and "reason" not in entry
 
 
 def test_an_empty_selection_records_a_no_rows_entry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -612,7 +613,7 @@ def test_a_reference_kernel_reproduces_the_python_handler_on_every_admitted_colu
     result, oracle = run_seq(shape), run_full(shape)
     assert result.outputs["P"].equals(oracle.outputs["P"])
     assert result.outputs["C"].equals(oracle.outputs["C"])
-    assert all("executed_backend" not in e for e in _entries(result))
+    assert {e["executed_backend"] for e in _entries(result)} == {NATIVE}
 
 
 # Isolation from hash, fpe and categorical, and byte-identical fragments.
@@ -691,6 +692,7 @@ def test_the_bucket_fragment_keeps_its_literal_shape(monkeypatch: pytest.MonkeyP
             "table": "P",
             "column": "b",
             "path": "scalar",
+            "executed_backend": NATIVE,
             "preserved_rows": 2,
         }
     ]

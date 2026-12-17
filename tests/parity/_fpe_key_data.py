@@ -99,6 +99,7 @@ def assert_keys_declined(result: Any, shape: Shape, strategy: str, disposition_k
     tables = shape.sources
     for e in entries:
         assert e["path"] == "fk_key_declined"
+        assert "executed_backend" not in e
         arrow = tables[e["table"]].schema.field(e["column"]).type
         assert e["reason"] == f"{REASON_KEY_NOT_INJECTIVE}:{strategy}:{e['column']}:{arrow}"
         assert set(e) == {"table", "column", "path", "reason"}

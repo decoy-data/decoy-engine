@@ -306,14 +306,15 @@ def test_o12_empty_and_all_null_children_are_null_typed_on_both_routes(
 # O14: the caller-visible compute evidence.
 
 _PARENT_NATIVE = [
-    {"table": "P", "column": "k", "path": "mask_batch"},
-    {"table": "P", "column": "j", "path": "mask_batch"},
+    {"table": "P", "column": "k", "path": "mask_batch", "executed_backend": "rust_companion"},
+    {"table": "P", "column": "j", "path": "mask_batch", "executed_backend": "rust_companion"},
 ]
 _REMAP_PYTHON = [
     {
         "table": "C",
         "column": c,
         "path": "fk_remap",
+        "executed_backend": "python_scalar",
         "reason": "fk_key_hash_remap_native_deferred:batch_join",
     }
     for c in ("k", "j")
@@ -342,6 +343,7 @@ def test_o14_hash_evidence_reports_python_when_the_companion_is_absent(
             "table": "P",
             "column": c,
             "path": "mask_batch",
+            "executed_backend": "python_scalar",
             "reason": "crypto_extension_unavailable",
         }
         for c in ("k", "j")

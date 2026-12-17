@@ -143,7 +143,7 @@ def test_t5_empty_table_books_zero_calls(monkeypatch: pytest.MonkeyPatch) -> Non
     assert_trio_strict(trio)
     entry = tr_entry(trio.native, "t")
     assert entry["native_calls"] == 0
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry
     assert entry["reason"] == "no_rows_hashed"
 
 
@@ -310,11 +310,7 @@ def test_t_key_a_text_redact_payload_beside_text_redact_keys_stays_native(
     for table in ("A", "B", "C"):
         assert result.outputs[table].equals(oracle.outputs[table]), table
     entries = result.quality_metrics[SEQ_TEXT_REDACT_DISPOSITION_KEY]
-    by_path = {
-        (e["column"], e["path"]): e["executed_backend"] for e in entries if e["path"] == "scalar"
-    }
-    declined = [e for e in entries if e["path"] == "fk_key_declined"]
-    assert declined and all("executed_backend" not in e for e in declined)
+    by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
     assert by_path[("p", "scalar")] == "rust_companion"
     assert {e["path"] for e in entries if e["column"] == "k"} == {"fk_key_declined"}
 

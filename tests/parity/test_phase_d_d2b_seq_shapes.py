@@ -84,9 +84,9 @@ def test_each_shape_is_consumed_from_the_kernel_and_matches_the_oracle(
         assert [f.type for f in out_table.schema] == [f.type for f in oracle_table.schema]
 
 
-def _paths(result: Any) -> set[tuple[str, str, str]]:
+def _paths(result: Any) -> set[tuple[str, str, str, str]]:
     return {
-        (e["table"], e["column"], e["path"])
+        (e["table"], e["column"], e["path"], e.get("executed_backend"))
         for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     }
 
@@ -131,9 +131,9 @@ def test_witness_names_the_native_parents_and_the_inherited_children(
 ) -> None:
     install(monkeypatch, MarkingKernel())
     paths = _paths(s.run_seq(build()))
-    scalar = {(t, c) for t, c, p in paths if p == "scalar"}
+    scalar = {(t, c) for t, c, p, b in paths if p == "scalar" and b == "rust_companion"}
     assert scalar == {k for k in native if k not in inherited}
-    assert {(t, c) for t, c, p in paths if p == "fk_inherited"} == inherited
+    assert {(t, c) for t, c, p, b in paths if p == "fk_inherited" and b is None} == inherited
 
 
 # Chain: the middle column is both a child and a parent key.
@@ -154,12 +154,11 @@ def test_chain_remaps_a_genuine_orphan_at_every_hop_on_the_kernel(
     assert [c.rows for c in kernel.calls] == [1, 1, 1]
     assert python_rows == []
     remaps = {
-        (e["table"], e["column"]): e
+        (e["table"], e["column"]): e["executed_backend"]
         for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
         if e["path"] == "fk_remap"
     }
-    assert set(remaps) == {("A", "k"), ("B", "k")}
-    assert all("executed_backend" not in e for e in remaps.values())
+    assert remaps == {("A", "k"): "rust_companion", ("B", "k"): "rust_companion"}
 
 
 def test_chain_hops_with_several_matched_children_never_rehash_them(
@@ -222,7 +221,7 @@ def test_a_declined_hop_stays_python_while_the_native_hop_before_it_does_not(
         if e["path"] == "fk_remap"
     }
     assert ("A", "k") not in remaps  # the preserving first hop mints nothing
-    assert "executed_backend" not in remaps[("B", "k")]
+    assert remaps[("B", "k")]["executed_backend"] == "python_scalar"
     assert remaps[("B", "k")]["reason"] == "hash_remap_parent_stays_python:k"
 
 
@@ -369,13 +368,13 @@ def test_composite_tuple_with_one_declined_member_is_a_native_python_mix(
     assert sorted(c.rows for c in kernel.calls) == [1, 3]  # k parent, k orphan
     assert python_rows == [3, 1]  # j parent, j orphan
     by_member = {
-        (e["table"], e["column"], e["path"]): e
+        (e["table"], e["column"], e["path"]): e.get("executed_backend")
         for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     }
-    # The sequential lane observes no backend; which member ran native is pinned by the kernel
-    # calls above.
-    assert all("executed_backend" not in e for e in by_member.values())
-    assert {("P", "k", "scalar"), ("P", "j", "scalar")} <= set(by_member)
+    assert by_member[("P", "k", "scalar")] == "rust_companion"
+    assert by_member[("P", "j", "scalar")] == "python_scalar"
+    assert by_member[("P", "k", "fk_remap")] == "rust_companion"
+    assert by_member[("P", "j", "fk_remap")] == "python_scalar"
 
 
 def test_composite_root_with_a_nullable_integer_member_keeps_its_null(

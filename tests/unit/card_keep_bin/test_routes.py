@@ -154,7 +154,7 @@ def test_sequential_route_declines_and_matches_full_frame(
     seq = run_seq(payload_shape(cols))
     entry = seq.quality_metrics["sequential_fpe"][0]
     assert entry["reason"] == "fpe_checksum_not_native:card"
-    assert "executed_backend" not in entry  # the sequential lane has no backend witness
+    assert entry["executed_backend"] == "python_scalar"
     full = run_full(payload_shape(cols)).outputs["P"].column("card").to_pylist()
     assert seq.outputs["P"].column("card").to_pylist() == full
     assert all(o[:6] == c[:6] and o != c for o, c in zip(full, cards, strict=True))

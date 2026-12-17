@@ -229,7 +229,7 @@ def _visible(result: Any) -> tuple[str, str]:
     return execution["execution_mode"], execution["route_reason"]
 
 
-def _hash_backends(result: Any) -> dict[tuple[str, str, str], None]:
+def _hash_backends(result: Any) -> dict[tuple[str, str, str], str]:
     return {
         (e["table"], e["column"], e["path"]): e.get("executed_backend")
         for e in result.quality_metrics.get("sequential_hash", [])
@@ -254,8 +254,8 @@ def test_sequential_route_reports_its_reason_and_its_hash_backend(
         result = _run(tmp_path, **kw)
     assert _visible(result) == ("sequential", "pure_mask_fk")
     assert _hash_backends(result) == {
-        ("P", "k", "scalar"): None,
-        ("P", "j", "scalar"): None,
+        ("P", "k", "scalar"): _SEQ_BACKEND,
+        ("P", "j", "scalar"): _SEQ_BACKEND,
         ("C", "k", "fk_inherited"): None,
         ("C", "j", "fk_inherited"): None,
     }

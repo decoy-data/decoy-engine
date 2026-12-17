@@ -14,6 +14,7 @@ import pytest
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._sequential_native import (
+    MIXED,
     SEQ_HASH_DISPOSITION_KEY,
     BoundHashKernel,
     ColumnDecision,
@@ -93,7 +94,7 @@ def test_remap_counters_accumulate_exactly_over_native_and_python_calls() -> Non
     assert (record.native_rows, record.python_rows) == (5, 5)
     assert [c.rows for c in kernel.calls] == [2, 3]
     entry = record.entry()
-    assert "executed_backend" not in entry
+    assert entry["executed_backend"] == MIXED
     assert str(entry["reason"]).startswith("hash_input_type_not_native_admitted:k:double")
 
 
@@ -154,7 +155,7 @@ def test_the_decision_row_count_accumulates_over_calls() -> None:
     assert decision.rows == 5
     assert [c.rows for c in kernel.calls] == [3, 2]
     assert run.metrics()[SEQ_HASH_DISPOSITION_KEY] == [
-        {"table": "t", "column": "x", "path": "scalar"}
+        {"table": "t", "column": "x", "path": "scalar", "executed_backend": "rust_companion"}
     ]
 
 
@@ -225,27 +226,6 @@ def test_an_inherited_entry_is_kept_for_a_hash_column_after_a_non_hash_one(
     entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     inherited = [e for e in entries if e["path"] == "fk_inherited"]
     assert [(e["column"], e["parent"]) for e in inherited] == [("b", "P.b")]
-    assert all("parent_backend" not in e and "executed_backend" not in e for e in inherited)
-
-
-def test_an_inherited_entry_reports_the_parents_completed_disposition_not_its_admission(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    install(monkeypatch, MarkingKernel())
-    plan = s.make_plan(
-        {"P": s.table_seed({"a": s.hashed("ns_a")}), "C": s.table_seed({}, {("a",): "ns_a"})}
-    )
-    shape = s.Shape(
-        plan,
-        s.graph(s.edge("P", ("a",), "C", ("a",), "ns_a")),
-        {"P": pa.table({"a": pa.array([], pa.string())}), "C": pa.table({"a": s.strs(["x"])})},
-    )
-    entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
-    [inherited] = [e for e in entries if e["path"] == "fk_inherited"]
-    # The empty parent was admitted for the compiled kernel but ran nothing: the child keeps its
-    # edge and path, and claims no execution.
-    assert "parent_backend" not in inherited
-    assert "executed_backend" not in inherited
 
 
 def test_a_chain_grandchild_reports_its_inherited_parent(

@@ -29,6 +29,7 @@ from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
     PYTHON_SCALAR,
     RUST_COMPANION,
     Observed,
@@ -109,6 +110,7 @@ class TextRedactColumnDecision:
     config: TextRedactConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    spliced: bool = False
 
     @property
     def native(self) -> bool:
@@ -122,7 +124,8 @@ class TextRedactColumnDecision:
             "column": self.column,
             "path": "mask_batch",
         }
-        record_observed(entry, Observed.dispatched(self.backend) if ran else None)
+        backend = ARROW_PYTHON if self.native and not self.spliced else self.backend
+        record_observed(entry, Observed.dispatched(backend) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -225,7 +228,7 @@ def native_text_redact_array(
             code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_UNPREPARED,
             message="a native text_redact column reached the kernel without a resolved config.",
         )
-    out, _ = splice_text_redact(
+    out, spliced = splice_text_redact(
         values,
         detectors=config.detectors,
         token=config.token,
@@ -234,6 +237,7 @@ def native_text_redact_array(
     # An empty array makes no call, so it is no run.
     if len(values):
         native.decision.native_calls += 1
+        native.decision.spliced = native.decision.spliced or spliced
     if (
         not isinstance(out, (pa.Array, pa.ChunkedArray))
         or out.type != pa.string()

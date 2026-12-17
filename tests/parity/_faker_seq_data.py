@@ -148,16 +148,14 @@ def faker_entry(result: Any, column: str) -> dict[str, Any]:
 
 def assert_native_witness(result: Any, column: str, *, calls: int = 1) -> None:
     entry = faker_entry(result, column)
-    assert "executed_backend" not in entry, entry
+    assert entry["executed_backend"] == "rust_companion", entry
     assert "reason" not in entry, entry
     assert entry["native_calls"] == calls, entry
 
 
 def assert_python_ran(result: Any, column: str, reason: str) -> None:
     entry = faker_entry(result, column)
-    # The Python fallback draws through the pool sampler, which may select with the compiled
-    # kernel: the lane did not observe which backend ran, so the entry carries none.
-    assert "executed_backend" not in entry, entry
+    assert entry["executed_backend"] == "python_scalar", entry
     assert entry["reason"] == reason, entry
     assert entry["native_calls"] == 0, entry
 

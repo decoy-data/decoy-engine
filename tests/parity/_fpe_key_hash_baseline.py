@@ -1,7 +1,6 @@
 """Frozen `sequential_hash` disposition entries, captured from the code BEFORE the fpe-key
 slice (base 4f20e1c5) with the hash stand-in kernel. The FK-key generalization must leave a hash
-key's scalar, REMAP and inherited entries identical in value, order and multiplicity. The
-sequential lane reports no executed backend (not observed), so the entries carry none.
+key's scalar, REMAP and inherited entries identical in value, order and multiplicity.
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ from typing import Any
 
 BASELINE: dict[str, list[dict[str, Any]]] = {
     "chain-PRESERVE": [
-        {"table": "A", "column": "k", "path": "scalar"},
+        {"table": "A", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "B",
             "column": "k",
@@ -25,9 +24,9 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "chain-REMAP": [
-        {"table": "A", "column": "k", "path": "scalar"},
-        {"table": "A", "column": "k", "path": "fk_remap"},
-        {"table": "B", "column": "k", "path": "fk_remap"},
+        {"table": "A", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "A", "column": "k", "path": "fk_remap", "executed_backend": "rust_companion"},
+        {"table": "B", "column": "k", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "B",
             "column": "k",
@@ -42,9 +41,9 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "diamond-PRESERVE": [
-        {"table": "R", "column": "k", "path": "scalar"},
-        {"table": "L", "column": "lid", "path": "scalar"},
-        {"table": "M", "column": "mid", "path": "scalar"},
+        {"table": "R", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "L", "column": "lid", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "M", "column": "mid", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "L",
             "column": "k",
@@ -71,10 +70,10 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "diamond-REMAP": [
-        {"table": "R", "column": "k", "path": "scalar"},
-        {"table": "L", "column": "lid", "path": "scalar"},
-        {"table": "M", "column": "mid", "path": "scalar"},
-        {"table": "R", "column": "k", "path": "fk_remap"},
+        {"table": "R", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "L", "column": "lid", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "M", "column": "mid", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "R", "column": "k", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "L",
             "column": "k",
@@ -101,8 +100,8 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "multi-PRESERVE": [
-        {"table": "P1", "column": "k", "path": "scalar"},
-        {"table": "P2", "column": "k", "path": "scalar"},
+        {"table": "P1", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P2", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "X",
             "column": "ref",
@@ -117,9 +116,9 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "multi-REMAP": [
-        {"table": "P1", "column": "k", "path": "scalar"},
-        {"table": "P2", "column": "k", "path": "scalar"},
-        {"table": "P1", "column": "k", "path": "fk_remap"},
+        {"table": "P1", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P2", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P1", "column": "k", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "X",
             "column": "ref",
@@ -134,7 +133,7 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "selfref-PRESERVE": [
-        {"table": "E", "column": "id", "path": "scalar"},
+        {"table": "E", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "E",
             "column": "mgr",
@@ -143,8 +142,8 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "selfref-REMAP": [
-        {"table": "E", "column": "id", "path": "scalar"},
-        {"table": "E", "column": "id", "path": "fk_remap"},
+        {"table": "E", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "E", "column": "id", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "E",
             "column": "mgr",
@@ -153,8 +152,8 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "junction-PRESERVE": [
-        {"table": "A", "column": "id", "path": "scalar"},
-        {"table": "B", "column": "id", "path": "scalar"},
+        {"table": "A", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "B", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "J",
             "column": "a",
@@ -169,10 +168,10 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "junction-REMAP": [
-        {"table": "A", "column": "id", "path": "scalar"},
-        {"table": "B", "column": "id", "path": "scalar"},
-        {"table": "A", "column": "id", "path": "fk_remap"},
-        {"table": "B", "column": "id", "path": "fk_remap"},
+        {"table": "A", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "B", "column": "id", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "A", "column": "id", "path": "fk_remap", "executed_backend": "rust_companion"},
+        {"table": "B", "column": "id", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "J",
             "column": "a",
@@ -187,8 +186,8 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "composite-PRESERVE": [
-        {"table": "P", "column": "k", "path": "scalar"},
-        {"table": "P", "column": "j", "path": "scalar"},
+        {"table": "P", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P", "column": "j", "path": "scalar", "executed_backend": "rust_companion"},
         {
             "table": "C",
             "column": "k",
@@ -203,10 +202,10 @@ BASELINE: dict[str, list[dict[str, Any]]] = {
         },
     ],
     "composite-REMAP": [
-        {"table": "P", "column": "k", "path": "scalar"},
-        {"table": "P", "column": "j", "path": "scalar"},
-        {"table": "P", "column": "k", "path": "fk_remap"},
-        {"table": "P", "column": "j", "path": "fk_remap"},
+        {"table": "P", "column": "k", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P", "column": "j", "path": "scalar", "executed_backend": "rust_companion"},
+        {"table": "P", "column": "k", "path": "fk_remap", "executed_backend": "rust_companion"},
+        {"table": "P", "column": "j", "path": "fk_remap", "executed_backend": "rust_companion"},
         {
             "table": "C",
             "column": "k",

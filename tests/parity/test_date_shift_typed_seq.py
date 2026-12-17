@@ -99,12 +99,9 @@ def _run(config: dict[str, Any], tables: dict[str, pa.Table]) -> Any:
     )
 
 
-def _reasons(result: Any) -> list[str | None]:
-    """Each entry's decline reason: None means the column was admitted native. The sequential
-    lane observes no backend, so no entry carries one."""
+def _backends(result: Any) -> list[tuple[str, str | None]]:
     entries = result.quality_metrics[SEQ_DATE_SHIFT_DISPOSITION_KEY]
-    assert all("executed_backend" not in e for e in entries)
-    return [e.get("reason") for e in entries]
+    return [(e["executed_backend"], e.get("reason")) for e in entries]
 
 
 def _both(
@@ -123,8 +120,8 @@ def test_a_date32_column_runs_native_and_equals_the_pandas_path(
     """Kills: keeping `shape is None` on the seam (the evidence reports python_scalar)."""
     config, tables = _job(tmp_path)
     native, python, kernel = _both(monkeypatch, config, tables)
-    assert _reasons(native) == [None] * 2
-    assert _reasons(python)[0] is not None
+    assert _backends(native) == [(NATIVE, None)] * 2
+    assert _backends(python)[0][0] == PYTHON
     assert kernel.calls
     for name, table in tables.items():
         got = native.outputs[name].column("d")
@@ -151,7 +148,7 @@ def test_sentinel_dates_stay_and_are_counted_like_the_pandas_path(
 ) -> None:
     config, tables = _job(tmp_path, preserve_values=[SENTINEL])
     native, python, _ = _both(monkeypatch, config, tables)
-    assert _reasons(native) == [None] * 2
+    assert _backends(native) == [(NATIVE, None)] * 2
     kept = [i for i, d in enumerate(DATES) if d == dt.date.fromisoformat(SENTINEL)]
     assert kept
     for name in tables:
@@ -172,7 +169,8 @@ def test_a_date64_column_declines_with_the_typed_code_and_runs_pandas(
     """Kills: the config gate skipping the resident check."""
     config, tables = _job(tmp_path, pa.date64())
     native, python, kernel = _both(monkeypatch, config, tables)
-    reasons_ = [reason or "" for reason in _reasons(native)]
+    reasons_ = [reason or "" for _, reason in _backends(native)]
+    assert {b for b, _ in _backends(native)} == {PYTHON}
     assert all(r.startswith("date_shift_typed_type_not_native:d:date64") for r in reasons_)
     assert not kernel.calls
     assert native.outputs["t"].column("d").equals(python.outputs["t"].column("d"))

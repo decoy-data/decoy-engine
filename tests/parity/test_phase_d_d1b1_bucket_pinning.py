@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError, StrategyError
+from decoy_engine.execution._operator_registry import RUST_COMPANION
 from decoy_engine.execution.out_of_core import _mask_group_c
 from decoy_engine.transforms.date_preserve import DateRangeError
 from tests.parity._d1a_hash_data import run_chain
@@ -146,7 +147,7 @@ def test_per_batch_equals_whole_column_and_python_never_runs(
     for name, _ in MAIN_SEEDS:
         assert run.tables["t"].column(name).to_pylist() == EXPECTED[name], name
         assert run.tables["t"].column(name).type == pa.string(), name
-        assert "executed_backend" not in entry(run, name)
+        assert entry(run, name)["executed_backend"] == RUST_COMPANION, name
 
 
 @pytest.mark.parametrize("mode", _MODES)
@@ -220,7 +221,7 @@ def test_idle_batches_neither_erase_nor_fake_a_native_execution(
     assert state["kernel"].calls == 1
     got = run.tables["t"].column("a").to_pylist()
     assert [v is None for v in got] == [v is None for v in values]
-    assert "executed_backend" not in entry(run)
+    assert entry(run)["executed_backend"] == RUST_COMPANION
     assert "reason" not in entry(run)
 
 
@@ -247,7 +248,7 @@ def test_lazy_sources_bind_the_prep_time_type_to_the_streamed_type(
         **mode_kwargs(mode, tmp_path),
     )
     assert run.tables["t"].column("b_month").to_pylist() == EXPECTED["b_month"]
-    assert "executed_backend" not in entry(run, "b_month")
+    assert entry(run, "b_month")["executed_backend"] == RUST_COMPANION
 
 
 # --- Date-range guard: fail closed, never consume a possibly wrapped result ---
