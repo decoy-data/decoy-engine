@@ -409,10 +409,9 @@ def category_output_type(categories: Iterable[Any]) -> pa.DataType:
 
 
 # The source Arrow types a `when`-gated categorical may keep beside its labels, by label kind.
-# Rows the gate leaves keep their source values, so the source type must be the label type (or
-# the same kind in a wider string form), and an all-null `null` source holds no value at all.
+# Rows the gate leaves keep their source values, so the source type must be the label type, and an all-null `null` source holds no value at all.
 _GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
-    "str": (pa.string(), pa.large_string()),
+    "str": (pa.string(),),
     "int": (pa.int64(),),
     "float": (pa.float64(),),
 }

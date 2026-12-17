@@ -108,9 +108,19 @@ def test_the_matrix_has_admitted_and_refused_cells_for_every_kind() -> None:
         assert verdicts == {True, False}
 
 
-def test_large_string_and_float64_with_nan_stay_on_the_list() -> None:
-    assert gated_source_admitted(pa.large_string(), ["X"])
+def test_float64_with_nan_stays_on_the_list_and_large_string_is_off_it() -> None:
     assert gated_source_admitted(pa.float64(), [2.5])
+    assert not gated_source_admitted(pa.large_string(), ["X"])
+
+
+@pytest.mark.parametrize("when", ["g > 100", "g == 1"], ids=["zero_match", "partial"])
+def test_a_large_string_source_is_refused_not_kept_as_large_string(
+    tmp_path: Path, when: str
+) -> None:
+    with pytest.raises(ExecutionError) as exc:
+        _run(tmp_path, pa.large_string(), ["picked", MARKER], ["X"], when)
+    assert exc.value.code == _CODE
+    assert MARKER not in str(exc.value)
 
 
 def test_decimal_source_with_string_labels_is_refused(tmp_path: Path) -> None:

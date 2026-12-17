@@ -39,8 +39,8 @@ from decoy_engine.io.source_dates import (
     check_source_schema,
     date_scan_fields,
 )
+from decoy_engine.plan import ColumnSeed
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
-from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import config_date_reads, created_columns, plan_date_reads
 from decoy_engine.profile import (
     DeclarationRequest,
