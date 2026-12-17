@@ -9,11 +9,9 @@ era digests valid.
 
 from __future__ import annotations
 
-from typing import NoReturn
-
 import pandas as pd
 
-from decoy_engine.internal.pandas_compat import canonical_dtype_label, frame_to_arrow
+from decoy_engine.internal.pandas_compat import canonical_dtype_label
 
 
 class TestCanonicalDtypeLabel:
@@ -44,39 +42,3 @@ class TestCanonicalDtypeLabel:
         assert canonical_dtype_label(pd.Series([1, 2]).dtype) == "int64"
         assert canonical_dtype_label(pd.Series([1.5]).dtype) == "float64"
         assert canonical_dtype_label(pd.Series([1], dtype="Int64").dtype) == "Int64"
-
-
-def test_frame_to_arrow_names_the_failing_column_without_a_value() -> None:
-    import pyarrow as pa
-    import pytest
-
-    seen: list[str | None] = []
-
-    def refuse(column: str | None) -> NoReturn:
-        seen.append(column)
-        raise RuntimeError("coded")
-
-    frame = pd.DataFrame({"ok": [1, 2], "bad": pd.Series(["PRIVATE-MARKER", 7], dtype=object)})
-    with pytest.raises(RuntimeError) as exc:
-        frame_to_arrow(frame, on_unconvertible=refuse)
-    assert seen == ["bad"]
-    assert exc.value.__cause__ is None and exc.value.__context__ is None
-    table = frame_to_arrow(frame[["ok"]], on_unconvertible=refuse)
-    assert table.schema.field("ok").type == pa.int64()
-    assert b"pandas" not in (table.schema.metadata or {}) or table.num_columns == 1
-
-
-def test_frame_to_arrow_reports_none_when_no_single_column_fails() -> None:
-    import pytest
-
-    seen: list[str | None] = []
-
-    def refuse(column: str | None) -> NoReturn:
-        seen.append(column)
-        raise RuntimeError("coded")
-
-    # Each column converts alone; the table as a whole has a duplicate name.
-    frame = pd.DataFrame([[1, 2]], columns=["a", "a"])
-    with pytest.raises(RuntimeError):
-        frame_to_arrow(frame, on_unconvertible=refuse)
-    assert seen == [None]

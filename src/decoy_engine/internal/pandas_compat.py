@@ -252,42 +252,6 @@ def _first_failing_column(
     return failing
 
 
-def _first_unconvertible_column(frame: pd.DataFrame) -> str | None:
-    """The first column of `frame` that does not become an Arrow array alone, or None.
-
-    Each column converts on its own so the failing one is named. A recognized conversion failure
-    counts as that column failing and its text, which may quote a cell, is dropped. A resource
-    failure, or any other exception, propagates as itself."""
-    for position, name in enumerate(frame.columns):
-        try:
-            pa.Array.from_pandas(frame.iloc[:, position])
-        except _UNREPRESENTABLE as exc:
-            failure = _classify(exc)
-            original = exc
-        else:
-            continue
-        _raise_resource(failure, original)
-        return str(name)
-    return None
-
-
-def frame_to_arrow(frame: pd.DataFrame, *, on_unconvertible: _OnUnrepresentable) -> pa.Table:
-    """The one pandas-to-Arrow conversion of a masked frame, without its index.
-
-    A column Arrow cannot hold (a string beside an integer) calls `on_unconvertible(column)`
-    (None when no single column reproduces the failure) after the conversion's handler has
-    closed, so the coded error carries no Arrow text, which quotes the value. A memory or
-    resource failure is raised value-free, as `arrow_to_frame` does.
-    """
-    try:
-        return pa.Table.from_pandas(frame, preserve_index=False)
-    except _UNREPRESENTABLE as exc:
-        failure = _classify(exc)
-        original = exc
-    _raise_resource(failure, original)
-    _fail(on_unconvertible, _first_unconvertible_column(frame))
-
-
 def _stamped(frame: pd.DataFrame, record: Mapping[str, str]) -> pd.DataFrame:
     """`frame` whose widened record is this conversion's own: one restored from stored pandas
     metadata names no real widening and could carry any text, so it is dropped."""

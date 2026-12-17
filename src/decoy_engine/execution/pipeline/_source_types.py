@@ -7,7 +7,6 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import NoReturn
 
 import pandas as pd
 import pyarrow as pa
@@ -18,7 +17,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.pandas_compat import arrow_to_frame, frame_to_arrow
+from decoy_engine.internal.pandas_compat import arrow_to_frame
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
@@ -128,14 +127,57 @@ def _carried_hint_frame(
     return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
-def _masked_output_not_convertible(column: str | None) -> NoReturn:
+_UNCONVERTIBLE = (pa.ArrowException, ValueError, OverflowError)
+
+
+def _masked_output_not_convertible(column: str | None) -> ExecutionError:
     """Refusal: the masked frame cannot become one Arrow type per column. Names at most the
     column, never a value."""
-    raise ExecutionError(
+    return ExecutionError(
         code=reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE,
         message=reasons.get("runtime", reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE).summary,
         column=column,
-    ) from None
+    )
+
+
+def _reraise_resource(exc: Exception) -> None:
+    """Raise a memory or resource failure value-free; return for any other kind. Called after the
+    conversion's handler has closed, so a fresh twin carries no chained cell text."""
+    failure = classified_failure(exc)
+    if failure is None or failure.kind == "text_memory":
+        return
+    if failure.fresh is not None:
+        raise failure.fresh from None
+    raise exc
+
+
+def _first_unconvertible_column(frame: pd.DataFrame) -> str | None:
+    """The first column of `frame` that does not become an Arrow array alone, or None. A
+    recognized conversion failure counts as that column failing and its text is dropped."""
+    for position, name in enumerate(frame.columns):
+        try:
+            pa.Array.from_pandas(frame.iloc[:, position])
+        except _UNCONVERTIBLE as exc:
+            caught = exc
+        else:
+            continue
+        _reraise_resource(caught)
+        return str(name)
+    return None
+
+
+def _frame_to_arrow(frame: pd.DataFrame) -> pa.Table:
+    """The one pandas-to-Arrow conversion of a masked frame, without its index.
+
+    A column Arrow cannot hold (a string beside an integer) raises the coded refusal after the
+    handler has closed, so the error carries no Arrow text, which quotes the value. A memory or
+    resource failure is raised value-free, as `arrow_to_frame` does."""
+    try:
+        return pa.Table.from_pandas(frame, preserve_index=False)
+    except _UNCONVERTIBLE as exc:
+        caught = exc
+    _reraise_resource(caught)
+    raise _masked_output_not_convertible(_first_unconvertible_column(frame))
 
 
 def _rows_changed(detail: str) -> ExecutionError:
@@ -204,7 +246,7 @@ def table_from_pandas_keeping_source_types(
     `python_half` raises the same code. A `python_half` column the source does not hold (a created
     column) goes after every source column, in `python_half` order, where the oracle puts it."""
     if source is None:
-        return frame_to_arrow(frame, on_unconvertible=_masked_output_not_convertible)
+        return _frame_to_arrow(frame)
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
     for entry in given.values():
@@ -282,7 +324,7 @@ def table_from_pandas_keeping_source_types(
         order.insert(0 if previous is None else order.index(previous) + 1, name)
         previous = name
     from_frame = [c for c in frame.columns if c not in carried]
-    built = frame_to_arrow(frame[from_frame], on_unconvertible=_masked_output_not_convertible)
+    built = _frame_to_arrow(frame[from_frame])
     built = _with_source_types(built, source.schema, keep_types)
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []

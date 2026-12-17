@@ -105,3 +105,13 @@ def test_the_mixed_order_string_first_is_refused_too() -> None:
         table_from_pandas_keeping_source_types(frame, None, set())
     assert exc.value.code == "masked_output_not_convertible"
     assert _MARKER not in str(exc.value)
+
+
+def test_a_frame_no_single_column_explains_names_no_column() -> None:
+    from decoy_engine.execution.pipeline._source_types import _frame_to_arrow
+
+    # Each column converts alone; the table as a whole has a duplicate name.
+    with pytest.raises(ExecutionError) as exc:
+        _frame_to_arrow(pd.DataFrame([[1, 2]], columns=["a", "a"]))
+    assert exc.value.code == "masked_output_not_convertible"
+    assert exc.value.column is None

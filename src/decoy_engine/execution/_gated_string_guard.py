@@ -22,7 +22,7 @@ row becomes a null and the run reports success.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 import pandas as pd
@@ -40,7 +40,7 @@ from decoy_engine.contracts.value_kind import (
     kind_of_values,
 )
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.internal.pandas_compat import exact_int_types_mapper
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 
 # Data-conversion failures. Their text quotes a cell, so none is ever chained or shown.
 _CONVERSION_ERRORS = (pa.ArrowException, ValueError, OverflowError, TypeError)
@@ -126,6 +126,14 @@ def _exact(array: pa.Array, target: pa.DataType) -> pa.Array:
     return out
 
 
+class _NotStorableError(ValueError):
+    """The merged column does not convert to pandas. Carries no text."""
+
+
+def _not_storable(_column: str) -> NoReturn:
+    raise _NotStorableError
+
+
 def _installed(merged: pa.Array, preferred: list[tuple[Any, pa.DataType]]) -> Any:
     """The merged Arrow column as a pandas array, keeping a compatible extension dtype.
 
@@ -144,7 +152,7 @@ def _installed(merged: pa.Array, preferred: list[tuple[Any, pa.DataType]]) -> An
             return exact_int_types_mapper(arrow_type)
         return None
 
-    return merged.to_pandas(types_mapper=mapper).array
+    return arrow_to_series(merged, on_unrepresentable=_not_storable, types_mapper=mapper).array
 
 
 def _merge(
