@@ -79,3 +79,29 @@ def test_at18_nested_child_metadata_keeps_todays_path_and_leaks_nothing(route: s
 
 
 PIN_NESTED_TYPE = "struct<a: int64>"
+
+
+_MARKER = "zq-private-marker"
+
+
+@pytest.mark.parametrize("with_source", [False, True])
+def test_a_mixed_masked_column_is_refused_without_a_value(with_source: bool) -> None:
+    """The backstop behind the gated write: the same mixed frame, injected past it, on both
+    assembler branches (no source, and a source with the written column)."""
+    source = pa.table({"c": [_MARKER, "b"], "k": [1, 2]}) if with_source else None
+    frame = pd.DataFrame({"c": pd.Series([7, _MARKER], dtype=object), "k": [1, 2]})
+    untouched = {"k"} if with_source else set()
+    with pytest.raises(ExecutionError) as exc:
+        table_from_pandas_keeping_source_types(frame, source, untouched)
+    assert exc.value.code == "masked_output_not_convertible"
+    assert exc.value.column == "c"
+    assert _MARKER not in str(exc.value)
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+
+def test_the_mixed_order_string_first_is_refused_too() -> None:
+    frame = pd.DataFrame({"c": pd.Series([_MARKER, 7], dtype=object)})
+    with pytest.raises(ExecutionError) as exc:
+        table_from_pandas_keeping_source_types(frame, None, set())
+    assert exc.value.code == "masked_output_not_convertible"
+    assert _MARKER not in str(exc.value)

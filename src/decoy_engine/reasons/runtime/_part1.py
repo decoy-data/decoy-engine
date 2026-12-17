@@ -45,6 +45,7 @@ __all__ = [
     "INVALID_NATIVE_THREADS",
     "LAZY_SOURCE_CHANGED",
     "LAZY_SOURCE_ROW_COUNT_MISMATCH",
+    "MASKED_OUTPUT_NOT_CONVERTIBLE",
     "MASK_FORMULA_EVALUATION_FAILED",
     "MASK_FORMULA_INVALID",
     "MASK_FORMULA_MISSING",
@@ -507,6 +508,15 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
     "text_splice_output_invalid",
     "The text splice request or its result was not valid.",
     since="1.40.0",
+)
+
+# GATED-TYPE-LEAK. The assembler backstop: a masked column that no single Arrow type holds. The
+# primary check is the gated write (`gated_string_output_on_numeric_unsupported`); this one names
+# at most the column, never a value, for whatever slips past it.
+MASKED_OUTPUT_NOT_CONVERTIBLE = _d(
+    "masked_output_not_convertible",
+    "A masked column held values that no single Arrow type can store together.",
+    since=UNRELEASED,
 )
 
 _d = _catalog.runtime("GenerationError")

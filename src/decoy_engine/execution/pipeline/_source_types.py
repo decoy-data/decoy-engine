@@ -7,6 +7,7 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from typing import NoReturn
 
 import pandas as pd
 import pyarrow as pa
@@ -17,7 +18,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.internal.pandas_compat import arrow_to_frame, frame_to_arrow
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
@@ -127,6 +128,16 @@ def _carried_hint_frame(
     return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
+def _masked_output_not_convertible(column: str | None) -> NoReturn:
+    """Refusal: the masked frame cannot become one Arrow type per column. Names at most the
+    column, never a value."""
+    raise ExecutionError(
+        code=reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE,
+        message=reasons.get("runtime", reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE).summary,
+        column=column,
+    ) from None
+
+
 def _rows_changed(detail: str) -> ExecutionError:
     """Refusal: the frame is no longer the source's rows. Counts only, never a name or value."""
     summary = reasons.get("runtime", reasons.runtime.OUTPUT_ASSEMBLY_ROWS_CHANGED).summary
@@ -193,7 +204,7 @@ def table_from_pandas_keeping_source_types(
     `python_half` raises the same code. A `python_half` column the source does not hold (a created
     column) goes after every source column, in `python_half` order, where the oracle puts it."""
     if source is None:
-        return pa.Table.from_pandas(frame, preserve_index=False)
+        return frame_to_arrow(frame, on_unconvertible=_masked_output_not_convertible)
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
     for entry in given.values():
@@ -271,7 +282,7 @@ def table_from_pandas_keeping_source_types(
         order.insert(0 if previous is None else order.index(previous) + 1, name)
         previous = name
     from_frame = [c for c in frame.columns if c not in carried]
-    built = pa.Table.from_pandas(frame[from_frame], preserve_index=False)
+    built = frame_to_arrow(frame[from_frame], on_unconvertible=_masked_output_not_convertible)
     built = _with_source_types(built, source.schema, keep_types)
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
