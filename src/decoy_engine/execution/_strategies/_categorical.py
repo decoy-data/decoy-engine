@@ -246,8 +246,8 @@ def keyed_categorical_picks(
     default: a row it marks emits null and draws nothing, so the two routes agree on a valid NaN
     only because each states what it counts as missing. Uniform: `derive_index` over the pool
     (V1 byte identity). Weighted: `derive_index` over `_WEIGHTED_CDF_RES` through `_weighted_pick`."""
-    out: list[object] = []
     try:
+        out: list[object] = []
         for value, is_missing in zip(values, missing, strict=True):
             if is_missing:
                 out.append(None)
@@ -261,10 +261,10 @@ def keyed_categorical_picks(
                     key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
                 )
                 out.append(_weighted_pick(categories, cdf, bucket))
+        return out
     except BaseException:
         del key
         raise
-    return out
 
 
 def _positional_picks(
