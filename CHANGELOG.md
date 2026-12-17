@@ -9,12 +9,6 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
-### Added
-- A linked `run_pipeline` job that `auto` sends to the `sequential` route is now priced before the first mask phase (MEMLIMIT-REFUSE M3). The floor is the resident inputs the engine proves it holds, plus the largest single pandas copy, plus that table's read bytes if it is lazy. A floor above the host or cgroup limit is refused with `runtime/fk_sequential_capacity_exceeded` (a capacity code, `decoy run` exit 5). Any other floor runs and sends one progress warning, `route/fk_sequential_fit_unverified`, with integer byte counts only. The check reads no data and counts no CSV row. A forced `execution_mode="sequential"` is not priced.
-
-### Changed
-- Refusal floors on the full-frame, pre-transform, sequential and isolated-readback paths no longer count caller-held Arrow buffers (a memory map or a slice of a large allocation proves nothing about what is resident), and they charge the pandas exact-integer reread only where the conversion shape is proven. A lazy table that a declared cast, a subset or a pending transform reshapes one at a time adds no input to the floor. These cuts only lower the floor, so they can miss a refusal but never cause a false one. The FIT and probe-FIT checks keep the same bound as before.
-
 ## [0.28.17] - 2026-12-15
 
 ### Breaking for consumers
