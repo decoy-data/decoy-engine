@@ -102,7 +102,7 @@ FAKER_REQUIRES_VALUE_KEY = _d(
     "faker_requires_value_key",
     "A masking faker rule draws by source value and mask key. Remove `deterministic: false` "
     "from it.",
-    since=UNRELEASED,
+    since="1.45.0",
 )
 TABLE_DUPLICATE = _d(
     "table_duplicate",

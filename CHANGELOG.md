@@ -9,6 +9,141 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+## [0.28.18] - 2026-12-18
+
+### Breaking for consumers
+
+- `unique` and `match_source_cardinality` faker output and `categorical` masking output change once
+- the supported Python is now 3.12 only (`requires-python` is `>=3.12,<3.13`); installs on 3.10 and 3.11 refuse
+- a value-keyed `faker` rule with no written namespace takes the kind scope `kind/<provider>/<locale>/<pool_size>/<config digest>` instead of `<table>.<column>`, and its shared pool builds from a mask-key seed, so pooled output changes once
+- a masking `faker` rule with `deterministic: false` is refused with `config/faker_requires_value_key`, and `categorical` with `from_profile: true` is refused; remove both options
+- a forced out-of-core run of `categorical` over a date, decimal, timestamp, float or dictionary source is refused with `out_of_core_strategy_unsupported`; the automatic route falls back to another route
+
+### Added (checkpoint measurement, 1.1b RE1, 2026-12-10)
+
+`decoy_engine.publication.measure_checkpoint(fd, name)` measures one open file with the same code that measures a publication unit. The caller opens the file and passes the descriptor and the base name; the function opens nothing and leaves the descriptor open. It returns an `Artifact` with the size, the SHA-256 and, for a `*.parquet` file, the footer row count. Any other file, such as a CSV, has `rows=None`. A file that cannot be measured raises `ValueError("checkpoint file cannot be measured")`, with no path or detail in the message. `decoy run --resume` will use it to compare a stored table with its record. Nothing changes for current callers.
+
+### Fixed (value-keyed masking docs, KEY-ONE, 2026-12-18)
+
+The key-derivation guide now says that a `faker` rule with `deterministic: false` still needs the
+mask secret when it sets `allow_collisions: true`, and that `vault: true` needs a secret of its own.
+The backend guide now says to set `deterministic: true` and a `namespace` on the outer `nested`
+column, not on a `provider_config.rules[]` child, and that a deterministic `coherent_with` group keys its bundle by
+the first member in sorted name order. The strategy reference now gives the provider-based default
+`namespace`.
+
+### Changed (breaking, faker modes, categorical, post-validation; MASK-VALUE-KEYED S2, 2026-12-16)
+
+A masking `faker` rule is value-keyed in every cardinality mode, and `categorical` masking always draws from the source value and the mask key. `unique` and `match_source_cardinality` give each distinct source value its own pool value and refuse with `uniqueness_impossible` only when the pool has fewer distinct values than the column. `deterministic: false` on a masking `faker` rule is refused with `config/faker_requires_value_key`. `categorical` accepts floats and naive timestamps, and `from_profile: true` on it is refused. Post-validation judges `unique` and `match_source_cardinality` on the delivered rows only. Output of these rules changes once; no switch restores the old bytes. Post-validation warns `warning/cardinality_not_checked` when it cannot judge a `unique` or `match_source_cardinality` column on the delivered rows (a `when` gate).
+
+An out-of-core `categorical` now admits only string, large_string and integer sources. A job with any other source type (date, decimal, timestamp, float, dictionary) falls back to another route automatically, and a forced out-of-core run refuses it with `out_of_core_strategy_unsupported`. An all-null or empty `categorical` column now leaves in its label type (string, int64 or float64) instead of Arrow `null`.
+
+### Changed (reference docs for value-keyed masking, KEY-ONE E4, 2026-12-18)
+
+`docs/security/key-derivation.md` now describes the value-keyed model: the mask key controls every masked value drawn by its source value, and the job seed does not key a value-keyed `faker` rule. `docs/execution-backends.md` has a route table for value-keyed `faker` and a Known limits section for the float source on the chunked route and for composite and `nested` columns. `docs/strategies.md` states the default namespace. `CODEMAP.md` and `_MAP.md` list the KEY-ONE modules.
+
+### Changed (the memory refusal names its counts in its record, MEMLIMIT-REFUSE M5e, 2026-12-18)
+
+The reason record of `runtime/fk_sequential_capacity_exceeded` now carries the lower bound, the budget and the host limit as integer counts, and its phase is `resolve` instead of `unknown`. The code, the message and the exit status do not change. A caller can show the three numbers from the record without reading the message.
+
+### Changed (pre-read memory check for linked jobs, MEMLIMIT-REFUSE M4, 2026-12-18)
+
+A linked job that `decoy run` would read whole for the sequential route is now refused before the read when its Parquet footers already prove it cannot fit. The refusal uses the same code and the same exit as before: `runtime/fk_sequential_capacity_exceeded`, exit 5. A CSV with no cached row count, and any table the caller already holds, add nothing to this check. Routes, plan hashes and output bytes do not change.
+
+### Added (explain_pipeline plans a run without running it, ROUTE-OUTPUT-AGREE E3, 2026-12-15)
+
+`explain_pipeline` is a new experimental root export. It takes the parameters of `run_pipeline` and
+returns the `RoutePlan` the run would start from. It plans through the same prelude and scopes as a
+run and never starts an executor or writes output. For a route that depends on the sink, pass a
+stand-in sink of the kind the run would pass; the engine never writes to it.
+The plan matches the run's route wherever the router decides without a memory measurement. Where a
+run would measure memory first, the plan starts no probe and sets `probe_required`. A job that only
+a measured fit could admit shows a provisional `full_frame` with the reason that explains the
+bounded routes, not `probe_recovered_full_frame`. A plan never authorizes a later run.
+
+### Changed (route transitions, one label and executed backends, ROA-E2, 2026-12-15)
+
+`route_plan.transitions` now records a late change of route. A mixed generate and mask job that declines after generation keeps its planned route `mixed` and gains one transition to `full_frame` with the code `mixed_runtime_declined`. A planned lane that was not taken, or a lane that ran without a plan, is recorded the same way. The planned fields are never rewritten.
+
+`route_summary` gains `planned_route`, `planned_reason_code`, `lane`, `transitions`, `label`, `native_applicable` and `native_state`. The label is the route that ran plus the backend that ran, for example `chunked (native)` or `full_frame (python)`. The native fields read the executed backends, so `native_applicable` is true whenever the run recorded a backend.
+
+A run on the pandas adapter now records `full_frame_backends` in its quality metrics, one entry per column that ran, read from what the adapter did: `rust_pool_select` when the compiled index kernel drew, `pandas_oracle` otherwise. A `when` that matched no row, an empty table and a passthrough column record nothing. The chunked kill-switch lane and the dispatcher's oracle fallback fold this evidence per chunk, so a chunked job that used the compiled index kernel reports `native`, and a column that ran in no chunk reports no executed backend. Such a run reports `backend_mix` `python` where it reported nothing before.
+
+The run-result `native.state` values are now `native`, `arrow`, `python` and `mixed`. Documents that hold `pandas` or `unified_slice` still read.
+
+### Added (memory check for linked jobs on the sequential route, MEMLIMIT-REFUSE M3, 2026-12-16)
+
+A linked job that `execution_mode="auto"` sends to the sequential route is now priced before the first table is masked. When the lowest memory it can need is above the host or cgroup limit, the run stops with the new code `runtime/fk_sequential_capacity_exceeded` (exit 5) before any output opens. Otherwise it runs. When the engine finds a host or cgroup limit, the progress channel gets one warning with the new code `route/fk_sequential_fit_unverified`. When it finds no limit, the job runs without that warning. The warning carries three counts: `lower_bound_bytes`, `budget_bytes` and `host_limit_bytes`. A forced `execution_mode="sequential"` is not priced. Routes, plan hashes and output bytes do not change.
+
+#### Refusal floors on the other routes
+
+The refusal floors on the full-frame, pre-transform, sequential and isolated-readback paths no longer count caller-held Arrow buffers. A memory map or a slice of a large allocation proves nothing about what is resident. The floors charge the pandas exact-integer reread only where the conversion shape is proven. A lazy table that a declared cast, a subset or a pending transform reshapes one at a time adds no input to the floor. These cuts only lower the floor, so they can miss a refusal but never cause a false one. The FIT and probe-FIT checks keep the same bound as before.
+
+### Changed (Python floor raised to 3.12, PY-FLOOR, 2026-12-11)
+
+The release bundle ships CPython 3.12.16, so the tests, the lock and the certified DP rows now run
+on the same interpreter (decided 2026-12-11). The ruff, black and mypy targets, the classifiers, the
+CI matrices and the docs follow. `uv.lock` is re-resolved to the bundle's pins except
+`python-dateutil` and `markdown-it-py`, which the cloud and docs extras cap. `3.12.16.final` joins
+the certified DP rows; the `3.10.20.final` rows stay so snapshots recorded earlier still validate.
+The Parquet byte pins in the stream tests hash the data read back from the file, not the file, so
+they no longer move with the pyarrow version that wrote it.
+
+### Changed (one route plan for explain and the route event, ROA-E1, 2026-12-14)
+
+The engine now builds one route plan from the routing decision before it dispatches the job. The explain block, the `route` progress event and a new `route_plan` entry in the run metrics all read that plan.
+
+The explain block (`explain_plan=True`) now holds `route`, `route_reason`, `lane`, `chunk_class`, `chunk_class_reason` and `rejections`. The old `mode` and `reason` keys are gone. They held the chunk classifier's answer, so a sequential job showed `pandas_fallback` as its mode. That answer is now `chunk_class`, and `route` is the route the engine planned before dispatch. Later changes appear as transitions (E2).
+
+The `route` progress event now reports `chunked` as its lane for the single-table lane, a streamed run and a multi-table split that dispatches at least one table. Otherwise the lane is empty. It no longer carries a chunk class such as `pandas_fallback`.
+
+Every run now adds `route_plan` to its quality metrics: job type, planned route, reason code, lane and the list of later route changes. The run record maps a route to its `execution_mode` through one shared table.
+
+`run_result` now reports the observed route even when `--chunked` was requested.
+
+### Changed (the byte-estimate refusal names its byte counts, MEMLIMIT-REFUSE M2, 2026-12-16)
+
+When the memory estimate stops a linked job (`fk_full_frame_oom_risk_rejected`), the text now
+gives the estimate, the figure with its 30% error band, the memory budget and the host limit,
+all from the calculation that made the decision. `run_pipeline` and the physical-plan compiler
+give the same text for the same job. If the estimate cannot be priced, or the host limit cannot
+be detected, the text stays as before. Codes, routes and the size comparison do not change.
+
+### Fixed (repeated Parquet column names refused the same way on PyArrow 24 and 26, PF-1b, 2026-12-15)
+
+A Parquet file with a repeated top-level column name is refused with the same message on both supported PyArrow versions, including when the read asks only for other columns. A missing or malformed file raises the same error type and text that PyArrow gives, and a badly encoded name on a nested column the read does not use no longer breaks the read.
+
+### Added (one-to-one placement can exclude value ids, NO-OWN-VALUE S1, 2026-12-16)
+
+One-to-one pool placement takes an optional per-key set of value ids that the key must not receive. An excluded home slot moves the key to the next free allowed slot, or swaps it with a placed key when both stay legal. A key with no legal slot raises a placement error that names counts only. No caller passes excluded ids yet, so no output changes.
+
+### Changed (positional Faker draw moved, NO-OWN-VALUE R1a, 2026-12-14)
+
+The positional Faker draw moves from `execution/native/_operator_step.py` into `execution/native/draw/_faker_array.py`. The sequential, chunked, computed and out-of-core callers import it from there. No output changes.
+
+### Added (starter short notes, INIT-REVIEW-QUIET E1, 2026-12-16)
+
+- `StarterConfig.reasons` holds one short, value-free note per column (`ColumnNote`: its kinds, its text and the
+  `(table, column)` names its long note embeds). `profiling` exports `ColumnNote`, `NotePart`, `NoteKind`,
+  `NOTE_LEGEND` and `note_legend`, which gives one legend line per kind. The wording of every starter note now lives in
+  `profiling/starter/_notes.py`. The long notes in `StarterConfig.notes` are unchanged.
+- `apply_review` keeps `reasons` in step with `notes`: a confirm, edit or drop removes the reason, a reject writes a
+  `rejected` note, and a shared key group rewrites its claim from the final members.
+
+### Fixed (linked CSV parsed once, CSV-READ-ONCE, 2026-12-15)
+
+For a linked job without a subset, the resident fallback no longer counts the rows of each CSV before it reads the file. Bounded admission was reading `num_rows` of every mask table only to drop the count, so each headered CSV was parsed twice before masking. It now parses once. Routes and refusal codes do not change.
+
+### Added (one-to-one placement module, MASK-VALUE-KEYED S2b, 2026-12-14)
+
+`generation/pool/_modes/_one_to_one.py` holds `place_one_to_one`, the keyed one-to-one placement that the `unique` and `match_source_cardinality` modes will use. Each distinct source value gets the pool slot `reuse` would give it, unless another value of the same column claimed that pool value first; then it takes the next free slot. It refuses with `uniqueness_impossible` only when the column has more distinct values than the pool. Nothing calls it yet, so no output changes.
+
+### Changed (link by kind of data, MASK-VALUE-KEYED S1b, 2026-12-14)
+
+Columns of one faker provider that use the same locale, build settings and pool size now give one source value one fake, in every table. Before, each column had its own scope. To keep two columns apart, write `namespace:` on them. A `namespaces:` block or a relationship binding still wins over the default.
+
+The shared pool of a value-keyed faker rule is now built from a seed derived from the mask key, not from `global_settings.seed`. Changing only `global_settings.seed` no longer changes masked output. Output of pooled `reuse` rules changes once, including rules that write or bind a namespace.
+
 ## [0.28.17] - 2026-12-15
 
 ### Breaking for consumers

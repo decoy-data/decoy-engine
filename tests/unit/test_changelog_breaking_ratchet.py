@@ -32,6 +32,30 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.18", "`decoy_engine.publication.measure_checkpoint(fd, name)` meas"): (
+        "a new function; the ValueError applies only to the new call, so no existing call changes"
+    ),
+    ("0.28.18", "A masking `faker` rule is value-keyed in every cardinality m"): (
+        "the Breaking bullets on the unique and match_source_cardinality output change, on `deterministic: false` and `from_profile: true`, and on the forced out-of-core categorical refusal cover it"
+    ),
+    ("0.28.18", "An out-of-core `categorical` now admits only string, large_s"): (
+        "the Breaking bullet on the forced out-of-core categorical refusal covers it; the automatic route falls back, and the empty-column type change is covered by the categorical output bullet"
+    ),
+    ("0.28.18", "A linked job that `decoy run` would read whole for the seque"): (
+        "the same refusal code and exit as before, raised earlier; a job that fits is unchanged, so no existing call changes"
+    ),
+    ("0.28.18", "A Parquet file with a repeated top-level column name is refu"): (
+        "the refusal text is made equal on both PyArrow versions; no call that worked before now fails"
+    ),
+    ("0.28.18", "One-to-one pool placement takes an optional per-key set of v"): (
+        "a new optional argument that no caller passes yet; the placement error applies only when the argument is used"
+    ),
+    ("0.28.18", "- `apply_review` keeps `reasons` in step with `notes`: a con"): (
+        "a new field kept in step with notes; a reject writes a note, not a refusal, so no existing call changes"
+    ),
+    ("0.28.18", "`generation/pool/_modes/_one_to_one.py` holds `place_one_to_"): (
+        "a new module that nothing calls yet; the refusal applies only to its own function"
+    ),
     ("0.28.17", "The four refusals that stop a linked job before it reads (`f"): (
         "the Breaking bullet on constructing ExecutionError with the two capacity codes covers the one call that now fails; the rest is message text"
     ),
