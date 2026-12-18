@@ -28,6 +28,7 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.generation.pool import PoolBuilder, PoolCache
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -179,7 +180,8 @@ def test_native_route_reports_planned_and_executed_backends_without_companion() 
     for name, strategy in (("r", "redact"), ("t", "truncate"), ("p", "passthrough")):
         assert cols[name]["strategy"] == strategy
         assert cols[name]["planned_backend"] == "arrow_python"
-        assert cols[name]["executed_backend"] == "arrow_python"
+        # A passthrough column runs no operator, so nothing witnesses a backend for it.
+        assert cols[name].get("executed_backend") == (None if name == "p" else "arrow_python")
         assert cols[name]["calls"] == len(sink) == 3
         assert cols[name]["elapsed_ms"] >= 0
     _assert_json_safe(sink, agg)
@@ -316,13 +318,18 @@ def test_vetoed_tables_report_planned_native_and_executed_oracle(
     assert set(cols) == set(planned)
     for name, backend in planned.items():
         assert cols[name]["planned_backend"] == backend, name
-        assert cols[name]["executed_backend"] == "pandas_oracle", name
+        # Observed only: a passthrough column runs no node, and the gated `t` of `when_veto`
+        # matches no row (its `when` never holds), so neither has a backend to report.
+        ran = name != "p" and not (case == "when_veto" and name == "t")
+        assert cols[name].get("executed_backend") == ("pandas_oracle" if ran else None), name
         assert cols[name]["calls"] == len(sink) == 3, name
     _assert_json_safe(sink, agg)
 
 
 def test_unconfigured_admitted_reports_planned_and_executed_native_backends() -> None:
-    config = make_config([redact("r"), truncate("t")])
+    config = make_config(
+        [redact("r"), truncate("t")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+    )
     _, sink, evidence = _run(config, ["r", "t", "p"], below_gate=True)
     agg = aggregate_chunked_route_evidence(sink)
     assert evidence.native_admitted is True and evidence.reroute_reason is None
@@ -331,7 +338,8 @@ def test_unconfigured_admitted_reports_planned_and_executed_native_backends() ->
     assert set(cols) == {"r", "t"}
     for name in ("r", "t"):
         assert cols[name]["planned_backend"] == "arrow_python"
-        assert cols[name]["executed_backend"] == "arrow_python"
+        # A passthrough column runs no operator, so nothing witnesses a backend for it.
+        assert cols[name].get("executed_backend") == (None if name == "p" else "arrow_python")
         assert cols[name]["calls"] == len(sink) == 3
     _assert_json_safe(sink, agg)
 
@@ -362,7 +370,7 @@ def test_fk_table_runs_on_the_oracle_and_lists_its_configured_columns() -> None:
 
 
 def test_unconfigured_columns_are_not_listed_in_the_evidence() -> None:
-    config = make_config([redact("r")])
+    config = make_config([redact("r")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS)
     _, sink, _ = _run(config, ["r", "p"], below_gate=True)
     agg = aggregate_chunked_route_evidence(sink)
     assert set(_columns(agg)) == {"r"}

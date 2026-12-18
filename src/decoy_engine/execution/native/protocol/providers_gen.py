@@ -14,8 +14,10 @@ from typing import Any
 
 import numpy as np
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import COMPOSITE_SEED_WIDTHS, derive, seed_bytes_to_int
 from decoy_engine.execution.native.protocol.providers_base import DrawSiteProvider
+from decoy_engine.generation.pool import mask_key_build_seed
 from decoy_engine.generators.derivation import GenDeriveContext
 
 # ---------------------------------------------------------------------------
@@ -66,7 +68,7 @@ class _SeededFromBytesNumpyProvider(DrawSiteProvider):
     """Whole-column numpy stream seeded from ``seed_bytes_to_int(seed)``.
 
     Covers ``gen.pool_nondeterministic`` (seed = pool build seed) and
-    ``gen.composite_build_pool`` (seed = ``resolve_seed(spec.seed)``, one per spec; the Python
+    ``gen.composite_build_pool`` (seed = ``resolve_generation_seed(spec.seed)``, one per spec; the Python
     side resolves first, so the mirror never sees a missing seed). The pool seed must be exactly
     8 bytes; the composite build accepts 8 or 32 (``COMPOSITE_SEED_WIDTHS``), as the Python build does.
     A missing or short one is refused, never replaced by zeros.
@@ -312,6 +314,23 @@ class FakerPoolBuildProvider(DrawSiteProvider):
         except BaseException:
             del job_seed
             raise
+
+
+class FakerKeyedPoolBuildProvider(DrawSiteProvider):
+    """``gen.pool_build_faker_keyed``: the pool build seed of a value-keyed rule.
+
+    ``derive(mask_key, "faker/pool-build", b"")[:8]``. The provider calls the production helper
+    on the key holder, so it never binds the raw key and cannot drift from it.
+    """
+
+    draw_site_id = "gen.pool_build_faker_keyed"
+
+    def build_seed(self, key_box: OpaqueBox) -> bytes:
+        return mask_key_build_seed(key_box)
+
+    def partitioned_draw(self, key_box: OpaqueBox) -> bytes:
+        self.assert_partitionable()
+        return self.build_seed(key_box)
 
 
 # ---------------------------------------------------------------------------

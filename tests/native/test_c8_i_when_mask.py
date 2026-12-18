@@ -23,6 +23,7 @@ from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask
 from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._c8_i_support import (
     identifiers,
@@ -206,7 +207,10 @@ def _leg_error(config: dict[str, Any], chunks: list[pa.Table], *, forced: bool, 
     from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, hash_col, key_provider
 
     if forced:
-        config = make_config([*config["tables"][0]["columns"], hash_col("h")])
+        config = make_config(
+            [*config["tables"][0]["columns"], hash_col("h")],
+            global_settings=config["global_settings"],
+        )
         chunks = [c.append_column("h", pa.array(["h0", "h1", "h2"])) for c in chunks]
         with companion_missing(mp):
             gen = run_mask_chunked_below_gate(
@@ -226,7 +230,9 @@ def _leg_error(config: dict[str, Any], chunks: list[pa.Table], *, forced: bool, 
 def test_a_conversion_error_in_a_referenced_column_matches_the_oracle_leg(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    config = make_config([{**redact("s"), "when": "t != 1"}])
+    config = make_config(
+        [{**redact("s"), "when": "t != 1"}], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+    )
     chunks = _t64_stream()
     native_out, native_exc = _leg_error(config, chunks, forced=False, mp=monkeypatch)
     oracle_out, oracle_exc = _leg_error(config, chunks, forced=True, mp=monkeypatch)

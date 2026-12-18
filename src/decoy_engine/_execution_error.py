@@ -9,16 +9,37 @@ any future execution export that names a profile type.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Final, NoReturn
 
 from decoy_engine import reasons
 from decoy_engine._error_base import DecoyError
+
+# A linked job's capacity refusals are built by `fk_capacity_refusal` alone. It passes this seal;
+# any other construction with one of these codes is refused, whatever name the code arrives under,
+# so no second builder can drift from the factory's value-free text.
+_CAPACITY_SEAL: Final = object()
+_FACTORY_ONLY_CODES: Final = frozenset(
+    {
+        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
+        reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
+        reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
+    }
+)
 
 
 class ExecutionError(DecoyError):
     """Execution-boundary / runner failure. Carries a machine-readable code."""
 
-    def __init__(self, *, code: str, message: str = "", column: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        code: str,
+        message: str = "",
+        column: str | None = None,
+        _seal: object = None,
+    ) -> None:
+        if code in _FACTORY_ONLY_CODES and _seal is not _CAPACITY_SEAL:
+            raise TypeError("capacity refusals are built by fk_capacity_refusal")
         self.code = code
         self.message = message
         # Set by the source-read callbacks: the column a value-free error names.

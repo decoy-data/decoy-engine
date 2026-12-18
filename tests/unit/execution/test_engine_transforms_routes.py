@@ -208,7 +208,7 @@ class TestAutoChunkIneligible:
         )
         assert res.outputs["t"].num_rows == 7
         assert res.quality_metrics["execution"]["execution_mode"] == "full_frame"
-        assert res.quality_metrics["execution_plan"]["mode"] != "chunked"
+        assert res.quality_metrics["execution_plan"]["chunk_class"] != "chunked"
         assert _NEEDS_TRANSFORMS in res.quality_metrics["execution_plan"]["rejections"]["chunked"]
 
     def test_dedupe_across_chunk_boundary_removes_duplicate(self, tmp_path):

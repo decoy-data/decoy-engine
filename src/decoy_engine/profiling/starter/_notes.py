@@ -1,0 +1,335 @@
+"""Starter notes: the one module that words a starter column's note.
+
+A column has two notes. The long note is the full advice sentence a config has always carried
+(`long_note`). The short note (`ColumnNote`) is a few words a front end prints beside the column;
+`note_legend` explains each kind once. The main kind of a short note comes from
+`ColumnSuggestion.decided_by` in `main_part` and nowhere else, so the notes and a count of
+suggestions by rule cannot disagree. Three refinements say what `decided_by` cannot: `ambiguous`,
+`date_no_format` and `not_hashable`.
+
+Every text here holds names, detector ids, strategy names and stored shapes, never a cell value,
+a model id, a version or a rate. Those stay in the long note.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import TYPE_CHECKING, Any
+
+from decoy_engine.profiling._starter_inference import confident_matches
+
+if TYPE_CHECKING:
+    from decoy_engine.profiling._model_pass import ModelHit
+    from decoy_engine.profiling._starter_config import ColumnSuggestion
+    from decoy_engine.profiling.scan_set import TableScan
+
+__all__ = [
+    "CLOUD_LEAD",
+    "DATE_NO_FORMAT_LEAD",
+    "KEY_LEAD",
+    "NOTE_LEGEND",
+    "ColumnNote",
+    "NoteFacts",
+    "NoteKind",
+    "NotePart",
+    "cloud_note",
+    "column_note",
+    "long_note",
+    "main_part",
+    "note_legend",
+    "one_line",
+    "rejected",
+    "with_join_claim",
+]
+
+Slot = tuple[str, str]
+
+# A note is one line: model and detector ids come from a pack file, so any control character in
+# one is folded to a space before it can reach a YAML comment or a `.decoy` note.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_SHOWN_OTHERS = 2
+_SHOWN_MODEL_IDS = 2
+
+KEY_LEAD = (
+    "Key column of a declared relationship. hash with one namespace keeps the join after "
+    "masking; the scan suggested {suggested}."
+)
+DATE_NO_FORMAT_LEAD = (
+    "A model read this column as a date, but the scan found no single complete date format, so "
+    "it stays redact until you choose one."
+)
+CLOUD_LEAD = (
+    "`decoy run` does not read or write S3 or GCS until the CLI-CLOUD row lands. The target "
+    "is a local masked/ directory next to this file."
+)
+_PLACEHOLDER_NOTE = (
+    "Set the same namespace on the relationship and on every key column of it before "
+    "running; `decoy validate` refuses the placeholder."
+)
+_LEADING_ZERO_NOTE = (
+    "{count} sampled values in this column are a 0 then another digit, after an optional sign. "
+    "The scan read it as a number, but `decoy run` reads CSV as text, so check that the "
+    "strategy keeps leading zeros."
+)
+
+
+def one_line(text: str) -> str:
+    return _CONTROL.sub(" ", text)
+
+
+class NoteKind(str, Enum):
+    """The kinds of short note, in legend order. The main kinds are `decided_by` words and the
+    three refinements; the rest add to a main kind or stand alone (`cloud`)."""
+
+    REGEX = "regex"
+    CLASSIFIER = "classifier"
+    AMBIGUOUS = "ambiguous"
+    DECLARED_KEY = "declared_key"
+    SHARED_KEY = "shared_key"
+    INTEGER_KEY = "integer_key"
+    FALLBACK = "fallback"
+    DATE_NO_FORMAT = "date_no_format"
+    NOT_HASHABLE = "not_hashable"
+    MODEL_SAYS = "model_says"
+    LEADING_ZEROS = "leading_zeros"
+    PLACEHOLDER = "placeholder"
+    REJECTED = "rejected"
+    CLOUD = "cloud"
+
+
+@dataclass(frozen=True)
+class NotePart:
+    kind: NoteKind
+    text: str
+
+
+@dataclass(frozen=True)
+class ColumnNote:
+    """The short note of one slot. `names` holds every `(table, column)` its long note embeds, so a
+    front end can withhold the long text when any of them is unsafe to print."""
+
+    parts: tuple[NotePart, ...]
+    names: tuple[Slot, ...] = ()
+
+    @property
+    def short(self) -> str:
+        return "; ".join(p.text for p in self.parts)
+
+    @property
+    def kinds(self) -> tuple[NoteKind, ...]:
+        return tuple(p.kind for p in self.parts)
+
+
+@dataclass(frozen=True)
+class NoteFacts:
+    """What `main_part` needs beyond the suggestion, as the scan decided it. `group` is the shared
+    key group (every member); `copies` the other columns of a key `hash` cannot read, with the
+    stored `shape`; `replaced` says that warning stands alone because it replaced `hash`."""
+
+    signals: tuple[str, ...] = ()
+    date_no_format: bool = False
+    group: tuple[Slot, ...] = ()
+    copies: tuple[Slot, ...] = ()
+    shape: str = ""
+    replaced: bool = False
+
+
+def _part(kind: NoteKind, text: str) -> NotePart:
+    return NotePart(kind, one_line(text))
+
+
+def _listed(slots: Sequence[Slot]) -> str:
+    shown = ", ".join(f"{t}.{c}" for t, c in slots[:_SHOWN_OTHERS])
+    more = len(slots) - _SHOWN_OTHERS
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def _either(ids: Sequence[str]) -> str:
+    return " or ".join([", ".join(ids[:-1]), ids[-1]] if len(ids) > 2 else ids)
+
+
+def _shared_key(others: Sequence[Slot]) -> NotePart:
+    text = f"shared key with {_listed(others)}" if others else "shared key"
+    return _part(NoteKind.SHARED_KEY, text)
+
+
+def main_part(
+    suggestion: ColumnSuggestion,
+    *,
+    signals: Sequence[str] = (),
+    date_no_format: bool = False,
+    others: Sequence[Slot] = (),
+    has_evidence: bool = False,
+) -> NotePart:
+    """The one place a main kind is chosen, from `decided_by`. A word with no main kind (the
+    legacy `unique_key`) gets a neutral part and never raises."""
+    by = suggestion.decided_by
+    if by == "regex":
+        if signals:
+            return _part(NoteKind.AMBIGUOUS, f"found {_either(signals)}")
+        return _part(NoteKind.REGEX, f"found {suggestion.detector_id}")
+    if by == "classifier":
+        if date_no_format:
+            return _part(NoteKind.DATE_NO_FORMAT, "model says date, no single format found")
+        return _part(NoteKind.CLASSIFIER, f"model found {suggestion.detector_id}")
+    if by == "declared_key":
+        return _part(NoteKind.DECLARED_KEY, "key of a declared relationship")
+    if by == "shared_key":
+        return _shared_key(others)
+    if by == "integer_key":
+        return _part(NoteKind.INTEGER_KEY, "unique whole numbers, likely a key")
+    if by == "fallback":
+        # A confident detector can still end here when its shape or format is unusable.
+        text = "redact for review" if has_evidence else "no PII found, safe default"
+        return _part(NoteKind.FALLBACK, text)
+    return _part(NoteKind.FALLBACK, "check suggested rule")
+
+
+def rejected(strategy: str) -> NotePart:
+    return _part(NoteKind.REJECTED, f"rejected, suggested {strategy}")
+
+
+def cloud_note() -> ColumnNote:
+    return ColumnNote((_part(NoteKind.CLOUD, "S3 and GCS are not read or written yet"),))
+
+
+def _model_says(hits: Sequence[ModelHit], exclude: Iterable[str]) -> NotePart | None:
+    skip = set(exclude)
+    ids = list(dict.fromkeys(h.detector_id for h in hits if h.detector_id not in skip))
+    if not ids:
+        return None
+    return _part(NoteKind.MODEL_SAYS, f"model says {', '.join(ids[:_SHOWN_MODEL_IDS])}")
+
+
+def _extras(
+    hits: Sequence[ModelHit], exclude: Iterable[str], *, placeholder: bool, zeros: int
+) -> tuple[NotePart, ...]:
+    said = _model_says(hits, exclude)
+    found = (
+        said,
+        _part(NoteKind.PLACEHOLDER, "set the namespace") if placeholder else None,
+        _part(NoteKind.LEADING_ZEROS, "leading zeros in sample") if zeros else None,
+    )
+    return tuple(p for p in found if p is not None)
+
+
+def _regex_id(stats: Any) -> str:
+    confident = confident_matches(stats)
+    return str(getattr(confident[0], "detector_id", "")) if confident else ""
+
+
+def column_note(
+    suggestion: ColumnSuggestion,
+    facts: NoteFacts,
+    stats: Any,
+    hits: Sequence[ModelHit],
+    *,
+    placeholder: bool,
+    zeros: int,
+) -> ColumnNote:
+    """The short note of one column: the not-hashable warning, then the main part, then the
+    extras, in the order of the long note."""
+    slot = (suggestion.table, suggestion.column)
+    regex_id = _regex_id(stats)
+    parts: list[NotePart] = []
+    if facts.shape:
+        parts.append(
+            _part(NoteKind.NOT_HASHABLE, f"key stored as {facts.shape}, hash cannot read it")
+        )
+    if not facts.replaced:
+        others = [m for m in facts.group if m != slot]
+        parts.append(
+            main_part(
+                suggestion,
+                signals=facts.signals,
+                date_no_format=facts.date_no_format,
+                others=others,
+                has_evidence=bool(hits or confident_matches(stats)),
+            )
+        )
+    parts += _extras(hits, (suggestion.detector_id, regex_id), placeholder=placeholder, zeros=zeros)
+    return ColumnNote(tuple(parts), facts.group or facts.copies)
+
+
+def with_join_claim(
+    body: Sequence[NotePart], slot: Slot, members: Sequence[Slot], *, has_evidence: bool = False
+) -> ColumnNote | None:
+    """The note of a member of an inferred shared key group: the claim of the final `members`
+    (empty when no group remains), then `body`, the parts the scan wrote after the claim. With
+    no claim and no body, a long note that still holds model evidence gets the neutral part, so
+    a slot with a long note always has a short one. None when nothing is left to say."""
+    others = tuple(m for m in members if m != slot)
+    parts = (*((_shared_key(others),) if members else ()), *body)
+    if not parts and has_evidence:
+        parts = (_part(NoteKind.FALLBACK, "check suggested rule"),)
+    return ColumnNote(parts, tuple(members)) if parts else None
+
+
+NOTE_LEGEND: Mapping[NoteKind, str] = {
+    NoteKind.REGEX: "found X: a detector matched the sampled values; the rule is that detector's default.",
+    NoteKind.CLASSIFIER: "model found X: an optional model read the column as X; the rule is its default.",
+    NoteKind.AMBIGUOUS: "found X or Y: two detectors fit about equally; the rule follows the first one.",
+    NoteKind.DECLARED_KEY: "key of a declared relationship: hash in one namespace keeps the join.",
+    NoteKind.SHARED_KEY: "shared key with X: the same key name is in other tables; hash in one namespace keeps the join.",
+    NoteKind.INTEGER_KEY: "unique whole numbers, likely a key: hash keeps joins; use keep to leave the values alone.",
+    NoteKind.FALLBACK: "no PII found, redact for review: no usable match. check suggested rule: confirm the rule set.",
+    NoteKind.DATE_NO_FORMAT: "model says date, no single format found: the column stays redact until you pick one.",
+    NoteKind.NOT_HASHABLE: "key stored as X, hash cannot read it: store the key as text or a whole number, then scan again.",
+    NoteKind.MODEL_SAYS: "model says X: an optional model also flagged this; init --json shows the model and rate.",
+    NoteKind.LEADING_ZEROS: "leading zeros in sample: decoy run reads CSV as text; check that the rule keeps them.",
+    NoteKind.PLACEHOLDER: "set the namespace: a declared key has a placeholder; set a real one before running.",
+    NoteKind.REJECTED: "rejected, suggested X: a review turned down the suggested rule, so the column is redact.",
+    NoteKind.CLOUD: "S3 and GCS are not read or written yet: the target is a local masked/ directory.",
+}
+
+
+def note_legend(kinds: Iterable[NoteKind]) -> tuple[str, ...]:
+    """One legend line for each kind in `kinds`, in `NoteKind` order, no leading `#`."""
+    wanted = set(kinds)
+    return tuple(NOTE_LEGEND[k] for k in NoteKind if k in wanted)
+
+
+def long_note(
+    table: TableScan,
+    stats: Any,
+    lead: str,
+    key: tuple[str, bool] | None,
+    hits: Sequence[ModelHit],
+    keyed: bool,
+) -> str:
+    parts = [lead]
+    evidence = _evidence(stats, hits, keyed=keyed)
+    if evidence:
+        parts.append(f"Model evidence: {evidence}.")
+    if key is not None and key[1]:
+        parts.append(_PLACEHOLDER_NOTE)
+    zeros = table.leading_zero_counts.get(stats.name)
+    if zeros:
+        parts.append(_LEADING_ZERO_NOTE.format(count=zeros))
+    return " ".join(p for p in parts if p)
+
+
+def _evidence(stats: Any, hits: Sequence[ModelHit], *, keyed: bool = False) -> str:
+    """One line naming each model hit: ids, versions, bands and buckets, never a value.
+
+    A hit naming a detector other than the confident regex match says the regex was kept,
+    except on a key (declared or inferred), where a key rule replaced the regex choice and the
+    line only lists both views.
+    """
+    regex_id = _regex_id(stats)
+    parts = []
+    for hit in hits:
+        qualifier = f"band {hit.band}" if hit.source == "classifier" else f"rate {hit.rate_bucket}"
+        model = f"{hit.source} {hit.model.id} {hit.model.version}"
+        if regex_id and hit.detector_id != regex_id and keyed:
+            parts.append(f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}")
+        elif regex_id and hit.detector_id != regex_id:
+            parts.append(
+                f"{model} says {hit.detector_id} ({qualifier}), regex says {regex_id}; regex kept"
+            )
+        else:
+            parts.append(f"{model}: {hit.detector_id} ({qualifier})")
+    return " ".join(one_line("; ".join(parts)).split())

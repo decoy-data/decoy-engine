@@ -368,7 +368,7 @@ class TestRoutingMechanics:
         classification drives both (no drift between explain and execute)."""
         cfg, sources = _single_column_job(tmp_path, "hash")
         auto, _ = _run_pair(cfg, sources, monkeypatch, explain_plan=True)
-        assert auto.quality_metrics["execution_plan"]["mode"] == "chunked"
+        assert auto.quality_metrics["execution_plan"]["chunk_class"] == "chunked"
         assert auto.quality_metrics["auto_chunk"]["mode"] == "chunked"
 
 
@@ -622,7 +622,10 @@ class TestFailClosed:
         # Route-agnostic: the job may take the unified (Rust) lane, which adds its
         # own activation or decline block, but never auto-chunk or adapter-selection metrics.
         unified_keys = {"unified_slice_activation", "unified_slice_decline"}
-        assert set(result.quality_metrics) - unified_keys == {"execution"}
+        keys = set(result.quality_metrics)
+        # The legacy adapter branch records the backend it ran; the unified slice records its nodes.
+        assert ("full_frame_backends" in keys) != ("unified_slice_activation" in keys)
+        assert keys - unified_keys - {"full_frame_backends"} == {"execution", "route_plan"}
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         forced = run_pipeline(
             cfg, sources=sources, engine_version=_ENGINE_VERSION, auto_chunk=False
@@ -636,7 +639,7 @@ class TestFailClosed:
             cfg, sources=sources, engine_version=_ENGINE_VERSION, explain_plan=True
         )
         block = result.quality_metrics["execution_plan"]
-        assert block["mode"] == "pandas_fallback"
+        assert block["chunk_class"] == "pandas_fallback"
         assert "threshold" in block["rejections"]["chunked"]
 
     def test_int_column_with_nulls_stays_full_frame(self, tmp_path, monkeypatch):

@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.declared_casting._refusals import note_declined, refusal_for, refusal_text
 
@@ -57,6 +58,7 @@ def decide_chunk_route(
     prepared_tables: frozenset[str],
     stream: StreamVerdict | None = None,
     dispatcher_enabled: bool = True,
+    post_validation: bool = False,
 ) -> tuple[ExecutionPlan | None, bool, Mapping[str, SourceFacts]]:
     """Auto-chunk go/no-go + explain surfacing.
 
@@ -104,6 +106,23 @@ def decide_chunk_route(
         stream_required=stream is not None,
         dispatcher_lane=dispatcher_enabled,
     )
+    if post_validation and decision.mode == "chunked":
+        # The scans compare each whole output table with its whole source, which a chunked run
+        # does not hold, so the job runs full-frame. The planner re-judges every mode as if chunked had lost, so
+        # the explanation keeps each route's own reason and adds why chunked lost.
+        decision = classify_job(
+            lane_config,
+            plan=plan,
+            registry=registry,
+            relationship_graph=lane_graph,
+            substrate=substrate,
+            source_tables=caller_sources,
+            auto_chunk_threshold_rows=auto_chunk_threshold_rows,
+            source_facts=facts,
+            stream_required=stream is not None,
+            dispatcher_lane=dispatcher_enabled,
+            chunked_declined=str(reasons.route.POST_VALIDATION_REQUESTED),
+        )
     route_chunked = auto_chunk and decision.mode == "chunked"
     keep_lazy = _chunked_input.lazy_stream_candidates(
         facts,
@@ -123,6 +142,7 @@ def auto_chunk_stamp(
     table_kinds: dict[str, str],
     caller_sources: dict[str, pa.Table],
     decision: ExecutionPlan | None,
+    post_validation: bool = False,
 ) -> dict[str, Any]:
     """Build the `quality_metrics["auto_chunk"]` reproducibility block."""
     mask_names = [name for name, kind in table_kinds.items() if kind == "mask"]
@@ -134,6 +154,8 @@ def auto_chunk_stamp(
         chunk_count = -(-source_rows // chunk_size_rows)
     if route_chunked and decision is not None:
         reason = decision.reason
+    elif post_validation:
+        reason = str(reasons.route.POST_VALIDATION_REQUESTED)
     elif not auto_chunk:
         reason = "auto_chunk disabled; full-frame path forced by the kill switch"
     elif decision is not None:

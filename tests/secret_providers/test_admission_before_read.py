@@ -12,7 +12,7 @@ from decoy_engine.keyprovider import (
     SecretKeyProvider,
     SeedKeyProvider,
 )
-from tests._declared_schema import chunked_entry_kwargs
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS, chunked_entry_kwargs
 from tests.secret_providers._helpers import (
     ENGINE_VERSION,
     FAILURE_CLASSES,
@@ -273,7 +273,7 @@ def _date_plan_and_inputs():
 
     table = pa.table({"d": ["2024-01-05", "2024-02-10", "2024-03-15"]})
     config = {
-        "global_settings": {"seed": 7, "unconfigured_column_policy": "warn"},
+        "global_settings": {"seed": 7, **UNDECLARED_ON_PURPOSE_SETTINGS},
         "tables": [
             {
                 "name": "t",

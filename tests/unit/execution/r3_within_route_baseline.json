@@ -35,7 +35,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "arrow_python",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -71,6 +70,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": "chunked",
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -184,9 +190,12 @@
   },
   "execution_extra_keys": [],
   "execution_plan": {
-   "mode": "chunked",
-   "reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
-   "rejections": {}
+   "chunk_class": "chunked",
+   "chunk_class_reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
+   "lane": "chunked",
+   "rejections": {},
+   "route": "full_frame",
+   "route_reason": "no_relationships"
   },
   "fidelity_reports": null,
   "quality_metrics": {
@@ -214,7 +223,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -257,9 +265,19 @@
     "route_reason": "no_relationships"
    },
    "execution_plan": {
-    "mode": "chunked",
-    "reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
-    "rejections": {}
+    "chunk_class": "chunked",
+    "chunk_class_reason": "single mask table 't' with only chunk-safe (value-keyed) scalar strategies, no FK edges, and no generate tables, on the pandas substrate. source holds 20 rows, at or above the auto-chunk threshold (10), with chunk-stable dtypes.",
+    "lane": "chunked",
+    "rejections": {},
+    "route": "full_frame",
+    "route_reason": "no_relationships"
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": "chunked",
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -436,13 +454,16 @@
   },
   "execution_extra_keys": [],
   "execution_plan": {
-   "mode": "pandas_fallback",
-   "reason": "no faster execution mode admitted this job; pandas is the universal fallback.",
+   "chunk_class": "pandas_fallback",
+   "chunk_class_reason": "no faster execution mode admitted this job; pandas is the universal fallback.",
+   "lane": null,
    "rejections": {
     "chunked": "source holds 20 rows, below the auto-chunk threshold (100000); full-frame is cheaper than streaming at this size",
     "out_of_core_relationship": "no FK relationship edges; relationship routes do not apply.",
     "sequential_relationship": "no FK relationship edges; relationship routes do not apply."
-   }
+   },
+   "route": "full_frame",
+   "route_reason": "no_relationships"
   },
   "fidelity_reports": null,
   "quality_metrics": {
@@ -454,13 +475,42 @@
     "route_reason": "no_relationships"
    },
    "execution_plan": {
-    "mode": "pandas_fallback",
-    "reason": "no faster execution mode admitted this job; pandas is the universal fallback.",
+    "chunk_class": "pandas_fallback",
+    "chunk_class_reason": "no faster execution mode admitted this job; pandas is the universal fallback.",
+    "lane": null,
     "rejections": {
      "chunked": "source holds 20 rows, below the auto-chunk threshold (100000); full-frame is cheaper than streaming at this size",
      "out_of_core_relationship": "no FK relationship edges; relationship routes do not apply.",
      "sequential_relationship": "no FK relationship edges; relationship routes do not apply."
-    }
+    },
+    "route": "full_frame",
+    "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "crypto_ext_unavailable",
@@ -1035,6 +1085,32 @@
       }
      ]
     }
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "fidelity_report_requested",
@@ -1777,6 +1853,30 @@
      ]
     }
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "cid",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     },
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     },
+     {
+      "column": "note",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     }
+    ]
+   },
    "post_scan_integrity": {
     "keys": [
      {
@@ -1834,6 +1934,13 @@
      "codes": [],
      "warnings": []
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "byte_estimate_full_frame_fits",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "fidelity_report_requested",
@@ -2042,6 +2149,20 @@
     "outputs_streamed": false,
     "route_reason": "generate_plus_mask"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     }
+    ]
+   },
    "generation_route": {
     "declines": [],
     "route": "resident"
@@ -2103,6 +2224,13 @@
      "codes": [],
      "warnings": []
     }
+   },
+   "route_plan": {
+    "job_type": "both",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "generate_plus_mask",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "fk_relationship",
@@ -2343,6 +2471,32 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -2527,6 +2681,27 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "a"
+     },
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "b"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "slice_not_single_mask_table",
@@ -2790,7 +2965,6 @@
       {
        "calls": 3,
        "column": "v",
-       "executed_backend": "pandas_oracle",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -2821,7 +2995,6 @@
       {
        "calls": 3,
        "column": "w",
-       "executed_backend": "arrow_python",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -2843,6 +3016,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": "chunked",
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "slice_not_single_mask_table",
@@ -3008,6 +3188,25 @@
     "route_reason": "no_relationships"
    },
    "failed_checks": [],
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "post_validation_enforce": false,
    "quality_summary": {
     "composite_coherence": {},
@@ -3050,7 +3249,26 @@
       "source_nulls": 0
      }
     },
-    "quality_warnings": [],
+    "quality_warnings": [
+     {
+      "code": "sampled_values_withheld",
+      "column": "t.r",
+      "detail": {
+       "reason": "text_not_fresh",
+       "withheld_samples": 20
+      },
+      "provider": "post_validation"
+     },
+     {
+      "code": "sampled_values_withheld",
+      "column": "t.tr",
+      "detail": {
+       "reason": "text_not_fresh",
+       "withheld_samples": 20
+      },
+      "provider": "post_validation"
+     }
+    ],
     "sampled_values": {
      "t.h": [
       "de54eee97f680f372d7cc7abd6f3b2d57367b5687d2451fd8a1e4f7ba7a98ff2",
@@ -3073,50 +3291,6 @@
       "dd0f7aaaa9ca349dc1acdc9cbce113f682eb0441ebbd4601cf4e0491d1b14d92",
       "d9bbded136f9ab7c09d1c6a58b76ebbc1a4367494ba10c4ebdf7a02f539ccb1e",
       "259b1c269646e0b2811c1422c2ec10ada82c25fb19f2161ed99ca205c43d536e"
-     ],
-     "t.r": [
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED",
-      "REDACTED"
-     ],
-     "t.tr": [
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc",
-      "abc"
      ]
     },
     "timing_per_phase": {
@@ -3124,6 +3298,13 @@
       "__volatile__": "float"
      }
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "unified_slice_decline": {
     "code": "post_validation_requested",
@@ -3319,6 +3500,15 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "d",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "quarantine": {
     "counts_by_trigger": {
      "format_error": 1
@@ -3326,6 +3516,13 @@
     "enabled": true,
     "output_path": "<TMP>/quarantine.jsonl",
     "total_quarantined": 1
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    },
    "row_error_summary": {
     "by_column": {
@@ -3468,6 +3665,32 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -3675,7 +3898,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -3721,6 +3943,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": true,
     "route_reason": "no_relationships"
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": "chunked",
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -3892,7 +4121,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "arrow_python",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -3928,6 +4156,13 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": true,
     "route_reason": "no_relationships"
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": "chunked",
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -4051,6 +4286,13 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
+   },
    "unified_slice_activation": {
     "activated": true,
     "activation_hash": {
@@ -4064,7 +4306,6 @@
       ],
       "compiled_kernel_executed": false,
       "executed": true,
-      "executed_backend": "arrow_python",
       "operator": "native_passthrough",
       "planned_backend": "arrow_python",
       "strategy": "passthrough",
@@ -4252,6 +4493,27 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
+   },
    "unified_slice_decline": {
     "code": "slice_runtime_reroute",
     "column": null,
@@ -4408,6 +4670,27 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "full_frame",
+    "route_reason": "no_relationships",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -4550,13 +4833,16 @@
   },
   "execution_extra_keys": [],
   "execution_plan": {
-   "mode": "pandas_fallback",
-   "reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+   "chunk_class": "pandas_fallback",
+   "chunk_class_reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+   "lane": null,
    "rejections": {
     "chunked": "chunked execution masks one table per run; job declares 2 mask tables (child, parent); chunked_relationships_unsupported: configs with FK relationships cannot run chunked (resolving a child key reads the whole parent frame)",
     "out_of_core_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False).",
     "sequential_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False)."
-   }
+   },
+   "route": "out_of_core",
+   "route_reason": "out_of_core_large_fk"
   },
   "fidelity_reports": null,
   "quality_metrics": {
@@ -4568,13 +4854,16 @@
     "route_reason": "out_of_core_large_fk"
    },
    "execution_plan": {
-    "mode": "pandas_fallback",
-    "reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+    "chunk_class": "pandas_fallback",
+    "chunk_class_reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+    "lane": null,
     "rejections": {
      "chunked": "chunked execution masks one table per run; job declares 2 mask tables (child, parent); chunked_relationships_unsupported: configs with FK relationships cannot run chunked (resolving a child key reads the whole parent frame)",
      "out_of_core_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False).",
      "sequential_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False)."
-    }
+    },
+    "route": "out_of_core",
+    "route_reason": "out_of_core_large_fk"
    },
    "out_of_core_hash": [
     {
@@ -4665,6 +4954,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "out_of_core_large_fk",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -4913,6 +5209,13 @@
      "memory_cap_bytes": 536870912,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -5161,6 +5464,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -5355,6 +5665,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -5602,6 +5919,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -5844,6 +6168,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -6099,6 +6430,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -6346,6 +6684,13 @@
      "memory_cap_bytes": null,
      "thread_cap": null
     }
+   },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "out_of_core",
+    "route_reason": "override_out_of_core",
+    "transitions": []
    }
   },
   "row_errors": [],
@@ -6565,6 +6910,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -6582,9 +6934,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -6780,13 +7130,16 @@
   },
   "execution_extra_keys": [],
   "execution_plan": {
-   "mode": "pandas_fallback",
-   "reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+   "chunk_class": "pandas_fallback",
+   "chunk_class_reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+   "lane": null,
    "rejections": {
     "chunked": "chunked execution masks one table per run; job declares 2 mask tables (child, parent); chunked_relationships_unsupported: configs with FK relationships cannot run chunked (resolving a child key reads the whole parent frame)",
     "out_of_core_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False).",
     "sequential_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False)."
-   }
+   },
+   "route": "sequential",
+   "route_reason": "pure_mask_fk"
   },
   "fidelity_reports": null,
   "quality_metrics": {
@@ -6798,13 +7151,16 @@
     "route_reason": "pure_mask_fk"
    },
    "execution_plan": {
-    "mode": "pandas_fallback",
-    "reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+    "chunk_class": "pandas_fallback",
+    "chunk_class_reason": "job has FK relationship edges (relationship-route candidate); the live relationship route is chosen by run_pipeline's decide_execution_route (sequential / out-of-core / full-frame), not by this planner.",
+    "lane": null,
     "rejections": {
      "chunked": "chunked execution masks one table per run; job declares 2 mask tables (child, parent); chunked_relationships_unsupported: configs with FK relationships cannot run chunked (resolving a child key reads the whole parent frame)",
      "out_of_core_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False).",
      "sequential_relationship": "DEFERRED to the live router: job has FK relationship edges (relationship-route candidate); the sequential-vs-out-of-core-vs-full-frame decision is made by run_pipeline's decide_execution_route from job size + out-of-core compatibility, not by this planner (PLANNER_ROUTING_ENABLED stays False)."
-    }
+    },
+    "route": "sequential",
+    "route_reason": "pure_mask_fk"
    },
    "post_scan_integrity": {
     "keys": [
@@ -6864,6 +7220,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -6881,9 +7244,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7146,6 +7507,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -7163,9 +7531,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7428,6 +7794,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -7452,9 +7825,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7717,6 +8088,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -7734,9 +8112,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8001,6 +8377,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -8018,9 +8401,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8287,6 +8668,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -8304,9 +8692,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8572,6 +8958,13 @@
      "warnings": []
     }
    },
+   "route_plan": {
+    "job_type": "mask",
+    "lane": null,
+    "route": "sequential",
+    "route_reason": "pure_mask_fk",
+    "transitions": []
+   },
    "sequential_hash": [
     {
      "column": "id",
@@ -8589,9 +8982,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }

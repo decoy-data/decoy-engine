@@ -15,7 +15,7 @@ from __future__ import annotations
 import ast
 import re
 import shlex
-import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -30,11 +30,6 @@ from scripts.dev.required_checks import (
 
 from tests.sentry.ci_scan._shell_tokens import base, commands
 from tests.sentry.parallel._resources import parse_marker_expr
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[3]
 AUTOMATIC = {"push", "pull_request", "schedule"}

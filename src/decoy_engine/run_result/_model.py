@@ -173,7 +173,9 @@ DeliveryOutcome = Literal["delivered", "partial", "nothing", "not_applicable"]
 VaultState = Literal["not_used", "committed", "failed"]
 PipelineKind = Literal["mask", "generate", "mixed"]
 ExecutionMode = Literal["full_frame", "sequential", "out_of_core", "chunked", "other"]
-NativeState = Literal["pandas", "native", "unified_slice"]
+# The backends that ran, as `route_summary(...).native_state` says them. The earlier words `pandas`
+# and `unified_slice` are still read: the derived read model turns every Literal into a token.
+NativeState = Literal["native", "arrow", "python", "mixed"]
 TableKind = Literal["mask", "generate"]
 TableOutcome = Literal["succeeded", "failed", "not_run"]
 RowsSource = Literal["outputs", "phase", "rate"]

@@ -26,6 +26,7 @@ from decoy_engine.execution._pipeline_routing_signals import out_of_core_admissi
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _d2b_shapes as s
 from tests.parity import _dcomp_ooc_shapes as o
 from tests.parity import _dcomp_shapes as d
@@ -223,7 +224,10 @@ def test_o7_float_component_with_a_representable_orphan(
     assert _signatures(oracle, run, "C") == ("k:string,n:double", "k:string,n:double")
 
 
-@pytest.mark.parametrize("policy", POLICIES)
+_NOT_REMAP = [P, W]
+
+
+@pytest.mark.parametrize("policy", _NOT_REMAP)
 def test_o8_whole_float_orphan_beyond_float_precision_fails_closed_on_both_routes(
     policy: OrphanPolicy,
 ) -> None:
@@ -232,7 +236,14 @@ def test_o8_whole_float_orphan_beyond_float_precision_fails_closed_on_both_route
     assert o.raised(lambda: o.run_ooc(shape))[:2] == (ExecutionError, o.FK_DTYPE_CODE)
 
 
-@pytest.mark.parametrize("policy", POLICIES)
+def test_o8_remap_mints_a_whole_float_orphan_from_its_raw_value_on_both_routes() -> None:
+    """REMAP keys the orphan by its own float value under the float-float pair, so nothing is
+    folded to an integer and no precision is lost: both routes admit it and agree."""
+    oracle, run = _agree(d.float_int_orphan_shape(R, orphan_n=float(2**62)))
+    assert _signatures(oracle, run, "C") == ("k:string,n:double", "k:string,n:double")
+
+
+@pytest.mark.parametrize("policy", _NOT_REMAP)
 def test_o9_float_parent_with_a_non_exact_integer_orphan_fails_closed_on_both_routes(
     policy: OrphanPolicy,
 ) -> None:
@@ -242,6 +253,17 @@ def test_o9_float_parent_with_a_non_exact_integer_orphan_fails_closed_on_both_ro
     # Control: an exactly representable orphan integer is admitted and typed double by both.
     oracle, run = _agree(d.float_parent_int_child_shape(policy, orphan_int=7))
     assert _signatures(oracle, run, "C") == ("k:string,n:double", "k:string,n:double")
+
+
+@pytest.mark.parametrize("orphan_int", [2**53 + 1, 7], ids=["inexact", "exact"])
+def test_o9_remap_refuses_a_float_parent_under_an_int_child_on_both_routes(
+    orphan_int: int,
+) -> None:
+    """Float and int keys are not a declared REMAP pair, so the pair is refused before any row is
+    read, whatever the orphan value."""
+    shape = d.float_parent_int_child_shape(R, orphan_int=orphan_int)
+    assert o.raised(lambda: s.run_full(shape))[:2] == (ExecutionError, o.FK_DTYPE_CODE)
+    assert o.raised(lambda: o.run_ooc(shape))[:2] == (ExecutionError, o.FK_DTYPE_CODE)
 
 
 @pytest.mark.parametrize("policy", [P, R])
@@ -371,7 +393,10 @@ def test_g5_zero_row_parent_is_typed_double_by_the_oracle_and_string_out_of_core
         child_refs=[-1, -1],
         parent_nan_row=None,
     )
-    control_oracle, control_ooc = _run_oracle(plan, sources, graph), _run_ooc(plan, sources, graph)
+    control_oracle, control_ooc = (
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE),
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE),
+    )
     assert sc.schema_signature(control_oracle.outputs["parent"]) == "pk:double,payload:string"
     assert sc.schema_signature(control_ooc.outputs["parent"]) == "pk:string,payload:string"
 
@@ -457,12 +482,16 @@ def test_g9_warning_order_across_tables_is_route_dependent_while_the_warning_set
         child_refs=[0, -1],
         parent_nan_row=None,
     )
-    assert _order(_run_oracle(plan, sources, graph).warnings) == [
+    assert _order(
+        _run_oracle(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).warnings
+    ) == [
         ("orphan_fk", "fk"),
         ("undeclared_output_columns", "parent"),
         ("undeclared_output_columns", "child"),
     ]
-    assert _order(_run_ooc(plan, sources, graph).warnings) == [
+    assert _order(
+        _run_ooc(plan, sources, graph, unconfigured_column_policy=UNDECLARED_ON_PURPOSE).warnings
+    ) == [
         ("undeclared_output_columns", "parent"),
         ("undeclared_output_columns", "child"),
         ("orphan_fk", "fk"),
@@ -475,7 +504,7 @@ _G8_ORPHAN_SHAPES = {"composite": o.bool_component_shape, "scalar": o.scalar_boo
 
 
 @pytest.mark.parametrize("kind", sorted(_G8_ORPHAN_SHAPES))
-@pytest.mark.parametrize("policy", [P, R])
+@pytest.mark.parametrize("policy", [P])
 def test_g8_bool_key_with_an_orphan_fails_closed_out_of_core(
     policy: OrphanPolicy, kind: str
 ) -> None:
@@ -491,12 +520,19 @@ def test_g8_bool_key_with_an_orphan_fails_closed_out_of_core(
     "XPASS and the test is then deleted with the SEMANTIC_DIFFERENCES row.",
 )
 @pytest.mark.parametrize("kind", sorted(_G8_ORPHAN_SHAPES))
-@pytest.mark.parametrize("policy", [P, R])
+@pytest.mark.parametrize("policy", [P])
 def test_g8_the_oracle_raises_a_coded_error_on_a_bool_key_with_an_orphan(
     policy: OrphanPolicy, kind: str
 ) -> None:
     with pytest.raises(ExecutionError):
         s.run_full(_G8_ORPHAN_SHAPES[kind](policy))
+
+
+@pytest.mark.parametrize("kind", sorted(_G8_ORPHAN_SHAPES))
+def test_g8_remap_mints_a_bool_orphan_from_its_raw_value_on_both_routes(kind: str) -> None:
+    """REMAP keys the orphan under the bool-bool pair, so the orphan bool key that PRESERVE
+    refuses out of core runs on both routes and they agree."""
+    _agree(_G8_ORPHAN_SHAPES[kind](R))
 
 
 @pytest.mark.parametrize("policy", [P, R])

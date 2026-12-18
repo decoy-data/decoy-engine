@@ -134,7 +134,7 @@ def _strip(
     the payload does not fit the kind's model, the rule cannot prove it safe, or what is left no
     longer fits the model. ``lossy`` is true when a locator was dropped or a declared position
     held a value that became a placeholder. ``reserved`` are names the placeholders must avoid."""
-    model = spec.write_model
+    model = spec.export_model or spec.write_model
     if model is None or spec.export_rule is None:
         return None
     try:
@@ -220,7 +220,7 @@ def export_lines(
         reduced: tuple[dict[str, Any], bool, bool] | None = None
         if not keep_paths:
             spec = kind_spec(raw["kind"])
-            if spec is not None and raw["payload_schema"] == spec.payload_schema:
+            if spec is not None and spec.accepts_tag(raw["payload_schema"]):
                 reduced = _strip(spec, raw["payload"], _label_tables(raw))
             if reduced is None:
                 # This version cannot tell which fields are paths, so the record stays out.

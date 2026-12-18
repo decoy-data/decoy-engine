@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 from decoy_engine import records
 from decoy_engine.reasons import REMOTE_LOCATION, is_remote, local_form
 from decoy_engine.records._export_rules import export_name
-from tests.unit.records._helpers import PRODUCER, T0, corpus, make, raw_of
+from tests.unit.records._helpers import PRODUCER, T0, evidence_corpus, make, raw_of
 
 P = REMOTE_LOCATION
 T = "marker"
@@ -40,7 +40,7 @@ def _exported_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _name_out(value: str) -> str:
     """The `row_counts` key the `claims` count leaves under."""
-    payload = corpus("evidence-cli-local-1.json")
+    payload = evidence_corpus("evidence-cli-local-1.json")
     payload["row_counts"] = {value: 2, "other": 1}
     out = _exported_payload(payload)
     (key,) = [k for k, v in out["row_counts"].items() if v == 2]
@@ -234,7 +234,7 @@ def test_h2_a_secret_beside_a_refused_name_character_never_leaves_a_name(
     secret: str, carrier: str, suffix: str
 ) -> None:
     value = "x" + carrier + secret + suffix
-    payload = corpus("evidence-cli-local-1.json")
+    payload = evidence_corpus("evidence-cli-local-1.json")
     payload["row_counts"] = {value: 2}
     payload["strategies"][0]["table"] = value
     payload["timings"][0]["column"] = value
@@ -259,7 +259,7 @@ def test_h4_export_name_is_a_fixed_point(value: str) -> None:
 
 
 def test_h4_exporting_an_exported_record_leaves_it_unchanged() -> None:
-    payload = corpus("evidence-cli-local-1.json")
+    payload = evidence_corpus("evidence-cli-local-1.json")
     payload["pipeline_path"] = f"https://h/hook/{T}"
     payload["row_counts"] = {f"https://u:{T}@h/x": 2, "médecins": 1}
     raw = raw_of(make("evidence", payload, labels={"pipeline": f"https:/h/{T}"}))

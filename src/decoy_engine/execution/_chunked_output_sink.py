@@ -111,7 +111,7 @@ def decide_output_mode(
     if not isinstance(sink, TransactionalSink):
         return "resident", reasons.route.SINK_NOT_STREAMING
     if not dispatcher_enabled:
-        return "resident", reasons.route.LEGACY_LANE
+        return "resident", reasons.route.DISPATCHER_OFF
     if split is not None:
         if split.full_frame:
             return "resident", reasons.route.SPLIT_FULL_FRAME_PRESENT

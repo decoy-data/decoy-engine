@@ -81,7 +81,6 @@ import itertools
 import json
 import os
 import re
-import resource
 import shutil
 import signal
 import subprocess
@@ -107,6 +106,7 @@ import pyarrow.parquet as pq  # noqa: E402
 from _fk_probe_disk_sampler import _DiskPeakSampler  # noqa: E402
 from tests.perf_fixtures.fk_relational import (  # noqa: E402
     PAYLOAD_STRATEGIES,
+    UNDECLARED_PAYLOAD_POLICY,
     build_fk_relational,
     lazy_loader,
     lazy_sources,
@@ -121,6 +121,7 @@ from decoy_engine.execution._isolated_common import (  # noqa: E402
     RLIMIT_KINDS,
     apply_mem_cap,
 )
+from decoy_engine.execution._isolated_common import peak_rss_mb as _peak_rss_mb  # noqa: E402
 from decoy_engine.execution._pipeline_route_exec import (  # noqa: E402
     _max_concurrent_ooc_instances,
 )
@@ -224,26 +225,6 @@ from decoy_engine.keyprovider import SecretKeyProvider  # noqa: E402
 _PROBE_KEY = SecretKeyProvider(b"decoy-bench-throwaway-secret-0123456789")
 
 
-def _peak_rss_mb() -> float:
-    """This process's true peak RSS in MB.
-
-    VmHWM, not `ru_maxrss`: on Linux the rusage high-water mark survives
-    execve, so a worker spawned by a large parent (a full pytest session)
-    inherits the PARENT's peak and over-reports by hundreds of MB (measured:
-    a child of a 600 MB parent reported ru_maxrss ~610 MB vs VmHWM ~9 MB).
-    VmHWM belongs to the process's own mm, which exec recreates, so it is
-    parent-independent. ru_maxrss stays as the non-Linux fallback (kilobytes
-    on Linux, bytes on macOS; measurement boxes here are Linux).
-    """
-    try:
-        for line in Path("/proc/self/status").read_text().splitlines():
-            if line.startswith("VmHWM:"):
-                return int(line.split()[1]) / 1024.0
-    except (OSError, ValueError, IndexError):
-        pass
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
-
-
 def _peak_vms_mb() -> float | None:
     """Peak virtual address space (VmPeak), the figure RLIMIT_AS caps.
 
@@ -329,10 +310,7 @@ def _run_full(
     build_t0 = time.perf_counter()
     if source_dir is None:
         fixture = build_fk_relational(rows=rows, width=width, orphan_frac=orphan_frac)
-        # `build_fk_relational`'s own plan never seeds payload columns (kept
-        # that way so every OTHER caller of it stays byte-identical to before
-        # BENCH-CODE-1); the probe's synthetic path overrides it with one that
-        # does, matching the `width` payload columns `fixture.sources` holds.
+        # The fixture's own plan seeds no payload columns (other callers rely on that); override it.
         plan = make_plan(width=width, strategy=strategy) if strategy is not None else make_plan()
     else:
         fixture = _fixture_from_dir(source_dir)
@@ -349,6 +327,7 @@ def _run_full(
         registry=fixture.registry,
         relationship_graph=fixture.graph(policy),
         namespace_registry=fixture.namespace_registry,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     mask_s = time.perf_counter() - mask_t0
     _, tm_peak = tracemalloc.get_traced_memory()
@@ -401,6 +380,7 @@ def _run_sequential(
         namespace_registry=NamespaceRegistry(bindings=()),
         sink=sink,
         config={},
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     mask_s = time.perf_counter() - mask_t0
     _, tm_peak = tracemalloc.get_traced_memory()
@@ -587,8 +567,7 @@ def _run_out_of_core(
         tracemalloc.start()
         mask_t0 = time.perf_counter()
         try:
-            # A real source_dir need not carry payload_NN columns, so the strategy knob
-            # applies only to the generated chain, as in `main()` and the other modes.
+            # A real source_dir need not carry payload_NN columns: the knob is for the generated chain.
             plan = (
                 make_plan(width=width, strategy=strategy)
                 if (source_dir is None and strategy is not None)
@@ -605,6 +584,7 @@ def _run_out_of_core(
                 batch_rows=batch_rows,
                 key_provider=_PROBE_KEY,
                 config={},
+                unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
             )
         finally:
             mask_s = time.perf_counter() - mask_t0

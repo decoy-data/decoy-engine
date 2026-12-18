@@ -12,17 +12,18 @@ checks a route precondition. Its index-kernel guards are defensive duplicates of
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine import reasons
 from decoy_engine._arrow_types import combine_text, scatter_text
 from decoy_engine._opaque import OpaqueBox
-from decoy_engine.execution._positional_keys import row_positions
+from decoy_engine.execution._operator_registry import (
+    RUST_COMPANION,
+    RUST_POOL_SELECT,
+)
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import (
     native_categorical,
@@ -55,226 +56,29 @@ from decoy_engine.execution.native._operator_params import (
     OperatorParams,
     PassthroughParams,
     RedactParams,
+    StepResult,
     TextMaskParams,
     TextRedactParams,
     TopCodeParams,
     TruncateParams,
+    arrow_backend,
+    companion_if_rows,
+    derive_result,
+    text_backend,
 )
-from decoy_engine.generation.pool import GenerationError
+from decoy_engine.execution.native.draw import _faker_array
 from decoy_engine.kernel import SparseLabels
 
 if TYPE_CHECKING:
-    from decoy_engine.execution.native._crypto_ext import FpeRowError
     from decoy_engine.execution.native._group_key_ext import RawHexDerivationKernel
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
-    from decoy_engine.generation.pool import SelectableValues, ValuePool
+    from decoy_engine.generation.pool import ValuePool
 
 __all__ = [
     "StepResult",
     "run_kernel_step",
     "run_kernel_step_masked",
-    "sample_faker_array",
-    "sample_faker_array_positional",
 ]
-
-
-def sample_faker_array(
-    source: pa.Array | pa.ChunkedArray,
-    *,
-    pool: SelectableValues,
-    namespace: str,
-    mask_key: bytes | None,
-    index_kernel: IndexDerivationKernel,
-    native_threads: int | None,
-) -> pa.Array:
-    """Select one batch's faker values from the already-built `pool` via the
-    preflight-verified compiled index kernel (Task 2.3 Phase 3).
-
-    Both routes reach this through `run_kernel_step`, so they run the
-    IDENTICAL selection code -- never two independently-written copies that
-    could drift. `namespace` is passed explicitly (rather than a `col_seed`
-    object) since the unified side has only its resolved parameters, not a
-    compiled `ColumnSeed`.
-
-    Reproduces `FakerStrategyHandler.run`'s deterministic-reuse selection for the ONE
-    JC-5-admitted variant (`faker_pool_precondition_met` proved `deterministic=True`,
-    `cardinality_mode=reuse`, a namespace and a pool_size): `select_seed` is always `mask_key`
-    (the DE-02 seam re-keys selection onto the keyed IKM; pool BUILD stays on job_seed,
-    resolved once before the chunk loop by `_resolve_faker_pools`).
-    `pool_size` is `pool.size`, the pool as actually BUILT, never the compiled config's own
-    pool-size value (the build may differ), matching the oracle's `PoolSampler._deterministic`.
-
-    One batch call derives every row's pool index; the gather is then a
-    null-safe NumPy lookup into `pool.values`, never a per-row Python loop.
-    Null handling is POSITIONAL: nulls in `source` restore to `None` at the
-    exact same position, never label-aligned (an Arrow column carries no
-    label index to misalign with in the first place).
-    """
-    try:
-        if mask_key is None:  # pragma: no cover - require_mask_key never returns None
-            raise AssertionError(
-                "faker pool selection reached with mask_key=None; require_mask_key "
-                "always resolves a concrete key before the native route dispatches."
-            )
-        col = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-        n = len(col)
-        idx = _checked_batch(
-            index_kernel.derive_index_batch(
-                col,
-                mask_key=mask_key,
-                namespace=namespace,
-                pool_size=pool.size,
-                native_threads=native_threads,
-            ),
-            n=n,
-        )
-        idx_valid = idx.is_valid().to_numpy(zero_copy_only=False)
-        col_valid = col.is_valid().to_numpy(zero_copy_only=False)
-        if not np.array_equal(idx_valid, col_valid):
-            raise GenerationError(
-                code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
-                message="derive_index_batch's null positions do not match the source column's",
-            )
-        return _gather_pool_values(pool, idx, idx_valid)
-    except BaseException:
-        del mask_key
-        raise
-
-
-def sample_faker_array_positional(
-    source: pa.Array | pa.ChunkedArray,
-    *,
-    pool: SelectableValues,
-    row_offset: int,
-    job_seed: bytes | None,
-    namespace: str,
-    index_kernel: IndexDerivationKernel,
-    native_threads: int | None,
-    site: str,
-    missing_mask: pa.Array | None = None,
-    gate_positions: np.ndarray[Any, Any] | None = None,
-    code: str = reasons.runtime.FAKER_POSITION_OUT_OF_DOMAIN,
-) -> pa.Array:
-    """Select one batch's non-deterministic REUSE faker values by global row position.
-
-    Row `i` draws `pool.values[prf(job_seed, namespace, site, row_offset + i) mod pool.size]`,
-    the oracle's `positional_pool_indices`, so a chunk at any offset reproduces the whole-frame
-    draw. `site` is the draw site's key in `POSITIONAL_SITES`. `namespace` is the SELECTION namespace; the pool was built from the
-    configured one. The key is `job_seed`, never the secret-derived `mask_key`: this mode
-    generates fresh values and does not re-identify a source value.
-
-    Under a `when:` gate the masked step hands only the selected subset and its full-table
-    positions as `gate_positions` (C8-iii-d-2), so the key of local row `i` is
-    `row_offset + gate_positions[i]` -- that row's full-table number, equal to the d-1 oracle's.
-
-    The keys are a dense `uint64` column, so the index null mask is none; nulls are restored
-    from the SOURCE and still consume their ordinal, as the oracle's `na_mask` does.
-
-    `missing_mask` is the oracle's own missingness (see `_faker_null_mask`): pandas decides it from
-    the dtype it rebuilds, so it is not always Arrow validity. `None` means Arrow validity, the
-    oracle's answer for a string source.
-
-    `code` is the registered runtime code raised for a row number outside the unsigned
-    64-bit domain; a computed draw passes its own, as `positional_pool_indices` does.
-    """
-    try:
-        if job_seed is None:  # pragma: no cover - the chunked adapter always passes the job seed
-            raise AssertionError("positional faker selection reached with job_seed=None.")
-        col = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-        n = len(col)
-        keys = row_positions(row_offset, n, gate_positions, code=code)
-        idx = _checked_batch(
-            index_kernel.derive_position_index_batch(
-                keys,
-                root=job_seed,
-                namespace=namespace,
-                site=site,
-                pool_size=pool.size,
-                native_threads=native_threads,
-            ),
-            n=n,
-        )
-        if idx.null_count:
-            # Dense uint64 keys have no nulls, so a null index is a malformed kernel, not data.
-            raise GenerationError(
-                code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
-                message="the positional kernel returned null indices for non-null positions",
-            )
-        if missing_mask is None:
-            valid = col.is_valid().to_numpy(zero_copy_only=False)
-        else:
-            if len(missing_mask) != n:  # pragma: no cover - the routes build it from the same rows
-                raise AssertionError("positional faker missing mask length differs from the batch")
-            valid = ~missing_mask.to_numpy(zero_copy_only=False)
-        return _gather_pool_values(pool, idx, valid)
-    except BaseException:
-        del job_seed
-        raise
-
-
-def _checked_batch(idx: object, *, n: int) -> pa.Array:
-    """`idx` as the kernel's uint64 index array of length `n`, or a coded error.
-
-    A malformed compiled (or stub, in tests) kernel must fail HERE, coded and fail-closed,
-    never as an uncoded exception. The isinstance/type check comes FIRST: a non-`pa.Array`
-    result (a bare list, None) has no `.type`/`.is_valid()`, so probing those (or `len`)
-    before confirming the shape would leak an uncoded AttributeError instead of the coded
-    error every other malformed shape gets."""
-    if not isinstance(idx, pa.Array) or idx.type != pa.uint64():
-        got = idx.type if isinstance(idx, pa.Array) else type(idx).__name__
-        raise GenerationError(
-            code=reasons.runtime.INDEX_BATCH_TYPE_MISMATCH,
-            message=f"derive_index_batch returned {got}, expected a uint64 Arrow array",
-        )
-    if len(idx) != n:
-        raise GenerationError(
-            code=reasons.runtime.INDEX_BATCH_LENGTH_MISMATCH,
-            message=f"derive_index_batch returned {len(idx)} indices for {n} input rows",
-        )
-    return idx
-
-
-def _gather_pool_values(pool: SelectableValues, idx: pa.Array, valid: Any) -> pa.Array:
-    """The pool values at `idx` where `valid`, null elsewhere.
-
-    A null-safe NumPy gather (no dedup, raw pool order preserved -- pool.values may be gathered
-    with repeats): valid selections scatter positionally, null positions stay None."""
-    idx_np = idx.fill_null(0).to_numpy(zero_copy_only=False)
-    if valid.any() and int(idx_np[valid].max()) >= pool.size:
-        raise GenerationError(
-            code=reasons.runtime.INDEX_BATCH_OUT_OF_BOUNDS,
-            message=(
-                f"derive_index_batch returned an index >= pool_size {pool.size}; "
-                "refusing to gather from the pool with it"
-            ),
-        )
-    out = np.empty(len(idx_np), dtype=object)
-    out[valid] = pool.values[idx_np[valid]]
-    out[~valid] = None
-    return pa.array(out, type=pa.string())
-
-
-@dataclass(frozen=True)
-class StepResult:
-    # A text strategy may hand back several pieces (a ChunkedArray) when its output would not fit
-    # one 32-bit-offset array; every consumer takes either.
-    out: pa.Array | pa.ChunkedArray
-    # None: an unkeyed transform, which makes no compiled-kernel claim.
-    ran: bool | None
-    # Batch-local positions of non-null date_shift or bucket_perturb values that did not parse.
-    format_error_positions: tuple[int, ...] = ()
-    # text_mask's per-detector sub-floor counts for THIS batch/chunk, built by the handler
-    # OUTSIDE `mask_cell`. The unified route sums them across a column's batches into one warning;
-    # the chunked route builds one warning per chunk. `None` for every other operator.
-    text_mask_notices: dict[str, int] | None = None
-    # The compiled FF1 kernel's per-row failures, DISTINCT from `format_error_positions`:
-    # date_shift survives-and-reports a format error, fpe fail-closed KILLS on the first one
-    # (C6a plan §3d). Each route maps a non-empty set to a `StrategyError` via `_fpe_route`.
-    fpe_errors: tuple[FpeRowError, ...] = ()
-    # D1c: rows this batch emitted unchanged because they matched `preserve_values` (a count,
-    # never a value). Zero for every column that does not opt in.
-    preserved_rows: int = 0
-    top_code_counts: tuple[int, int] | None = None  # (over, under) of this batch or chunk
 
 
 def _index_kernel_for(
@@ -306,7 +110,7 @@ def run_kernel_step(
     column: str = "",
     nan_labels: SparseLabels | None = None,
 ) -> StepResult:
-    """Run one operator's compiled kernel over `source` and say whether it ran.
+    """Run one operator's compiled kernel over `source` and name the backend that ran.
 
     `table` and `column` name the source for a date refusal (date_shift, bucket_perturb).
     `sibling` is group_key's input (the single-column slice of its group_by column) and
@@ -316,7 +120,7 @@ def run_kernel_step(
     (`run_kernel_step_masked`) for a `when:` gate: the selected subset's full-table positions,
     which the two positional kernels key on so a selected row reproduces the d-1 oracle's draw.
     `raw_hex_kernel=None` lets group_key load its own, which the unified route relies on as
-    its one companion probe. `ran` for bucket_perturb, group_key and date_shift is each
+    its one companion probe. The backend for bucket_perturb, group_key and date_shift is each
     kernel's own `derive_calls` total, and those kernels disagree on purpose: group_key counts
     any non-empty sibling (a null cell is stringified and hashed), date_shift and
     bucket_perturb only chunks with a parseable value.
@@ -326,17 +130,23 @@ def run_kernel_step(
             return StepResult(native_passthrough(source), None)
         if isinstance(params, BucketizeParams):
             b = native_bucketize(source, params, nan_labels)
-            return StepResult(b.labels, None, tuple(b.exit_positions.to_pylist()))
+            return StepResult(b.labels, arrow_backend(source), tuple(b.exit_positions.to_pylist()))
         if isinstance(params, TopCodeParams):
             t = native_top_code(source, params, nan_labels)
-            return StepResult(t.labels, None, top_code_counts=(t.over_count, t.under_count))
+            return StepResult(
+                t.labels,
+                arrow_backend(source),
+                top_code_counts=(t.over_count, t.under_count),
+            )
         if isinstance(params, RedactParams):
-            return StepResult(native_redact(source, redact_with=params.redact_with), None)
+            return StepResult(
+                native_redact(source, redact_with=params.redact_with), arrow_backend(source)
+            )
         if isinstance(params, TruncateParams):
             out = native_truncate(
                 source, length=params.length, keep=params.keep, mask_char=params.mask_char
             )
-            return StepResult(out, None)
+            return StepResult(out, arrow_backend(source))
         if isinstance(params, TextRedactParams):
             out, spliced = splice_text_redact(
                 source,
@@ -344,8 +154,7 @@ def run_kernel_step(
                 token=params.token,
                 label_token=params.label_token,
             )
-            # None, not False, when idle: False means the masked step selected no row.
-            return StepResult(out, True if spliced else None)
+            return StepResult(out, text_backend(source, spliced))
         if isinstance(params, TextMaskParams):
             out, notices, spliced = native_text_mask(
                 source,
@@ -358,7 +167,7 @@ def run_kernel_step(
                 date_shift_bounds=params.date_shift_bounds,
                 sub_floor_span_policy=params.sub_floor_span_policy,
             )
-            return StepResult(out, True if spliced else None, text_mask_notices=notices)
+            return StepResult(out, text_backend(source, spliced), text_mask_notices=notices)
         if isinstance(params, HashParams):
             # native_keyed_hash never falls back to the pure-Python reference
             # (see _kernels_keyed.py); a successful call IS the compiled kernel.
@@ -369,7 +178,7 @@ def run_kernel_step(
                 truncate=params.truncate,
                 native_threads=native_threads,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_COMPANION)
         if isinstance(params, FpeParams):
             # native_fpe loads its own compiled FF1 kernel (fail-closed), like native_keyed_hash;
             # a successful call IS the compiled kernel. The per-row errors ride the StepResult's own
@@ -383,7 +192,7 @@ def run_kernel_step(
                 forward=True,
                 native_threads=native_threads,
             )
-            return StepResult(result.values, True, fpe_errors=result.errors)
+            return StepResult(result.values, RUST_COMPANION, fpe_errors=result.errors)
         if isinstance(pool, ComputedDrawSource):
             if not isinstance(params, FakerParams):  # pragma: no cover - only faker has a source
                 raise AssertionError("a computed draw source reached a non-faker operator.")
@@ -399,7 +208,7 @@ def run_kernel_step(
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
             )
-            return StepResult(out, len(source) > 0)
+            return companion_if_rows(out, source)
         if isinstance(params, FakerParams) and params.positional:
             if pool is None or job_seed is None or params.selection_namespace is None:
                 # The unified route never builds positional params, and the chunked adapter passes
@@ -409,8 +218,8 @@ def run_kernel_step(
                     "selection namespace."
                 )
             if len(source) == 0:
-                return StepResult(pa.array([], pa.string()), False)
-            out = sample_faker_array_positional(
+                return StepResult(pa.array([], pa.string()), None, idle=True)
+            out = _faker_array.sample_faker_array_positional(
                 source,
                 pool=pool,
                 row_offset=row_offset,
@@ -422,7 +231,8 @@ def run_kernel_step(
                 gate_positions=gate_positions,
                 site="mask.faker_nondeterministic",
             )
-            return StepResult(out, True)
+            # The index kernel is the companion's; the draw is also a pool selection.
+            return StepResult(out, RUST_COMPANION, pool_selected=True)
         if isinstance(params, FakerParams):
             if (
                 params.namespace is None or pool is None
@@ -430,7 +240,7 @@ def run_kernel_step(
                 raise AssertionError(
                     "FakerParams reached the kernel step with no namespace or pool."
                 )
-            out = sample_faker_array(
+            out = _faker_array.sample_faker_array(
                 source,
                 pool=pool,
                 namespace=params.namespace,
@@ -438,7 +248,7 @@ def run_kernel_step(
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_POOL_SELECT, pool_selected=True)
         if isinstance(params, CategoricalParams):
             kernel = _index_kernel_for(params, index_kernel)
             prepared = params.prepared
@@ -452,9 +262,9 @@ def run_kernel_step(
                     index_kernel=kernel,
                     native_threads=native_threads,
                 )
-                return StepResult(out, True)
+                return StepResult(out, RUST_COMPANION)
             if len(source) == 0:
-                return StepResult(pa.array([], pa.string()), False)
+                return StepResult(pa.array([], pa.string()), None, idle=True)
             out = native_categorical_positional(
                 source,
                 row_offset=row_offset,
@@ -466,7 +276,7 @@ def run_kernel_step(
                 native_threads=native_threads,
                 gate_positions=gate_positions,
             )
-            return StepResult(out, True)
+            return StepResult(out, RUST_COMPANION)
         derive_calls: list[int] = []
         if isinstance(params, BucketPerturbParams):
             partition = partition_of_source(params.domain, source, table=table, column=column)
@@ -478,8 +288,8 @@ def run_kernel_step(
                 native_threads=native_threads,
                 derive_calls=derive_calls,
             )
-            return StepResult(
-                out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
+            return derive_result(
+                out, derive_calls, positions, preserved_rows=partition.sentinel_count
             )
         if isinstance(params, GroupKeyParams):
             if sibling is None:  # pragma: no cover - the caller slices the sibling for group_key
@@ -494,7 +304,7 @@ def run_kernel_step(
                 raw_hex_kernel=raw_hex_kernel,
                 derive_calls=derive_calls,
             )
-            return StepResult(out, sum(derive_calls) > 0)
+            return derive_result(out, derive_calls)
         if not isinstance(params, DateShiftParams):
             raise AssertionError(f"no native kernel step for {type(params).__name__}")
         partition = partition_of_source(params.domain, source, table=table, column=column)
@@ -506,9 +316,7 @@ def run_kernel_step(
             native_threads=native_threads,
             derive_calls=derive_calls,
         )
-        return StepResult(
-            out, sum(derive_calls) > 0, positions, preserved_rows=partition.sentinel_count
-        )
+        return derive_result(out, derive_calls, positions, preserved_rows=partition.sentinel_count)
     except BaseException:
         del job_seed, mask_key
         raise
@@ -536,7 +344,7 @@ def run_kernel_step_masked(
     """`run_kernel_step` for a `when:` column: only the rows `mask` selects take the masked value.
 
     `mask` is a non-null boolean array over `source`. With no selected row the kernel is not
-    called and `source` comes back unchanged with `ran=False`, so the adapter counts nothing
+    called and `source` comes back unchanged with no backend, so the adapter counts nothing
     and credits no compiled backend for the chunk. Otherwise the kernel runs over the selected
     rows only and their outputs are scattered back into place, so the cost follows selectivity.
     For the value-keyed operators over a string source (hash, redact, truncate, deterministic
@@ -560,7 +368,9 @@ def run_kernel_step_masked(
         plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
             # One array when the text fits, so the output layout is what it was.
-            return StepResult(combine_text(plain) if text else plain, False)
+            return StepResult(
+                combine_text(plain) if text else plain, None, selected=False, idle=True
+            )
         selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
         result = run_kernel_step(
             params,
@@ -587,9 +397,11 @@ def run_kernel_step_masked(
         )
         return StepResult(
             merged,
-            result.ran,
+            result.backend,
             positions,
             preserved_rows=result.preserved_rows,
+            idle=result.idle,
+            pool_selected=result.pool_selected,
         )
     except BaseException:
         del job_seed, mask_key

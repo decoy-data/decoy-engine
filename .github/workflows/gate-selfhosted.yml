@@ -4,8 +4,9 @@
 # tests) on a GitHub-hosted runner. The repo is public, so those minutes are free and never wait
 # for a runner of ours.
 #
-# gate: the merge gate, scripts/dev/gates.sh, on self-hosted runners labelled decoy-gate (the always-on Mac or
-# the Linux GCP runner). It runs only on a push to main and on workflow_dispatch, which the
+# gate: the merge gate, scripts/dev/gates.sh, on self-hosted Linux runners labelled decoy-gate.
+# Linux only (decided 2026-12-14): some tests need Linux, and the skip audit fails a shard that
+# skips a test no other runner covers. It runs only on a push to main and on workflow_dispatch, which the
 # orchestrator fires after review with `gh workflow run gate-selfhosted.yml --ref <branch>`. A
 # dispatch run checks out the branch head, so its result shows in `gh pr checks`. A push to main
 # runs the whole suite; a dispatch runs the impact-selected tests and, for anything red, reruns
@@ -110,7 +111,7 @@ jobs:
 
   gate:
     name: gate ${{ matrix.shard }}/2 ${{ (github.event_name == 'push' || inputs.mode == 'full') && 'full' || 'baseline' }}
-    runs-on: [self-hosted, decoy-gate]
+    runs-on: [self-hosted, decoy-gate, Linux]
     timeout-minutes: 90
     needs: tree-proof
     # Owner-only: a push by anyone else, or from a fork, never reaches the runner. Dispatch and

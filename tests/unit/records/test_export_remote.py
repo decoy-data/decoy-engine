@@ -19,7 +19,14 @@ from decoy_engine import records
 from decoy_engine.reasons import REMOTE_LOCATION
 from decoy_engine.records import canonical_bytes
 from tests.unit.records._export_kinds import BUILDERS, PARITY, RUN_RESULT_CORPUS, export
-from tests.unit.records._helpers import SHA_A, corpus, make, raw_of, sample_payload, seal
+from tests.unit.records._helpers import (
+    SHA_A,
+    evidence_corpus,
+    make,
+    raw_of,
+    sample_payload,
+    seal,
+)
 
 P = REMOTE_LOCATION
 T = "marker"
@@ -27,7 +34,7 @@ URL_USER = f"https://u:{T}@h/x"
 
 
 def _evidence(edit: Callable[[dict[str, Any]], None] | None = None, **kw: Any) -> dict[str, Any]:
-    payload = corpus("evidence-cli-local-1.json")
+    payload = evidence_corpus("evidence-cli-local-1.json")
     if edit is not None:
         edit(payload)
     return raw_of(make("evidence", payload, **kw))
@@ -192,7 +199,7 @@ def test_x2_a_query_token_path_is_the_placeholder() -> None:
 
 
 def test_x3_a_userinfo_key_is_renamed_in_every_map_and_keeps_its_entry() -> None:
-    before = corpus("evidence-cli-local-1.json")
+    before = evidence_corpus("evidence-cli-local-1.json")
     out = _payload(x3())
     assert set(out["row_counts"]) == {P, "médecins"}
     assert out["row_counts"][P] == before["row_counts"]["claims"]
@@ -390,3 +397,45 @@ def test_x17_typed_values_are_never_judged() -> None:
     run = by_kind["run-result"]
     assert run["producer"]["version"] == "0.4.0.dev3+g1a2b3c"
     assert run["payload"]["producer"]["cli_version"] == "0.4.0.dev3+g1a2b3c"
+
+
+@pytest.mark.parametrize("old", ["pandas", "unified_slice"])
+def test_a_sealed_record_with_an_old_native_state_is_exported_not_withheld(old: str) -> None:
+    from tests.unit.records._export_kinds import run_result_record
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = old
+    from tests.unit.records._helpers import seal
+
+    lines = export([seal(record)])
+    header = json.loads(lines[0])
+    assert header["withheld_records"] == [] and header["unstripped"] == []
+    assert json.loads(lines[1])["record"]["payload"]["route"]["native"]["state"] == old
+
+
+def test_an_unknown_native_state_is_still_withheld() -> None:
+    from tests.unit.records._export_kinds import run_result_record
+    from tests.unit.records._helpers import seal
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = "zz_marker_state"
+    header = json.loads(export([seal(record)])[0])
+    assert len(header["withheld_records"]) == 1
+
+
+def test_the_export_states_cover_the_writer_states() -> None:
+    from typing import get_args
+
+    from decoy_engine.records._historical import RunResultExport
+    from decoy_engine.run_result import NativeRoute
+
+    def words(model: Any) -> set[str]:
+        (literal,) = (
+            a for a in get_args(model.model_fields["state"].annotation) if a is not type(None)
+        )
+        return set(get_args(literal))
+
+    export_native = RunResultExport.model_fields["route"].annotation.model_fields["native"]
+    (export_route,) = (a for a in get_args(export_native.annotation) if a is not type(None))
+    assert words(NativeRoute) <= words(export_route)
+    assert {"pandas", "unified_slice"} <= words(export_route)

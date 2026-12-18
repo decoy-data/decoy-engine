@@ -17,10 +17,8 @@ import pytest
 from decoy_engine.determinism import derive_positional_indices
 from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native._operator_params import FakerParams
-from decoy_engine.execution.native._operator_step import (
-    run_kernel_step,
-    sample_faker_array,
-)
+from decoy_engine.execution.native._operator_step import run_kernel_step
+from decoy_engine.execution.native.draw._faker_array import sample_faker_array
 from decoy_engine.generation.pool import GenerationError, ValuePool
 
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -55,9 +53,9 @@ def _expected(
 
 def _sampler() -> Any:
     # Imported lazily so each case reports on its own before the sampler exists.
-    from decoy_engine.execution.native import _operator_step
+    from decoy_engine.execution.native.draw import _faker_array
 
-    return _operator_step.sample_faker_array_positional
+    return _faker_array.sample_faker_array_positional
 
 
 def _positional(source: pa.Array, **kw: Any) -> pa.Array:

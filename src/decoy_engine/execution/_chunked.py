@@ -476,8 +476,11 @@ def _warm_faker_pools(
     table: str,
     registry: Any,
     pool_cache: Any,
+    key_box: Any,
 ) -> None:
     """Build each admitted faker column's pool once into `pool_cache`.
+
+    `key_box` holds the mask key that seeds a value-keyed column's pool build.
 
     The build parameters mirror FakerStrategyHandler exactly (same
     pool_size/locale/config split), so the handler's identity_for
@@ -493,7 +496,7 @@ def _warm_faker_pools(
     from decoy_engine.execution._adapter import provider_config_to_dict
     from decoy_engine.execution.native._provider_class import resolve_faker_variant
     from decoy_engine.generation.pool import PoolBuilder
-    from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
+    from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
 
     table_seed = next((ts for (name, ts) in plan.seed_envelope.per_table if name == table), None)
     if table_seed is None:
@@ -508,12 +511,15 @@ def _warm_faker_pools(
         # Task 3.1 HIGH 1: the pool_size/locale/build_config split lives in ONE
         # place shared with the oracle handler and the native route, so this
         # pre-warm cannot drift onto a different cache identity than they use.
-        pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+        built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)
+        pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
             builder=builder,
             provider=col_seed.provider,
             plan_pool_size=col_seed.pool_size,
-            namespace=col_seed.namespace,
+            namespace=built_under,
             job_seed=plan.seed_envelope.job_seed,
+            key_box=key_box,
+            deterministic=col_seed.deterministic,
             cfg=cfg,
         )
         if pool_cache.get(identity) is not None:
@@ -522,10 +528,10 @@ def _warm_faker_pools(
             builder.build(
                 provider=col_seed.provider,
                 size=pool_size,
-                job_seed=plan.seed_envelope.job_seed,
+                job_seed=build_box.item(0),
                 locale=locale,
                 config=build_config,
-                namespace=col_seed.namespace,
+                namespace=built_under,
             )
         )
 

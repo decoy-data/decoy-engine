@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
-from decoy_engine.reasons._types import Outcome, RetryClass
+from decoy_engine.reasons._types import Outcome, Phase, RetryClass
 
 __all__ = [
     "BOUNDED_READ_ERROR",
@@ -32,6 +32,7 @@ __all__ = [
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
     "FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED",
+    "FK_SEQUENTIAL_CAPACITY_EXCEEDED",
     "FPE_CHARSET_DEGENERATE",
     "FPE_CHARSET_DUPLICATE_SYMBOLS",
     "FPE_REQUIRES_NAMESPACE",
@@ -112,6 +113,9 @@ __all__ = [
     "OUT_OF_CORE_REORDER_DISK_BUDGET_TOO_SMALL",
     "OUT_OF_CORE_REORDER_FAN_IN_INVALID",
     "OUT_OF_CORE_REORDER_HEAD_FIT_INVALID",
+    "OWN_VALUE_COMPARISON_UNPROVEN",
+    "OWN_VALUE_FORCED_SWAP",
+    "OWN_VALUE_NO_ALTERNATIVE",
     "POOL_SIZE_INVALID",
     "POOL_SIZE_OVERFLOW",
     "POSTMASK_COLUMN_NOT_INSPECTABLE",
@@ -504,4 +508,37 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
     "text_splice_output_invalid",
     "The text splice request or its result was not valid.",
     since="1.40.0",
+)
+
+# A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
+# only by `fk_capacity_refusal`, before the first mask phase. Its record reports `resolve` and
+# carries the three byte counts the message names.
+FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
+    "fk_sequential_capacity_exceeded",
+    "A linked job would hold more memory than this machine can give it on the sequential route.",
+    phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
+    retry=RetryClass.ENVIRONMENT_REPAIR,
+    since=UNRELEASED,
+)
+
+_d = _catalog.runtime("GenerationError")
+
+# NO-OWN-VALUE S0b. Run-time refusals of a masking draw that could only deliver the row's own
+# source value. Each summary is the whole description beside the table and column names: none
+# names a label, key, bound or count of the data. The builder in `generation/pool/_errors.py`
+# renders the summary, so the wording lives here only.
+OWN_VALUE_COMPARISON_UNPROVEN = _d(
+    "own_value_comparison_unproven",
+    "A small replacement set could not be compared with the source column, so the draw was refused.",
+    since="1.44.0",
+)
+OWN_VALUE_FORCED_SWAP = _d(
+    "own_value_forced_swap",
+    "A replacement set of two values would force each source value to swap with the other, so the draw was refused.",
+    since="1.44.0",
+)
+OWN_VALUE_NO_ALTERNATIVE = _d(
+    "own_value_no_alternative",
+    "A replacement set offers no alternative to the source value, so the draw was refused.",
+    since="1.44.0",
 )

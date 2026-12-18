@@ -228,6 +228,38 @@ Each cell is further qualified by the guards below.
 Masked nullable integer columns under `truncate` or `categorical` can fail with
 `null_bearing_int_unsupported`. FK children resolved through relationships are exempt.
 
+### Value-keyed `faker` by route
+
+A masking `faker` rule that is value-keyed (the default for a top-level rule with `deterministic`
+omitted and `cardinality_mode` omitted or `reuse`) draws by its source value from the mask key.
+Admission to a native kernel depends on the source type and the route. The source types are in
+`DETERMINISTIC_FAKER_SOURCE_TYPES` and the route rules are in `execution/native/_faker_deterministic_admission.py`
+and `execution/out_of_core/_faker_native.py`.
+
+| Route | Source types that run natively | Other sources |
+| --- | --- | --- |
+| Sequential | exact string | not native (existing Python path) |
+| Chunked | string; bool and integer with the fixed-schema guarantee | not native (float and temporal sources, see below) |
+| Out of core | exact string | decline (not native) |
+
+All routes give the same output for the same source value. The native column only says which
+code ran it.
+
+### Known limits
+
+- **Float source on the chunked route.** A value-keyed `faker` rule on a float source does not run
+  natively on the chunked route. `DETERMINISTIC_FAKER_SOURCE_TYPES` in `execution/_operator_registry.py`
+  holds integer and bool types and no float or temporal type. The Python handler runs instead, so
+  the table takes the pandas path and the output is the same but slower. A position-keyed rule
+  (`deterministic: false`) with an explicit `pool_size` still runs natively on a float source. This
+  shape is rare (a fake name on a float column). A native chunked float source is a 1.x row.
+- **Composite groups and `nested` children.** A `faker` column in a `coherent_with` group, and a
+  `faker` child of a `nested` column, keep the position default when `deterministic` is omitted
+  (`composite_member_names` and `resolve_deterministic` in `contracts/value_keyed.py`). Equal source
+  values in these columns do not map to equal fakes, and they do not need the mask secret on that
+  account. Set `deterministic: true` on a rule to key it by value. A default value-keyed rule for
+  these shapes is a 1.x row.
+
 ### Why a table did not take the native lane
 
 When a table runs on the pandas oracle, `route_summary(quality_metrics).declines` names the first
@@ -237,8 +269,28 @@ and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
 exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
 and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
 lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
-empty when no lane evidence exists. A split table that ran full frame on the pandas adapter adds
-`pandas_oracle` unless it had no rows.
+empty when no lane evidence exists. Every run that masks on the pandas adapter records `quality_metrics["full_frame_backends"]`:
+one `executed_backend` per masked column, read at the adapter's dispatch point as the node ran. A
+column reports `rust_pool_select` when the compiled index kernel drew for it and `pandas_oracle`
+when the reference derivation did. A node that selected no row (a `when` that matched nothing),
+an empty table and a passthrough column record nothing. The chunked lanes that fall back to the
+oracle (the kill-switch lane and the dispatcher's oracle fallback) fold that evidence per chunk:
+a compiled draw in any chunk wins, the oracle fills only a column no chunk drew for, and a chunk
+that ran nothing adds and erases nothing. A column that ran nothing in every chunk reports no
+executed backend. Generated tables are left out.
+
+### The route label and the native state
+
+`route_summary(...).label` is the route that ran, then the backend that ran in brackets:
+`full_frame (native)`, `chunked (arrow)`, `sequential (mixed)`, `out_of_core (python)`. The route is the
+name the run record uses (`chunked` for any chunked lane). The backend word comes from `backend_mix`:
+`compiled` gives `native`, `arrow` gives `arrow`, `mixed` gives `mixed` and `python` gives `python`. With
+no backend evidence the brackets are left out. If the route changed after dispatch, the label adds the
+planned route and the transition code: `full_frame (python), planned mixed: mixed_runtime_declined`.
+
+`native_applicable` is true when the run recorded a backend (`backend_mix` is not `None`). A sequential or out-of-core run that published no backend for its masked columns reads `(not observed)`: `backend_mix` is `not_observed`, `native_applicable` and `native_state` are `None`; the engine does not yet observe those two lanes.
+`native_state` is the same word as the bracket, or `None`. `--native` still passes when a compiled kernel
+ran, whatever the state.
 
 The codes fall in three families.
 
@@ -263,6 +315,11 @@ The codes fall in three families.
   admission and the table reran on the oracle. The run-level requests that keep a table off the
   slice reuse `fidelity_report_requested`, `post_validation_requested`, `vault_writer_requested`,
   `post_scan_models_resident`, `fk_relationship` and the declared-casting refusals.
+- **`post_validation` on.** The chunked lane and the multi-table split decline with
+  `route/post_validation_requested`, and the job runs on the full-frame route. The leakage scan compares
+  each faker and date_shift column row by row against the aligned source, which needs the whole
+  output and source resident. Jobs with `post_validation` on therefore use more memory and run slower
+  than chunked or split runs.
 
 ### Dedicated-Python exceptions (the documented set)
 
@@ -614,12 +671,32 @@ The check runs at four points, because a whole-table copy can happen before a ro
 | `run_pipeline` with a `LazySource` | the footer input bytes of the tables about to be read whole, then the full lower bound once the route is known | before the source is read |
 | A table with transforms | every resident input byte plus that table's pandas copy | before the first transform copy |
 | A mixed generate and mask job that declines to full-frame | the same verdict, with the generated tables counted at their input bytes | before the mask sources are read |
+| `run_pipeline`, linked job on `sequential` under `auto` | every proven resident input plus the largest mask table's pandas copy (plus its read bytes if lazy) | at the end of route selection, before the first mask phase |
 
 `decoy run` hands a Parquet `path:` source to the engine as a `LazySource`, so the second row
 applies and nothing is read whole before the check. A source the CLI itself reads whole before it
 calls the engine is outside this check, as is `execution_mode="full_frame"` set by hand. A job
 with a foreign key is not priced here: it takes the sequential or out-of-core route, or is
 rejected by `fk_full_frame_oom_risk_rejected`.
+
+A linked job that `auto` sends to `sequential` has its own check. The route keeps every caller
+table for the whole run and converts one mask table at a time to pandas. The refusal floor is the
+resident inputs the engine proves it holds plus the largest single pandas copy, and plus that
+table's read bytes if it is lazy. Caller-held buffers are not counted in the refusal floor (a
+memory map or a small slice of a large allocation proves nothing about what is resident). They are
+counted in the FIT check, which uses the same bound as before this check existed. A bound above `H` is refused with `runtime/fk_sequential_capacity_exceeded` (a capacity
+code, `decoy run` exit 5) before the first mask phase. Any other bound runs and sends one progress
+warning, `route/fk_sequential_fit_unverified`, with the counts `lower_bound_bytes`,
+`budget_bytes` and `host_limit_bytes`, before the `route` event. No ceiling means no refusal and no
+warning. The check reads no data and counts no CSV row: a table with no known row count adds
+nothing, so the bound stays a floor. A forced `execution_mode="sequential"` is not priced.
+
+`decoy run` reads some lazy tables whole before it routes. When the job is linked and `auto` would
+send it to `sequential`, the same check runs once more before that read. Its floor is the sum of the
+known input widths of the selected lazy tables: a Parquet table from its footer, a CSV or
+fixed-width table only from row counts already cached. Caller-held tables, the pandas copy and a
+CSV with no cached count add zero. A floor above `H` is refused with the same capacity code,
+`runtime/fk_sequential_capacity_exceeded`, with nothing read.
 
 ### The ceiling ignores `--max-memory`
 

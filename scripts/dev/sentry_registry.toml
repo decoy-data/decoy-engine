@@ -23,6 +23,10 @@ baseline = "tests/sentry/baselines/f29-reason-baseline.json"
 [[sentry]]
 id = "f29-producer-inventory"
 baseline = "tests/sentry/baselines/f29-producer-inventory.json"
+approved_growth = [
+  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED", decision = "owner 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
+  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED", decision = "owner 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
+]
 
 [[sentry]]
 id = "f29-consumer-inventory"
@@ -35,6 +39,12 @@ approved_growth = [
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::mask_key", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::mask_key", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/execution/out_of_core/remap/_mint.py::mint_remap_values::job_seed", decision = "owner 2026-11-24 standing: re-home after E3 move of mint_remap_values to out_of_core/remap/_mint.py; same site" },
   { key = "decoy_engine/signed_evidence/_jws.py::SigningInputSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/signed_evidence/_signer.py::LocalEs256Signer.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
   { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
@@ -92,6 +102,7 @@ id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
 approved_growth = [
   { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+  { key = "decoy_engine.execution.pipeline._plan_run.explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline plans the route and masks nothing" },
 ]
 
 [[sentry]]
@@ -154,6 +165,7 @@ approved_growth = [
   { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
   { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0", decision = "owner 2026-12-12 re-home: set.update moved from _pipeline_finalize to validation/post/_sample_filter.py; same site" },
 ]
 
 [[sentry]]
@@ -321,6 +333,7 @@ baseline = "tests/sentry/baselines/deterministic-default-readers.json"
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
 approved_growth = [
+  { key = "lossless_int_columns::execution/pipeline/_resident_fit.py::ctx_lossless", decision = "owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST: full-frame and sequential pricing read the set the conversion rereads, from one site" },
   { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "owner 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
 ]
 
@@ -421,7 +434,9 @@ baseline = "tests/sentry/baselines/root-surface.json"
 approved_growth = [
   { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
   { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
+  { key = "explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline is the plan-only twin of run_pipeline, exported from the engine root" },
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
+  { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
 ]
 
 [[sentry]]
@@ -429,6 +444,10 @@ id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
 approved_growth = [
   { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
+  { key = "decoy_engine.execution._operator_registry.Observed", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
+  { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
 ]
 
 [[sentry]]

@@ -192,7 +192,6 @@ def test_a_column_with_nothing_to_perturb_makes_no_kernel_call_and_reports_idle(
         "table": "t",
         "column": "a",
         "path": "mask_batch",
-        "executed_backend": "none",
         "reason": "no_native_kernel_calls",
     }
 

@@ -37,6 +37,7 @@ from decoy_engine.execution import _chunked_input, _pipeline_auto_chunk
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.validators import job_has_checks
 
 if TYPE_CHECKING:
@@ -201,6 +202,7 @@ def decide_multi_table_split(
     vault_writer_present: bool,
     source_facts: Mapping[str, SourceFacts] | None = None,
     stream: StreamVerdict | None = None,
+    post_validation: bool = False,
 ) -> MultiTableSplit | None:
     """The per-table split of a multi-table job, or `None` when the job stays whole.
 
@@ -213,7 +215,12 @@ def decide_multi_table_split(
 
     `stream` (a run that requires streaming, FK edges admitted by the complete compatibility
     gate): each table is classified on the job restricted to it without its FK graph, and the
-    size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified."""
+    size threshold does not apply. Only the tables `stream` names (`stream_tables`) are classified.
+
+    `post_validation` keeps the job whole: the scans compare each whole output table with its
+    whole source, which a split run does not hold."""
+    if post_validation:
+        return None
     if not _job_gates_hold(
         config,
         plan=plan,
@@ -434,6 +441,7 @@ def run_multi_table_split(
             namespace_registry=namespace_registry,
             unconfigured_column_policy=unconfigured_column_policy,
             generate_output_tables=generate_output_tables,
+            **transform_output_kwargs(config),
             key_provider=key_provider,
             # Whole-frame group: pin degenerate deterministic-Faker output (C5c-ii option A).
             pin_degenerate_faker=True,

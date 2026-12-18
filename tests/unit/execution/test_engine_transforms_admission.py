@@ -15,6 +15,7 @@ from decoy_engine import run_pipeline
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import _transforms, _transforms_table
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._mem_estimate import FullFrameFit
 from decoy_engine.profile._readers import LazySource
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests._routing_overrides import override_routing
@@ -82,13 +83,13 @@ def fits_specs(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     from decoy_engine.execution import _mem_estimate
 
     seen: list[Any] = []
-    real = _mem_estimate.fits
+    real = _mem_estimate.fit_verdict
 
     def spy(specs: Any, path: str, budget: int, **kw: Any) -> Any:
         seen.append(specs)
         return real(specs, path, budget, **kw)
 
-    monkeypatch.setattr(_mem_estimate, "fits", spy)
+    monkeypatch.setattr(_mem_estimate, "fit_verdict", spy)
     return seen
 
 
@@ -624,7 +625,9 @@ class TestProbeOnPreparedTables:
         cfg, sources = self._shrinking_job(tmp_path)
         seen = _probe_spy(monkeypatch, conclusive=True)
         monkeypatch.setattr(
-            "decoy_engine.execution._mem_estimate.fits", lambda *a, **k: False, raising=True
+            "decoy_engine.execution._mem_estimate.fit_verdict",
+            lambda *a, **k: FullFrameFit(False, 1, 2, 3),
+            raising=True,
         )
         # A fidelity report leaves no bounded route, so the recovered fit admits full-frame.
         res = _run(cfg, sources, out_of_core_budget_bytes=1 << 30, fidelity_report=True)
@@ -645,7 +648,9 @@ class TestProbeOnPreparedTables:
         cfg, sources = self._shrinking_job(tmp_path)
         seen = _probe_spy(monkeypatch, conclusive=True)
         monkeypatch.setattr(
-            "decoy_engine.execution._mem_estimate.fits", lambda *a, **k: False, raising=True
+            "decoy_engine.execution._mem_estimate.fit_verdict",
+            lambda *a, **k: FullFrameFit(False, 1, 2, 3),
+            raising=True,
         )
 
         def boom(*a, **k):
@@ -798,7 +803,9 @@ def _risk_spy(monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple[str, str], ..
 
     monkeypatch.setattr(_probe, "probe_peak_bytes", fake)
     monkeypatch.setattr(
-        "decoy_engine.execution._mem_estimate.fits", lambda *a, **k: False, raising=True
+        "decoy_engine.execution._mem_estimate.fit_verdict",
+        lambda *a, **k: FullFrameFit(False, 1, 2, 3),
+        raising=True,
     )
     return seen
 

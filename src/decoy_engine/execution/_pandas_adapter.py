@@ -18,13 +18,12 @@ The run loop:
    up front (pre-mask) so a child can reconstruct the parent key mapping.
 5. Convert each frame back to `pa.Table` and return `ExecutionResult`.
 
-Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is
-deferred to S13: the S4 faker adapter shares a per-locale Faker instance and does
-seed_instance()+generate, so concurrent pool builds for one locale are not
-thread-safe (they race on the shared RNG and break determinism). Making the
-adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds
-is S13's. FPE's per-row chunked parallelism is independent (pure derive per row)
-and stays live via the `fpe_chunk_count` knob.
+Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is deferred to S13: the
+S4 faker adapter shares a per-locale Faker instance and does seed_instance()+generate, so concurrent
+pool builds for one locale are not thread-safe (they race on the shared RNG and break determinism).
+Making the adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds is
+S13's. FPE's per-row chunked parallelism is independent (pure derive per row) and stays live via the
+`fpe_chunk_count` knob.
 """
 
 from __future__ import annotations
@@ -53,10 +52,12 @@ from decoy_engine.execution._exact_int_sources import register_exact_int_sources
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
+    fk_child_keys,
     fk_key_value,
     fk_nullable_int_array,
     lossless_fk_int_values,
     lossless_int_columns,
+    remap_pairing_of,
     to_pandas_fk_safe,
 )
 from decoy_engine.execution._fk_resolve import (
@@ -66,7 +67,7 @@ from decoy_engine.execution._fk_resolve import (
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
-from decoy_engine.execution._output_projection import enforce_output_projection
+from decoy_engine.execution._output_projection import enforce_frames_projection
 from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
@@ -173,6 +174,7 @@ class PandasExecutionAdapter:
         namespace_registry: NamespaceRegistry,
         unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
         generate_output_tables: frozenset[str] = frozenset(),
+        transform_outputs: Mapping[str, frozenset[str]] | None = None,
         key_provider: KeyProvider | None = None,
         row_offset: int = 0,
         code_set_records: Mapping[tuple[str, str], object] | None = None,
@@ -247,6 +249,7 @@ class PandasExecutionAdapter:
             declared_date_columns=declared_date_shift_columns(plan),
             column_shapes=plan_column_shapes(plan),
             exact_outputs=exact,
+            source_schemas={t: x.schema for t, x in sources.items()},
         )
 
         run_state = WorkOrderRun(order, exact)
@@ -319,13 +322,11 @@ class PandasExecutionAdapter:
         # DE-03: fail-closed output projection before the point of no return. A
         # generate-kind table rides through `frames` as an echoed source, declared
         # by its generate config not the mask plan, so it is exempt.
-        for t in frames:
-            if t not in generate_output_tables:
-                warnings.extend(
-                    enforce_output_projection(
-                        t, frames[t].columns, plan, unconfigured_column_policy
-                    )
-                )
+        warnings.extend(
+            enforce_frames_projection(
+                frames, plan, unconfigured_column_policy, generate_output_tables, transform_outputs
+            )
+        )
 
         t1 = time.perf_counter()
         outputs = apply_degenerate_faker_pin(
@@ -359,7 +360,9 @@ class PandasExecutionAdapter:
             timings=tuple(collector.records),
             boundary_conversion_ms=conversion_ms,
             warnings=tuple(warnings),
-            quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
+            quality_metrics=ctx.code_set_corpora_metrics()
+            | ctx.date_preserve_metrics()
+            | run_state.backend_metrics,
             row_errors=tuple(row_error_records),
         )
 
@@ -484,7 +487,9 @@ class PandasExecutionAdapter:
         `quarantine_config` (S2, default None) enforces the same per-row D8
         fail-loud/quarantine rule `run()` enforces, per table, before that
         table's write/eviction. Implemented in execution/_sequential.py; see
-        docs/relationships-memory-scaling.md."""
+        docs/relationships-memory-scaling.md. A REMAP key pair is judged when the child table
+        is joined: a `TransactionalSink` then publishes nothing, while a callable sink may
+        already hold earlier tables."""
         validate_plan_when(plan)
         return _run_sequential(
             self,
@@ -533,6 +538,7 @@ class PandasExecutionAdapter:
         (parent row-errored) -- drained by the same drain point as any other
         row error on this node."""
         edge = edges[0]
+        pairing = remap_pairing_of(edges, ctx.source_schemas)
         parent_map = self._parent_map(
             edge,
             frames,
@@ -560,32 +566,27 @@ class PandasExecutionAdapter:
         child_cols = edge.child_columns
         n = len(child_frame)
 
-        # S21 Q7 fix (2026-05-30): batch-materialize each child column to a
-        # plain Python list once + compute the row-level null mask once. The
-        # prior implementation called `v.iloc[i]` for every (row, column)
-        # pair, paying pandas scalar-unboxing overhead O(n*k) times. For a
-        # 1M-row child table with a 3-column FK that was ~3M `.iloc[i]`
-        # calls. QA Q7 + ISO/IEC 25010 §5.2.2 (performance efficiency).
+        # S21 Q7 fix (2026-05-30): batch-materialize each child column to a plain Python list
+        # once + compute the row-level null mask once, instead of `v.iloc[i]` per (row, column)
+        # pair (pandas scalar-unboxing overhead O(n*k); ~3M calls for a 1M-row 3-column FK).
+        # QA Q7 + ISO/IEC 25010 5.2.2 (performance efficiency).
+        # The key types were judged above (`pairing`), before any row is read.
         col_vals_lists = [child_frame[c].tolist() for c in child_cols]
         na_array = (
             child_frame[list(child_cols)].isna().any(axis=1).to_numpy()
             if len(child_cols) > 1
             else child_frame[child_cols[0]].isna().to_numpy()
         )
-        child_keys: list[_KeyTuple | None] = []
-        for i in range(n):
-            if na_array[i]:
-                child_keys.append(None)  # null FK: preserved, never an orphan
-            else:
-                child_keys.append(tuple(fk_key_value(col[i]) for col in col_vals_lists))
+        child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
-        remap_fn = make_remap_fn(edge, node_by_key, ctx, self._handlers)
+        remap_fn = make_remap_fn(pairing, edge, node_by_key, ctx, self._handlers)
         masked_keys, warnings, cascade = resolve_fk_keys(
             child_keys,
             parent_map,
             edge,
             remap_fn=remap_fn,
             errored_parent_keys=errored_parent_keys or None,
+            remap_sources=remap_sources,
         )
 
         for j, c in enumerate(child_cols):

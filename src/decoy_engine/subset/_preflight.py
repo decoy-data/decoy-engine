@@ -46,6 +46,7 @@ from decoy_engine.subset._types import (
     SeedSpec,
     SubsetEdge,
     SubsetSource,
+    dtype_family,
 )
 
 
@@ -115,7 +116,7 @@ def run_subset_preflight(
                 PreflightFailure(
                     code=reasons.subset.SUBSET_REQUIRES_PARQUET,
                     relationship=f"<{table}>",
-                    message=f"table {table!r} source is {fmt!r}; FK-aware subsetting operates "
+                    message=f"table {table!r} source is not Parquet; FK-aware subsetting operates "
                     "on Parquet datasets - convert to Parquet for subsetting",
                 )
             )
@@ -184,8 +185,8 @@ def run_subset_preflight(
                     PreflightFailure(
                         code=reasons.subset.SUBSET_RELATIONSHIP_KEY_FLOAT_UNSUPPORTED,
                         relationship=edge.edge_id,
-                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} ({pdt}) or "
-                        f"child {edge.child_table}.{ccol} ({cdt}) is a float dtype; float FK "
+                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} ({dtype_family(pdt)}) or "
+                        f"child {edge.child_table}.{ccol} ({dtype_family(cdt)}) is a float dtype; float FK "
                         "keys are unsupported (determinism envelope hard-errors on float; "
                         "float join keys are a correctness hazard)",
                     )
@@ -197,8 +198,8 @@ def run_subset_preflight(
                     PreflightFailure(
                         code=reasons.subset.SUBSET_RELATIONSHIP_TYPE_MISMATCH,
                         relationship=edge.edge_id,
-                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} is {pdt} but "
-                        f"child {edge.child_table}.{ccol} is {cdt}; cast the columns to a common "
+                        message=f"{edge.edge_id}: parent {edge.parent_table}.{pcol} is {dtype_family(pdt)} but "
+                        f"child {edge.child_table}.{ccol} is {dtype_family(cdt)}; cast the columns to a common "
                         "type upstream (e.g. '007' vs 7 never joins)",
                     )
                 )

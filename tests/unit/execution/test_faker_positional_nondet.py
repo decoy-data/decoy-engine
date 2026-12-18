@@ -23,6 +23,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import kernel, reasons
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive_index, derive_positional_indices
 from decoy_engine.execution import PandasExecutionAdapter
@@ -46,11 +47,12 @@ from decoy_engine.generation.pool import (
     _sampler,
 )
 from decoy_engine.generation.pool._cache import PoolCache
-from decoy_engine.generation.pool._identity import resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import pool_namespace, resolve_faker_pool_identity
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._remap_pairing import pairing_for
 
 _REG = get_default_registry()
 _GRAPH = RelationshipGraph(edges=(), ordering=())
@@ -135,25 +137,28 @@ def _run(
     return out[column].tolist()
 
 
-def _pool(seed: ColumnSeed, job_seed: bytes = JOB) -> ValuePool:
-    """The pool the handler builds, rebuilt here with the ORIGINAL plan namespace."""
+def _pool(seed: ColumnSeed, job_seed: bytes = JOB, mask_key: bytes | None = None) -> ValuePool:
+    """The pool the handler builds, rebuilt here: a keyed column shares one pool across namespaces."""
     cfg = provider_config_to_dict(seed.provider_config)
     builder = PoolBuilder(_REG)
-    size, locale, build_config, _ = resolve_faker_pool_identity(
+    built_under = pool_namespace(seed.namespace, deterministic=seed.deterministic)
+    size, locale, build_config, _, build_box = resolve_faker_pool_identity(
         builder=builder,
         provider=seed.provider or "",
         plan_pool_size=seed.pool_size,
-        namespace=seed.namespace,
+        namespace=built_under,
         job_seed=job_seed,
+        key_box=OpaqueBox(job_seed if mask_key is None else mask_key),
+        deterministic=seed.deterministic,
         cfg=cfg,
     )
     return builder.build(
         provider=seed.provider or "",
         size=size,
-        job_seed=job_seed,
+        job_seed=build_box.open()[0],
         locale=locale,
         config=build_config,
-        namespace=seed.namespace,
+        namespace=built_under,
     )
 
 
@@ -496,7 +501,7 @@ class TestOtherModesUnchanged:
     def test_deterministic_reuse_is_value_keyed_on_mask_key(self) -> None:
         seed = _seed(deterministic=True, namespace="ns")
         src = ["a", None, "b", "a"]
-        pool = _pool(seed)
+        pool = _pool(seed, mask_key=MASK)
         expected = [
             None
             if v is None
@@ -712,7 +717,13 @@ class TestRoutingConstant:
         assert block["mode"] == "full_frame"
         assert block["reason"].startswith("chunked_strategy_conditions_unmet")
         # The slice lane reports its own decline next to the chunked one.
-        assert set(res.quality_metrics) == {"auto_chunk", "execution", "unified_slice_decline"}
+        assert set(res.quality_metrics) == {
+            "auto_chunk",
+            "execution",
+            "full_frame_backends",
+            "route_plan",
+            "unified_slice_decline",
+        }
         assert reasons.find("route", res.quality_metrics["unified_slice_decline"]["code"])
 
     @pytest.mark.parametrize("mode", ["unique", "match_source_cardinality"])
@@ -975,6 +986,7 @@ class TestOffsetsAndFrames:
         edge = SimpleNamespace(parent_table="p", parent_columns=("pk",))
         ctx = _ctx(table="child")
         remap = make_remap_fn(
+            pairing_for(edge),
             edge,  # type: ignore[arg-type]
             {("p", ("pk",)): node},  # type: ignore[dict-item]
             ctx,

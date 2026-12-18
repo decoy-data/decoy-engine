@@ -95,7 +95,8 @@ ORACLE = [
         (),
     ),
     ("redact only", _cfg(_col("a", "redact")), ()),
-    ("faker plain", _cfg(_col("a", "faker")), ()),
+    ("faker plain", _cfg(_col("a", "faker")), (K("t", "a", "faker"),)),
+    ("faker position mode", _cfg(_col("a", "faker", deterministic=False)), ()),
     ("faker deterministic", _cfg(_col("a", "faker", deterministic=True)), (K("t", "a", "faker"),)),
     (
         "allow_collisions counts as deterministic",
@@ -184,7 +185,8 @@ ORACLE = [
     ("relationship with no parent", {"relationships": [{"children": []}]}, ()),
     ("relationship that is not a mapping", {"relationships": ["x"]}, ()),
     *[(f"always keyed {s}", _cfg(_col("a", s)), (K("t", "a", s),)) for s in ALWAYS_KEYED],
-    *[(f"known unkeyed {s}", _cfg(_col("a", s)), ()) for s in KNOWN_UNKEYED],
+    # A bare faker rule is value-keyed by default (its own row above), so it is not in this sweep.
+    *[(f"known unkeyed {s}", _cfg(_col("a", s)), ()) for s in KNOWN_UNKEYED if s != "faker"],
     *[
         (f"deterministic flips {s}", _cfg(_col("a", s, deterministic=True)), (K("t", "a", s),))
         for s in KNOWN_UNKEYED

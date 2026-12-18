@@ -15,14 +15,17 @@ Codes used in S9:
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
+from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
 from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
-from decoy_engine.reasons import Phase, ReasonCode
+from decoy_engine.reasons import Phase, ReasonCode, ReasonContext
 
 
 class StrategyError(ExecutionError):
@@ -31,6 +34,18 @@ class StrategyError(ExecutionError):
     def __init__(self, *, code: str, strategy: str, message: str = "") -> None:
         self.strategy = strategy
         super().__init__(code=code, message=f"strategy={strategy!r}: {message}")
+
+
+def sequential_fit_counts(
+    lower_bound_bytes: int, budget_bytes: int, host_limit_bytes: int
+) -> dict[str, int]:
+    """The three byte figures of a sequential memory verdict, under their registered count keys.
+
+    The one mapping the refusal record and the fit notice share, so the two cannot drift.
+    """
+    return dict(
+        zip(MEMORY_FIT_COUNT_KEYS, (lower_bound_bytes, budget_bytes, host_limit_bytes), strict=True)
+    )
 
 
 def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
@@ -131,6 +146,181 @@ def nonfk_full_frame_capacity_error(
             kill_ceiling_bytes=kill_ceiling_bytes,
             remedy="Run on a machine with more memory, or reduce the table's rows or columns.",
         ),
+    )
+
+
+_BOUNDED_REMEDY = (
+    "Reduce the job size, make it out-of-core-eligible, or force execution_mode='full_frame' "
+    "to override at your own memory risk."
+)
+
+
+def _count(value: int) -> int:
+    """A refusal figure: a real `int` (not a `bool`) that is not negative."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("a capacity figure must be an int")
+    if value < 0:
+        raise ValueError("a capacity figure must not be negative")
+    return value
+
+
+@dataclass(frozen=True)
+class PricedCapacity:
+    """A refusal whose compared figure is known: the estimate, the banded figure, the budget."""
+
+    estimate_bytes: int
+    banded_bytes: int
+    budget_bytes: int
+    host_limit_bytes: int
+    route: Literal["full_frame", "sequential"]
+
+    def __post_init__(self) -> None:
+        for figure in (
+            self.estimate_bytes,
+            self.banded_bytes,
+            self.budget_bytes,
+            self.host_limit_bytes,
+        ):
+            _count(figure)
+        if self.route not in ("full_frame", "sequential"):
+            raise TypeError("a priced capacity names the full_frame or sequential route")
+
+
+@dataclass(frozen=True)
+class RowThresholdCapacity:
+    """A refusal on the largest mask table's row count against the full-frame reject threshold."""
+
+    rows: int
+    threshold_rows: int
+    count_kind: Literal["exact", "estimated"]
+
+    def __post_init__(self) -> None:
+        _count(self.rows)
+        _count(self.threshold_rows)
+        if self.count_kind not in ("exact", "estimated"):
+            raise TypeError("a row count is exact or estimated")
+
+
+@dataclass(frozen=True)
+class UnpricedCapacity:
+    """A refusal with no figure to show: the table cannot be priced before it is read.
+
+    `code` and `basis` are closed sets, so free text cannot enter the message through this case.
+    """
+
+    code: ReasonCode
+    basis: Literal["lazy_transform", "byte_estimate"]
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.code, ReasonCode)
+            or self.code != reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        ):
+            raise TypeError("an unpriced capacity refusal takes a registered, allowed reason code")
+        if self.basis not in ("lazy_transform", "byte_estimate"):
+            raise TypeError("an unpriced capacity refusal names a known basis")
+
+
+CapacityCase = PricedCapacity | RowThresholdCapacity | UnpricedCapacity
+
+
+def _known_reason(value: object) -> str:
+    """A registered reason code, or the fixed `not_admitted`.
+
+    Registry membership is the only trust: a caller of the public physical-plan compiler can pass
+    any lowercase string as a reject code, and that string must never reach the message.
+    """
+    return value if isinstance(value, str) and reasons.is_registered(value) else "not_admitted"
+
+
+def fk_capacity_refusal(
+    case: CapacityCase, *, sequential_reason: str, ooc_code: str | None
+) -> ExecutionError:
+    """The one builder of a linked job's capacity refusal (`fk_full_frame_oom_risk_rejected` and
+    its `_estimated` form); the sentry `test_fk_capacity_raise_uses_factory` keeps every raise here.
+
+    The case type selects the code. The text holds the code's registered summary, integers and
+    registered codes only: no table, column, path or value can reach it. Callers raise the result
+    outside any `except`, so it has no `__cause__` or `__context__`.
+    """
+    reason = _known_reason(sequential_reason)
+    ooc = _known_reason(ooc_code)
+    bounded = f"No bounded route applies (out-of-core: {ooc}; sequential: {reason})."
+    if isinstance(case, UnpricedCapacity):
+        code = case.code
+        if case.basis == "lazy_transform":
+            detail = (
+                "A table that declares transforms is not resident when routing runs (a lazy "
+                "or loader-supplied source; the isolated worker reads relationship sources "
+                f"lazily), so its size cannot be priced. No bounded route applies ({reason}). "
+                "Make the job sequential-eligible, or force execution_mode='full_frame' (or "
+                "isolate=False when running isolated) to override at your own memory risk."
+            )
+        else:
+            detail = (
+                "The memory estimate does not confirm a full-frame fit, and no bounded route "
+                f"applies (out-of-core: {ooc}; sequential: {reason}). {_BOUNDED_REMEDY}"
+            )
+    elif isinstance(case, RowThresholdCapacity):
+        if case.count_kind == "exact":
+            code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+            detail = (
+                f"The largest reported mask-table row count is {case.rows:,} (exact count). The "
+                f"full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} {_BOUNDED_REMEDY}"
+            )
+        else:
+            code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED
+            detail = (
+                f"The largest reported mask-table row count is about {case.rows:,} (estimated "
+                f"count). The full-frame reject threshold is {case.threshold_rows:,} rows. {bounded} "
+                "Convert the source to Parquet for an exact count, or pass an explicit "
+                "execution_mode."
+            )
+    elif isinstance(case, PricedCapacity):
+        if case.route == "sequential":
+            # A strict lower bound, so the text names no band and no bounded route.
+            summary = reasons.get(
+                "runtime", reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
+            ).summary
+            refusal = ExecutionError(
+                code=reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
+                message=(
+                    f"{summary} The lower bound is {case.estimate_bytes} bytes, the budget is "
+                    f"{case.budget_bytes} bytes and the host limit is {case.host_limit_bytes} "
+                    "bytes. Run on a machine with more memory, or reduce the job size."
+                ),
+                _seal=_CAPACITY_SEAL,
+            )
+            # The record is the value-free carrier of the same three figures; a reader never
+            # parses the message. Its phase is `resolve`, as the fit notice's is.
+            counts = sequential_fit_counts(
+                case.estimate_bytes, case.budget_bytes, case.host_limit_bytes
+            )
+            tag_exception(
+                refusal,
+                reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
+                phase=Phase.RESOLVE,
+                context=ReasonContext.build(counts=counts),
+            )
+            return refusal
+        code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
+        detail = (
+            f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
+            f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
+            f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
+        )
+    else:
+        raise TypeError("an unknown capacity case")
+    message = f"{reasons.get(code.namespace, code).summary} {detail}"
+    # One literal registry reference per code, so the producer inventory names each of them.
+    if code == reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED:
+        return ExecutionError(
+            code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
+            message=message,
+            _seal=_CAPACITY_SEAL,
+        )
+    return ExecutionError(
+        code=reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, message=message, _seal=_CAPACITY_SEAL
     )
 
 

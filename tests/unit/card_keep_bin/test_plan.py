@@ -130,13 +130,14 @@ def test_config_only_checks_refuse_too() -> None:
 _CODES = ("fpe_keep_bin_invalid", "fpe_keep_bin_non_fpe_strategy", "fpe_keep_bin_requires_luhn")
 
 
-def test_the_three_codes_are_registered_as_unreleased() -> None:
+def test_the_three_codes_are_registered() -> None:
+    # No `since` check: a release stamps every "unreleased" reason, so pinning it breaks main.
     live = reasons.manifest()
     entries = [
         e for e in live["entries"] if (e["namespace"], e["code"]) in {("plan", c) for c in _CODES}
     ]
     assert sorted(e["code"] for e in entries) == list(_CODES)
-    assert all(e["since"] == "unreleased" and e["owner"] == "PlanCompileError" for e in entries)
+    assert all(e["owner"] == "PlanCompileError" for e in entries)
 
 
 # --- nested children -------------------------------------------------------------------------

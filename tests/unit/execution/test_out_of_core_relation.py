@@ -28,11 +28,14 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._remap_pairing import child_pairing
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
 
 _SEED = b"\x00" * 8
 # The pandas route in these comparisons is keyed by the shared throwaway secret, so the
 # internal helpers (which default to job_seed) are given that same key explicitly.
 _KEY = THROWAWAY_KEY_PROVIDER.mask_key()
+
 _REG = get_default_registry()
 _NS = NamespaceRegistry(bindings=())
 
@@ -231,6 +234,7 @@ def test_child_fail_join_matches_pandas_fk_output(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     assert out.to_pydict() == pandas.outputs["orders"].to_pydict()
 
@@ -270,6 +274,7 @@ def test_run_fk_out_of_core_matches_pandas_outputs(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -277,6 +282,7 @@ def test_run_fk_out_of_core_matches_pandas_outputs(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert out.outputs["customers"].to_pydict() == pandas.outputs["customers"].to_pydict()
@@ -398,6 +404,7 @@ def test_run_fk_out_of_core_sink_writes_interleaved_in_topo_order(tmp_path, monk
         relationship_graph=graph,
         sink=RecordingSink(),
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert events == [
@@ -422,6 +429,7 @@ def test_run_fk_out_of_core_sink_output_matches_in_memory_output(tmp_path) -> No
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work-mem",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     run_fk_out_of_core(
         plan,
@@ -431,6 +439,7 @@ def test_run_fk_out_of_core_sink_output_matches_in_memory_output(tmp_path) -> No
         relationship_graph=graph,
         sink=ParquetTransactionalSink(target),
         temp_dir=tmp_path / "work-sink",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     for table_name in ("customers", "orders", "line_items"):
@@ -542,6 +551,7 @@ def test_run_fk_out_of_core_chain_matches_pandas(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -549,6 +559,7 @@ def test_run_fk_out_of_core_chain_matches_pandas(tmp_path) -> None:
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert {name: table.to_pydict() for name, table in out.outputs.items()} == {
@@ -757,6 +768,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         temp_dir=tmp_path / "work",
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     pandas = PandasExecutionAdapter().run(
         plan,
@@ -764,6 +776,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
         registry=_REG,
         relationship_graph=graph,
         namespace_registry=_NS,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert {name: table.to_pydict() for name, table in out.outputs.items()} == {
@@ -771,7 +784,7 @@ def test_run_fk_out_of_core_composite_fk_matches_pandas(tmp_path, policy: Orphan
     }
     if policy is OrphanPolicy.WARN:
         # DE-03: the composite child carries undeclared payload columns, so the
-        # pre-GA warn default adds an `undeclared_output_columns` warning that is
+        # explicit warn policy adds an `undeclared_output_columns` warning that is
         # orthogonal to the orphan-policy parity this test pins -- filter it out.
         orphan_warnings = [w for w in out.warnings if w.code != "undeclared_output_columns"]
         assert len(orphan_warnings) == 1
@@ -1217,7 +1230,7 @@ def _decimal_passthrough_plan() -> Any:
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
     tmp_path, policy: OrphanPolicy
@@ -1265,7 +1278,7 @@ def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,
@@ -1291,7 +1304,7 @@ def test_child_fk_join_normalizes_decimal_parent_against_numeric_child(
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_fractional_float_parent_matches_fractional_decimal_child(
     tmp_path, policy: OrphanPolicy
@@ -1339,7 +1352,7 @@ def test_child_fk_join_fractional_float_parent_matches_fractional_decimal_child(
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,
@@ -1398,7 +1411,7 @@ def test_child_fk_join_decimal_parent_does_not_over_normalize_distinct_keys(tmp_
 
 @pytest.mark.parametrize(
     "policy",
-    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE, OrphanPolicy.REMAP],
+    [OrphanPolicy.FAIL, OrphanPolicy.WARN, OrphanPolicy.PRESERVE],  # REMAP refuses this pair
 )
 def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPolicy) -> None:
     """Codex round-4 Finding A regression test.
@@ -1435,7 +1448,7 @@ def test_child_fk_join_bool_parent_matches_int_child(tmp_path, policy: OrphanPol
     )
     remap_values = None
     if policy is OrphanPolicy.REMAP:
-        remap_values = _batch_join_mod._remap_values(plan, edge, child)
+        remap_values = _batch_join_mod._remap_values(child_pairing(edge, child), plan, edge, child)
     out, warnings = mask_child_fk(
         child=child,
         edge=edge,

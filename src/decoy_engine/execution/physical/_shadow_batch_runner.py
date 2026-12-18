@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.execution._runner import in_work_order
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
@@ -58,7 +59,11 @@ from decoy_engine.execution.physical._shadow_operators import (
 from decoy_engine.execution.physical._shadow_result import ShadowRunResult
 from decoy_engine.execution.physical._shadow_snapshot import ShadowSnapshot
 from decoy_engine.generation.pool import PoolBuilder, PoolCache, ValuePool
-from decoy_engine.generation.pool._identity import PoolIdentity, resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import (
+    PoolIdentity,
+    pool_namespace,
+    resolve_faker_pool_identity,
+)
 from decoy_engine.instrumentation.timing import timed_strategy
 
 if TYPE_CHECKING:
@@ -303,12 +308,15 @@ def _resolve_pool(
             "caller must build the context via from_key_provider so job_seed is set."
         )
     builder = PoolBuilder(coordinator.registry)
-    pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+    built_under = pool_namespace(params.namespace, deterministic=not params.positional)
+    pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
         builder=builder,
         provider=binding.pool_binding.provider,
         plan_pool_size=binding.pool_binding.plan_pool_size,
-        namespace=params.namespace,
+        namespace=built_under,
         job_seed=coordinator.ctx.job_seed,
+        key_box=OpaqueBox(coordinator.ctx.mask_key),
+        deterministic=not params.positional,
         cfg=dict(binding.resolved_config),
     )
     pool: ValuePool
@@ -325,10 +333,10 @@ def _resolve_pool(
                 built = builder.build(
                     provider=binding.pool_binding.provider,
                     size=pool_size,
-                    job_seed=coordinator.ctx.job_seed,
+                    job_seed=build_box.item(0),
                     locale=locale,
                     config=build_config,
-                    namespace=params.namespace,
+                    namespace=built_under,
                 )
                 pool_cache.put(built)
             except Exception as exc:

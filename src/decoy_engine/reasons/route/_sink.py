@@ -6,8 +6,8 @@ from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 
 __all__ = [
+    "DISPATCHER_OFF",
     "FIDELITY_REPORT",
-    "LEGACY_LANE",
     "NO_SINK",
     "POST_SCAN_INTEGRITY",
     "POST_VALIDATION",
@@ -22,7 +22,11 @@ _d = _catalog.route("decoy_engine.execution._chunked_output_sink")
 
 NO_SINK = _d("no_sink", "No output sink was supplied, so the output stays resident.")
 SINK_NOT_STREAMING = _d("sink_not_streaming", "The output sink cannot accept streamed batches.")
-LEGACY_LANE = _d("legacy_lane", "The legacy chunked lane keeps its output resident.")
+DISPATCHER_OFF = _d(
+    "dispatcher_off",
+    "The chunked dispatcher is turned off, so the output stays resident.",
+    since="1.44.0",
+)
 SPLIT_FULL_FRAME_PRESENT = _d(
     "split_full_frame_present",
     "A multi-table split keeps a full-frame table, so output stays resident.",

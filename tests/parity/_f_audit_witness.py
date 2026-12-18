@@ -289,6 +289,7 @@ class DeterministicIndexSpy:
         real_det = PoolSampler._deterministic
         real_compiled = _sampler.compiled_index_kernel
         real_reference = _sampler.reference_index_kernel
+        real_faker_reference = _sampler._faker_reference_kernel
 
         def indices(*a: Any, **kw: Any) -> Any:
             spy._hit("index_entries")
@@ -304,6 +305,9 @@ class DeterministicIndexSpy:
 
         def reference() -> Any:
             return _CountingKernel(real_reference(), spy._count_reference)
+
+        def faker_reference() -> Any:
+            return _CountingKernel(real_faker_reference(), spy._count_reference)
 
         if self.generation_only:
             real_run = _plan_entry.run_generation
@@ -321,6 +325,7 @@ class DeterministicIndexSpy:
         mp.setattr(PoolSampler, "_deterministic", deterministic)
         mp.setattr(_sampler, "compiled_index_kernel", compiled)
         mp.setattr(_sampler, "reference_index_kernel", reference)
+        mp.setattr(_sampler, "_faker_reference_kernel", faker_reference)
         return self
 
     def _count_compiled(self) -> None:

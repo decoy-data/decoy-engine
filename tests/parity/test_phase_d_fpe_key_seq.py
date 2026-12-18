@@ -705,10 +705,11 @@ def test_a_lossy_operator_key_is_declined_but_its_payload_column_stays_native(
     ]
     assert "reason" not in payload_entries[0]
     declined = [e for e in entries if e["column"] == "k"]
-    assert {(e["table"], e["path"], e["executed_backend"]) for e in declined} == {
-        ("A", "fk_key_declined", "python_scalar"),
-        ("B", "fk_key_declined", "python_scalar"),
+    assert {(e["table"], e["path"]) for e in declined} == {
+        ("A", "fk_key_declined"),
+        ("B", "fk_key_declined"),
     }
+    assert all("executed_backend" not in e for e in declined)
     # B3: the reason carries the strategy, the column and the Arrow type, and no data.
     pattern = re.compile(rf"^{REASON_KEY_NOT_INJECTIVE}:{op}:k:string$")
     assert all(pattern.fullmatch(e["reason"]) for e in declined)

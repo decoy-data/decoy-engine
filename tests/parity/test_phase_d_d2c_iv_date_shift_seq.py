@@ -376,7 +376,7 @@ def test_an_all_preserved_column_makes_no_kernel_call_and_records_the_count(
     _assert_same_outcome(native, python, tmp_path)
     [entry] = _entries(native)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert entry["preserved_rows"] == 5
     assert native.outputs["P"].column("d").to_pylist() == cells
 
@@ -486,7 +486,7 @@ def test_an_all_null_column_makes_no_kernel_call_and_reports_no_error(
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == [] and result.row_errors == ()
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -498,7 +498,7 @@ def test_an_all_unparseable_column_reports_none_and_still_reports_its_row_errors
     _assert_same_outcome(native, python, tmp_path)
     [entry] = _entries(native)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == NO_CALLS
+    assert "executed_backend" not in entry and entry["reason"] == NO_CALLS
     assert [e.row_index for e in native.row_errors] == [0, 1, 2, 4]
 
 
@@ -520,7 +520,7 @@ def test_an_empty_selection_records_a_no_rows_entry(monkeypatch: pytest.MonkeyPa
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 

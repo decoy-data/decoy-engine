@@ -12,6 +12,7 @@ from decoy_engine import reasons
 # keep its own copy that drifts when an engine route adds a refusal.
 CAPACITY_REASON_CODES: frozenset[str] = frozenset(
     {
+        reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
         reasons.runtime.GENERATION_BUDGET_EXCEEDED,
         reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED,
         reasons.runtime.OUT_OF_CORE_INSUFFICIENT_MEMORY,
@@ -24,6 +25,13 @@ CAPACITY_REASON_CODES: frozenset[str] = frozenset(
         reasons.decoy.PROCESS_OUT_OF_MEMORY,
     }
 )
+
+# The memory verdict of a linked job on the sequential route, defined once: the refusal code, the
+# unverified-fit notice code, and the registered count keys both records carry, in display order.
+# Producers (`execution`), the route table and the typed output renderer all read these.
+SEQUENTIAL_FIT_REFUSED: Final = reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
+SEQUENTIAL_FIT_UNVERIFIED: Final = reasons.route.FK_SEQUENTIAL_FIT_UNVERIFIED
+MEMORY_FIT_COUNT_KEYS: Final = ("lower_bound_bytes", "budget_bytes", "host_limit_bytes")
 
 # Every other registered code whose name says memory, budget, capacity or OOM, with the reason it
 # is not a capacity verdict. A test walks the registry so a new such code must land in one set.

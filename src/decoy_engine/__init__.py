@@ -105,6 +105,7 @@ from decoy_engine.execution import (
     classify_table_kinds,
     estimate_job,
     estimate_job_capacity,
+    explain_pipeline,
     run_pipeline,
     select_execution_adapter,
 )
@@ -117,7 +118,7 @@ from decoy_engine.execution.native._companion_status import (
     native_companion_status,
 )
 from decoy_engine.execution.out_of_core import resolve_conservative_ooc_budget_bytes
-from decoy_engine.execution.pipeline import detect_usable_cpus, route_summary
+from decoy_engine.execution.pipeline import RunTuning, detect_usable_cpus, route_summary
 from decoy_engine.fileaccess import (
     FileAccess,
     FileAccessDenied,
@@ -364,6 +365,7 @@ __all__ = [
     "RouteEvent",
     "RunResult",
     "RunResultRead",
+    "RunTuning",
     "ScanDeclaration",
     "ScanSet",
     "ScanSetCore",
@@ -409,6 +411,7 @@ __all__ = [
     "distribution_snapshot_document",
     "estimate_job",
     "estimate_job_capacity",
+    "explain_pipeline",
     "generated_table_to_pandas",
     "get_default_registry",
     "is_valid_pipeline_name",

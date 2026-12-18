@@ -19,6 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution._operator_registry import ARROW_PYTHON, RUST_COMPANION
 from decoy_engine.execution.native._companion_status import native_companion_status
 from tests.native._r1b_support import (
     SIBLING,
@@ -166,6 +167,8 @@ def test_ran_signal_matrix(operator: str, source: str) -> None:
     assert unified.compiled_kernel_executed is expected, "unified evidence"
     assert unified.executed is True
 
-    _, chunked, idle = run_chunked(compiled, None, index_kernel, raw_hex_kernel)
+    _, chunked, backends = run_chunked(compiled, None, index_kernel, raw_hex_kernel)
     assert chunked.compiled_kernel_executed is expected, "chunked evidence"
-    assert idle == (set() if expected else {TARGET}), "chunked kernel_idle"
+    # A kernel that made no compiled call ran Arrow work in Python; no rows means nothing ran.
+    idle_backend = ARROW_PYTHON if values else None
+    assert backends.get(TARGET) == (RUST_COMPANION if expected else idle_backend), "chunked backend"

@@ -22,6 +22,7 @@ from decoy_engine.execution._chunked_input import fixed_schema_chunks_from_resid
 from decoy_engine.execution._faker_degenerate_pin import pin_degenerate_to_string
 from decoy_engine.execution.native import _chunked_entry
 from decoy_engine.providers_v2 import get_default_registry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -54,7 +55,7 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 DET_ADMITTED = [*SIGNED, *UNSIGNED, pa.bool_()]
-GS = {"unconfigured_column_policy": "warn"}
+GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
 
 
 @contextmanager
@@ -353,6 +354,7 @@ def test_a_computed_draw_never_builds_a_pool_in_the_chunked_preflight(
 
     from decoy_engine.execution.native import _chunk_masking
     from decoy_engine.generation.pool import PoolCache
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
     from tests.unit.execution.strategies.test_faker_computed_routes import _column, _seed
 
     def no_pool(*_a: Any, **_k: Any) -> Any:
@@ -360,7 +362,7 @@ def test_a_computed_draw_never_builds_a_pool_in_the_chunked_preflight(
 
     monkeypatch.setattr(_chunk_masking.PoolBuilder, "build", no_pool)
     seed = _seed(provider, config, deterministic=deterministic)
-    table_seed = SimpleNamespace(per_column=[("f", seed)])
+    table_seed = SimpleNamespace(per_column=[("f", seed)], per_group=[])
     state = SimpleNamespace(
         first=pa.table({"f": pa.array([1, 2], pa.int64())}),
         plan=SimpleNamespace(
@@ -368,6 +370,7 @@ def test_a_computed_draw_never_builds_a_pool_in_the_chunked_preflight(
         ),
         pool_cache=PoolCache(),
         registry=None,
+        key_provider=THROWAWAY_KEY_PROVIDER,
     )
     cfg = {
         "tables": [

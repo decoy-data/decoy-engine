@@ -41,7 +41,9 @@ def _generate_config(seed: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _mask_config(seed: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
+def _mask_config(seed: dict[str, Any], tmp_path: Path, *, position: bool = False) -> dict[str, Any]:
+    """`position` writes `deterministic: false` on the faker rule. The output comparison leaves
+    it omitted, so E3 checks the default; the config-hash baseline pins the position mode."""
     (tmp_path / "p.csv").write_text("id,n,c,s\n1,a,x,u\n2,b,y,v\n3,a,z,w\n", encoding="utf-8")
     return {
         "version": 2,
@@ -59,7 +61,12 @@ def _mask_config(seed: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
                 "name": "people",
                 "columns": [
                     {"name": "id", "strategy": "passthrough"},
-                    {"name": "n", "strategy": "faker", "provider": "person_first_name"},
+                    {
+                        "name": "n",
+                        "strategy": "faker",
+                        "provider": "person_first_name",
+                        **({"deterministic": False} if position else {}),
+                    },
                     {
                         "name": "c",
                         "strategy": "categorical",
@@ -153,7 +160,9 @@ def test_omitted_seed_hashes_as_seed_zero(tmp_path: Path) -> None:
     from decoy_engine import pipeline_config_hash
 
     def h(seed: dict[str, Any]) -> str:
-        dump = PipelineConfig.model_validate(_mask_config(seed, tmp_path)).model_dump()
+        dump = PipelineConfig.model_validate(
+            _mask_config(seed, tmp_path, position=True)
+        ).model_dump()
         return pipeline_config_hash(dump)
 
     assert h({}) == h({"seed": 0}) == h({"seed": None})

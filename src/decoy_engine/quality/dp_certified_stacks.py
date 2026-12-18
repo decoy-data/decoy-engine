@@ -10,11 +10,24 @@ certified manifest"). `dp_provenance._CERTIFIED_STACKS` keys these sets by the c
 from __future__ import annotations
 
 CERTIFIED_ROWS: dict[str, frozenset[str]] = {
+    "3.12.16.final": frozenset(
+        {
+            # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
+            # --extra cloud`, Python 3.12.16). Re-pin from a fresh sync (installed_distribution_set,
+            # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "f16d90e0e4e24ccbd08c68f7d5ff8e7492ca8afe33fecdf863ece930769840f5",
+            # decoy-cli pristine RUNTIME profile: the release bundle on CPython 3.12.16. No row yet:
+            # the bundle row is stamped later, from the CLI runtime lock at a CLI release commit.
+        }
+    ),
     "3.10.20.final": frozenset(
         {
             # decoy-engine dev/CI profile (`uv sync --frozen --extra dev --extra lint --extra vault
             # --extra cloud`, Python 3.10.20). Re-pin from a fresh sync (installed_distribution_set,
             # compute_lock_fingerprint). A stamp moves only the engine version; old snapshots stay.
+            "88026d1f7ca62aaed3f22e01ad3b161a2df379cfefb92ae37952e73511dc2a85",
+            "a22aeac1b1730ecc2a69c9a7e000ef03b5a1b8cc6e22d5e7dfab24053e90c851",
+            "7c54474978fdc2b163dcce70864736e51aa2e6720e9cecf5f92f4767be602c77",
             "cd275c1ab5df8dec6c6875674ff3f054d09b8c6398bbe6652c7af4d9047447fd",
             "d8b1e3dd2c7e9163d0c483a839c8aa6863a0c43f1c2166e3ccbd66ca4210b6ef",
             "ad6812101e75cc604c63e7817655fa7994b454399aa91f3fd0e1e44b53a12ae1",
@@ -53,9 +66,14 @@ CERTIFIED_ROWS: dict[str, frozenset[str]] = {
             "502037cad62e1e645a666eb088b0bc9f69fec82d2ac980b0c2d52a2cc707a7f1",
             "c12baeadc1c64e00df81c3d359ec58eaeef24a7d62a02c2d31098c37bfaa5241",
             "f9708482fe4f95139ce9a1272f0110b38b8de83e8d2a567cca5b5f7c1f1ad2bf",
+            # unicodedata2 17.0.1 lock (KEY-ONE E3), engine 0.28.16.
+            "ec701b76a1c985e54335a54e3f0fc5250b617198caed8b842f6a8b1dfdf3190b",
             # decoy-cli pristine RUNTIME profile: engine + CLI (typer/rich/duckdb) + the DP closure, no dev
             # tooling, pinned in the CLI repo's requirements-certified.txt (reproduce: `--no-dev` install on
             # 3.10.20, then cert_smoke.py). All stay, newest first; 0.28.0 lacks joserfc.
+            "e5f853ce49cb1940bfaa716f15e28c1e4164a4839af11a2709d82d0897694c0f",
+            "0f6266e4afa9c05f426e230ab3dd6eefb332b27e67fc6962d9d91938d284da89",
+            "86b55a57119ea10f3cc8f0e34d15adc81a126e687adb9b6339d2fe321e45260e",
             "3ae8fbfa54d4e95d55b87ebad3f3ed9ad878c2bdcb807c6791d05894a75cfe78",
             "a43e8b218ac949759aac1c1a33756c0e723428b4516e99965e560a2c57db23af",
             "a616d5545e429500dd0307af0816054dc6b865eb01df1ba45bb07ccc5077fdfd",

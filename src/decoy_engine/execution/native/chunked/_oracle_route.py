@@ -12,7 +12,12 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine.execution import _chunked, _chunked_oracle
-from decoy_engine.execution.native._chunked_evidence import ColumnPlan, chunk_route_evidence
+from decoy_engine.execution.native._chunk_masking import state_key_box
+from decoy_engine.execution.native._chunked_evidence import (
+    ColumnPlan,
+    ObservedBackends,
+    chunk_route_evidence,
+)
 from decoy_engine.execution.native._chunked_oracle_rows import _oracle_preserved_rows
 from decoy_engine.execution.native._chunked_schema_rule import SchemaRule, normalize_chunk
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
@@ -33,7 +38,11 @@ def _oracle_route(
 ) -> Iterator[pa.Table]:
     # Eager, like the oracle's own preflight: a provider failure surfaces now.
     _chunked._warm_faker_pools(
-        state.plan, table=table, registry=state.registry, pool_cache=state.pool_cache
+        state.plan,
+        table=table,
+        registry=state.registry,
+        pool_cache=state.pool_cache,
+        key_box=state_key_box(state),
     )
     if rule is None:
         return _chunked_oracle._oracle_masked(
@@ -61,6 +70,7 @@ def _oracle_route(
                 decline_records=decision.decline_records,
                 columns=columns,
                 elapsed_ms=elapsed,
+                observed=ObservedBackends.from_result(result, table),
                 pandas_read_passthrough=read_passthrough,
                 preserved_rows=_oracle_preserved_rows(result.quality_metrics),
             )

@@ -20,11 +20,11 @@
   },
   "scripts/fk_memory_probe.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
-   "max": 1046
+   "max": 1026
   },
   "scripts/gen_proof_manifest.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
-   "max": 1229
+   "max": 1224
   },
   "scripts/native-baseline/bench_c1_oracle.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
@@ -72,7 +72,7 @@
   },
   "src/decoy_engine/execution/native/_requirements.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",
-   "max": 677
+   "max": 646
   },
   "src/decoy_engine/execution/out_of_core/_budget.py": {
    "reason": "initial X0a inventory of test_module_size.py; existing entry, reviewed by its own sentry",

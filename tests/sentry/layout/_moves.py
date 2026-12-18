@@ -16,9 +16,27 @@ from __future__ import annotations
 import ast
 import copy
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Protocol
+
+
+class Shape(Protocol):
+    """The key table row the move rules read: field letters, allowed prefixes and the path root."""
+
+    @property
+    def fields(self) -> str: ...
+
+    @property
+    def prefixes(self) -> Collection[str]: ...
+
+    @property
+    def root(self) -> str: ...
+
+
+class ReadError(Exception):
+    """A reader passed to ``prove`` could not read; ``prove`` then proves nothing."""
+
 
 Reader = Callable[[str], "str | None"]
 Renames = Callable[[], Mapping[str, str]]
@@ -54,7 +72,7 @@ def _path_ok(text: str) -> bool:
     )
 
 
-def parse_key(key: str, shape: Any) -> Parsed | None:
+def parse_key(key: str, shape: Shape) -> Parsed | None:
     """Split ``key`` by ``shape.fields`` (letters: P prefix, F file, Q qualname, N qualname or
     ``None``, B bound part, M dotted module, D ``dotted.module.func``); ``None`` when malformed."""
     fields = shape.fields
@@ -186,7 +204,7 @@ def locate(p: Parsed, root: str, load: Reader) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-def renamed_pair(old: Parsed, new: Parsed, shape: Any, renames: Mapping[str, str]) -> bool:
+def renamed_pair(old: Parsed, new: Parsed, shape: Shape, renames: Mapping[str, str]) -> bool:
     """True when git reports exactly this old path renamed to this new path."""
     return old.file != new.file and renames.get(shape.root + old.file) == shape.root + new.file
 
@@ -194,7 +212,7 @@ def renamed_pair(old: Parsed, new: Parsed, shape: Any, renames: Mapping[str, str
 def prove(
     old: Parsed,
     new: Parsed,
-    shape: Any,
+    shape: Shape,
     read_base: Reader,
     read_head: Reader,
     renames: Renames,
@@ -231,12 +249,12 @@ def prove(
         at_head = read_head(old_path)
         if at_head is not None and qualname_nodes(ast.parse(at_head), old.qualname):
             return None
-    except Exception:
+    except (ReadError, SyntaxError, ValueError, RecursionError):
         return None
     return "same def, old site gone" if strict else "old site gone"
 
 
-def _pair(old: Parsed, new: Parsed, shape: Any, renames: Renames) -> bool:
+def _pair(old: Parsed, new: Parsed, shape: Shape, renames: Renames) -> bool:
     if (old.prefix, old.bound, old.dotted) != (new.prefix, new.bound, new.dotted):
         return False
     if not old.qualname and not new.qualname:
@@ -249,7 +267,7 @@ def _pair(old: Parsed, new: Parsed, shape: Any, renames: Renames) -> bool:
 def infer_moves(
     lost: Mapping[str, object],
     grown: Mapping[str, object],
-    shape: Any,
+    shape: Shape,
     renames: Renames,
     proves: Callable[[Parsed, Parsed], str | None],
 ) -> tuple[list[Move], list[str]]:

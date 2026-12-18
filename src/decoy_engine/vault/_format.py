@@ -32,6 +32,7 @@ from decoy_engine._canonical import (
 from decoy_engine.determinism import SEED_PROTOCOL_VERSION, derive
 from decoy_engine.errors import DecoyError
 from decoy_engine.internal.crypto import KEY_CHECK_PATTERN
+from decoy_engine.io.parquet_memory import read_parquet_bytes
 from decoy_engine.keyprovider import KEY_VERSION_PATTERN, is_key_version_label
 
 VAULT_FORMAT_VERSION = "decoy-vault/v3"
@@ -263,14 +264,8 @@ def _encode_rows(rows: list[tuple[str, str, str]]) -> bytes:
 
 def _decode_rows(payload: bytes) -> list[tuple[str, str, str]] | None:
     """The rows of one segment; None when it is not a table of the vault schema without nulls."""
-    import pyarrow.parquet as pq
-
     try:
-        # use_threads=False: the default reader pool holds a reference to `payload`'s Python buffer
-        # on an Arrow worker thread, and releasing it there at interpreter exit takes the GIL on a
-        # dying thread and aborts the process (SIGABRT after complete output). With no worker, the
-        # buffer is only ever released on the calling thread. Segments are small, so nothing is lost.
-        chunk = pq.read_table(pa.BufferReader(payload), use_threads=False)
+        chunk = read_parquet_bytes(payload)
         if chunk.schema.equals(_SCHEMA) and not any(c.null_count for c in chunk.columns):
             return [
                 (str(ns), str(masked), str(source))

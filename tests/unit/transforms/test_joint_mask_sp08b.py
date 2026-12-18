@@ -27,6 +27,7 @@ from decoy_engine.transforms.joint_mask import (
     apply_joint_mask,
     validate_joint_mask_config,
 )
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 
 _JOB_SEED = b"\xde\xca\xfe" + b"\x00" * 29
 
@@ -362,12 +363,14 @@ class TestJointMaskSP08bIntegration:
             source_data[col] = ["placeholder"] * 3
         src = pa.table(source_data)
 
-        result = PandasExecutionAdapter().run_single(
+        # `run_single` takes no policy, so go through `run` with the one table the plan names.
+        result = PandasExecutionAdapter().run(
             plan,
-            src,
+            {"t": src},
             registry=get_default_registry(),
             relationship_graph=RelationshipGraph(edges=(), ordering=()),
             namespace_registry=NamespaceRegistry(bindings=()),
+            unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
         )
         out_col = result.output.column(primary_col).to_pylist()
         assert all(v != "placeholder" for v in out_col), (

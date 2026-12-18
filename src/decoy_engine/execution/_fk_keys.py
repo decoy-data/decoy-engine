@@ -61,6 +61,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
     _decimal_join_token,
+    fk_child_keys,
     fk_join_key,
     fk_join_key_tuple,
     fk_key_value,
@@ -68,6 +69,11 @@ from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for eve
 from decoy_engine.internal.pandas_compat import (
     exact_int_types_mapper,
     table_to_pandas_exact_ints,
+)
+from decoy_engine.internal.remap_pairing import (
+    RemapPairing,
+    remap_key_classes,
+    remap_pairing_of,
 )
 
 if TYPE_CHECKING:
@@ -87,6 +93,7 @@ if TYPE_CHECKING:
 # (tests/parity/SEMANTIC_DIFFERENCES.md, test_out_of_core_fk_parity.py) for a
 # cosmetic rename.
 FK_KEY_DTYPE_UNSUPPORTED_CODE: Final = reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED
+
 
 # pyarrow's safe cast rejects (and this module's own round-trip check treats
 # as lossy) any int64 -> float64 conversion for a magnitude outside this
@@ -333,14 +340,13 @@ class LosslessInts:
     def for_table(self, table: str, source: pa.Table | None = None) -> set[str]:
         """The columns of `table` to pass to `to_pandas_fk_safe`. Without `source` every
         `when:`-read column is included (a superset: naming a non-integer column is harmless)."""
-        cols = set(self.exact.get(table, ()))
-        names = self.when_read.get(table, frozenset())
         if source is None:
-            return cols | set(names)
+            return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
         schema = source.schema
+        cols = set(self.exact.get(table, ()))
         return cols | {
             n
-            for n in names
+            for n in self.when_read.get(table, frozenset())
             if n in schema.names
             and pa.types.is_integer(schema.field(n).type)
             and source.column(n).null_count > 0
@@ -477,23 +483,13 @@ def to_pandas_fk_safe(
     )
 
 
-def _rebuilds_with_source_type(arrow_type: pa.DataType) -> bool:
-    """The nested types a Parquet source can hold and `pa.array(..., type=...)` rebuilds exactly
-    from pandas cells. List views and unions are left out: Parquet cannot store them."""
-    return bool(
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-        or pa.types.is_struct(arrow_type)
-        or pa.types.is_map(arrow_type)
-    )
-
-
 __all__ = [
     "FK_KEY_DTYPE_UNSUPPORTED_CODE",
     "NULL_FK_KEY",
     "LosslessInts",
+    "RemapPairing",
     "fk_all_null_array",
+    "fk_child_keys",
     "fk_columns_for_table",
     "fk_join_key",
     "fk_join_key_tuple",
@@ -502,5 +498,7 @@ __all__ = [
     "lossless_fk_int_values",
     "lossless_int_columns",
     "lossless_int_columns_from_config",
+    "remap_key_classes",
+    "remap_pairing_of",
     "to_pandas_fk_safe",
 ]

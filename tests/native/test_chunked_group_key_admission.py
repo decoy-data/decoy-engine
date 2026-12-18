@@ -42,7 +42,11 @@ from decoy_engine.execution.native._real_type_admission import real_type_rejecti
 from decoy_engine.execution.native._requirements import CHUNKED_ROUTE_VETOED_STRATEGIES
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import declared_schema
+from tests._declared_schema import (
+    UNDECLARED_ON_PURPOSE,
+    UNDECLARED_ON_PURPOSE_SETTINGS,
+    declared_schema,
+)
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
     run_mask_pipeline_chunked_below_gate,
@@ -283,7 +287,9 @@ def test_a_sibling_masked_by_another_group_key_declines_with_the_masked_reason()
 
 
 def test_a_self_anchor_declines_with_its_own_distinct_reason(tmp_path: Path) -> None:
-    config = make_config([gk_col(group_by=TARGET), passthrough("p")])
+    config = make_config(
+        [gk_col(group_by=TARGET), passthrough("p")], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
+    )
     table = _table(["a", "b", "a", "c", "b"])
     table = table.set_column(1, TARGET, pa.array(["u", "v", "u", "w", "v"], pa.string()))
     chunks = split(table, 2)
@@ -523,7 +529,7 @@ def test_preflight_carries_the_raw_hex_kernel_only_for_an_admitted_group_key() -
             table=TABLE,
             engine_version=ENGINE_VERSION,
             first_schema=table.schema,
-            unconfigured_policy="warn",
+            unconfigured_policy=UNDECLARED_ON_PURPOSE,
             registry=get_default_registry(),
             siblings=NO_SOURCES,
         )
@@ -600,11 +606,8 @@ def test_an_empty_chunk_is_branch_counted_but_reports_idle(monkeypatch: pytest.M
     assert calls == [0]
     col = _agg(run)[TARGET]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == "arrow_python"
-    assert (
-        run.sink[0].quality_metrics["chunked_route"]["columns"][1]["executed_backend"]
-        == "arrow_python"
-    )
+    assert "executed_backend" not in col, "a zero-row chunk observed no work"
+    assert "executed_backend" not in run.sink[0].quality_metrics["chunked_route"]["columns"][1]
 
 
 @NEEDS_COMPANION
@@ -615,9 +618,9 @@ def test_an_empty_chunk_between_valued_chunks_keeps_the_column_on_the_companion(
     assert ev.kernel_calls["group_key"] == 3 and ev.compiled_kernel_executed is True
     assert _agg(run)[TARGET]["executed_backend"] == "rust_companion"
     per_chunk = [
-        c.quality_metrics["chunked_route"]["columns"][1]["executed_backend"] for c in run.sink
+        c.quality_metrics["chunked_route"]["columns"][1].get("executed_backend") for c in run.sink
     ]
-    assert per_chunk == ["rust_companion", "arrow_python", "rust_companion"]
+    assert per_chunk == ["rust_companion", None, "rust_companion"]  # a zero-row chunk records none
 
 
 @NEEDS_COMPANION

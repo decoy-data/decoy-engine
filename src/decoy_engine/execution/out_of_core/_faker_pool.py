@@ -26,10 +26,11 @@ bounded by the pool size.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
 from decoy_engine.generation.pool._builder import PoolBuilder
@@ -72,6 +73,9 @@ class PreparedFakerPool:
     namespace: str | None
     pool_size: int
     identity: PoolIdentity
+    # The seed the pool builds from (the mask key's pool-build derivation for a value-keyed
+    # column, `job_seed` otherwise). A secret: kept out of every repr.
+    build_box: OpaqueBox = field(repr=False)
 
 
 class OocFakerPoolContext:
@@ -80,7 +84,8 @@ class OocFakerPoolContext:
     One instance per out-of-core run. State (the cache, the reservation ledger,
     the build count) is instance-local, so two runs never share pools and a
     run's pools are released when the context is closed. Pool construction is
-    seeded by ``job_seed`` through ``PoolBuilder``; deterministic SELECTION from
+    seeded through ``PoolBuilder`` by the build seed ``resolve_faker_pool_identity`` returns (the mask
+    key's pool-build derivation for a value-keyed column, ``job_seed`` otherwise); deterministic SELECTION from
     the pool (keyed by the mask key) is a later slice's concern and does not live
     here, matching the build/sample split the oracle already draws.
     """
@@ -90,6 +95,7 @@ class OocFakerPoolContext:
         *,
         registry: ProviderRegistry,
         job_seed: bytes,
+        key_box: OpaqueBox,
         max_pool_bytes: int,
         builder: PoolBuilder | None = None,
     ) -> None:
@@ -101,6 +107,7 @@ class OocFakerPoolContext:
                 )
             self._registry = registry
             self._job_seed = job_seed
+            self._key_box = key_box
             self._max_pool_bytes = max_pool_bytes
             # Reuse the builder the identity split expects; default to one bound to
             # this run's registry so a rebound provider can never alias another
@@ -125,6 +132,7 @@ class OocFakerPoolContext:
         *,
         provider: str,
         namespace: str | None,
+        deterministic: bool,
         cfg: dict[str, Any],
         plan_pool_size: int | None = None,
     ) -> PreparedFakerPool:
@@ -134,12 +142,14 @@ class OocFakerPoolContext:
         ``PoolBuilder.identity_for``, not ``build``). A non-positive resolved
         pool size is refused up front with a caller-visible code.
         """
-        pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+        pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
             builder=self._builder,
             provider=provider,
             plan_pool_size=plan_pool_size,
             namespace=namespace,
             job_seed=self._job_seed,
+            key_box=self._key_box,
+            deterministic=deterministic,
             cfg=cfg,
         )
         if pool_size <= 0:
@@ -157,6 +167,7 @@ class OocFakerPoolContext:
             namespace=namespace,
             pool_size=pool_size,
             identity=identity,
+            build_box=build_box,
         )
 
     def _check_fits(self, reservation: int) -> None:
@@ -206,7 +217,7 @@ class OocFakerPoolContext:
         pool = self._builder.build(
             prepared.provider,
             size=prepared.pool_size,
-            job_seed=self._job_seed,
+            job_seed=prepared.build_box.item(0),
             locale=prepared.locale,
             config=prepared.build_config,
             namespace=prepared.namespace,

@@ -113,11 +113,12 @@ def test_r1_lazy_source_to_table_missing_and_malformed() -> None:
     exc = _raises(LazySource(Path("bad.parquet")).to_table)
     assert isinstance(exc, pa.ArrowInvalid)
     # Recorded from unmodified origin/main a6e5c252 under the lock (pyarrow 24.0.0), which wraps
-    # the open failure in a dataset-creation prefix. The strict policy never shows this text
-    # (test_policy_errors: the pyarrow 24 shape is a read error naming only the position).
-    assert _text(exc) == (
-        "Error creating dataset. Could not read schema from 'bad.parquet'. Is this a 'parquet' "
-        "file?: Could not open Parquet input source 'bad.parquet': Parquet file size is 1 bytes, "
+    # the open failure in a dataset-creation prefix; pyarrow 26 reports the open failure alone.
+    # The prefix is pyarrow's wording, so only the part that names the file and its size is pinned
+    # (PF-1). The strict policy never shows this text (test_policy_errors: the pyarrow 24 shape is
+    # a read error naming only the position).
+    assert _text(exc).endswith(
+        "Could not open Parquet input source 'bad.parquet': Parquet file size is 1 bytes, "
         "smaller than the minimum file footer (8 bytes)"
     )
 

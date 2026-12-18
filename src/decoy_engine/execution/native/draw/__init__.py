@@ -9,6 +9,10 @@ from decoy_engine.execution.native.draw._computed_batch import (
     deterministic_computed_array,
     keyed_uuid_array,
 )
+from decoy_engine.execution.native.draw._faker_array import (
+    sample_faker_array,
+    sample_faker_array_positional,
+)
 from decoy_engine.execution.native.draw._kernels import BoundFakerKernel
 
 __all__ = [
@@ -18,4 +22,6 @@ __all__ = [
     "computed_faker_step",
     "deterministic_computed_array",
     "keyed_uuid_array",
+    "sample_faker_array",
+    "sample_faker_array_positional",
 ]

@@ -7,6 +7,7 @@ accepted string evaluates under the oracle's eval) and the mask-parity test.
 
 from __future__ import annotations
 
+import copy
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -17,7 +18,7 @@ from hypothesis import strategies as st
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE, declared_schema
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
     run_mask_pipeline_chunked_below_gate,
@@ -113,6 +114,16 @@ def companion_missing(monkeypatch: Any) -> Iterator[None]:
         yield
 
 
+def with_undeclared_policy(config: dict[str, Any]) -> dict[str, Any]:
+    """A copy of `config` that states the opt-in to carrying undeclared columns, unless it
+    already names a policy. The below-gate runners carry `u` and `n` on purpose."""
+    out = copy.deepcopy(config)
+    settings = out["global_settings"]
+    if settings.get("unconfigured_column_policy") is None:
+        settings["unconfigured_column_policy"] = UNDECLARED_ON_PURPOSE
+    return out
+
+
 def _run_native(
     entry: Callable[..., Any],
     config: dict[str, Any],
@@ -145,7 +156,9 @@ def run_native_below_gate(
     config: dict[str, Any], chunks: list[pa.Table], *, sink: list[Any] | None = None
 ) -> tuple[list[pa.Table], NativeRouteEvidence]:
     """`run_native` for a test whose subject is how an unconfigured column is carried."""
-    return _run_native(run_mask_chunked_below_gate, config, chunks, sink=sink)
+    return _run_native(
+        run_mask_chunked_below_gate, with_undeclared_policy(config), chunks, sink=sink
+    )
 
 
 def run_oracle_leg(
@@ -159,7 +172,8 @@ def run_oracle_leg(
         [
             *[{k: v for k, v in c.items()} for c in _columns(config)],
             hash_col("h"),
-        ]
+        ],
+        global_settings=config["global_settings"],
     )
     chunks = [
         t.append_column("h", pa.array([f"h{i}" for i in range(t.num_rows)], pa.string()))
@@ -196,7 +210,7 @@ def run_public_oracle(config: dict[str, Any], chunks: list[pa.Table]) -> list[pa
 
 def run_public_oracle_below_gate(config: dict[str, Any], chunks: list[pa.Table]) -> list[pa.Table]:
     """`run_public_oracle` for a test whose subject is how an unconfigured column is carried."""
-    return _run_oracle(run_mask_pipeline_chunked_below_gate, config, chunks)
+    return _run_oracle(run_mask_pipeline_chunked_below_gate, with_undeclared_policy(config), chunks)
 
 
 # ---------------------------------------------------------------------------

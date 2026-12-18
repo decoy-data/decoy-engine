@@ -393,3 +393,102 @@ def test_masker_predicate_keeps_real_values(cell: object) -> None:
 @pytest.mark.parametrize("cell", [np.ma.masked, Decimal("sNaN")], ids=["masked", "sNaN"])
 def test_masker_predicate_treats_masked_and_snan_as_missing(cell: object) -> None:
     assert is_null_cell(cell) is True
+
+
+# ---------------------------------------------------------------- AT-I1 and AT-I4 (identical_rows)
+# `identical_rows` (the scan half) answers per pair. `own_value_rows` can still differ with its
+# neighbours on an inference-dependent object column: its validator half reads through Arrow.
+
+from decimal import Decimal as _Decimal  # noqa: E402
+
+import pyarrow as pa  # noqa: E402
+
+from decoy_engine.internal.cell_atoms import CellNotComparableError  # noqa: E402
+from decoy_engine.internal.cell_text import UnreadableCellError  # noqa: E402
+from decoy_engine.internal.identical_rows import identical_rows  # noqa: E402
+
+_RECORD = np.zeros(1, dtype=[("a", "i4")])[0]
+_CORPUS: list[tuple[object, object]] = [
+    ("a", "a"),
+    ("a", "b"),
+    ("1.0", "1"),
+    (1, 1),
+    (1, 1.0),
+    (1, "1"),
+    (True, 1),
+    (True, "True"),
+    (0.1, "0.1"),
+    (_Decimal("1.5"), "1.5"),
+    (_Decimal("0.1"), 0.1),
+    (2**53 + 1, float(2**53)),
+    (None, None),
+    (None, "x"),
+    ("x", None),
+    (float("nan"), float("nan")),
+    ([1, 2], (1, 2)),
+    ({"b": 1, "a": 2}, {"a": 2, "b": 1}),
+    (dt.date(2020, 1, 1), "2020-01-01"),
+    (pd.Timestamp("2020-01-01 05:00"), "2020-01-01 05:00:00"),
+    (b"ab", b"ab"),
+    (b"ab", "ab"),
+    (1, _RECORD),
+    (_RECORD, "x"),
+    (1, b"\xff"),
+]
+
+
+def _oracle(a: object, b: object) -> bool:
+    try:
+        return _facts(a, b).identical == 1
+    except (CellNotComparableError, UnreadableCellError):
+        return False
+
+
+def test_at_i1_each_row_bit_is_the_single_pair_identity() -> None:
+    cells = _CORPUS
+    mask = identical_rows(_col(*(a for a, _ in cells)), _col(*(b for _, b in cells)))
+    assert mask.dtype == bool
+    assert list(mask) == [_oracle(a, b) for a, b in cells]
+    assert any(mask)
+    assert not all(mask)
+
+
+def test_at_i1_typed_columns_match_the_single_pair_identity() -> None:
+    src = pa.array([1, 2, None, 4, 5], pa.int64())
+    out = pa.array([1, 3, None, None, 5], pa.int64())
+    assert list(identical_rows(src, out)) == [True, False, False, False, True]
+    assert list(identical_rows(src.to_pandas().astype("Int64"), out)) == [
+        True,
+        False,
+        False,
+        False,
+        True,
+    ]
+    mixed = identical_rows(pa.array([1, 2], pa.int32()), pa.array([1.0, 2.5], pa.float64()))
+    assert list(mixed) == [_oracle(1, 1.0), _oracle(2, 2.5)]
+
+
+def test_at_i1_a_length_mismatch_is_refused() -> None:
+    with pytest.raises(ValueError, match="differ in length"):
+        identical_rows(_col(1), _col(1, 2))
+
+
+@pytest.mark.parametrize("cut", range(0, len(_CORPUS) + 1))
+def test_at_i4_a_split_at_any_boundary_keeps_every_answer(cut: int) -> None:
+    a, b = _col(*(x for x, _ in _CORPUS)), _col(*(y for _, y in _CORPUS))
+    whole = identical_rows(a, b)
+    parts = [
+        identical_rows(a.iloc[:cut], b.iloc[:cut]),
+        identical_rows(a.iloc[cut:], b.iloc[cut:]),
+    ]
+    assert list(np.concatenate(parts)) == list(whole)
+    assert list(whole) == [_oracle(x, y) for x, y in _CORPUS]
+
+
+def test_at_i4_one_unreadable_cell_leaves_its_neighbours_alone() -> None:
+    src = _col("a", _Decimal("1.5"), "c", _RECORD)
+    out = _col("a", b"\xff1.5", "c", _RECORD)
+    assert list(identical_rows(src, out)) == [True, False, True, False]
+    # Each neighbour alone gives the same answer as inside the batch.
+    for i, want in enumerate([True, False, True, False]):
+        assert list(identical_rows(src.iloc[i : i + 1], out.iloc[i : i + 1])) == [want]

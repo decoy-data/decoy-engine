@@ -227,7 +227,7 @@ def test_a4_text_mask_keys_decline_and_the_payload_stays_native(policy: OrphanPo
     for table in ("A", "B", "C"):
         assert result.outputs[table].equals(oracle.outputs[table]), table
     entries = result.quality_metrics[SEQ_TEXT_MASK_DISPOSITION_KEY]
-    by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
+    by_path = {(e["column"], e["path"]): e.get("executed_backend") for e in entries}
     assert by_path[("p", "scalar")] == mask_backend(["x 123-45-6789", "y"])
     declined = [e for e in entries if e["path"] == "fk_key_declined"]
     assert {e["column"] for e in declined} == {"k"}

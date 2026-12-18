@@ -38,13 +38,13 @@ References:
 
 from __future__ import annotations
 
-from decoy_engine.generation.pool._builder import PoolBuilder
+from decoy_engine.generation.pool._builder import PoolBuilder, mask_key_build_seed
 from decoy_engine.generation.pool._cache import (
     CacheStats,
     PoolCache,
     get_default_pool_cache,
 )
-from decoy_engine.generation.pool._canonicalize import canonicalize_date_days
+from decoy_engine.generation.pool._canonicalize import canonicalize_date_days, faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._computed_draw import (
@@ -76,6 +76,7 @@ from decoy_engine.generation.pool._events import (
 )
 from decoy_engine.generation.pool._identity import effective_pool_size
 from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
+from decoy_engine.generation.pool._own_value import keyed_slots, nth_allowed_slot
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
 from decoy_engine.generation.pool._resident import (
     STR_OBJECT_OVERHEAD_BYTES,
@@ -136,12 +137,16 @@ __all__ = [
     "draw_kwargs",
     "effective_pool_size",
     "emit_generation_warning",
+    "faker_key_bytes",
     "faker_pool_resident_bytes",
     "faker_pool_resident_parts",
     "get_default_pool_cache",
     "int_from_index",
     "key_column_set",
+    "keyed_slots",
+    "mask_key_build_seed",
     "native_type_not_admitted_error",
+    "nth_allowed_slot",
     "parse_computed_draw",
     "pool_take",
     "provider_init_bound",

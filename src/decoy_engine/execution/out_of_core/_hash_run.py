@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution.native._crypto_ext import (
     CryptoExtensionUnavailableError,
     load_compiled_crypto_kernel,
@@ -98,7 +98,6 @@ TEXT_REDACT_DISPOSITION_KEY = "out_of_core_text_redact"
 TEXT_MASK_DISPOSITION_KEY = "out_of_core_text_mask"
 FAKER_DISPOSITION_KEY = "out_of_core_faker"
 REMAP_DEFERRED = "fk_key_hash_remap_native_deferred"
-_NO_KERNEL_RAN = "none"
 _REASON_NO_ROWS = reasons.route.NO_ROWS_HASHED
 
 
@@ -117,7 +116,7 @@ class HashColumnDecision:
 
     @property
     def native(self) -> bool:
-        return self.backend == RUST_COMPANION
+        return self.backend == reg.RUST_COMPANION
 
     def entry(self) -> dict[str, Any]:
         ran = self.rows > 0
@@ -126,8 +125,8 @@ class HashColumnDecision:
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_KERNEL_RAN,
         }
+        reg.record_observed(entry, reg.Observed.dispatched(self.backend, self.rows))
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -394,7 +393,7 @@ class OocHashRun:
             decisions[column] = HashColumnDecision(
                 table_name,
                 column,
-                RUST_COMPANION if native else PYTHON_SCALAR,
+                reg.RUST_COMPANION if native else reg.PYTHON_SCALAR,
                 reason,
                 input_type,
             )
@@ -508,11 +507,9 @@ class OocHashRun:
         entries = [d.entry() for p in self._plans for d in p.decisions.values()]
         # Each REMAP entry carries its column's Python mint count; no Python mint goes unreported.
         minted, declared = self._remap_python_rows, {(r["table"], r["column"]) for r in self._remap}
-        for r in self._remap:
-            rows = minted.get((r["table"], r["column"]))
-            entries.append({**r, "python_rows": rows} if rows else r)
+        entries.extend(_minted(r, minted.get((r["table"], r["column"]))) for r in self._remap)
         undeclared = sorted(k for k in minted if k not in declared)
-        entries.extend(_remap_entry(*k, "undeclared", minted[k]) for k in undeclared)
+        entries.extend(_minted(_remap_entry(*k, "undeclared"), minted[k]) for k in undeclared)
         categorical = [
             d.entry()
             for p in self._plans
@@ -575,15 +572,16 @@ def _remap_entries(
     return entries
 
 
-def _remap_entry(table: str, column: str, site: str, rows: int | None = None) -> dict[str, Any]:
-    entry = {
-        "table": table,
-        "column": column,
-        "path": "fk_remap",
-        "executed_backend": PYTHON_SCALAR,
-    }
-    minted = {"python_rows": rows} if rows else {}
-    return {**entry, "reason": f"{REMAP_DEFERRED}:{site}", **minted}
+def _remap_entry(table: str, column: str, site: str) -> dict[str, Any]:
+    # Made at preparation: path and reason only. No backend and no rows until the join mints.
+    reason = f"{REMAP_DEFERRED}:{site}"
+    return {"table": table, "column": column, "path": "fk_remap", "reason": reason}
+
+
+def _minted(declared: dict[str, Any], rows: int | None) -> dict[str, Any]:
+    entry = {**declared, **({"python_rows": rows} if rows else {})}
+    reg.record_observed(entry, reg.Observed.dispatched(reg.PYTHON_SCALAR, rows or 0))
+    return entry
 
 
 __all__ = [

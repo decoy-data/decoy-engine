@@ -14,6 +14,7 @@ import datetime as dt
 import decimal
 import math
 import numbers
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final
@@ -167,7 +168,7 @@ def fk_join_key(value: object) -> str:
         # exact epoch nanoseconds (pandas `Timestamp.value`, Arrow's storage) as an unbounded
         # Python int. NaT (unequal to itself) and zone-aware values keep the OBJ path.
         if normalized.tzinfo is None and normalized == normalized:
-            return f"\x00TS:{_epoch_nanoseconds(normalized)}"
+            return f"\x00TS:{epoch_nanoseconds(normalized)}"
     elif isinstance(normalized, dt.date):
         return f"\x00DATE:{normalized.toordinal()}"
     return f"\x00OBJ:{type(normalized).__qualname__}:{normalized!r}"
@@ -176,7 +177,7 @@ def fk_join_key(value: object) -> str:
 _EPOCH: Final = dt.datetime(1970, 1, 1)
 
 
-def _epoch_nanoseconds(value: dt.datetime) -> int:
+def epoch_nanoseconds(value: dt.datetime) -> int:
     nanosecond = 0
     if isinstance(value, pd.Timestamp):
         nanosecond = value.nanosecond
@@ -196,3 +197,27 @@ def fk_join_key_tuple(values: tuple[object, ...]) -> str:
     """
     parts = [fk_join_key(value) for value in values]
     return "".join(f"{len(part)}:{part}" for part in parts)
+
+
+def fk_child_keys(
+    columns: list[list[object]],
+    null_rows: Sequence[bool],
+    n: int,
+) -> tuple[list[tuple[object, ...] | None], list[tuple[object, ...] | None]]:
+    """The per-row child FK keys of one edge: the normalized lookup keys and the REMAP sources.
+
+    `columns` holds one value list per child key column and `null_rows[i]` marks a null FK (kept
+    as `None` in both lists: preserved, never an orphan). The REMAP source of a row is its raw
+    child values: a declared key pair (`REMAP_KEY_PAIRS`) makes the raw child value a parent value.
+    Both lists are row-aligned.
+    """
+    keys: list[tuple[object, ...] | None] = []
+    sources: list[tuple[object, ...] | None] = []
+    for i in range(n):
+        if null_rows[i]:
+            keys.append(None)
+            sources.append(None)
+        else:
+            keys.append(tuple(fk_key_value(col[i]) for col in columns))
+            sources.append(tuple(col[i] for col in columns))
+    return keys, sources

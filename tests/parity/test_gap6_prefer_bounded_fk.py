@@ -33,7 +33,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import _pipeline_routing_signals as signals
+from decoy_engine.execution import _transforms_admission as admission
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._mem_estimate import FullFrameFit
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._column_shapes import INT_DECL
 from tests._declared_schema import declare_rest
@@ -449,7 +451,9 @@ _CLASS_IDS = [name for name, _, _ in _CLASSES]
 @pytest.fixture
 def probe_fit(monkeypatch: pytest.MonkeyPatch) -> None:
     """The static estimate is inconclusive and the probe confirms the fit."""
-    monkeypatch.setattr(signals, "resolve_full_frame_fits_estimate", lambda *a, **k: False)
+    monkeypatch.setattr(
+        admission, "resolve_full_frame_fit_verdict", lambda *a, **k: FullFrameFit(False, 1, 2, 3)
+    )
     monkeypatch.setattr(signals, "resolve_probe_recovery", lambda *a, **k: True)
 
 

@@ -14,10 +14,9 @@ Phases (each frozen at its own phase boundary):
    full_frame-only and are created inside the full_frame executor, never here, so a bounded
    route can still return or reject before any source is materialized.
 
-Freezing is shallow: field bindings cannot change, but the source mappings, sink, registry
-and caches keep whatever mutability the code relied on. The context carries RESOLVED values
-under the plain names (the raw arguments are not kept), so no executor can reach for the
-unresolved form by mistake.
+Freezing is shallow: field bindings cannot change, but the source mappings, sink, registry and
+caches keep whatever mutability the code relied on. The context carries RESOLVED values under the
+plain names (the raw arguments are not kept), so no executor can reach for the unresolved form.
 
 `classify_table_kinds` lives in `decoy_engine.config`; it is re-exported here and by `_pipeline`.
 """
@@ -142,6 +141,7 @@ class PipelineRunContext:
     out_of_core_threads: int | None = None
     post_scan_detectors: Any = field(default=None, repr=False, compare=False)  # never printed
     stream_tables: frozenset[str] | None = None  # `stream` runs: the mask tables to stream
+    deferred_probes: list[str] | None = field(default=None, repr=False, compare=False)  # explain
 
 
 @dataclass(frozen=True)
@@ -217,6 +217,7 @@ def build_run_context(
     subset_stage: SubsetStageScope | None = None,
     resident_fallback: bool = False,
     stream_tables: frozenset[str] | None = None,
+    deferred_probes: list[str] | None = None,
 ) -> PipelineRunContext:
     """Resolve and validate every run input, in the order the inline code did.
 
@@ -288,7 +289,6 @@ def build_run_context(
         from decoy_engine.execution._strategies._tokenize import require_derivation_scope
 
         require_derivation_scope(token_vault_writer)
-
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
@@ -296,7 +296,6 @@ def build_run_context(
     check_required_strategy_settings(
         config, sources=facts_of_tables(sources, source_loader_schemas)
     )
-
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 
@@ -306,14 +305,12 @@ def build_run_context(
     table_kinds = classify_table_kinds(config)
     has_mask_table = any(kind == "mask" for kind in table_kinds.values())
     has_generate_table = any(kind == "generate" for kind in table_kinds.values())
-
     # DE-03: resolve the output-projection policy once; generate-kind tables ride the mask adapter
     # as echoed sources, exempt (declared by their generate config).
     projection_policy = resolve_unconfigured_column_policy(config)
     generate_output_tables = frozenset(
         name for name, kind in table_kinds.items() if kind == "generate"
     )
-
     # F13: admit the keyed-mask secret from config alone BEFORE any source is read, so a bad secret
     # fails closed while the source is untouched. A programmatic `key_provider` wins over
     # `global_settings.mask_secret_ref`; no `job_seed` fallback. `run_pipeline` closes `secret_scope`.
@@ -341,8 +338,7 @@ def build_run_context(
 
     facts = facts_of(caller_sources, subset_stage)
     if resident_fallback and execution_mode == "auto" and not stream_required:
-        # After every config-only check and key admission above, so a refusal never follows a
-        # whole read. It reads the run's own post-subset sources, so only the kept rows load.
+        # After the config-only checks and key admission; reads only the kept post-subset rows.
         facts = read_resident_fallback(
             config,
             facts,
@@ -356,6 +352,7 @@ def build_run_context(
             sink=sink,
             registry=resolved_registry,
             source_loader_schemas=source_loader_schemas,
+            out_of_core_budget_bytes=out_of_core_budget_bytes,
         )
     declared, profile, plan = facts.declared, facts.profile, facts.plan
     caller_sources = facts.caller_sources
@@ -464,6 +461,7 @@ def build_run_context(
         post_validation_enforce=post_validation_enforce,
         now_iso=now_iso,
         quarantine_runtime=quarantine_runtime,
+        deferred_probes=deferred_probes,
     )
 
 
@@ -498,9 +496,9 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
 
     Layer 1: relationship-bearing pure-mask jobs take a bounded-memory route (out-of-core when
     large + compatible, else sequential); a large FK job no bounded route can take is rejected
-    before read. The SC2 admission + size signals are inert off the relationship+mask shape, so
-    non-FK jobs keep the pre-SC2 routing. The size signal comes from the (SC7a bounded) profile
-    metadata, so the gates fire on the lazy `source_loader` path too (SC7b).
+    before read. The SC2 signals are inert off the relationship+mask shape, so non-FK jobs keep
+    the pre-SC2 routing. The size signal comes from the (SC7a bounded) profile metadata, so the
+    gates fire on the lazy `source_loader` path too (SC7b).
 
     Layer 2 classification is computed before any layer-1 early return so `explain_plan`
     surfaces it on every route. `keep_lazy` is the B6b footer snapshot of lazy candidates. A
@@ -536,6 +534,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
         source_loader_schemas=ctx.source_loader_schemas,
+        deferred_probes=ctx.deferred_probes,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(
         ctx.config,
@@ -551,6 +550,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         table_kinds=ctx.table_kinds,
         prepared_tables=ctx.prepared.prepared,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
+        post_validation=ctx.post_validation,
     )
     ooc_declined = out_of_core_declined(
         ctx.config,

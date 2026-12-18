@@ -351,9 +351,10 @@ def _pandas_column_meta(table: pa.Table, name: str) -> dict[str, Any]:
 
 
 def test_any_pandas_failure_on_an_unread_column_costs_only_its_own_hint(tmp_path: Path) -> None:
-    """Pandas fails differently per dictionary shape (uint64 indices, list-valued labels). Each
-    such column passes through unchanged, the unified route still completes, and the nullable
-    `Int64` beside them keeps its exact value."""
+    """Pandas fails on a dictionary with list-valued labels. A column that pandas cannot hold
+    passes through unchanged, the unified route still completes, and the nullable `Int64` beside it
+    keeps its exact value. A uint64-index dictionary (`d1`) converts since PF-1 and is carried the
+    same way."""
     base = pa.Table.from_pandas(
         pd.DataFrame({"h": ["a", "b"], "n": pd.array([2**53 + 1, None], dtype="Int64")}),
         preserve_index=False,

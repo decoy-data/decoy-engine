@@ -122,7 +122,7 @@ def test_sampler_sees_exact_values_at_both_kernel_boundaries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     compiled = _compiled_or_skip()
-    ref = _sampler.reference_index_kernel()
+    ref = _sampler._faker_reference_kernel()
     compiled_seen: list[list[Any]] = []
     ref_seen: list[list[Any]] = []
 
@@ -142,7 +142,9 @@ def test_sampler_sees_exact_values_at_both_kernel_boundaries(
     assert compiled_seen == [exact]
 
     monkeypatch.setattr(_sampler, "_COMPILED_INDEX_KERNEL", None)
-    monkeypatch.setattr(_sampler, "_REFERENCE_INDEX_KERNEL", _Capture(ref, ref_seen))
+    # The faker keys through its own reference kernel (`faker_key_bytes`), not the hash one.
+    capture = _Capture(ref, ref_seen)
+    monkeypatch.setattr(_sampler, "_faker_reference_kernel", lambda: capture)
     sup.run(_plan(), table)
     wide = [2**64 - 1, None, 2**63 + 5]
     sup.run(_plan(), pa.table({"n": pa.array(wide, type=pa.uint64())}))
@@ -383,11 +385,13 @@ def test_two_tables_with_the_same_column_name_keep_separate_sources() -> None:
 
 
 @pytest.mark.parametrize("values", [[1.5, None, 2.5], [1.0, None, 2.0], [1.0, 2.0, 3.0]])
-def test_true_float_sources_still_raise(values: list[float | None]) -> None:
-    table = pa.table({"n": pa.array(values, type=pa.float64())})
-    with pytest.raises(GenerationError) as exc:
-        sup.run(_plan(), table)
-    assert exc.value.code == "float_canonicalization_unsupported"
+def test_float_sources_key_by_value(values: list[float | None]) -> None:
+    """Floats run under the value-keyed default (the strict hash strategies still refuse them)."""
+    table = pa.table({"n": pa.array(values + values, type=pa.float64())})
+    out = sup.column(sup.run(_plan(), table))
+    half = len(values)
+    assert out[:half] == out[half:]
+    assert [v is None for v in out[:half]] == [v is None for v in values]
 
 
 # 8b. Edge columns that main already handles ---------------------------------------

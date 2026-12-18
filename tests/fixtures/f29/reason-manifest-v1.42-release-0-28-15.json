@@ -1,0 +1,313 @@
+{
+  "entries": [
+    {
+      "code": "fpe_keep_bin_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "An fpe keep_bin is not the integer 6 or 8.",
+      "symbol": "FPE_KEEP_BIN_INVALID"
+    },
+    {
+      "code": "fpe_keep_bin_non_fpe_strategy",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A keep_bin is set on a column whose strategy is not fpe.",
+      "symbol": "FPE_KEEP_BIN_NON_FPE_STRATEGY"
+    },
+    {
+      "code": "fpe_keep_bin_requires_luhn",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "An fpe keep_bin needs checksum luhn and the digits charset.",
+      "symbol": "FPE_KEEP_BIN_REQUIRES_LUHN"
+    },
+    {
+      "code": "nested_rule_faker_provider_missing",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested faker rule has no provider in its strategy_config or on the column.",
+      "symbol": "NESTED_RULE_FAKER_PROVIDER_MISSING"
+    },
+    {
+      "code": "nested_rule_key_unknown",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested rule sets a key other than target, strategy, strategy_config or namespace.",
+      "symbol": "NESTED_RULE_KEY_UNKNOWN"
+    },
+    {
+      "code": "nested_rule_namespace_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested rule's namespace is not a non-blank string.",
+      "symbol": "NESTED_RULE_NAMESPACE_INVALID"
+    },
+    {
+      "code": "nested_rule_provider_invalid",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested rule sets a provider that is not a non-blank string.",
+      "symbol": "NESTED_RULE_PROVIDER_INVALID"
+    },
+    {
+      "code": "nested_rule_target_duplicate",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "Two rules of one nested column have the same target.",
+      "symbol": "NESTED_RULE_TARGET_DUPLICATE"
+    },
+    {
+      "code": "nested_rules_and_target_both_set",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested column sets both a rules list and a single target or strategy.",
+      "symbol": "NESTED_RULES_AND_TARGET_BOTH_SET"
+    },
+    {
+      "code": "nested_rules_code_set_repeated",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested column has more than one code_set rule.",
+      "symbol": "NESTED_RULES_CODE_SET_REPEATED"
+    },
+    {
+      "code": "nested_rules_empty",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "PlanCompileError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "A nested column sets rules that are not a non-empty list.",
+      "symbol": "NESTED_RULES_EMPTY"
+    },
+    {
+      "code": "nested_rules_overlap",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "StrategyError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.42.0",
+      "summary": "Two rules of one nested column select the same position or an ancestor and its descendant.",
+      "symbol": "NESTED_RULES_OVERLAP"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.42.0"
+}

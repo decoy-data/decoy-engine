@@ -48,6 +48,7 @@ from tests.native._chunked_categorical_support import (
     with_force,
 )
 from tests.native._chunked_entry_support import (
+    COMPANION_PRESENT,
     ENGINE_VERSION,
     NEEDS_COMPANION,
     TABLE,
@@ -353,7 +354,9 @@ def test_a_non_string_source_runs_the_chunked_oracle_leg_and_does_not_crash(
         for col in r.quality_metrics["chunked_route"]["columns"]
         if col["column"] == "c"
     }
-    assert executed == {"pandas_oracle"}
+    # The oracle leg is a whole-frame draw: the compiled index kernel when the companion is
+    # installed (the work site that drew), the pandas oracle otherwise.
+    assert executed == {"rust_pool_select" if COMPANION_PRESENT else "pandas_oracle"}
     assert {o.schema.field("c").type for o in run.out} == {pa.string()}
     # Reproducible: a second identical run draws the same categories.
     again, _ev, _calls = _run_typed(typ, monkeypatch)

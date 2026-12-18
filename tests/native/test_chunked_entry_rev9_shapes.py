@@ -38,6 +38,7 @@ from tests.native._rev9_support import (
     Shape,
     companion_missing,
     config_for,
+    config_of,
     ipc_bytes,
     run_entry,
     run_entry_below_gate,
@@ -122,10 +123,9 @@ def test_public_oracle_behavior_is_unchanged(shape: Shape, pos: int, configured:
         err = info.value
         # A bad first chunk fails the oracle's profile read; a later one fails the full-frame
         # conversion of the chunk. Both are coded and value-free.
-        # `dict_uint64_indices` is read by the profile whichever chunk is bad.
         expected = (
             reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
-            if pos == 0 or shape.name == "dict_uint64_indices"
+            if pos == 0
             else reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
         )
         assert err.code == expected, PINNED_UNDER
@@ -311,7 +311,7 @@ def _row_error_config(strategy: str, configured: bool) -> dict[str, Any]:
         "namespace": "age_ns",
         "provider_config": {"min_days": 30, "max_days": 60, "date_format": "%Y-%m-%d"},
     }
-    return make_config([col] + ([passthrough("x")] if configured else []))
+    return config_of([col] + ([passthrough("x")] if configured else []), configured=configured)
 
 
 @pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])

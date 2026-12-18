@@ -13,7 +13,9 @@ lists them as refused, but neither pandas 2.3.3 nor pyarrow 24.0.0 and 25.0.1
 refuses them (probe `tz3.py` in the build scratchpad), so they still guard
 route equality and exactness without being an exception to the oracle. Pinned under
 pandas 2.3.3 with pyarrow 24.0.0 (project venv) and 25.0.1 (companion venv); an
-upgrade that changes a pin fails the test and is re-pinned by review.
+upgrade that changes a pin fails the test and is re-pinned by review. `dict_uint64_indices` was
+re-pinned from `ArrowTypeError` to `"exact"` in PF-1 (2026-12-13): the conversion boundary recasts
+the index to int64, so the column converts the same on pyarrow 24 and 26.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
-from tests._declared_schema import declared_schema
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS, declared_schema
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
     run_mask_pipeline_chunked_below_gate,
@@ -265,7 +267,7 @@ def _build_shapes() -> list[Shape]:
             "dict_uint64_indices",
             _dict([0, 1, None], ["a", "b"], pa.uint64()),
             _dict([0, None, 1], ["a", "b"], pa.uint64()),
-            "ArrowTypeError",
+            "exact",
         ),
         *_tz_shapes(),
         *_min_shapes(),
@@ -314,13 +316,19 @@ def stream(shape: Shape, pos: int, *, with_hash: bool = False, name: str = "x") 
     return chunks
 
 
+def config_of(cols: list[dict[str, Any]], *, configured: bool) -> dict[str, Any]:
+    """`make_config(cols)`; when the test leaves a carried column unconfigured, that is its
+    subject, so the config states the opt-in."""
+    return make_config(cols, global_settings=None if configured else UNDECLARED_ON_PURPOSE_SETTINGS)
+
+
 def config_for(*, configured: bool, with_hash: bool = False, name: str = "x") -> dict[str, Any]:
     cols = [redact("s")]
     if with_hash:
         cols.append(hash_col("h"))
     if configured:
         cols.append(passthrough(name))
-    return make_config(cols)
+    return config_of(cols, configured=configured)
 
 
 @contextmanager

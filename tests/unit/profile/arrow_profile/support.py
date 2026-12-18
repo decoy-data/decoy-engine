@@ -116,6 +116,22 @@ def _pandas_options() -> dict[str, Any]:
     return found
 
 
+def _without_writer_identity(table: pa.Table) -> pa.Table:
+    """The table with the pandas footer's `creator` entry removed.
+
+    `Table.from_pandas` records the library and version that wrote the footer (pyarrow 24 or 26
+    here). That names the stack, not the case, so it must not reach the key: the same table then
+    finds the same pin on every stack."""
+    raw = (table.schema.metadata or {}).get(b"pandas")
+    if raw is None:
+        return table
+    blob = json.loads(raw)
+    blob.pop("creator", None)
+    return table.replace_schema_metadata(
+        {**table.schema.metadata, b"pandas": json.dumps(blob, sort_keys=True).encode()}
+    )
+
+
 def _case_key(kind: str, table: pa.Table, meta: dict[str, Any]) -> str:
     """Names the case from its inputs alone: the format, the table and the walk arguments.
 
@@ -123,6 +139,7 @@ def _case_key(kind: str, table: pa.Table, meta: dict[str, Any]) -> str:
     dictionary of a repeated-value column differently from run to run, so the bytes would name
     one case by several keys (`data` is always `parquet_bytes(table)` here)."""
     digest = hashlib.sha256(kind.encode())
+    table = _without_writer_identity(table)
     sink = pa.BufferOutputStream()
     with pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)

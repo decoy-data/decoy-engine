@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -51,7 +52,11 @@ from decoy_engine.generation.pool import (
     parse_computed_draw,
 )
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.generation.pool._identity import DEFAULT_POOL_SCALE, resolve_faker_pool_identity
+from decoy_engine.generation.pool._identity import (
+    DEFAULT_POOL_SCALE,
+    pool_namespace,
+    resolve_faker_pool_identity,
+)
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -176,12 +181,15 @@ class FakerStrategyHandler:
         # the native chunked route so the two sides cannot compute different
         # identities for the same column.
         builder = PoolBuilder(ctx.registry)
-        pool_size, locale, build_config, identity = resolve_faker_pool_identity(
+        built_under = pool_namespace(plan.namespace, deterministic=plan.deterministic)
+        pool_size, locale, build_config, identity, build_box = resolve_faker_pool_identity(
             builder=builder,
             provider=plan.provider,
             plan_pool_size=plan.pool_size,
-            namespace=plan.namespace,
+            namespace=built_under,
             job_seed=ctx.job_seed,
+            key_box=OpaqueBox(ctx.mask_key),
+            deterministic=plan.deterministic,
             cfg=cfg,
         )
         cached = ctx.pool_cache.get(identity)
@@ -190,10 +198,10 @@ class FakerStrategyHandler:
             pool = builder.build(
                 provider=plan.provider,
                 size=pool_size,
-                job_seed=ctx.job_seed,
+                job_seed=build_box.item(0),
                 locale=locale,
                 config=build_config,
-                namespace=plan.namespace,
+                namespace=built_under,
             )
             ctx.pool_cache.put(pool)
         # Admission, not this call site, decides which legs are native (deterministic REUSE and
@@ -222,9 +230,8 @@ class FakerStrategyHandler:
             df[column] = [None if na_mask[i] else chosen[i] for i in range(n)]
             return df, []
 
-        # DE-02 seam: pool BUILD stays on job_seed (fresh synthetic values); only
-        # the deterministic SELECTION from a real source value re-keys onto
-        # mask_key. The whole-column non-deterministic modes ignore `source` values
+        # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
+        # otherwise). The deterministic SELECTION from a real source value keys on mask_key. The whole-column non-deterministic modes ignore `source` values
         # for the draw and generate off job_seed (generation, not a re-identification
         # surface).
         select_seed = ctx.mask_key if plan.deterministic else ctx.job_seed

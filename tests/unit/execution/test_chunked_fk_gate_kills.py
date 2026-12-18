@@ -608,6 +608,17 @@ def test_blank_when_does_not_reject(blank_when: str) -> None:
     )  # must not raise
 
 
+@pytest.mark.parametrize("dtype", ["decimal64(9, 2)", "decimal32(5, 2)"])
+def test_decimal32_and_64_keys_are_not_a_declared_remap_pair(dtype: str) -> None:
+    """The chunked route follows the shared pair rule: only decimal128 (identical type) pairs."""
+    with pytest.raises(PlanCompileError) as caught:
+        gate_fk_child_edges(
+            _hash_config(parent_extra={"dtype": dtype}, child_extra={"dtype": dtype}),
+            table="orders",
+        )
+    assert caught.value.code == "chunked_fk_child_key_dtype_mismatch"
+
+
 def test_non_blank_when_still_rejects() -> None:
     """Contrast case: a non-blank `when` (even with surrounding whitespace)
     keeps its effective content and still rejects."""
@@ -875,7 +886,6 @@ def test_declared_exotic_dtype_gate_kill(exotic_dtype: str) -> None:
         "timestamp[ns, tz=America/New_York]",
         "decimal128(4, 1)",
         "decimal128(4, -1)".replace("-1", "0"),  # decimal128(4, 0): scale 0 is safe
-        "decimal64(9, 2)",
     ],
 )
 def test_declared_safe_dtype_admitted(safe_dtype: str) -> None:

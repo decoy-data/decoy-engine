@@ -11,18 +11,13 @@ The seeds below plant each spelling and the two real-caller regressions and show
 
 from __future__ import annotations
 
-import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from tests.sentry.source_read import _scan as scan
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 HERE = Path(__file__).resolve().parent
 
@@ -271,3 +266,19 @@ def test_every_routed_file_is_free_of_bare_reads(tree: dict[str, str]) -> None:
     for rel in routed:
         seeded = {**tree, rel: tree[rel] + "\n\ndef _restored(t):\n    return t.to_pandas()\n"}
         assert problems(seeded) == [f"unlisted {rel}::_restored::to_pandas x1"], rel
+
+
+def test_a_provider_change_reaches_an_unchanged_consumer_with_warm_caches() -> None:
+    # The scan caches per (path, text). Only the provider changes here, so the consumer's hits
+    # must follow the provider's pandas binding in both directions on a warm cache.
+    sources = {
+        "middle.py": "from .provider import pd as frame",
+        "consumer.py": "from .middle import frame\nframe.read_csv('x')",
+    }
+    hit = (2, ("consumer.py", "<module>", "pandas_read:read_csv"))
+    for provider, expected in [
+        ("pd = None", []),
+        ("import pandas as pd", [hit]),
+        ("pd = None", []),
+    ]:
+        assert scan.hits({**sources, "provider.py": provider}) == expected

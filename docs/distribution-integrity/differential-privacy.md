@@ -204,6 +204,10 @@ version bump, needs a new row. Release prep writes them; nobody edits
    beyond `--allow-delta`.
 3. Regenerate NOTICE with `scripts/dev/licenses_write.sh`.
 
+The `3.12.16.final` rows name the release bundle's CPython and the engine version of the day
+(the bundle row also names the CLI version). Re-stamp them at every release with step 2; the
+rows for an earlier version stay.
+
 `tests/sentry/test_dp_lock_row.py` recomputes the fingerprint from `uv.lock`
 alone and fails when it is not a member. It never skips, so a forgotten re-pin
 is caught on every host.

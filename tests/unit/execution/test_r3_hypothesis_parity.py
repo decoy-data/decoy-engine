@@ -464,7 +464,11 @@ def _default_fk(tmp: Path) -> Any:
 @pytest.mark.parametrize(
     ("job", "route", "own_evidence"),
     [
-        (_default_single, "full_frame", {"unified_slice_activation", "unified_slice_decline"}),
+        (
+            _default_single,
+            "full_frame",
+            {"unified_slice_activation", "unified_slice_decline", "full_frame_backends"},
+        ),
         # A fitting bounded-eligible FK job takes its bounded route, which stamps its own evidence.
         (
             _default_fk,
@@ -483,4 +487,7 @@ def test_default_runs_stamp_nothing_new(
     assert set(metrics["execution"]) == EXECUTION_KEYS  # no out_of_core_declined etc.
     assert metrics["execution"]["execution_mode"] == route
     # Whatever else is present is the route's own evidence, on its admitted shape only.
-    assert set(metrics) <= {"execution"} | own_evidence
+    assert set(metrics) <= {"execution", "route_plan"} | own_evidence
+    assert "route_plan" in metrics
+    if route == "full_frame":  # the slice records its nodes, the legacy adapter its own backend
+        assert ("full_frame_backends" in metrics) != ("unified_slice_activation" in metrics)

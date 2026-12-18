@@ -29,6 +29,9 @@ RESIDENT: dict[tuple[str, str], str] = {
     ("decoy_engine.execution._pipeline.run_pipeline", "writer"): (
         "returns resident tables; the caller writes the vault before it publishes"
     ),
+    ("decoy_engine.execution.pipeline._plan_run.explain_pipeline", "writer"): (
+        "plans the route and publishes nothing; the writer is never called"
+    ),
     ("decoy_engine.execution.out_of_core._runner.run_fk_out_of_core", "writer"): (
         "without a sink it returns resident output; the caller writes the vault after it"
     ),

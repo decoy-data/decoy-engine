@@ -290,7 +290,7 @@ def test_a_lone_zero_row_chunk_is_idle_not_a_compiled_run() -> None:
     assert "categorical" not in ev.kernel_calls
     (col,) = _col_evidence(run)
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == "arrow_python"
+    assert "executed_backend" not in col, "a zero-row chunk observed no work"
     assert run.out[0].schema.field("c").type == pa.string()
 
 
@@ -301,8 +301,9 @@ def test_a_zero_row_chunk_among_valued_chunks_is_idle_and_not_counted() -> None:
     ev = run.ev[0]
     assert ev.compiled_kernel_executed is True
     assert ev.kernel_calls["categorical"] == 2  # the empty chunk made no compiled call
-    backends = [c["executed_backend"] for c in _col_evidence(run)]
-    assert backends == ["rust_companion", "arrow_python", "rust_companion"]
+    backends = [c.get("executed_backend") for c in _col_evidence(run)]
+    assert backends == ["rust_companion", None, "rust_companion"]  # a zero-row chunk records none
+    assert "executed_backend" not in _col_evidence(run)[1]
 
 
 @NEEDS_COMPANION

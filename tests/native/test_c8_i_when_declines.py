@@ -28,6 +28,7 @@ from tests.native._c8_i_support import (
     run_public_oracle,
     run_public_oracle_below_gate,
     source_table,
+    with_undeclared_policy,
 )
 from tests.native._chunked_entry_support import (
     TABLE,
@@ -70,7 +71,7 @@ def _declined_equals_today(config: dict[str, Any], code: str) -> None:
     def run_entry() -> list[pa.Table]:
         out = list(
             run_mask_chunked_below_gate(
-                config,
+                with_undeclared_policy(config),
                 list(chunks),
                 table=TABLE,
                 engine_version=ENGINE_VERSION,

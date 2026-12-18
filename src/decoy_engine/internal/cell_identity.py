@@ -62,9 +62,11 @@ __all__ = [
     "DistinctCounter",
     "IdentityFacts",
     "IdentityFailure",
+    "cells_same",
     "distinct_values",
     "duckdb_countable",
     "identity_facts",
+    "read_cells",
 ]
 
 pc: Any = importlib.import_module("pyarrow.compute")
@@ -498,6 +500,23 @@ def identity_facts(src: Column, out: Column) -> IdentityFacts:
         identical += verdict == _SAME
         all_same = all_same and verdict in (_BOTH_NULL, _SAME)
     return IdentityFacts(comparable, identical, all_same)
+
+
+def read_cells(column: Column) -> list[object]:
+    """The cells of `column` as `identity_facts` reads them. Raises `UnreadableCellError`."""
+    unreadable = False
+    try:
+        cells = _cells(unwidened(column))
+    except (OverflowError, pa.ArrowException):
+        unreadable = True
+    if unreadable:
+        raise UnreadableCellError
+    return cells
+
+
+def cells_same(x: object, y: object) -> bool:
+    """True when two cells are the same value. Raises as `identity_facts` does for a refusal."""
+    return _verdict(x, y) == _SAME
 
 
 def _forms(column: Column) -> Iterator[object]:

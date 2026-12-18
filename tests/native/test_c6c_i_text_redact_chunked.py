@@ -70,14 +70,17 @@ def _columns(run: Run) -> dict[str, dict[str, Any]]:
     return {c["column"]: c for c in aggregate_chunked_route_evidence(run.sink)["columns"]}
 
 
-def _assert_span_evidence(run: Run, values: list[str | None], column: str = "s") -> None:
+def _assert_span_evidence(
+    run: Run, values: list[str | None], column: str = "s", *, rows: list[str | None] | None = None
+) -> None:
+    """`values` is what can splice in Rust; `rows` (default: the same) is what the column held."""
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
     assert evidence.reroute_reason is None
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == splice_backend(values)
+    assert col.get("executed_backend") == splice_backend(values, rows=rows)
     assert evidence.compiled_kernel_executed is splice_compiled(values)
 
 
@@ -95,7 +98,7 @@ def test_native_chunked_equals_oracle_chunked(config: str, shape: str, size: int
     assert_same_as_oracle(native, forced)
     # No requested detector has a Rust implementation, so nothing can splice there.
     ran_in_rust = [] if config == "detectors_unknown_is_noop" else SHAPES[shape]
-    _assert_span_evidence(native, ran_in_rust)
+    _assert_span_evidence(native, ran_in_rust, rows=SHAPES[shape])
     # Explicitly string-typed on every chunk, whatever the chunk holds.
     assert all(chunk.schema.field("s").type == pa.string() for chunk in native.out)
 
@@ -167,7 +170,7 @@ def test_text_redact_beside_scalar_operators_keeps_the_table_native() -> None:
         "s": "native_kernel",
         "p": "native_kernel",
     }
-    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == splice_backend(
+    assert {c: v.get("executed_backend") for c, v in _columns(run).items()}["s"] == splice_backend(
         CORPUS[:9]
     )
 
@@ -186,7 +189,7 @@ def test_text_redact_beside_hash_and_faker_keeps_each_on_its_own_backend() -> No
     run = run_one(make_config(columns), split(table, 5))
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
-    backends = {c: v["executed_backend"] for c, v in _columns(run).items()}
+    backends = {c: v.get("executed_backend") for c, v in _columns(run).items()}
     assert backends == {
         "h": "rust_companion",
         "f": "rust_pool_select",
@@ -359,7 +362,7 @@ def test_evidence_matches_redact_and_books_only_the_calls_it_made() -> None:
     assert evidence.kernel_calls["redact"] == len(chunks)
     cols = _columns(run)
     assert cols["s"]["planned_backend"] == "rust_companion"
-    assert cols["s"]["executed_backend"] == splice_backend(CORPUS)
+    assert cols["s"].get("executed_backend") == splice_backend(CORPUS)
     assert cols["r0"]["planned_backend"] == cols["r0"]["executed_backend"] == "arrow_python"
     for name in ("s", "r0"):
         assert cols[name]["calls"] == len(chunks)

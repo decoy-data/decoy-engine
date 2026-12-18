@@ -10,6 +10,7 @@ from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 
 __all__ = [
+    "LEGACY_LANE",
     "POST_SCAN_INTEGRITY_REQUESTED",
     "STREAMING_DISABLED",
     "VALIDATORS_PRESENT",
@@ -46,4 +47,13 @@ STREAMING_DISABLED = _catalog.route("decoy_engine.execution._chunked_output_sink
     "streaming_disabled",
     "Streamed chunked output is disabled for this run.",
     deprecated_in="1.37.0",
+)
+
+# Renamed: the old name read as a lane that no longer exists. The code now says which switch
+# keeps the output resident. Same owner and summary as when it shipped.
+LEGACY_LANE = _catalog.route("decoy_engine.execution._chunked_output_sink")(
+    "legacy_lane",
+    "The legacy chunked lane keeps its output resident.",
+    deprecated_in="1.44.0",
+    replaced_by=("route", "dispatcher_off"),
 )

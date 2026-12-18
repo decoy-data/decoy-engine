@@ -17,6 +17,9 @@
   "decoy_engine.execution._pipeline.run_pipeline": {
    "reason": "runs the post-scan on its resident routes and keeps integrity runs off the others"
   },
+  "decoy_engine.execution.pipeline._plan_run.explain_pipeline": {
+   "reason": "plans the route, masks nothing"
+  },
   "decoy_engine.execution._pipeline_context.classify_table_kinds": {
    "reason": "reads config names only"
   },

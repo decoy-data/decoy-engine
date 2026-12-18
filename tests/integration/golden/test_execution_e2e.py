@@ -16,6 +16,7 @@ referential integrity, which the resolver preserves via the parent map).
 
 from __future__ import annotations
 
+import copy
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from decoy_engine.relationships._graph import (
     check_orphan_fk_policy_completeness,
 )
 from decoy_engine.relationships._namespace import NamespaceRegistry, build_namespace_registry
+from tests._declared_schema import declare_rest
 
 GOLDEN = Path(__file__).resolve().parent.parent.parent / "fixtures" / "golden"
 _VERSION = "0.1.0"
@@ -71,6 +73,8 @@ def _sources(frames: dict[str, pd.DataFrame]) -> dict[str, pa.Table]:
 def _run(
     profile: Profile, config: dict[str, Any], frames: dict[str, pd.DataFrame]
 ) -> ExecutionResult:
+    # Filler columns pass through, and the gate wants each one listed.
+    config = declare_rest(copy.deepcopy(config), _sources(frames))
     plan = compile_plan(config, profile, decoy_engine_version=_VERSION, sources=NO_SOURCES)
     ns_registry: NamespaceRegistry = build_namespace_registry(config, profile)
     if profile.relationships:

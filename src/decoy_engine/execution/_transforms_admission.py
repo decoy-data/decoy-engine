@@ -26,16 +26,17 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine.config import DERIVED_ORIGIN, final_bindings, parse_ops
 from decoy_engine.execution._transforms_gate import (
     PER_TABLE_TRANSFORMS_PRESENT,
     find_table_config,
     post_scan_resident_for,
+    surviving_derived_targets,
     transform_bearing_mask_tables,
 )
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._mem_estimate import FullFrameFit
     from decoy_engine.plan._types import Plan
     from decoy_engine.providers_v2 import ProviderRegistry
     from decoy_engine.relationships import RelationshipGraph
@@ -46,9 +47,11 @@ _pc_any: Any = pc
 
 __all__ = [
     "admission_signals",
+    "byte_estimate_full_frame_verdict",
     "check_rejections_before_preparation",
     "decline_out_of_core",
     "out_of_core_declined",
+    "resolve_full_frame_fit_verdict",
     "routing_profile",
     "stamp_out_of_core_declined",
 ]
@@ -164,6 +167,21 @@ def _specs(
     )
 
 
+def _prepared_verdict(
+    profile: Any,
+    sources: Mapping[str, pa.Table | LazySource],
+    table_kinds: dict[str, str],
+    prepared: frozenset[str],
+    budget_bytes: int,
+) -> FullFrameFit | None:
+    from decoy_engine.execution._mem_estimate import fit_verdict
+
+    mask_tables = [t for t in profile.tables if table_kinds.get(t.name) == "mask"]
+    if not mask_tables:
+        return None
+    return fit_verdict(_specs(mask_tables, sources, prepared), "full_frame", budget_bytes)
+
+
 def _prepared_estimate(
     profile: Any,
     sources: Mapping[str, pa.Table | LazySource],
@@ -171,12 +189,63 @@ def _prepared_estimate(
     prepared: frozenset[str],
     budget_bytes: int,
 ) -> bool | None:
-    from decoy_engine.execution._mem_estimate import fits
+    verdict = _prepared_verdict(profile, sources, table_kinds, prepared, budget_bytes)
+    return None if verdict is None else verdict.fits
+
+
+def byte_estimate_full_frame_verdict(
+    profile: Any,
+    *,
+    caller_sources: dict[str, pa.Table | LazySource],
+    table_kinds: dict[str, str],
+    budget_bytes: int,
+    error_band: float = 0.30,
+) -> FullFrameFit | None:
+    """What `fit_verdict` compared for this job's MASK-kind tables, or `None` when
+    UNPRICEABLE (no mask table, or a variable-width column with no resident sample)."""
+    from decoy_engine.execution._mem_estimate import fit_verdict
+    from decoy_engine.execution._pipeline_routing_samples import _mask_specs
 
     mask_tables = [t for t in profile.tables if table_kinds.get(t.name) == "mask"]
     if not mask_tables:
         return None
-    return fits(_specs(mask_tables, sources, prepared), "full_frame", budget_bytes)
+    specs = _mask_specs(mask_tables, caller_sources)
+    return fit_verdict(specs, "full_frame", budget_bytes, error_band=error_band)
+
+
+def _with_host_limit(verdict: FullFrameFit | None) -> FullFrameFit | None:
+    """Record the host limit on a verdict that does not fit, once, at capture time, so a
+    refusal built later from a captured snapshot names what the decision saw."""
+    if verdict is None or verdict.fits:
+        return verdict
+    from decoy_engine.execution.pipeline._resident_fit import kill_ceiling
+
+    return dataclasses.replace(verdict, host_limit_bytes=kill_ceiling())
+
+
+def resolve_full_frame_fit_verdict(
+    use_byte_estimate_routing: bool,
+    profile: Any,
+    caller_sources: dict[str, pa.Table | LazySource],
+    table_kinds: dict[str, str],
+    out_of_core_budget_bytes: int | None,
+) -> FullFrameFit | None:
+    """`None` (a flag-gated no-op: no cgroup read, no estimator call) when
+    `use_byte_estimate_routing` is False, else the verdict against the SAME `resolve_budget`
+    budget the out-of-core route uses."""
+    if not use_byte_estimate_routing:
+        return None
+    from decoy_engine.execution.out_of_core import resolve_budget
+
+    budget = resolve_budget(out_of_core_budget_bytes)
+    return _with_host_limit(
+        byte_estimate_full_frame_verdict(
+            profile,
+            caller_sources=caller_sources,
+            table_kinds=table_kinds,
+            budget_bytes=budget.budget_bytes,
+        )
+    )
 
 
 def _row_changing(config: Mapping[str, Any], name: str) -> bool:
@@ -187,8 +256,7 @@ def _row_changing(config: Mapping[str, Any], name: str) -> bool:
 def _derived_names(config: Mapping[str, Any], name: str) -> set[str]:
     """Columns bound to a derived value after the table's ops (a dropped-then-derived
     name is derived; a derived-then-dropped name is gone)."""
-    ops = parse_ops((find_table_config(config, name) or {}).get("transforms") or [])
-    return {col for col, origin in final_bindings([], ops) if origin == DERIVED_ORIGIN}
+    return set(surviving_derived_targets(config, name))
 
 
 def _distinct_counts(
@@ -234,6 +302,7 @@ def _prepared_probe(
     budget_arg: int | None,
     engine_version: str,
     error_band: float = 0.30,
+    deferred_probes: list[str] | None = None,
 ) -> bool | None:
     """The B2 probe recovery for a job whose transform-bearing tables are all prepared.
 
@@ -281,6 +350,7 @@ def _prepared_probe(
         mem_cap_bytes=budget.budget_bytes,
         timeout_s=DEFAULT_PROBE_TIMEOUT_S,
         engine_version=engine_version,
+        deferred=deferred_probes,
     )
     return probe_fits(result, budget.budget_bytes, error_band=error_band)
 
@@ -297,8 +367,12 @@ def admission_signals(
     out_of_core_budget_bytes: int | None,
     engine_version: str,
     prepared_tables: frozenset[str] = frozenset(),
-) -> tuple[bool | None, bool | None, bool]:
-    """`(full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing)`.
+    deferred_probes: list[str] | None = None,
+) -> tuple[bool | None, bool | None, bool, FullFrameFit | None]:
+    """`(full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing, verdict)`.
+
+    `verdict` holds the figures behind the estimate (with the host limit when it does not fit),
+    so a refusal names what the decision compared. The probe decisions read the boolean only.
 
     `profile` is the routing profile (`routing_profile`). Jobs without transforms
     take the unchanged estimate and probe. When every transform-bearing table is
@@ -307,21 +381,19 @@ def admission_signals(
     The signals are only read for relationship-bearing pure-mask jobs under `auto`,
     so every other transform-bearing shape skips both and spawns no probe.
     """
-    from decoy_engine.execution._pipeline_routing_signals import (
-        resolve_full_frame_fits_estimate,
-        resolve_probe_recovery,
-    )
+    from decoy_engine.execution._pipeline_routing_signals import resolve_probe_recovery
 
     bearing = transform_bearing_mask_tables(config)
     lazy = bool(bearing - prepared_tables)
     if not bearing:
-        fits = resolve_full_frame_fits_estimate(
+        verdict = resolve_full_frame_fit_verdict(
             use_byte_estimate_routing,
             profile,
             caller_sources,
             table_kinds,
             out_of_core_budget_bytes,
         )
+        fits = None if verdict is None else verdict.fits
         probe = resolve_probe_recovery(
             use_probe_routing,
             use_byte_estimate_routing,
@@ -332,19 +404,23 @@ def admission_signals(
             fits,
             config=config,
             engine_version=engine_version,
+            deferred_probes=deferred_probes,
         )
-        return fits, probe, False
+        return fits, probe, False, verdict
     if (
         lazy
         or execution_mode != "auto"
         or not use_byte_estimate_routing
         or not _estimate_in_scope(profile, table_kinds)
     ):
-        return None, None, lazy
+        return None, None, lazy, None
     from decoy_engine.execution.out_of_core import resolve_budget
 
     budget = resolve_budget(out_of_core_budget_bytes).budget_bytes
-    fits = _prepared_estimate(profile, caller_sources, table_kinds, prepared_tables, budget)
+    verdict = _with_host_limit(
+        _prepared_verdict(profile, caller_sources, table_kinds, prepared_tables, budget)
+    )
+    fits = None if verdict is None else verdict.fits
     probe = None
     if use_probe_routing and fits is not True:
         probe = _prepared_probe(
@@ -355,8 +431,9 @@ def admission_signals(
             prepared_tables,
             out_of_core_budget_bytes,
             engine_version,
+            deferred_probes=deferred_probes,
         )
-    return fits, probe, False
+    return fits, probe, False, verdict
 
 
 def out_of_core_declined(

@@ -22,6 +22,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.parity import _d2b_shapes as s
 from tests.parity import _strict_compare as sc
 from tests.parity._d1a_hash_data import column_seed
@@ -159,7 +160,7 @@ def golden_composite_shape(policy: OrphanPolicy, *, orphan: bool = False) -> s.S
         }
     )
     g = s.graph(s.edge("enrollments", GOLDEN_KEY, "claims", GOLDEN_KEY, "ns_enrollment", policy))
-    return s.Shape(plan, g, sources)
+    return s.Shape(plan, g, sources, UNDECLARED_ON_PURPOSE)
 
 
 def write_chapter_corpus(directory: Path) -> Path:
@@ -230,6 +231,7 @@ def run_seq_quarantined(
         namespace_registry=s.NAMESPACES,
         quarantine_config=quarantine,
         sink=sink,
+        unconfigured_column_policy=shape.unconfigured_column_policy,
     )
 
 

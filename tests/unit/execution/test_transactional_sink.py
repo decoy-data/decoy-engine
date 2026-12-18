@@ -29,7 +29,7 @@ from decoy_engine.execution._transactional_sink import (
 )
 from decoy_engine.publication import PublicationFailed
 from decoy_engine.relationships._graph import OrphanPolicy
-from tests.perf_fixtures.fk_relational import build_fk_relational
+from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY, build_fk_relational
 
 
 def _loader(sources: dict[str, pa.Table]):
@@ -41,7 +41,12 @@ def _loader(sources: dict[str, pa.Table]):
 
 def _full_frame(adapter, plan, sources, graph, ns, registry):
     return adapter.run(
-        plan, sources, registry=registry, relationship_graph=graph, namespace_registry=ns
+        plan,
+        sources,
+        registry=registry,
+        relationship_graph=graph,
+        namespace_registry=ns,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
 
@@ -79,6 +84,7 @@ def test_file_sink_commit_value_parity(tmp_path: Path) -> None:
         relationship_graph=graph,
         namespace_registry=fx.namespace_registry,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     # run_sequential with a TransactionalSink should not accumulate outputs.
@@ -124,6 +130,7 @@ def test_file_sink_abort_atomicity(tmp_path: Path) -> None:
             relationship_graph=graph,
             namespace_registry=fx.namespace_registry,
             sink=sink,
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
     assert exc.value.code == "orphan_fk_violation"
 
@@ -198,6 +205,7 @@ def test_three_method_sink_without_write_batches_is_transactional(tmp_path: Path
         relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
         namespace_registry=fx.namespace_registry,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
 
     assert set(sink.written) == set(fx.sources)
@@ -225,6 +233,7 @@ def test_callable_sink_back_compat(tmp_path: Path) -> None:
         relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
         namespace_registry=fx.namespace_registry,
         sink=sink,
+        unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
     )
     assert set(seen) == set(fx.sources)
     assert res.outputs == {}
@@ -317,6 +326,7 @@ def test_run_sequential_abort_error_does_not_mask_original(tmp_path: Path) -> No
             relationship_graph=fx.graph(OrphanPolicy.PRESERVE),
             namespace_registry=fx.namespace_registry,
             sink=_RaisyAbortSink(),
+            unconfigured_column_policy=UNDECLARED_PAYLOAD_POLICY,
         )
 
 

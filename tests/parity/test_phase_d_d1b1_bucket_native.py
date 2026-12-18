@@ -129,8 +129,9 @@ def test_per_batch_shape_matches_the_pinned_output(
     for name, _ in SHAPE_SEEDS:
         assert run.tables["t"].column(name).to_pylist() == EXPECTED[name], name
     entries = {e["column"]: e for e in run.result.quality_metrics[KEY]}
-    # Nothing in these two columns can be perturbed, so no compiled call ran for them.
-    assert entries["b_allnull"]["executed_backend"] == "none"
+    # Nothing in this column can be perturbed, so no compiled call ran for it. A column with no
+    # observed work names no backend (ROA E2): the reason carries the explanation.
+    assert "executed_backend" not in entries["b_allnull"]
     assert entries["b_allnull"]["reason"] == "no_native_kernel_calls"
     for name in ("b_tail_null", "b_head_null"):
         assert entries[name]["executed_backend"] == RUST_COMPANION, name
@@ -391,17 +392,12 @@ def test_native_selection_for_a_post_python_version_suffix_is_locked() -> None:
     ]
 
 
-def test_post_python_version_suffix_selects_differently_from_the_python_path() -> None:
-    # Accepted by Cam 2026-10-11 for hash and carried to categorical and bucket_perturb: native
-    # normalizes under the newer Unicode tables, the Python path under its runtime's. Only
-    # meaningful while the runtime predates Unicode 16, where U+0897 gained its combining class.
-    import unicodedata
-
-    assert tuple(int(p) for p in unicodedata.unidata_version.split(".")) < (16, 0, 0)
+def test_post_python_version_suffix_selects_the_same_on_both_paths() -> None:
+    # Re-decided 2026-12-12 (KEY-ONE E3 review): the Python path normalizes with the pinned
+    # Unicode 17.0.0 data, the version the native crate carries, so both select alike.
     native = _select_through_the_route(_SENSITIVE_DAYS, native=True)
     python = _select_through_the_route(_SENSITIVE_DAYS, native=False)
-    assert native != python
-    assert python[0].startswith("2024-02-08")
+    assert native == python
     # The divergence is the normalization, not the format: an ordinary ASCII suffix selects
     # identically on both paths.
     ascii_seed = bucket_seed("month", f"{ISO} xyz", namespace=_NS)

@@ -245,12 +245,6 @@ PARQUET_UNSTORABLE = frozenset(
         "cat_dense_union_null",
         "cat_dictionary_string_view_nonull",
         "cat_dictionary_string_view_null",
-        "cat_fixed_shape_tensor_null",
-        "cat_fixed_size_list_null",
-        "cat_large_list_view_nonull",
-        "cat_large_list_view_null",
-        "cat_list_view_nonull",
-        "cat_list_view_null",
         "cat_month_day_nano_interval_nonull",
         "cat_month_day_nano_interval_null",
         "cat_ree_float_nonull",
@@ -266,13 +260,30 @@ PARQUET_UNSTORABLE = frozenset(
     }
 )
 
-_PARITY_PARAMS = [
-    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
-    for kind in ("local", "resident")
-    for ratio in ("whole", "capped")
-    for case in sorted(PARITY)
-    if kind == "resident" or case not in PARQUET_UNSTORABLE
-]
+# Three behaviours depend on the Parquet writer of the stack, so each is listed apart and the
+# set above stays exact on every stack. Each group is all or none: one writer capability decides
+# it, and the test asks the writer instead of naming a version.
+# - List views: pyarrow 24 cannot write them, pyarrow 26 can. Their pins in
+#   pins/base_profiles.json were re-recorded (PF-1): they recorded a profile failure (unhashable
+#   list cells in `nunique`), and list views now profile on every stack.
+# - Fixed-size list and fixed-shape tensor columns that hold a null: pyarrow 26 can write them.
+#   The base walk was pinned where no file existed for them, so their file-backed profile has no
+#   pin on any stack and only their resident profile is compared (`NO_FILE_PIN`).
+# - A second-resolution timestamp at its minimum: pyarrow 26 refuses it.
+STACK_DEPENDENT: dict[str, frozenset[str]] = {
+    "list_view": frozenset(
+        {
+            "cat_large_list_view_nonull",
+            "cat_large_list_view_null",
+            "cat_list_view_nonull",
+            "cat_list_view_null",
+        }
+    ),
+    "fixed_size_null": frozenset({"cat_fixed_shape_tensor_null", "cat_fixed_size_list_null"}),
+    "timestamp_s_min": frozenset({"shape_timestamp_s_min"}),
+}
+STACK_DEPENDENT_CASES = frozenset().union(*STACK_DEPENDENT.values())
+NO_FILE_PIN = STACK_DEPENDENT["fixed_size_null"]
 
 
 def _parity_table(case: str) -> pa.Table:
@@ -280,14 +291,44 @@ def _parity_table(case: str) -> pa.Table:
     return pa.table({"x": arr, "s": pa.array([f"v{i}" for i in range(len(arr))])})
 
 
+def _parquet_refuses(case: str) -> bool:
+    return _table_refused(_parity_table(case))
+
+
+# One minimal column per group: the writer capability the group follows, asked of the writer
+# without the catalogue, so a group cannot flip with its probe unchanged.
+_PROBES: dict[str, pa.Array] = {
+    "list_view": pa.array([[1]], pa.list_view(pa.int64())),
+    "fixed_size_null": pa.array([[1], None, [3]], pa.list_(pa.int64(), 1)),
+    "timestamp_s_min": pa.array([-(2**63), None, 7], pa.timestamp("s")),
+}
+
+
+def _table_refused(table: pa.Table) -> bool:
+    try:
+        parquet_bytes(table)
+    except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
+        return True
+    return False
+
+
+_UNSTORABLE_HERE = PARQUET_UNSTORABLE | {c for c in STACK_DEPENDENT_CASES if _parquet_refuses(c)}
+
+_PARITY_PARAMS = [
+    pytest.param(case, ratio, kind, id=f"{case}-{ratio}-{kind}")
+    for kind in ("local", "resident")
+    for ratio in ("whole", "capped")
+    for case in sorted(PARITY)
+    if kind == "resident" or case not in _UNSTORABLE_HERE | NO_FILE_PIN
+]
+
+
 def test_at3_parquet_unstorable_set_is_exact() -> None:
-    refused = set()
-    for case in PARITY:
-        try:
-            parquet_bytes(_parity_table(case))
-        except (pa.ArrowNotImplementedError, pa.ArrowInvalid, pa.ArrowTypeError):
-            refused.add(case)
-    assert refused == PARQUET_UNSTORABLE
+    refused = {case for case in PARITY if _parquet_refuses(case)}
+    for name, group in STACK_DEPENDENT.items():
+        probe_refused = _table_refused(pa.table({"x": _PROBES[name]}))
+        assert refused & group == (set(group) if probe_refused else set()), name
+    assert refused - STACK_DEPENDENT_CASES == PARQUET_UNSTORABLE
 
 
 @pytest.mark.parametrize(("case", "ratio", "kind"), _PARITY_PARAMS)

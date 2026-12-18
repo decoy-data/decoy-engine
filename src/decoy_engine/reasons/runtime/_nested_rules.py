@@ -12,5 +12,5 @@ _d = _catalog.runtime("StrategyError")
 NESTED_RULES_OVERLAP = _d(
     "nested_rules_overlap",
     "Two rules of one nested column select the same position or an ancestor and its descendant.",
-    since=UNRELEASED,
+    since="1.42.0",
 )

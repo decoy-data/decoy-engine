@@ -31,6 +31,7 @@ from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route
 from decoy_engine.execution.native._operator_config_rejections import bucketize_config_rejection
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode
 from decoy_engine.plan._errors import PlanCompileError
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
     identical,
@@ -50,7 +51,7 @@ from tests.native._chunked_entry_support import (
     poisoned_chunked_oracle,
 )
 
-GS = {"unconfigured_column_policy": "warn"}
+GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
 
 
 def top(name: str, cap: int = 89, over: str = "90+", **extra: Any) -> dict[str, Any]:

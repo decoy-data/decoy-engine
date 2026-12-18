@@ -173,7 +173,7 @@ def mask_evidence(result: ExecutionResult, table: str = CHILD) -> dict[str, Any]
 
 
 def executed_backends(result: ExecutionResult, table: str = CHILD) -> dict[str, str]:
-    return {c["column"]: c["executed_backend"] for c in mask_evidence(result, table)["columns"]}
+    return {c["column"]: c.get("executed_backend") for c in mask_evidence(result, table)["columns"]}
 
 
 def chunk_count(result: ExecutionResult, table: str = CHILD) -> int:

@@ -187,7 +187,9 @@ def _run_both(
     return off, on
 
 
-def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, Any]:
+def _assert_full_parity(
+    off: ExecutionResult, on: ExecutionResult, *, row_work: bool = True
+) -> dict[str, Any]:
     assert set(off.outputs) == set(on.outputs)
     for table in off.outputs:
         off_table, on_table = off.outputs[table], on.outputs[table]
@@ -206,7 +208,20 @@ def _assert_full_parity(off: ExecutionResult, on: ExecutionResult) -> dict[str, 
     assert "unified_slice_decline" not in off.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
-    assert on_without_leaf == off.quality_metrics
+    # The unified slice carries its backend evidence in the leaf; only the full-frame run writes
+    # the `full_frame_backends` block, with the oracle for every column that did row work.
+    # A job with no row work (passthrough only) records no backend on either route.
+    assert "full_frame_backends" not in on.quality_metrics
+    if row_work:
+        off_backends = off.quality_metrics["full_frame_backends"]["columns"]
+        assert off_backends
+        assert {c["executed_backend"] for c in off_backends} == {"pandas_oracle"}
+    else:
+        assert "full_frame_backends" not in off.quality_metrics
+    off_without_backends = {
+        k: v for k, v in off.quality_metrics.items() if k != "full_frame_backends"
+    }
+    assert on_without_leaf == off_without_backends
     assert leaf["activated"] is True
     assert leaf["nodes"], "activation evidence must cover at least one node"
     for evidence in leaf["nodes"].values():
@@ -621,7 +636,7 @@ def test_parquet_direct_caller_resident_mismatch_admits_and_matches(tmp_path: Pa
     resident = pa.table({"c": pa.array([1, 2, 3], type=pa.int64())})
 
     off, on = _run_both(config, {"t": resident})
-    _assert_full_parity(off, on)
+    _assert_full_parity(off, on, row_work=False)
     assert on.outputs["t"].column("c").to_pylist() == [1, 2, 3]
 
 

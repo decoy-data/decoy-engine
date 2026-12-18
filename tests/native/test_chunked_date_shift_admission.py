@@ -345,7 +345,10 @@ def test_a_column_whose_every_chunk_ran_no_kernel_does_not_claim_the_companion(
     assert spy.pool_sizes() == []
     col = _columns(aggregate_chunked_route_evidence(run.sink))["d"]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == "arrow_python"
+    if case == "empty":
+        assert "executed_backend" not in col, "zero rows observed no work"
+    else:
+        assert col["executed_backend"] == "arrow_python"
     assert col["calls"] == len(chunks)
 
 
@@ -397,7 +400,8 @@ def test_one_valued_chunk_makes_the_column_report_rust_on_both_aggregation_paths
 def test_all_degenerate_columns_report_arrow_python_on_both_aggregation_paths(case: str) -> None:
     run = run_one(make_config([ds_col(), passthrough("p")]), _DEGENERATE[case])
     resident, streamed = _both_aggregates(run)
-    assert resident["executed_backend"] == streamed["executed_backend"] == "arrow_python"
+    expected = None if case == "empty" else "arrow_python"  # zero rows observed no work
+    assert resident.get("executed_backend") == streamed.get("executed_backend") == expected
 
 
 # ---------------------------------------------------------------------------

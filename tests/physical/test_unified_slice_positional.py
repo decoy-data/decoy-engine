@@ -31,7 +31,6 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._runner import build_work_list
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
-from decoy_engine.execution.native._chunked_evidence import ARROW_PYTHON
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical import _shadow_bindings
@@ -84,8 +83,13 @@ def nd_faker(
     pool_size: int | None = POOL_SIZE,
     **extra: Any,
 ) -> dict[str, Any]:
-    """The non-deterministic REUSE Faker: `deterministic` unset, explicit `pool_size`."""
-    col: dict[str, Any] = {"name": name, "strategy": "faker", "provider": provider}
+    """The position-mode REUSE Faker: `deterministic: false` written out, explicit `pool_size`."""
+    col: dict[str, Any] = {
+        "name": name,
+        "strategy": "faker",
+        "provider": provider,
+        "deterministic": False,
+    }
     if pool_size is not None:
         col["pool_size"] = pool_size
     if namespace is not None:
@@ -100,7 +104,8 @@ VARIANTS: list[tuple[str, Callable[[], dict[str, Any]], str]] = [
     ("cat_weighted", lambda: cat_col(weighted=True), CATEGORICAL_OP),
     ("faker_ns", lambda: nd_faker(), FAKER_OP),
     ("faker_no_ns", lambda: nd_faker(namespace=None), FAKER_OP),
-    ("faker_empty_ns", lambda: nd_faker(namespace=""), FAKER_OP),
+    # A blank namespace is refused at plan compile (test_profile_bound_namespace.py), so it is not
+    # an admitted shape here.
 ]
 VARIANT_PARAMS = [pytest.param(build, op, id=vid) for vid, build, op in VARIANTS]
 
@@ -369,7 +374,8 @@ def test_5_a_zero_row_faker_node_without_kernel_evidence_is_accepted() -> None:
     evidence = _recorded(FAKER_OP, compiled=False, rows=0)
     out = _assemble_one("faker", FAKER_OP, evidence, _faker_params(positional=True))
     assert out["compiled_kernel_executed"] is False
-    assert out["executed_backend"] == ARROW_PYTHON
+    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert "executed_backend" not in out
 
 
 @pytest.mark.parametrize("rows", [1, 5, None], ids=["one_row", "five_rows", "unrecorded"])
@@ -398,7 +404,8 @@ def test_5_a_zero_row_table_completes_with_idle_evidence(
     assert entry["operator"] == operator
     assert entry["executed"] is True
     assert entry["compiled_kernel_executed"] is False
-    assert entry["executed_backend"] == ARROW_PYTHON
+    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert "executed_backend" not in entry
     assert entry["calls"] == 1
 
 
@@ -885,7 +892,9 @@ def test_8_a_when_predicate_no_longer_blocks_the_binding_predicate(
 
 
 def test_8_the_positional_faker_predicate_holds_for_the_admitted_shape(tmp_path: Path) -> None:
-    for index, namespace in enumerate(("ns_faker", None, "")):
+    # A blank namespace written on a column is refused at plan compile (KEY-ONE E3), so it is no
+    # longer an admitted shape; test_a_blank_namespace_written_on_a_column_is_refused covers it.
+    for index, namespace in enumerate(("ns_faker", None)):
         case = _cat_case(_fresh(tmp_path, f"n{index}"), nd_faker(namespace=namespace))
         assert _bindable(_FAKER_PRED, case) is True
 

@@ -17,6 +17,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _pipeline_route_exec as rx
+from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.providers_v2 import get_default_registry
 from tests.unit.execution import _auto_chunk_support as support
@@ -262,11 +263,11 @@ def test_run_auto_chunk_legacy_lane_reports_the_same_shape_on_pandas() -> None:
     assert route["reroute_reason"] == "dispatcher_disabled"
     assert route["pandas_read_passthrough"] == ["p"]
     assert {
-        c["column"]: (c["planned_backend"], c["executed_backend"], c["calls"])
+        c["column"]: (c["planned_backend"], c.get("executed_backend"), c["calls"])
         for c in route["columns"]
     } == {
         "r": ("arrow_python", "pandas_oracle", 3),
-        "p": ("arrow_python", "pandas_oracle", 3),
+        "p": ("arrow_python", None, 3),  # a passthrough node runs no kernel: nothing observed
     }
 
 
@@ -356,7 +357,10 @@ def test_the_legacy_evidence_is_planned_from_this_tables_config_and_engine_versi
         table="t",
         engine_version="ev-1",
         chunk_size_rows=16,
-        chunk_count=3,
+        chunk_results=[
+            ExecutionResult(outputs={}, timings=(), boundary_conversion_ms=0.0, warnings=())
+            for _ in range(3)
+        ],
         lane_reason="dispatcher_disabled",
         registry=get_default_registry(),
     )

@@ -56,6 +56,7 @@ from tests.parity._faker_seq_data import (
     faker_seed,
     gated,
     positional_seed,
+    run_seq_with,
     run_trio,
     with_job_seed,
 )
@@ -172,7 +173,7 @@ def test_f2b_a_when_gate_keeps_the_full_table_keying(
         assert_native_witness(trio.native, "f")
     else:
         # Nothing selected: the handler masks no rows, so no kernel ran.
-        assert entry["native_calls"] == 0 and entry["executed_backend"] == "none"
+        assert entry["native_calls"] == 0 and "executed_backend" not in entry
 
 
 def test_f2b_a_gated_positional_row_draws_what_the_ungated_run_drew_for_it(
@@ -227,17 +228,31 @@ def test_f4_the_same_job_twice_gives_identical_output(deterministic: bool) -> No
     assert first == again
 
 
-@pytest.mark.parametrize("deterministic", [True, False])
-def test_f4_the_job_seed_is_part_of_the_key(
-    deterministic: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seed = faker_seed() if deterministic else positional_seed()
-    shape = payload_shape({"f": (cells(300), seed)})
+def test_f4_positional_draw_is_keyed_on_the_job_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    shape = payload_shape({"f": (cells(300), positional_seed())})
     other = with_job_seed(shape, b"\x22" * 8)
     a = run_seq(shape).outputs["P"].column("f").to_pylist()
     b = run_seq(other).outputs["P"].column("f").to_pylist()
     assert a != b
     assert_trio_strict(run_trio(other, monkeypatch))
+
+
+def test_f4_value_keyed_draw_ignores_the_job_seed_and_follows_the_mask_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # MASK-VALUE-KEYED S1b: a deterministic faker rule maps a source value to a fake from the
+    # mask key, so changing only the job seed keeps the output and changing the secret moves it.
+    shape = payload_shape({"f": (cells(300), faker_seed())})
+    other = with_job_seed(shape, b"\x22" * 8)
+    a = run_seq(shape).outputs["P"].column("f").to_pylist()
+    b = run_seq(other).outputs["P"].column("f").to_pylist()
+    assert a == b
+    assert_trio_strict(run_trio(other, monkeypatch))
+    registry = get_default_registry()
+    second = SecretKeyProvider(b"another-strong-32B+-secret-value!!", key_version="v1")
+    first_out = run_seq_with(shape, registry, SECRET).outputs["P"].column("f").to_pylist()
+    second_out = run_seq_with(shape, registry, second).outputs["P"].column("f").to_pylist()
+    assert first_out != second_out
 
 
 def test_f4_the_deterministic_namespace_is_part_of_the_key(
@@ -602,7 +617,7 @@ def test_f8_an_empty_table_runs_no_kernel_and_reports_zero_calls(
     assert_trio_strict(trio)
     entry = faker_entry(trio.native, "f")
     assert entry["native_calls"] == 0
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
 
 
 @pytest.mark.parametrize("deterministic", [True, False])

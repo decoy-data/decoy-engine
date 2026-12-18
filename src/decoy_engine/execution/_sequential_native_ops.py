@@ -41,7 +41,6 @@ from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.declared_casting._boundary import plan_native_date_shapes
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR
 from decoy_engine.execution.native import FpeChecksumContext, fpe_checksum_config_rejection
 from decoy_engine.execution.native._bucket_perturb_ext import native_bucket_perturb
 from decoy_engine.execution.native._categorical_ext import native_categorical
@@ -57,12 +56,12 @@ from decoy_engine.execution.native._operator_config_rejections import (
     date_shift_config_rejection,
     text_redact_config_rejection,
 )
-from decoy_engine.execution.native._operator_step import (
+from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
+from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
+from decoy_engine.execution.native.draw._faker_array import (
     sample_faker_array,
     sample_faker_array_positional,
 )
-from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
-from decoy_engine.execution.native._text_redact_kernel import load_text_redact_kernel
 from decoy_engine.execution.out_of_core._bucket_native import (
     decline_reason as bucket_decline_reason,
 )
@@ -91,13 +90,8 @@ PATH_KEY_DECLINED = "fk_key_declined"
 
 
 def _declined_entry(table: str, column: str, reason: str) -> dict[str, Any]:
-    return {
-        "table": table,
-        "column": column,
-        "path": PATH_KEY_DECLINED,
-        "executed_backend": PYTHON_SCALAR,
-        "reason": reason,
-    }
+    # A decline is a preparation-time statement: it carries no backend, nothing has run.
+    return {"table": table, "column": column, "path": PATH_KEY_DECLINED, "reason": reason}
 
 
 def _table_columns(plan: Plan, table: str) -> dict[str, ColumnSeed]:
