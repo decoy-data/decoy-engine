@@ -283,16 +283,18 @@ class SafeCount(_Minted):
         """The lower bound, budget and host limit of a memory verdict, as three byte slots.
 
         A listed function only. The record is read by the extractor ``safe_output`` installs, which
-        accepts the registered sequential refusal and fit notice and nothing else; ``None`` for an
-        absent or unqualified record. This entry takes no raw number and no caller-chosen key. The
-        figures carry no range cap of their own: the record already holds exact non-negative ints.
+        accepts the registered sequential refusal and fit notice and nothing else and owns the count
+        validation; ``None`` for a record it rejects, ``RuntimeError`` when none is
+        installed. This entry takes no raw number and no caller-chosen key.
         """
         site = _caller_site()
         if not _caller_is_listed():
             return _refuse(site, "SafeCount needs a listed function for memory counts")
         extractor = _memory_fit_extractor
-        values = None if extractor is None else extractor(record)
-        if values is None or not all(type(v) is int and v >= 0 for v in values):
+        if extractor is None:
+            raise RuntimeError(_MEMORY_FIT_NOT_INSTALLED)
+        values = extractor(record)
+        if values is None:
             return None
         lower_bound, budget, host_limit = values
         return (
@@ -306,6 +308,7 @@ class SafeCount(_Minted):
 # adapter layer (`safe_output._memory_fit`) installs the one extractor that knows the reason
 # identities, the count keys and the record type. Only that module may install it.
 _MEMORY_FIT_INSTALLER: Final = "decoy_engine.safe_output._memory_fit"
+_MEMORY_FIT_NOT_INSTALLED: Final = "the memory-fit extractor is not installed"
 _memory_fit_extractor: Callable[[object], tuple[int, int, int] | None] | None = None
 
 

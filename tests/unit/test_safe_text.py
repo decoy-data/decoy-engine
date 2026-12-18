@@ -558,4 +558,4 @@ def test_ea_5_a_missing_extractor_raises_instead_of_dropping_the_counts(
     monkeypatch.setattr(_safe_text, "_memory_fit_extractor", None)
     with pytest.raises(RuntimeError) as caught:
         memfit["listed"](record)
-    assert "1" not in str(caught.value).replace("memory-fit", "")
+    assert str(caught.value) == "the memory-fit extractor is not installed"
