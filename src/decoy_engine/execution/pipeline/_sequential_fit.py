@@ -176,6 +176,7 @@ def check_before_whole_read(
 
 def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:
     """Refuse before the first mask phase, or announce that the fit is unverified."""
+    from decoy_engine.execution._errors import sequential_fit_counts
     from decoy_engine.execution.out_of_core import resolve_budget
     from decoy_engine.progress import get_active_channel
     from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
@@ -188,7 +189,7 @@ def price(ctx: PipelineRunContext, decision: RouteDecision) -> None:
     budget = resolve_budget(ctx.out_of_core_budget_bytes).budget_bytes
     if fit.verdict == rf.INSUFFICIENT:
         raise _refusal(fit, budget, sequential_reason=decision.route_reason)
-    counts = {"lower_bound_bytes": bound, "budget_bytes": budget, "host_limit_bytes": kill}
+    counts = sequential_fit_counts(bound, budget, kill)
     get_active_channel().warning(
         fit.code,
         reason=ReasonRecord.for_reason(

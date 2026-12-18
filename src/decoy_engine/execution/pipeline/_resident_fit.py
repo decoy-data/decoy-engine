@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Final
 import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._capacity.codes import SEQUENTIAL_FIT_REFUSED, SEQUENTIAL_FIT_UNVERIFIED
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
     caller_table_spec,
@@ -85,9 +86,7 @@ class FitCodes:
 NONFK_CODES: Final = FitCodes(
     reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, reasons.route.NONFK_FULL_FRAME_UNVERIFIED
 )
-SEQUENTIAL_CODES: Final = FitCodes(
-    reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED, reasons.route.FK_SEQUENTIAL_FIT_UNVERIFIED
-)
+SEQUENTIAL_CODES: Final = FitCodes(SEQUENTIAL_FIT_REFUSED, SEQUENTIAL_FIT_UNVERIFIED)
 
 
 @dataclass(frozen=True)

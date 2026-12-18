@@ -212,6 +212,36 @@ def test_at_4c_the_pandas_copy_of_the_largest_table_is_in_the_bound(
     assert "36" in caught.value.message
 
 
+# ---- M5e EA-3: the run-level refusal record names its counts and reports phase resolve -------
+
+
+@RUN
+def test_ea_3_the_run_level_refusal_record_holds_three_counts_in_phase_resolve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decoy_engine.progress import TerminalEvent
+    from decoy_engine.reason_adapter import reason_from_exception
+
+    data = _int_tables()
+    cfg, _lazy = _job(tmp_path, data)
+    _ceiling(monkeypatch, 35)
+    run = _Run()
+    with pytest.raises(ExecutionError) as caught:
+        run_pipeline(cfg, data, progress=CallbackSink(run.events.append), **KW)
+    expected = {
+        "lower_bound_bytes": 36,
+        "budget_bytes": resolve_budget(None).budget_bytes,
+        "host_limit_bytes": 35,
+    }
+    terminal = [e for e in run.events if isinstance(e, TerminalEvent)]
+    assert len(terminal) == 1
+    for record in (terminal[0].reason, reason_from_exception(caught.value)):
+        assert record is not None
+        assert dict(record.context.counts) == expected
+        assert record.to_payload()["phase"] == "resolve"
+    assert event_to_dict(terminal[0])["reason"]["phase"] == "resolve"
+
+
 # ---- AT-5: the notice, its counts and its place in the event order ---------------------------
 
 
