@@ -41,11 +41,11 @@ _ABSENT = b"\x00"
 _PRESENT = b"\x01"
 
 
-def frame_row_keys(members: Sequence[pd.Series[Any]]) -> list[bytes | None]:
+def frame_members(members: Sequence[pd.Series[Any]]) -> list[bytes | None]:
     """One framed key per row from the source members, in role order; `None` for an all-null row."""
     nulls = [m.isna().to_numpy() for m in members]
     values = [m.tolist() for m in members]
-    keys: list[bytes | None] = []
+    framed: list[bytes | None] = []
     for row in range(len(members[0]) if members else 0):
         parts: list[bytes] = []
         for member_nulls, member_values in zip(nulls, values, strict=True):
@@ -54,8 +54,8 @@ def frame_row_keys(members: Sequence[pd.Series[Any]]) -> list[bytes | None]:
                 continue
             body = faker_key_bytes(member_values[row])
             parts += [_PRESENT, struct.pack(">I", len(body)), body]
-        keys.append(None if all(n[row] for n in nulls) else b"".join(parts))
-    return keys
+        framed.append(None if all(n[row] for n in nulls) else b"".join(parts))
+    return framed
 
 
 def _member_order(node: WorkNode, bundle_columns: Sequence[str]) -> list[str]:
@@ -139,7 +139,7 @@ class CompositeHandler:
         order = _member_order(node, bundle_columns)
         members = [sampling_source(ctx, c, df[c], deterministic=True) for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
-        keys = frame_row_keys(members)
+        frames = frame_members(members)
 
         # The group keys by value from the mask key, never by position from the job seed.
         spec = ProviderSpec(
@@ -149,7 +149,7 @@ class CompositeHandler:
             seed=ctx.mask_key,
             extra=dict(col_seed.provider_config),
         )
-        bundle = generator.generate_bundle(spec, len(df), deterministic=True, keys=keys)
+        bundle = generator.generate_bundle(spec, len(df), deterministic=True, frames=frames)
         op = ctx.current_operation  # the compiled operation, stamped by the dispatcher
         declared = None if op is None or op.wildcard else op.writes
         for out_col in bundle:

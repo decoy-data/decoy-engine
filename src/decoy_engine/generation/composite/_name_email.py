@@ -1,7 +1,7 @@
 """composite_name_email: coherent (first_name, last_name, email) (engine-v2 S8).
 
 The shared-latent design (S8 spec §4, the hard part): for each source row a
-SINGLE `derive(seed, coherent_namespace, key)` call
+SINGLE `derive(seed, coherent_namespace, frame)` call
 produces 32 bytes, sub-byte-sliced into three 8-byte ranges that index the
 first-name / last-name / domain pools. One draw keeps the three sub-fields
 coupled and re-run-stable; three independent `derive` calls would let the names
@@ -10,8 +10,8 @@ reused (it consumes only bytes[0:8]); this is a USE of `derive(...)`, not an
 envelope extension (R3). 24 of 32 bytes are used; a fourth sub-field fits, a
 fifth needs a second `derive` keyed on `coherent_namespace + "/ext"`.
 
-The key is the source value's `faker_key_bytes`, or the handler's framed tuple of them (see
-`_keys.py`), so a deterministic composite column and a deterministic scalar faker keyed on the
+The frame is the source value's `faker_key_bytes`, or the handler's framed tuple of them (see
+`_frames.py`), so a deterministic composite column and a deterministic scalar faker keyed on the
 same int/date source use the same key bytes.
 
 email default = `<first>.<last>@<domain>` (RESOLVED PO Session 33; matches the
@@ -41,7 +41,7 @@ from decoy_engine.determinism import (
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._keys import row_keys
+from decoy_engine.generation.composite._frames import row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ class CompositeNameEmail:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, keys: list[bytes | None]
+        self, spec: ProviderSpec, frames: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         first_arr, last_arr = self._name_pools(spec)
@@ -172,13 +172,13 @@ class CompositeNameEmail:
         first_vals: list[Any] = []
         last_vals: list[Any] = []
         email_vals: list[Any] = []
-        for key in keys:
-            if key is None:
+        for frame in frames:
+            if frame is None:
                 first_vals.append(pd.NA)
                 last_vals.append(pd.NA)
                 email_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, key)
+            latent = derive(spec.seed, self.coherent_namespace, frame)
             first_idx = int.from_bytes(latent[0:8], "big") % fp_size
             last_idx = int.from_bytes(latent[8:16], "big") % lp_size
             domain_idx = int.from_bytes(latent[16:24], "big") % dp_size
@@ -201,24 +201,24 @@ class CompositeNameEmail:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
-        keys: Sequence[bytes | None] | None = None,
+        frames: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and ((source is None) == (keys is None) or spec.seed is None):
+        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_name_email requires exactly one of source or keys, and a seed.",
+                message="Deterministic composite_name_email requires exactly one of source or frames, and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            given = source if source is not None else keys
+            given = source if source is not None else frames
             assert given is not None  # noqa: S101 -- checked above
             if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_keys(source, keys))
+            return self._generate_deterministic(spec, row_frames(source, frames))
         # Non-deterministic: draw coherent bundles from the pool.
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler

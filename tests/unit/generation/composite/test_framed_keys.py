@@ -2,7 +2,7 @@
 
 `generate_bundle(source=...)` is the public scalar path: each present value keys through
 `faker_key_bytes`, and its results for text and the integer 42 are pinned below as recorded on the
-S2 head, before the keyed input existed. The masking handler passes the framed tuple as `keys=`,
+S2 head, before the keyed input existed. The masking handler passes the framed tuple as `frames=`,
 which the generator takes as given: the bytes go to `derive` unchanged, never encoded a second time.
 """
 
@@ -242,7 +242,7 @@ def test_framed_keys_reach_derive_unchanged(name: str) -> None:
     scalar = gen.generate_bundle(
         _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True
     )
-    framed = gen.generate_bundle(_spec(), 1, keys=[b"alpha"], deterministic=True)
+    framed = gen.generate_bundle(_spec(), 1, frames=[b"alpha"], deterministic=True)
     assert _as_text(framed) == _as_text(scalar)
 
 
@@ -252,15 +252,17 @@ def test_raw_bytes_given_as_scalar_data_stay_scalar_data(name: str) -> None:
     as_data = gen.generate_bundle(
         _spec(), 1, source=pd.Series([b"alpha"], dtype=object), deterministic=True
     )
-    encoded = gen.generate_bundle(_spec(), 1, keys=[faker_key_bytes(b"alpha")], deterministic=True)
-    raw_frame = gen.generate_bundle(_spec(), 1, keys=[b"alpha"], deterministic=True)
+    encoded = gen.generate_bundle(
+        _spec(), 1, frames=[faker_key_bytes(b"alpha")], deterministic=True
+    )
+    raw_frame = gen.generate_bundle(_spec(), 1, frames=[b"alpha"], deterministic=True)
     assert _as_text(as_data) == _as_text(encoded)
     assert _as_text(as_data) != _as_text(raw_frame)
 
 
 @pytest.mark.parametrize("name", sorted(COMPOSITES))
 def test_a_null_frame_is_a_null_bundle(name: str) -> None:
-    out = _generator(name).generate_bundle(_spec(), 2, keys=[None, b"k"], deterministic=True)
+    out = _generator(name).generate_bundle(_spec(), 2, frames=[None, b"k"], deterministic=True)
     assert all(pd.isna(s.iloc[0]) for s in out.values())
     assert not any(pd.isna(s.iloc[1]) for s in out.values())
 
@@ -271,7 +273,9 @@ def test_a_fractional_float_and_a_naive_timestamp_key_through_the_scalar_path() 
         scalar = gen.generate_bundle(
             _spec(), 1, source=pd.Series([value], dtype=object), deterministic=True
         )
-        framed = gen.generate_bundle(_spec(), 1, keys=[faker_key_bytes(value)], deterministic=True)
+        framed = gen.generate_bundle(
+            _spec(), 1, frames=[faker_key_bytes(value)], deterministic=True
+        )
         assert _as_text(scalar) == _as_text(framed)
 
 
@@ -282,7 +286,7 @@ def test_city_state_zip_selects_the_derive_index_slot() -> None:
     table = load_locality_table()
     frame = b"\x01\x00\x00\x00\x05alpha\x00"
     slot = derive_index(SEED, NS, frame, pool_size=len(table))
-    out = gen.generate_bundle(_spec(), 1, keys=[frame], deterministic=True)
+    out = gen.generate_bundle(_spec(), 1, frames=[frame], deterministic=True)
     assert (out["city"].iloc[0], out["state"].iloc[0], out["zip"].iloc[0]) == table[slot]
     scalar = gen.generate_bundle(
         _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True
@@ -315,7 +319,7 @@ class TestRefusals:
                 _spec(),
                 1,
                 source=pd.Series([CANARY], dtype=object),
-                keys=[CANARY.encode()],
+                frames=[CANARY.encode()],
                 deterministic=True,
             )
         assert exc.value.code == "deterministic_requires_source_and_seed"
@@ -329,13 +333,13 @@ class TestRefusals:
     def test_a_missing_seed_is_refused(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
             spec = ProviderSpec(locale=None, deterministic=False, namespace=None, seed=None)
-            _generator(name).generate_bundle(spec, 1, keys=[b"k"], deterministic=True)
+            _generator(name).generate_bundle(spec, 1, frames=[b"k"], deterministic=True)
         assert exc.value.code == "deterministic_requires_source_and_seed"
 
     def test_a_wrong_key_count_is_refused_with_counts_only(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
             _generator(name).generate_bundle(
-                _spec(), 3, keys=[CANARY.encode(), b"x"], deterministic=True
+                _spec(), 3, frames=[CANARY.encode(), b"x"], deterministic=True
             )
         # city/state/zip folds the count check into its input guard; the others name the mismatch.
         expected = (
@@ -349,7 +353,7 @@ class TestRefusals:
     def test_a_bad_seed_error_does_not_carry_the_key(self, name: str) -> None:
         with pytest.raises(Exception) as exc:
             _generator(name).generate_bundle(
-                _spec(b"short"), 1, keys=[CANARY.encode()], deterministic=True
+                _spec(b"short"), 1, frames=[CANARY.encode()], deterministic=True
             )
         _assert_value_free(exc.value)
 

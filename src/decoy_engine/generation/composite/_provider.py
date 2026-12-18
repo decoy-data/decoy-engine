@@ -41,7 +41,7 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._keys import row_keys
+from decoy_engine.generation.composite._frames import row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -150,7 +150,7 @@ class CompositeProvider:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, keys: list[bytes | None]
+        self, spec: ProviderSpec, frames: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         names = self._name_pool(spec)
@@ -160,13 +160,13 @@ class CompositeProvider:
         npi_vals: list[Any] = []
         name_vals: list[Any] = []
         addr_vals: list[Any] = []
-        for key in keys:
-            if key is None:
+        for frame in frames:
+            if frame is None:
                 npi_vals.append(pd.NA)
                 name_vals.append(pd.NA)
                 addr_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, key)
+            latent = derive(spec.seed, self.coherent_namespace, frame)
             npi_bytes = latent[0:8]
             name_idx = int.from_bytes(latent[8:16], "big") % len(names)
             locality_idx = int.from_bytes(latent[16:24], "big") % len(self._locality)
@@ -187,24 +187,24 @@ class CompositeProvider:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
-        keys: Sequence[bytes | None] | None = None,
+        frames: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and ((source is None) == (keys is None) or spec.seed is None):
+        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_provider requires exactly one of source or keys, and a seed.",
+                message="Deterministic composite_provider requires exactly one of source or frames, and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            given = source if source is not None else keys
+            given = source if source is not None else frames
             assert given is not None  # noqa: S101 -- checked above
             if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_keys(source, keys))
+            return self._generate_deterministic(spec, row_frames(source, frames))
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

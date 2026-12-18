@@ -44,7 +44,7 @@ from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._keys import row_keys
+from decoy_engine.generation.composite._frames import row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -208,7 +208,7 @@ class CompositePerson:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, keys: list[bytes | None]
+        self, spec: ProviderSpec, frames: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         first_arr, last_arr, dob_arr = self._pools(spec)
@@ -226,8 +226,8 @@ class CompositePerson:
         want_sex = "sex" in self._optional
         want_age = "age" in self._optional
         sex_pools = self._sex_first_pools(spec) if want_sex else {}
-        for key in keys:
-            if key is None:
+        for frame in frames:
+            if frame is None:
                 first_vals.append(pd.NA)
                 last_vals.append(pd.NA)
                 email_vals.append(pd.NA)
@@ -235,14 +235,14 @@ class CompositePerson:
                 sex_vals.append(pd.NA)
                 age_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, key)
+            latent = derive(spec.seed, self.coherent_namespace, frame)
             # 32 bytes / 4 outputs = 8 bytes per slot.
             first_idx = int.from_bytes(latent[0:8], "big") % len(first_arr)
             last_idx = int.from_bytes(latent[8:16], "big") % len(last_arr)
             domain_idx = int.from_bytes(latent[16:24], "big") % len(domains)
             dob_idx = int.from_bytes(latent[24:32], "big") % len(dob_arr)
             if want_sex:
-                ext = derive(spec.seed, self.coherent_namespace + "/ext", key)
+                ext = derive(spec.seed, self.coherent_namespace + "/ext", frame)
                 sex = "F" if ext[0] & 1 == 0 else "M"
                 sex_pool = sex_pools[sex]
                 first = sex_pool[int.from_bytes(latent[0:8], "big") % len(sex_pool)]
@@ -277,26 +277,26 @@ class CompositePerson:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
-        keys: Sequence[bytes | None] | None = None,
+        frames: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
         if not deterministic:
             self._refuse_optional_without_source()
-        if deterministic and ((source is None) == (keys is None) or spec.seed is None):
+        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_person requires exactly one of source or keys, and a seed.",
+                message="Deterministic composite_person requires exactly one of source or frames, and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            given = source if source is not None else keys
+            given = source if source is not None else frames
             assert given is not None  # noqa: S101 -- checked above
             if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_keys(source, keys))
+            return self._generate_deterministic(spec, row_frames(source, frames))
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

@@ -30,7 +30,6 @@ ALLOWED: dict[str, str] = {
     "native/_operator_params.py": "the position-keyed seed test, unreachable since S2",
     "_strategies/_faker.py": "the whole-frame handler: pool identity, draw seed and sampler call",
     "_strategies/_categorical.py": NON_FAKER,
-    "_strategies/_composite.py": NON_FAKER,
     "_strategies/_shuffle.py": NON_FAKER,
     "_strategies/nested/_handler.py": NON_FAKER,
     "_exact_int_sources.py": "registers exact integers for a deterministic faker",

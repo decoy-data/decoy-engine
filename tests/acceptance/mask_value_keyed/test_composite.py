@@ -126,7 +126,7 @@ def test_at12_the_framed_payload_is_each_members_key_bytes(
     real = CompositePerson.generate_bundle
 
     def spy(self: CompositePerson, spec: Any, count: int, **kw: Any) -> Any:
-        seen.extend(kw["keys"])
+        seen.extend(kw["frames"])
         return real(self, spec, count, **kw)
 
     monkeypatch.setattr(CompositePerson, "generate_bundle", spy)

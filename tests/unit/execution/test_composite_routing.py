@@ -493,7 +493,7 @@ def _custom_node(columns: tuple[str, ...], bundle_columns: tuple[str, ...]) -> W
     )
 
 
-def _run_keys(
+def _run_frames(
     node: WorkNode, df: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[pd.DataFrame, list[Any]]:
     """Run the handler and capture the framed keys it passes to the generator."""
@@ -503,7 +503,7 @@ def _run_keys(
     real = CompositeCustom.generate_bundle
 
     def spy(self: Any, spec: Any, count: int, **kw: Any) -> Any:
-        seen.extend(kw["keys"])
+        seen.extend(kw["frames"])
         return real(self, spec, count, **kw)
 
     ctx = StrategyContext(
@@ -537,7 +537,7 @@ class TestTupleKey:
     def test_the_frame_is_pinned(self, monkeypatch: pytest.MonkeyPatch) -> None:
         node = _custom_node(("a", "b", "c"), ("a", "b", "c"))
         df = pd.DataFrame({"a": ["x", None], "b": ["", "q"], "c": ["zz", None]})
-        _, keys = _run_keys(node, df, monkeypatch)
+        _, keys = _run_frames(node, df, monkeypatch)
         # A null is one byte; a present empty string is the presence byte and a zero length.
         assert keys == [_frame("x", "", "zz"), _frame(None, "q", None)]
         assert keys[0][:6] == b"\x01\x00\x00\x00\x01x"
@@ -547,14 +547,14 @@ class TestTupleKey:
     ) -> None:
         node = _custom_node(("a", "b"), ("a", "b"))
         df = pd.DataFrame({"a": ["ab", "a"], "b": ["c", "bc"]})
-        out, keys = _run_keys(node, df, monkeypatch)
+        out, keys = _run_frames(node, df, monkeypatch)
         assert keys[0] != keys[1]
         assert tuple(out.loc[0]) != tuple(out.loc[1])
 
     def test_a_null_member_is_not_an_empty_member(self, monkeypatch: pytest.MonkeyPatch) -> None:
         node = _custom_node(("a", "b"), ("a", "b"))
         df = pd.DataFrame({"a": ["x", "x"], "b": [None, ""]})
-        _, keys = _run_keys(node, df, monkeypatch)
+        _, keys = _run_frames(node, df, monkeypatch)
         assert keys[0] != keys[1]
 
     def test_role_order_is_independent_of_column_names(
@@ -564,8 +564,8 @@ class TestTupleKey:
         left = _custom_node(("a", "b", "c"), ("a", "b", "c"))
         right = _custom_node(("z", "y", "x"), ("z", "y", "x"))
         rows = [("one", "two", "three"), ("four", None, "six")]
-        out_l, keys_l = _run_keys(left, pd.DataFrame(rows, columns=["a", "b", "c"]), monkeypatch)
-        out_r, keys_r = _run_keys(right, pd.DataFrame(rows, columns=["z", "y", "x"]), monkeypatch)
+        out_l, keys_l = _run_frames(left, pd.DataFrame(rows, columns=["a", "b", "c"]), monkeypatch)
+        out_r, keys_r = _run_frames(right, pd.DataFrame(rows, columns=["z", "y", "x"]), monkeypatch)
         assert keys_l == keys_r
         assert (
             out_l[["a", "b", "c"]].to_numpy().tolist() == out_r[["z", "y", "x"]].to_numpy().tolist()
@@ -573,7 +573,9 @@ class TestTupleKey:
 
     def test_an_all_null_row_delivers_a_null_bundle(self, monkeypatch: pytest.MonkeyPatch) -> None:
         node = _custom_node(("a", "b"), ("a", "b"))
-        out, keys = _run_keys(node, pd.DataFrame({"a": [None, "x"], "b": [None, "y"]}), monkeypatch)
+        out, keys = _run_frames(
+            node, pd.DataFrame({"a": [None, "x"], "b": [None, "y"]}), monkeypatch
+        )
         assert keys[0] is None
         assert pd.isna(out["a"].iloc[0]) and pd.isna(out["b"].iloc[0])
         assert not pd.isna(out["a"].iloc[1])
@@ -584,7 +586,7 @@ class TestTupleKey:
         """An identity-only member is in the key but never written."""
         node = _custom_node(("a", "b", "id"), ("a", "b"))
         df = pd.DataFrame({"a": ["x"], "b": ["y"], "id": ["7"]})
-        out, keys = _run_keys(node, df, monkeypatch)
+        out, keys = _run_frames(node, df, monkeypatch)
         assert keys == [_frame("x", "y", "7")]
         assert out["id"].iloc[0] == "7"
 
@@ -593,7 +595,7 @@ class TestTupleKey:
     ) -> None:
         node = _custom_node(("a", "b"), ("a", "b"))
         df = pd.DataFrame({"a": ["x", None, "z"], "b": ["y", "w", None]}, index=[5, 5, 2])
-        out, _ = _run_keys(node, df, monkeypatch)
+        out, _ = _run_frames(node, df, monkeypatch)
         assert out["a"].isna().tolist() == [False, True, False]
         assert out["b"].isna().tolist() == [False, False, True]
 
@@ -602,5 +604,5 @@ class TestTupleKey:
     ) -> None:
         node = _custom_node(("a", "b"), ("a", "b"))
         with pytest.raises(ExecutionError) as exc:
-            _run_keys(node, pd.DataFrame({"a": ["x"]}), monkeypatch)
+            _run_frames(node, pd.DataFrame({"a": ["x"]}), monkeypatch)
         assert exc.value.code == "composite_output_column_missing"

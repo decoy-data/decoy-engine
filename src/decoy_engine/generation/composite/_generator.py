@@ -48,13 +48,13 @@ class CompositeGenerator(Protocol):
         *,
         source: pd.Series | None = ...,
         deterministic: bool = ...,
-        keys: Sequence[bytes | None] | None = ...,
+        frames: Sequence[bytes | None] | None = ...,
     ) -> dict[str, pd.Series]:
         """Return a dict mapping output_column -> length-`count` Series, all
         identically indexed (row i is coherent across every output column).
 
         A deterministic call takes exactly one of `source` (one scalar column, each present value
-        keyed through `faker_key_bytes`) and `keys` (one framed key per row, `None` for a null
+        keyed through `faker_key_bytes`) and `frames` (one framed key per row, `None` for a null
         row, taken as given)."""
         ...
 

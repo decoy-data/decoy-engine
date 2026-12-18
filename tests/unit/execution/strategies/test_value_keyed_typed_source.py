@@ -183,7 +183,7 @@ def _run(
     real = CompositeCustom.generate_bundle
 
     def spy(self: CompositeCustom, spec: Any, count: int, **kw: Any) -> Any:
-        seen.extend(kw["keys"])
+        seen.extend(kw["frames"])
         return real(self, spec, count, **kw)
 
     with monkeypatch.context() as scope:
