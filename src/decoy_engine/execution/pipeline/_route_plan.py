@@ -22,7 +22,7 @@ from decoy_engine.run_result._route_names import LANE_CHUNKED
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
-    from decoy_engine.progress import ProgressChannel
+    from decoy_engine.execution.pipeline._plan_run import PlannedRun
 
 __all__ = [
     "NATIVE_STATE_VOCABULARY",
@@ -82,6 +82,11 @@ class RoutePlan:
     chunk_class_reason: str | None  # `ExecutionPlan.reason` (existing planner text)
     rejections: Mapping[str, str] = field(default_factory=dict)  # `ExecutionPlan.rejections`
     transitions: tuple[RouteTransition, ...] = ()
+    # Plan-only: a run with the same inputs would attempt a memory measurement, which a plan never
+    # runs. The route above is the one chosen before measurement, so a job whose only chance of
+    # admission is that measurement shows provisional `full_frame` with the reason that explains
+    # the bounded routes, never `probe_recovered_full_frame`.
+    probe_required: bool = False
 
 
 def planned_lane(decision: RouteDecision) -> str | None:
@@ -269,21 +274,14 @@ def stamp_route_plan(
     quality_metrics["execution_plan"] = explain
 
 
-def execute_planned_route(
-    ctx: PipelineRunContext,
-    decision: RouteDecision,
-    refusals: dict[Any, Any],
-    progress: ProgressChannel,
-    explain_plan: bool,
-) -> ExecutionResult:
-    """Plan, announce, run and stamp one decided route. `run_pipeline` calls this once."""
+def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionResult:
+    """Announce, run and stamp the route a run planned. `run_pipeline` calls this once."""
     # Local import: the dispatch module reads `planned_lane` from this one.
     from decoy_engine.execution import _pipeline_route_dispatch as dispatch
 
-    plan = initial_route_plan(ctx, decision)
-    dispatch.emit_route(progress, decision)
-    with run_native_threads(ctx.native_threads):
-        result = dispatch.execute_route(ctx, decision, refusals)
-    done = completed_route_plan(plan, result.quality_metrics)
+    dispatch.emit_route(planned.progress, planned.decision)
+    with run_native_threads(planned.ctx.native_threads):
+        result = dispatch.execute_route(planned.ctx, planned.decision, planned.refusals)
+    done = completed_route_plan(planned.plan, result.quality_metrics)
     stamp_route_plan(result.quality_metrics, done, explain_plan=explain_plan)
     return result

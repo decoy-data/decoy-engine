@@ -16,7 +16,7 @@ import pytest
 
 import decoy_engine
 from decoy_engine.contracts import stability
-from decoy_engine.execution import ExecutionError, _pipeline, run_pipeline
+from decoy_engine.execution import ExecutionError, _pipeline_context, run_pipeline
 from decoy_engine.execution.pipeline import RunTuning, route_summary
 from tests.unit.execution import _auto_chunk_support as support
 
@@ -54,7 +54,7 @@ def _run(
 ) -> tuple[dict[str, Any], Any]:
     """Run the fixture; return the switch values the context builder got and the route summary."""
     seen: dict[str, Any] = {}
-    real = _pipeline._ctx.build_run_context
+    real = _pipeline_context.build_run_context
 
     def spy(*args: Any, **kwargs: Any) -> Any:
         seen.update({name: kwargs[name] for name in CONTEXT_KEYWORDS})
@@ -62,7 +62,7 @@ def _run(
 
     cfg, sources = _job(tmp_path)
     with monkeypatch.context() as scope:
-        scope.setattr(_pipeline._ctx, "build_run_context", spy)
+        scope.setattr(_pipeline_context, "build_run_context", spy)
         result = run_pipeline(cfg, sources, **support.run_kwargs(**switches))
     return seen, route_summary(result.quality_metrics)
 

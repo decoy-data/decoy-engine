@@ -74,27 +74,21 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
-from decoy_engine.declared_casting._refusals import collect_refusals
-from decoy_engine.execution import _pipeline_context as _ctx
 from decoy_engine.execution import _pipeline_finalize
-from decoy_engine.execution import _pipeline_route_dispatch as _dispatch
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._pipeline_context import classify_table_kinds
 from decoy_engine.execution._planner import (
     FULL_FRAME_REJECT_ROWS_DEFAULT,
     OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
 )
-from decoy_engine.execution._substrate import require_optional_nonempty_str
 from decoy_engine.execution._transforms_prepare import prepare_transform_sources
 from decoy_engine.execution.pipeline._native_notice import with_native_notice
+from decoy_engine.execution.pipeline._plan_run import plan_run
 from decoy_engine.execution.pipeline._route_plan import execute_planned_route
-from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywords
-from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
-from decoy_engine.execution.pipeline._subset_stage import resolve_subset
+from decoy_engine.execution.pipeline._run_tuning import RunTuning
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.profile._readers import LazySource
-from decoy_engine.progress import ProgressSink, use_progress
-from decoy_engine.secret_providers import AdmissionScope
+from decoy_engine.profile import LazySource
+from decoy_engine.progress import ProgressSink
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -290,80 +284,8 @@ def run_pipeline(
     that needs it is refused. `stream_precheck(config)` is the config-only refusal of a declared
     casting job, called before any source is profiled.
     """
-    tuned = tuning_keywords(
-        tuning,
-        chunked_dispatcher_enabled=chunked_dispatcher_enabled,
-        multi_table_dispatch_enabled=multi_table_dispatch_enabled,
-        unified_slice_enabled=unified_slice_enabled,
-        use_byte_estimate_routing=use_byte_estimate_routing,
-        use_probe_routing=use_probe_routing,
-        resident_fallback=resident_fallback,
-    )
-    _ctx.refuse_vault_with_sink(sink, vault_writer)  # B0, before any config read
-    config, stage = resolve_subset(config, subset_request, source_loader)
-    detectors = _dispatch.load_post_scan_detectors(config, file_access)
-    stream_required = execution_mode == "stream"
-    execution_mode = "auto" if stream_required else execution_mode
-    require_optional_nonempty_str("quarantine_path", quarantine_path)
-    admit_stream_request(config, stream_required=stream_required, stream_tables=stream_tables)
-    # MG-5: a `tokenize` job's token vault reaches only the full-frame adapter, so under `auto`
-    # it forces full-frame and disables auto-chunk; an explicit execution_mode is left alone.
-    if token_vault_writer is not None and execution_mode == "auto":
-        execution_mode = "full_frame"
-        auto_chunk = False
-    with (
-        AdmissionScope() as secret_scope,
-        use_progress(progress) as _progress,
-        _progress.run_scope(),
-        stage,
-    ):
-        with _progress.phase("resolve"):
-            ctx = _ctx.build_run_context(
-                config,
-                sources,
-                engine_version=engine_version,
-                registry=registry,
-                derive_key=derive_key,
-                instance_default_locale=instance_default_locale,
-                vault_writer=vault_writer,
-                token_vault_writer=token_vault_writer,
-                fidelity_report=fidelity_report,
-                post_validation=post_validation,
-                post_validation_skip=post_validation_skip,
-                post_validation_sample_size=post_validation_sample_size,
-                post_validation_enforce=post_validation_enforce,
-                now_iso=now_iso,
-                execution_mode=execution_mode,
-                stream_required=stream_required,
-                sink=sink,
-                source_loader=source_loader,
-                source_loader_schemas=source_loader_schemas,
-                fpe_chunk_count=fpe_chunk_count,
-                explain_plan=explain_plan,
-                auto_chunk=auto_chunk,
-                chunk_size_rows=chunk_size_rows,
-                auto_chunk_threshold_rows=auto_chunk_threshold_rows,
-                native_threads=native_threads,
-                out_of_core_threshold_rows=out_of_core_threshold_rows,
-                full_frame_reject_rows=full_frame_reject_rows,
-                out_of_core_budget_bytes=out_of_core_budget_bytes,
-                out_of_core_threads=out_of_core_threads,
-                key_provider=key_provider,
-                out_of_core_reorder_threshold_rows=out_of_core_reorder_threshold_rows,
-                provider_snapshot=_provider_snapshot,
-                prepare_sources=prepare_transform_sources,
-                quarantine_runtime=quarantine_runtime,
-                secret_scope=secret_scope,
-                base_dir=base_dir,
-                subset_stage=stage,
-                stream_tables=stream_tables,
-                **tuned,
-            )
-        ctx = with_stream_tables(
-            _ctx.with_quarantine_path(ctx, quarantine_path, base_dir), stream_tables
-        )
-        ctx = _dispatch.with_post_scan_detectors(ctx, detectors)
-        with collect_refusals() as refusals:
-            decision = _ctx.decide_route(ctx)
-            result = execute_planned_route(ctx, decision, refusals, _progress, explain_plan)
-        return stage.stamp(with_native_notice(result, ctx.plan))
+    # `locals()` is the whole argument list: `plan_run` takes the same names, so a parameter added
+    # here and not there is a TypeError, not a silent drop.
+    with plan_run(**locals(), prepare_sources=prepare_transform_sources) as planned:
+        result = execute_planned_route(planned, explain_plan)
+        return planned.stage.stamp(with_native_notice(result, planned.ctx.plan))

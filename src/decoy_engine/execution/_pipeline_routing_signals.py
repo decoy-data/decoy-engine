@@ -364,6 +364,7 @@ def resolve_probe_recovery(
     config: dict[str, Any],
     engine_version: str,
     error_band: float = 0.30,
+    deferred_probes: list[str] | None = None,
 ) -> bool | None:
     """Sprint B2 (docs/plans/2026-07-10-oom-avoidance-routing-redesign.md
     §3.3/§11/§13): `run_pipeline`'s one call site for the probe-recovery
@@ -495,6 +496,7 @@ def resolve_probe_recovery(
         mem_cap_bytes=budget.budget_bytes,
         timeout_s=DEFAULT_PROBE_TIMEOUT_S,
         engine_version=engine_version,
+        deferred=deferred_probes,
     )
     return probe_fits(result, budget.budget_bytes, error_band=error_band)
 
@@ -525,6 +527,7 @@ def resolve_execution_route(
     prepared_tables: frozenset[str] = frozenset(),
     mixed_admitted: bool = False,
     source_loader_schemas: Mapping[str, pa.Schema] | None = None,
+    deferred_probes: list[str] | None = None,
 ) -> tuple[str, str]:
     """`run_pipeline`'s single call site bundling every routing SIGNAL in this
     module (out-of-core admission + size, the B1b byte estimate, the B2
@@ -562,6 +565,9 @@ def resolve_execution_route(
         config=config,
         forced=execution_mode == "out_of_core",
     )
+    # `deferred_probes` is a plan-only recorder (`explain_pipeline`). Whether THIS admission
+    # attempt deferred a measurement is what the router needs, not the cumulative list.
+    deferred_before = None if deferred_probes is None else len(deferred_probes)
     fits, probe, lazy, fit = admission_signals(
         config,
         profile=profile,
@@ -573,7 +579,9 @@ def resolve_execution_route(
         out_of_core_budget_bytes=out_of_core_budget_bytes,
         engine_version=engine_version,
         prepared_tables=prepared_tables,
+        deferred_probes=deferred_probes,
     )
+    probe_deferred = deferred_probes is not None and len(deferred_probes) > (deferred_before or 0)
     route, route_reason = decide_execution_route(
         profile,
         has_generate_table=has_generate_table,
@@ -596,6 +604,7 @@ def resolve_execution_route(
         full_frame_fit=fit,
         use_probe_routing=use_probe_routing,
         probe_recovers_full_frame=probe,
+        probe_deferred=probe_deferred,
         lazy_transform_bearing=lazy,
         fk_ooc_dtype_hazard=ooc_ok
         and fk_out_of_core_dtype_hazard(

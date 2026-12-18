@@ -587,6 +587,7 @@ def _run_probe(ctx: PipelineRunContext, names: tuple[str, ...], kill: int) -> Pr
             timeout_s=_probe.DEFAULT_PROBE_TIMEOUT_S,
             engine_version=ctx.engine_version,
             risk_policy="measure",
+            deferred=ctx.deferred_probes,
         )
     except Exception as exc:
         # The probe only adds evidence. A job it cannot run (a prepared transform changed the

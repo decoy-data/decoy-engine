@@ -97,9 +97,11 @@ def test_every_refusing_entry_calls_the_guard() -> None:
 
 def test_splitting_and_applying_entries_call_the_split() -> None:
     entries = _public_callables()
-    from decoy_engine.execution.pipeline import _subset_stage
+    from decoy_engine.execution.pipeline import _plan_run, _subset_stage
 
-    assert _calls(entries["run_pipeline"], "resolve_subset")
+    # `run_pipeline` plans through `plan_run` since ROA E3; that is where the split happens.
+    assert _calls(entries["run_pipeline"], "plan_run")
+    assert _calls(_plan_run.plan_run, "resolve_subset")
     assert _calls(_subset_stage.resolve_subset, "split_subset_config")
     assert _calls(entries["validate_plan"], "split_subset_config")
 
