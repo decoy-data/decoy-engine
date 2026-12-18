@@ -314,6 +314,7 @@ def decide_execution_route(
     full_frame_fit: FullFrameFit | None = None,
     use_probe_routing: bool = True,
     probe_recovers_full_frame: bool | None = None,
+    probe_deferred: bool = False,
     lazy_transform_bearing: bool = False,
     fk_ooc_dtype_hazard: bool = False,
     vault_ooc_safe: bool = False,
@@ -481,6 +482,10 @@ def decide_execution_route(
         byte_estimate_full_frame_reason = (
             reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         )
+        if use_probe_routing and probe_deferred:
+            # A plan-only call skipped the measurement that could still admit full-frame here
+            # (`explain_pipeline`): plan what is known and let the caller see `probe_required`.
+            return "full_frame", byte_estimate_full_frame_reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),
             sequential_reason=byte_estimate_full_frame_reason,

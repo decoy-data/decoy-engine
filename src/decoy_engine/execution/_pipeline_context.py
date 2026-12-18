@@ -141,6 +141,9 @@ class PipelineRunContext:
     out_of_core_threads: int | None = None
     post_scan_detectors: Any = field(default=None, repr=False, compare=False)  # never printed
     stream_tables: frozenset[str] | None = None  # `stream` runs: the mask tables to stream
+    # Plan-only (`explain_pipeline`) owns this list; a run leaves it `None`. Every probe call
+    # appends to it instead of measuring, so the mode is an explicit value and never ambient.
+    deferred_probes: list[str] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -216,6 +219,7 @@ def build_run_context(
     subset_stage: SubsetStageScope | None = None,
     resident_fallback: bool = False,
     stream_tables: frozenset[str] | None = None,
+    deferred_probes: list[str] | None = None,
 ) -> PipelineRunContext:
     """Resolve and validate every run input, in the order the inline code did.
 
@@ -463,6 +467,7 @@ def build_run_context(
         post_validation_enforce=post_validation_enforce,
         now_iso=now_iso,
         quarantine_runtime=quarantine_runtime,
+        deferred_probes=deferred_probes,
     )
 
 
@@ -535,6 +540,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
         source_loader_schemas=ctx.source_loader_schemas,
+        deferred_probes=ctx.deferred_probes,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(
         ctx.config,

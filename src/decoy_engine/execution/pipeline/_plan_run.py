@@ -31,7 +31,7 @@ from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywor
 from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.profile._readers import LazySource
+from decoy_engine.profile import LazySource
 from decoy_engine.progress import ProgressSink, use_progress
 from decoy_engine.secret_providers import AdmissionScope
 
@@ -112,8 +112,11 @@ def plan_run(
     stream_tables: frozenset[str] | None,
     tuning: RunTuning | None,
     prepare_sources: Callable[..., Any] = prepare_transform_sources,
+    deferred_probes: list[str] | None = None,
 ) -> Iterator[PlannedRun]:
-    """Run the prelude, open the run's scopes, decide the route and yield the plan."""
+    """Run the prelude, open the run's scopes, decide the route and yield the plan.
+
+    `deferred_probes` is `explain_pipeline`'s own recorder. A run leaves it `None` and measures."""
     tuned = tuning_keywords(
         tuning,
         chunked_dispatcher_enabled=chunked_dispatcher_enabled,
@@ -181,6 +184,7 @@ def plan_run(
                 base_dir=base_dir,
                 subset_stage=stage,
                 stream_tables=stream_tables,
+                deferred_probes=deferred_probes,
                 **tuned,
             )
         ctx = with_stream_tables(
@@ -246,16 +250,20 @@ def explain_pipeline(
     """Experimental: plan a run without executing it, returning the `RoutePlan` a run starts from.
 
     Takes the parameters of `run_pipeline` and plans through the same code, so a refusal the run
-    raises before dispatch is raised here too. It never calls an executor and writes no output.
-    A `sink` is read for routing only (its kind decides the stream and resident routes); pass a
-    stand-in of the kind the run would pass. Plan-only reads source footers and profiles as a run
-    does, and a subset job runs its subset stage first. Where the router would run its bounded memory
-    probe to pick a route, plan-only runs nothing: the plan names the route chosen before
-    measurement and sets `probe_required`, so it can differ from the route the run takes.
+    raises before dispatch is raised here too. It never calls an executor, never starts a memory
+    probe and writes no output. A `sink` is read for routing only (its kind decides the stream and
+    resident routes); pass a stand-in of the kind the run would pass. Plan-only reads source
+    footers and profiles as a run does, and a subset job runs its subset stage first.
+
+    `probe_required` is true when a run with the same inputs would attempt a memory measurement
+    at some point in this plan, so the plan can differ from the route that run takes. A job whose
+    only chance of admission is that measurement gets a provisional `full_frame` plan. It carries
+    the reason that explains the bounded routes (for example `fidelity_report_requested` or
+    `cross_table_cycle`), not `probe_recovered_full_frame`: that reason needs a real measured fit.
+    A plan never authorizes a run. Each run decides for itself, measuring wherever it may. Routes
+    decided without a measurement match the run exactly.
     """
     arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
-    # Local import: `_probe` reaches `_pipeline` through the isolated runner, which imports this module.
-    from decoy_engine.execution._probe import plan_only_probes
-
-    with plan_only_probes() as probes_needed, plan_run(**arguments) as planned:
-        return replace(planned.plan, probe_required=bool(probes_needed))
+    needed: list[str] = []  # this call's own recorder; a run never sees it
+    with plan_run(**arguments, deferred_probes=needed) as planned:
+        return replace(planned.plan, probe_required=bool(needed))

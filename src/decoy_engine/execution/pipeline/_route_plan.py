@@ -82,8 +82,10 @@ class RoutePlan:
     chunk_class_reason: str | None  # `ExecutionPlan.reason` (existing planner text)
     rejections: Mapping[str, str] = field(default_factory=dict)  # `ExecutionPlan.rejections`
     transitions: tuple[RouteTransition, ...] = ()
-    # Plan-only: the route needed a memory probe, which a plan never runs. The route above is
-    # the one chosen before measurement.
+    # Plan-only: a run with the same inputs would attempt a memory measurement, which a plan never
+    # runs. The route above is the one chosen before measurement, so a job whose only chance of
+    # admission is that measurement shows provisional `full_frame` with the reason that explains
+    # the bounded routes, never `probe_recovered_full_frame`.
     probe_required: bool = False
 
 

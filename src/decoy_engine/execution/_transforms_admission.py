@@ -302,6 +302,7 @@ def _prepared_probe(
     budget_arg: int | None,
     engine_version: str,
     error_band: float = 0.30,
+    deferred_probes: list[str] | None = None,
 ) -> bool | None:
     """The B2 probe recovery for a job whose transform-bearing tables are all prepared.
 
@@ -349,6 +350,7 @@ def _prepared_probe(
         mem_cap_bytes=budget.budget_bytes,
         timeout_s=DEFAULT_PROBE_TIMEOUT_S,
         engine_version=engine_version,
+        deferred=deferred_probes,
     )
     return probe_fits(result, budget.budget_bytes, error_band=error_band)
 
@@ -365,6 +367,7 @@ def admission_signals(
     out_of_core_budget_bytes: int | None,
     engine_version: str,
     prepared_tables: frozenset[str] = frozenset(),
+    deferred_probes: list[str] | None = None,
 ) -> tuple[bool | None, bool | None, bool, FullFrameFit | None]:
     """`(full_frame_fits_estimate, probe_recovers_full_frame, lazy_transform_bearing, verdict)`.
 
@@ -401,6 +404,7 @@ def admission_signals(
             fits,
             config=config,
             engine_version=engine_version,
+            deferred_probes=deferred_probes,
         )
         return fits, probe, False, verdict
     if (
@@ -427,6 +431,7 @@ def admission_signals(
             prepared_tables,
             out_of_core_budget_bytes,
             engine_version,
+            deferred_probes=deferred_probes,
         )
     return fits, probe, False, verdict
 
