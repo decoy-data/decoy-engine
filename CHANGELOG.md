@@ -14,10 +14,24 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 ### Breaking for consumers
 
 - `unique` and `match_source_cardinality` faker output and `categorical` masking output change once
-- the supported Python is now 3.12 only (`requires-python` is `>=3.12,<3.13`); installs on 3.10 and 3.11 refuse
-- a value-keyed `faker` rule with no written namespace takes the kind scope `kind/<provider>/<locale>/<pool_size>/<config digest>` instead of `<table>.<column>`, and its shared pool builds from a mask-key seed, so pooled output changes once
-- a masking `faker` rule with `deterministic: false` is refused with `config/faker_requires_value_key`, and `categorical` with `from_profile: true` is refused; remove both options
+- the supported Python is now 3.12 only (`requires-python` is `>=3.12,<3.13`); installs on 3.10 and 3.11 refuse. The DuckDB ceiling is also lower: 0.28.17 allowed `duckdb<2.0` and this release needs `duckdb<1.5.5`, so an environment pinned to DuckDB 1.5.5 or later cannot install it; pin DuckDB below 1.5.5
+- a masking `faker` rule outside a composite group with `deterministic: false` is refused with `config/faker_requires_value_key`, and `categorical` with `from_profile: true` is refused; remove both options
+- these rules now need the mask secret, and a run with none is refused with `keyed_strategy_requires_secret`: a `faker` rule in the `unique`, `match_source_cardinality` or `scale_source_cardinality` mode, every `categorical` rule, and `faker` or `categorical` children of a `nested` column. Removing `deterministic: false` is not enough for such a job; set the mask secret
+- in `scale_source_cardinality` mode at a scale of 1 or more, a run is refused with `uniqueness_impossible` when the fixed draws collide, even if the pool is large enough; below 1 it is refused when the distinct pool values drawn exceed the target
+- a profiled compile that proves the pool is too small for a `unique` or `match_source_cardinality` column now raises `PoolCapacityError` with `uniqueness_impossible`, where it raised `PlanCompileError` with `pool_capacity_pre_flight_unique`; catch the new error
+- `categorical` labels must all be strings, all integers within int64, or all floats; a mixed list, a boolean label or an integer outside int64 fails validation
+- a `when`-gated `categorical` rule with integer labels refuses an `int32` source with `gated_string_output_on_numeric_unsupported`, even when the gate matches no row; the source type must match the label kind (string, int64 or float64), so cast the source or change the labels
+- an explicit chunked call (`run_mask_chunked` or `run_mask_pipeline_chunked`) refuses a keyed `faker` or `categorical` rule whose `when` predicate reads a numeric column, with `chunked_faker_nondeterministic_when_not_supported` or `chunked_categorical_nondeterministic_when_not_supported`; drop the predicate or use the automatic route
+- an all-null or empty `categorical` column now leaves in its label type (string, int64 or float64) instead of Arrow `null`; a reader that expects the `null` type must accept the label type
 - a forced out-of-core run of `categorical` over a date, decimal, timestamp, float or dictionary source is refused with `out_of_core_strategy_unsupported`; the automatic route falls back to another route
+- on PyArrow 26, reading a Parquet file with a repeated top-level column name and asking only for other, unique columns used to succeed; it now raises `ArrowInvalid` ("the file has duplicate field names and cannot be read as a table"). Rename the repeated column in the file or rewrite it
+- the `explain_plan=True` block no longer has the `mode` and `reason` keys; read `route`, `route_reason` and `chunk_class` (the old `mode` held the chunk classifier answer). The `lane` of the `route` progress event is now `chunked` or empty, never a chunk class such as `pandas_fallback`
+- the strict run-result writer accepts `native.state` values `native`, `arrow`, `python` and `mixed` only; writing `pandas` or `unified_slice` is refused. The reader still accepts documents that hold the old values
+- an automatic linked job on the sequential route is now refused with `runtime/fk_sequential_capacity_exceeded` (exit 5) before any output opens when the lowest memory it can need is above the host or cgroup limit; 0.28.17 started such a job and let the host kill it. A forced `execution_mode="sequential"` is not checked. Give the job more memory, or split it
+
+### Erratum for 0.28.17
+
+The default faker namespace (the kind scope `kind/<provider>/<locale>/<pool_size>/<config digest>`) and the mask-key seed for shared faker pools (S1b) shipped in 0.28.17, not in this release. A keyed `reuse` consumer on 0.28.17 sees no further output change from them on this upgrade.
 
 ### Added (checkpoint measurement, 1.1b RE1, 2026-12-10)
 
@@ -48,7 +62,7 @@ The reason record of `runtime/fk_sequential_capacity_exceeded` now carries the l
 
 ### Changed (pre-read memory check for linked jobs, MEMLIMIT-REFUSE M4, 2026-12-18)
 
-A linked job that `decoy run` would read whole for the sequential route is now refused before the read when its Parquet footers already prove it cannot fit. The refusal uses the same code and the same exit as before: `runtime/fk_sequential_capacity_exceeded`, exit 5. A CSV with no cached row count, and any table the caller already holds, add nothing to this check. Routes, plan hashes and output bytes do not change.
+A linked job that `decoy run` would read whole for the sequential route is now refused before the read when its Parquet footers already prove it cannot fit. The refusal is the `runtime/fk_sequential_capacity_exceeded` check above (exit 5), raised earlier. A CSV with no cached row count, and any table the caller already holds, add nothing to this check. Routes, plan hashes and output bytes do not change.
 
 ### Added (explain_pipeline plans a run without running it, ROUTE-OUTPUT-AGREE E3, 2026-12-15)
 
@@ -136,7 +150,7 @@ For a linked job without a subset, the resident fallback no longer counts the ro
 
 ### Added (one-to-one placement module, MASK-VALUE-KEYED S2b, 2026-12-14)
 
-`generation/pool/_modes/_one_to_one.py` holds `place_one_to_one`, the keyed one-to-one placement that the `unique` and `match_source_cardinality` modes will use. Each distinct source value gets the pool slot `reuse` would give it, unless another value of the same column claimed that pool value first; then it takes the next free slot. It refuses with `uniqueness_impossible` only when the column has more distinct values than the pool. Nothing calls it yet, so no output changes.
+`generation/pool/_modes/_one_to_one.py` holds `place_one_to_one`, the keyed one-to-one placement that the `unique` and `match_source_cardinality` modes will use. Each distinct source value gets the pool slot `reuse` would give it, unless another value of the same column claimed that pool value first; then it takes the next free slot. It refuses with `uniqueness_impossible` only when the column has more distinct values than the pool. The `unique` and `match_source_cardinality` samplers call it, so their output follows this placement.
 
 ### Changed (link by kind of data, MASK-VALUE-KEYED S1b, 2026-12-14)
 
