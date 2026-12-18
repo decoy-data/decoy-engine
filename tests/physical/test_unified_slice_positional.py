@@ -355,8 +355,10 @@ def test_5_a_zero_row_table_completes_with_idle_evidence(
     (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
     assert entry["operator"] == operator
     assert entry["executed"] is True
-    assert entry["compiled_kernel_executed"] is False
-    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    # S2: every variant is a value-keyed draw, which calls its kernel once even on an empty table
+    # (the old deterministic lane did too). ROA E2: zero rows observe no backend, so the entry
+    # carries no claim.
+    assert entry["compiled_kernel_executed"] is True
     assert "executed_backend" not in entry
     assert entry["calls"] == 1
 
