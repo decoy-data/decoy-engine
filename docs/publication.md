@@ -325,6 +325,14 @@ closed: the publisher walks it through `StageDir.entries` and `StageDir.open_sub
 folder that is not a prefix of a member, or a member of the wrong kind. Only the stage's own
 marker at the root is allowed. An empty file is hashed as the empty string with size 0.
 
+`measure_checkpoint(fd, name)` measures one already-open file outside a unit, with the same measurer
+(`_measure_fd`). The caller opens the file through its own file access and passes the descriptor and
+the file's base name; the measurer opens nothing and does not close the descriptor. It returns an
+`Artifact` with the size, the SHA-256 and, for a `*.parquet` file,
+the footer row count. Any other file has `rows=None`. A file it cannot measure raises
+`ValueError("checkpoint file cannot be measured")` and nothing else: no path, errno text or footer
+detail. A caller that wants the logical record count of a CSV counts it with its own reader.
+
 A reader older than this change that meets a unit with `rows: null`, a `quarantine` or `report`
 member or a nested path cannot load its descriptor and treats the leaf as occupied
 (`publication_target_occupied`); it never overwrites the unit. A rerun of the same run id on
