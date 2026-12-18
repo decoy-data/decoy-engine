@@ -36,7 +36,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "a new function; the ValueError applies only to the new call, so no existing call changes"
     ),
     ("0.28.18", "A masking `faker` rule is value-keyed in every cardinality m"): (
-        "the Breaking bullets on the output change, on `deterministic: false` and `from_profile: true`, on the mask secret and the scale-mode failures, on the profiled overflow error, on the categorical labels, gated source and chunked predicate refusals, and on the forced out-of-core refusal cover it"
+        "the Breaking bullets on the output change, on `deterministic: false` and `from_profile: true`, on the mask secret outside composite groups, the scale-mode failures and the changed output of successful runs, the categories list, on the profiled overflow error, on the categorical labels, gated source and chunked predicate refusals, and on the forced out-of-core refusal cover it"
     ),
     ("0.28.18", "An out-of-core `categorical` now admits only string, large_s"): (
         "the Breaking bullets on the forced out-of-core categorical refusal and on the all-null or empty column label type cover it; the automatic route falls back"
@@ -45,7 +45,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "the Breaking bullet on `runtime/fk_sequential_capacity_exceeded` (exit 5) covers the refusal, which is new since 0.28.17; this entry only moves the check before the read; a job that fits is unchanged"
     ),
     ("0.28.18", "A Parquet file with a repeated top-level column name is refu"): (
-        "the Breaking bullet on a PyArrow 26 projection of unique columns from a file with a repeated column name covers the one read that worked before and now fails; the rest is equal refusal text"
+        "the Breaking bullet on a PyArrow 26 projection of unique columns from a file with a repeated column name covers the one read that worked before and now fails; the rest is equal refusal text, as `ArrowInvalid` under permissive access or `FileAccessReadError` under strict access"
     ),
     ("0.28.18", "One-to-one pool placement takes an optional per-key set of v"): (
         "a new optional argument that no caller passes yet; the placement error applies only when the argument is used"
