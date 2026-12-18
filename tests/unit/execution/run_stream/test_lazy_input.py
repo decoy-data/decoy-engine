@@ -73,7 +73,7 @@ def _names(
         "vault_writer": object() if over.pop("vault_active", False) else None,
     }
     args.update(over)
-    return frozenset(candidates) - resident_fallback_tables(cfg, candidates, **args)
+    return frozenset(candidates) - resident_fallback_tables(cfg, candidates, **args).names
 
 
 def _fk(tmp_path: Path) -> tuple[dict[str, Any], dict[str, LazySource]]:
@@ -484,7 +484,7 @@ def test_a_mixed_job_is_routed_over_every_source(
         fidelity_report=False,
         post_validation=False,
         vault_writer=None,
-    )
+    ).names
     assert calls == [(frozenset({"parent", "child"}), get_default_registry())]
     assert rejected == frozenset()
     seen = _spy_context(monkeypatch)

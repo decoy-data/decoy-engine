@@ -190,6 +190,11 @@ class BoundedAdmission:
     def admitted(self) -> bool:
         return self.eligible and not self.cyclic and self.ooc_compatible and not self.dtype_hazard
 
+    @property
+    def sequential_only(self) -> bool:
+        """`auto` sends this job to `sequential`: eligible and acyclic, with no out-of-core route."""
+        return self.eligible and not self.cyclic and not self.admitted
+
 
 def bounded_admission(
     profile: Any,
