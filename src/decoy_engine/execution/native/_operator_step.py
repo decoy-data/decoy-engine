@@ -253,6 +253,8 @@ def run_kernel_step(
             kernel = _index_kernel_for(params, index_kernel)
             prepared = params.prepared
             if not prepared.positional:
+                if len(source) == 0:
+                    return StepResult(pa.array([], pa.string()), None, idle=True)
                 out = native_categorical(
                     source,
                     categories=prepared.categories,

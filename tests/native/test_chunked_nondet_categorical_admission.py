@@ -185,9 +185,16 @@ def test_a_non_string_source_runs_the_chunked_oracle_leg_and_does_not_crash(
         for col in r.quality_metrics["chunked_route"]["columns"]
         if col["column"] == "c"
     }
-    # The oracle leg is a whole-frame draw: the compiled index kernel when the companion is
-    # installed (the work site that drew), the pandas oracle otherwise.
-    assert executed == {"rust_pool_select" if COMPANION_PRESENT else "pandas_oracle"}
+    # The oracle leg is a whole-frame draw. An int64 or string source is keyed through the compiled
+    # index kernel when the companion is installed (the work site that drew), the pandas oracle
+    # otherwise. A float or a dictionary has no native admission (the plan keeps native lanes to
+    # their admitted source types), so it draws on the Python path and reports the pandas oracle,
+    # for the reason the route gives: `categorical_source_type_not_string`.
+    if pa.types.is_floating(typ) or pa.types.is_dictionary(typ):
+        assert "categorical_source_type_not_string" in (ev[0].reroute_reason or "")
+        assert executed == {"pandas_oracle"}
+    else:
+        assert executed == {"rust_pool_select" if COMPANION_PRESENT else "pandas_oracle"}
     assert {o.schema.field("c").type for o in run.out} == {pa.string()}
     # Reproducible: a second identical run draws the same categories.
     again, _ev, _calls = _run_typed(typ, monkeypatch)
