@@ -67,7 +67,6 @@ from decoy_engine.execution._positional_keys import row_positions, rule_bound_na
 from decoy_engine.generation.pool import derive_positional_indices
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.generation.pool._sampler import derive_pool_indices
 from decoy_engine.plan._types import ColumnSeed
 
 # Resolution for the deterministic-weighted CDF. 1_000_000 supports
@@ -291,43 +290,6 @@ def keyed_categorical_picks(
         raise
 
 
-def _kernel_keyable(source: pd.Series, na_mask: np.ndarray[Any, Any]) -> bool:
-    """Whether the compiled index kernel keys `source` as the Python loop does: an int64 column,
-    or a column of plain strings. A float, a bool, a categorical (a dictionary source) or a mixed
-    column stays on the Python loop, so no lane gains a source type it was not admitted for."""
-    if source.dtype.kind == "i":
-        return source.dtype == np.int64
-    if source.dtype != object:  # a categorical (dictionary) column reports kind "O" too
-        return False
-    return all(isinstance(v, str) for v in source[~na_mask])
-
-
-def native_keyed_picks(
-    source: pd.Series,
-    na_mask: np.ndarray[Any, Any],
-    *,
-    key: bytes,
-    namespace: str,
-    categories: Sequence[Any],
-    cdf: Sequence[int] | None,
-) -> list[object] | None:
-    """`keyed_categorical_picks` over the compiled index kernel, or None when `source` is not a
-    column the kernel keys (see `_kernel_keyable`). The indices are the kernel's, the key bytes
-    are the Python loop's, so the picks are byte-identical; the draw notes the compiled kernel so
-    the route evidence names it."""
-    if not _kernel_keyable(source, na_mask) or na_mask.all():
-        return None
-    valid = ~na_mask
-    pool_size = len(categories) if cdf is None else _WEIGHTED_CDF_RES
-    indices = derive_pool_indices(source[valid], seed=key, namespace=namespace, pool_size=pool_size)
-    out: list[object] = [None] * len(source)
-    for position, index in zip(np.flatnonzero(valid), indices, strict=True):
-        out[int(position)] = (
-            categories[int(index)] if cdf is None else _weighted_pick(categories, cdf, int(index))
-        )
-    return out
-
-
 def _positional_picks(
     ctx: StrategyContext,
     *,
@@ -436,7 +398,7 @@ class CategoricalStrategyHandler:
             df[column] = labels_column(picks, categories)
             return df, []
         # Deterministic keys on the canonical source value.
-        out = native_keyed_picks(
+        out = keyed_categorical_picks(
             source,
             na_mask,
             key=ctx.mask_key,
@@ -444,15 +406,6 @@ class CategoricalStrategyHandler:
             categories=categories,
             cdf=cdf,
         )
-        if out is None:
-            out = keyed_categorical_picks(
-                source,
-                na_mask,
-                key=ctx.mask_key,
-                namespace=plan.namespace,
-                categories=categories,
-                cdf=cdf,
-            )
 
         df[column] = labels_column(out, categories)
         return df, []
