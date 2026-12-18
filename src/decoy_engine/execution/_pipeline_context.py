@@ -141,9 +141,7 @@ class PipelineRunContext:
     out_of_core_threads: int | None = None
     post_scan_detectors: Any = field(default=None, repr=False, compare=False)  # never printed
     stream_tables: frozenset[str] | None = None  # `stream` runs: the mask tables to stream
-    # Plan-only (`explain_pipeline`) owns this list; a run leaves it `None`. Every probe call
-    # appends to it instead of measuring, so the mode is an explicit value and never ambient.
-    deferred_probes: list[str] | None = field(default=None, repr=False, compare=False)
+    deferred_probes: list[str] | None = field(default=None, repr=False, compare=False)  # explain
 
 
 @dataclass(frozen=True)
@@ -291,7 +289,6 @@ def build_run_context(
         from decoy_engine.execution._strategies._tokenize import require_derivation_scope
 
         require_derivation_scope(token_vault_writer)
-
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
     from decoy_engine.plan.checks import check_required_strategy_settings
@@ -299,7 +296,6 @@ def build_run_context(
     check_required_strategy_settings(
         config, sources=facts_of_tables(sources, source_loader_schemas)
     )
-
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 
@@ -309,14 +305,12 @@ def build_run_context(
     table_kinds = classify_table_kinds(config)
     has_mask_table = any(kind == "mask" for kind in table_kinds.values())
     has_generate_table = any(kind == "generate" for kind in table_kinds.values())
-
     # DE-03: resolve the output-projection policy once; generate-kind tables ride the mask adapter
     # as echoed sources, exempt (declared by their generate config).
     projection_policy = resolve_unconfigured_column_policy(config)
     generate_output_tables = frozenset(
         name for name, kind in table_kinds.items() if kind == "generate"
     )
-
     # F13: admit the keyed-mask secret from config alone BEFORE any source is read, so a bad secret
     # fails closed while the source is untouched. A programmatic `key_provider` wins over
     # `global_settings.mask_secret_ref`; no `job_seed` fallback. `run_pipeline` closes `secret_scope`.
@@ -502,9 +496,9 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
 
     Layer 1: relationship-bearing pure-mask jobs take a bounded-memory route (out-of-core when
     large + compatible, else sequential); a large FK job no bounded route can take is rejected
-    before read. The SC2 admission + size signals are inert off the relationship+mask shape, so
-    non-FK jobs keep the pre-SC2 routing. The size signal comes from the (SC7a bounded) profile
-    metadata, so the gates fire on the lazy `source_loader` path too (SC7b).
+    before read. The SC2 signals are inert off the relationship+mask shape, so non-FK jobs keep
+    the pre-SC2 routing. The size signal comes from the (SC7a bounded) profile metadata, so the
+    gates fire on the lazy `source_loader` path too (SC7b).
 
     Layer 2 classification is computed before any layer-1 early return so `explain_plan`
     surfaces it on every route. `keep_lazy` is the B6b footer snapshot of lazy candidates. A
