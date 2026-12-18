@@ -340,8 +340,7 @@ def build_run_context(
 
     facts = facts_of(caller_sources, subset_stage)
     if resident_fallback and execution_mode == "auto" and not stream_required:
-        # After every config-only check and key admission above, so a refusal never follows a
-        # whole read. It reads the run's own post-subset sources, so only the kept rows load.
+        # After the config-only checks and key admission; reads only the kept post-subset rows.
         facts = read_resident_fallback(
             config,
             facts,
@@ -355,6 +354,7 @@ def build_run_context(
             sink=sink,
             registry=resolved_registry,
             source_loader_schemas=source_loader_schemas,
+            out_of_core_budget_bytes=out_of_core_budget_bytes,
         )
     declared, profile, plan = facts.declared, facts.profile, facts.plan
     caller_sources = facts.caller_sources
