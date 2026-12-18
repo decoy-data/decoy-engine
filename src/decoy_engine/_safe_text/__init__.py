@@ -275,6 +275,62 @@ class SafeCount(_Minted):
             return cls(str(n), _key=_KEY)
         return _refuse(site, "SafeCount needs a small int from a listed function")
 
+    @classmethod
+    def memory_fit_counts(
+        cls, record: object
+    ) -> tuple[SafeCount, SafeCount, SafeCount] | _Withheld | None:
+        """The lower bound, budget and host limit of a memory verdict, as three byte slots.
+
+        Only the registered sequential refusal and its fit notice qualify, and only through the
+        three named counts of their ``ReasonRecord``; each must be an exact non-negative ``int``
+        (``bool`` and subclasses are refused). A byte count can pass the item-count cap (a
+        1024 TiB budget is 1125899906842624), so this entry has its own wider cap and takes no raw
+        number and no caller-chosen key. ``None`` for an absent or unqualified record; a caller
+        that is not listed is refused like the other builders.
+        """
+        site = _caller_site()
+        if not _caller_is_listed():
+            return _refuse(site, "SafeCount needs a listed function for memory counts")
+        values = _memory_fit_values(record)
+        if values is None:
+            return None
+        lower_bound, budget, host_limit = values
+        return (
+            cls(str(lower_bound), _key=_KEY),
+            cls(str(budget), _key=_KEY),
+            cls(str(host_limit), _key=_KEY),
+        )
+
+
+# The two reasons whose record carries the memory-fit counts, and the count keys in display order.
+_MEMORY_FIT_REASONS: Final = frozenset(
+    {("runtime", "fk_sequential_capacity_exceeded"), ("route", "fk_sequential_fit_unverified")}
+)
+_MEMORY_FIT_KEYS: Final = ("lower_bound_bytes", "budget_bytes", "host_limit_bytes")
+_MEMORY_FIT_TYPE: Final = ("decoy_engine.reasons._record", "ReasonRecord")
+_MAX_BYTE_COUNT: Final = 2**63
+
+
+def _memory_fit_values(record: Any) -> tuple[int, int, int] | None:
+    """The three counts of a registered memory-fit record, or ``None``. Reads attributes only
+    from an exact ``ReasonRecord``, so no other object's code runs here."""
+    kind = type(record)
+    if (kind.__module__, kind.__qualname__) != _MEMORY_FIT_TYPE:
+        return None
+    try:
+        if (record.namespace, record.code) not in _MEMORY_FIT_REASONS:
+            return None
+        found = {key: value for key, value in record.context.counts if key in _MEMORY_FIT_KEYS}
+    except (AttributeError, TypeError, ValueError):
+        return None
+    values: list[int] = []
+    for key in _MEMORY_FIT_KEYS:
+        value = found.get(key)
+        if type(value) is not int or not 0 <= value <= _MAX_BYTE_COUNT:
+            return None
+        values.append(value)
+    return values[0], values[1], values[2]
+
 
 class SafeText(_Minted):
     """Text proven to be a source literal. Build it with ``const`` or ``literal_template``."""

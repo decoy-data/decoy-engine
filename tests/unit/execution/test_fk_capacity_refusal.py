@@ -17,6 +17,7 @@ from decoy_engine.execution._errors import (
     UnpricedCapacity,
     fk_capacity_refusal,
 )
+from decoy_engine.reason_adapter import reason_from_exception
 
 _OOM = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
 _OOM_EST = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED
@@ -170,3 +171,28 @@ def test_marker_names_never_reach_a_message() -> None:
     for param in CASES:
         err = _build(param.values[0])
         assert not any(m in err.message for m in markers)
+
+
+# ---- MEMLIMIT-REFUSE M5e: the refusal's record names its counts ------------------------------
+
+
+def test_ea_1_the_sequential_refusal_record_holds_its_three_counts_in_phase_resolve() -> None:
+    err = _build(PricedCapacity(104, 104, 25, 100, "sequential"), ooc=None)
+    record = reason_from_exception(err)
+    assert str(record.code) == "fk_sequential_capacity_exceeded"
+    assert dict(record.context.counts) == {
+        "lower_bound_bytes": 104,
+        "budget_bytes": 25,
+        "host_limit_bytes": 100,
+    }
+    assert record.phase.value == "resolve"
+    assert record.to_payload()["phase"] == "resolve"
+
+
+def test_ea_2_the_full_frame_refusal_record_has_no_counts() -> None:
+    """Scope guard, green on main: only the sequential branch gained a context."""
+    err = _build(PricedCapacity(100, 130, 120, 500, "full_frame"))
+    record = reason_from_exception(err)
+    assert str(record.code) == "fk_full_frame_oom_risk_rejected"
+    assert dict(record.context.counts) == {}
+    assert record.phase.value != "resolve"

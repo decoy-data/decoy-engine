@@ -388,3 +388,97 @@ def test_set_strict_returns_the_effective_value_in_a_forked_child() -> None:
     with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
         # The child's effective strict is off, so save/restore must read False then True.
         assert pool.submit(_worker_set_strict_roundtrip).result() == (False, True, False)
+
+
+# ---- M5e EA-5: SafeCount.memory_fit_counts ----------------------------------------------------
+
+_MEMFIT_MODULE = "decoy.fixture_memfit"
+_MEMFIT_SRC = """
+from decoy_engine._safe_text import SafeCount, SafeText
+
+
+def listed(record):
+    return SafeCount.memory_fit_counts(record)
+
+
+def unlisted(record):
+    return SafeCount.memory_fit_counts(record)
+
+
+def shown(record):
+    a, b, c = SafeCount.memory_fit_counts(record)
+    return SafeText.literal_template("{a} {b} {c}", counts={"a": a, "b": b, "c": c})
+"""
+_TIB_1024 = 1024 * 2**40
+
+
+@pytest.fixture
+def memfit() -> Iterator[dict[str, Any]]:
+    from decoy_engine._safe_text import _mint
+
+    original = _mint.MINT_CALLERS
+    _mint.MINT_CALLERS = frozenset({f"{_MEMFIT_MODULE}:listed", f"{_MEMFIT_MODULE}:shown"})
+    namespace: dict[str, Any] = {"__name__": _MEMFIT_MODULE}
+    exec(compile(_MEMFIT_SRC, f"<{_MEMFIT_MODULE}>", "exec"), namespace)  # noqa: S102
+    try:
+        yield namespace
+    finally:
+        _mint.MINT_CALLERS = original
+
+
+def _fit_record(
+    reason: Any, counts: dict[str, int], phase: Any = None, *, namespace: str = "runtime"
+) -> Any:
+    from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
+
+    return ReasonRecord.for_reason(
+        (namespace, reason),
+        phase=phase or Phase.RESOLVE,
+        context=ReasonContext.build(counts=counts),
+    )
+
+
+_FIT_COUNTS = {"lower_bound_bytes": _TIB_1024 + 3, "budget_bytes": 25, "host_limit_bytes": 100}
+
+
+@pytest.mark.parametrize(
+    ("namespace", "code"),
+    [("runtime", "fk_sequential_capacity_exceeded"), ("route", "fk_sequential_fit_unverified")],
+)
+def test_ea_5_a_listed_caller_renders_the_exact_counts_in_display_order(
+    memfit: dict[str, Any], namespace: str, code: str
+) -> None:
+    record = _fit_record(code, _FIT_COUNTS, namespace=namespace)
+    assert str(memfit["shown"](record)) == f"{_TIB_1024 + 3} 25 100"
+    big = _fit_record(code, {**_FIT_COUNTS, "budget_bytes": _TIB_1024}, namespace=namespace)
+    assert str(memfit["shown"](big)) == f"{_TIB_1024 + 3} {_TIB_1024} 100"
+    slots = memfit["listed"](record)
+    assert [type(s).__name__ for s in slots] == ["SafeCount"] * 3
+
+
+def test_ea_5_an_unlisted_caller_cannot_mint_slots(memfit: dict[str, Any]) -> None:
+    record = _fit_record("fk_sequential_capacity_exceeded", _FIT_COUNTS)
+    with pytest.raises(TypeError):
+        memfit["unlisted"](record)
+
+
+def test_ea_5_an_unlisted_caller_is_withheld_outside_strict_mode(
+    memfit: dict[str, Any], production: None
+) -> None:
+    record = _fit_record("fk_sequential_capacity_exceeded", _FIT_COUNTS)
+    assert memfit["unlisted"](record) is WITHHELD
+
+
+def test_ea_5_another_reason_or_an_incomplete_record_yields_no_slots(
+    memfit: dict[str, Any],
+) -> None:
+    from decoy_engine.reasons import Phase
+
+    other = _fit_record("cyclic_work_ordering", _FIT_COUNTS, Phase.MASK)
+    partial = _fit_record(
+        "fk_sequential_capacity_exceeded", {"lower_bound_bytes": 1, "budget_bytes": 2}
+    )
+    assert memfit["listed"](other) is None
+    assert memfit["listed"](partial) is None
+    assert memfit["listed"](None) is None
+    assert memfit["listed"]("not a record") is None

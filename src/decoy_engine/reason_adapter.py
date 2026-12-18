@@ -391,15 +391,22 @@ def _remember(exc: BaseException, record: ReasonRecord) -> None:
         pass
 
 
-def tag_exception(exc: BaseException, reason: ReasonCode, *, phase: Phase) -> BaseException:
+def tag_exception(
+    exc: BaseException,
+    reason: ReasonCode,
+    *,
+    phase: Phase,
+    context: ReasonContext | None = None,
+) -> BaseException:
     """Name the registry reason of ``exc`` at its raise site and return ``exc``.
 
     For a raise whose exception type is a pinned public contract (an exact ``ConfigError``) and
     so cannot carry its identity as a subclass. The record rides the same capability channel as
     a boundary capture, so ``reason_from_exception`` and every scope return it; the message is
-    never read. ``phase`` is the operation boundary the raise belongs to.
+    never read. ``phase`` is the operation boundary the raise belongs to; ``context`` is the
+    closed, value-free context the record carries (counts only for a capacity refusal).
     """
-    _remember(exc, ReasonRecord.for_reason(reason, phase=phase))
+    _remember(exc, ReasonRecord.for_reason(reason, phase=phase, context=context))
     return exc
 
 
