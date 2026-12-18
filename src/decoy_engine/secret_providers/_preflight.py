@@ -67,6 +67,7 @@ from decoy_engine.secret_providers._requirements import (
     secret_requirements_for_plan,
 )
 from decoy_engine.secret_providers._types import (
+    SCHEME_GRAMMARS,
     Clock,
     PreparedSecret,
     ResolveContext,
@@ -219,10 +220,8 @@ def _file_provider_only(provider: object, call: Callable[[], _T]) -> _T:
 def _is_local(provider: object) -> bool:
     """env and file are never cached, whatever their descriptor says: a cached local secret could
     be served to a run whose file-access policy would deny the read (A-4 x F13 decision 3)."""
-    return isinstance(provider, _LocalProvider) or getattr(provider, "scheme", None) in (
-        "env",
-        "file",
-    )
+    grammar = SCHEME_GRAMMARS.get(getattr(provider, "scheme", None) or "")
+    return isinstance(provider, _LocalProvider) or (grammar is not None and grammar.kind == "local")
 
 
 def _resolve_context(provider: SecretProvider) -> ResolveContext:
