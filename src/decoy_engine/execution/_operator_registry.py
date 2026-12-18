@@ -381,3 +381,10 @@ COMPILED_BACKENDS: Final = frozenset(
 def operator_spec(strategy: str) -> OperatorSpec:
     """The descriptor for `strategy`; raises `KeyError` for a strategy with no native slice operator."""
     return OPERATORS[strategy]
+
+
+def is_label_typed(strategy: str) -> bool:
+    """True when `strategy` builds its output column in the label type, so an empty or all-null
+    column keeps that type. Shadow assembly and unified reconstruction both read this one rule."""
+    spec = OPERATORS.get(strategy)
+    return spec is not None and spec.full_frame_assembly == "label_typed"

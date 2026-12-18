@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState, array_chunks, is_text, join_text_parts
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params, fpe_residual_warnings
@@ -51,9 +51,6 @@ _TOKENIZING_STRATEGIES = frozenset(
 _NULL_ON_EMPTY_STRATEGIES = frozenset(
     spec.strategy for spec in OPERATORS.values() if spec.full_frame_assembly == "null_on_empty"
 )
-_LABEL_TYPED_STRATEGIES = frozenset(
-    spec.strategy for spec in OPERATORS.values() if spec.full_frame_assembly == "label_typed"
-)
 
 
 def assemble_column(
@@ -74,7 +71,7 @@ def assemble_column(
     reconciliation track the oracle's real behavior instead of the
     profiler's.
     """
-    if strategy in _LABEL_TYPED_STRATEGIES:
+    if is_label_typed(strategy):
         # categorical builds its column in the label type (MASK-VALUE-KEYED S2), so an empty or
         # all-null column stays `string` and is not reconciled to the pandas round trip.
         return join_text_parts(parts)

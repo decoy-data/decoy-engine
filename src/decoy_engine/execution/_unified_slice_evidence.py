@@ -26,7 +26,7 @@ import pyarrow as pa
 from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._operator_params import FakerParams
@@ -177,10 +177,10 @@ def _when_mask_of(
     return mask
 
 
-def _label_typed_nulls(length: int) -> pd.api.extensions.ExtensionArray:
-    """An all-null or empty categorical column in its label type, as the oracle handler builds it
-    (an Arrow-backed string column), so it leaves the frame as `string` and not as `null`."""
-    return pd.array([None] * length, dtype=pd.ArrowDtype(pa.string()))
+def _label_typed_nulls(length: int, label_type: pa.DataType) -> pd.api.extensions.ExtensionArray:
+    """An all-null or empty label-typed column in the bound output field's type, as the oracle
+    handler builds it (an Arrow-backed column), so it leaves the frame typed and not as `null`."""
+    return pd.array([None] * length, dtype=pd.ArrowDtype(label_type))
 
 
 def _write_back_when(
@@ -219,17 +219,13 @@ def reconstruct_source_shaped_output(
     # `to_pandas()`, which carries the coordinator's empty dtype for the column.
     empty = masked_table.num_rows == 0
     keep_types: list[str] = []
-    label_typed: set[str] = set()
+    label_typed: dict[str, pa.DataType] = {}
     for node in nodes:
         if node.strategy == "passthrough":
             continue
         column = node.columns[0]
-        if (
-            node.strategy == "categorical"
-            and node.execution is not None
-            and node.execution.output_schema.field(column).type == pa.string()
-        ):
-            label_typed.add(column)
+        if is_label_typed(node.strategy) and node.execution is not None:
+            label_typed[column] = node.execution.output_schema.field(column).type
         if (
             node.strategy == "date_shift"
             and node.execution is not None
@@ -241,10 +237,10 @@ def reconstruct_source_shaped_output(
         if node.execution is not None and node.execution.when_expression is not None:
             _write_back_when(frame, column, masked_col, _when_mask_of(node, when_selected))
             if column in label_typed and frame[column].isna().all():
-                frame[column] = _label_typed_nulls(len(frame))
+                frame[column] = _label_typed_nulls(len(frame), label_typed[column])
             continue
         if column in label_typed and masked_col.null_count == len(masked_col):
-            frame[column] = _label_typed_nulls(len(frame))
+            frame[column] = _label_typed_nulls(len(frame), label_typed[column])
             continue
         frame[column] = (
             arrow_to_series(
