@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pyarrow as pa
@@ -129,3 +130,42 @@ class TestDeterminismSample:
         # deterministic=False: the same-source/different-output split is allowed.
         ctx = _det_ctx(deterministic=False, source=["x", "x"], output=["MX", "MZ"])
         assert run_determinism_sample(ctx).failed is False
+
+
+def _group_ctx(source: dict[str, list[str]], output: dict[str, list[str]]) -> ScanContext:
+    """A two-member composite group: every member lists its peer, as the compile does."""
+    seeds = tuple(
+        (name, replace(_det_seed(deterministic=True), coherent_with=tuple(set(source) - {name})))
+        for name in sorted(source)
+    )
+    plan = SimpleNamespace(
+        seed_envelope=SeedEnvelope(
+            job_seed=b"\x00" * 8,
+            per_table=(("t", TableSeed(per_column=seeds, per_group=())),),
+        )
+    )
+    return ScanContext(
+        plan=plan,  # type: ignore[arg-type]
+        outputs={"t": pa.table(output)},
+        sources={"t": pa.table(source)},
+        profile=SimpleNamespace(tables=()),  # type: ignore[arg-type]
+        registry=_REG,
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=_NS,
+    )
+
+
+class TestDeterminismSampleOfAGroup:
+    """A composite group keys on its whole source tuple, so the audited unit is the tuple."""
+
+    def test_one_member_value_may_map_to_different_outputs(self) -> None:
+        ctx = _group_ctx(
+            {"a": ["x", "x"], "b": ["p", "q"]}, {"a": ["MA1", "MA2"], "b": ["MB1", "MB2"]}
+        )
+        assert run_determinism_sample(ctx).failed is False
+
+    def test_the_same_tuple_with_different_outputs_fails(self) -> None:
+        ctx = _group_ctx(
+            {"a": ["x", "x"], "b": ["p", "p"]}, {"a": ["MA1", "MA1"], "b": ["MB1", "MB2"]}
+        )
+        assert run_determinism_sample(ctx).failed is True

@@ -1,4 +1,4 @@
-"""Exact integer keys for deterministic Faker and hash over integer columns that hold nulls.
+"""Exact integer keys for deterministic Faker, hash and composite members over integer columns that hold nulls.
 
 pandas widens an Arrow integer column with a null to float64, and deterministic keying
 refuses a float, so the job fails. The shared frame has other readers (`when:` predicates,
@@ -44,6 +44,24 @@ def _widened_int_column(source: pa.Table, frame: pd.DataFrame, column: str) -> b
     )
 
 
+def keys_on_source_value(node: WorkNode) -> bool:
+    """Whether the node draws from the source value of each of its columns, so an exact key helps.
+
+    A deterministic scalar Faker, an ungated scalar hash (a gated hash on an integer column is
+    rejected at admission) and a composite group, which keys on the tuple of all its members.
+    Hash is keyed, so it needs no namespace flag. Each strategy that moves to a value key adds
+    its own line here.
+    """
+    plan = node.plan_slice
+    if node.kind == "composite":
+        return True
+    if node.kind != "scalar" or not isinstance(plan, ColumnSeed):
+        return False
+    return (node.strategy == "faker" and plan.deterministic) or (
+        node.strategy == "hash" and plan.when is None
+    )
+
+
 def exact_int_faker_sources(
     table: str,
     source: pa.Table,
@@ -53,34 +71,26 @@ def exact_int_faker_sources(
     *,
     gate_releases_outputs: bool = False,
 ) -> dict[tuple[str, str], pa.ChunkedArray]:
-    """Original Arrow columns for the table's exact-int Faker and ungated hash columns.
+    """Original Arrow columns of the table's value-keyed columns that pandas widened around a null.
 
-    `nodes` are the table's work nodes in the adapter's real dispatch order. A column an
+    `nodes` are the table's work nodes in the adapter's real dispatch order. A column a
     node writes (its own column or a secondary output such as a joint mask's) no longer holds
     the converted source, so it is not registered: a stale source key can never be read. The
     write set is the node's compiled record in `ops`; a caller with no compiled order gets the
-    node's own columns, as before. With `gate_releases_outputs` (the adapters' call) a gated node's
-    secondary outputs stay registered, and the gate releases one (`release_written_output`) only
-    when it writes rows into it; without it every declared output counts as written up front.
+    node's own columns, as before. A composite group registers each member no earlier node has
+    written, so one written member never hides the exact value of its widened sibling. With
+    `gate_releases_outputs` (the adapters' call) a gated node's secondary outputs stay registered,
+    and the gate releases one (`release_written_output`) only when it writes rows into it; without
+    it every declared output counts as written up front.
     """
     out: dict[tuple[str, str], pa.ChunkedArray] = {}
     written: set[str] = set()
     for node in nodes:
-        column = node.columns[0]
         plan = node.plan_slice
-        if (
-            node.kind == "scalar"
-            and isinstance(plan, ColumnSeed)
-            and column not in written
-            and (
-                (node.strategy == "faker" and plan.deterministic)
-                # Hash is keyed, so it needs no namespace flag. A gated hash on an integer
-                # column is rejected at admission, so only the ungated whole column lands here.
-                or (node.strategy == "hash" and plan.when is None)
-            )
-            and _widened_int_column(source, frame, column)
-        ):
-            out[(table, column)] = source.column(column)
+        if keys_on_source_value(node):
+            for column in node.columns:
+                if column not in written and _widened_int_column(source, frame, column):
+                    out[(table, column)] = source.column(column)
         written.update(node.columns)
         # With `gate_releases_outputs`, a gated node's secondary outputs stay registered: the gate
         # writes them only for the rows it selects (none writes nothing) and drops the source then.

@@ -12,6 +12,10 @@ each strategy and couple the validator to S9). The within-run "same source -> sa
 masked" invariant is the strongest single-run-auditable form and is what S9's
 deterministic path guarantees; cross-run reproducibility is already S9-tested and
 S13-gated. If Dennis wants a true re-derive replay, that is a follow-up.
+
+A composite group (`coherent_with`) draws by its whole source tuple, so one member value
+can map to different outputs in rows whose other members differ. The unit audited is the
+group: the same source tuple must give the same output tuple.
 """
 
 from __future__ import annotations
@@ -21,6 +25,11 @@ from decoy_engine.validation.post._scan import ScanContext, ScanOutcome, column_
 _NAME = "determinism_sample"
 
 
+def _audited_group(col_name: str, coherent_with: tuple[str, ...]) -> tuple[str, ...]:
+    """The columns that are keyed together: the group of a composite member, else the column."""
+    return tuple(sorted({col_name, *coherent_with}))
+
+
 def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
     failed = False
     for table_name, table_seed in ctx.plan.seed_envelope.per_table:
@@ -28,18 +37,26 @@ def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
         src_table = ctx.sources.get(table_name)
         if out_table is None or src_table is None:
             continue
+        audited: set[tuple[str, ...]] = set()
         for col_name, seed in table_seed.per_column:
             if not seed.deterministic:
                 continue
-            if col_name not in out_table.column_names or col_name not in src_table.column_names:
+            group = _audited_group(col_name, seed.coherent_with)
+            if group in audited:
                 continue
-            src_vals = column_values(src_table, col_name)
-            out_vals = column_values(out_table, col_name)
-            if len(src_vals) != len(out_vals):
+            audited.add(group)
+            if any(
+                c not in out_table.column_names or c not in src_table.column_names for c in group
+            ):
                 continue
-            mapping: dict[object, object] = {}
-            for source, masked in list(zip(src_vals, out_vals, strict=True))[: ctx.sample_size]:
-                if source is None:
+            src_cols = [column_values(src_table, c) for c in group]
+            out_cols = [column_values(out_table, c) for c in group]
+            if len(src_cols[0]) != len(out_cols[0]):
+                continue
+            mapping: dict[tuple[object, ...], tuple[object, ...]] = {}
+            pairs = zip(zip(*src_cols, strict=True), zip(*out_cols, strict=True), strict=True)
+            for source, masked in list(pairs)[: ctx.sample_size]:
+                if all(v is None for v in source):
                     continue
                 if source in mapping and mapping[source] != masked:
                     failed = True

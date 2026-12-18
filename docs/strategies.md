@@ -104,9 +104,9 @@ in `tests/parity/test_phase_d_faker_seq_real.py`).
 Set `deterministic: false` to draw by row position under the job seed instead: the
 same seed and input give the same output, but equal source values do not map to
 equal outputs, so it does not preserve joins, and it needs no secret. The
-`unique`, `match_source_cardinality` and `scale_source_cardinality` modes, a
-`coherent_with` group and a `nested` child keep this position default when
-`deterministic` is omitted. A position-mode job large enough to auto-chunk runs
+`unique`, `match_source_cardinality` and `scale_source_cardinality` modes and a
+`nested` child keep this position default when `deterministic` is omitted. A
+`coherent_with` group is value-keyed as a whole (see Composite groups below). A position-mode job large enough to auto-chunk runs
 chunked, with the same output as the whole-frame run, when the column sets an
 explicit `pool_size`, uses `person_first_name` or `person_last_name`, and has no
 `when:`; otherwise it runs whole-frame. The whole-column modes draw a seeded
@@ -1594,6 +1594,17 @@ or above 2**62 (the offset draw keys on `2 * row + draw`).
   the generation composite providers rather than a user-set `strategy`; nested
   handles struct-typed columns. You do not set these as a column `strategy`
   directly.
+- Composite groups (`coherent_with`) draw by source value from the mask key, so they need the
+  mask secret. A row's key is the whole tuple of the group's source members, so two rows that
+  share one member but differ in another draw different bundles. Members are taken in the
+  provider's role order (a `composite_custom` group uses the order of its bundle slots), and a
+  null member is told apart from an empty string, so the same roles give the same bundle in
+  two tables whatever the columns are named. A null member stays null, and a row whose members
+  are all null delivers a null bundle. A group with no `namespace` takes the kind scope of its
+  provider, `kind/<composite provider>/default/10000/<digest>`, which holds no table or column
+  name; a `namespaces:` or relationship binding of the whole group outranks it, and a
+  `namespace:` written on a member keeps the group apart. `deterministic: false` on a member is
+  refused with `faker_requires_value_key`.
 
 ### Intentional collisions (allow_collisions)
 

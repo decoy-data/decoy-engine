@@ -80,8 +80,9 @@ def _composite(key: str) -> tuple[Any, frozenset[str], frozenset[str]]:
         if key == "composite_custom"
         else (),
     )
-    # The deterministic key is the first sorted column of the group ({t_col, a_co}).
-    return seed, frozenset(), frozenset({"a_co"})
+    # The deterministic key is the whole source tuple of the group ({t_col, a_co}), so the
+    # resolved operation reads both names, the head `t_col` included.
+    return seed, frozenset(), frozenset({"a_co", "t_col"})
 
 
 def _rows() -> dict[str, tuple[Any, frozenset[str], frozenset[str]]]:

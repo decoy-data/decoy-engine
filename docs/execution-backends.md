@@ -253,16 +253,17 @@ code ran it.
   the table takes the pandas path and the output is the same but slower. A position-keyed rule
   (`deterministic: false`) with an explicit `pool_size` still runs natively on a float source. This
   shape is rare (a fake name on a float column). A native chunked float source is a 1.x row.
-- **Composite groups and `nested` children.** A `faker` column in a `coherent_with` group, and a
-  `faker` child of a `nested` column, keep the position default when `deterministic` is omitted
-  (`composite_member_names` and `resolve_deterministic` in `contracts/value_keyed.py`). Equal source
-  values in these columns do not map to equal fakes, and they do not need the mask secret on that
-  account. To key a `nested` column by value, set `deterministic: true` and a `namespace` on
-  the outer `nested` column. The engine gives no default namespace to a `nested` column, so without
-  one the job stops with `namespace_missing`. The children take the flag from the outer column. A
-  `provider_config.rules[]` child refuses the key (`nested_rule_key_unknown`). A deterministic
-  `coherent_with` group draws one bundle per row, keyed by the source value of its first member in
-  sorted name order. A default value-keyed rule for these shapes is a 1.x row.
+- **Composite groups and `nested` children.** A `faker` child of a `nested` column keeps the
+  position default when `deterministic` is omitted (`resolve_deterministic` in
+  `contracts/value_keyed.py`). Equal source values in these columns do not map to equal fakes, and
+  they do not need the mask secret on that account. To key a `nested` column by value, set
+  `deterministic: true` and a `namespace` on the outer `nested` column. The engine gives no
+  default namespace to a `nested` column, so without one the job stops with `namespace_missing`.
+  The children take the flag from the outer column. A `provider_config.rules[]` child refuses the
+  key (`nested_rule_key_unknown`). A `coherent_with` group is value-keyed: it draws one bundle per
+  row, keyed by the whole tuple of its source members in provider-role order, and runs in the
+  Python handler on every route (the chunked route refuses it and the out-of-core route declines
+  it). A default value-keyed rule for `nested` children is a 1.x row.
 
 ### Why a table did not take the native lane
 

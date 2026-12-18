@@ -31,7 +31,7 @@ Declared in YAML as:
               bundle: ...
 
 The coherent group is the SET (a, b, c). For each source row a SINGLE
-`derive(seed, coherent_namespace, _canonicalize_source(source))` call
+`derive(seed, coherent_namespace, key)` call
 returns 32 bytes. The bytes are sub-byte-sliced into 8-byte ranges
 that index each slot's pool. ONE draw per row keeps the slots
 coupled and re-run-stable.
@@ -56,6 +56,7 @@ composite_name_email (SDV's HMA1-style per the engine-v2 S8 spec).
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -71,7 +72,7 @@ from decoy_engine.determinism import (
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.composite._keys import row_keys
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ class CompositeCustom:
             if not isinstance(item, dict):
                 raise CompositeError(
                     code=reasons.plan.COMPOSITE_CUSTOM_BUNDLE_ITEM_SHAPE,
-                    message=f"bundle item is not a dict: {item!r}",
+                    message="bundle item is not a dict.",
                 )
             if "column" not in item or "provider" not in item:
                 raise CompositeError(
@@ -233,21 +234,19 @@ class CompositeCustom:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, source: pd.Series
+        self, spec: ProviderSpec, keys: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         pools = self._build_pools(spec)
         n_outputs = len(self.bundle)
 
         per_slot_values: list[list[Any]] = [[] for _ in range(n_outputs)]
-        is_null = source.isna()
-        for i in range(len(source)):
-            if is_null.iloc[i]:
+        for key in keys:
+            if key is None:
                 for s in range(n_outputs):
                     per_slot_values[s].append(pd.NA)
                 continue
-            canonical = _canonicalize_source(source.iloc[i])
-            latent = derive(spec.seed, self.coherent_namespace, canonical)
+            latent = derive(spec.seed, self.coherent_namespace, key)
             for s in range(n_outputs):
                 chunk = latent[s * 8 : (s + 1) * 8]
                 idx = int.from_bytes(chunk, "big") % len(pools[s])
@@ -262,22 +261,26 @@ class CompositeCustom:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
+        keys: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and (source is None or spec.seed is None):
+        if deterministic and ((source is None) == (keys is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message=("Deterministic composite_custom requires source + seed."),
+                message=(
+                    "Deterministic composite_custom requires exactly one of source or keys, and a seed."
+                ),
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            assert source is not None  # noqa: S101 -- checked above
-            if len(source) != count:
+            given = source if source is not None else keys
+            assert given is not None  # noqa: S101 -- checked above
+            if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
-                    message=f"source length {len(source)} != count {count}.",
+                    message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, source)
+            return self._generate_deterministic(spec, row_keys(source, keys))
         # Non-deterministic: draw coherent bundles from the pool.
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler

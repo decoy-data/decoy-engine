@@ -32,7 +32,9 @@ POSITION_K = "76ab096d30a4b126532fbe9240ebf7f63fdb7ca9bd75dc92a05994a5215ca2ae"
 UNIQUE = "5812c24d027ab51e0dfa1c6458ab6ef0d11509541c1b79953716cc97bf849584"
 MATCH = UNIQUE
 SCALE = UNIQUE
-COMPOSITE = "d685d50474a1e1fdd443c3d20c0d1228de968d4f0fe9f62462cdbdce5f91625e"
+# Re-recorded 2026-12-18 for MASK-VALUE-KEYED S3 (decided 2026-12-11, plan section 14, Q6): the
+# group now keys on the whole source tuple from the mask key. The S2 value was d685d504...625e.
+COMPOSITE = "e8b10c5a119587d923d88b6e0ebdc7e9308f1fe2323a8580d1648e6667a83ee0"
 # Re-recorded 2026-12-16 (MASK-VALUE-KEYED S2): a nested faker child is value-keyed.
 NESTED = "7a2b8633dcf5f610b01761dfcf8c5f2c93e2a723887602079f530964b3293e30"
 

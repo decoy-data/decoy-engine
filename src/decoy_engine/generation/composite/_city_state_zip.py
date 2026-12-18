@@ -2,10 +2,12 @@
 
 Membership-by-construction: every output triple is a verbatim row of a US
 locality table, so a masked row can never produce a Texas city with a Chicago
-ZIP. Deterministic and non-deterministic sampling both route through
+ZIP. A scalar source and non-deterministic sampling route through
 `PoolSampler.sample_bundle` (S8 spec §3b/§5): one latent index selects one
 triple, so there is no sub-field independence to preserve (unlike
-composite_name_email, which needs the sub-byte split).
+composite_name_email, which needs the sub-byte split). The masking handler's framed
+tuple keys select the same way, through the checked `derive_index` over the frame bytes
+into the complete locality table.
 
 Locality data source (S8 spec §5, RESOLVED PO Session 33): US Census place
 names + USPS ZIP code data, both public domain; the join + curation is engine
@@ -19,17 +21,20 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine.determinism import resolve_generation_seed
+from decoy_engine.determinism import derive_index, resolve_generation_seed
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
+from decoy_engine.generation.composite._keys import row_keys
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.providers_v2._adapter import ProviderSpec
@@ -94,6 +99,25 @@ class CompositeCityStateZip:
             output_columns=self.output_columns,
         )
 
+    def _sample_framed(self, seed: bytes, keys: list[bytes | None]) -> dict[str, pd.Series]:
+        """One locality triple per framed key: `derive_index` over the whole locality table."""
+        try:
+            size = len(self._table)
+            per_col: dict[str, list[Any]] = {c: [] for c in self.output_columns}
+            for key in keys:
+                if key is None:
+                    triple: tuple[Any, ...] = (pd.NA,) * len(self.output_columns)
+                else:
+                    triple = self._table[
+                        derive_index(seed, self.coherent_namespace, key, pool_size=size)
+                    ]
+                for column, value in zip(self.output_columns, triple, strict=True):
+                    per_col[column].append(value)
+            return {c: pd.Series(v) for c, v in per_col.items()}
+        except BaseException:
+            del seed
+            raise
+
     def generate_bundle(
         self,
         spec: ProviderSpec,
@@ -101,14 +125,24 @@ class CompositeCityStateZip:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
+        keys: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and (source is None or spec.seed is None):
+        if deterministic and (
+            (source is None) == (keys is None)
+            or spec.seed is None
+            or (keys is not None and len(keys) != count)
+        ):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_city_state_zip requires source + seed.",
+                message=(
+                    "Deterministic composite_city_state_zip requires exactly one of source or keys "
+                    "(one key per requested row), and a seed."
+                ),
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
+        if deterministic and keys is not None:
+            return self._sample_framed(chosen, row_keys(None, keys))
         pool = self.build_pool(spec)
         if deterministic:
             return self._sampler.sample_bundle(
