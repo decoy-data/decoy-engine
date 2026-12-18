@@ -18,8 +18,11 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
+from decoy_engine import reasons
 from decoy_engine._reference_date import PinnedModeError, normalize_reference_date
+from decoy_engine.behavior import VERSIONS, is_listed
 from decoy_engine.errors import ConfigRuleError
 
 
@@ -49,7 +52,7 @@ class DpGenerateSettings(BaseModel):
     generate-column knobs.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     epsilon: float = Field(gt=0)
     delta: float = Field(default=1e-6, gt=0, lt=1)
@@ -107,9 +110,12 @@ class GlobalSettings(BaseModel):
     delta)-DP marginal claim; see `DpGenerateSettings`. Unset (the
     default) means no DP contract and no gate -- byte-identical to every
     prior engine version.
+    `behavior_version` (1.1d) names the behavior release a config was written for. Missing means
+    the first version, and the listed `"1.0"` means the same, so both hash and compile alike
+    (`decoy_engine.behavior`). A version the engine does not list is refused at validation.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     seed: int | None = None
     post_validation: bool = False
@@ -122,6 +128,21 @@ class GlobalSettings(BaseModel):
     freetext_advisory_min_distinctness: float = Field(default=0.5, ge=0.0, le=1.0)
     dp: DpGenerateSettings | None = None
     reference_date: str | None = None
+    behavior_version: str | None = None
+
+    @field_validator("behavior_version", mode="before")
+    @classmethod
+    def _behavior_version_is_listed(cls, value: Any) -> Any:
+        """Refuse a version the engine does not list. An explicit null is refused too.
+
+        The error carries the registered code and a fixed text; it never echoes the value.
+        """
+        if not is_listed(value):
+            raise PydanticCustomError(
+                str(reasons.config.BEHAVIOR_VERSION_UNKNOWN),
+                reasons.get("config", reasons.config.BEHAVIOR_VERSION_UNKNOWN).summary,
+            )
+        return value
 
     @field_validator("reference_date", mode="before")
     @classmethod
@@ -242,6 +263,15 @@ class GlobalSettings(BaseModel):
                 # `$ref` by hand: the generator tracks ref counts by
                 # identity, and a hand-built ref string is not registered.
                 schema["properties"]["dp"] = non_null[0]
+        # Same correction for `behavior_version`: an explicit null is refused, so the schema says
+        # a string, or absent.
+        version_schema = schema.get("properties", {}).get("behavior_version")
+        if isinstance(version_schema, dict) and "anyOf" in version_schema:
+            schema["properties"]["behavior_version"] = {
+                "title": version_schema.get("title", "Behavior Version"),
+                "type": "string",
+                "enum": list(VERSIONS),
+            }
         return schema
 
     @model_serializer(mode="wrap")
@@ -276,4 +306,8 @@ class GlobalSettings(BaseModel):
         # pipeline_config_hash and plan_hash they had. Unlike `dp`, null and unset mean the same.
         if isinstance(data, dict) and data.get("reference_date", 0) is None:
             data.pop("reference_date")
+        # Same for `behavior_version`: an unset key never appears, so no hash moves. A key the
+        # author wrote stays, even at the default; only the hash functions drop the default.
+        if isinstance(data, dict) and data.get("behavior_version", 0) is None:
+            data.pop("behavior_version")
         return data

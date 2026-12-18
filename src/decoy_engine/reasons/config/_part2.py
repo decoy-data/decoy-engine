@@ -6,6 +6,7 @@ from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 
 __all__ = [
+    "BEHAVIOR_VERSION_UNKNOWN",
     "CANONICAL_JSON_INVALID_STRING",
     "COLUMN_DUPLICATE",
     "CONFIG_VALUE_NOT_JSON",
@@ -314,6 +315,14 @@ DELIVERY_BEST_EFFORT_UNRELEASED = _d(
     "Delivery mode best_effort is planned for 1.x; this release delivers strict only. "
     "Remove the delivery block or write mode: strict.",
     since="1.35.0",
+)
+
+# `global_settings.behavior_version` names a version this engine does not list. The summary is
+# fixed text; the refusal adds the newest listed version and never the submitted value.
+BEHAVIOR_VERSION_UNKNOWN = _d(
+    "behavior_version_unknown",
+    "global_settings.behavior_version is not a version this engine lists.",
+    since=UNRELEASED,
 )
 
 _d = _catalog.config("ConfigError")
