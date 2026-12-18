@@ -378,7 +378,6 @@ def test_a_generate_and_mask_job_that_declines_later_plans_mixed(tmp_path: Path)
 
 
 @f2.NEEDS_COMPANION
-@pytest.mark.xfail(reason="needs E2 transitions", strict=True)
 def test_the_late_decline_is_recorded_as_one_transition(tmp_path: Path) -> None:
     cfg, sources, kw = _declining_mixed(tmp_path)
     result = run_pipeline(cfg, sources, engine_version=f2.ENGINE_VERSION, **kw)

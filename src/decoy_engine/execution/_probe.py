@@ -45,7 +45,9 @@ regardless of what the real job requests.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -66,6 +68,7 @@ __all__ = [
     "UNIQUENESS_SATURATION_THRESHOLD",
     "ProbePoint",
     "ProbeResult",
+    "plan_only_probes",
     "probe_fits",
     "probe_peak_bytes",
     "sampled_uniqueness_risk",
@@ -302,6 +305,24 @@ def _run_one_probe(
     return ProbePoint(rows=achieved_rows, peak_bytes=int(result.peak_rss_mb * _MIB))
 
 
+# Set only while a plan-only call (`explain_pipeline`) plans. It holds the probes the plan
+# needed and did not run, so every caller of `probe_peak_bytes` is covered by this one check.
+_PLAN_ONLY: ContextVar[list[str] | None] = ContextVar("decoy_plan_only_probes", default=None)
+
+
+@contextmanager
+def plan_only_probes() -> Iterator[list[str]]:
+    """Inside this scope `probe_peak_bytes` starts no run: it records the need and declines.
+
+    Yields the list of probe reasons recorded so far; it is empty when planning needed no probe."""
+    needed: list[str] = []
+    token = _PLAN_ONLY.set(needed)
+    try:
+        yield needed
+    finally:
+        _PLAN_ONLY.reset(token)
+
+
 def probe_peak_bytes(
     config: dict[str, Any],
     sources: dict[str, pa.Table] | None,
@@ -409,6 +430,15 @@ def probe_peak_bytes(
                 "small-N behavior is not representative of full-scale behavior"
             ),
         )
+
+    needed = _PLAN_ONLY.get()
+    if needed is not None:
+        reason = (
+            "probe_required: the route depends on a measured peak, and a plan-only call "
+            "starts no run"
+        )
+        needed.append(reason)
+        return ProbeResult(conclusive=False, reason=reason)
 
     points: list[ProbePoint] = []
     for fraction in (low_frac, high_frac):

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
@@ -249,8 +249,13 @@ def explain_pipeline(
     raises before dispatch is raised here too. It never calls an executor and writes no output.
     A `sink` is read for routing only (its kind decides the stream and resident routes); pass a
     stand-in of the kind the run would pass. Plan-only reads source footers and profiles as a run
-    does, and a subset job runs its subset stage first. Where the router runs its bounded memory
-    probe to pick a route, plan-only runs it too, so the plan names the route the run takes.
+    does, and a subset job runs its subset stage first. Where the router would run its bounded memory
+    probe to pick a route, plan-only runs nothing: the plan names the route chosen before
+    measurement and sets `probe_required`, so it can differ from the route the run takes.
     """
-    with plan_run(**locals()) as planned:
-        return planned.plan
+    arguments = dict(locals())  # taken first: it is the whole parameter list, nothing else
+    # Local import: `_probe` reaches `_pipeline` through the isolated runner, which imports this module.
+    from decoy_engine.execution._probe import plan_only_probes
+
+    with plan_only_probes() as probes_needed, plan_run(**arguments) as planned:
+        return replace(planned.plan, probe_required=bool(probes_needed))

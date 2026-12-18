@@ -82,6 +82,9 @@ class RoutePlan:
     chunk_class_reason: str | None  # `ExecutionPlan.reason` (existing planner text)
     rejections: Mapping[str, str] = field(default_factory=dict)  # `ExecutionPlan.rejections`
     transitions: tuple[RouteTransition, ...] = ()
+    # Plan-only: the route needed a memory probe, which a plan never runs. The route above is
+    # the one chosen before measurement.
+    probe_required: bool = False
 
 
 def planned_lane(decision: RouteDecision) -> str | None:
