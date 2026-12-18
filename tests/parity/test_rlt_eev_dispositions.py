@@ -71,7 +71,7 @@ def test_an_empty_ooc_table_books_no_kernel_call(
     run = run_chain(payload, (("a", seed),), **mode_kwargs(mode, tmp_path))
     (entry,) = run.result.quality_metrics[key]
     assert kernel.batches == []
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry
     summary = route_summary({key: run.result.quality_metrics[key]})
     assert (summary.compiled_kernel_ran, summary.backend_mix) == (False, None)
 
@@ -153,7 +153,7 @@ def test_an_empty_batch_through_the_wrapper_books_no_call(
     decision, native = make()
     run(native, pa.array([], pa.string()))
     assert decision.native_calls == 0
-    assert decision.entry()["executed_backend"] == "none"
+    assert "executed_backend" not in decision.entry()
     assert kernel.batches == []
     # One real batch after the empty one books exactly that batch.
     run(native, pa.array(["a@b.com", None], pa.string()))
@@ -170,12 +170,27 @@ def _raw_hex_loads() -> bool:
 
 
 @pytest.mark.skipif(not _raw_hex_loads(), reason="raw-hex companion kernel not loadable")
-def test_a_sequential_job_with_only_group_key_reports_a_compiled_run() -> None:
+def test_a_sequential_job_with_only_group_key_reports_a_compiled_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     n = 6
     plan = make_plan({"t": table_seed({"sib": passthrough(), "g": _gk_seed("sib")})})
     sources = {"t": pa.table({"sib": strs([f"grp{i % 3}" for i in range(n)]), "g": strs([""] * n)})}
+    calls: list[int] = []
+    from decoy_engine.execution import _sequential_native_group_key as gk_seam
+
+    real_load = gk_seam.load_compiled_raw_hex_kernel
+    real_kernel = real_load()
+
+    class _Spy:
+        def derive_hex_raw_batch(self, values: Any, **kw: Any) -> Any:
+            calls.append(len(values))
+            return real_kernel.derive_hex_raw_batch(values, **kw)
+
+    monkeypatch.setattr(gk_seam, "load_compiled_raw_hex_kernel", lambda: _Spy())
     result = run_seq(Shape(plan, graph(), sources))
     metrics = result.quality_metrics
+    assert calls  # the kernel was called, so the lane did not decline
     assert [e["executed_backend"] for e in metrics["sequential_group_key"]] == ["rust_companion"]
     assert not {k for k in metrics if k.startswith("sequential_")} - {"sequential_group_key"}
     summary = route_summary(metrics)
@@ -188,6 +203,8 @@ def test_an_all_empty_remap_chain_reports_no_python_execution() -> None:
     run = run_chain(payload, hash_seeds(["a"]), hk_policy=OrphanPolicy.REMAP)
     remap = [e for e in run.result.quality_metrics["out_of_core_hash"] if e["path"] == "fk_remap"]
     assert remap, "the chain no longer writes a REMAP declaration; the test is vacuous"
+    # Raw entries: the declaration carries path and reason, never a backend nobody ran.
+    assert all("executed_backend" not in e and "python_rows" not in e for e in remap)
     assert route_summary(run.result.quality_metrics).backend_mix is None
 
 
@@ -232,3 +249,5 @@ def test_each_remap_entry_counts_only_its_own_column_rows() -> None:
     entries = ooc_shapes.run_ooc(shapes.chain_shape()).quality_metrics["out_of_core_hash"]
     minted = sorted((e["table"], e["python_rows"]) for e in entries if e["path"] == "fk_remap")
     assert minted == [("B", 2), ("C", 3)]
+    # A positive mint count publishes the Python backend.
+    assert all(e["executed_backend"] == "python_scalar" for e in entries if e["path"] == "fk_remap")

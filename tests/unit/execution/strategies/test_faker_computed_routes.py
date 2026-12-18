@@ -123,7 +123,7 @@ class TestSequentialRoute:
             assert all(UUID_V4.match(v) for v in values.drop_null().to_pylist())
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), STRING_DRAWS)
     def test_the_kernel_ran_and_the_evidence_says_so(
         self, provider, config, deterministic, tmp_path

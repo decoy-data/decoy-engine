@@ -233,7 +233,7 @@ def test_f2_the_config_level_admission_points_ignore_the_pool_size(entry: dict[s
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+@pytest.mark.parametrize("deterministic", [True])
 def test_f2_the_unified_binding_ignores_the_pool_size(tmp_path: Path, deterministic: bool) -> None:
     from decoy_engine.execution._runner import build_work_list
     from decoy_engine.execution.physical import _shadow_bindings
@@ -355,7 +355,9 @@ def test_f5_a_non_string_custom_provider_fails_the_chunked_route_before_any_chun
                 vault=True,
             )
         )
-    assert getattr(info.value, "code", None) == "chunked_faker_nondeterministic_pool_not_string"
+    # The position-keyed (`deterministic: false`) faker no longer exists: config validation
+    # refuses it before any chunk runs (MASK-VALUE-KEYED S2).
+    assert "faker_requires_value_key" in str(info.value)
     assert written == []
 
 

@@ -342,14 +342,13 @@ class LosslessInts:
     def for_table(self, table: str, source: pa.Table | None = None) -> set[str]:
         """The columns of `table` to pass to `to_pandas_fk_safe`. Without `source` every
         `when:`-read column is included (a superset: naming a non-integer column is harmless)."""
-        cols = set(self.exact.get(table, ()))
-        names = self.when_read.get(table, frozenset())
         if source is None:
-            return cols | set(names)
+            return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
         schema = source.schema
+        cols = set(self.exact.get(table, ()))
         return cols | {
             n
-            for n in names
+            for n in self.when_read.get(table, frozenset())
             if n in schema.names
             and pa.types.is_integer(schema.field(n).type)
             and source.column(n).null_count > 0

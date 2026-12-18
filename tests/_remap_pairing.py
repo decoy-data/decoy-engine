@@ -84,6 +84,7 @@ OPERATIONS: dict[str, tuple[Any, ...]] = {
     "execution.StrategyContext.__init__": ("none", "data holder"),
     _CHUNK_GATE: ("produces", ("chunked_self_mask",), (_C,)),
     "execution.check_out_of_core_compatibility": ("none", "analysis only, mints nothing"),
+    "execution.explain_pipeline": ("none", "plan only, mints nothing"),
     "execution.classify_job": ("none", "analysis only, mints nothing"),
     "execution.classify_table_kinds": ("none", "analysis only, mints nothing"),
     "execution.order_work": ("none", "analysis only, mints nothing"),

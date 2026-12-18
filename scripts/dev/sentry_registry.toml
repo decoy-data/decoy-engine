@@ -111,6 +111,7 @@ id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
 approved_growth = [
   { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+  { key = "decoy_engine.execution.pipeline._plan_run.explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline plans the route and masks nothing" },
 ]
 
 [[sentry]]
@@ -341,12 +342,17 @@ baseline = "tests/sentry/baselines/deterministic-default-readers.json"
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
 approved_growth = [
+  { key = "lossless_int_columns::execution/pipeline/_resident_fit.py::ctx_lossless", decision = "owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST: full-frame and sequential pricing read the set the conversion rereads, from one site" },
   { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "owner 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
 ]
 
 [[sentry]]
 id = "compile-once"
 baseline = "tests/sentry/baselines/compile-once.json"
+approved_growth = [
+  { key = "_guards.py::gated_strategy_candidates::build_work_list", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's work-list read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+  { key = "_guards.py::gated_strategy_candidates::parents_of", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's parents_of read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+]
 
 [[sentry]]
 id = "column-shape-classifier"
@@ -445,6 +451,7 @@ baseline = "tests/sentry/baselines/root-surface.json"
 approved_growth = [
   { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
   { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
+  { key = "explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline is the plan-only twin of run_pipeline, exported from the engine root" },
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
   { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
 ]
@@ -454,6 +461,10 @@ id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
 approved_growth = [
   { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
+  { key = "decoy_engine.execution._operator_registry.Observed", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
+  { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
 ]
 
 [[sentry]]

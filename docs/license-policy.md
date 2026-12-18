@@ -67,7 +67,7 @@ labels SDV MIT, Apache, BSD, ISC or PSF without saying BUSL.
 - `NOTICE` lists name, version, license and scope for every pin in scope.
   `scripts/dev/licenses_write.sh` regenerates it: it exports the scoped pins from the lock
   with their hashes, installs the locked wheels (`--no-deps --require-hashes
-  --only-binary`) into throwaway directories for CPython 3.10, 3.11 and 3.12 on Linux and
+  --only-binary`) into throwaway directories for CPython 3.12 on Linux and
   Windows, and runs `scripts/dev/licenses.py --write` over their metadata. Every scoped
   pin must be found and every copy must classify the same.
 - License metadata is read as PEP 639 `License-Expression`, else the `License` field,

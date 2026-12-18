@@ -135,7 +135,11 @@ def test_a_preserved_native_chunk_that_runs_no_kernel_is_not_credited(
     extra = (("preserve_values", (IN_RANGE,)),)
     run = _run([IN_RANGE, IN_RANGE], extra, tmp=tmp_path, batch=1)
     (entry,) = run.result.quality_metrics[KEY]
-    assert entry["executed_backend"] in ("none", "python_pandas")
+    if _backend == "native":
+        # No kernel ran, so no row work was observed and no backend is named (ROA E2).
+        assert "executed_backend" not in entry
+    else:
+        assert entry["executed_backend"] == "python_pandas"
     assert entry["preserved_rows"] == 2
 
 

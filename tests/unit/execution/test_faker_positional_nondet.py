@@ -720,6 +720,7 @@ class TestRoutingConstant:
         assert set(res.quality_metrics) == {
             "auto_chunk",
             "execution",
+            "full_frame_backends",
             "route_plan",
             "unified_slice_decline",
         }

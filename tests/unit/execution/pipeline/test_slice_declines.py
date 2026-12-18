@@ -712,7 +712,8 @@ def _timestamp_positional_faker() -> tuple[list[dict[str, Any]], pa.Table, C, st
         "name": "c",
         "strategy": "faker",
         "provider": "person_first_name",
-        "deterministic": False,
+        "deterministic": True,
+        "namespace": "ns_f",
         "pool_size": 30,
     }
     table = pa.table({"c": pa.array([1, 2, 3, 4], pa.timestamp("us"))})

@@ -167,7 +167,7 @@ def test_disposition_is_visible_through_run_pipeline_when_declined(
 def test_zero_row_table_reports_no_kernel_executed(monkeypatch: pytest.MonkeyPatch) -> None:
     state = install_index_companion(monkeypatch)
     entries = by_column(run_chain(_PAYLOAD.slice(0, 0), _SEEDS))
-    assert {e["executed_backend"] for e in entries.values()} == {"none"}
+    assert all("executed_backend" not in e for e in entries.values())
     assert {e["reason"] for e in entries.values()} == {"no_native_kernel_calls"}
     assert state["kernel"].calls == 0
 
@@ -177,9 +177,8 @@ def test_a_declined_zero_row_table_keeps_its_decline_reason(
 ) -> None:
     force_companion_unavailable(monkeypatch)
     entries = by_column(run_chain(_PAYLOAD.slice(0, 0), _SEEDS))
-    assert {(e["executed_backend"], e["reason"]) for e in entries.values()} == {
-        ("none", UNAVAILABLE)
-    }
+    assert all("executed_backend" not in e for e in entries.values())
+    assert {e["reason"] for e in entries.values()} == {UNAVAILABLE}
 
 
 def test_a_plan_with_no_bucket_column_never_loads_the_index_kernel(

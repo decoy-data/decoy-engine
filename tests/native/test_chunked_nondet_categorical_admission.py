@@ -184,6 +184,7 @@ def test_a_non_string_source_runs_the_chunked_oracle_leg_and_does_not_crash(
         for col in r.quality_metrics["chunked_route"]["columns"]
         if col["column"] == "c"
     }
+    # The oracle leg is the Python reference draw; preflight alone decides the index kernel.
     assert executed == {"pandas_oracle"}
     assert {o.schema.field("c").type for o in run.out} == {pa.string()}
     # Reproducible: a second identical run draws the same categories.
@@ -399,13 +400,16 @@ def test_a_blank_when_does_not_trigger_the_when_rejection() -> None:
     reject_nondeterministic_when({"columns": [_entry(when="")]}, table=TABLE)
 
 
-# DUP-DEFECTS A15 (AT-E3-2): a parquet `large_string` source runs chunked under `when:`.
+# MASK-VALUE-KEYED S2: a `when:`-gated categorical keeps the source value on the rows the gate
+# leaves, so its source Arrow type must match the label kind. A parquet `large_string` source is
+# refused (it used to run chunked under DUP-DEFECTS A15 AT-E3-2); a `string` source still runs.
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_e3_large_string_when_runs_chunked_and_equals_the_string_source(
+def test_e3_large_string_when_is_refused_value_free_and_the_string_source_runs(
     entry: str, tmp_path: Any
 ) -> None:
     from decoy_engine import run_mask_chunked as _mc
     from decoy_engine import run_mask_pipeline_chunked as _mpc
+    from decoy_engine.execution._errors import ExecutionError
     from tests.native.test_chunked_entry_values_schema import _full_frame
 
     run = _mc if entry == "run_mask_chunked" else _mpc
@@ -433,14 +437,17 @@ def test_e3_large_string_when_runs_chunked_and_equals_the_string_source(
             )
         )
 
-    got, want = go(pa.large_string()), go(pa.string())
-    assert column_values(got, "c") == column_values(want, "c")
-    assert column_values(got, "keep") == column_values(want, "keep")
+    with pytest.raises(ExecutionError) as caught:
+        go(pa.large_string())
+    assert caught.value.code == "gated_string_output_on_numeric_unsupported"
+    message = str(caught.value)
+    assert "large_string" in message
+    for value in ("'a'", "'b'", "'c'", "'A'", "'B'"):
+        assert value not in message.replace("'categorical'", "")
+    got = go(pa.string())
     whole = _full_frame(cfg, pa.concat_tables(split(_src(pa.string()), 2)), tmp_path)
     merged = pa.concat_tables(got)
-    # O3: a pass-through large_string column leaves both entries as string.
     assert {o.schema.field("c").type for o in got} == {pa.string()}
-    assert {o.schema.field("keep").type for o in got} == {pa.string()}
     assert whole.schema.field("c").type == whole.schema.field("keep").type == pa.string()
     for name in ("c", "keep"):
         assert merged.column(name).to_pylist() == whole.column(name).to_pylist()

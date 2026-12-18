@@ -406,7 +406,7 @@ def test_push_only_job_cannot_reuse_a_required_check_name() -> None:
 def test_merge_job_with_an_unsupported_matrix_is_a_finding() -> None:
     t = seeded()
     job(t, "native-companion.yml", "companion-wheel-windows")["strategy"]["matrix"]["exclude"] = [
-        {"python-version": "3.10"}
+        {"python-version": "3.12"}
     ]
     assert has(_r(t), "R2 native-companion.yml:companion-wheel-windows: matrix exclude")
 
@@ -767,7 +767,7 @@ FAKER_LOCK_RUN = "pytest tests/sentry/dependencies -m faker_output_lock --tb=sho
 
 
 def faker_lock_findings(tree: lanes.Tree) -> list[str]:
-    """The Faker lock lane: required, matrixed on three minors, fail-fast off, import-smoke apart."""
+    """The Faker lock lane: required, matrixed on the one supported minor, fail-fast off, import-smoke apart."""
     out: list[str] = []
     jobs = tree.workflows["ci.yml"]["jobs"]
     fl = jobs.get("faker-output-lock")
@@ -777,8 +777,8 @@ def faker_lock_findings(tree: lanes.Tree) -> list[str]:
         out.append("faker-output-lock is not a required merge job")
     if fl.get("strategy", {}).get("fail-fast") is not False:
         out.append("faker-output-lock must set strategy.fail-fast: false")
-    if fl.get("strategy", {}).get("matrix", {}).get("python") != ["3.10.20", "3.11.9", "3.12.7"]:
-        out.append("faker-output-lock must run CPython 3.10.20, 3.11.9 and 3.12.7")
+    if fl.get("strategy", {}).get("matrix", {}).get("python") != ["3.12.7"]:
+        out.append("faker-output-lock must run CPython 3.12.7")
     marked = [i for i, s in enumerate(fl["steps"]) if "-m faker_output_lock" in s.get("run", "")]
     if len(marked) != 1:
         out.append("faker-output-lock does not run the marked cells in exactly one step")

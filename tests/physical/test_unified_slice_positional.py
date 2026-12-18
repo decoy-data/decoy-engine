@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -33,7 +34,6 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.value_keyed import default_namespace
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
-from decoy_engine.execution.native._chunked_evidence import ARROW_PYTHON
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
@@ -41,6 +41,7 @@ from decoy_engine.execution.physical._shadow_context import ShadowContext
 from decoy_engine.execution.physical._shadow_operators import OperatorCallEvidence
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.instrumentation.timing import StrategyTimingRecord
+from tests.native._c5c_i_support import SIGNED, UNSIGNED, type_id, typed_array
 from tests.native._chunked_faker_support import POOL_SIZE
 from tests.physical.test_unified_slice_faker import (
     ENGINE_VERSION,
@@ -325,7 +326,8 @@ def test_5_a_zero_row_faker_node_without_kernel_evidence_is_accepted() -> None:
     evidence = _recorded(FAKER_OP, compiled=False, rows=0)
     out = _assemble_one("faker", FAKER_OP, evidence, _faker_params(positional=True))
     assert out["compiled_kernel_executed"] is False
-    assert out["executed_backend"] == ARROW_PYTHON
+    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert "executed_backend" not in out
 
 
 @pytest.mark.parametrize("rows", [1, 5, None], ids=["one_row", "five_rows", "unrecorded"])
@@ -341,6 +343,40 @@ def test_5_a_zero_row_exemption_is_only_for_the_positional_faker(params: str | N
     evidence = _recorded(FAKER_OP, compiled=False, rows=0)
     with pytest.raises(UnifiedSliceInvariantError):
         _assemble_one("faker", FAKER_OP, evidence, bound)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("build, operator", VARIANT_PARAMS)
+def test_5_a_zero_row_keyed_table_calls_its_kernel_and_claims_no_backend(
+    tmp_path: Path, build: Callable[[], dict[str, Any]], operator: str
+) -> None:
+    source = pa.table({"c": pa.array([], type=pa.string())})
+    on = lane_run(Case(tmp_path, source, [build()]))
+    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
+    assert entry["operator"] == operator
+    assert entry["executed"] is True
+    # S2: every variant is a value-keyed draw, which calls its kernel once even on an empty table
+    # (the old deterministic lane did too). ROA E2: zero rows observe no backend, so the entry
+    # carries no claim.
+    assert entry["compiled_kernel_executed"] is True
+    assert "executed_backend" not in entry
+    assert entry["calls"] == 1
+
+
+@NEEDS_COMPANION
+def test_5_a_zero_row_hash_table_records_its_kernel_call_and_no_backend(
+    tmp_path: Path,
+) -> None:
+    # A value-keyed lane calls its kernel on an empty table. ROA E2: zero rows observe no backend,
+    # so no claim is made.
+    source = pa.table({"c": pa.array([], type=pa.string())})
+    on = lane_run(Case(tmp_path, source, [{"name": "c", "strategy": "hash", "namespace": "ns_h"}]))
+    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
+    assert entry["strategy"] == "hash"
+    assert entry["executed"] is True
+    assert entry["compiled_kernel_executed"] is True
+    assert "executed_backend" not in entry
+    assert entry["calls"] == 1
 
 
 @NEEDS_COMPANION
@@ -373,61 +409,6 @@ def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None
         whole, binding=binding, ctx=ctx, evidence=one_pass, index_kernel=kernel, row_offset=0
     )
     assert parts == out.to_pylist()
-
-
-# Evidence of the deterministic operators on a zero-row table, recorded on engine main
-# 3e8d259e before this change. The value is the node entry minus its operator name.
-_DETERMINISTIC_ZERO_ROW: dict[str, tuple[Callable[[], dict[str, Any]], dict[str, Any]]] = {
-    "det_faker": (
-        lambda: keyed_faker(),
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "faker",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_pool_select",
-            "executed_backend": "rust_pool_select",
-            "calls": 1,
-        },
-    ),
-    "det_categorical": (
-        lambda: cat_col(),
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "categorical",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_companion",
-            "executed_backend": "rust_companion",
-            "calls": 1,
-        },
-    ),
-    "hash": (
-        lambda: {"name": "c", "strategy": "hash", "namespace": "ns_h"},
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "hash",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_companion",
-            "executed_backend": "rust_companion",
-            "calls": 1,
-        },
-    ),
-}
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("name", sorted(_DETERMINISTIC_ZERO_ROW))
-def test_5_deterministic_zero_row_evidence_is_unchanged(tmp_path: Path, name: str) -> None:
-    build, expected = _DETERMINISTIC_ZERO_ROW[name]
-    source = pa.table({"c": pa.array([], type=pa.string())})
-    on = lane_run(Case(tmp_path, source, [build()]))
-    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
-    assert {k: v for k, v in entry.items() if k != "operator"} == expected
 
 
 # ---------------------------------------------------------------------------
@@ -804,3 +785,66 @@ def test_8_an_admitted_node_binds_with_the_keyed_parameters(tmp_path: Path, vari
         assert binding.params.prepared.positional is False
         assert binding.params.namespace == "mask.categorical"
         assert binding.key_binding.namespace == "mask.categorical"
+
+
+# ---------------------------------------------------------------------------
+# 9. Numeric sources under the keyed Faker (moved from the retired
+#    test_c5c_i_unified_positional.py, which pinned the removed position lane).
+# ---------------------------------------------------------------------------
+
+
+def _one_col(array: pa.Array, *, meta: dict[bytes, bytes] | None = None) -> pa.Table:
+    table = pa.table({"c": array})
+    return table.replace_schema_metadata(meta) if meta is not None else table
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("typ", [*SIGNED, *UNSIGNED, pa.bool_()], ids=type_id)
+def test_9_keyed_faker_over_bool_int_uint_admits(tmp_path: Path, typ: pa.DataType) -> None:
+    # The keyed variant draws from the source value, so the unified route admits bool, int and
+    # uint (the round-trip gate having proved the pandas conversion is value-identical).
+    case = Case(tmp_path, _one_col(typed_array(typ, nulls=False)), [keyed_faker()])
+    leaf = parity(case, batch=5)
+    assert node_evidence(leaf, FAKER_OP)["compiled_kernel_executed"] is True
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize(
+    "pandas_dtype, typ", [("Int64", pa.int64()), ("UInt64", pa.uint64())], ids=["Int64", "UInt64"]
+)
+def test_9_keyed_faker_over_nullable_integer_admits(
+    tmp_path: Path, pandas_dtype: str, typ: pa.DataType
+) -> None:
+    # A pandas nullable Int64/UInt64 round-trips exactly, so the unified route admits it even
+    # though the conservative chunked allowlist declines the same column.
+    series = pd.Series(pd.array([1, None, 3, 4, None, 6, 7, 8, 9], dtype=pandas_dtype))
+    meta = dict(
+        pa.Table.from_pandas(pd.DataFrame({"c": series}), preserve_index=False).schema.metadata
+    )
+    case = Case(tmp_path, _one_col(pa.array(series, type=typ), meta=meta), [keyed_faker()])
+    parity(case, batch=4)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("shape", ["all_null", "empty"])
+def test_9_keyed_degenerate_output_pins_to_string(tmp_path: Path, shape: str) -> None:
+    array = pa.nulls(9, pa.int64()) if shape == "all_null" else pa.array([], pa.int64())
+    case = Case(tmp_path, _one_col(array), [keyed_faker()])
+    off = case.run(lane=False)
+    on = case.run(lane=True)
+    assert on.outputs["t"].column("c").type == pa.string()
+    assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
+
+
+@pytest.mark.parametrize("typ", [pa.float64(), pa.float32()], ids=type_id)
+def test_9_keyed_faker_over_float_declines_with_the_oracle_output(
+    tmp_path: Path, typ: pa.DataType
+) -> None:
+    # A keyed faker draws on a float source (the key is the float's canonical bytes), but the
+    # unified lane does not take the type: the job still succeeds on the oracle route.
+    case = Case(tmp_path, _one_col(typed_array(typ, nulls=False)), [keyed_faker()])
+    off = case.run(lane=False)
+    on = case.run(lane=True)
+    assert QUALITY_METRICS_KEY not in on.quality_metrics
+    assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
+    assert tuple(on.warnings) == tuple(off.warnings)

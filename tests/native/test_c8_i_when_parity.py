@@ -18,6 +18,7 @@ import pytest
 
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native import _operator_step
+from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
 from tests.native._c8_i_support import (
@@ -77,6 +78,15 @@ def test_native_chunked_equals_the_oracle_leg_and_the_whole_frame_run(
 ) -> None:
     source = source_table()
     config = when_config(kind, PREDICATES[predicate])
+    if kind == "categorical" and predicate == "numeric_reference":
+        # A categorical is value-keyed (MASK-VALUE-KEYED S2): a numeric `when:` reference can
+        # widen per chunk and select other rows, so the chunked route refuses it by code.
+        # `test_c8_iii_d2_native_positional_when.py` pins the same refusal at the 2**53 edge.
+        for sizes in CHUNKINGS.values():
+            with pytest.raises(PlanCompileError) as info:
+                run_native_below_gate(config, chunk_by_sizes(source, sizes))
+            assert info.value.code == "chunked_categorical_nondeterministic_when_not_supported"
+        return
     whole = _whole_frame(config, source, tmp_path)
     for name, sizes in CHUNKINGS.items():
         chunks = chunk_by_sizes(source, sizes)
@@ -160,11 +170,11 @@ def _calls(evidence: Any) -> dict[str, int]:
     return {k: v for k, v in evidence.kernel_calls.items() if k != "passthrough"}
 
 
-def _per_chunk_executed(sink: list[Any], column: str) -> list[str]:
+def _per_chunk_executed(sink: list[Any], column: str) -> list[str | None]:
     out = []
     for result in sink:
         cols = {c["column"]: c for c in result.quality_metrics["chunked_route"]["columns"]}
-        out.append(cols[column]["executed_backend"])
+        out.append(cols[column].get("executed_backend"))
     return out
 
 
@@ -217,7 +227,7 @@ def test_the_compiled_backend_is_credited_only_for_chunks_that_ran(
     assert _per_chunk_executed(sink, "s") == [
         "rust_companion",
         "rust_companion",
-        "arrow_python",
+        None,  # the `when:` selected no row in this chunk: no backend ran
         "rust_companion",
     ]
     assert evidence.compiled_kernel_executed is True
@@ -230,6 +240,6 @@ def test_a_run_of_only_zero_match_chunks_never_credits_the_compiled_backend() ->
     _out, evidence = run_native_below_gate(
         when_config("hash", "p == 'zzz'"), chunk_by_sizes(source_table(), [4, 4, 3]), sink=sink
     )
-    assert _per_chunk_executed(sink, "s") == ["arrow_python"] * 3
+    assert _per_chunk_executed(sink, "s") == [None] * 3
     assert evidence.compiled_kernel_executed is False
     assert _calls(evidence) == {}

@@ -37,6 +37,7 @@ __all__ = [
     "FALLBACK_POLICY_NOT_NATIVE",
     "FIDELITY_REPORT_REQUESTED",
     "FK_RELATIONSHIP",
+    "FK_SEQUENTIAL_FIT_UNVERIFIED",
     "FORCED_OUT_OF_CORE_INCOMPATIBLE",
     "FORCED_OUT_OF_CORE_INELIGIBLE",
     "FORCED_OUT_OF_CORE_NO_MASK_TABLE",
@@ -284,6 +285,11 @@ NONFK_FULL_FRAME_UNVERIFIED = _d(
     "nonfk_full_frame_unverified",
     "A job with no foreign keys could not be shown to fit or not fit, so it runs as before.",
     since="1.34.0",
+)
+FK_SEQUENTIAL_FIT_UNVERIFIED = _d(
+    "fk_sequential_fit_unverified",
+    "The sequential route's memory fit could not be proven; the job runs.",
+    since=UNRELEASED,
 )
 _d = _catalog.route("decoy_engine.execution.physical._reasons")
 NO_RELATIONSHIPS = _d("no_relationships", "No relationships.")

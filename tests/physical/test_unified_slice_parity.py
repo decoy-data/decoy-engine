@@ -109,7 +109,13 @@ def _assert_quality_metrics_parity(off: ExecutionResult, on: ExecutionResult) ->
     assert "unified_slice_decline" not in off.quality_metrics
     on_leaf = on.quality_metrics[QUALITY_METRICS_KEY]
     on_without_leaf = {k: v for k, v in on.quality_metrics.items() if k != QUALITY_METRICS_KEY}
-    assert on_without_leaf == off.quality_metrics
+    # The unified slice's activation leaf and the adapter's `full_frame_backends` are the two
+    # lanes' own executed-backend evidence (ROA E2); a run carries one of them, never both.
+    assert "full_frame_backends" not in on.quality_metrics
+    off_without_backends = {
+        k: v for k, v in off.quality_metrics.items() if k != "full_frame_backends"
+    }
+    assert on_without_leaf == off_without_backends
     assert on_leaf["activated"] is True
     assert on_leaf["nodes"], "activation evidence must cover at least one node"
     for evidence in on_leaf["nodes"].values():

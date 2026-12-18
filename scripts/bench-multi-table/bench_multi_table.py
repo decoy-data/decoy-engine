@@ -150,7 +150,9 @@ def _check_trial(
         route = routes[table]
         # Since B8 the unconfigured column of the `extra` variant no longer reroutes the
         # table, so every configuration, d1 included, runs native.
-        oracle = [c["column"] for c in route["columns"] if c["executed_backend"] == "pandas_oracle"]
+        oracle = [
+            c["column"] for c in route["columns"] if c.get("executed_backend") == "pandas_oracle"
+        ]
         if not route["native_admitted"] or oracle:
             problems.append(f"{table} expected native_admitted with no oracle columns: {route}")
     return problems

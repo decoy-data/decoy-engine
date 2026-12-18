@@ -22,7 +22,7 @@
 set -euo pipefail
 
 PLACEHOLDER='__DECOY_RELEASE_PUBLIC_KEY__'
-PYTHONS=(cp310 cp311 cp312)
+PYTHONS=(cp312)
 # Labels of the four approved companion targets (PLATFORM_RES holds the matching
 # rules). macOS carries the deployment target in its tag (macosx_<major>_<minor>_arm64).
 PLATFORMS=('manylinux_2_28_x86_64' 'manylinux_2_28_aarch64' 'win_amd64' 'macosx_*_arm64')

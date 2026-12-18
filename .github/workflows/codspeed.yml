@@ -44,7 +44,6 @@ jobs:
       - uses: ./.github/actions/lock-env
         with:
           extras: "dev perf"
-          python: "3.11.9"
       # The `codspeed` marker keeps this suite out of every other job's
       # default pytest run (see the addopts comment in pyproject.toml); this
       # is the one place it is selected explicitly, same pattern as

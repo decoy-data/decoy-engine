@@ -35,7 +35,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "arrow_python",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -224,7 +223,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -487,6 +485,25 @@
     },
     "route": "full_frame",
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -1068,6 +1085,25 @@
       }
      ]
     }
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -1817,6 +1853,30 @@
      ]
     }
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "cid",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     },
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     },
+     {
+      "column": "note",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     }
+    ]
+   },
    "post_scan_integrity": {
     "keys": [
      {
@@ -2088,6 +2148,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "generate_plus_mask"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "id",
+      "executed_backend": "pandas_oracle",
+      "table": "parent"
+     },
+     {
+      "column": "parent_id",
+      "executed_backend": "pandas_oracle",
+      "table": "child"
+     }
+    ]
    },
    "generation_route": {
     "declines": [],
@@ -2398,6 +2472,25 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "route_plan": {
     "job_type": "mask",
     "lane": null,
@@ -2588,6 +2681,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "a"
+     },
+     {
+      "column": "k",
+      "executed_backend": "pandas_oracle",
+      "table": "b"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -2858,7 +2965,6 @@
       {
        "calls": 3,
        "column": "v",
-       "executed_backend": "pandas_oracle",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -2889,7 +2995,6 @@
       {
        "calls": 3,
        "column": "w",
-       "executed_backend": "arrow_python",
        "planned_backend": "arrow_python",
        "strategy": "passthrough"
       }
@@ -3083,6 +3188,25 @@
     "route_reason": "no_relationships"
    },
    "failed_checks": [],
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "post_validation_enforce": false,
    "quality_summary": {
     "composite_coherence": {},
@@ -3376,6 +3500,15 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "d",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "quarantine": {
     "counts_by_trigger": {
      "format_error": 1
@@ -3532,6 +3665,25 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "h",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -3746,7 +3898,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "pandas_oracle",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -3970,7 +4121,6 @@
      {
       "calls": 3,
       "column": "p",
-      "executed_backend": "arrow_python",
       "planned_backend": "arrow_python",
       "strategy": "passthrough"
      },
@@ -4156,7 +4306,6 @@
       ],
       "compiled_kernel_executed": false,
       "executed": true,
-      "executed_backend": "arrow_python",
       "operator": "native_passthrough",
       "planned_backend": "arrow_python",
       "strategy": "passthrough",
@@ -4344,6 +4493,20 @@
     "outputs_streamed": false,
     "route_reason": "no_relationships"
    },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
+   },
    "route_plan": {
     "job_type": "mask",
     "lane": null,
@@ -4507,6 +4670,20 @@
     "loaded_fully_in_memory": true,
     "outputs_streamed": false,
     "route_reason": "no_relationships"
+   },
+   "full_frame_backends": {
+    "columns": [
+     {
+      "column": "r",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     },
+     {
+      "column": "tr",
+      "executed_backend": "pandas_oracle",
+      "table": "t"
+     }
+    ]
    },
    "route_plan": {
     "job_type": "mask",
@@ -6757,9 +6934,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7069,9 +7244,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7358,9 +7531,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7654,9 +7825,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -7943,9 +8112,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8234,9 +8401,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8527,9 +8692,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }
@@ -8819,9 +8982,7 @@
     },
     {
      "column": "parent_id",
-     "executed_backend": "inherited",
      "parent": "parent.id",
-     "parent_backend": "python_scalar",
      "path": "fk_inherited",
      "table": "child"
     }

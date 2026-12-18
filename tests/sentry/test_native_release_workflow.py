@@ -16,13 +16,14 @@ Two layers:
    only after every asset uploaded, and the private key never leaves one job.
 2. Functional dry-run of the script: sign/verify round trip, tamper and wrong-key
    rejection, placeholder-key refusal, key-matches-committed, version agreement
-   (tag == pyproject == Cargo == every wheel), and the exact 12-wheel target set.
+   (tag == pyproject == Cargo == every wheel), and the exact 4-wheel target set.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -36,7 +37,7 @@ SCRIPT = ROOT / "scripts" / "release" / "native_release_checks.sh"
 PUBKEY = ROOT / ".github" / "release-keys" / "decoy-release-key.pub.pem"
 PLACEHOLDER = "__DECOY_RELEASE_PUBLIC_KEY__"
 
-PYTHONS = ("cp310", "cp311", "cp312")
+PYTHONS = ("cp312",)
 PLATFORMS = (
     "manylinux_2_28_x86_64",
     "manylinux_2_28_aarch64",
@@ -84,7 +85,7 @@ def _keypair(tmp: Path, name: str = "k") -> tuple[Path, Path]:
 
 
 def _wheel_dir(tmp: Path, version: str = "0.1.0", *, names: list[str] | None = None) -> Path:
-    """A fake release set: 12 wheels (or the given names) + SHA256SUMS."""
+    """A fake release set: 4 wheels (or the given names) + SHA256SUMS."""
     d = tmp / "wheels"
     d.mkdir(parents=True)
     if names is None:
@@ -271,7 +272,7 @@ def test_verify_rejects_a_tampered_file(tmp_path: Path) -> None:
     priv, pub = _keypair(tmp_path)
     d = _wheel_dir(tmp_path)
     _run("sign", "--privkey", str(priv), "--dir", str(d))
-    target = next(d.glob("*cp311*win_amd64.whl"))
+    target = next(d.glob("*cp312*win_amd64.whl"))
     target.write_bytes(target.read_bytes() + b"x")
     r = _run("verify-signatures", "--pubkey", str(pub), "--dir", str(d))
     assert r.returncode != 0
@@ -377,8 +378,8 @@ def test_check_version_rejects_cargo_or_wheel_drift(tmp_path: Path) -> None:
         != 0
     )
     native2 = _native_dir(tmp_path / "n2", "0.1.0")
-    bad = d / "decoy_engine_native-0.9.9-cp310-cp310-win_amd64.whl"
-    next(d.glob("*cp310*win_amd64.whl")).rename(bad)
+    bad = d / "decoy_engine_native-0.9.9-cp312-cp312-win_amd64.whl"
+    next(d.glob("*cp312*win_amd64.whl")).rename(bad)
     assert (
         _run(
             "check-version", "--expected", "0.1.0", "--native-dir", str(native2), "--dir", str(d)
@@ -394,10 +395,10 @@ def test_check_version_rejects_a_non_pep440_looking_tag(tmp_path: Path) -> None:
     assert r.returncode != 0
 
 
-def test_check_wheel_set_requires_exactly_the_twelve_targets(tmp_path: Path) -> None:
+def test_check_wheel_set_requires_exactly_the_four_targets(tmp_path: Path) -> None:
     d = _wheel_dir(tmp_path)
     assert _run("check-wheel-set", "--dir", str(d)).returncode == 0
-    # 11: one target missing
+    # 3: one target missing
     missing = next(d.glob("*cp312*aarch64.whl"))
     missing.unlink()
     r = _run("check-wheel-set", "--dir", str(d))
@@ -420,10 +421,12 @@ def test_check_wheel_set_rejects_two_builds_of_one_cell(tmp_path: Path) -> None:
 
 def test_check_wheel_set_rejects_an_unexpected_platform_or_python(tmp_path: Path) -> None:
     d = _wheel_dir(tmp_path)
-    (d / "decoy_engine_native-0.1.0-cp313-cp313-win_amd64.whl").write_bytes(b"x")
-    assert _run("check-wheel-set", "--dir", str(d)).returncode != 0
+    for stray in ("cp313-cp313", "cp311-cp311", "cp310-cp310"):
+        (d / f"decoy_engine_native-0.1.0-{stray}-win_amd64.whl").write_bytes(b"x")
+        assert _run("check-wheel-set", "--dir", str(d)).returncode != 0
+        (d / f"decoy_engine_native-0.1.0-{stray}-win_amd64.whl").unlink()
     d2 = _wheel_dir(tmp_path / "two")
-    (d2 / "decoy_engine_native-0.1.0-cp310-cp310-manylinux_2_28_i686.whl").write_bytes(b"x")
+    (d2 / "decoy_engine_native-0.1.0-cp312-cp312-manylinux_2_28_i686.whl").write_bytes(b"x")
     assert _run("check-wheel-set", "--dir", str(d2)).returncode != 0
 
 
@@ -512,7 +515,7 @@ def test_every_subcommand_accepts_relative_paths_from_the_repo_root(tmp_path: Pa
     for args in seq:
         r = _run(*args, cwd=root)
         assert r.returncode == 0, (args[0], r.stderr)
-    assert len(list((root / "wheels").glob("*.sig"))) == 13
+    assert len(list((root / "wheels").glob("*.sig"))) == 5
 
 
 def test_relative_paths_resolve_against_the_callers_cwd_not_dir(tmp_path: Path) -> None:
@@ -531,11 +534,11 @@ def test_relative_paths_resolve_against_the_callers_cwd_not_dir(tmp_path: Path) 
 # PEP 427 build tag (name-ver-BUILD-py-abi-plat) or a different version must not
 # satisfy a cell.
 
-_BUILD_TAGGED = "decoy_engine_native-0.1.0-1-cp310-cp310-win_amd64.whl"
+_BUILD_TAGGED = "decoy_engine_native-0.1.0-1-cp312-cp312-win_amd64.whl"
 
 
 def _swap_cell(
-    d: Path, new_name: str, old: str = "decoy_engine_native-0.1.0-cp310-cp310-win_amd64.whl"
+    d: Path, new_name: str, old: str = "decoy_engine_native-0.1.0-cp312-cp312-win_amd64.whl"
 ) -> None:
     (d / old).rename(d / new_name)
     lines = [
@@ -548,9 +551,9 @@ def _swap_cell(
     "name",
     [
         _BUILD_TAGGED,
-        "decoy_engine_native-0.2.0-cp310-cp310-win_amd64.whl",
-        "decoy_engine_native-0.1.0-x-cp310-cp310-win_amd64.whl",
-        "decoy_engine_native_evil-0.1.0-cp310-cp310-win_amd64.whl",
+        "decoy_engine_native-0.2.0-cp312-cp312-win_amd64.whl",
+        "decoy_engine_native-0.1.0-x-cp312-cp312-win_amd64.whl",
+        "decoy_engine_native_evil-0.1.0-cp312-cp312-win_amd64.whl",
     ],
 )
 def test_check_wheel_set_rejects_a_cell_filled_by_a_wrong_wheel_name(
@@ -561,26 +564,26 @@ def test_check_wheel_set_rejects_a_cell_filled_by_a_wrong_wheel_name(
     _swap_cell(d, name)
     r = _run("check-wheel-set", "--expected", "0.1.0", "--dir", str(d))
     assert r.returncode != 0, name
-    assert "cp310/win_amd64, found 0" in r.stderr
+    assert "cp312/win_amd64, found 0" in r.stderr
 
 
 def test_check_wheel_set_rejects_a_macos_tag_that_spans_fields(tmp_path: Path) -> None:
     d = _wheel_dir(tmp_path)
     _swap_cell(
         d,
-        "decoy_engine_native-0.1.0-cp311-cp311-macosx_11_x86_64_arm64.whl",
-        old="decoy_engine_native-0.1.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "decoy_engine_native-0.1.0-cp312-cp312-macosx_11_x86_64_arm64.whl",
+        old="decoy_engine_native-0.1.0-cp312-cp312-macosx_11_0_arm64.whl",
     )
     r = _run("check-wheel-set", "--expected", "0.1.0", "--dir", str(d))
-    assert r.returncode != 0 and "cp311/macosx_*_arm64, found 0" in r.stderr
+    assert r.returncode != 0 and "cp312/macosx_*_arm64, found 0" in r.stderr
 
 
 def test_check_wheel_set_without_expected_still_refuses_mixed_versions(tmp_path: Path) -> None:
     d = _wheel_dir(tmp_path)
     assert _run("check-wheel-set", "--dir", str(d)).returncode == 0
-    _swap_cell(d, "decoy_engine_native-0.2.0-cp310-cp310-win_amd64.whl")
+    _swap_cell(d, "decoy_engine_native-0.2.0-cp312-cp312-win_amd64.whl")
     r = _run("check-wheel-set", "--dir", str(d))
-    assert r.returncode != 0 and "cp310/win_amd64, found 0" in r.stderr
+    assert r.returncode != 0 and "cp312/win_amd64, found 0" in r.stderr
 
 
 def test_check_version_rejects_a_build_tagged_wheel(tmp_path: Path) -> None:
@@ -611,7 +614,7 @@ def test_check_wheel_set_accepts_binary_mode_manifest_lines(tmp_path: Path) -> N
 def test_check_wheel_set_rejects_a_malformed_manifest_line(tmp_path: Path) -> None:
     d = _wheel_dir(tmp_path)
     with (d / "SHA256SUMS").open("a", encoding="utf-8") as fh:
-        fh.write("not-a-digest  decoy_engine_native-0.1.0-cp310-cp310-win_amd64.whl\n")
+        fh.write("not-a-digest  decoy_engine_native-0.1.0-cp312-cp312-win_amd64.whl\n")
     assert _run("check-wheel-set", "--expected", "0.1.0", "--dir", str(d)).returncode != 0
 
 
@@ -658,3 +661,18 @@ def test_messages_name_dir_as_given_not_the_resolved_cwd(tmp_path: Path) -> None
         r = _run(*args, cwd=tmp_path)
         assert r.returncode != 0 and canary in r.stderr, args[0]
         assert str(tmp_path) not in r.stderr, args[0]
+
+
+def test_script_and_fixture_pythons_come_from_the_workflow_matrix() -> None:
+    """The wheel-set checker, this fixture and the build matrix name the same CPython tags."""
+    jobs = _wf()["jobs"]
+    versions = {
+        v
+        for job in jobs.values()
+        for v in job.get("strategy", {}).get("matrix", {}).get("python-version", [])
+    }
+    from_workflow = {"cp" + v.replace(".", "") for v in versions}
+    declared = re.search(r"^PYTHONS=\(([^)]*)\)", SCRIPT.read_text(encoding="utf-8"), re.M)
+    assert declared is not None
+    assert set(declared.group(1).split()) == from_workflow
+    assert set(PYTHONS) == from_workflow

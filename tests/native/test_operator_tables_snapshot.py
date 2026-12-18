@@ -14,6 +14,7 @@ import pyarrow as pa
 
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import _unified_slice_evidence as evidence
+from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed
 from decoy_engine.execution._unified_slice_resident_types import _ADMITTED_RESIDENT_TYPES
 from decoy_engine.execution.native import _operator_config_rejections as rejections
 from decoy_engine.execution.native._chunked_evidence import _COMPANION_STRATEGIES
@@ -241,13 +242,13 @@ def test_assembly_strategy_sets() -> None:
                 "hash",
                 "fpe",
                 "faker",
-                "categorical",
                 "group_key",
                 "date_shift",
             }
         )
         == _TOKENIZING_STRATEGIES
     )
+    assert {s for s in OPERATORS if is_label_typed(s)} == {"categorical"}
     assert frozenset({"bucket_perturb", "text_redact", "text_mask"}) == _NULL_ON_EMPTY_STRATEGIES
     assert type(_TOKENIZING_STRATEGIES) is frozenset
     assert type(_NULL_ON_EMPTY_STRATEGIES) is frozenset

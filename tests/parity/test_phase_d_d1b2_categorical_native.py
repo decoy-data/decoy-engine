@@ -18,6 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
@@ -39,6 +40,7 @@ from tests.parity._d1b2_categorical_data import (
     EXPECTED,
     WEIGHTS,
     categorical_seed,
+    non_string_sources,
     source_column,
 )
 from tests.parity._kernel_witness import ExpectedMask, KernelWitness
@@ -178,12 +180,14 @@ def test_native_matches_the_pandas_oracle_strictly_uniform_and_weighted() -> Non
         assert ooc["t"].column(column).to_pylist() == oracle["t"].column(column).to_pylist()
 
 
-def test_an_all_null_column_reconciles_to_the_oracle_null_type() -> None:
+def test_an_all_null_column_reconciles_to_the_oracle_label_type() -> None:
     payload = pa.table({"u": pa.array([None, None, None, None], pa.string())})
     seeds = (("u", categorical_seed()),)
     ooc = run_chain(payload, seeds, batch_rows=2).tables
     oracle = _run_oracle(chain_plan(seeds), chain_sources(payload), chain_graph()).outputs
-    assert ooc["t"].column("u").type == oracle["t"].column("u").type == pa.null()
+    # The label kind fixes the type: string labels give `string` even with no value to draw.
+    assert ooc["t"].column("u").type == oracle["t"].column("u").type == pa.string()
+    assert ooc["t"].column("u").null_count == oracle["t"].column("u").null_count == 4
     report = sc.compare_strict(oracle["t"], ooc["t"])
     assert {dim for dim, agree in report.items() if not agree} <= {"field_metadata"}
 
@@ -191,16 +195,16 @@ def test_an_all_null_column_reconciles_to_the_oracle_null_type() -> None:
 # --- Declined columns stay Python even with the real companion present ---------------------
 
 
-def test_a_non_string_source_stays_python_with_the_real_companion() -> None:
-    from tests.parity._d1b2_categorical_data import EXPECTED_NON_STRING, non_string_sources
-
-    for name, column in non_string_sources().items():
-        seeds = ((name, categorical_seed(categories=CATEGORIES[:3])),)
-        run = run_chain(pa.table({name: column}), seeds)
-        (entry,) = (e for e in run.result.quality_metrics[KEY] if e["column"] == name)
-        assert entry["executed_backend"] == PYTHON_SCALAR, name
-        assert entry["reason"] == f"categorical_source_not_string:{name}:{column.type}"
-        assert run.tables["t"].column(name).to_pylist() == EXPECTED_NON_STRING[name], name
+@pytest.mark.parametrize("name", sorted(non_string_sources()))
+def test_a_non_string_source_is_refused_with_the_real_companion(name: str) -> None:
+    column = non_string_sources()[name]
+    seeds = ((name, categorical_seed(categories=CATEGORIES[:3])),)
+    with pytest.raises(ExecutionError) as caught:
+        run_chain(pa.table({name: column}), seeds)
+    assert caught.value.code == "out_of_core_strategy_unsupported"
+    assert f"t.{name}: out-of-core categorical does not take a {column.type} source" in str(
+        caught.value
+    )
 
 
 def test_an_abi_incompatible_real_companion_declines(monkeypatch: pytest.MonkeyPatch) -> None:

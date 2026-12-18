@@ -233,4 +233,4 @@ def test_sequential_all_null_sibling_records_no_kernel_call() -> None:
     seq = run_seq(shape)
     assert seq.outputs["t"].column("g").to_pylist() == [None, None, None]
     (entry,) = [e for e in seq.quality_metrics["sequential_group_key"] if e["column"] == "g"]
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry  # no observed row work names no backend (ROA E2)

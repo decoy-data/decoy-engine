@@ -147,30 +147,25 @@ def _run(route: str, category: int, parent: pa.Array, child: pa.Array) -> Execut
     return caught.value
 
 
-# Sequential fails earlier on these two (writing the parent's own categorical column back to
-# Arrow), so only the full-frame route reaches the FK write-back for a key outside both ranges.
-@pytest.mark.parametrize("route", ["full_frame"])
-def test_categorical_key_above_uint64_is_value_free(route: str) -> None:
+# A categorical label must fit int64 (MASK-VALUE-KEYED S2), so a label outside both key ranges is
+# refused by the categorical strategy before any key reaches the FK write-back. The refusal names
+# the label kinds only. The write-back's own range refusal is pinned through the helper below.
+@pytest.mark.parametrize(
+    "category", [ABOVE_UINT64, BELOW_INT64], ids=["above_uint64", "below_int64"]
+)
+def test_a_categorical_label_outside_int64_is_refused_value_free(category: int) -> None:
     exc = _run(
-        route,
-        ABOVE_UINT64,
+        "full_frame",
+        category,
         pa.array([1], type=pa.int64()),
         pa.array([1, None], type=pa.int64()),
     )
-    _assert_value_free(exc, (str(ABOVE_UINT64), str(2**64 - 1)))
-    assert str(exc).endswith("FK output column child.fk: a resolved key exceeds the UInt64 range.")
-
-
-@pytest.mark.parametrize("route", ["full_frame"])
-def test_categorical_key_below_int64_is_value_free(route: str) -> None:
-    exc = _run(
-        route,
-        BELOW_INT64,
-        pa.array([1], type=pa.int64()),
-        pa.array([1, None], type=pa.int64()),
+    _assert_value_free(
+        exc,
+        (str(category), str(2**64 - 1), str(-(2**63))),
+        code="categorical_categories_not_list",
     )
-    _assert_value_free(exc, (str(BELOW_INT64), str(-(2**63))))
-    assert str(exc).endswith("FK output column child.fk: a resolved key is below the Int64 range.")
+    assert "mixed or unsupported label kinds (int)" in str(exc)
 
 
 @pytest.mark.parametrize("route", sorted(_ROUTES))

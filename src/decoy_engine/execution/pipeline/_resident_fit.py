@@ -28,15 +28,20 @@ from typing import TYPE_CHECKING, Any, Final
 import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._capacity.codes import SEQUENTIAL_FIT_REFUSED, SEQUENTIAL_FIT_UNVERIFIED
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
+    caller_table_spec,
+    fit_bound_bytes,
     lazy_spec,
     lower_bound_bytes,
     resident_spec,
+    serial_floor,
 )
 from decoy_engine.profile._readers import BOUNDED_FALLBACK_ROWS, LazySource
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._fk_keys import LosslessInts
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
 
 _logger = logging.getLogger(__name__)
@@ -71,6 +76,20 @@ class ResidentFit:
 
 
 @dataclass(frozen=True)
+class FitCodes:
+    """The two registered codes a lower-bound refusal and an unverified verdict carry."""
+
+    refused: str
+    unknown: str
+
+
+NONFK_CODES: Final = FitCodes(
+    reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, reasons.route.NONFK_FULL_FRAME_UNVERIFIED
+)
+SEQUENTIAL_CODES: Final = FitCodes(SEQUENTIAL_FIT_REFUSED, SEQUENTIAL_FIT_UNVERIFIED)
+
+
+@dataclass(frozen=True)
 class ProbeFacts:
     """What a two-point probe measured: `None` when it could not give a number."""
 
@@ -84,17 +103,21 @@ class ResidentFitFacts:
 
     `complete` is false when a table in the resident set could not be priced (a loader table has
     a schema and no row count), so `lower_bound_bytes` is a floor over the priced tables only:
-    enough to refuse, never enough to prove a fit.
+    enough to refuse, never enough to prove a fit. `lower_bound_bytes` can only be too low and
+    gates the refusal; `fit_bound_bytes` counts a caller table's buffers too, can only be too
+    high, and gates both FIT branches. No gatherer may leave it out.
     """
 
     table_count: int
     lower_bound_bytes: int
+    fit_bound_bytes: int
     static_estimate_bytes: int | None
     risk_columns: bool
     kill_ceiling_bytes: int
     complete: bool = True
     probe_applicable: bool = False
     probe: ProbeFacts | None = None
+    codes: FitCodes = NONFK_CODES
 
 
 def admission_ceiling_bytes(kill_ceiling_bytes: int) -> int:
@@ -104,9 +127,9 @@ def admission_ceiling_bytes(kill_ceiling_bytes: int) -> int:
 def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
     """The one place the ceilings are compared. First match wins:
 
-    1. `LB < A`, the static estimate with its calibration band under `A`, no risk column: fits.
+    1. `FB < A` (the fit bound), the static estimate with its calibration band under `A`, no risk column: fits.
     2. `LB > H`: refused; the input and one pandas copy alone cannot fit.
-    3. A measured probe: fits when `LB < A` and its upper edge is under `A` with no risk column;
+    3. A measured probe: fits when `FB < A` and its upper edge is under `A` with no risk column;
        refused when its estimate clears `H` by the whole calibration band.
     4. Anything else is unverified and runs as before.
 
@@ -126,28 +149,26 @@ def resident_fit_verdict(facts: ResidentFitFacts) -> ResidentFit:
     if (
         facts.complete
         and not facts.risk_columns
-        and lb < admit
+        and facts.fit_bound_bytes < admit
         and static is not None
         and static * (1 + band) < admit
     ):
         return verdict(FIT, reasons.route.NONFK_FULL_FRAME_FITS, static)
     if lb > kill:
-        return verdict(INSUFFICIENT, reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, lb)
+        return verdict(INSUFFICIENT, facts.codes.refused, lb)
     measured = facts.probe.estimated_bytes if facts.probe is not None else None
     if facts.probe is not None and measured is not None:
         if measured > kill * (1 + band):
-            return verdict(
-                INSUFFICIENT, reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED, measured
-            )
+            return verdict(INSUFFICIENT, facts.codes.refused, measured)
         if (
             facts.complete
             and not facts.probe.uniqueness_risk
             and not facts.risk_columns
-            and lb < admit
+            and facts.fit_bound_bytes < admit
             and measured * (1 + band) < admit
         ):
             return verdict(FIT, reasons.route.NONFK_FULL_FRAME_PROBE_FITS, measured)
-    return verdict(UNKNOWN, reasons.route.NONFK_FULL_FRAME_UNVERIFIED, measured or static or 0)
+    return verdict(UNKNOWN, facts.codes.unknown, measured or static or 0)
 
 
 def require_resident_fit(fit: ResidentFit) -> None:
@@ -198,7 +219,12 @@ def store_resident_fit(
     The pre-transform verdict (a bound that fell in `[A, H]`) caps a fit at `UNKNOWN`; on a route
     this check does not price, it is carried on its own.
     """
+    from decoy_engine.execution.pipeline import _sequential_fit as sequential_fit
+
     pre_transform = ctx.prepared.pre_transform_fit
+    if sequential_fit.in_scope(ctx, decision):
+        sequential_fit.price(ctx, decision)
+        return decision
     if not _in_scope(ctx, decision):
         return (
             decision
@@ -258,7 +284,7 @@ def check_pre_read(
     specs: list[TableBytesSpec] = []
     for name in sorted(tables):
         source = sources.get(name)
-        footer = _footer_or_none(source) if isinstance(source, LazySource) else None
+        footer = footer_or_none(source) if isinstance(source, LazySource) else None
         if footer is not None:
             specs.append(lazy_spec(*footer, charge_pandas=False))
     if specs:
@@ -281,30 +307,32 @@ def check_pre_transform(
     `store_resident_fit` folds into the run's final verdict.
     """
     from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
+    from decoy_engine.execution._transforms_table import null_bearing_int_columns
 
     if execution_mode != "auto" or graph.edges:
         return None
-    resident = {
-        n: resident_spec(t, charge_pandas=False)
-        for n, t in sources.items()
-        if isinstance(t, pa.Table)
-    }
-    targets = sorted(transform_bearing_mask_tables(config) & resident.keys())
+    targets = sorted(
+        transform_bearing_mask_tables(config)
+        & {n for n, t in sources.items() if isinstance(t, pa.Table)}
+    )
     if not targets:
         return None
     kill = kill_ceiling_bytes if kill_ceiling_bytes is not None else kill_ceiling()
     if kill is None:
         return None
-    bound = max(
-        lower_bound_bytes(
-            dataclasses.replace(spec, charge_pandas=name == target)
-            for name, spec in resident.items()
-        )
-        for target in targets
-    )
+    resident = {
+        n: caller_table_spec(t, charge_pandas=False, exact_ints=null_bearing_int_columns(t))
+        for n, t in sources.items()
+        if isinstance(t, pa.Table)
+    }
+    pending = dict.fromkeys(targets)
+    bound = serial_floor(resident, pending)
+    fit_bound = serial_floor(resident, pending, bound=fit_bound_bytes)
     # No static estimate exists yet. Zero lets the ladder answer `FIT` for a bound under `A`,
     # which here only means "this check constrains nothing".
-    fit = _lower_bound_verdict(bound, kill, len(targets), static_estimate_bytes=0)
+    fit = _lower_bound_verdict(
+        bound, kill, len(targets), static_estimate_bytes=0, fit_bound=fit_bound
+    )
     require_resident_fit(fit)
     return None if fit.verdict == FIT else fit
 
@@ -330,16 +358,23 @@ def check_readback(
 
 
 def _lower_bound_verdict(
-    bound: int, kill: int, table_count: int, *, static_estimate_bytes: int | None = None
+    bound: int,
+    kill: int,
+    table_count: int,
+    *,
+    static_estimate_bytes: int | None = None,
+    fit_bound: int | None = None,
 ) -> ResidentFit:
     """The verdict a lower bound alone can give: refused beyond `H`, else unverified.
 
     Without a static estimate the ladder cannot answer `FIT`, so a bound alone never proves a fit.
+    `fit_bound` is the figure the FIT branches test; it defaults to `bound`.
     """
     return resident_fit_verdict(
         ResidentFitFacts(
             table_count=table_count,
             lower_bound_bytes=bound,
+            fit_bound_bytes=bound if fit_bound is None else fit_bound,
             static_estimate_bytes=static_estimate_bytes,
             risk_columns=False,
             kill_ceiling_bytes=kill,
@@ -369,6 +404,7 @@ def gather_resident_fit(
     facts = ResidentFitFacts(
         table_count=len(names),
         lower_bound_bytes=lower_bound_bytes(specs),
+        fit_bound_bytes=fit_bound_bytes(specs),
         static_estimate_bytes=_static_estimate(ctx, names),
         risk_columns=bool(_risk_columns(ctx, names)),
         kill_ceiling_bytes=kill,
@@ -389,26 +425,93 @@ class _PricedTables:
 
 
 def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTables:
-    """A size spec per table the run holds whole; a table with no readable size marks the set
-    incomplete. A lazy table is priced from its footer: nothing is read."""
+    """A size spec per table the run holds; a table with no readable size marks the set incomplete.
+
+    The fit bound is main's bound, so it sees every table main priced. The refusal floor sees less:
+    a caller table adds no input bytes to it (its buffers may be mapped or shared, so their size
+    proves no residency), and neither does a lazy table that is reshaped in turn. Both carry
+    `input_proven=False`. A caller table's reread is charged where the conversion shape is proven.
+    Its static estimate comes from the profile and stays exact, so it is still a complete table. A
+    lazy table is priced from its footer with no reread term: nothing is read."""
+    # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
+    lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
     complete = True
     for name in names:
         source = ctx.caller_sources.get(name)
+        proven = conversion_shape_proven(ctx, name)
         if isinstance(source, pa.Table):
-            specs.append(resident_spec(source))
+            selected = lossless.for_table(name, source) if proven else ()
+            specs.append(caller_table_spec(source, exact_ints=selected))
         elif isinstance(source, LazySource):
-            footer = _footer_or_none(source)
+            footer = footer_or_none(source)
+            held = input_held_whole(ctx, name, source)
             if footer is None:
                 complete = False
             else:
-                specs.append(lazy_spec(footer[0], footer[1]))
+                # A table reshaped in turn is not proven held with the others, so the refusal
+                # floor skips its input; the fit bound counts it, as main did.
+                spec = lazy_spec(*footer)
+                specs.append(spec if held else dataclasses.replace(spec, input_proven=False))
+            complete = complete and held
         else:
             complete = False
     return _PricedTables(tuple(specs), complete)
 
 
-def _footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
+def input_held_whole(ctx: PipelineRunContext, name: str, source: object) -> bool:
+    """True only when `name`'s input bytes are resident at the same moment as the other tables'.
+
+    Adding a table's input bytes to the simultaneous sum is a floor only if the engine itself
+    holds those bytes for the whole run. A `LazySource` is read into the engine's pool and held
+    together with the rest only when nothing reshapes it table by table (`_reshaped_in_turn`).
+    A caller `pa.Table` is never charged: its buffers can be memory-mapped or shared slices, so
+    their size is not a proven floor. Anything else is charged 0, which keeps the floor one-way.
+    """
+    return isinstance(source, LazySource) and not _reshaped_in_turn(ctx, name)
+
+
+def _declared_cast_tables(ctx: PipelineRunContext) -> set[str]:
+    declared = getattr(ctx.plan, "declared_casting", None)
+    return {c.table for c in declared.columns} if declared is not None else set()
+
+
+def _reshaped_in_turn(ctx: PipelineRunContext, name: str) -> bool:
+    """True when `name` is changed table by table before the mask: a pending lazy transform
+    (`resolve_resident_sources` loads, transforms and shrinks each in turn), a declared cast (the
+    cast loop keeps each typed result and releases its raw input), or a subset (it drops rows).
+    The one list of those cases; both the input and the conversion predicate ask it."""
+    return (
+        name in ctx.prepared.lazy
+        or name in _declared_cast_tables(ctx)
+        or ctx.config.get("subset") is not None
+    )
+
+
+def conversion_shape_proven(ctx: PipelineRunContext, table: str) -> bool:
+    """True only when `table` reaches the pandas adapter with exactly the rows and columns priced.
+
+    The pandas reread term is a floor only if the converted table is the priced one. An allowlist:
+    a mask table that nothing reshapes in turn (`_reshaped_in_turn`) and, for a loader job, one
+    the loader already prepared. Anything else is unproven and is charged no reread, which keeps
+    the floor one-way. Every pricing path asks this one question.
+    """
+    return (
+        ctx.table_kinds.get(table) == "mask"
+        and not _reshaped_in_turn(ctx, table)
+        and (ctx.source_loader is None or table in ctx.prepared.prepared)
+    )
+
+
+def ctx_lossless(ctx: PipelineRunContext) -> LosslessInts:
+    """The integer columns the run's pandas conversion rereads as exact integers: the one set
+    both the full-frame and the sequential pricing take, built from the run's plan."""
+    from decoy_engine.execution._fk_keys import lossless_int_columns
+
+    return lossless_int_columns(ctx.plan, ctx.registry, ctx.graph)
+
+
+def footer_or_none(source: LazySource) -> tuple[int, pa.Schema] | None:
     # A footer that cannot be read leaves the table unpriced; the whole read later raises its
     # own coded error, so nothing is hidden by declining to price it here.
     try:
@@ -483,6 +586,7 @@ def _run_probe(ctx: PipelineRunContext, names: tuple[str, ...], kill: int) -> Pr
             timeout_s=_probe.DEFAULT_PROBE_TIMEOUT_S,
             engine_version=ctx.engine_version,
             risk_policy="measure",
+            deferred=ctx.deferred_probes,
         )
     except Exception as exc:
         # The probe only adds evidence. A job it cannot run (a prepared transform changed the

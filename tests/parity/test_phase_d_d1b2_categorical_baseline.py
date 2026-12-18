@@ -5,7 +5,7 @@ pure-Python `categorical_array` before the native route existed. The same suite 
 when D1b-ii routes admitted columns through the compiled index kernel: native output must
 reproduce these bytes for shared-Unicode-version input, so a drift in either route fails here.
 It runs the payload columns through both drivers and both output paths, uniform and weighted,
-plus the sources the native route must decline (they keep their Python selection).
+plus the sources out-of-core categorical refuses (date, decimal, timestamp: they reroute to full-frame).
 """
 
 from __future__ import annotations
@@ -15,13 +15,12 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests.parity._d1a_hash_data import SECRET, run_chain
 from tests.parity._d1b2_categorical_data import (
     CATEGORIES,
     EXPECTED,
-    EXPECTED_NON_STRING,
     WEIGHTS,
     categorical_seed,
     non_string_sources,
@@ -80,14 +79,19 @@ def test_every_pool_member_is_reachable_and_nulls_stay_null() -> None:
 
 
 @pytest.mark.parametrize("mode", _MODES)
-@pytest.mark.parametrize("name", sorted(EXPECTED_NON_STRING))
-def test_non_string_sources_keep_their_python_selection(
-    name: str, mode: str, tmp_path: Path
-) -> None:
+@pytest.mark.parametrize("name", sorted(non_string_sources()))
+def test_a_non_string_source_is_refused_out_of_core(name: str, mode: str, tmp_path: Path) -> None:
+    """Out-of-core categorical admits string, large_string and integer sources only (MASK-VALUE-KEYED
+    S2). A date, decimal or timestamp source is refused before any batch runs; the job reroutes to
+    full-frame (see the disposition suite)."""
     column = non_string_sources()[name]
     seeds = ((name, categorical_seed(categories=CATEGORIES[:3])),)
-    run = run_chain(pa.table({name: column}), seeds, batch_rows=2, **mode_kwargs(mode, tmp_path))
-    assert run.tables["t"].column(name).to_pylist() == EXPECTED_NON_STRING[name]
+    with pytest.raises(ExecutionError) as caught:
+        run_chain(pa.table({name: column}), seeds, batch_rows=2, **mode_kwargs(mode, tmp_path))
+    assert caught.value.code == "out_of_core_strategy_unsupported"
+    assert f"t.{name}: out-of-core categorical does not take a {column.type} source" in str(
+        caught.value
+    )
 
 
 def test_an_unbuildable_weight_config_raises_the_oracle_error_not_a_native_one() -> None:

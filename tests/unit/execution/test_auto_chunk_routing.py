@@ -622,7 +622,10 @@ class TestFailClosed:
         # Route-agnostic: the job may take the unified (Rust) lane, which adds its
         # own activation or decline block, but never auto-chunk or adapter-selection metrics.
         unified_keys = {"unified_slice_activation", "unified_slice_decline"}
-        assert set(result.quality_metrics) - unified_keys == {"execution", "route_plan"}
+        keys = set(result.quality_metrics)
+        # The legacy adapter branch records the backend it ran; the unified slice records its nodes.
+        assert ("full_frame_backends" in keys) != ("unified_slice_activation" in keys)
+        assert keys - unified_keys - {"full_frame_backends"} == {"execution", "route_plan"}
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         forced = run_pipeline(
             cfg, sources=sources, engine_version=_ENGINE_VERSION, auto_chunk=False

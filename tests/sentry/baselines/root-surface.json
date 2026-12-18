@@ -148,6 +148,7 @@
  "distribution_snapshot_document": {"reason": "cli:src/decoy/cli/gen/_fit.py imported at src/decoy/cli/gen/_fit.py:98"},
  "estimate_job": {"reason": "platform:api/jobs/estimate_child.py imported at api/jobs/estimate_child.py:133 (root-attr)"},
  "estimate_job_capacity": {"reason": "cli:src/decoy/cli/preflight.py imported at src/decoy/cli/preflight.py:421"},
+ "explain_pipeline": {"reason": "pairs-with:run_pipeline the plan-only twin; same parameters, plans through one shared prelude (ROA E3)"},
  "generated_table_to_pandas": {"reason": "cli:src/decoy/api.py imported at src/decoy/api.py:658"},
  "get_default_registry": {"reason": "cli:src/decoy/cli/cockpit.py imported at src/decoy/cli/cockpit.py:198"},
  "is_valid_pipeline_name": {"reason": "cli:src/decoy/cli/io/_layout.py imported at src/decoy/cli/io/_layout.py:71"},

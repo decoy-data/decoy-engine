@@ -44,14 +44,14 @@ _SOURCE = pa.array(["a", None, "c"], pa.string())
 _PREPARED = PreparedCategorical(("x", "y"), None)
 _POSITIONAL = PreparedCategorical(("x", "y"), None, positional=True)
 
-_KEYED_RAN: list[tuple[str, OperatorParams, bool | None]] = [
+_KEYED_BACKEND: list[tuple[str, OperatorParams, str | None]] = [
     ("passthrough", PassthroughParams(), None),
-    ("redact", RedactParams("REDACTED"), None),
-    ("truncate", TruncateParams(2, "head", None), None),
-    ("hash", HashParams("ns", None), True),
-    ("faker", FakerParams("ns"), True),
-    ("categorical", CategoricalParams(_PREPARED, "ns"), True),
-    ("categorical_positional", CategoricalParams(_POSITIONAL, "ns"), True),
+    ("redact", RedactParams("REDACTED"), "arrow_python"),
+    ("truncate", TruncateParams(2, "head", None), "arrow_python"),
+    ("hash", HashParams("ns", None), "rust_companion"),
+    ("faker", FakerParams("ns"), "rust_pool_select"),
+    ("categorical", CategoricalParams(_PREPARED, "ns"), "rust_companion"),
+    ("categorical_positional", CategoricalParams(_POSITIONAL, "ns"), "rust_companion"),
 ]
 
 
@@ -66,14 +66,14 @@ def _step(params: OperatorParams, source: Any = _SOURCE, **extra: Any) -> StepRe
     )
 
 
-@pytest.mark.parametrize("params, expected", [pytest.param(p, e, id=i) for i, p, e in _KEYED_RAN])
-def test_ran_is_none_for_unkeyed_transforms_and_true_for_the_keyed_operators(
-    params: OperatorParams, expected: bool | None
-) -> None:
+@pytest.mark.parametrize(
+    "params, expected", [pytest.param(p, e, id=i) for i, p, e in _KEYED_BACKEND]
+)
+def test_each_step_names_the_backend_it_ran(params: OperatorParams, expected: str | None) -> None:
     with recording_kernels() as calls:
         result = _step(params, pool=object())
     assert len(calls) == 1
-    assert result.ran is expected
+    assert result.backend == expected
     assert result.format_error_positions == ()
 
 
@@ -82,7 +82,7 @@ def test_a_positional_categorical_on_zero_rows_makes_no_kernel_call() -> None:
     with recording_kernels() as calls:
         result = _step(CategoricalParams(_POSITIONAL, "ns"), empty, row_offset=7)
     assert calls == []
-    assert result.ran is False
+    assert result.backend is None and result.idle
     assert result.out.type == pa.string()
     assert len(result.out) == 0
 

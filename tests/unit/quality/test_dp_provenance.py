@@ -210,7 +210,7 @@ def test_check_fit_environment_rejects_drifted_fingerprint(
 ) -> None:
     # Platform + cpython land on a real certified row, but the installed set
     # drifted, so the live fingerprint no longer matches the pinned literal.
-    (certified_cpython,) = [c for (_p, c) in prov._CERTIFIED_STACKS]
+    certified_cpython = "3.10.20.final"
     monkeypatch.setattr(prov, "current_platform", lambda: CERTIFIED_PLATFORM)
     monkeypatch.setattr(prov, "current_cpython", lambda: certified_cpython)
     monkeypatch.setattr(
@@ -229,7 +229,7 @@ def test_check_fit_environment_accepts_each_member_rejects_non_member(
     # while a well-formed non-member and an empty set both fail closed. The lock
     # guard is stubbed so this isolates the membership decision from the
     # installed-vs-lock check that has its own tests.
-    (key,) = list(prov._CERTIFIED_STACKS.items())
+    (key,) = [kv for kv in prov._CERTIFIED_STACKS.items() if kv[0][1] == "3.10.20.final"]
     (plat, cpython), members = key
     assert len(members) >= 2  # engine dev/CI profile + certified CLI runtime
     monkeypatch.setattr(prov, "current_platform", lambda: plat)
@@ -258,7 +258,7 @@ def test_check_fit_environment_accepts_each_member_rejects_non_member(
 
 
 def _certified_record() -> dict[str, Any]:
-    (key,) = list(prov._CERTIFIED_STACKS.items())
+    (key,) = [kv for kv in prov._CERTIFIED_STACKS.items() if kv[0][1] == "3.10.20.final"]
     (plat, cpython), fingerprints = key
     return {
         "platform": plat._asdict(),
@@ -272,7 +272,7 @@ def test_validate_recorded_provenance_accepts_certified_record() -> None:
 
 
 def test_validate_recorded_provenance_accepts_provenance_and_triple_objects() -> None:
-    (key,) = list(prov._CERTIFIED_STACKS.items())
+    (key,) = [kv for kv in prov._CERTIFIED_STACKS.items() if kv[0][1] == "3.10.20.final"]
     (plat, cpython), fingerprints = key
     fingerprint = sorted(fingerprints)[0]
     prov.validate_recorded_provenance(
@@ -314,7 +314,7 @@ def test_certified_row_admits_multiple_fingerprints() -> None:
     """A certified row maps to a SET of fingerprints (the engine build env plus
     the certified CLI env), matched by membership, not equality. Every pinned
     member must validate on that key; an unpinned fingerprint must not."""
-    (key,) = list(prov._CERTIFIED_STACKS.items())
+    (key,) = [kv for kv in prov._CERTIFIED_STACKS.items() if kv[0][1] == "3.10.20.final"]
     (plat, cpython), fingerprints = key
     assert len(fingerprints) >= 2  # engine build env + certified CLI env
     for fp in fingerprints:

@@ -206,9 +206,9 @@ def test_pool_cache_evicts_at_byte_bound_under_many_distinct_identities() -> Non
 
     per_invocation_warning_counts = []
     for i in range(30):
-        # Position draws keep one pool per namespace; a value-keyed rule would share one pool
-        # across all 30 namespaces and never evict.
-        config = _faker_config(pool_size=pool_size, namespace=f"adv_ns_{i}", deterministic=False)
+        # A value-keyed pool is shared across namespaces, so distinct pool identities come from
+        # distinct pool sizes (MASK-VALUE-KEYED S2 removed the per-namespace position pool).
+        config = _faker_config(pool_size=pool_size + i, namespace=f"adv_ns_{i}")
         evidence, diag = _run(config, source, 500, cache)
         assert evidence.native_admitted is True
         per_invocation_warning_counts.append(

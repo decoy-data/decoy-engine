@@ -17,6 +17,7 @@ from decoy_engine.execution._errors import (
     UnpricedCapacity,
     fk_capacity_refusal,
 )
+from decoy_engine.reason_adapter import reason_from_exception
 
 _OOM = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
 _OOM_EST = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED
@@ -130,9 +131,21 @@ def test_unknown_kinds_are_refused() -> None:
         _build("not a case")
 
 
-def test_sequential_priced_case_has_no_code_yet() -> None:
+def test_at_11_the_sequential_priced_case_gets_its_code_and_three_integers() -> None:
+    code = getattr(
+        reasons.runtime, "FK_SEQUENTIAL_CAPACITY_EXCEEDED", "fk_sequential_capacity_exceeded"
+    )
+    err = _build(PricedCapacity(1, 1, 3, 4, "sequential"), ooc=None)
+    assert isinstance(err, ExecutionError)
+    assert err.code == code
+    assert err.message == (
+        f"{_summary(code)} The lower bound is 1 bytes, the budget is 3 bytes and the host limit "
+        "is 4 bytes. Run on a machine with more memory, or reduce the job size."
+    )
+    assert err.__cause__ is None
+    assert err.__context__ is None
     with pytest.raises(TypeError):
-        _build(PricedCapacity(1, 1, 1, 1, "sequential"))
+        ExecutionError(code=code, message="built outside the factory")
 
 
 @pytest.mark.parametrize(
@@ -158,3 +171,28 @@ def test_marker_names_never_reach_a_message() -> None:
     for param in CASES:
         err = _build(param.values[0])
         assert not any(m in err.message for m in markers)
+
+
+# ---- MEMLIMIT-REFUSE M5e: the refusal's record names its counts ------------------------------
+
+
+def test_ea_1_the_sequential_refusal_record_holds_its_three_counts_in_phase_resolve() -> None:
+    err = _build(PricedCapacity(104, 104, 25, 100, "sequential"), ooc=None)
+    record = reason_from_exception(err)
+    assert str(record.code) == "fk_sequential_capacity_exceeded"
+    assert dict(record.context.counts) == {
+        "lower_bound_bytes": 104,
+        "budget_bytes": 25,
+        "host_limit_bytes": 100,
+    }
+    assert record.phase.value == "resolve"
+    assert record.to_payload()["phase"] == "resolve"
+
+
+def test_ea_2_the_full_frame_refusal_record_has_no_counts() -> None:
+    """Scope guard, green on main: only the sequential branch gained a context."""
+    err = _build(PricedCapacity(100, 130, 120, 500, "full_frame"))
+    record = reason_from_exception(err)
+    assert str(record.code) == "fk_full_frame_oom_risk_rejected"
+    assert dict(record.context.counts) == {}
+    assert record.phase.value != "resolve"

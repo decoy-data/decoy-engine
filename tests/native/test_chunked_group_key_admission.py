@@ -606,11 +606,8 @@ def test_an_empty_chunk_is_branch_counted_but_reports_idle(monkeypatch: pytest.M
     assert calls == [0]
     col = _agg(run)[TARGET]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == "arrow_python"
-    assert (
-        run.sink[0].quality_metrics["chunked_route"]["columns"][1]["executed_backend"]
-        == "arrow_python"
-    )
+    assert "executed_backend" not in col, "a zero-row chunk observed no work"
+    assert "executed_backend" not in run.sink[0].quality_metrics["chunked_route"]["columns"][1]
 
 
 @NEEDS_COMPANION
@@ -621,9 +618,9 @@ def test_an_empty_chunk_between_valued_chunks_keeps_the_column_on_the_companion(
     assert ev.kernel_calls["group_key"] == 3 and ev.compiled_kernel_executed is True
     assert _agg(run)[TARGET]["executed_backend"] == "rust_companion"
     per_chunk = [
-        c.quality_metrics["chunked_route"]["columns"][1]["executed_backend"] for c in run.sink
+        c.quality_metrics["chunked_route"]["columns"][1].get("executed_backend") for c in run.sink
     ]
-    assert per_chunk == ["rust_companion", "arrow_python", "rust_companion"]
+    assert per_chunk == ["rust_companion", None, "rust_companion"]  # a zero-row chunk records none
 
 
 @NEEDS_COMPANION

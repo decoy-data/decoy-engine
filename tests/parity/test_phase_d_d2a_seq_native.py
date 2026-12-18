@@ -102,9 +102,7 @@ def test_inherited_child_is_reported_inherited_with_its_parent(
             "table": "child",
             "column": "ck",
             "path": "fk_inherited",
-            "executed_backend": "inherited",
             "parent": "t.hk",
-            "parent_backend": "rust_companion",
         }
     ]
     assert not [e for e in _entries(result, "scalar") if e["column"] == "ck"]
@@ -272,7 +270,7 @@ def test_empty_table_keeps_the_handler_dtype_and_skips_the_kernel(
         "double",
     ]
     assert kernel.calls == []
-    assert {e["executed_backend"] for e in _entries(result, "scalar")} == {"none"}
+    assert all("executed_backend" not in e for e in _entries(result, "scalar"))
 
 
 def test_partial_when_on_a_bool_column_still_fails_on_conversion(

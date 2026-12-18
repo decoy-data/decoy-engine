@@ -92,7 +92,7 @@ def _assert_span_evidence(
     assert {n.column: n.route for n in evidence.node_routes}[column] == "native_kernel"
     col = _columns(run)[column]
     assert col["planned_backend"] == "rust_companion"
-    assert col["executed_backend"] == mask_backend(values, redact_only=redact_only)
+    assert col.get("executed_backend") == mask_backend(values, redact_only=redact_only)
     if table_compiled is None:
         table_compiled = mask_splice_compiled(values, redact_only=redact_only)
     assert evidence.compiled_kernel_executed is table_compiled
@@ -201,7 +201,7 @@ def test_text_mask_beside_redact_keeps_the_table_native() -> None:
         "s": "native_kernel",
         "p": "native_kernel",
     }
-    assert {c: v["executed_backend"] for c, v in _columns(run).items()}["s"] == mask_backend(
+    assert {c: v.get("executed_backend") for c, v in _columns(run).items()}["s"] == mask_backend(
         CORPUS[:9]
     )
 
@@ -219,7 +219,7 @@ def test_text_mask_beside_hash_and_faker_keeps_each_on_its_own_backend() -> None
     run = run_one(make_config([hash_col("h"), faker_col("f"), tm_col()]), split(table, 5))
     evidence = run.ev[0]
     assert evidence.native_admitted is True, evidence.reroute_reason
-    backends = {c: v["executed_backend"] for c, v in _columns(run).items()}
+    backends = {c: v.get("executed_backend") for c, v in _columns(run).items()}
     assert backends == {
         "h": "rust_companion",
         "f": "rust_pool_select",

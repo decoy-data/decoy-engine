@@ -194,7 +194,11 @@ def _compare(
 
 
 def _backends(result: Any, table: str = CHILD) -> dict[str, str]:
-    return {c["column"]: c["executed_backend"] for c in mask_evidence(result, table)["columns"]}
+    return {
+        c["column"]: c["executed_backend"]
+        for c in mask_evidence(result, table)["columns"]
+        if "executed_backend" in c
+    }
 
 
 def _assert_native_witness(case: str, got: Outcome, table: str = CHILD) -> None:

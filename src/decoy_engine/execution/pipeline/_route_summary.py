@@ -14,16 +14,24 @@ the caller passes the two source labels in.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.execution._operator_registry import (
     ARROW_PYTHON,
     COMPILED_BACKENDS,
+    NOT_OBSERVED,
     PANDAS_ORACLE,
 )
-from decoy_engine.execution.pipeline._route_plan import final_lane
+from decoy_engine.execution.pipeline._route_plan import (
+    final_lane,
+    native_state,
+    read_route_plan,
+    registered_reason_code,
+    route_label,
+)
+from decoy_engine.run_result import ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import ROUTE_AUTO_CHUNK, ROUTE_UNKNOWN
 
 NATIVE_ADMITTED = "admitted"
@@ -100,8 +108,23 @@ class RouteSummary:
     compiled_kernel_ran: bool = False
     # What the run's columns ran on: "compiled" (compiled, perhaps beside Arrow), "arrow" (Arrow
     # in Python only), "mixed" (compiled or Arrow beside Python columns), "python", or None when
-    # no writer recorded a backend.
+    # no writer recorded a backend, or `not_observed` for a sequential or out_of_core run whose
+    # masked columns published none.
     backend_mix: str | None = None
+    # The plan the engine made before dispatch, read from `route_plan`; `None` for a run that
+    # carries no plan block. `lane` is the planned lane. `planned_route` is a `route_name`.
+    planned_route: str | None = None
+    planned_reason_code: str | None = None
+    lane: str | None = None
+    # One entry per late change of route, in order.
+    transitions: tuple[Mapping[str, str], ...] = field(default=(), hash=False)
+    # The route that ran and the backend that ran on it, built by `route_label`.
+    label: str | None = None
+    # True when the run recorded a backend (`backend_mix` is not `None`), whichever route ran.
+    # None when the backend was not observed (`backend_mix` is `not_observed`).
+    native_applicable: bool | None = False
+    # `native_state(...)`: `native`, `arrow`, `python`, `mixed`, or `None` with no backend evidence.
+    native_state: str | None = None
 
 
 def _block(metrics: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -273,14 +296,12 @@ def _declines(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[RouteDecl
     return tuple(chunked)
 
 
-def _split_ran_pandas(metrics: Mapping[str, Any]) -> bool:
-    """A split table that was not dispatched ran full frame on the pandas adapter.
-
-    `source_rows` of 0 means nothing ran; `None` (unknown) counts as not empty."""
-    return any(
-        t.get("dispatched") is False and t.get("source_rows") != 0
-        for t in _mappings(_block(metrics, "auto_chunk"), "tables")
-    )
+def _full_frame_backends(metrics: Mapping[str, Any]) -> set[str]:
+    """The backends the adapter observed for the columns it masked, on any lane that ran it."""
+    # What the adapter's dispatch point can record: the oracle, or the compiled kernel that drew.
+    known = COMPILED_BACKENDS | {PANDAS_ORACLE}
+    columns = _mappings(_block(metrics, "full_frame_backends"), "columns")
+    return {b for c in columns if isinstance(b := c.get("executed_backend"), str) and b in known}
 
 
 def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[str, ...]:
@@ -291,8 +312,7 @@ def _executed_backends(metrics: Mapping[str, Any], units: list[_Unit]) -> tuple[
         for c in (*nodes, *chunked)
         if isinstance(c, Mapping) and isinstance(b := c.get("executed_backend"), str)
     }
-    if _split_ran_pandas(metrics):
-        found.add(PANDAS_ORACLE)
+    found |= _full_frame_backends(metrics)
     return tuple(sorted(found))
 
 
@@ -333,6 +353,12 @@ def _backend_mix(backends: set[str]) -> tuple[bool, str | None]:
     return False, "python" if python else None
 
 
+def _label_route(route: str) -> str:
+    """The route as a label names it: a known route name, else ``unknown``."""
+    name = route_name(route)
+    return name if name in ROUTE_NAMES else ROUTE_UNKNOWN
+
+
 def route_summary(
     quality_metrics: Mapping[str, Any] | None,
     *,
@@ -365,6 +391,13 @@ def route_summary(
     kernel_ran, mix = _backend_mix(
         {*_executed_backends(metrics, units), *_disposition_backends(metrics)}
     )
+    plan = read_route_plan(metrics)
+    planned_transitions = () if plan is None else plan.transitions
+    label_route = _label_route(route)
+    # Sequential and streamed out-of-core runs publish no dispatch evidence for an ordinary
+    # column: say so, never leave a bare route that reads as one backend.
+    if mix is None and label_route in {"sequential", "out_of_core"}:
+        mix = NOT_OBSERVED
 
     return RouteSummary(
         route=route,
@@ -387,4 +420,13 @@ def route_summary(
         executed_backends=_executed_backends(metrics, units),
         compiled_kernel_ran=kernel_ran,
         backend_mix=mix,
+        planned_route=None if plan is None else route_name(plan.route, plan.lane),
+        planned_reason_code=None if plan is None else registered_reason_code(plan.route_reason),
+        lane=None if plan is None else plan.lane,
+        transitions=tuple(asdict(t) for t in planned_transitions),
+        label=route_label(label_route, mix, planned_transitions),
+        native_applicable=None if mix == NOT_OBSERVED else mix is not None,
+        native_state=native_state(
+            mix, kernel_ran, bool(_block(metrics, "unified_slice_activation"))
+        ),
     )

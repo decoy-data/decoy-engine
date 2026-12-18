@@ -14,7 +14,13 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons as reason_codes
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
+from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution._sequential_native_ops import (
     BUCKET_PERTURB,
     DATE_SHIFT,
@@ -24,12 +30,12 @@ from decoy_engine.execution._sequential_native_ops import (
     TEXT_MASK,
     TEXT_REDACT,
 )
-from decoy_engine.execution.native import executed_backend
 
 PATH_SCALAR = "scalar"
 PATH_REMAP = "fk_remap"
+PATH_INHERITED = "fk_inherited"
+INHERITED = "inherited"
 MIXED = "mixed"
-_NO_KERNEL_RAN = "none"
 _REASON_NO_ROWS = reason_codes.route.NO_ROWS_HASHED
 _NO_CALLS_REASON = {
     BUCKET_PERTURB: reason_codes.route.NO_NATIVE_BUCKET_CALLS,
@@ -56,8 +62,8 @@ class ColumnDecision:
     native_calls: int = 0
     counts_preserved: bool = False
     preserved_rows: int = 0
-    # text_redact and text_mask: some call spliced a real cell in Rust. A column that only ran idle calls
-    # reports `arrow_python`, as the chunked and out-of-core routes do.
+    # text_redact and text_mask: some call spliced a real cell in Rust. A column whose calls were
+    # all idle or ran in Python reports `arrow_python`, as the chunked route does.
     spliced: bool = False
 
     def record_splice_call(self, *, spliced: bool) -> None:
@@ -75,20 +81,19 @@ class ColumnDecision:
             _NO_CALLS_REASON.get(self.strategy, _REASON_NO_ROWS) if self.rows else _REASON_NO_ROWS
         )
         reason = self.reason or (None if ran else none_reason)
-        backend = self.backend
-        if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native:
-            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": PATH_SCALAR,
-            "executed_backend": backend if ran else _NO_KERNEL_RAN,
         }
+        backend = self.backend
+        if self.strategy in (TEXT_REDACT, TEXT_MASK) and self.native and not self.spliced:
+            backend = ARROW_PYTHON
+        record_observed(entry, Observed.dispatched(backend, self.rows) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
-            # The numeric count is the evidence that distinguishes an empty table (no call)
-            # from an all-null one (one call), which `executed_backend` alone cannot.
+            # The count tells an empty table (no call) from an all-null one (one call).
             entry["native_calls"] = self.native_calls
         if self.counts_preserved:
             entry["preserved_rows"] = self.preserved_rows
@@ -107,18 +112,36 @@ class RemapRecord:
     strategy: str = HASH
 
     def entry(self) -> dict[str, Any]:
-        if self.native_rows and self.python_rows:
-            backend = MIXED
-        elif self.native_rows:
-            backend = RUST_COMPANION
-        else:
-            backend = PYTHON_SCALAR
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": PATH_REMAP,
-            "executed_backend": backend,
         }
         if self.reasons:
             entry["reason"] = self.reasons[0]
+        record_observed(entry, self._minted())
         return entry
+
+    def _minted(self) -> Observed | None:
+        """What the positive mint counts saw run; empty declarations claim nothing."""
+        if self.native_rows and self.python_rows:
+            return Observed.dispatched(MIXED, self.native_rows + self.python_rows)
+        if self.native_rows:
+            return Observed.dispatched(RUST_COMPANION, self.native_rows)
+        return Observed.dispatched(PYTHON_SCALAR, self.python_rows)
+
+
+Key = tuple[str, str]
+
+
+def inherited_entry(
+    table: str, column: str, parent_table: str, parent_column: str
+) -> dict[str, Any]:
+    """A child key keeps its edge and path. No lane observes which parent value a child row
+    received, so it reports no backend (not observed)."""
+    return {
+        "table": table,
+        "column": column,
+        "path": PATH_INHERITED,
+        "parent": f"{parent_table}.{parent_column}",
+    }

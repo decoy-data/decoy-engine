@@ -24,7 +24,7 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -34,8 +34,7 @@ from decoy_engine._safe_text._path import local_display_text
 
 if TYPE_CHECKING:
     from types import FrameType
-
-    from typing_extensions import LiteralString
+    from typing import LiteralString
 
 __all__ = [
     "WITHHELD",
@@ -43,6 +42,7 @@ __all__ = [
     "SafeName",
     "SafePath",
     "SafeText",
+    "install_memory_fit_extractor",
     "register_mint_callers",
     "strict_checks",
     "strict_checks_enabled",
@@ -275,6 +275,56 @@ class SafeCount(_Minted):
         if type(n) is int and 0 <= n <= _MAX_COUNT and _caller_is_listed():
             return cls(str(n), _key=_KEY)
         return _refuse(site, "SafeCount needs a small int from a listed function")
+
+    @classmethod
+    def memory_fit_counts(
+        cls, record: object
+    ) -> tuple[SafeCount, SafeCount, SafeCount] | _Withheld | None:
+        """The lower bound, budget and host limit of a memory verdict, as three byte slots.
+
+        A listed function only. The record is read by the extractor ``safe_output`` installs, which
+        accepts the registered sequential refusal and fit notice and nothing else and owns the count
+        validation; ``None`` for a record it rejects, ``RuntimeError`` when none is
+        installed. This entry takes no raw number and no caller-chosen key.
+        """
+        site = _caller_site()
+        if not _caller_is_listed():
+            return _refuse(site, "SafeCount needs a listed function for memory counts")
+        extractor = _memory_fit_extractor
+        if extractor is None:
+            raise RuntimeError(_MEMORY_FIT_NOT_INSTALLED)
+        values = extractor(record)
+        if values is None:
+            return None
+        lower_bound, budget, host_limit = values
+        return (
+            cls(str(lower_bound), _key=_KEY),
+            cls(str(budget), _key=_KEY),
+            cls(str(host_limit), _key=_KEY),
+        )
+
+
+# Reads the three byte figures out of a reason record. The leaf cannot import the registry, so the
+# adapter layer (`safe_output._memory_fit`) installs the one extractor that knows the reason
+# identities, the count keys and the record type. Only that module may install it.
+_MEMORY_FIT_INSTALLER: Final = "decoy_engine.safe_output._memory_fit"
+_MEMORY_FIT_NOT_INSTALLED: Final = "the memory-fit extractor is not installed"
+_memory_fit_extractor: Callable[[object], tuple[int, int, int] | None] | None = None
+
+
+def install_memory_fit_extractor(
+    extractor: Callable[[object], tuple[int, int, int] | None],
+) -> None:
+    """Called once by ``safe_output._memory_fit`` at import; any other caller is refused."""
+    global _memory_fit_extractor
+    frame = _caller_frame()
+    try:
+        module = None if frame is None else frame.f_globals.get("__name__")
+    finally:
+        del frame
+    if module != _MEMORY_FIT_INSTALLER:
+        raise ValueError("the memory-fit extractor can be installed only by safe_output")
+    _memory_fit_extractor = extractor
 
 
 class SafeText(_Minted):

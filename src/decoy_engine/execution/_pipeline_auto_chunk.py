@@ -20,7 +20,7 @@ masked each column (`quality_metrics["chunked_route"]`).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, cast
 
@@ -189,15 +189,19 @@ def _legacy_route_evidence(
     table: str,
     engine_version: str,
     chunk_size_rows: int,
-    chunk_count: int,
+    chunk_results: Sequence[ExecutionResult],
     lane_reason: str | None,
     registry: ProviderRegistry,
 ) -> dict[str, Any]:
     """The `chunked_route` payload for the legacy lane, in the dispatcher lane's shape.
 
     Today's lane masks every column on pandas and converts every passthrough column, so
-    each configured column is reported as executed on `pandas_oracle` next to its
-    planned backend, and `pandas_read_passthrough` lists every passthrough column."""
+    `pandas_read_passthrough` lists every passthrough column. Each chunk contributes one
+    evidence record whose executed backends are the ones the adapter observed for that chunk,
+    folded by `aggregate_chunked_route_evidence`: a column that ran nothing in any chunk reports
+    no executed backend."""
+    from dataclasses import replace
+
     from decoy_engine.execution._chunked_carry import passthrough_columns
     from decoy_engine.execution._chunked_profile import first_chunk_profile
     from decoy_engine.execution.native import _chunked_evidence as _evidence
@@ -215,23 +219,25 @@ def _legacy_route_evidence(
         first_schema=source.schema,
         siblings=NO_SOURCES,
     )
-    evidence = _evidence.chunk_route_evidence(
-        table=table,
-        native_admitted=False,
-        reroute_reason=lane_reason,
-        columns=columns,
-        elapsed_ms={},
-        pandas_read_passthrough=passthrough_columns(
-            config,
-            table=table,
-            names=source.column_names,
-            registry=registry,
-        ),
-    )
-    evidence = _without_elapsed(evidence)
-    for col in evidence["columns"]:
-        col["calls"] = chunk_count
-    return evidence
+    read = passthrough_columns(config, table=table, names=source.column_names, registry=registry)
+    per_chunk = [
+        replace(
+            result,
+            quality_metrics={
+                "chunked_route": _evidence.chunk_route_evidence(
+                    table=table,
+                    native_admitted=False,
+                    reroute_reason=lane_reason,
+                    columns=columns,
+                    elapsed_ms={},
+                    observed=_evidence.ObservedBackends.from_result(result, table),
+                    pandas_read_passthrough=read,
+                )
+            },
+        )
+        for result in chunk_results
+    ]
+    return _without_elapsed(_evidence.aggregate_chunked_route_evidence(per_chunk))
 
 
 def _declared_wrap(cast_run: Any, table: str, chunks: Any) -> tuple[Any, Callable[[Any], Any]]:
@@ -551,7 +557,7 @@ def run_auto_chunk(
                 table=table,
                 engine_version=engine_version,
                 chunk_size_rows=chunk_size_rows,
-                chunk_count=len(chunk_results),
+                chunk_results=chunk_results,
                 lane_reason=lane_reason,
                 registry=registry,
             )

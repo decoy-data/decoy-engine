@@ -28,7 +28,7 @@
 #      (.github/release-keys/decoy-release-key.pub.pem), which must not be the
 #      launch placeholder.
 #   3. the tag version must equal pyproject.toml, Cargo.toml and every wheel's version.
-#   4. the wheel set must be exactly the approved matrix: 4 targets x cp310-cp312 = 12.
+#   4. the wheel set must be exactly the approved matrix: 4 targets x cp312 = 4.
 #   5. every .sig is verified against the COMMITTED public key (not one derived from the
 #      secret), and SHA256SUMS is checked against the wheels, before the release exists.
 #   6. the release is created as a DRAFT and un-drafted only after every asset uploaded.
@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.12"]
         target: [x86_64, aarch64]
         include:
           - target: x86_64
@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.12"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -197,7 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.12"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -251,7 +251,7 @@ jobs:
           set -euo pipefail
           bash scripts/release/native_release_checks.sh check-version \
             --expected "${RELEASE_VERSION#native-v}" --native-dir decoy-engine-native --dir wheels
-      - name: Collect SHA256SUMS + assert the 12-wheel target set (gate 4)
+      - name: Collect SHA256SUMS + assert the 4-wheel target set (gate 4)
         run: |
           set -euo pipefail
           (cd wheels && ls -1 *.whl | sort && sha256sum *.whl | sort -k2 > SHA256SUMS && cat SHA256SUMS)
@@ -287,7 +287,7 @@ jobs:
           tag_name: ${{ env.RELEASE_VERSION }}
           fail_on_unmatched_files: true
           body: |
-            Signed `decoy-engine-native` companion wheels (four-target matrix, cp310-cp312).
+            Signed `decoy-engine-native` companion wheels (four-target matrix, cp312).
             Each wheel has a detached Ed25519 `.sig`; `SHA256SUMS` is signed too. Verify with
             the published Decoy release public key before consuming into a CLI bundle.
       - name: Publish the release (un-draft) now that every asset is attached

@@ -26,6 +26,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from pydantic import ValidationError
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pandas_adapter, _unified_slice_admission, run_pipeline
@@ -516,7 +517,7 @@ def test_8b_non_deterministic_reuse_admits_and_runs_native(tmp_path: Path) -> No
 
 
 @NEEDS_COMPANION
-def test_9_determinism_mask_key_and_job_seed(tmp_path: Path) -> None:
+def test_9_determinism_mask_key_not_job_seed(tmp_path: Path) -> None:
     source = string_source(200, mod=50)
     case = Case(tmp_path, source, [faker_column(pool_size=64)])
     first = lane_run(case)
@@ -528,14 +529,12 @@ def test_9_determinism_mask_key_and_job_seed(tmp_path: Path) -> None:
         other_key.outputs["t"].column("c").to_pylist() != first.outputs["t"].column("c").to_pylist()
     )
 
-    # job_seed governs pool CONTENT: the set of values the column can draw from
-    # changes, not only which one a row picks.
+    # A value-keyed faker builds its pool from the mask key (`derive(mask_key, "faker/pool-build")`),
+    # so the job seed moves neither the pool content nor the draw (MASK-VALUE-KEYED S2).
     (tmp_path / "s2").mkdir()
     other_seed = Case(tmp_path / "s2", source, [faker_column(pool_size=64)], seed=777)
     seeded = lane_run(other_seed)
-    assert set(seeded.outputs["t"].column("c").to_pylist()) != set(
-        first.outputs["t"].column("c").to_pylist()
-    )
+    assert seeded.outputs["t"].equals(first.outputs["t"], check_metadata=True)
 
 
 # ---------------------------------------------------------------------------
@@ -573,21 +572,24 @@ def _without_pool_size(**extra: Any) -> dict[str, Any]:
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
-def test_10_missing_pool_size_runs_native_like_the_declared_default(
-    tmp_path: Path, deterministic: bool
-) -> None:
+def test_10_missing_pool_size_runs_native_like_the_declared_default(tmp_path: Path) -> None:
     """No `pool_size` takes the default of 10000 on the lane: the lane runs (the oracle is
     poisoned), equals the oracle, and equals the same column declaring `pool_size: 10000`."""
     source = string_source(40)
-    extra: dict[str, Any] = {} if deterministic else {"deterministic": False}
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    omitted = Case(tmp_path / "a", source, [_without_pool_size(**extra)])
-    declared = Case(tmp_path / "b", source, [faker_column(pool_size=10_000, **extra)])
+    omitted = Case(tmp_path / "a", source, [_without_pool_size()])
+    declared = Case(tmp_path / "b", source, [faker_column(pool_size=10_000)])
     leaf = assert_lane_parity(omitted)
     assert [e["operator"] for e in evidence_by_operator(leaf)] == [FAKER_OP]
     assert lane_run(omitted).outputs["t"].equals(lane_run(declared).outputs["t"])
+
+
+def test_10_a_written_false_deterministic_is_refused(tmp_path: Path) -> None:
+    """A masking faker draws by source value and mask key, so `deterministic: false` is refused
+    at config validation with `faker_requires_value_key` (MASK-VALUE-KEYED S2)."""
+    with pytest.raises(ValidationError, match="faker_requires_value_key"):
+        Case(tmp_path, string_source(40), [_without_pool_size(deterministic=False)])
 
 
 @NEEDS_COMPANION
@@ -751,14 +753,16 @@ def test_11_v2_custom_function_override_builds_once(tmp_path: Path) -> None:
         register_faker_provider_v2,
     )
 
-    case = Case(tmp_path, string_source(40, mod=9), [faker_column()])
+    # `address_city` is a stock Faker binding; an adopted Mimesis name (person_first_name, ...) is
+    # served by the Mimesis adapter when mimesis is installed, which this override does not reach.
+    case = Case(tmp_path, string_source(40, mod=9), [faker_column(provider="address_city")])
     calls: list[int] = []
 
     def _custom(fake: Any) -> int:
         calls.append(1)
         return 7
 
-    register_faker_provider_v2("person_first_name", _custom)
+    register_faker_provider_v2("address_city", _custom)
     try:
         off = case.run(lane=False)
         per_build = len(calls)
@@ -767,7 +771,7 @@ def test_11_v2_custom_function_override_builds_once(tmp_path: Path) -> None:
         on = case.run(lane=True)
         assert len(calls) == per_build, "the custom function ran for more than one pool build"
     finally:
-        _unregister_faker_provider_v2("person_first_name")
+        _unregister_faker_provider_v2("address_city")
     assert QUALITY_METRICS_KEY not in on.quality_metrics
     assert on.outputs["t"].equals(off.outputs["t"], check_metadata=True)
 
@@ -916,7 +920,9 @@ def test_12b_lru_state_matches_the_oracle_for_a_b_a_c(
     lane_run(case)
     (lane_cached,) = lane_cache.populated()
     assert set(lane_cached._entries) == oracle_keys
-    assert len(oracle_keys) == 2
+    # A value-keyed pool is shared across namespaces (one build per provider, locale, config
+    # and size), so the four columns draw from one cached pool, on both routes.
+    assert len(oracle_keys) == 1
 
 
 @NEEDS_COMPANION

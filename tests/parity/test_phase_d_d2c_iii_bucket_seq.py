@@ -376,7 +376,7 @@ def test_an_all_preserved_column_makes_no_kernel_call_and_reports_none(
     result, oracle, kernel = _preserve_run(monkeypatch, cells, seed)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_native_bucket_calls"
+    assert "executed_backend" not in entry and entry["reason"] == "no_native_bucket_calls"
     assert entry["preserved_rows"] == 5
     assert result.outputs["P"].column("b").to_pylist() == cells
     _assert_matches_oracle(result, oracle)
@@ -555,7 +555,7 @@ def test_a_column_that_parses_nothing_makes_no_kernel_call_and_claims_no_backend
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_native_bucket_calls"
+    assert "executed_backend" not in entry and entry["reason"] == "no_native_bucket_calls"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -581,7 +581,7 @@ def test_an_empty_selection_records_a_no_rows_entry(monkeypatch: pytest.MonkeyPa
     result = run_seq(shape)
     [entry] = _entries(result)
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 

@@ -74,6 +74,11 @@ __all__ = [
 
 _MIB = 1024 * 1024
 
+# The one value-free explanation a deferred measurement records and returns.
+_DEFERRED_REASON = (
+    "probe_required: the route depends on a measured peak, and a plan-only call starts no run"
+)
+
 # ~2% / ~10% of the target row count (§3.3, corrected per §11 to be a PAIR,
 # not a single point; widened again per dennis's Sprint B2 MED-1 review).
 # The two-point slope is `(high.peak - low.peak) / delta_rows` -- a small
@@ -317,6 +322,7 @@ def probe_peak_bytes(
     timeout_s: float | None = DEFAULT_PROBE_TIMEOUT_S,
     raw_floor_bytes: int | None = None,
     risk_policy: Literal["skip", "measure"] = "skip",
+    deferred: list[str] | None = None,
     **run_pipeline_kwargs: Any,
 ) -> ProbeResult:
     """Measure `config`'s real full_frame peak RSS at two small scales of
@@ -335,6 +341,10 @@ def probe_peak_bytes(
     unbounded hang is acceptable; `None` is forwarded straight through to
     `run_isolated` and OVERRIDES that primitive's own safety-net default
     with an actual absence of a timeout.
+
+    `deferred`, when a list, makes this a plan-only call: after the guards below that need no
+    run, it appends one fixed explanation instead of measuring and returns the inconclusive
+    result. `None` (the default) measures. Only the caller that plans owns the list.
 
     `raw_floor_bytes`, when given, is the job's raw resident-input byte
     total at `target_rows` scale (`_mem_estimate.raw_data_bytes` -- the
@@ -409,6 +419,13 @@ def probe_peak_bytes(
                 "small-N behavior is not representative of full-scale behavior"
             ),
         )
+
+    if deferred is not None:
+        # A plan-only caller (`explain_pipeline`) passes its own list: the measurement is
+        # recorded as needed and not run. The mode lives in this argument alone, so a later real
+        # run, even one started from a copied callback context, measures as usual.
+        deferred.append(_DEFERRED_REASON)
+        return ProbeResult(conclusive=False, reason=_DEFERRED_REASON)
 
     points: list[ProbePoint] = []
     for fraction in (low_frac, high_frac):

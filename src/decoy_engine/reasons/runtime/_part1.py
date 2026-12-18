@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
-from decoy_engine.reasons._types import Outcome, RetryClass
+from decoy_engine.reasons._types import Outcome, Phase, RetryClass
 
 __all__ = [
     "BOUNDED_READ_ERROR",
@@ -32,6 +32,7 @@ __all__ = [
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
     "FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED",
+    "FK_SEQUENTIAL_CAPACITY_EXCEEDED",
     "FPE_CHARSET_DEGENERATE",
     "FPE_CHARSET_DUPLICATE_SYMBOLS",
     "FPE_REQUIRES_NAMESPACE",
@@ -516,6 +517,17 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
 MASKED_OUTPUT_NOT_CONVERTIBLE = _d(
     "masked_output_not_convertible",
     "A masked column held values that no single Arrow type can store together.",
+    since=UNRELEASED,
+)
+
+# A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
+# only by `fk_capacity_refusal`, before the first mask phase. Its record reports `resolve` and
+# carries the three byte counts the message names.
+FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
+    "fk_sequential_capacity_exceeded",
+    "A linked job would hold more memory than this machine can give it on the sequential route.",
+    phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
+    retry=RetryClass.ENVIRONMENT_REPAIR,
     since=UNRELEASED,
 )
 
