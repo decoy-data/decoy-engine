@@ -13,8 +13,10 @@ from decoy_engine.config.policy._expand import (
     FieldDecision,
     PolicyExpansion,
     RuleMatch,
+    RulePick,
     expand_policy,
     expansion_to_dict,
+    pick_rule,
 )
 from decoy_engine.config.policy._policy import (
     ColumnDecision,
@@ -23,9 +25,9 @@ from decoy_engine.config.policy._policy import (
     PolicyRule,
     Prohibition,
 )
-from decoy_engine.config.policy._precedence import PrecedenceLevel
+from decoy_engine.config.policy._precedence import PrecedenceLevel, selector_level
 from decoy_engine.config.policy._prohibit import ProhibitionMatch
-from decoy_engine.config.policy._selectors import Selector
+from decoy_engine.config.policy._selectors import FieldFacts, Selector
 
 __all__ = [
     "POLICY_EXPANSION_SCHEMA",
@@ -34,6 +36,7 @@ __all__ = [
     "DisguisePin",
     "ExpansionInputs",
     "FieldDecision",
+    "FieldFacts",
     "PolicyConfig",
     "PolicyExpansion",
     "PolicyRule",
@@ -41,7 +44,10 @@ __all__ = [
     "Prohibition",
     "ProhibitionMatch",
     "RuleMatch",
+    "RulePick",
     "Selector",
     "expand_policy",
     "expansion_to_dict",
+    "pick_rule",
+    "selector_level",
 ]
