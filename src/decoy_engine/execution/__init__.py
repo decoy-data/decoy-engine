@@ -132,6 +132,7 @@ from decoy_engine.execution.out_of_core._capacity_eval import (
 )
 from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
 from decoy_engine.execution.pipeline import RunTuning
+from decoy_engine.execution.pipeline._plan_run import explain_pipeline
 
 __all__ = [
     "CHUNK_CONDITIONAL_STRATEGIES",
@@ -179,6 +180,7 @@ __all__ = [
     "describe_mask_strategies",
     "estimate_job",
     "estimate_job_capacity",
+    "explain_pipeline",
     "list_mask_strategies",
     "order_work",
     "probe_fits",

@@ -67,6 +67,7 @@ EXPERIMENTAL_OBJECTS: Final[tuple[tuple[str, str], ...]] = (
     ("decoy_engine.internal.pandas_compat", "arrow_to_frame"),
     ("decoy_engine.internal.pandas_compat", "arrow_to_frame_pair"),
     ("decoy_engine.internal.pandas_compat", "arrow_to_series"),
+    ("decoy_engine.execution.pipeline._plan_run", "explain_pipeline"),
     ("decoy_engine.execution.pipeline._run_tuning", "RunTuning"),
     ("decoy_engine.internal.pandas_compat", "widened_columns"),
     ("decoy_engine.providers_v2._faker_adapter", "register_faker_provider_v2"),

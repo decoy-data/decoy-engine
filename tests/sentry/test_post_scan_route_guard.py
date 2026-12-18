@@ -49,6 +49,7 @@ EXEMPT: dict[str, str] = {
     "decoy_engine.execution._pipeline.run_pipeline": (
         "runs the post-scan on its resident routes and keeps integrity runs off the others"
     ),
+    "decoy_engine.execution.pipeline._plan_run.explain_pipeline": "plans the route, masks nothing",
     "decoy_engine.execution._isolated_run.run_pipeline_isolated": "runs run_pipeline in a child",
     "decoy_engine.execution._governor.run_job_with_governor": "runs run_pipeline",
     "decoy_engine.execution._chunked.check_chunked_compatibility": "admission check, masks nothing",

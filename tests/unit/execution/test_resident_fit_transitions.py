@@ -339,7 +339,7 @@ def _transform_job(tmp_path: Path) -> tuple[dict[str, Any], pa.Table]:
 @pytest.fixture
 def copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Each stage a refusal must come before: the transform copy and the route decision."""
-    from decoy_engine.execution import _pipeline, _transforms_prepare, _transforms_table
+    from decoy_engine.execution import _pipeline_context, _transforms_prepare, _transforms_table
 
     seen: list[str] = []
 
@@ -354,7 +354,7 @@ def copies(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     spy(_transforms_prepare, "apply_resident_table")
     spy(_transforms_table, "to_transform_frame")
-    spy(_pipeline._ctx, "decide_route")
+    spy(_pipeline_context, "decide_route")
     return seen
 
 

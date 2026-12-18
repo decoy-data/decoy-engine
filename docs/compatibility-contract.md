@@ -1857,6 +1857,12 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   copy of the rule. `is_experimental_export` takes a third argument, a function from module name to source text, so the
   caller does the file read and `contracts` does none. Renaming or moving any of these names needs a CLI repin in the same release train.
 
+- `explain_pipeline` returns a `RoutePlan` whose `probe_required` field is true when a run with the same inputs
+  would attempt a memory measurement. The plan starts no probe and authorizes no run. When measurement is the only
+  chance of admitting a job, the plan is a provisional `full_frame` with the reason that explains the bounded routes
+  (for example `fidelity_report_requested`), never `probe_recovered_full_frame`. Routes decided without a
+  measurement match the run exactly. The field and this reading are experimental.
+
 The experimental names at 1.0, one per line (the sentry compares this list with the registry):
 
 ```text
@@ -1880,6 +1886,7 @@ arrow_to_frame
 arrow_to_frame_pair
 arrow_to_series
 atomic_swap_db_providers
+explain_pipeline
 load_custom_providers
 register_faker_list_provider
 register_faker_provider

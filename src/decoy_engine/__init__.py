@@ -105,6 +105,7 @@ from decoy_engine.execution import (
     classify_table_kinds,
     estimate_job,
     estimate_job_capacity,
+    explain_pipeline,
     run_pipeline,
     select_execution_adapter,
 )
@@ -410,6 +411,7 @@ __all__ = [
     "distribution_snapshot_document",
     "estimate_job",
     "estimate_job_capacity",
+    "explain_pipeline",
     "generated_table_to_pandas",
     "get_default_registry",
     "is_valid_pipeline_name",
