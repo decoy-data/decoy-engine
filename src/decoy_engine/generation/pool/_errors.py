@@ -68,7 +68,11 @@ class PoolCapacityError(DecoyError):
 
 # Fixed remedy sentence per refusal kind; never built from a value.
 _DEFAULT_REMEDY = "Lower row_count, drop unique, or use a source with more values."
+_KEYED_REMEDY = "Raise pool_size, or use fpe or hash for a column that must stay unique."
 _REMEDY = {
+    "unique": _KEYED_REMEDY,
+    "match_source_cardinality": _KEYED_REMEDY,
+    "scale_source_cardinality": _KEYED_REMEDY,
     "pool sample": "Lower the output row count, or use a pool with more distinct values.",
     "bundle sample": "Lower the output row count, or use a bundle pool with more distinct tuples.",
     "faker value": "Use a provider that returns plain values (text, numbers, dates, lists or dicts of those), or drop unique.",

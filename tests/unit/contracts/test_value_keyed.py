@@ -34,13 +34,10 @@ def _faker(**extra: Any) -> dict[str, Any]:
         {},
         {"deterministic": None},
         {"strategy": "hash"},
-        {"strategy": "faker", "cardinality_mode": "unique"},
-        {"strategy": "faker", "cardinality_mode": "match_source_cardinality"},
-        {"strategy": "faker", "cardinality_mode": "scale_source_cardinality"},
         {"strategy": "nested"},
     ],
 )
-def test_omitted_or_null_flag_is_false_unless_a_reuse_faker(column: dict[str, Any]) -> None:
+def test_omitted_or_null_flag_is_false_unless_always_value_keyed(column: dict[str, Any]) -> None:
     assert resolve_deterministic(column) is False
 
 
@@ -50,9 +47,15 @@ def test_omitted_or_null_flag_is_false_unless_a_reuse_faker(column: dict[str, An
         {"strategy": "faker"},
         {"strategy": "faker", "deterministic": None},
         {"strategy": "faker", "cardinality_mode": "reuse"},
+        {"strategy": "faker", "cardinality_mode": "unique"},
+        {"strategy": "faker", "cardinality_mode": "match_source_cardinality"},
+        {"strategy": "faker", "cardinality_mode": "scale_source_cardinality"},
+        {"strategy": "categorical"},
     ],
 )
-def test_omitted_flag_on_a_reuse_faker_is_true(column: dict[str, Any]) -> None:
+def test_a_faker_outside_a_group_and_a_categorical_are_value_keyed_in_every_mode(
+    column: dict[str, Any],
+) -> None:
     assert resolve_deterministic(column) is True
 
 
@@ -62,8 +65,13 @@ def test_a_composite_member_keeps_the_position_default() -> None:
     assert resolve_deterministic(column, {"last_name"}) is True
 
 
-def test_a_written_false_beats_the_default() -> None:
-    assert resolve_deterministic({"strategy": "faker", "deterministic": False}) is False
+def test_a_written_false_beats_the_default_only_where_a_position_draw_is_left() -> None:
+    assert resolve_deterministic({"strategy": "hash", "deterministic": False}) is False
+    # Validation refuses the faker spelling and a categorical reads it as true.
+    assert resolve_deterministic({"strategy": "faker", "deterministic": False}) is True
+    assert resolve_deterministic({"strategy": "categorical", "deterministic": False}) is True
+    column = {"name": "a", "strategy": "faker", "deterministic": False}
+    assert resolve_deterministic(column, {"a", "b"}) is False
 
 
 def test_composite_members_include_a_column_only_a_peer_names() -> None:
@@ -109,9 +117,9 @@ def test_allow_collisions_is_not_folded_into_the_stored_flag() -> None:
     [
         (_faker(), True),
         (_faker(deterministic=None), True),
-        (_faker(cardinality_mode="unique"), False),
-        (_faker(deterministic=False), False),
-        (_faker(deterministic="false"), False),
+        (_faker(cardinality_mode="unique"), True),
+        (_faker(deterministic=False), True),
+        (_faker(deterministic="false"), True),
         (_faker(deterministic=True, namespace="n"), True),
         (_faker(deterministic="true", namespace="n"), True),
         (_faker(allow_collisions=True, namespace="n"), True),
@@ -140,7 +148,8 @@ def test_dumps_keep_an_omitted_flag_out_of_the_sparse_dump(
 @pytest.mark.parametrize("spelling", ["false", "no", "off", "0", "true", "yes"])
 def test_raw_and_validated_requirements_agree_for_string_spellings(spelling: str) -> None:
     for flag in ("deterministic", "allow_collisions"):
-        raw = _config(_faker(namespace="n", **{flag: spelling}))
+        # A masking faker cannot write a false flag, so a strategy that can stands in for it.
+        raw = _config({"name": "c", "strategy": "redact", "namespace": "n", flag: spelling})
         full = {
             "version": 2,
             "global_settings": {},
@@ -171,7 +180,7 @@ def test_validation_stamps_the_default_and_the_namespace() -> None:
     }
     first, second = PipelineConfig.model_validate(full).model_dump()["tables"][0]["columns"]
     assert (first["deterministic"], first["namespace"]) == (True, KIND_FIRST_NAME)
-    assert (second["deterministic"], second["namespace"]) == (False, None)
+    assert (second["deterministic"], second["namespace"]) == (True, KIND_FIRST_NAME)
 
 
 @pytest.mark.parametrize(

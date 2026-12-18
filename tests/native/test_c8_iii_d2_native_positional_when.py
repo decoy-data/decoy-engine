@@ -1,5 +1,8 @@
-"""C8-iii-d-2 acceptance: positional categorical / REUSE faker under `when:` run natively,
-byte-identical to the d-1 oracle, on the chunked route.
+"""C8-iii-d-2 acceptance: a categorical under `when:` runs natively, byte-identical to the d-1
+oracle, on the chunked route.
+
+Since MASK-VALUE-KEYED S2 the rule is value-keyed. The position-keyed faker cases and the
+`when:` rejections of the position-keyed lane were removed: no config reaches them.
 
 Plan: `docs/plans/2026-10-08-c8-iii-d2-native-positional-when.md` rev 3, section 3. The
 parity target is the d-1 oracle: the forced-oracle leg (`run_pair`) is position-correct
@@ -13,7 +16,6 @@ Covered here: tests 1, 1a (chunked leg), 1b, 2, 3 and 4. The unified full-frame 
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +48,6 @@ from tests.native._chunked_entry_support import (
 from tests.native.test_chunked_entry_values_schema import _full_frame
 
 CAT_WHEN_CODE = "chunked_categorical_nondeterministic_when_not_supported"
-FAKER_WHEN_CODE = "chunked_faker_nondeterministic_when_not_supported"
 CATS = ["alpha", "beta", "gamma", "delta"]
 WEIGHTS = [0.55, 0.25, 0.15, 0.05]
 _REG = get_default_registry()
@@ -60,7 +61,7 @@ _REG = get_default_registry()
 def pos_cat(
     name: str = "c", *, weighted: bool = False, namespace: str | None = "ns_c", **extra: Any
 ) -> dict[str, Any]:
-    """A seeded (non-deterministic) positional categorical over a string source."""
+    """A value-keyed categorical over a string source."""
     cfg: dict[str, Any] = {"categories": list(CATS)}
     if weighted:
         cfg["weights"] = list(WEIGHTS)
@@ -71,28 +72,9 @@ def pos_cat(
     return col
 
 
-def pos_faker(
-    name: str = "c", *, namespace: str | None = "ns_f", pool_size: int | None = 64, **extra: Any
-) -> dict[str, Any]:
-    """A non-deterministic REUSE faker over a string source."""
-    col: dict[str, Any] = {
-        "name": name,
-        "strategy": "faker",
-        "provider": "person_first_name",
-        "deterministic": False,
-    }
-    if pool_size is not None:
-        col["pool_size"] = pool_size
-    if namespace is not None:
-        col["namespace"] = namespace
-    col.update(extra)
-    return col
-
-
 POS_BUILDERS = [
     pytest.param(lambda **kw: pos_cat(**kw), False, id="categorical"),
     pytest.param(lambda **kw: pos_cat(weighted=True, **kw), False, id="categorical_weighted"),
-    pytest.param(lambda **kw: pos_faker(**kw), True, id="faker"),
 ]
 
 
@@ -186,37 +168,66 @@ def test_1_native_chunked_is_byte_identical_to_the_d1_oracle(
 # ---------------------------------------------------------------------------
 
 
-def _int_ref_source(n: int) -> pa.Table:
-    # A nullable int64 sibling whose per-chunk float widening can select different rows.
-    big = [9007199254740993, 9007199254740992, None]
+def _ref_source(values: list[Any], typ: pa.DataType) -> pa.Table:
     return pa.table(
         {
-            "c": pa.array([f"src_{i % 4}" for i in range(n)], pa.string()),
-            "p": pa.array([big[i % 3] for i in range(n)], pa.int64()),
+            "c": pa.array([f"src_{i}" for i in range(len(values))], pa.string()),
+            "p": pa.array(values, typ),
         }
     )
 
 
-@pytest.mark.parametrize("build, code", [(pos_cat, CAT_WHEN_CODE), (pos_faker, FAKER_WHEN_CODE)])
-@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_1a_numeric_reference_is_rejected_on_both_chunked_entries(
-    build: Any, code: str, entry: str
-) -> None:
-    source = _int_ref_source(6)
+def _delivered(entry: str, cfg: dict[str, Any], chunks: list[pa.Table]) -> list[Any]:
     run = run_mask_chunked if entry == "run_mask_chunked" else run_mask_pipeline_chunked
-    cfg = make_config([build(when="p == 9007199254740992"), passthrough("p")])
+    out = run(
+        cfg,
+        chunks,
+        table=TABLE,
+        engine_version=ENGINE_VERSION,
+        key_provider=key_provider(),
+        **chunked_entry_kwargs(run, cfg, TABLE),
+    )
+    return [v for chunk in out for v in chunk.column("c").to_pylist()]
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+@pytest.mark.parametrize("parts", [1, 2], ids=["whole", "null_in_later_chunk"])
+def test_1a_numeric_reference_under_a_keyed_rule_is_refused_whatever_the_split(
+    entry: str, parts: int
+) -> None:
+    # 2**53 + 1 compares equal to 2**53 once a null in the same chunk widens the column to
+    # float64, so the selection would depend on where the chunk boundary falls.
+    source = _ref_source([9007199254740993, None], pa.int64())
+    cfg = make_config([pos_cat(when="p == 9007199254740992"), passthrough("p")])
     with pytest.raises(PlanCompileError) as info:
-        list(
-            run(
-                cfg,
-                split(source, 3),
-                table=TABLE,
-                engine_version=ENGINE_VERSION,
-                key_provider=key_provider(),
-                **chunked_entry_kwargs(run, cfg, TABLE),
-            )
-        )
-    assert info.value.code == code
+        _delivered(entry, cfg, [source] if parts == 1 else split(source, 1))
+    assert info.value.code == CAT_WHEN_CODE
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+def test_1a_keyed_faker_numeric_reference_is_refused(entry: str) -> None:
+    source = _ref_source([1, None], pa.int64())
+    faker = {
+        "name": "c",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "namespace": "ns_f",
+        "when": "p == 1",
+    }
+    cfg = make_config([faker, passthrough("p")])
+    with pytest.raises(PlanCompileError) as info:
+        _delivered(entry, cfg, split(source, 1))
+    assert info.value.code == "chunked_faker_nondeterministic_when_not_supported"
+
+
+@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
+def test_1a_string_reference_selects_the_same_rows_whatever_the_split(entry: str) -> None:
+    source = _ref_source(["a", None, "b", "a", None, "a"], pa.string())
+    cfg = make_config([pos_cat(when="p == 'a'"), passthrough("p")])
+    whole = _delivered(entry, cfg, [source])
+    assert whole != source.column("c").to_pylist()
+    assert _delivered(entry, cfg, split(source, 1)) == whole
+    assert _delivered(entry, cfg, split(source, 4)) == whole
 
 
 @NEEDS_COMPANION
@@ -234,26 +245,6 @@ def test_1a_string_reference_is_admitted_natively(tmp_path: Path, build: Any, fa
 # ---------------------------------------------------------------------------
 
 
-def _drift_chunks(first_ok: bool = True) -> list[pa.Table]:
-    good = pa.table(
-        {"c": pa.array(["a", "b"], pa.string()), "keep": pa.array(["A", "A"], pa.string())}
-    )
-    numeric_target = pa.table(
-        {"c": pa.array([1, 2], pa.int64()), "keep": pa.array(["A", "A"], pa.string())}
-    )
-    return [good, numeric_target]
-
-
-def _drift_ref_chunks() -> list[pa.Table]:
-    good = pa.table(
-        {"c": pa.array(["a", "b"], pa.string()), "keep": pa.array(["A", "A"], pa.string())}
-    )
-    numeric_ref = pa.table(
-        {"c": pa.array(["c", "d"], pa.string()), "keep": pa.array([1, 2], pa.int64())}
-    )
-    return [good, numeric_ref]
-
-
 def _null_later_chunks() -> list[pa.Table]:
     good = pa.table(
         {"c": pa.array(["a", "b"], pa.string()), "keep": pa.array(["A", "A"], pa.string())}
@@ -262,39 +253,6 @@ def _null_later_chunks() -> list[pa.Table]:
         {"c": pa.array([None, None], pa.null()), "keep": pa.array(["A", "A"], pa.string())}
     )
     return [good, null_chunk]
-
-
-@pytest.mark.parametrize("build, code", [(pos_cat, CAT_WHEN_CODE), (pos_faker, FAKER_WHEN_CODE)])
-@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-@pytest.mark.parametrize(
-    "chunks_fn", [_drift_chunks, _drift_ref_chunks], ids=["target_drift", "ref_drift"]
-)
-def test_1b_later_chunk_numeric_drift_is_rejected_before_it_runs(
-    build: Any, code: str, entry: str, chunks_fn: Any
-) -> None:
-    run = run_mask_chunked if entry == "run_mask_chunked" else run_mask_pipeline_chunked
-    cfg = make_config([build(when="keep == 'A'"), passthrough("keep")])
-    produced: list[int] = []
-    chunks = chunks_fn()
-
-    def stream() -> Iterator[pa.Table]:
-        for ch in chunks:
-            yield ch
-            produced.append(1)
-
-    with pytest.raises(PlanCompileError) as info:
-        for _ in run(
-            cfg,
-            stream(),
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            key_provider=key_provider(),
-            **chunked_entry_kwargs(run, cfg, TABLE),
-        ):
-            pass
-    assert info.value.code == code
-    # The drift was refused before the second (offending) chunk's output was yielded.
-    assert len(produced) <= 1
 
 
 @NEEDS_COMPANION
@@ -389,45 +347,6 @@ def test_4_windowed_date_with_when_still_declines_at_config_time() -> None:
         "when": "keep == 'A'",
     }
     assert _code([col, passthrough("keep")]) == "chunked_windowed_date_when_not_supported"
-
-
-@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_4_numeric_source_faker_with_when_declines_via_the_schema_guard(entry: str) -> None:
-    # A numeric SOURCE (not reference): the target `c` is int64, so the per-chunk guard rejects.
-    source = pa.table(
-        {"c": pa.array([1, 2, 3, 4], pa.int64()), "keep": pa.array(["A"] * 4, pa.string())}
-    )
-    run = run_mask_chunked if entry == "run_mask_chunked" else run_mask_pipeline_chunked
-    cfg = make_config([pos_faker(when="keep == 'A'"), passthrough("keep")])
-    with pytest.raises(PlanCompileError) as info:
-        list(
-            run(
-                cfg,
-                split(source, 2),
-                table=TABLE,
-                engine_version=ENGINE_VERSION,
-                key_provider=key_provider(),
-                **chunked_entry_kwargs(run, cfg, TABLE),
-            )
-        )
-    assert info.value.code == FAKER_WHEN_CODE
-
-
-def test_4_config_incomplete_positional_categorical_with_when_keeps_its_code() -> None:
-    # No namespace => config-incomplete => the non-deterministic code, not the when code.
-    assert _code([pos_cat(namespace=None, when="keep == 'A'"), passthrough("keep")]) == (
-        "categorical_nondeterministic_not_chunk_safe"
-    )
-
-
-def test_4_config_incomplete_positional_faker_with_when_keeps_its_code() -> None:
-    # A provider outside the allowlist is what stage A still refuses; a missing pool_size is not.
-    column = pos_faker(when="keep == 'A'", provider="person_dob")
-    assert _code([column, passthrough("keep")]) == "chunked_strategy_conditions_unmet"
-
-
-def test_4_positional_faker_without_a_pool_size_with_when_is_config_complete() -> None:
-    assert _code([pos_faker(pool_size=None, when="keep == 'A'"), passthrough("keep")]) is None
 
 
 # ---------------------------------------------------------------------------

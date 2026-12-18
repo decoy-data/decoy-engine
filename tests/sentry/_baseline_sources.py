@@ -451,6 +451,11 @@ SOURCES: tuple[Source, ...] = (
         in_code("defects/test_faker_pool_size_one_resolver.py", "ALLOWED"),
     ),
     Source(
+        "faker-keyed-pick-one-predicate",
+        "defects/routing/test_faker_keyed_pick_one_predicate.py",
+        in_code("defects/routing/test_faker_keyed_pick_one_predicate.py", "ALLOWED"),
+    ),
+    Source(
         "faker-native-allowlist-total",
         "defects/test_faker_native_allowlist_total.py",
         in_code("defects/test_faker_native_allowlist_total.py", "EXCLUDED"),

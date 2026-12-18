@@ -8,6 +8,7 @@ from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 __all__ = [
     "CARDINALITY_COLLISIONS",
     "CARDINALITY_MATCH_DEVIATION",
+    "CARDINALITY_NOT_CHECKED",
     "DRIFT_NOT_CHECKED",
     "FIT_JOINT_CELLS_TRUNCATED",
     "FORMAT_RULE_VIOLATION",
@@ -57,6 +58,12 @@ _d = _catalog.warning("QualityWarning")
 
 CARDINALITY_COLLISIONS = _d("cardinality_collisions", "Cardinality collisions.", since="1.30.0")
 CARDINALITY_MATCH_DEVIATION = _d("cardinality_match_deviation", "Cardinality match deviation.")
+CARDINALITY_NOT_CHECKED = _d(
+    "cardinality_not_checked",
+    "A unique or match_source_cardinality column was not checked after the run, so the check "
+    "says nothing about it.",
+    since=UNRELEASED,
+)
 DRIFT_NOT_CHECKED = _d(
     "drift_not_checked",
     "scan_baseline.on_drift is not checked by decoy run yet; the run continues without a drift "

@@ -257,8 +257,12 @@ code ran it.
   `faker` child of a `nested` column, keep the position default when `deterministic` is omitted
   (`composite_member_names` and `resolve_deterministic` in `contracts/value_keyed.py`). Equal source
   values in these columns do not map to equal fakes, and they do not need the mask secret on that
-  account. Set `deterministic: true` on a rule to key it by value. A default value-keyed rule for
-  these shapes is a 1.x row.
+  account. To key a `nested` column by value, set `deterministic: true` and a `namespace` on
+  the outer `nested` column. The engine gives no default namespace to a `nested` column, so without
+  one the job stops with `namespace_missing`. The children take the flag from the outer column. A
+  `provider_config.rules[]` child refuses the key (`nested_rule_key_unknown`). A deterministic
+  `coherent_with` group draws one bundle per row, keyed by the source value of its first member in
+  sorted name order. A default value-keyed rule for these shapes is a 1.x row.
 
 ### Why a table did not take the native lane
 

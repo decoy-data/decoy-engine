@@ -24,12 +24,14 @@ import re
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
 from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
 from decoy_engine.config import generate_columns_of, relationship_shape_error
-from decoy_engine.generation.pool import unique_capacity_ok
+from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._pool_size import resolve_pool_size
+from decoy_engine.plan.column_access import has_when
 from decoy_engine.profile._types import Profile
 
 # Strategies under which a null-bearing integer source column is ambiguous: an
@@ -130,19 +132,16 @@ def check_non_poolable_provider_with_pool_backend(config: dict[str, Any]) -> Non
 
 
 def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) -> None:
-    """Reject pool-backed `unique` configs whose non-null output-row count
-    exceeds the pool capacity hint. If no pool_size is declared the check
-    passes and the runtime discovers any failure later.
+    """Reject pool-backed keyed-set columns whose exact distinct source count exceeds the pool.
 
-    DE-11: UNIQUE capacity is the non-null output-row count (row_count -
-    null_count), shared with the runtime sampler via `unique_capacity_ok`;
-    pool_size is resolved from both declaration sites via `resolve_pool_size`.
-    Compile-check ownership table row #4.
+    `unique`, `match_source_cardinality` and a scale of 1 or more give each distinct source value
+    its own pool value (`keyed_set_exceeds_pool`), so the declared pool size is an upper bound on
+    what the column can be given. Only a count that is certain refuses: a profile that is
+    missing, sampled or silent about the column defers to the sampler, which checks the built
+    pool before any output. pool_size is resolved from both declaration sites via
+    `resolve_pool_size`. Compile-check ownership table row #4.
     """
-    nonnull_lookup: dict[tuple[str, str], int] = {}
-    for table in profile.tables:
-        for col in table.columns:
-            nonnull_lookup[(table.name, col.name)] = col.row_count - col.null_count
+    exact_distinct = exact_profiled_columns(profile)
 
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     for table_entry in tables:
@@ -150,31 +149,29 @@ def check_basic_uniqueness_pre_flight(config: dict[str, Any], profile: Profile) 
             continue
         table_name = table_entry.get("name", "?")
         for col_entry in table_entry.get("columns", []) or []:
-            if not isinstance(col_entry, dict):
-                continue
-            if col_entry.get("cardinality_mode") != "unique":
-                continue
-            if col_entry.get("backend_type") != "pool":
+            if not isinstance(col_entry, dict) or col_entry.get("backend_type") != "pool":
                 continue
             col_name = col_entry.get("name", "?")
             # Resolve from both sites so a provider_config-only pool_size is
             # checked here, not silently deferred to a late runtime failure.
             pool_size = resolve_pool_size(col_entry, table_name=table_name, col_name=col_name)
-            if pool_size is None:
+            profiled = exact_distinct.get((table_name, col_name))
+            if pool_size is None or profiled is None:
                 continue
-            nonnull_rows = nonnull_lookup.get((table_name, col_name))
-            if nonnull_rows is None:
-                continue
-            if not unique_capacity_ok(pool_size, nonnull_rows):
-                raise PlanCompileError(
-                    code=reasons.plan.POOL_CAPACITY_PRE_FLIGHT_UNIQUE,
-                    path=f"tables.{table_name}.columns.{col_name}",
+            distinct, dtype = profiled
+            if profile_proves_keyed_overflow(
+                col_entry,
+                distinct_count=distinct,
+                dtype=dtype,
+                pool_size=pool_size,
+                gated=has_when(col_entry),
+            ):
+                raise PoolCapacityError(
+                    code=reasons.runtime.UNIQUENESS_IMPOSSIBLE,
                     message=(
-                        f"Column {table_name}.{col_name} uses cardinality_mode=unique "
-                        f"with pool_size={pool_size}, but the pool must supply one unique "
-                        f"value per non-null output row ({nonnull_rows}). The pool "
-                        "cannot supply enough unique values; raise pool_size or pick "
-                        "a different cardinality_mode."
+                        f"Column {table_name}.{col_name} needs {distinct:,} distinct pool "
+                        f"values (one per distinct source value) but pool_size={pool_size:,}. "
+                        "Raise pool_size, or use fpe or hash for a column that must stay unique."
                     ),
                 )
 

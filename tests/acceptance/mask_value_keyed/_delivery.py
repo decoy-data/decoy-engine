@@ -64,6 +64,9 @@ class Refused:
 
     @property
     def code(self) -> str | None:
+        if isinstance(self.exc, pydantic.ValidationError):
+            # A config refusal is a validation error whose line type is the reason code.
+            return str(self.exc.errors()[0]["type"])
         return getattr(self.exc, "code", None)
 
 

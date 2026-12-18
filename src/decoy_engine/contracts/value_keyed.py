@@ -5,12 +5,13 @@ pattern of Delphix Secure Lookup, which hashes the input with a key to pick from
 a random pick an explicit setting. The engine has no second rule for it: config validation (which
 stamps the answer into the dump) and the pre-validation secret walk both call
 `resolve_deterministic`, so a raw config and its validated form cannot disagree about keyed-ness.
-This module imports pydantic and the canonical-JSON encoder only.
+This module imports pydantic, pyarrow and the canonical-JSON encoder only.
 
-The default of an omitted flag: a top-level `faker` rule outside a composite group is value-keyed
-when its cardinality mode is omitted or `reuse`. The whole-column modes (`unique`,
-`match_source_cardinality`, `scale_source_cardinality`) and every other strategy keep the
-position draw. A value-keyed rule that names no namespace gets the kind scope of its provider in the
+The default of the flag: a top-level `faker` rule outside a composite group is value-keyed in
+every cardinality mode (`reuse`, `unique`, `match_source_cardinality`,
+`scale_source_cardinality`), and so is a `categorical` rule, whatever flag it writes. Config
+validation refuses `deterministic: false` on such a `faker` rule, so no position draw is left for
+either. A composite member and every other strategy keep their own default. A value-keyed rule that names no namespace gets the kind scope of its provider in the
 dump, `kind/<provider>/<locale>/<pool_size>/<config digest>`, so every column of one provider with the
 same pool settings maps a source value to one fake. That text is a default and decides nothing:
 `build_namespace_registry` is the one resolver of the column's namespace, and it lets any explicit
@@ -23,18 +24,23 @@ import hashlib
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any, NamedTuple
 
+import pyarrow as pa
 from pydantic import TypeAdapter, ValidationError
 
 from decoy_engine._canonical import canonical_json_bytes
 
 __all__ = [
+    "CATEGORICAL_DEFAULT_NAMESPACE",
     "DEFAULT_POOL_SIZE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
+    "category_output_type",
     "composite_member_names",
     "declared_namespace_bindings",
     "default_namespace",
     "effective_pool_size",
+    "gated_source_admitted",
+    "is_always_value_keyed",
     "is_own_scope_default",
     "is_value_keyed_faker",
     "pool_scope_fields",
@@ -44,6 +50,7 @@ __all__ = [
     "resolve_runtime_pool_size",
     "split_pool_config",
     "stamp_value_keyed_faker",
+    "written_false_faker_locations",
 ]
 
 # `provider_config` keys that shape the pool build, not the provider call or a computed draw.
@@ -53,10 +60,11 @@ POOL_BUILD_KNOBS = frozenset({"pool_size", "locale"})
 # number so a config that omits pool_size sizes the same pool on every route.
 DEFAULT_POOL_SIZE = 10_000
 
+# The scope of a categorical rule that writes no namespace and has no binding.
+CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
+
 _DEFAULT_LOCALE = "default"
 _NO_BUILD_CONFIG = "default"
-
-_REUSE_MODES = frozenset({None, "reuse"})
 
 # The config model's own bool rule, so a raw spelling reads as it will after validation.
 _CONFIG_BOOL: TypeAdapter[bool] = TypeAdapter(bool)
@@ -92,28 +100,32 @@ def composite_member_names(columns: Iterable[Any]) -> frozenset[str]:
     return frozenset(members)
 
 
-def _defaults_to_value_keyed(column: Mapping[str, Any], composite: Collection[str]) -> bool:
-    return (
-        column.get("strategy") == "faker"
-        and column.get("cardinality_mode") in _REUSE_MODES
-        and column.get("name") not in composite
+def is_always_value_keyed(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
+    """Whether the rule draws by source value whatever flag it writes: a `faker` rule outside every
+    composite group (`composite` names the group members of the column's table), or `categorical`.
+
+    A written `deterministic: false` on such a faker rule is refused at validation, and on a
+    categorical rule it reads as true, so a raw config is never classified as less keyed than its
+    validated form.
+    """
+    strategy = column.get("strategy")
+    return strategy == "categorical" or (
+        strategy == "faker" and column.get("name") not in composite
     )
 
 
 def resolve_deterministic(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
     """The `deterministic` flag of one top-level mask column, from its raw or validated mapping.
 
-    A written flag reads with the config model's bool rule; a value the schema would refuse
-    reads as its truthiness, so a malformed config is never classified as less keyed than it
-    looks. An omitted or null flag takes the default: value-keyed for a `faker` rule whose mode
-    is omitted or `reuse` and that is outside every composite group (`composite` names the
-    group members of the column's table), position-keyed for everything else. `allow_collisions`
-    is a separate override and is not folded in here.
+    A rule `is_always_value_keyed` reads true. Any other written flag reads with the config
+    model's bool rule; a value the schema would refuse reads as its truthiness, so a malformed
+    config is never classified as less keyed than it looks. An omitted or null flag on any other
+    rule (a composite member, another strategy) is position-keyed. `allow_collisions` is a
+    separate override and is not folded in here.
     """
-    written = column.get("deterministic")
-    if written is not None:
-        return _flag(written)
-    return _defaults_to_value_keyed(column, composite)
+    if is_always_value_keyed(column, composite):
+        return True
+    return _flag(column.get("deterministic"))
 
 
 def _escape_part(part: str) -> str:
@@ -244,8 +256,9 @@ def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
 
 
 def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
-    """Whether a value-keyed `faker` column of `table` writes a default namespace: its kind scope
-    or the `<table>.<column>` text KEY-ONE E3 stamped.
+    """Whether a value-keyed column of `table` writes a default namespace: a `faker` rule's kind
+    scope or the `<table>.<column>` text KEY-ONE E3 stamped, or a `categorical` rule's
+    `mask.categorical`.
 
     Validation writes the kind scope into a value-keyed faker that named no namespace, before any
     saved profile is known. A dump validated before S1b holds the E3 text, so a saved config still
@@ -253,6 +266,8 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     the text is plain, so both read as a default. The registry is the only reader: an explicit
     binding outranks a default, and any other written namespace keeps its conflict check.
     """
+    if column.get("strategy") == "categorical":
+        return column.get("namespace") == CATEGORICAL_DEFAULT_NAMESPACE
     name = column.get("name")
     return (
         is_value_keyed_faker(column)
@@ -302,11 +317,35 @@ def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
     return _flag(column.get("allow_collisions"))
 
 
+def written_false_faker_locations(tables: Iterable[Any]) -> list[tuple[str | int, ...]]:
+    """Where a masking `faker` outside a composite group writes `deterministic: false`.
+
+    Every such rule draws by source value, so the flag has no position draw left to select.
+    Read before the stamp, which cannot tell a written false from a default.
+    """
+    found: list[tuple[str | int, ...]] = []
+    for t_index, table in enumerate(tables):
+        composite = composite_member_names(
+            [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
+        )
+        for c_index, col in enumerate(table.columns):
+            if (
+                col.strategy == "faker"
+                and col.name not in composite
+                and "deterministic" in col.model_fields_set
+                and col.deterministic is False
+            ):
+                found.append(("tables", t_index, "columns", c_index, "deterministic"))
+    return found
+
+
 def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
     """Write the default flag and namespace into the validated column models of `tables`.
 
-    A column that omitted `deterministic` takes `resolve_deterministic`'s answer. A `faker`
-    column outside a composite group that is value-keyed (by that default, by a written
+    A rule that `is_always_value_keyed` is stamped `deterministic: true` (a categorical rule
+    overrides a written false; validation has already refused one on a faker rule), and a
+    categorical rule that names no namespace takes `mask.categorical`. Any other
+    rule keeps its flag as written. A `faker` column outside a composite group that is value-keyed (by that default, by a written
     `deterministic: true` or by `allow_collisions`) and names no namespace takes its kind scope. The stamp never copies a `namespaces:` or
     relationship binding: the registry resolves those. Columns written with a flag or a namespace keep them, so stamping a
     dump again changes nothing.
@@ -316,16 +355,10 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
             [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
         )
         for col in table.columns:
-            omitted = "deterministic" not in col.model_fields_set
-            if omitted and resolve_deterministic(
-                {
-                    "name": col.name,
-                    "strategy": col.strategy,
-                    "cardinality_mode": col.cardinality_mode,
-                },
-                composite,
-            ):
+            if is_always_value_keyed({"name": col.name, "strategy": col.strategy}, composite):
                 col.deterministic = True
+            if col.strategy == "categorical" and col.namespace is None:
+                col.namespace = CATEGORICAL_DEFAULT_NAMESPACE
             if (
                 is_value_keyed_faker(
                     {
@@ -346,3 +379,50 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
                         "pool_size": col.pool_size,
                     },
                 )
+
+
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
+
+
+def category_label_kind(labels: Iterable[Any]) -> str | None:
+    """`"str"`, `"int"` or `"float"` when every label is of that one kind, else None.
+
+    The one allowlist for a categorical rule's labels, read by the compile check and by the
+    runtime validation on every route. A bool is not an int, an int must fit int64, and a mixed
+    list has no kind, so no later step builds a column from labels of two types."""
+    items = list(labels)
+    if items and all(type(v) is str for v in items):
+        return "str"
+    if items and all(type(v) is int and _INT64_MIN <= v <= _INT64_MAX for v in items):
+        return "int"
+    if items and all(type(v) is float for v in items):
+        return "float"
+    return None
+
+
+def category_output_type(categories: Iterable[Any]) -> pa.DataType:
+    """The Arrow type of a categorical column: the one mapping from label kind to type that
+    every route uses. The labels have already passed `category_label_kind`."""
+    return {"str": pa.string(), "int": pa.int64(), "float": pa.float64()}[
+        str(category_label_kind(categories))
+    ]
+
+
+# The source Arrow types a `when`-gated categorical may keep beside its labels, by label kind.
+# Rows the gate leaves keep their source values, so the source type must be the label type, and an all-null `null` source holds no value at all.
+_GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
+    "str": (pa.string(),),
+    "int": (pa.int64(),),
+    "float": (pa.float64(),),
+}
+
+
+def gated_source_admitted(source_type: pa.DataType, categories: Iterable[Any]) -> bool:
+    """Whether a `when`-gated categorical with these labels may read a source of this type.
+
+    False for every type off the table, so the verdict depends on the schema only, never on
+    the pandas form of the column, the gate, or whether any row matched."""
+    if pa.types.is_null(source_type):
+        return True
+    kind = category_label_kind(categories)
+    return kind is not None and source_type in _GATED_SOURCE_TYPES[kind]

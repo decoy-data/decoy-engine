@@ -114,6 +114,7 @@ from decoy_engine.execution.native._date_shift_ext import (
 )
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
 from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
+from decoy_engine.execution.native._requirements import faker_pool_precondition_met_seed
 from decoy_engine.execution.native._text_mask_route import text_mask_sub_floor_warning
 from decoy_engine.execution.out_of_core._categorical_native import BoundIndexKernel
 from decoy_engine.execution.out_of_core._hash_native import BoundHashKernel
@@ -412,8 +413,13 @@ class SeqNativeRun:
             decision.backend = reg.PYTHON_SCALAR
             decision.reason = f"faker_provider_output_not_string:{column}:{plan.provider}"
             return None
-        if plan.deterministic:
+        if faker_pool_precondition_met_seed(plan):
             call = FakerCall(FAKER_DETERMINISTIC, pool, str(plan.namespace), ctx.mask_key)
+        elif plan.deterministic:
+            # A keyed set-level mode (`unique`, `match`, scale) needs the whole distinct set.
+            decision.backend = reg.PYTHON_SCALAR
+            decision.reason = f"faker_not_deterministic_reuse_variant:{column}"
+            return None
         else:
             call = FakerCall(
                 FAKER_POSITIONAL,

@@ -23,6 +23,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._field_names import duplicate_names_message
+from decoy_engine.contracts.value_keyed import category_label_kind, gated_source_admitted
+from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._chunked_input import INPUT_BUFFER_BYTES
 from decoy_engine.execution._errors import (
     ExecutionError,
@@ -37,6 +39,7 @@ from decoy_engine.io.source_dates import (
     check_source_schema,
     date_scan_fields,
 )
+from decoy_engine.plan import ColumnSeed
 from decoy_engine.plan._checks import _INT_NULL_REJECTED_STRATEGIES
 from decoy_engine.plan.column_access import config_date_reads, created_columns, plan_date_reads
 from decoy_engine.profile import (
@@ -218,6 +221,26 @@ def reject_null_bearing_int(
             raise null_bearing_int_error(node)
 
 
+def gated_strategy_candidates(
+    plan: Plan,
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+    strategy: str,
+) -> Iterator[WorkNode]:
+    """Scalar nodes under `strategy` that carry a `when:` gate, FK children excluded.
+
+    FK children are exempt (resolved through the relationship edge, not masked). The one
+    place the gated-source guards build the work list and apply that exemption.
+    """
+    for node in build_work_list(plan, registry):
+        gate = getattr(node.plan_slice, "when", None)
+        if node.kind != "scalar" or node.strategy != strategy or gate is None:
+            continue
+        if relationship_graph.parents_of(node.table, node.columns):
+            continue
+        yield node
+
+
 def reject_gated_hash_on_integer(
     plan: Plan,
     schemas: Mapping[str, pa.Schema],
@@ -232,17 +255,12 @@ def reject_gated_hash_on_integer(
     absent from `schemas` is skipped; the map is by table so a same-named column of
     another type is not confused. FK children are exempt (resolved through the edge).
     """
-    for node in build_work_list(plan, registry):
-        gate = getattr(node.plan_slice, "when", None)
-        if node.kind != "scalar" or node.strategy != "hash" or gate is None:
-            continue
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "hash"):
         schema = schemas.get(node.table)
         column = node.columns[0]
         if schema is None or column not in schema.names:
             continue
         if not pa.types.is_integer(schema.field(column).type):
-            continue
-        if relationship_graph.parents_of(node.table, node.columns):
             continue
         raise ExecutionError(
             code=reasons.runtime.GATED_HASH_ON_INTEGER_UNSUPPORTED,
@@ -250,6 +268,46 @@ def reject_gated_hash_on_integer(
                 f"Column {node.table}.{column} is an integer column hashed under a "
                 "`when:` condition. Conditional hashing of an integer column is not "
                 "supported yet; hash the whole column, or stringify it upstream."
+            ),
+        )
+
+
+def reject_gated_categorical_source_type(
+    plan: Plan,
+    schemas: Mapping[str, pa.Schema],
+    registry: ProviderRegistry,
+    relationship_graph: RelationshipGraph,
+) -> None:
+    """Raise if a `when:`-gated categorical reads a source type off the allowlist.
+
+    Rows the gate leaves keep their source values beside the labels, so the source Arrow type
+    must be on `gated_source_admitted` for the label kind. Keyed on the schema, so the verdict
+    does not depend on the pandas form, the gate, or whether a row matched. FK children are
+    exempt (resolved through the edge). The message names the column, the type and the label
+    kind only.
+    """
+    for node in gated_strategy_candidates(plan, registry, relationship_graph, "categorical"):
+        schema = schemas.get(node.table)
+        column = node.columns[0]
+        if schema is None or column not in schema.names:
+            continue
+        seed = node.plan_slice
+        if not isinstance(seed, ColumnSeed):
+            continue
+        labels = provider_config_to_dict(seed.provider_config).get("categories")
+        if not isinstance(labels, (list, tuple)) or category_label_kind(labels) is None:
+            continue  # the label refusal owns a malformed pool
+        source_type = schema.field(column).type
+        if gated_source_admitted(source_type, labels):
+            continue
+        raise ExecutionError(
+            code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
+            message=(
+                f"Column {node.table}.{column} is a {source_type} column masked under "
+                f"'categorical' with a `when:` condition and {category_label_kind(labels)} "
+                "labels. The rows the condition leaves keep their values, so the source type "
+                "must match the label kind (string, int64 or float64). Mask the whole column "
+                "or convert it upstream."
             ),
         )
 
@@ -324,12 +382,9 @@ def resident_ingest_admits(
     oracle on False, where the same guards then refuse with their typed error."""
     try:
         reject_null_bearing_int(plan, sources, registry, relationship_graph)
-        reject_gated_hash_on_integer(
-            plan,
-            {name: tbl.schema for name, tbl in sources.items()},
-            registry,
-            relationship_graph,
-        )
+        schemas = {name: tbl.schema for name, tbl in sources.items()}
+        reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
+        reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
     except ExecutionError:
         return False
     return True
@@ -355,9 +410,9 @@ def run_chunk_ingest_guards(
     for name, tbl in sources.items():
         refuse_duplicate_field_names(name, tbl.schema.names)
     reject_null_bearing_int(plan, sources, registry, relationship_graph)
-    reject_gated_hash_on_integer(
-        plan, {name: tbl.schema for name, tbl in sources.items()}, registry, relationship_graph
-    )
+    schemas = {name: tbl.schema for name, tbl in sources.items()}
+    reject_gated_hash_on_integer(plan, schemas, registry, relationship_graph)
+    reject_gated_categorical_source_type(plan, schemas, registry, relationship_graph)
 
 
 __all__ = [
@@ -371,6 +426,7 @@ __all__ = [
     "refuse_undeclared_loader_tables",
     "refused_per_chunk",
     "refusing_source_loader",
+    "reject_gated_categorical_source_type",
     "reject_gated_hash_on_integer",
     "reject_null_bearing_int",
     "resident_ingest_admits",

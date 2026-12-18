@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from decoy_engine._arrow_types import TextWidthState, array_chunks, is_text, join_text_parts
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed
 from decoy_engine.execution._row_errors import RowError, RowErrorRecord
 from decoy_engine.execution._strategies import top_code_warning
 from decoy_engine.execution.native._fpe_route import fpe_config_from_params, fpe_residual_warnings
@@ -71,6 +71,10 @@ def assemble_column(
     reconciliation track the oracle's real behavior instead of the
     profiler's.
     """
+    if is_label_typed(strategy):
+        # categorical builds its column in the label type (MASK-VALUE-KEYED S2), so an empty or
+        # all-null column stays `string` and is not reconciled to the pandas round trip.
+        return join_text_parts(parts)
     if strategy not in _TOKENIZING_STRATEGIES and strategy not in _NULL_ON_EMPTY_STRATEGIES:
         # passthrough is value-identity: every pandas-built route writes the column as the source
         # holds it (UF-DOMAIN S1, `table_from_pandas_keeping_source_types`), so the shadow output

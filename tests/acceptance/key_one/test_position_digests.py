@@ -1,37 +1,41 @@
-"""KEY-ONE AT-E6, E7a, E7b, E11: shapes that keep their bytes when the `faker` default flips.
+"""KEY-ONE AT-E6, E7a, E7b, E11: output digests of the faker shapes the S2 slice moved.
 
-The digests in `_digests.py` were recorded on main before E3. Every test here must stay green
-across E3; a red one means the flip changed output it should not touch.
+The digests in `_digests.py` were first recorded on main before E3 and re-recorded for S2, when
+`unique`, `match_source_cardinality`, scale and nested faker children became value-keyed. The
+composite group keeps its position draw and its original digest.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from decoy_engine.config import PipelineConfig
 from decoy_engine.secret_providers import secret_requirements_for_config
 from tests.acceptance.key_one import _digests as d
 
 
-def test_position_mode_k_is_unchanged(tmp_path: Path) -> None:
-    """AT-E6: `deterministic: false` on both rules keeps the position draw, with no secret."""
-    assert d.output_digest(d.position_k_columns(), d.PEOPLE, tmp_path) == d.POSITION_K
+def test_position_mode_on_a_faker_is_refused(tmp_path: Path) -> None:
+    """AT-E6 (S2): `deterministic: false` on a faker outside a group refuses at validation."""
+    with pytest.raises(ValueError, match="faker_requires_value_key"):
+        d.output_digest(d.position_k_columns(), d.PEOPLE, tmp_path)
 
 
-def test_unique_keeps_its_meaning(tmp_path: Path) -> None:
-    """AT-E7a: `unique` with no flag stays a whole-column position draw."""
+def test_unique_is_keyed_one_to_one(tmp_path: Path) -> None:
+    """AT-E7a (S2): `unique` with no flag is value-keyed; the digest is the S2 recording."""
     assert d.output_digest(d.unique_columns(), d.PEOPLE, tmp_path) == d.UNIQUE
 
 
-def test_match_source_cardinality_keeps_its_meaning(tmp_path: Path) -> None:
-    """AT-E7b: `match_source_cardinality` with no flag stays on the seed."""
+def test_match_source_cardinality_is_keyed_one_to_one(tmp_path: Path) -> None:
+    """AT-E7b (S2)."""
     columns = d.cardinality_columns("match_source_cardinality")
     assert d.output_digest(columns, d.PEOPLE, tmp_path) == d.MATCH
 
 
-def test_scale_source_cardinality_keeps_its_meaning(tmp_path: Path) -> None:
-    """AT-E7b: `scale_source_cardinality` with no flag stays on the seed."""
-    columns = d.cardinality_columns("scale_source_cardinality", scale=0.5)
+def test_scale_source_cardinality_is_keyed(tmp_path: Path) -> None:
+    """AT-E7b (S2): scale 2 keeps the keyed draws; scale below 1 refuses a realistic pool."""
+    columns = d.cardinality_columns("scale_source_cardinality", scale=2)
     assert d.output_digest(columns, d.PEOPLE, tmp_path) == d.SCALE
 
 
@@ -40,8 +44,8 @@ def test_composite_group_keeps_the_position_default(tmp_path: Path) -> None:
     assert d.output_digest(d.composite_columns(), d.COMPOSITE_TABLE, tmp_path) == d.COMPOSITE
 
 
-def test_nested_faker_child_keeps_the_position_default(tmp_path: Path) -> None:
-    """AT-E11: a `nested` rule with a `faker` child and no flag is not value-keyed."""
+def test_nested_faker_child_is_value_keyed(tmp_path: Path) -> None:
+    """AT-E11 (S2): a `nested` rule with a `faker` child is value-keyed."""
     assert d.output_digest(d.nested_columns(), d.NESTED_TABLE, tmp_path) == d.NESTED
 
 

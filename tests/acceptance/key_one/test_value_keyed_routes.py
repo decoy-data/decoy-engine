@@ -97,9 +97,8 @@ def test_default_faker_runs_chunked(tmp_path: Path) -> None:
     assert any(r.get("chunked") for r in records), records
 
 
-def test_out_of_core_gate_admits_the_default_and_declines_position(tmp_path: Path) -> None:
-    """AT-E12: the out-of-core gate admits the compiled default rule. A position-mode `faker`
-    rule stays declined there, so the default is what gains the route."""
+def test_out_of_core_gate_admits_the_default(tmp_path: Path) -> None:
+    """AT-E12: the out-of-core gate admits the compiled default rule."""
     write_people(tmp_path)
 
     def gate(columns: list[dict[str, Any]]) -> tuple[bool, str | None]:
@@ -113,8 +112,6 @@ def test_out_of_core_gate_admits_the_default_and_declines_position(tmp_path: Pat
         return out_of_core_admission(shape.plan, registry=s.REGISTRY, graph=shape.graph)
 
     assert gate(k_columns()) == (True, None)
-    declined = gate(k_columns(first_name={"deterministic": False}))
-    assert declined == (False, "out_of_core_faker_pool_unsupported")
 
 
 NAME_POOL = [f"n{i}" for i in range(12)]

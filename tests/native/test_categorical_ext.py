@@ -162,7 +162,9 @@ _DIFF_CASES = [
 @pytest.mark.parametrize("case", _DIFF_CASES, ids=[c[0] for c in _DIFF_CASES])
 def test_native_matches_oracle_values(case) -> None:
     _label, values, categories, weights = case
-    oracle = _oracle(values, categories, weights)
+    # The oracle builds an all-null column in the label type (an Arrow-backed string column), whose
+    # missing cell reads back as pd.NA; the native array reads it back as None. Both mean null.
+    oracle = [None if pd.isna(v) else v for v in _oracle(values, categories, weights)]
     for kname, kernel in _index_kernels():
         out = _native(
             values, categories, weights, mask_key=_Ctx.mask_key, namespace="ns", kernel=kernel

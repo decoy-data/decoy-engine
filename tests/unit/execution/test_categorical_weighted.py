@@ -365,19 +365,20 @@ class TestRunConfigErrorFields:
         assert exc.value.code == "categorical_categories_not_list"
         assert exc.value.strategy == "categorical"
 
-    def test_from_profile_bypasses_not_list_guard(self):
-        """from_profile=True signals the shape is compiler-managed, so a
-        non-list `categories` must NOT trip the not-list guard."""
+    def test_from_profile_does_not_bypass_the_not_list_guard(self):
+        """A masking rule refuses `from_profile` at compile, so the runtime shape check has no
+        exemption for it: a nested child skips the top-level compile check's old reach and
+        must not turn the characters of a string into categories."""
         df = pd.DataFrame({"col": ["v1", "v2", "v3"]})
         handler = CategoricalStrategyHandler()
-        out, _ = handler.run(
-            df.copy(),
-            "col",
-            _seed({"categories": "abc", "from_profile": True}, deterministic=True),
-            _Ctx(),
-        )
-        # No StrategyError raised; the string became a char pool.
-        assert all(v in set("abc") for v in out["col"].tolist())
+        with pytest.raises(StrategyError) as exc:
+            handler.run(
+                df.copy(),
+                "col",
+                _seed({"categories": "abc", "from_profile": True}, deterministic=True),
+                _Ctx(),
+            )
+        assert exc.value.code == "categorical_categories_not_list"
 
     def test_absent_categories_raises_requires(self):
         """No categories key at all -> fail closed. Pins the empty-list

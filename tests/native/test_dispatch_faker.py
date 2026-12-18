@@ -213,20 +213,12 @@ def test_non_c1_faker_variant_stays_on_oracle(columns: list[dict]) -> None:
 
 
 @_NEEDS_COMPANION
-@pytest.mark.parametrize(
-    "column",
-    [
-        pytest.param(_faker_column(deterministic=False), id="non_deterministic"),
-        pytest.param(_faker_column(deterministic=None), id="deterministic_omitted"),
-    ],
-)
-def test_non_deterministic_reuse_faker_is_admitted_as_the_position_keyed_variant(
-    column: dict,
-) -> None:
-    # C5b-ii: the non-deterministic REUSE variant with an explicit pool_size and an allowlisted
-    # provider runs on the chunked native pool route, keyed on position, not source value.
+def test_a_faker_with_no_deterministic_flag_is_admitted_as_the_value_keyed_variant() -> None:
+    # An omitted flag is the value-keyed default (a written `deterministic: false` is refused at
+    # validation), so the REUSE faker with an explicit pool_size and an allowlisted provider runs
+    # on the chunked native pool route, keyed on the source value.
     decision = plan_native_route(
-        _config(column),
+        _config(_faker_column(deterministic=None)),
         _profile("FIRST"),
         table="t",
         engine_version=_ENGINE_VERSION,
@@ -368,7 +360,7 @@ def test_one_non_c1_faker_column_reroutes_whole_table_not_just_that_column() -> 
     # on_oracle for why this does not exercise the full chunked oracle fallback).
     config = _config(
         _faker_column("FIRST"),
-        _faker_column("LAST", provider="person_dob", deterministic=False, namespace="ns_l"),
+        _faker_column("LAST", cardinality_mode="unique", namespace="ns_l"),
     )
     decision = plan_native_route(
         config,
@@ -483,31 +475,6 @@ def test_reversed_table_order_still_hits_warm_cache() -> None:
 
 
 @_NEEDS_COMPANION
-def test_distinct_namespaces_build_distinct_pools() -> None:
-    # Position draws (`deterministic: False`) have no key to separate columns with, so each
-    # namespace keeps its own pool. Value-keyed columns share one pool: see the next test.
-    config = _config(
-        _faker_column("FIRST", namespace="ns_a", deterministic=False),
-        _faker_column("LAST", provider="person_first_name", namespace="ns_b", deterministic=False),
-    )
-    source = pa.table(
-        {
-            "FIRST": pa.array(["a", "b", "c"], type=pa.string()),
-            "LAST": pa.array(["a", "b", "c"], type=pa.string()),
-        }
-    )
-    cache = PoolCache()
-    result, _ = _run_native(config, source, batch_size=2, pool_cache=cache)
-    assert cache.stats().entries == 2
-    # Same provider + source values, different namespace -> different pool
-    # -> the two columns need not (and, with a shared provider vocabulary
-    # this small, typically do not) sample identically.
-    first_vals = result.column("FIRST").to_pylist()
-    last_vals = result.column("LAST").to_pylist()
-    assert first_vals != last_vals
-
-
-@_NEEDS_COMPANION
 def test_value_keyed_distinct_namespaces_share_one_pool_but_select_independently() -> None:
     # KEY-ONE E3: a value-keyed faker builds its pool without its namespace, so two namespaces
     # over the same provider cost one build; the namespace still keys the pick, so the columns
@@ -557,14 +524,8 @@ def test_forced_eviction_still_rebuilds_value_identical_pool() -> None:
     # re-consult for FIRST's identity must rebuild it, byte-identically
     # (deterministic build), not silently reuse LAST's evicted slot.
     config = _config(
-        _faker_column("FIRST", namespace="ns_a", pool_size=300, deterministic=False),
-        _faker_column(
-            "LAST",
-            provider="person_first_name",
-            namespace="ns_b",
-            pool_size=300,
-            deterministic=False,
-        ),
+        _faker_column("FIRST", namespace="ns_a", pool_size=300),
+        _faker_column("LAST", provider="person_last_name", namespace="ns_b", pool_size=300),
     )
     source = pa.table(
         {

@@ -14,6 +14,7 @@ fails on a module that imports a jsonpath-ng parser.
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -84,11 +85,14 @@ class TargetPath:
         return found
 
 
+def _child(value: Any, keys: tuple[str | int, ...], key: str | int) -> Match:
+    """The member of `value` at `key`, with `key` appended to the path that reached `value`."""
+    return Match(value[key], MatchPath((*keys, key)))
+
+
 def _step(segment: Segment, match: Match) -> list[Match]:
     value, keys = match.value, match.full_path.keys
-
-    def at(key: str | int) -> Match:
-        return Match(value[key], MatchPath((*keys, key)))
+    at = functools.partial(_child, value, keys)
 
     if segment.kind == "name":
         return [at(segment.value)] if isinstance(value, dict) and segment.value in value else []

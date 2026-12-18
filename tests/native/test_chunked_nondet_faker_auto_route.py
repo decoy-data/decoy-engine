@@ -1,11 +1,10 @@
-"""C5b-ii auto-router regression (plan tests 10 and 10b).
+"""C5b-ii auto-router regression (plan tests 10 and 10b), now for the value-keyed faker.
 
-`auto_chunk` is a transparent optimization, so a non-deterministic Faker job must succeed and
-equal the forced whole-frame run of the identical config for every source dtype, with the
-namespace configured and unset. A string or numeric source runs the native leg; a null-typed
-source runs its Faker column on the oracle beside the native passthrough column. The multi-table split reclassifies each table through the single-table
-planner, so an above-threshold Faker table inside a split run now runs chunked and must equal
-its whole-frame run, with the default namespace of ITS table and the row offset restarting at 0.
+`auto_chunk` is a transparent optimization, so a faker job must succeed and equal the forced
+whole-frame run of the identical config for every source dtype, with the namespace configured
+and unset. The multi-table split reclassifies each table through the single-table planner; a
+below-threshold faker table keeps the full-frame group. The position-keyed cases (native versus
+oracle leg evidence and frozen position values) were removed with the lane in MASK-VALUE-KEYED S2.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import run_pipeline
-from decoy_engine.contracts.column_shape import NO_SOURCES
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -27,15 +25,25 @@ from tests.native._chunked_entry_support import (
     key_provider,
 )
 from tests.native._chunked_faker_support import (
-    default_namespace,
-    expected_values,
     make_config,
-    nd_faker,
     passthrough,
 )
 
 _ROWS = 10
 _STRINGS = ["a", "b", None, "a", "b", "c", "a", "b", "c", "a"]
+
+
+def _keyed_faker(name: str = "f", *, namespace: str | None = None) -> dict[str, Any]:
+    """The default faker rule: value-keyed, no `deterministic` key written."""
+    col: dict[str, Any] = {
+        "name": name,
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "pool_size": 400,
+    }
+    if namespace is not None:
+        col["namespace"] = namespace
+    return col
 
 
 def _source(kind: str) -> pa.Table:
@@ -49,7 +57,7 @@ def _source(kind: str) -> pa.Table:
 
 
 def _config(kind: str, tmp_path: Path, namespace: str | None) -> dict[str, Any]:
-    cfg = make_config([nd_faker(namespace=namespace), passthrough("p")])
+    cfg = make_config([_keyed_faker(namespace=namespace), passthrough("p")])
     path = str(tmp_path / f"{kind}.parquet")
     pq.write_table(_source(kind), path)
     cfg["sources"][TABLE] = {"type": "file", "format": "parquet", "path": path}
@@ -67,11 +75,6 @@ def _run(cfg: dict[str, Any], kind: str, **kw: Any) -> Any:
     )
 
 
-def _f_evidence(result: Any) -> dict[str, Any]:
-    route = result.quality_metrics["chunked_route"]
-    return {c["column"]: c for c in route["columns"]}["f"]
-
-
 @NEEDS_COMPANION
 @pytest.mark.parametrize("namespace", [None, "ns_f"], ids=["none", "configured"])
 @pytest.mark.parametrize("kind", ["string", "int64", "float64", "null"])
@@ -87,30 +90,10 @@ def test_the_auto_routed_job_succeeds_and_equals_the_full_frame_run(
     assert a.schema.names == f.schema.names
     assert a.column("f").to_pylist() == f.column("f").to_pylist()
     assert a.column("p").to_pylist() == f.column("p").to_pylist()
-    if kind != "null":  # an all-null source keeps its null type on the whole-frame route
-        assert a.schema.field("f").type == f.schema.field("f").type == pa.string()
-    else:
-        assert a.schema.field("f").type == pa.string()
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("kind", ["string", "int64", "float64", "null"])
-def test_string_and_numeric_run_the_native_leg_and_every_other_source_runs_the_oracle_leg(
-    kind: str, tmp_path: Path
-) -> None:
-    auto = _run(_config(kind, tmp_path, None), kind, auto_chunk_threshold_rows=3, chunk_size_rows=4)
-    route = auto.quality_metrics["chunked_route"]
-    evidence = _f_evidence(auto)
+    # The value-keyed lane keeps the type of the whole-frame run, a null type included.
+    assert a.schema.field("f").type == f.schema.field("f").type
     if kind != "null":
-        assert route["native_admitted"] is True
-        assert evidence["planned_backend"] == evidence["executed_backend"] == "rust_companion"
-    else:
-        # `p` is native, so the table runs mixed: only the null-typed Faker column takes the oracle.
-        assert route["native_admitted"] is True
-        # The null-typed column takes the whole-frame oracle leg; its draw ran the compiled index
-        # kernel, so the work site is `rust_pool_select`.
-        assert evidence["executed_backend"] == "rust_pool_select"
-        assert [r["column"] for r in route["decline_records"]] == ["f"]
+        assert a.schema.field("f").type == pa.string()
 
 
 # ---------------------------------------------------------------------------
@@ -131,41 +114,10 @@ def _split_job(tmp_path: Path, *, a_rows: int) -> tuple[dict[str, Any], dict[str
     return mt.build_job(
         tmp_path,
         {
-            "tbl_a": ([nd_faker("f"), support.hash_col("h", "ha")], a_table),
+            "tbl_a": ([_keyed_faker("f"), support.hash_col("h", "ha")], a_table),
             "tbl_b": (mt.std_columns("b_ns"), mt.string_table(mt.BIG, "b")),
         },
     )
-
-
-@NEEDS_COMPANION
-def test_an_above_threshold_faker_table_in_a_split_run_goes_chunked_and_equals_whole_frame(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.unit.execution import _multi_table_support as mt
-
-    cfg, sources = _split_job(tmp_path, a_rows=mt.BIG)
-    calls = mt.spy_split(monkeypatch)
-    got = run_pipeline(cfg, sources=sources, **mt.kw())
-    off = run_pipeline(cfg, sources=sources, **mt.kw(**mt.off_kw()))
-    assert len(calls) == 1
-    assert set(mt.dispatched_tables(got)) == {"tbl_a", "tbl_b"}
-    route_a = mt.route_of(got, "tbl_a")
-    assert route_a is not None and route_a["native_admitted"] is True
-    faker_a = next(c for c in route_a["columns"] if c["column"] == "f")
-    assert faker_a["executed_backend"] == "rust_companion"
-    # Per-table equality with the forced whole-frame run.
-    for name in ("tbl_a", "tbl_b"):
-        assert got.outputs[name].equals(off.outputs[name]), name
-    # A's default namespace uses table A, and the offset restarts at 0 for it.
-    values = got.outputs["tbl_a"].column("f").to_pylist()
-    assert values == expected_values(
-        range(len(values)),
-        config=cfg,
-        namespace=None,
-        table="tbl_a",
-        job_seed=_job_seed(cfg),
-    )
-    assert default_namespace("tbl_a", "f") != default_namespace("tbl_b", "f")
 
 
 def test_a_below_threshold_faker_table_keeps_the_full_frame_group_unchanged(
@@ -183,13 +135,3 @@ def test_a_below_threshold_faker_table_keeps_the_full_frame_group_unchanged(
     # split-off run only in that metadata.
     assert got.outputs["tbl_a"].equals(off.outputs["tbl_a"], check_metadata=True)
     assert got.outputs["tbl_b"].equals(off.outputs["tbl_b"])
-
-
-def _job_seed(cfg: dict[str, Any]) -> bytes:
-    from decoy_engine.plan import compile_plan
-    from decoy_engine.profile import profile_source
-
-    plan = compile_plan(
-        cfg, profile_source(cfg, seed=42), decoy_engine_version=ENGINE_VERSION, sources=NO_SOURCES
-    )
-    return plan.seed_envelope.job_seed

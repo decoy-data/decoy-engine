@@ -840,3 +840,225 @@ class TestChunkAndSplitDeclineForPostValidation:
         cfg, src = _hash_config(tmp_path, ["a@x.com", "b@x.com", "c@x.com"])
         r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
         assert "declared_route_refusals" not in r.quality_metrics["execution"]
+
+
+# --------------------------------------------------------------------------
+# MASK-VALUE-KEYED S2: the unique and match verdicts read delivered pairs only
+# --------------------------------------------------------------------------
+
+_SET_MODES = ["unique", "match_source_cardinality"]
+
+
+@pytest.fixture
+def verdicts(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Every `mode_verdict` result of the run, so a test can tell an evaluated verdict from a skip."""
+    from decoy_engine.validation.post._checks import _cardinality
+
+    seen: list[Any] = []
+    real = _cardinality.mode_verdict
+
+    def spy(*args: Any) -> Any:
+        verdict = real(*args)
+        seen.append(tuple(verdict))
+        return verdict
+
+    monkeypatch.setattr(_cardinality, "mode_verdict", spy)
+    return seen
+
+
+def _warning_codes(result: ExecutionResult) -> list[str]:
+    warns = result.quality_metrics["quality_summary"]["quality_warnings"]
+    return [w["code"] if isinstance(w, dict) else w.code for w in warns]
+
+
+def _set_level_job(
+    tmp_path: Path,
+    mode: str,
+    *,
+    names: list[str],
+    extra: dict[str, list[Any]] | None = None,
+    columns: list[dict[str, Any]] | None = None,
+    **top: Any,
+) -> tuple[dict[str, Any], dict[str, pa.Table]]:
+    """One table with a scalar faker `name` in `mode` (pool of 50, so capacity is never the issue)."""
+    data: dict[str, Any] = {"name": pa.array(names, type=pa.string())}
+    for col, values in (extra or {}).items():
+        data[col] = pa.array(values, type=pa.string())
+    src = pa.table(data)
+    path = tmp_path / "t.parquet"
+    pq.write_table(src, path)
+    faker = {
+        "name": "name",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "namespace": "ns",
+        "pool_size": 50,
+        "cardinality_mode": mode,
+    }
+    raw = {
+        "version": 2,
+        "global_settings": {"seed": 7},
+        "sources": {"t": {"type": "file", "path": str(path), "format": "parquet"}},
+        "targets": {
+            "t": {"type": "file", "path": str(tmp_path / "o.parquet"), "format": "parquet"}
+        },
+        "tables": [{"name": "t", "columns": [faker, *(columns or [])]}],
+        **top,
+    }
+    return _validated(raw), {"t": src}
+
+
+def _later_writer(tmp_path: Path, delivered: str | None) -> list[dict[str, Any]]:
+    """A joint_mask after the faker that rewrites `name` from a one-row reference table."""
+    ref = tmp_path / "ref.parquet"
+    pq.write_table(
+        pa.table({"id": pa.array([1], pa.int64()), "extra": ["R"], "name": [delivered]}), ref
+    )
+    joint = {
+        "name": "extra",
+        "strategy": "joint_mask",
+        "provider_config": {
+            "key_by": "k",
+            "columns": ["extra", "name"],
+            "reference": f"customer:{ref}",
+        },
+    }
+    return [{"name": "k", "strategy": "passthrough"}, joint]
+
+
+class TestKeyedModeVerdicts:
+    @pytest.mark.parametrize("mode", _SET_MODES)
+    def test_a_quarantined_row_leaves_a_one_to_one_delivery_evaluated(
+        self, tmp_path: Path, mode: str, verdicts: list[Any]
+    ) -> None:
+        # Two distinct sources, a sibling validator quarantines the first row. The scan counts the
+        # surviving row only: one source, one output, one pair, no null.
+        cfg, src = _set_level_job(
+            tmp_path,
+            mode,
+            names=["alice", "bob"],
+            extra={"cc": ["4532015112830367", "4111111111111111"]},
+            columns=[{"name": "cc", "strategy": "passthrough"}],
+            validators=[{"name": "luhn", "columns": {"t": ["cc"]}}],
+            quarantine={
+                "enabled": True,
+                "output_path": str(tmp_path / "q.jsonl"),
+                "triggers": ["validation_fail"],
+            },
+        )
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        assert r.quality_metrics["quarantine"]["total_quarantined"] == 1
+        assert r.outputs["t"].num_rows == 1
+        assert r.quality_metrics["quality_summary"]["failed_checks"] == ()
+        assert verdicts == [(1, 1, 1, 0)]
+        codes = _warning_codes(r)
+        assert "cardinality_not_checked" not in codes
+        assert "cardinality_match_deviation" not in codes
+
+    @pytest.mark.parametrize("mode", _SET_MODES)
+    def test_a_second_writer_that_merges_two_outputs_is_caught(
+        self, tmp_path: Path, mode: str, verdicts: list[Any]
+    ) -> None:
+        # Two distinct sources both survive and a second writer of the same column (a joint_mask)
+        # leaves one value in both rows, so the faker delivers one output for two sources.
+        # unique fails the job with counts (2, 1, 2, 0), and match gives its warning.
+        extra_cols = _later_writer(tmp_path, "SAME")
+        cfg, src = _set_level_job(
+            tmp_path,
+            mode,
+            names=["alice", "bob"],
+            extra={"k": ["k1", "k2"], "extra": ["x1", "x2"]},
+            columns=extra_cols,
+        )
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        delivered = r.outputs["t"].column("name").to_pylist()
+        assert len(delivered) == 2 and len(set(delivered)) == 1
+        assert verdicts == [(2, 1, 2, 0)]
+        failed = r.quality_metrics["quality_summary"]["failed_checks"]
+        if mode == "unique":
+            assert "cardinality" in failed
+        else:
+            assert "cardinality" not in failed
+            assert "cardinality_match_deviation" in _warning_codes(r)
+
+    @pytest.mark.parametrize("mode", _SET_MODES)
+    def test_a_second_writer_that_nulls_the_column_is_caught(
+        self, tmp_path: Path, mode: str, verdicts: list[Any]
+    ) -> None:
+        extra_cols = _later_writer(tmp_path, None)
+        cfg, src = _set_level_job(
+            tmp_path,
+            mode,
+            names=["alice", "bob"],
+            extra={"k": ["k1", "k2"], "extra": ["x1", "x2"]},
+            columns=extra_cols,
+        )
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        assert r.outputs["t"].column("name").to_pylist() == [None, None]
+        assert verdicts == [(2, 0, 2, 2)]
+        failed = r.quality_metrics["quality_summary"]["failed_checks"]
+        assert ("cardinality" in failed) == (mode == "unique")
+
+    @pytest.mark.parametrize("mode", _SET_MODES)
+    def test_a_when_gated_rule_is_reported_not_checked_and_the_job_passes(
+        self, tmp_path: Path, mode: str, verdicts: list[Any]
+    ) -> None:
+        # The rule masks only the gated rows. The passthrough rows repeat one value, so a verdict
+        # over every row would count that repeat. The column gets the not-checked warning instead.
+        cfg, src = _set_level_job(
+            tmp_path,
+            mode,
+            names=["alice", "bob", "dup", "dup"],
+            extra={"gate": ["x", "x", "y", "y"]},
+            columns=[{"name": "gate", "strategy": "passthrough"}],
+        )
+        cfg["tables"][0]["columns"][0]["when"] = "gate == 'x'"
+        r = run_pipeline(cfg, sources=src, engine_version=_ENGINE_VERSION, post_validation=True)
+        assert r.outputs["t"].column("name").to_pylist()[2:] == ["dup", "dup"]
+        assert verdicts == []
+        assert "cardinality_not_checked" in _warning_codes(r)
+        # The untouched rows keep their source value, which the leakage scan reports on its own.
+        assert "cardinality" not in r.quality_metrics["quality_summary"]["failed_checks"]
+
+    def test_a_nested_unique_child_gets_no_mode_verdict_and_equal_documents_pass(
+        self, tmp_path: Path, verdicts: list[Any]
+    ) -> None:
+        doc = '{"items": [{"n": "a1"}, {"n": "b2"}], "keep": "K"}'
+        src = pa.table({"payload": pa.array([doc, doc], type=pa.string())})
+        path = tmp_path / "t.parquet"
+        pq.write_table(src, path)
+        rule = {"target": "$.items[*].n", "strategy": "faker"}
+        raw = {
+            "version": 2,
+            "global_settings": {"seed": 7},
+            "sources": {"t": {"type": "file", "path": str(path), "format": "parquet"}},
+            "targets": {
+                "t": {"type": "file", "path": str(tmp_path / "o.parquet"), "format": "parquet"}
+            },
+            "tables": [
+                {
+                    "name": "t",
+                    "columns": [
+                        {
+                            "name": "payload",
+                            "strategy": "nested",
+                            "namespace": "payload",
+                            "provider": "person_first_name",
+                            "cardinality_mode": "unique",
+                            "pool_size": 50,
+                            "provider_config": {"rules": [rule]},
+                        }
+                    ],
+                }
+            ],
+        }
+        r = run_pipeline(
+            _validated(raw),
+            sources={"t": src},
+            engine_version=_ENGINE_VERSION,
+            post_validation=True,
+        )
+        assert verdicts == []
+        assert r.quality_metrics["quality_summary"]["failed_checks"] == ()
+        cells = r.outputs["t"].column("payload").to_pylist()
+        assert cells[0] == cells[1]

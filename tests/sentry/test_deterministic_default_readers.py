@@ -27,7 +27,6 @@ ALLOWED: dict[str, str] = {
     "execution/native/_faker_positional_admission.py": "reads the validated dump to admit the native positional faker lane",
     "execution/native/_operator_config_rejections.py": "reads the validated dump for the native determinism gate",
     "execution/pipeline/_sample.py": "reads the validated dump to decide exact sampling",
-    "generation/pool/_validate.py": "reads the validated dump to validate pool cardinality",
     "plan/_seed_envelope.py": "reads the validated dump to build the column seed",
     "plan/_serialize.py": "reads a stored plan back, not a config",
     "providers_v2/identifiers/_validate.py": "reads the validated dump for the namespace check",

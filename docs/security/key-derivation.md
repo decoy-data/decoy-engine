@@ -48,7 +48,9 @@ relationship binding outranks that default (`build_namespace_registry`).
 Position-keyed draws still use the job seed. These are `deterministic: false`, the
 `unique`, `match_source_cardinality` and `scale_source_cardinality` modes, `faker`
 columns in a `coherent_with` group, `nested` children, and all generation. A `faker`
-rule with `deterministic: false` needs no secret.
+rule with `deterministic: false` needs no secret, unless it also sets
+`allow_collisions: true` or `vault: true`. `allow_collisions: true` draws by value, so it
+needs the mask secret. `vault: true` needs the mask secret on its own.
 
 ### The seed note
 

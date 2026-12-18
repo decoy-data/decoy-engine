@@ -524,11 +524,11 @@ class TestForeignKeys:
     @pytest.mark.parametrize(
         "provider", ["person_first_name", "uuid", "random_int_range", "random_choice"]
     )
-    @pytest.mark.parametrize("deterministic", [False, True])
+    @pytest.mark.parametrize("deterministic", [True])
     def test_fk_compile_outcome_matches_the_pool_provider(
         self, provider: str, deterministic: bool, tmp_path: Path
     ) -> None:
-        """A positional key is refused, and a deterministic one compiles, exactly as for a pool."""
+        """A value-keyed key compiles, exactly as for a pool."""
         from decoy_engine.contracts.column_shape import NO_SOURCES
         from decoy_engine.plan import compile_plan
         from decoy_engine.profile import profile_source
@@ -663,7 +663,7 @@ class TestChunkedRouting:
             **kw,
         ).outputs[TABLE]
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(
         ("provider", "config", "arrow"),
         [
@@ -818,7 +818,7 @@ class TestRelationshipRoutes:
         ("provider", "config", "deterministic"),
         [
             ("uuid", {}, True),
-            ("random_int_range", {"min": 1, "max": 9}, False),
+            ("random_int_range", {"min": 1, "max": 9}, True),
             ("random_choice", CHOICE_KW, True),
         ],
     )
@@ -854,15 +854,12 @@ class TestRelationshipRoutes:
         assert all(UUID_V4.match(v) for v in parent_ids) and len(set(parent_ids)) == self.N
         assert child_pids == [parent_ids[i % self.N] for i in range(self.N * 2)]
 
-    def test_forced_out_of_core_refuses_a_non_deterministic_computed_column(
+    def test_a_non_deterministic_computed_column_is_refused_at_validation(
         self, tmp_path: Path
     ) -> None:
-        from decoy_engine import ConfigError
-
         column = {"name": "f", "strategy": "faker", "provider": "uuid", "deterministic": False}
-        cfg = self._config(tmp_path, key_provider_name=None, column=column)
-        with pytest.raises(ConfigError, match="out_of_core_faker_pool_unsupported"):
-            self._run(cfg, execution_mode="out_of_core")
+        with pytest.raises(ValueError, match="faker_requires_value_key"):
+            self._config(tmp_path, key_provider_name=None, column=column)
 
 
 class TestKeyedFloatAndNaiveSources:

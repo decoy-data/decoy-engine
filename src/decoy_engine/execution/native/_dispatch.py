@@ -63,7 +63,7 @@ from decoy_engine.execution.native._faker_deterministic_admission import (
     deterministic_faker_decline,
     faker_provider_allowlisted,
     faker_source_decline,
-    is_effective_deterministic_faker_column,
+    is_keyed_reuse_faker_column,
 )
 from decoy_engine.execution.native._faker_positional_admission import chunked_positional_column
 from decoy_engine.execution.native._fpe_ext import load_compiled_fpe_kernel
@@ -470,7 +470,7 @@ def plan_native_route(
                     source_refusal: Decline | None = Decline.FAKER_SOURCE_NOT_STRING
                 elif chunked_positional_column(config, table, node.strategy, node.column):
                     source_refusal = faker_source_decline(ftype, "positional")
-                elif is_effective_deterministic_faker_column(config, table, node.column):
+                elif is_keyed_reuse_faker_column(config, table, node.column):
                     # C5c-ii: deterministic Faker over bool/int/uint keys from the source value,
                     # so it admits only when the chunked stream guarantees the schema AND the
                     # schema's metadata is in the closed allowlist (so the oracle's pandas

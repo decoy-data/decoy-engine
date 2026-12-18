@@ -64,7 +64,7 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
     DrawSite(
         draw_site_id="mask.categorical_deterministic",
         family="source_keyed_hmac",
-        call_site="execution/_strategies/_categorical.py::CategoricalStrategyHandler.run#1",
+        call_site="execution/_strategies/_categorical.py::keyed_categorical_picks#1",
         entropy_root="mask_key",
         seed_derivation=(
             "derive_index(ctx.mask_key, plan.namespace, _canonicalize_source(value), "
@@ -79,13 +79,10 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         config_fingerprint_source="namespace_registry(namespace)+categories+weights",
         provider_version=_V6,
         notes=(
-            "Deterministic mode. Out-of-core path reuses the same derive_index over the "
-            "plan category pool (execution/out_of_core/_mask_group_b.py:336)."
+            "Deterministic mode. Both routes call keyed_categorical_picks: the full-frame handler "
+            "and the out-of-core adapter (execution/out_of_core/_mask_group_b.py::categorical_array)."
         ),
-        mirror_call_sites=(
-            "execution/out_of_core/_mask_group_b.py::categorical_array#1",
-            "execution/out_of_core/_mask_group_b.py::categorical_array#2",
-        ),
+        mirror_call_sites=("execution/_strategies/_categorical.py::keyed_categorical_picks#2",),
     ),
     DrawSite(
         draw_site_id="mask.categorical_nondeterministic",

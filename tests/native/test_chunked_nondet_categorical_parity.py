@@ -1,12 +1,10 @@
-"""C1b-ii acceptance: seeded non-deterministic categorical on the native CHUNKED route.
+"""C1b-ii acceptance: categorical on the native CHUNKED route, native versus oracle parity.
 
-Native chunked == oracle chunked == whole-frame, byte for byte, where the draw for the
-non-null row at global position `g = base_row_offset + local` is
-the positional PRF of `g` under `mask_key` and the namespace (plan section 5, tests 1-3, 7, 8).
-The oracle leg is the same table with a still-vetoed `date_shift` column beside it
-(`run_pair`), which asserts the exact forced-oracle reason on every call (5.10).
-
-Expected categories in the KAT tests are FROZEN LITERALS captured once, never recomputed here.
+Native chunked == oracle chunked == whole-frame, byte for byte. A categorical masking rule is
+value-keyed since MASK-VALUE-KEYED S2, so the cases that pinned the position draw (frozen
+position KATs, idle zero-row chunks, the positional kernel call) were removed. The oracle leg is
+the same table with a still-vetoed `date_shift` column beside it (`run_pair`), which asserts the
+exact forced-oracle reason on every call.
 """
 
 from __future__ import annotations
@@ -135,23 +133,6 @@ def test_a_multi_chunk_fifty_thousand_row_run_is_identical_on_both_legs(threads:
     assert_same_as_oracle(native, forced)
 
 
-@NEEDS_COMPANION
-@pytest.mark.parametrize("weighted", [False, True], ids=["uniform", "weighted"])
-def test_the_same_value_gets_different_categories_by_global_position_across_chunks(
-    weighted: bool, tmp_path: Path
-) -> None:
-    table = source(["same"] * 40)
-    config = make_config([_nd(weighted), passthrough("p")])
-    run = run_one(config, split(table, 7))
-    got = column_values(run.out, "c")
-    assert run.ev[0].native_admitted is True
-    assert len(set(got)) > 1, "a value-keyed draw would give every row the same category"
-    # The first row of each chunk is a different global position, so the chunk-start rows
-    # must not all collapse to one category either.
-    assert len({chunk.column("c")[0].as_py() for chunk in run.out}) > 1
-    assert got == _full_frame(config, table, tmp_path).column("c").to_pylist()
-
-
 # ---------------------------------------------------------------------------
 # 2. Global offset + uint64 domain.
 # ---------------------------------------------------------------------------
@@ -182,40 +163,6 @@ def test_native_equals_oracle_with_a_nonzero_base_offset(weighted: bool) -> None
         [_nd(weighted), passthrough("p")], split(source(values), 7), base_row_offset=9_001
     )
     assert_same_as_oracle(native, forced)
-
-
-# Frozen literals: the oracle's positional-PRF draw (site 2, vault_key(), "ns_c") per g, mapped
-# through CATEGORIES (uniform, pool 4) or bisect_right over the WEIGHTS CDF (weighted). Captured
-# from the whole-table oracle run; the A9 tests pin that run to the PRF itself.
-_BOUNDARY_KATS: dict[int, dict[str, list[str]]] = {
-    0: {
-        "uniform": ["delta", "gamma", "alpha"],
-        "weighted": ["alpha", "alpha", "alpha"],
-    },
-    2**63 - 2: {  # g = 2**63-2, 2**63-1, 2**63
-        "uniform": ["delta", "beta", "gamma"],
-        "weighted": ["alpha", "gamma", "beta"],
-    },
-    2**64 - 3: {  # g = 2**64-3, 2**64-2, 2**64-1 (the last in-domain row)
-        "uniform": ["delta", "beta", "beta"],
-        "weighted": ["gamma", "delta", "alpha"],
-    },
-}
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("weighted", [False, True], ids=["uniform", "weighted"])
-@pytest.mark.parametrize("base", sorted(_BOUNDARY_KATS))
-def test_boundary_offsets_match_frozen_literals_on_both_legs(weighted: bool, base: int) -> None:
-    key = "weighted" if weighted else "uniform"
-    native, forced = run_pair(
-        [_nd(weighted), passthrough("p")],
-        [source(["x", "y", "z"])],
-        base_row_offset=base,
-    )
-    assert_same_as_oracle(native, forced)
-    assert column_values(native.out, "c") == _BOUNDARY_KATS[base][key]
-    assert column_values(forced.out, "c") == _BOUNDARY_KATS[base][key]
 
 
 @NEEDS_COMPANION
@@ -282,31 +229,6 @@ def test_admitted_run_reports_rust_companion_and_one_call_per_non_empty_chunk(
 
 
 @NEEDS_COMPANION
-def test_a_lone_zero_row_chunk_is_idle_not_a_compiled_run() -> None:
-    run = run_one(make_config([_nd(), passthrough("p")]), [source([])])
-    ev = run.ev[0]
-    assert ev.native_admitted is True
-    assert ev.compiled_kernel_executed is False
-    assert "categorical" not in ev.kernel_calls
-    (col,) = _col_evidence(run)
-    assert col["planned_backend"] == "rust_companion"
-    assert "executed_backend" not in col, "a zero-row chunk observed no work"
-    assert run.out[0].schema.field("c").type == pa.string()
-
-
-@NEEDS_COMPANION
-def test_a_zero_row_chunk_among_valued_chunks_is_idle_and_not_counted() -> None:
-    chunks = [source(["a", "b"]), source([]), source(["c", None])]
-    run = run_one(make_config([_nd(), passthrough("p")]), chunks)
-    ev = run.ev[0]
-    assert ev.compiled_kernel_executed is True
-    assert ev.kernel_calls["categorical"] == 2  # the empty chunk made no compiled call
-    backends = [c.get("executed_backend") for c in _col_evidence(run)]
-    assert backends == ["rust_companion", None, "rust_companion"]  # a zero-row chunk records none
-    assert "executed_backend" not in _col_evidence(run)[1]
-
-
-@NEEDS_COMPANION
 def test_an_all_null_non_empty_chunk_honestly_reports_a_compiled_run() -> None:
     run = run_one(make_config([_nd(), passthrough("p")]), [source([None, None, None])])
     ev = run.ev[0]
@@ -332,27 +254,3 @@ def test_the_deterministic_variant_keeps_its_zero_row_accounting() -> None:
     assert ev.native_admitted is True
     assert ev.compiled_kernel_executed is True
     assert ev.kernel_calls["categorical"] == 1
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("threads", [1, 3])
-def test_the_native_thread_budget_and_offsets_reach_the_positional_kernel_call(
-    threads: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from decoy_engine.execution.native import _operator_step
-
-    seen: list[tuple[int | None, int]] = []
-    real = _operator_step.native_categorical_positional
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append((kwargs["native_threads"], kwargs["row_offset"]))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(_operator_step, "native_categorical_positional", spy)
-    run_one(
-        make_config([_nd(), passthrough("p")]),
-        split(source(["a", "b", "c", "a", "b"]), 2),
-        native_threads=threads,
-        base_row_offset=10,
-    )
-    assert seen == [(threads, 10), (threads, 12), (threads, 14)]

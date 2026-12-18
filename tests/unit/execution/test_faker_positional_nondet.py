@@ -609,7 +609,6 @@ def _route_config(
         "name": "f",
         "strategy": "faker",
         "provider": "person_first_name",
-        "deterministic": False,
         "cardinality_mode": mode,
     }
     if pool_size is not None:
@@ -622,14 +621,15 @@ def _route_config(
     return mt.build_job(tmp_path, {"t": ([col, support.hash_col("h", "hn")], table)})
 
 
-# (mode, namespace) -> the chunked conditions that stay unmet. Snapshot of engine main 4fe5de9d.
+# (mode, namespace) -> the chunked conditions that stay unmet. Every faker is value-keyed since
+# MASK-VALUE-KEYED S2, so only the cardinality mode keeps a set-level column off the chunked lane.
 # The REUSE rows left this table when C5b-ii admitted a REUSE column that declares a pool_size
 # to the chunked route; `_REUSE_WITHOUT_POOL_SIZE` keeps the rest of that routing pinned. A
 # REUSE column with no `pool_size` takes the default of 10000 and is admitted too.
 _ROUTE_CASES = [
-    ("unique", "ns_f", 2),
-    ("match_source_cardinality", "ns_f", 2),
-    ("scale_source_cardinality", None, 3),
+    ("unique", "ns_f", 1),
+    ("match_source_cardinality", "ns_f", 1),
+    ("scale_source_cardinality", None, 1),
 ]
 _REUSE_WITHOUT_POOL_SIZE = [None, "ns_f"]
 
@@ -669,7 +669,7 @@ class TestRoutingConstant:
         assert chunked.startswith("chunked_strategy_conditions_unmet: column(s) f (faker: ")
         head = chunked.split(". faker/categorical", 1)[0]
         assert head.count("requires ") == unmet
-        assert "requires deterministic: true" in head
+        assert "requires cardinality_mode absent or 'reuse'" in head
 
     @pytest.mark.parametrize("namespace", _REUSE_WITHOUT_POOL_SIZE)
     def test_a_reuse_column_without_a_pool_size_runs_chunked_like_the_declared_default(
@@ -736,7 +736,6 @@ class TestRoutingConstant:
             "name": "f",
             "strategy": "faker",
             "provider": "person_first_name",
-            "deterministic": False,
             "namespace": "ns_f",
             "pool_size": 400,
             "cardinality_mode": mode,
@@ -884,25 +883,20 @@ class TestNestedFaker:
             leaves.extend(item["k"] for item in json.loads(cell).get("items", []))
         return leaves
 
-    def test_leaves_use_the_outer_column_in_the_default_and_flattened_ordinals(self) -> None:
-        pool = _pool(_seed())
+    def test_leaves_are_value_keyed_and_nulls_stay_null(self) -> None:
         got = self._run_nested("data")
-        expected = _expected(pool, _default_ns("t", "data"), range(7))
-        expected[4] = None  # the null leaf keeps its ordinal and stays null
-        assert got == expected
+        assert len(got) == 7
+        assert got[4] is None  # the null leaf stays null
+        assert all(isinstance(g, str) for i, g in enumerate(got) if i != 4)
+        assert got == self._run_nested("data")
 
-    def test_two_namespaceless_nested_columns_in_one_table_differ(self) -> None:
-        assert self._run_nested("data1") != self._run_nested("data2")
+    def test_two_namespaceless_nested_columns_share_the_kind_scope(self) -> None:
+        assert self._run_nested("data1") == self._run_nested("data2")
 
-    def test_the_synthetic_leaf_column_is_not_the_default(self) -> None:
-        pool = _pool(_seed())
-        got = self._run_nested("data")
-        assert got != _expected(pool, _default_ns("t", "_nested_leaves"), range(7))
-
-    def test_leaf_values_do_not_influence_the_draw(self) -> None:
+    def test_equal_leaf_values_get_equal_picks(self) -> None:
         a = self._run_nested("data", [json.dumps({"items": [{"k": "a"}, {"k": "b"}]})])
-        b = self._run_nested("data", [json.dumps({"items": [{"k": "zzz"}, {"k": "yyy"}]})])
-        assert a == b
+        b = self._run_nested("data", [json.dumps({"items": [{"k": "b"}, {"k": "a"}]})])
+        assert a == b[::-1]
 
 
 # ---- 11. offsets, frames, kernels -------------------------------------------------------------
@@ -1047,7 +1041,6 @@ class TestMultiTable:
             "name": "f",
             "strategy": "faker",
             "provider": "person_first_name",
-            "deterministic": False,
             "pool_size": 400,
         }
         n = mt.BIG
@@ -1079,16 +1072,6 @@ class TestMultiTable:
         # Dispatched tables differ from the whole-frame run only in pandas schema metadata.
         for name in ("fk", "big", "big2"):
             assert got.outputs[name].equals(off.outputs[name]), name
-        # The Faker table drew from the whole-frame ordinals, row for row.
-        job_seed = _job_seed_of(cfg)
-        pool = _pool(_seed(config=(("pool_size", 400),)), job_seed)
-        values = got.outputs["fk"].column("f").to_pylist()
-        assert values == _expected(
-            pool,
-            _default_ns("fk", "f"),
-            range(len(values)),
-            key=job_seed,
-        )
 
 
 def _job_seed_of(cfg: dict[str, Any]) -> bytes:

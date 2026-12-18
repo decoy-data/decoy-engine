@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import category_output_type
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
@@ -43,7 +44,9 @@ from decoy_engine.execution.native._categorical_prepared import (
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode as Decline
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+    from decoy_engine.execution.out_of_core._compat import OutOfCoreRejection
     from decoy_engine.plan._types import ColumnSeed
 
 REASON_UNAVAILABLE = reasons.route.INDEX_EXTENSION_UNAVAILABLE
@@ -213,18 +216,18 @@ def native_categorical_array(
     There is no fallback: a kernel fault propagates and aborts the run, so a column never
     ends up half native and half Python. `native_categorical` derives its indices
     unconditionally, so an empty or entirely null slice is answered here without a kernel
-    call; its result is the null-typed array the Python loop yields for the same slice, and
+    call; its result is the label-typed all-null array the Python adapter yields for the same slice, and
     it adds nothing to the column's call count."""
     try:
         n = len(values)
-        if n == 0 or values.null_count == n:
-            return pa.nulls(n)
         prepared = native.decision.prepared
         if prepared is None:  # pragma: no cover - a native decision always carries its artifact
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_CATEGORICAL_UNPREPARED,
                 message="a native categorical column reached the kernel without a prepared pool.",
             )
+        if n == 0 or values.null_count == n:
+            return pa.nulls(n, type=category_output_type(prepared.categories))
         native.decision.native_calls += 1
         return native_categorical(
             values,
@@ -247,7 +250,54 @@ __all__ = [
     "CategoricalColumnDecision",
     "NativeCategorical",
     "TableCategoricalPlan",
+    "categorical_source_admitted",
+    "categorical_source_rejection",
     "decide_table",
     "decline_reason",
     "native_categorical_array",
 ]
+
+
+def categorical_source_admitted(source_type: pa.DataType) -> bool:
+    """The one allowlist of Arrow source types the out-of-core categorical kernel reproduces:
+    string, large_string and the plain signed and unsigned integers. Everything else (a float,
+    whose missing mask pandas reads differently; a dictionary, which can hold a decoded null;
+    decimal, binary, temporal, nested or unknown types) is declined to full-frame."""
+    return bool(
+        pa.types.is_string(source_type)
+        or pa.types.is_large_string(source_type)
+        or pa.types.is_integer(source_type)
+    )
+
+
+def categorical_source_rejection(
+    node: WorkNode,
+    source_types: Mapping[tuple[str, str], pa.DataType] | None,
+    *,
+    deterministic: bool,
+) -> OutOfCoreRejection | None:
+    """Reject a categorical node the out-of-core kernel cannot reproduce; None admits it.
+
+    Non-deterministic categorical is keyed by the row ordinal of the frame the handler sees; the
+    kernel has no such ordinal yet, so only the source-conditioned deterministic path is ported.
+    A source type off the allowlist declines too (a float's missing mask differs from pandas `isna()`;
+    a dictionary can decode to a null), so the job reroutes to full-frame. With `source_types` None the adapter
+    refuses an unadmitted array fail-closed."""
+    from decoy_engine.execution.out_of_core._compat import OutOfCoreRejection
+
+    if not deterministic:
+        return OutOfCoreRejection(
+            "out_of_core_categorical_nondeterministic_unsupported",
+            f"{node.table}.{node.columns}: non-deterministic categorical: "
+            "position-keyed implementation deferred (C1b-iv); only deterministic "
+            "categorical is out-of-core-supported. Falls back to full-frame.",
+        )
+    for column in node.columns if source_types is not None else ():
+        source_type = (source_types or {}).get((node.table, column))
+        if source_type is not None and not categorical_source_admitted(source_type):
+            return OutOfCoreRejection(
+                "out_of_core_strategy_unsupported",
+                f"{node.table}.{column}: out-of-core categorical does not take a "
+                f"{source_type} source; the job reroutes to full-frame, which masks it.",
+            )
+    return None

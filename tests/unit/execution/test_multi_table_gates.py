@@ -507,7 +507,8 @@ def _random_columns(kind: str) -> tuple[list[dict[str, Any]], pa.Table]:
     return [col, base], values
 
 
-@pytest.mark.parametrize("kind", ["categorical", "nested"])
+# A categorical rule is value-keyed since MASK-VALUE-KEYED S2, so only a nested rule is held whole.
+@pytest.mark.parametrize("kind", ["nested"])
 def test_split_vetoed_random_columns_keep_the_full_frame_call(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -628,8 +629,8 @@ def test_veto_sets_report_exactly_their_columns(tmp_path: Path) -> None:
     # Unkeyed shuffle draws from the mask key, so nothing is held whole as unseeded.
     assert pmt.unseeded_random_nodes(plan) == ()
 
-    # The seeded column is held whole by its own veto.
-    assert sorted(pmt.position_keyed_deferred_nodes(plan)) == [("t", "c1", "categorical")]
+    # A categorical rule is value-keyed, so no column is held whole by the position veto.
+    assert sorted(pmt.position_keyed_deferred_nodes(plan)) == []
 
 
 def test_unseeded_strategy_set_matches_the_strategies_that_draw_from_a_fresh_rng() -> None:
@@ -744,7 +745,7 @@ def test_row_errors_still_aggregate_when_the_job_does_not_split(
             "provider_config": {"min_days": -5, "max_days": 5, "date_format": "%Y-%m-%d"},
         }
     ]
-    random_cols, random_table = _random_columns("categorical")
+    random_cols, random_table = _random_columns("nested")
     cfg, sources = mt.build_job(
         tmp_path,
         {"big": (cols, bad), "tiny": (random_cols, random_table.slice(0, mt.SMALL))},

@@ -75,6 +75,11 @@ from decoy_engine._nested_json import (
     nested_children,
     parse_target,
 )
+from decoy_engine.contracts.value_keyed import (
+    CATEGORICAL_DEFAULT_NAMESPACE,
+    default_namespace,
+    is_always_value_keyed,
+)
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies.nested._apply import (
@@ -122,7 +127,9 @@ def run_rule_child(
     saved: nested dispatch can itself run inside another node). Row errors the child records at a
     leaf position are remapped to the outer row, or the job fails when one cannot be placed.
     """
-    temp_df = leaf_frame(LEAF_COLUMN, leaf_values)
+    temp_df = leaf_frame(
+        LEAF_COLUMN, leaf_values, value_keyed=is_always_value_keyed({"strategy": seed.strategy})
+    )
     prior_outer_column = getattr(ctx, "nested_outer_column", "")
     prior_rule_index = getattr(ctx, "nested_rule_index", None)
     object.__setattr__(ctx, "nested_outer_column", column)
@@ -162,6 +169,23 @@ class _Rule:
     seed: ColumnSeed
     expr: Any
     rule_index: int | None
+
+
+def _keyed_child_default_namespace(
+    strategy: str, effective: Any, pool_size: int | None
+) -> str | None:
+    """The scope of a faker or categorical child when neither the rule nor its column names one.
+
+    `pool_size` is the one the child seed carries (the enclosing column's), so the scope names the
+    pool the child really draws from, as a scalar faker with that size does."""
+    if strategy == "categorical":
+        return CATEGORICAL_DEFAULT_NAMESPACE
+    if strategy != "faker" or not effective.provider:
+        return None
+    config = effective.strategy_config if isinstance(effective.strategy_config, dict) else {}
+    return default_namespace(
+        "", {"provider": effective.provider, "provider_config": config, "pool_size": pool_size}
+    )
 
 
 class NestedStrategyHandler:
@@ -255,21 +279,28 @@ class NestedStrategyHandler:
         # class of the strategy it actually runs (e.g. redact ->
         # anonymisation).
         child_seed = ColumnSeed(
-            # A rule may name its own namespace; absent means the column's.
+            # A rule may name its own namespace; absent means the column's, then the kind scope
+            # a top-level rule of the same strategy would get.
             namespace=child.namespace
             if child.index is not None and child.namespace
-            else plan.namespace,
+            else plan.namespace
+            or _keyed_child_default_namespace(child_strategy_name, effective, plan.pool_size),
             strategy=child_strategy_name,
             provider=effective.provider,
             backend_type=plan.backend_type,
             backend_version=plan.backend_version,
             cardinality_mode=effective.cardinality_mode,
-            deterministic=plan.deterministic,
+            # A faker or categorical child draws by source value, as a top-level rule does; the
+            # enclosing column's flag decides any other child.
+            deterministic=is_always_value_keyed({"strategy": child_strategy_name})
+            or plan.deterministic,
             provider_config=child_provider_config,
             coherent_with=plan.coherent_with,
             technique_class=technique_class_for(child_strategy_name),
             when=None,
             ner_model_version=_child_ner_version(plan, child_strategy_name, child_strategy_config),
+            pool_size=plan.pool_size,
+            scale=plan.scale,
         )
         return child_handler, child_seed
 

@@ -16,15 +16,20 @@ from types import ModuleType
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.errors import ConfigError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+from tests._routing_overrides import override_routing
 from tests.parity._d1a_hash_data import chain_plan, column_seed, run_chain
 from tests.parity._d1b2_categorical_data import (
     CATEGORIES,
     EXPECTED_NON_STRING,
+    NS,
     WEIGHTS,
     categorical_seed,
     install_index_companion,
@@ -32,6 +37,7 @@ from tests.parity._d1b2_categorical_data import (
 )
 from tests.parity._kernel_witness import force_companion_unavailable
 from tests.parity.test_phase_d_d1a_hash_baseline import mode_kwargs
+from tests.physical._helpers import build_config
 from tests.unit.execution.test_out_of_core_routing import _fk_ooc_config, _sources
 
 KEY = "out_of_core_categorical"
@@ -159,19 +165,64 @@ def test_every_stage_a_rejection_declines_with_a_value_free_reason(
     assert decision.reason == reason
 
 
-@pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("name", sorted(EXPECTED_NON_STRING))
-def test_a_non_string_source_stays_python_and_reports_its_type(
-    name: str, mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _non_string_config(tmp_path: Path, name: str, column: pa.Array) -> dict[str, Any]:
+    """A hash-keyed parent and child (so the job is out-of-core-eligible) whose parent also
+    carries one categorical column over `column`."""
+    ids = pa.array([f"p{i}" for i in range(len(column))], pa.string())
+    return build_config(
+        tmp_path,
+        {"parent": pa.table({"id": ids, name: column}), "child": pa.table({"parent_id": ids})},
+        [
+            {
+                "name": "parent",
+                "columns": [
+                    {"name": "id", "strategy": "hash", "namespace": "ns"},
+                    {
+                        "name": name,
+                        "strategy": "categorical",
+                        "namespace": NS,
+                        "provider_config": {"categories": list(CATEGORIES[:3])},
+                    },
+                ],
+            },
+            {
+                "name": "child",
+                "columns": [{"name": "parent_id", "strategy": "hash", "namespace": "ns"}],
+            },
+        ],
+        relationships=[
+            {
+                "parent": {"table": "parent", "columns": ["id"]},
+                "children": [{"table": "child", "columns": ["parent_id"]}],
+                "orphan_policy": "preserve",
+                "namespace": "ns",
+            }
+        ],
+    )
+
+
+@pytest.mark.parametrize("name", sorted(non_string_sources()))
+def test_a_non_string_source_falls_back_to_sequential_and_keeps_its_selection(
+    name: str, tmp_path: Path
 ) -> None:
-    install_index_companion(monkeypatch)
     column = non_string_sources()[name]
-    seeds = ((name, categorical_seed(categories=CATEGORIES[:3])),)
-    run = run_chain(pa.table({name: column}), seeds, batch_rows=2, **mode_kwargs(mode, tmp_path))
-    entry = by_column(run)[("t", name)]
-    assert entry["executed_backend"] == PYTHON_SCALAR
-    assert entry["reason"] == f"categorical_source_not_string:{name}:{column.type}"
-    assert run.tables["t"].column(name).to_pylist() == EXPECTED_NON_STRING[name]
+    config = _non_string_config(tmp_path, name, column)
+    sources = {t: pq.read_table(spec["path"]) for t, spec in config["sources"].items()}
+    run = {"engine_version": "0.1.0", "key_provider": THROWAWAY_KEY_PROVIDER}
+    # Forced out-of-core refuses the job with the one reason code.
+    with pytest.raises(ConfigError, match="out_of_core_strategy_unsupported"):
+        run_pipeline(config, sources, execution_mode="out_of_core", **run)
+    # Auto routing, with a threshold that would otherwise choose out-of-core, falls back.
+    full = run_pipeline(config, sources, execution_mode="full_frame", **run)
+    with override_routing(byte_estimate=False):
+        auto = run_pipeline(config, sources, out_of_core_threshold_rows=1, **run)
+    assert auto.quality_metrics["execution"]["execution_mode"] == "sequential"
+    for table_name in ("parent", "child"):
+        assert auto.outputs[table_name].equals(full.outputs[table_name])
+    # An expected sequence fixed ahead of time (key THROWAWAY_KEY_PROVIDER, namespace NS), so a
+    # selection error shared by both routes still fails.
+    assert auto.outputs["parent"].column(name).type == pa.string()
+    assert auto.outputs["parent"].column(name).to_pylist() == EXPECTED_NON_STRING[name]
 
 
 def test_a_large_string_source_is_declined_because_only_string_is_admitted(

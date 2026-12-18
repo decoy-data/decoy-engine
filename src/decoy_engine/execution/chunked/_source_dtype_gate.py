@@ -18,7 +18,7 @@ import pyarrow.types as pat
 from decoy_engine.execution._chunked_carry import read_set
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.execution.native._faker_deterministic_admission import (
-    is_effective_deterministic_faker,
+    is_keyed_reuse_faker_entry,
 )
 from decoy_engine.plan.column_access import has_when
 
@@ -69,7 +69,7 @@ def _config_admits(entry: Mapping[str, Any]) -> bool:
     if strategy == "redact":
         return redact_with_is_string(entry.get("provider_config") or {})
     if strategy == "faker":
-        return is_effective_deterministic_faker(entry)
+        return is_keyed_reuse_faker_entry(entry)
     return True
 
 

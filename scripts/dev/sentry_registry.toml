@@ -40,6 +40,15 @@ id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/execution/_strategies/_categorical.py::keyed_categorical_picks::key", decision = "owner 2026-12-17 MVK-S2-CENSUS: shared keyed pick holds the key" },
+  { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::keyed_slots::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
+  { key = "decoy_engine/signed_evidence/_trust.py::TrustPolicy.lookup::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read in pre-existing main code (F33 signed-evidence verifier, not S2) that the census missed" },
+  { key = "decoy_engine/validation/post/_checks/_cardinality.py::mode_verdict::source_keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: S2 cardinality check takes source keys" },
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::mask_key", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
   { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
@@ -340,6 +349,10 @@ approved_growth = [
 [[sentry]]
 id = "compile-once"
 baseline = "tests/sentry/baselines/compile-once.json"
+approved_growth = [
+  { key = "_guards.py::gated_strategy_candidates::build_work_list", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's work-list read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+  { key = "_guards.py::gated_strategy_candidates::parents_of", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's parents_of read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+]
 
 [[sentry]]
 id = "column-shape-classifier"
@@ -371,6 +384,10 @@ approved_growth = [
 [[sentry]]
 id = "faker-pool-size-one-resolver"
 baseline = "tests/sentry/baselines/faker-pool-size-one-resolver.json"
+
+[[sentry]]
+id = "faker-keyed-pick-one-predicate"
+baseline = "tests/sentry/baselines/faker-keyed-pick-one-predicate.json"
 
 [[sentry]]
 id = "faker-native-allowlist-total"

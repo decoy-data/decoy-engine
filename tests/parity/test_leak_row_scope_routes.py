@@ -29,11 +29,11 @@ from tests.acceptance._f06_support import (
 )
 from tests.native._b8_support import run_one
 from tests.native._chunked_entry_support import TABLE, make_config, passthrough, split
-from tests.native.test_c8_iii_d2_native_positional_when import pos_faker, src
+from tests.native.test_c8_iii_d2_native_positional_when import src
 from tests.parity._d2b_shapes import run_seq, strs
 from tests.parity._d2c_date_shift_data import date_payload_shape, date_shift_seed
-from tests.physical.test_c8_iii_d2_unified_positional_when import nd_faker, two_col, when_on_c
-from tests.physical.test_unified_slice_faker import NEEDS_COMPANION, Case, lane_run
+from tests.physical.test_c8_iii_d2_unified_positional_when import two_col, when_on_c
+from tests.physical.test_unified_slice_faker import NEEDS_COMPANION, Case
 from tests.unit.execution.test_unified_slice_rendered_validation import _runtime
 from tests.unit.execution.when import _write_support as ws
 
@@ -42,6 +42,19 @@ _LEAKAGE_ONLY = {
     "post_validation_skip": [n for n, _ in SCANS if n != "leakage"],
 }
 _GATE = "keep == 'NOPE'"  # selects no row
+
+
+def _keyed_faker(name: str = "c", **extra: Any) -> dict[str, Any]:
+    """A value-keyed faker (a written `deterministic: false` is refused)."""
+    return {
+        "name": name,
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "deterministic": True,
+        "pool_size": 64,
+        "namespace": "ns_f",
+        **extra,
+    }
 
 
 def _scan(plan: Any, outputs: Any, sources: dict[str, pa.Table]) -> Any:
@@ -72,14 +85,15 @@ def _gated_takes_the_value_set_path(summary: Any, column_name: str = "c") -> Non
 
 
 @NEEDS_COMPANION
-@pytest.mark.parametrize("route", ["pandas", "unified"])
-def test_a_gated_faker_with_no_selected_row_takes_the_value_set_path_on_both_full_frame_routes(
-    tmp_path: Path, route: str
+# A `when`-gated faker no longer reaches the unified lane (`when_predicate_not_native`): only the
+# position-keyed faker did, and S2 made it unreachable. The pandas route is the full-frame route.
+def test_a_gated_faker_with_no_selected_row_takes_the_value_set_path_on_the_full_frame_route(
+    tmp_path: Path,
 ) -> None:
     source = two_col(37, lambda _: "k")
-    columns = [nd_faker(), {"name": "keep", "strategy": "passthrough"}]
+    columns = [_keyed_faker(), {"name": "keep", "strategy": "passthrough"}]
     case = Case(tmp_path, source, columns, mutate=when_on_c(_GATE))
-    result = case.run(lane=False) if route == "pandas" else lane_run(case)
+    result = case.run(lane=False)
     assert result.outputs["t"]["c"].equals(source["c"])  # nothing was selected, nothing changed
     plan = ws.plan([("c", ws.seed("faker", when=_GATE))])
     _gated_takes_the_value_set_path(_scan(plan, result, {"t": source}))
@@ -90,7 +104,7 @@ def test_each_native_chunk_result_of_a_gated_faker_takes_the_value_set_path(tmp_
     n = 53
     source = src([None if i % 7 == 3 else f"src_{i % 5}" for i in range(n)], ["k"] * n)
     chunks = split(source, 11)
-    run = run_one(make_config([pos_faker(when=_GATE), passthrough("keep")]), chunks)
+    run = run_one(make_config([_keyed_faker(when=_GATE), passthrough("keep")]), chunks)
     assert run.sink and len(run.sink) == len(chunks)
     plan = ws.plan([("c", ws.seed("faker", when=_GATE))], table=TABLE)
     for result, chunk in zip(run.sink, chunks, strict=True):
@@ -162,7 +176,7 @@ _AGES = ["042", "7", "x", "1000", "5", "12", "0", "9"]
 
 def _quarantine_cfg(tmp_path: Path, *, gated: bool) -> dict[str, Any]:
     path = write_csv(tmp_path / "g.csv", ["id", "name", "age"], [["1", "n", "1"]])
-    name = nd_faker("name", **({"when": "id == 'NOPE'"} if gated else {}))
+    name = _keyed_faker(name="name", **({"when": "id == 'NOPE'"} if gated else {}))
     cols = [
         column("id"),
         name,
