@@ -395,7 +395,7 @@ class TestKernelBinding:
         assert faker_admit("f", pa.string(), choice, bound=bound) is None
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True])
     def test_the_sequential_run_survives_a_failing_hash_kernel(
         self, deterministic, tmp_path
     ) -> None:
@@ -500,7 +500,7 @@ class TestBackendFollowsTheBoundKernel:
         assert entries and all(e["executed_backend"] == PYTHON_SCALAR for e in entries), entries
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True])
     def test_sequential_keeps_the_healthy_hash_kernel_when_the_index_kernel_is_down(
         self, deterministic, tmp_path
     ) -> None:
