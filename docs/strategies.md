@@ -114,7 +114,9 @@ whole-column stream from the job seed.
 
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
-- `namespace`: scopes determinism and joinability. Omitted on a value-keyed rule, it is `<table>.<column>`.
+- `namespace`: scopes determinism and joinability. Omitted on a value-keyed rule, it is
+  `kind/<provider>/<locale>/<pool_size>/<config digest>`, so two columns with the same
+  provider and settings share fakes. Set it to keep a column's fakes apart.
 
 Deterministic `faker` is a keyed many-to-one pick. Each source value selects one
 slot of a fixed pool, so two distinct source values can share one output. With
