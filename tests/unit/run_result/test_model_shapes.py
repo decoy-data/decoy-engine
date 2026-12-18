@@ -48,13 +48,13 @@ def test_the_value_free_kind_set_is_pinned() -> None:
 def test_run_result_samples_live_in_the_corpus_subfolder() -> None:
     root = Path(__file__).resolve().parents[2]
     assert root / "integration" / "compat_corpus" / "run_result" == FIXTURES
-    assert len(list(FIXTURES.glob("run-result-v1*.json"))) == 9
+    assert len(list(FIXTURES.glob("run-result-v1*.json"))) == 10
     assert not (root / "fixtures" / "compat").exists()
 
 
 @pytest.mark.parametrize("version", ["1.5.0", "1.999.0", "0.0.0"])
 def test_registry_version_is_the_strict_reason_registry_shape(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["registry_version"] = version
     assert RunResult.model_validate(doc).producer.registry_version == version
 
@@ -63,7 +63,7 @@ def test_registry_version_is_the_strict_reason_registry_shape(version: str) -> N
     "version", ["1.0", "1.2.3rc1", "1.5.0.post1", "1.5.0\n", "1.5.0+x", "v1.5.0"]
 )
 def test_registry_version_refuses_wider_release_shapes(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["registry_version"] = version
     for model in (RunResult, RunResultRead):
         with pytest.raises(ValidationError):
@@ -128,7 +128,7 @@ def test_write_side_refuses_an_identity_ending_in_a_newline(edit: dict[str, str]
     ],
 )
 def test_released_and_dev_builds_are_versions(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["engine_version"] = version
     for model in (RunResult, RunResultRead):
         assert model.model_validate(doc).producer.engine_version == version
@@ -148,7 +148,7 @@ def test_released_and_dev_builds_are_versions(version: str) -> None:
     ],
 )
 def test_a_version_must_be_canonical_and_epoch_free(version: str) -> None:
-    doc = load("run-result-v1.json")
+    doc = load("run-result-v1-current.json")
     doc["producer"]["engine_version"] = version
     for model in (RunResult, RunResultRead):
         with pytest.raises(ValidationError):

@@ -186,7 +186,7 @@ def _visible(result: Any) -> tuple[str, str]:
 
 def _fpe_backends(result: Any) -> dict[tuple[str, str, str], str]:
     return {
-        (e["table"], e["column"], e["path"]): e["executed_backend"]
+        (e["table"], e["column"], e["path"]): e.get("executed_backend")
         for e in result.quality_metrics.get("sequential_fpe", [])
     }
 
@@ -211,7 +211,7 @@ def test_sequential_route_reports_its_reason_and_its_fpe_backend(
     assert _fpe_backends(result) == {
         ("P", "k", "scalar"): _SEQ_BACKEND,
         ("P", "k", "fk_remap"): _SEQ_BACKEND,
-        ("C", "k", "fk_inherited"): "inherited",
+        ("C", "k", "fk_inherited"): None,
     }
 
 

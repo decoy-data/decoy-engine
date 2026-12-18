@@ -30,7 +30,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_admitted_native_hash_type
-from decoy_engine._run_threads import run_native_threads_budget
+from decoy_engine._run_threads import note_compiled_index_kernel, run_native_threads_budget
 from decoy_engine.determinism import check_pool_size, seed_bytes_to_int
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._capacity import unique_capacity_ok
@@ -146,9 +146,8 @@ def derive_validated_indices(
     pool_size: int,
     kernel: IndexDerivationKernel | None = None,
 ) -> np.ndarray[Any, Any]:
-    """One checked pool index per source value, the batch draw shared by its callers.
-
-    The pool sampler, the faker positional path and windowed_date offsets all draw through here.
+    """One checked pool index per source value: the draw the pool sampler, the faker positional
+    path and windowed_date offsets share.
 
     Uses `kernel` when given, else the compiled kernel when the native companion is present and
     the byte-identical reference otherwise. Without a `kernel` the values must be an Arrow array of
@@ -168,6 +167,7 @@ def derive_validated_indices(
         idx = chosen.derive_index_batch(
             values, mask_key=mask_key, namespace=namespace, pool_size=pool_size, **extra
         )
+        note_compiled_index_kernel(chosen is compiled_index_kernel())
         return validated_index_array(idx, expected_len=len(values), pool_size=pool_size)
     except BaseException:
         del mask_key
@@ -199,6 +199,7 @@ def derive_positional_indices(
         idx = chosen.derive_position_index_batch(
             positions, root=root, namespace=namespace, site=site, pool_size=pool_size, **extra
         )
+        note_compiled_index_kernel(chosen is compiled_index_kernel())
         return validated_index_array(idx, expected_len=len(positions), pool_size=pool_size)
     except BaseException:
         del root

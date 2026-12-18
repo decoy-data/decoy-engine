@@ -779,7 +779,7 @@ def test_seq_fk_key_rule_hash_and_fpe_decide_everything_else_declines(strategy: 
         assert declined == []
     else:
         assert {(e["table"], e["column"]) for e in declined} == {("A", "k"), ("B", "k")}
-        assert {e["executed_backend"] for e in declined} == {"python_scalar"}
+        assert all("executed_backend" not in e for e in declined)
         assert mx.derive_matrix()[(mx.SEQ, strategy, mx.KEY)] == mx.DEDICATED_PYTHON
 
 

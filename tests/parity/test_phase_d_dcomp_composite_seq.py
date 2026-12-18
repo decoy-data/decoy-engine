@@ -441,12 +441,12 @@ def test_cbound_empty_and_all_null_composites_match_the_oracle_with_honest_compu
     # Native provenance: whatever the kernel produced is the marked oracle; nothing else is native.
     assert _emitted(native) == _marked_expectation(shape), name
     paths = {
-        (e["table"], e["column"], e["path"]): e["executed_backend"]
+        (e["table"], e["column"], e["path"]): e.get("executed_backend")
         for e in native.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     }
     if parent.num_rows == 0:
         # An empty parent computed nothing, so it must not claim the companion did.
-        assert {paths[("P", c, "scalar")] for c in ("k", "j")} == {"none"}
+        assert {paths[("P", c, "scalar")] for c in ("k", "j")} == {None}
     if name.startswith("child-") and name != "child-empty":
         # No orphan tuple, so no remap compute is reported.
         assert not [p for p in paths if p[2] == "fk_remap"]

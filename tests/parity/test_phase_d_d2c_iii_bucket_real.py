@@ -106,7 +106,9 @@ def test_an_all_null_column_matches_the_python_handler(kernel_rows: list[int]) -
     oracle, seq = run_full(shape), run_seq(shape)
     _assert_strict(oracle, seq)
     assert kernel_rows == []
-    assert _backends(seq) == {"z": "none"}
+    # No observed row work names no backend (ROA E2).
+    (entry,) = seq.quality_metrics["sequential_bucket_perturb"]
+    assert entry["column"] == "z" and "executed_backend" not in entry
 
 
 def test_unparseable_cells_are_the_same_row_errors_on_both_routes(kernel_rows: list[int]) -> None:

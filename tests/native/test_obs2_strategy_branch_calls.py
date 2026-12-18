@@ -19,6 +19,7 @@ from decoy_engine.execution._chunked_output_sink import OutputEvidenceAccumulato
 from decoy_engine.execution._pipeline_auto_chunk import _without_elapsed
 from decoy_engine.execution.native._chunked_evidence import (
     ColumnPlan,
+    ObservedBackends,
     aggregate_chunked_route_evidence,
     chunk_route_evidence,
 )
@@ -157,6 +158,7 @@ def _chunk(
         strategy_branch_calls=calls,
         columns=[ColumnPlan("c", "redact", "arrow_python")],
         elapsed_ms={},
+        observed=ObservedBackends.empty(),
     )
     return ExecutionResult(
         outputs={},

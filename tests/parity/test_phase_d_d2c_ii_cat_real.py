@@ -130,7 +130,7 @@ def test_an_empty_table_runs_no_kernel_call(kernel_calls: list[int]) -> None:
     assert oracle.outputs["P"].equals(seq.outputs["P"])
     assert kernel_calls == []
     [entry] = seq.quality_metrics["sequential_categorical"]
-    assert entry["executed_backend"] == "none"
+    assert "executed_backend" not in entry  # no observed row work names no backend (ROA E2)
 
 
 @pytest.mark.parametrize("policy", [OrphanPolicy.PRESERVE, OrphanPolicy.REMAP])

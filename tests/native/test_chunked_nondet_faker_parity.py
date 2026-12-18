@@ -472,12 +472,14 @@ def test_a_run_reports_pool_select_per_non_empty_chunk() -> None:
     assert ev.node_routes[0].route == "native_pool"
     evidence = _faker_evidence(run)
     assert [e["planned_backend"] for e in evidence] == ["rust_companion"] * 4
-    assert [e["executed_backend"] for e in evidence] == [
+    # The zero-row chunk ran no kernel, so it carries no backend; the others name the companion.
+    assert [e.get("executed_backend") for e in evidence] == [
         "rust_companion",
-        "arrow_python",
+        None,
         "rust_companion",
         "rust_companion",
     ]
+    assert "executed_backend" not in evidence[1]
 
 
 @NEEDS_COMPANION

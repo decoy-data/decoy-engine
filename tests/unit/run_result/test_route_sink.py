@@ -47,7 +47,7 @@ def test_sink_is_a_safe_ref_not_a_free_string() -> None:
 
 
 def test_an_older_document_without_the_field_reads_with_none() -> None:
-    document = json.loads((CORPUS / "run-result-v1.json").read_text(encoding="utf-8"))
+    document = json.loads((CORPUS / "run-result-v1-current.json").read_text(encoding="utf-8"))
     assert "sink" not in document["route"]
     assert RunResultRead.model_validate(document).route.sink is None
 

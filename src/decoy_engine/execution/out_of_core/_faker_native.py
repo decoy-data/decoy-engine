@@ -50,6 +50,8 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
     PYTHON_SCALAR,
     RUST_POOL_SELECT,
+    Observed,
+    record_observed,
 )
 from decoy_engine.execution.native._provider_class import computed_mask_spec
 from decoy_engine.execution.native._real_type_admission import (
@@ -68,7 +70,6 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
     from decoy_engine.providers_v2 import ProviderRegistry
 
-_NO_BACKEND_RAN = "none"
 _REASON_NO_SELECT_CALLS = reasons.route.NO_NATIVE_KERNEL_CALLS
 
 
@@ -132,8 +133,8 @@ class FakerColumnDecision:
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": self.backend if ran else _NO_BACKEND_RAN,
         }
+        record_observed(entry, Observed.dispatched(self.backend, self.rows) if ran else None)
         if reason is not None:
             entry["reason"] = reason
         return entry

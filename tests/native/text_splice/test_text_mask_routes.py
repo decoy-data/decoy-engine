@@ -52,6 +52,13 @@ TOKEN = "<X>"
 MARK = "~M"
 SENTINEL = "SENTINEL-4f9a"
 ROUTES = ["unified", "chunked", "sequential", "out_of_core"]
+# Every route records the backend its work site saw (sequential and out-of-core included).
+
+
+def seen(_route: str, backend: str) -> str:
+    return backend
+
+
 # Every built-in detector is a redact or passthrough span, so the Arrow entry takes the config.
 REDACT = {
     "detectors": ["email"],
@@ -75,7 +82,7 @@ _COUNTER = itertools.count()
 @dataclass(frozen=True)
 class Outcome:
     values: list[Any]
-    backend: str
+    backend: str | None
     planned: str | None = None
 
 
@@ -105,7 +112,7 @@ def run_unified(tmp_path: Path, batches: list[list[Any]], cfg: dict[str, Any]) -
     [node] = [n for n in nodes.values() if n["operator"] == "native_text_mask"]
     return Outcome(
         result.outputs["t"].column("s").to_pylist(),
-        node["executed_backend"],
+        node.get("executed_backend"),
         node["planned_backend"],
     )
 
@@ -121,7 +128,7 @@ def run_chunked(batches: list[list[Any]], cfg: dict[str, Any]) -> Outcome:
     [column] = [c for c in evidence["columns"] if c["column"] == "s"]
     return Outcome(
         [v for c in run.out for v in c.column("s").to_pylist()],
-        column["executed_backend"],
+        column.get("executed_backend"),
         column["planned_backend"],
     )
 
@@ -135,7 +142,7 @@ def run_sequential(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) ->
         for e in result.quality_metrics[SEQ_TEXT_MASK_DISPOSITION_KEY]
         if e["column"] == "t" and e["path"] == "scalar"
     ]
-    return Outcome(result.outputs["P"].column("t").to_pylist(), entry["executed_backend"])
+    return Outcome(result.outputs["P"].column("t").to_pylist(), entry.get("executed_backend"))
 
 
 def run_ooc(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) -> Outcome:
@@ -146,7 +153,7 @@ def run_ooc(_tmp: Path, batches: list[list[Any]], cfg: dict[str, Any]) -> Outcom
         batch_rows=max(len(b) for b in batches),
     )
     [entry] = [e for e in run.result.quality_metrics[OOC_KEY] if e["column"] == "a"]
-    return Outcome(run.tables["t"].column("a").to_pylist(), entry["executed_backend"])
+    return Outcome(run.tables["t"].column("a").to_pylist(), entry.get("executed_backend"))
 
 
 DRIVERS: dict[str, Callable[..., Outcome]] = {
@@ -202,7 +209,7 @@ def test_passthrough_spans_with_redacted_gaps_keep_the_oracle_bytes(
     cells = ["before a@b.com after", "plain", "", None]
     out = DRIVERS[route](tmp_path, [cells], GAP_REDACT)
     assert out.values == ["<X>a@b.com<X>", "<X>", "", None]
-    assert out.backend == "rust_companion"
+    assert out.backend == seen(route, "rust_companion")
 
 
 # AT-5: the emitted mark and the label together.
@@ -214,11 +221,11 @@ def test_a_real_splice_emits_the_rust_mark_and_labels_rust_companion(
 ) -> None:
     plain = DRIVERS[route](tmp_path, [SPLICED], REDACT)
     assert plain.values == ["mail <X> now", None, "plain"]
-    assert plain.backend == "rust_companion"
+    assert plain.backend == seen(route, "rust_companion")
     mark_the_entry(monkeypatch)
     marked = DRIVERS[route](tmp_path, [SPLICED], REDACT)
     assert marked.values == [f"mail <X>{MARK} now", None, "plain"]  # the Rust output is emitted
-    assert marked.backend == "rust_companion"
+    assert marked.backend == seen(route, "rust_companion")
 
 
 @pytest.mark.parametrize("route", ["unified", "chunked"])
@@ -234,14 +241,14 @@ def test_an_admitted_all_idle_column_reports_arrow_python(
 ) -> None:
     mark_the_entry(monkeypatch)
     out = DRIVERS[route](tmp_path, [batch], REDACT)
-    assert out.backend == "arrow_python"
+    assert out.backend == seen(route, "arrow_python")
     assert not any(MARK in v for v in out.values if v is not None)  # no Rust splice happened
 
 
 @pytest.mark.parametrize("route", ["sequential", "out_of_core", "chunked"])
 def test_a_hybrid_ff1_column_gets_no_splice_credit(route: str, tmp_path: Path) -> None:
     out = DRIVERS[route](tmp_path, [["ssn 123-45-6789 ok", "plain"]], HYBRID_FF1)
-    assert out.backend == "arrow_python"
+    assert out.backend == seen(route, "arrow_python")
     assert out.values[0] != "ssn 123-45-6789 ok"  # the span was encrypted, so the column ran
 
 
@@ -253,7 +260,7 @@ def test_one_spliced_batch_makes_the_column_rust_companion_in_either_order(
     idle, spliced = ["naïve a@b.com", "café"], ["mail a@b.com now", "x@y.org"]
     batches = [idle, spliced] if order == "idle_then_spliced" else [spliced, idle]
     out = DRIVERS[route](tmp_path, batches, REDACT)
-    assert out.backend == "rust_companion"
+    assert out.backend == seen(route, "rust_companion")
     expected = {
         "naïve a@b.com": "naïve <X>",
         "café": "café",

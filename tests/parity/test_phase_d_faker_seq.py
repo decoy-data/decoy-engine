@@ -345,7 +345,7 @@ def test_f6_a_faker_payload_beside_faker_keys_stays_native(monkeypatch: pytest.M
     shape = _faker_key_shape(OrphanPolicy.REMAP)
     result = run_seq(shape)
     entries = result.quality_metrics[SEQ_FAKER_DISPOSITION_KEY]
-    by_path = {(e["column"], e["path"]): e["executed_backend"] for e in entries}
+    by_path = {(e["column"], e["path"]): e.get("executed_backend") for e in entries}
     assert by_path[("p", "scalar")] == "rust_companion"
     assert {e["path"] for e in entries if e["column"] == "k"} == {"fk_key_declined"}
     assert [c.namespace for c in kernel.calls].count("ns_p") == 1
@@ -361,7 +361,7 @@ def test_f8_empty_table_books_zero_calls(monkeypatch: pytest.MonkeyPatch) -> Non
         result = run_seq(payload_shape({"f": (pa.array([], pa.string()), seed)}))
         entry = faker_entry(result, "f")
         assert entry["native_calls"] == 0
-        assert entry["executed_backend"] == "none"
+        assert "executed_backend" not in entry
         assert entry["reason"] == "no_rows_hashed"
     assert [c for c in kernel.calls if c.namespace == NS] == []
 

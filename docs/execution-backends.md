@@ -237,8 +237,28 @@ and `strategy` are `None` for a table-wide cause. `code` is a registered `route`
 exception message. A unified-slice decline also lands under `quality_metrics["unified_slice_decline"]`
 and a chunked-lane decline under `chunked_route.decline_records`. `route_summary(...).executed_backends`
 lists the backends that actually ran (`arrow_python`, `rust_companion`, `rust_pool_select`, `pandas_oracle`); it is
-empty when no lane evidence exists. A split table that ran full frame on the pandas adapter adds
-`pandas_oracle` unless it had no rows.
+empty when no lane evidence exists. Every run that masks on the pandas adapter records `quality_metrics["full_frame_backends"]`:
+one `executed_backend` per masked column, read at the adapter's dispatch point as the node ran. A
+column reports `rust_pool_select` when the compiled index kernel drew for it and `pandas_oracle`
+when the reference derivation did. A node that selected no row (a `when` that matched nothing),
+an empty table and a passthrough column record nothing. The chunked lanes that fall back to the
+oracle (the kill-switch lane and the dispatcher's oracle fallback) fold that evidence per chunk:
+a compiled draw in any chunk wins, the oracle fills only a column no chunk drew for, and a chunk
+that ran nothing adds and erases nothing. A column that ran nothing in every chunk reports no
+executed backend. Generated tables are left out.
+
+### The route label and the native state
+
+`route_summary(...).label` is the route that ran, then the backend that ran in brackets:
+`full_frame (native)`, `chunked (arrow)`, `sequential (mixed)`, `out_of_core (python)`. The route is the
+name the run record uses (`chunked` for any chunked lane). The backend word comes from `backend_mix`:
+`compiled` gives `native`, `arrow` gives `arrow`, `mixed` gives `mixed` and `python` gives `python`. With
+no backend evidence the brackets are left out. If the route changed after dispatch, the label adds the
+planned route and the transition code: `full_frame (python), planned mixed: mixed_runtime_declined`.
+
+`native_applicable` is true when the run recorded a backend (`backend_mix` is not `None`). A sequential or out-of-core run that published no backend for its masked columns reads `(not observed)`: `backend_mix` is `not_observed`, `native_applicable` and `native_state` are `None`; the engine does not yet observe those two lanes.
+`native_state` is the same word as the bracket, or `None`. `--native` still passes when a compiled kernel
+ran, whatever the state.
 
 The codes fall in three families.
 

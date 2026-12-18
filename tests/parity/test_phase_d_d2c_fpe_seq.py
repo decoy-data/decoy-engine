@@ -386,7 +386,7 @@ def test_a_non_hash_strategy_inside_a_remap_scope_returns_to_python_untouched() 
     with run.remap_scope():
         assert run.native_column(ctx, df, "x", "fpe", object()) is None
     assert decision.rows == 0
-    assert run._remap == {} and run.metrics()["sequential_fpe"][0]["executed_backend"] == "none"
+    assert run._remap == {} and "executed_backend" not in run.metrics()["sequential_fpe"][0]
 
 
 def test_a_decision_is_never_consumed_by_another_strategys_handler() -> None:
