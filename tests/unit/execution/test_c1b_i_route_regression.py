@@ -169,7 +169,8 @@ class TestMultiTableStaysWhole:
         assert pmt.unseeded_random_nodes(plan) == ()
         assert pmt.position_keyed_deferred_nodes(plan) == ()
 
-    @pytest.mark.parametrize("kind", ["categorical", "nested"])
+    # A categorical rule is value-keyed since MASK-VALUE-KEYED S2, so only a nested rule holds the job.
+    @pytest.mark.parametrize("kind", ["nested"])
     def test_job_with_the_column_does_not_split_and_matches_split_off(
         self, kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -334,17 +335,16 @@ class TestChunkedCodeUnchanged:
 
     def test_admission_outcome_is_unchanged_end_to_end(self) -> None:
         from decoy_engine.execution._chunked import check_chunked_compatibility
-        from decoy_engine.plan._errors import PlanCompileError
         from tests.native._chunked_categorical_support import cat_col, make_config
 
         cfg = make_config([cat_col(mode="deterministic")])
         check_chunked_compatibility(cfg, table="t", registry=_REG)  # admitted
         # C1b-ii admits the config-complete seeded variant; an incomplete one keeps the code.
         check_chunked_compatibility(make_config([cat_col(mode=None)]), table="t", registry=_REG)
-        bad = make_config([cat_col(mode=None, namespace=None)])
-        with pytest.raises(PlanCompileError) as exc:
-            check_chunked_compatibility(bad, table="t", registry=_REG)
-        assert exc.value.code == "categorical_nondeterministic_not_chunk_safe"
+        # S2: a categorical with no namespace takes `mask.categorical`, so it is admitted too.
+        check_chunked_compatibility(
+            make_config([cat_col(mode=None, namespace=None)]), table="t", registry=_REG
+        )
 
 
 # ---- e. native admission frozen -------------------------------------------------------------
@@ -365,11 +365,10 @@ class TestNativeStillDeclines:
         )
         assert reason is None and prepared is not None
 
-    def test_the_full_frame_binding_admits_the_positional_variant_only(
+    def test_the_full_frame_binding_is_source_keyed_with_or_without_the_flag(
         self, tmp_path: Path
     ) -> None:
-        """The source-keyed operator assertion is gone: a position-keyed categorical now binds
-        as `prepared.positional` params, and a deterministic one still binds source-keyed."""
+        """A categorical binds source-keyed whether or not it writes `deterministic`."""
         from decoy_engine.execution.native._operator_params import CategoricalParams
         from decoy_engine.execution.physical._compiler import compile_physical_plan
         from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
@@ -391,8 +390,8 @@ class TestNativeStillDeclines:
             (node,) = [n for t in compile_physical_plan(inputs).tables for n in t.nodes]
             assert node.execution is not None
             assert isinstance(node.execution.params, CategoricalParams)
-            assert node.execution.params.prepared.positional is (not deterministic)
-            assert node.execution.categorical_deterministic is deterministic
+            assert node.execution.params.prepared.positional is False
+            assert node.execution.categorical_deterministic is True
 
 
 def test_frame_is_whole_frame_only_pandas_handler_is_what_runs() -> None:

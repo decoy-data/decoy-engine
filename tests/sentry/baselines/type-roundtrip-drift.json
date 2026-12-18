@@ -567,28 +567,28 @@
    "reason": "observed string; expected dictionary<values=string, indices=int32, ordered=0>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f32|nonull|chunked": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f32|nonull|full": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f32|null|chunked": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f32|null|full": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected float; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f64|nonull|chunked": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f64|nonull|full": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f64|null|chunked": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_f64|null|full": {
-   "reason": "observed refused:float_canonicalization_unsupported; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected double; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_i32|nonull|chunked": {
    "reason": "observed string; expected int32; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -675,16 +675,16 @@
    "reason": "observed string; expected timestamp[ms, tz=UTC]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_ts_ns|nonull|chunked": {
-   "reason": "observed refused:timezone_naive_datetime; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_ts_ns|nonull|full": {
-   "reason": "observed refused:timezone_naive_datetime; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_ts_ns|null|chunked": {
-   "reason": "observed refused:timezone_naive_datetime; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_ts_ns|null|full": {
-   "reason": "observed refused:timezone_naive_datetime; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected timestamp[ns]; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "categorical|c_u64_big|nonull|chunked": {
    "reason": "observed string; expected uint64; V2 item TYPE-ROUNDTRIP-DRIFT"

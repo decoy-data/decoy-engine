@@ -137,17 +137,21 @@ def _warning(fault: str, column: str, pos: int) -> QualityWarning:
     )
 
 
-def leaf_frame(name: str, leaves: list[Any]) -> pd.DataFrame:
+def leaf_frame(name: str, leaves: list[Any], *, value_keyed: bool = False) -> pd.DataFrame:
     """The one-column frame the child runs on.
 
-    A list of integers with a null is built as ``object`` so ``[1, None, 3]`` stays integers and a
-    null; pandas inference would turn it into ``1.0, NaN, 3.0``. Every other list is inferred.
+    One rule keeps an integer exact: when any present leaf is an int (not a bool) and the list also
+    holds a null or a float, the column is built as ``object``. Pandas inference would turn
+    ``[1, None, 3]`` into ``1.0, NaN, 3.0`` and ``[9007199254740993, 0.5]`` into floats that round
+    the first value, and a value-keyed child hashes the value it is given, so an unrelated leaf
+    could change another leaf's key. Only the int-with-float case is limited to a value-keyed
+    child (`value_keyed`): any other child still reads ints beside a float as float64.
     """
     present = [v for v in leaves if v is not None]
-    ints_with_null = len(present) < len(leaves) and all(
-        isinstance(v, int) and not isinstance(v, bool) for v in present
-    )
-    if ints_with_null:
+    has_int = any(isinstance(v, int) and not isinstance(v, bool) for v in present)
+    has_float = any(isinstance(v, float) for v in present)
+    has_null = len(present) < len(leaves)
+    if has_int and (has_null or has_float) and (value_keyed or not has_float):
         return pd.DataFrame({name: pd.Series(leaves, dtype=object)})
     return pd.DataFrame({name: leaves})
 

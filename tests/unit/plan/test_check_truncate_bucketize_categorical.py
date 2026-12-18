@@ -182,14 +182,12 @@ class TestCheckCategoricalCategories:
             check_categorical_categories(cfg)
         assert exc.value.code == "categorical_categories_missing"
 
-    def test_from_profile_exempts_missing_categories(self) -> None:
-        check_categorical_categories(_config("categorical", {"from_profile": True}))  # no raise
-
-    def test_from_profile_exempts_string_categories(self) -> None:
-        """Defensive: from_profile short-circuits before the shape check."""
-        check_categorical_categories(
-            _config("categorical", {"from_profile": True, "categories": "whatever"})
-        )  # no raise
+    def test_from_profile_is_refused_on_a_masking_categorical(self) -> None:
+        """MASK-VALUE-KEYED S2: a pick keyed on the source value needs a fixed category list."""
+        for provider_config in ({"from_profile": True}, {"from_profile": True, "categories": "x"}):
+            with pytest.raises(PlanCompileError) as exc:
+                check_categorical_categories(_config("categorical", provider_config))
+            assert exc.value.code == "categorical_categories_missing"
 
     def test_valid_list_categories_compiles(self) -> None:
         check_categorical_categories(
@@ -200,3 +198,101 @@ class TestCheckCategoricalCategories:
         check_categorical_categories(
             _config("categorical", {"categories": ("gold", "silver")})
         )  # no raise
+
+
+def _nested(child: dict[str, Any], *, rules: bool) -> dict[str, Any]:
+    pc: dict[str, Any] = (
+        {"rules": [{"target": "$.a", "when": "$.k == 1", **child}]}
+        if rules
+        else {"target": "$.a", **child}
+    )
+    return _config("nested", pc)
+
+
+class TestNestedCategorical:
+    """A nested child is held to the checks of a top-level categorical (one site walk)."""
+
+    @pytest.mark.parametrize("rules", [False, True], ids=["single_child", "rule"])
+    @pytest.mark.parametrize(
+        ("strategy_config", "code"),
+        [
+            ({"from_profile": True, "categories": "abc"}, "categorical_categories_missing"),
+            ({"from_profile": True}, "categorical_categories_missing"),
+            ({"categories": "abc"}, "categorical_categories_not_list"),
+            ({}, "categorical_categories_missing"),
+        ],
+        ids=["from_profile_string", "from_profile", "string", "missing"],
+    )
+    def test_a_malformed_nested_categorical_is_refused(
+        self, rules: bool, strategy_config: dict[str, Any], code: str
+    ) -> None:
+        child = {"strategy": "categorical", "strategy_config": strategy_config}
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(_nested(child, rules=rules))
+        assert exc.value.code == code
+
+    @pytest.mark.parametrize("rules", [False, True], ids=["single_child", "rule"])
+    def test_a_well_formed_nested_categorical_passes(self, rules: bool) -> None:
+        child = {"strategy": "categorical", "strategy_config": {"categories": ["a", "b"]}}
+        check_categorical_categories(_nested(child, rules=rules))
+
+
+_SENTINEL = "SENTINEL-s3cr3t-https://user:pw@host/x"
+
+
+class TestCategoriesRefusalIsValueFree:
+    """The refusal names the position and the kind of value, never the submitted literal."""
+
+    @pytest.mark.parametrize("form", ["top_level", "single_child", "rule"])
+    def test_compile_refusal_omits_a_bare_string_categories(self, form: str) -> None:
+        if form == "top_level":
+            cfg = _config("categorical", {"categories": _SENTINEL})
+        else:
+            child = {"strategy": "categorical", "strategy_config": {"categories": _SENTINEL}}
+            cfg = _nested(child, rules=form == "rule")
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(cfg)
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "wrong type; expected a list, got string" in exc.value.message
+        assert _SENTINEL not in str(exc.value)
+        assert "SENTINEL" not in str(exc.value)
+
+    @pytest.mark.parametrize(
+        ("provider_config", "code"),
+        [
+            ({"from_profile": True, "categories": _SENTINEL}, "categorical_categories_missing"),
+            ({}, "categorical_categories_missing"),
+        ],
+        ids=["from_profile", "missing"],
+    )
+    def test_the_other_refusals_omit_the_literal(
+        self, provider_config: dict[str, Any], code: str
+    ) -> None:
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(_config("categorical", provider_config))
+        assert exc.value.code == code
+        assert "SENTINEL" not in str(exc.value)
+
+    def test_runtime_backstop_omits_a_bare_string_categories(self) -> None:
+        """The one runtime validation (both routes call it) prints the type, not the value."""
+        from decoy_engine.execution._errors import StrategyError
+        from decoy_engine.execution._strategies._categorical import _categorical_config
+
+        with pytest.raises(StrategyError) as exc:
+            _categorical_config({"categories": _SENTINEL})
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "str" in str(exc.value)
+        assert "SENTINEL" not in str(exc.value)
+
+    @pytest.mark.parametrize("form", ["top_level", "single_child", "rule"])
+    def test_a_mixed_label_list_is_refused_value_free_at_compile(self, form: str) -> None:
+        labels = [1, "PRIVATE_CATEGORY_MARKER"]
+        if form == "top_level":
+            cfg = _config("categorical", {"categories": labels})
+        else:
+            child = {"strategy": "categorical", "strategy_config": {"categories": labels}}
+            cfg = _nested(child, rules=form == "rule")
+        with pytest.raises(PlanCompileError) as exc:
+            check_categorical_categories(cfg)
+        assert exc.value.code == "categorical_categories_not_list"
+        assert "PRIVATE_CATEGORY_MARKER" not in str(exc.value)

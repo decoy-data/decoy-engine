@@ -13,6 +13,7 @@ __all__ = [
     "DELIVERY_BEST_EFFORT_UNRELEASED",
     "ENTRY_INVALID",
     "ENV_FLAG_INVALID",
+    "FAKER_REQUIRES_VALUE_KEY",
     "GENERATE_AGGREGATE_INPUT_NOT_NUMERIC",
     "GENERATE_AGGREGATE_READ_BEFORE_FILL",
     "GENERATE_COLUMN_DUPLICATE",
@@ -96,6 +97,12 @@ COLUMN_DUPLICATE = _d(
     "column_duplicate",
     "Two columns in one table have the same name. List each column once.",
     since="1.32.0",
+)
+FAKER_REQUIRES_VALUE_KEY = _d(
+    "faker_requires_value_key",
+    "A masking faker rule draws by source value and mask key. Remove `deterministic: false` "
+    "from it.",
+    since=UNRELEASED,
 )
 TABLE_DUPLICATE = _d(
     "table_duplicate",

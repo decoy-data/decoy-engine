@@ -18,6 +18,7 @@ import pytest
 
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native import _operator_step
+from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declare_rest
 from tests._routing_overrides import override_routing
 from tests.native._c8_i_support import (
@@ -77,6 +78,15 @@ def test_native_chunked_equals_the_oracle_leg_and_the_whole_frame_run(
 ) -> None:
     source = source_table()
     config = when_config(kind, PREDICATES[predicate])
+    if kind == "categorical" and predicate == "numeric_reference":
+        # A categorical is value-keyed (MASK-VALUE-KEYED S2): a numeric `when:` reference can
+        # widen per chunk and select other rows, so the chunked route refuses it by code.
+        # `test_c8_iii_d2_native_positional_when.py` pins the same refusal at the 2**53 edge.
+        for sizes in CHUNKINGS.values():
+            with pytest.raises(PlanCompileError) as info:
+                run_native_below_gate(config, chunk_by_sizes(source, sizes))
+            assert info.value.code == "chunked_categorical_nondeterministic_when_not_supported"
+        return
     whole = _whole_frame(config, source, tmp_path)
     for name, sizes in CHUNKINGS.items():
         chunks = chunk_by_sizes(source, sizes)

@@ -18,15 +18,13 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.execution._chunked import run_mask_pipeline_chunked
-from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
 from decoy_engine.execution.native import _chunked_pools
 from decoy_engine.execution.native._dispatch import NodeRouteRecord
 from decoy_engine.execution.native._operator_params import ComputedDrawSource, FakerParams
 from decoy_engine.execution.native._operator_step import run_kernel_step
 from decoy_engine.execution.native._real_type_admission import real_type_decline
 from decoy_engine.execution.native._route_decline_codes import RouteDeclineCode, column_decline
-from decoy_engine.execution.native.draw import _computed_batch
-from decoy_engine.generation.pool import computed_draw_spec, computed_selection_namespace
+from decoy_engine.generation.pool import computed_draw_spec
 from decoy_engine.plan import PlanCompileError
 from tests.native._b8_support import FORCE, run_one, with_force
 from tests.native._chunked_entry_support import (
@@ -54,9 +52,9 @@ STR_CHOICE = ("random_choice", CHOICE_KW)
 by_provider = pytest.mark.parametrize(
     ("provider", "config"), [UUID, STR_CHOICE], ids=["uuid", "choice"]
 )
-by_mode = pytest.mark.parametrize(
-    "deterministic", [True, False], ids=["deterministic", "positional"]
-)
+# The position-keyed mode has no config since MASK-VALUE-KEYED S2 (a written `deterministic: false`
+# on a masking faker is refused), so the mode axis keeps the value-keyed side only.
+by_mode = pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
 
 _columns = TestChunkedRouting._columns
 _table = TestChunkedRouting._table
@@ -252,22 +250,6 @@ def test_uuid_without_crypto_kernel_downgrades_with_code(deterministic, monkeypa
     assert pa.concat_tables(run.out).column("f").to_pylist() == whole.column("f").to_pylist()
 
 
-@NEEDS_COMPANION
-@by_provider
-def test_positional_namespace_matches_sequential(provider, config, monkeypatch):
-    seen: list[str] = []
-    real = _computed_batch.computed_draw_array
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["selection_namespace"])
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(_computed_batch, "computed_draw_array", spy)
-    run_one(make_config(_columns(provider, config, False)), split(_table(), 7))
-    expected = computed_selection_namespace(faker_selection_namespace(TABLE, "f", None), provider)
-    assert seen and set(seen) == {expected}
-
-
 # ---------------------------------------------------------------------------
 # AT-8, AT-9: admission and the empty batch.
 # ---------------------------------------------------------------------------
@@ -332,7 +314,7 @@ def test_float_source_with_nan_declines_to_oracle(provider, config, tmp_path):
     n = TestChunkedRouting.ROWS
     f = [None if i == 3 else (float("nan") if i == 2 else float(i)) for i in range(n)]
     table = pa.table({"f": pa.array(f, pa.float64()), "p": pa.array(range(n))})
-    columns = _columns(provider, config, False)
+    columns = _columns(provider, config, True)
     whole = _whole(columns, table, tmp_path)
     run = run_one(make_config(columns), split(table, 7))
     # Only f declines, so the table runs mixed: f goes to the oracle by itself and the decline

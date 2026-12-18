@@ -340,8 +340,7 @@ def test_text_mask_sub_floor_warning_forwarded_with_parity(tmp_path: Path) -> No
             {
                 "strategy": "faker",
                 "namespace": "dns",
-                "provider": "person_full_name",
-                "deterministic": False,
+                "provider": "person_dob",
             },
             ["1", "2", "3"],
             "out_of_core_faker_pool_unsupported",

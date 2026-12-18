@@ -101,6 +101,8 @@ def _non_deterministic_nodes(
     found: list[tuple[str, str, str]] = []
     for table, table_seed in plan.seed_envelope.per_table:
         for column, seed in table_seed.per_column:
+            # Other strategies only: a faker column's lane is decided by
+            # `faker_pool_precondition_met_seed`, never by this flag.
             if seed.deterministic:
                 continue
             strategy = seed.strategy

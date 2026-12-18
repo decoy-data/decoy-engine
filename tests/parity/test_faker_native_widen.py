@@ -359,7 +359,9 @@ def test_p8_a_non_string_custom_provider_fails_the_chunked_route_before_any_chun
                 vault=True,
             )
         )
-    assert getattr(info.value, "code", None) == "chunked_faker_nondeterministic_pool_not_string"
+    # The position-keyed (`deterministic: false`) faker no longer exists: config validation
+    # refuses it before any chunk runs (MASK-VALUE-KEYED S2).
+    assert "faker_requires_value_key" in str(info.value)
     assert written == []
 
 

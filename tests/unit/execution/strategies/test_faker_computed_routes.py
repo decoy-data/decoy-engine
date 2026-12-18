@@ -108,7 +108,7 @@ class TestSequentialRoute:
         ]
         return entry
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), STRING_DRAWS)
     def test_values_and_schema_equal_the_full_frame_run(
         self, provider, config, deterministic, tmp_path
@@ -123,7 +123,7 @@ class TestSequentialRoute:
             assert all(UUID_V4.match(v) for v in values.drop_null().to_pylist())
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), STRING_DRAWS)
     def test_the_kernel_ran_and_the_evidence_says_so(
         self, provider, config, deterministic, tmp_path
@@ -133,7 +133,7 @@ class TestSequentialRoute:
         assert entry["executed_backend"] == RUST_COMPANION, entry
         assert "reason" not in entry and entry["native_calls"] == 1, entry
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), OTHER_DRAWS)
     def test_a_non_string_draw_runs_on_pandas_with_the_full_frame_values(
         self, provider, config, deterministic, tmp_path
@@ -315,7 +315,7 @@ class TestLoremText:
             check_non_poolable_provider_with_pool_backend(cfg)
         assert exc.value.code == "non_poolable_provider_with_pool_backend"
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     def test_a_masked_lorem_text_column_runs_on_the_pool_path(
         self, deterministic, tmp_path
     ) -> None:

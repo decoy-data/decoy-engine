@@ -393,13 +393,15 @@ class TestEveryPositionKeyedDrawIsBoundToItsRule:
         assert sorted(a) == sorted(b) == list(range(12))
         assert a != b
 
-    def test_two_positional_categorical_rules_draw_independently(self) -> None:
+    def test_two_categorical_rules_pick_by_the_source_value_alone(self) -> None:
+        """A categorical rule is value-keyed: equal source values get equal picks in any rule."""
         cats = [f"c{i}" for i in range(10)]
         rule = {"strategy": "categorical", "strategy_config": {"categories": cats}}
-        out, _, _ = _run(self.CELLS, [{"target": "$.a", **rule}, {"target": "$.b", **rule}])
+        cells = [json.dumps({"a": i, "b": 11 - i}) for i in range(12)]
+        out, _, _ = _run(cells, [{"target": "$.a", **rule}, {"target": "$.b", **rule}])
         a = [json.loads(c)["a"] for c in out["payload"]]
         b = [json.loads(c)["b"] for c in out["payload"]]
-        assert a != b
+        assert b == a[::-1]
 
     def test_one_function_binds_the_rule_into_a_position_keyed_namespace(self) -> None:
         from decoy_engine.execution._positional_keys import rule_bound_namespace
@@ -433,3 +435,57 @@ class TestOverlapIsDecidedBeforeAnyLeafIsRead:
                 ],
             )
         assert exc.value.code == "nested_rules_overlap"
+
+
+class TestNestedFakerDefaultScope:
+    """A nested faker child with no written namespace takes the scope of a scalar faker rule of
+    the same provider and pool size, so one source value gets one fake in both places."""
+
+    def _pair(self, pool_size: int | None) -> tuple[Any, Any, Any]:
+        from decoy_engine.contracts.value_keyed import default_namespace
+        from decoy_engine.execution._strategies._faker import FakerStrategyHandler
+        from decoy_engine.providers_v2 import get_default_registry
+
+        ctx = dataclasses.replace(_ctx("t"), registry=get_default_registry())
+        provider = "person_first_name"
+        nested = dataclasses.replace(
+            _seed({"target": "$.n", "strategy": "faker", "strategy_config": {}}, None),
+            provider=provider,
+            deterministic=True,
+            backend_type="faker",
+            backend_version="v",
+            pool_size=pool_size,
+        )
+        scalar = dataclasses.replace(
+            nested,
+            strategy="faker",
+            provider_config=(),
+            namespace=default_namespace("t", {"provider": provider, "pool_size": pool_size}),
+        )
+        scalar_out, _ = FakerStrategyHandler().run(
+            pd.DataFrame({"n": ["alpha", "beta", "gamma", "delta"]}), "n", scalar, ctx
+        )
+        return ctx, nested, scalar_out["n"].tolist()
+
+    @pytest.mark.parametrize("pool_size", [64, None])
+    def test_the_child_scope_and_output_equal_the_scalar_rules(self, pool_size: int | None) -> None:
+        from decoy_engine.contracts.value_keyed import default_namespace
+
+        ctx, nested, scalar_values = self._pair(pool_size)
+        _handler, child_seed = NestedStrategyHandler()._resolve_child(nested)
+        assert child_seed.namespace == default_namespace(
+            "t", {"provider": "person_first_name", "pool_size": pool_size}
+        )
+        cells = [json.dumps({"n": v}) for v in ("alpha", "beta", "gamma", "delta")]
+        out, _ = NestedStrategyHandler().run(
+            pd.DataFrame({"payload": cells}), "payload", nested, ctx
+        )
+        assert [json.loads(c)["n"] for c in out["payload"]] == scalar_values
+
+    def test_a_nondefault_pool_size_changes_the_scope(self) -> None:
+        _, nested_64, _ = self._pair(64)
+        _, nested_default, _ = self._pair(None)
+        ns_64 = NestedStrategyHandler()._resolve_child(nested_64)[1].namespace
+        ns_default = NestedStrategyHandler()._resolve_child(nested_default)[1].namespace
+        assert ns_64 != ns_default
+        assert "/64/" in str(ns_64)

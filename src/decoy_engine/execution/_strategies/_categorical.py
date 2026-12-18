@@ -2,7 +2,7 @@
 
 Re-keyed onto S3/S5 (S9 spec §4 row 8): the replacement set is a pool of
 `provider_config["categories"]`; deterministic mode maps each source value to a
-category via `derive_index(job_seed, namespace, _canonicalize_source(value),
+category via `derive_index(job_seed, namespace, faker_key_bytes(value),
 pool_size=len(categories))` (same source -> same category within a namespace).
 Non-deterministic mode is reproducible but NOT source-keyed: the draw for the non-null
 row at ordinal `g = ctx.row_offset + local_index` is the positional PRF of `g` under `mask_key`
@@ -31,8 +31,8 @@ silently iterate the CHARACTERS of a plain-string ``categories`` value
 (e.g. a Studio free-text field submitted with no coercion), corrupting
 the output to single resampled characters instead of masking with the
 intended category set. `run` now raises `StrategyError` when
-``categories`` is present and not a list/tuple (unless ``from_profile``
-is set, per D5). `check_categorical_categories`
+``categories`` is present and not a list/tuple, with or without ``from_profile``
+(a masking rule refuses ``from_profile`` at compile). `check_categorical_categories`
 (plan/_checks_categorical.py) rejects the same shape at compile time;
 this is the defense-in-depth backstop.
 
@@ -47,13 +47,14 @@ from __future__ import annotations
 import bisect
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import category_label_kind, category_output_type
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -64,7 +65,7 @@ from decoy_engine.execution._adapter import (
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._positional_keys import row_positions, rule_bound_namespace
 from decoy_engine.generation.pool import derive_positional_indices
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 
@@ -190,6 +191,105 @@ def _weighted_pick(categories: Sequence[str], cdf: Sequence[int], bucket: int) -
     return categories[min(bisect.bisect_right(cdf, bucket), len(categories) - 1)]
 
 
+def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | None]:
+    """Resolve and validate `categories` and `weights`: the one validation both the full-frame
+    handler and the out-of-core adapter run, so a bad config refuses the same way on each route.
+
+    The messages carry the shape and the length only, never a category or a weight value."""
+    raw_categories = cfg.get("categories")
+    is_list = isinstance(raw_categories, (list, tuple))
+    if (raw_categories is not None and not is_list) or (
+        is_list and raw_categories and category_label_kind(raw_categories) is None
+    ):
+        # Fail closed (Sprint 13 GATE-1 Q4): a string would iterate as characters and silently
+        # corrupt the output; a list of mixed kinds has no one output type. The compile check
+        # refuses both first; this is the runtime backstop. Only type names are printed.
+        found = (
+            "a list of mixed or unsupported label kinds ("
+            + ", ".join(sorted({type(v).__name__ for v in raw_categories}))
+            + "); use all strings, all integers or all floats"
+            if is_list
+            else f"a {type(raw_categories).__name__}, not a list; provide categories as a list"
+        )
+        raise StrategyError(
+            code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
+            strategy="categorical",
+            message=f"categorical categories is {found}.",
+        )
+    categories = list(cfg.get("categories", []))
+    if not categories:
+        raise StrategyError(
+            code=reasons.runtime.CATEGORICAL_REQUIRES_CATEGORIES,
+            strategy="categorical",
+            message="categorical strategy provided no categories.",
+        )
+    weights_raw = cfg.get("weights")
+    weights: list[Any] | None = None
+    if weights_raw is not None:
+        if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
+            raise StrategyError(
+                code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
+                strategy="categorical",
+                message=(
+                    "categorical weights must be a list with the same length as categories "
+                    f"({len(categories)}); got {type(weights_raw).__name__}"
+                    f"{f' len={len(weights_raw)}' if hasattr(weights_raw, '__len__') else ''}."
+                ),
+            )
+        weights = _admit_weights(weights_raw)
+    return categories, weights
+
+
+def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
+    """`picks` as a column value for the frame, typed from the label kind, never inferred.
+
+    Integer labels become a nullable Int64 so a label past 2**53 beside a null stays exact. A
+    column with no label at all (every row null) is built with the label kind's Arrow type, so
+    it leaves the frame as that type and not as Arrow `null`. String and float labels with a
+    value already infer without loss."""
+    if all(v is None for v in picks):
+        return pd.array(picks, dtype=pd.ArrowDtype(category_output_type(categories)))
+    if category_label_kind(categories) == "int":
+        return pd.array(picks, dtype="Int64")
+    return picks
+
+
+def keyed_categorical_picks(
+    values: Iterable[Any],
+    missing: Sequence[bool] | np.ndarray[Any, Any],
+    *,
+    key: bytes,
+    namespace: str,
+    categories: Sequence[Any],
+    cdf: Sequence[int] | None,
+) -> list[object]:
+    """Deterministic picks keyed on each source value: the one keyed draw both routes call.
+
+    `missing` is the caller's own missing mask (pandas `isna()`, or Arrow validity) and has no
+    default: a row it marks emits null and draws nothing, so the two routes agree on a valid NaN
+    only because each states what it counts as missing. Uniform: `derive_index` over the pool
+    (V1 byte identity). Weighted: `derive_index` over `_WEIGHTED_CDF_RES` through `_weighted_pick`."""
+    try:
+        out: list[object] = []
+        for value, is_missing in zip(values, missing, strict=True):
+            if is_missing:
+                out.append(None)
+            elif cdf is None:
+                idx = derive_index(
+                    key, namespace, faker_key_bytes(value), pool_size=len(categories)
+                )
+                out.append(categories[idx])
+            else:
+                bucket = derive_index(
+                    key, namespace, faker_key_bytes(value), pool_size=_WEIGHTED_CDF_RES
+                )
+                out.append(_weighted_pick(categories, cdf, bucket))
+        return out
+    except BaseException:
+        del key
+        raise
+
+
 def _positional_picks(
     ctx: StrategyContext,
     *,
@@ -238,6 +338,15 @@ class CategoricalStrategyHandler:
     )
     offer_in_wizard: bool = True
 
+    def finalize_gated(self, df: pd.DataFrame, column: str, plan: ColumnSeed) -> pd.DataFrame:
+        """The gate's last word on the column: when no row holds a value (the gate matched
+        none of the non-null rows, or the source is all null), build it in the label type, so
+        the output type is the one `category_output_type` names and not the source's."""
+        if df[column].isna().all():
+            categories, _ = _categorical_config(provider_config_to_dict(plan.provider_config))
+            df[column] = labels_column([None] * len(df), categories)
+        return df
+
     def run(
         self,
         df: pd.DataFrame,
@@ -246,48 +355,7 @@ class CategoricalStrategyHandler:
         ctx: StrategyContext,
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg = provider_config_to_dict(plan.provider_config)
-        raw_categories = cfg.get("categories")
-        if (
-            not cfg.get("from_profile")
-            and raw_categories is not None
-            and not isinstance(raw_categories, (list, tuple))
-        ):
-            # Invalid shape: fail closed (Sprint 13 GATE-1 Q4). A string
-            # value would iterate as characters below, silently corrupting
-            # the output instead of masking with the intended categories.
-            raise StrategyError(
-                code=reasons.runtime.CATEGORICAL_CATEGORIES_NOT_LIST,
-                strategy="categorical",
-                message=(
-                    f"column {column!r} uses categorical with "
-                    f"categories={raw_categories!r} ({type(raw_categories).__name__}), "
-                    "which is not a list. A string value iterates as individual "
-                    "characters at runtime; provide categories as a list."
-                ),
-            )
-        categories = list(cfg.get("categories", []))
-        if not categories:
-            raise StrategyError(
-                code=reasons.runtime.CATEGORICAL_REQUIRES_CATEGORIES,
-                strategy="categorical",
-                message=f"column {column!r} uses categorical but provided no categories.",
-            )
-        # MG-1 S5: optional weights. None = uniform (V1 path).
-        weights_raw = cfg.get("weights")
-        weights: list[Any] | None = None
-        if weights_raw is not None:
-            if not isinstance(weights_raw, (list, tuple)) or len(weights_raw) != len(categories):
-                raise StrategyError(
-                    code=reasons.runtime.CATEGORICAL_WEIGHTS_SHAPE,
-                    strategy="categorical",
-                    message=(
-                        f"column {column!r}: weights must be a list with the same "
-                        f"length as categories ({len(categories)}); got "
-                        f"{type(weights_raw).__name__} "
-                        f"len={len(weights_raw) if hasattr(weights_raw, '__len__') else 'n/a'}."
-                    ),
-                )
-            weights = _admit_weights(weights_raw)
+        categories, weights = _categorical_config(cfg)
 
         source = df[column]
         na_mask = source.isna().to_numpy()
@@ -316,7 +384,7 @@ class CategoricalStrategyHandler:
                 cdf=cdf,
             )
             if tokens is not None:
-                df[column] = tokens
+                df[column] = labels_column(tokens, categories)
                 return df, []
         if not plan.deterministic:
             picks = _positional_picks(
@@ -327,34 +395,17 @@ class CategoricalStrategyHandler:
                 cdf=cdf,
                 namespace=rule_bound_namespace(ctx, plan.namespace),
             )
-            df[column] = picks
+            df[column] = labels_column(picks, categories)
             return df, []
         # Deterministic keys on the canonical source value.
-        out: list[object] = []
-        for i, value in enumerate(source):
-            if na_mask[i]:
-                out.append(None)
-                continue
-            if cdf is None:
-                # Uniform path -- V1 byte identity for the deterministic mode.
-                out.append(
-                    categories[
-                        derive_index(
-                            ctx.mask_key,
-                            plan.namespace,
-                            _canonicalize_source(value),
-                            pool_size=len(categories),
-                        )
-                    ]
-                )
-                continue
-            bucket = derive_index(
-                ctx.mask_key,
-                plan.namespace,
-                _canonicalize_source(value),
-                pool_size=_WEIGHTED_CDF_RES,
-            )
-            out.append(_weighted_pick(categories, cdf, bucket))
+        out = keyed_categorical_picks(
+            source,
+            na_mask,
+            key=ctx.mask_key,
+            namespace=plan.namespace,
+            categories=categories,
+            cdf=cdf,
+        )
 
-        df[column] = out
+        df[column] = labels_column(out, categories)
         return df, []

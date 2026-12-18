@@ -1,54 +1,40 @@
-"""Positional Faker over integer, unsigned, boolean and float sources on the chunked native route.
+"""Chunked native route: faker over source families that the keyed route declines.
 
-Every admitted case runs the native leg with the chunked oracle poisoned, so a silent reroute
-fails, and compares it with a forced-oracle leg of the same chunks. The pandas missingness of
-each chunk comes from the oracle's own conversion of the raw chunk, so the three metadata forms
-of a float column are covered explicitly.
+Since MASK-VALUE-KEYED S2 every masking faker is value-keyed, so the position-keyed cases over
+integer, unsigned, boolean and float sources were removed with the lane they exercised. What
+stays: a declined family runs the chunked oracle leg and gives the oracle's output.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution import _chunked_carry
-from decoy_engine.execution.native import _chunked_entry, _faker_null_mask
+from decoy_engine.execution.native import _faker_null_mask
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests.native._b8_support import (
     FORCE,
-    Run,
-    assert_same_as_oracle,
     identical,
     run_one,
     with_force,
 )
 from tests.native._c5c_i_support import (
-    ADMITTED,
     FLOATS,
-    METADATA_FORMS,
     SIGNED,
     UNSIGNED,
-    float_table,
     int_table,
     type_id,
     typed_array,
-    with_nan,
 )
 from tests.native._chunked_entry_support import (
-    NEEDS_COMPANION,
-    column_values,
     force_oracle,
     force_whole_oracle,
     make_config,
     passthrough,
 )
-from tests.native._chunked_faker_support import nd_faker, split
-from tests.native.test_chunked_entry_values_schema import _full_frame
+from tests.native._chunked_faker_support import nd_faker
 
 
 @pytest.fixture(autouse=True)
@@ -58,189 +44,17 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     force_whole_oracle(monkeypatch)
 
 
-@contextmanager
-def poisoned_chunked_oracle() -> Iterator[None]:
-    def boom(*_a: Any, **_k: Any) -> Any:
-        raise AssertionError("the chunked oracle leg ran on a table that must stay native")
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(_chunked_entry, "_oracle_route", boom)
-        yield
-
-
 def columns(namespace: str | None = None) -> list[dict[str, Any]]:
-    return [nd_faker(namespace=namespace), passthrough("p")]
-
-
-def native_and_oracle(
-    cols: list[dict[str, Any]], chunks: list[pa.Table], **kw: Any
-) -> tuple[Run, Run]:
-    gs = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
-    with poisoned_chunked_oracle():
-        native = run_one(make_config(cols, global_settings=gs), chunks, **kw)
-    forced = run_one(
-        make_config([*cols, force_oracle(FORCE)], global_settings=gs),
-        [with_force(c) for c in chunks],
-        **kw,
-    )
-    return native, forced
-
-
-def ragged(table: pa.Table, size: int = 3) -> list[pa.Table]:
-    """Chunks that put nulls across boundaries, plus an empty chunk and an all-null chunk."""
-    head = table.slice(0, size)
-    empty = table.slice(0, 0)
-    null_typed = pa.table(
-        {
-            "f": pa.nulls(2, table.schema.field("f").type),
-            "p": pa.array([100, 101], pa.int64()),
-        }
-    ).replace_schema_metadata(table.schema.metadata)
-    rest = split(table.slice(size), size + 1)
-    return [head, empty, null_typed, *rest]
-
-
-# ---------------------------------------------------------------------------
-# 1. Every admitted family.
-# ---------------------------------------------------------------------------
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("nulls", [False, True], ids=["no_nulls", "nulls"])
-@pytest.mark.parametrize("typ", ADMITTED, ids=type_id)
-def test_1_every_admitted_family_equals_the_chunked_oracle(typ: pa.DataType, nulls: bool) -> None:
-    table = int_table(typ, typed_array(typ, nulls=nulls))
-    for chunks in (split(table, 5), ragged(table)):
-        native, forced = native_and_oracle(columns(), chunks)
-        assert_same_as_oracle(native, forced)
-        assert native.ev[0].node_routes[0].route == "native_pool"
-        assert {o.schema.field("f").type for o in native.out} == {pa.string()}
-
-
-@NEEDS_COMPANION
-def test_faker_null_masks_take_the_when_planners_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    """One native table computes the protected set once, in the `when:` planner, and the Faker
-    null-mask planner is handed that same set (there is no `when:` column in this config)."""
-    calls: list[str] = []
-    when_seen: list[Any] = []
-    faker_seen: list[Any] = []
-
-    def stub(_plan: Any, _registry: Any, _graph: Any, table: str) -> set[str]:
-        calls.append(table)
-        return {"f"}
-
-    real_plan_when = _chunked_entry.plan_when_masks
-    real_faker = _faker_null_mask.FakerNullMasks
-
-    def spy_when(*args: Any, **kw: Any) -> Any:
-        out = real_plan_when(*args, **kw)
-        when_seen.append(out)
-        return out
-
-    def spy_faker(columns: Any, protected: Any, *rest: Any) -> Any:
-        faker_seen.append(protected)
-        return real_faker(columns, protected, *rest)
-
-    monkeypatch.setattr(_chunked_carry, "adapter_fk_safe_columns", stub)
-    monkeypatch.setattr(_chunked_entry, "plan_when_masks", spy_when)
-    monkeypatch.setattr(_faker_null_mask, "FakerNullMasks", spy_faker)
-    table = int_table(pa.int64(), typed_array(pa.int64(), nulls=True))
-    with poisoned_chunked_oracle():
-        run_one(
-            make_config(columns(), global_settings=dict(UNDECLARED_ON_PURPOSE_SETTINGS)),
-            split(table, 5),
-        )
-    assert [w.protected for w in when_seen] == [frozenset({"f"})]
-    assert faker_seen == [frozenset({"f"})]
-    assert len(calls) == 1
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_1_floats_with_real_nan_inf_and_negative_zero(typ: pa.DataType) -> None:
-    table = int_table(typ, with_nan(typ))
-    native, forced = native_and_oracle(columns("ns_f"), split(table, 4))
-    assert_same_as_oracle(native, forced)
-    got = column_values(native.out, "f")
-    # Under default conversion a NaN is missing, so it gets no draw; inf and -0.0 are values.
-    assert got[2] is None and got[5] is None and got[7] is None
-    assert all(v is not None for i, v in enumerate(got) if i not in (2, 5, 7))
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", [pa.int8(), pa.uint64(), pa.bool_(), pa.float32()], ids=type_id)
-def test_1_chunked_equals_the_whole_frame_run(typ: pa.DataType, tmp_path: Path) -> None:
-    table = int_table(typ, typed_array(typ, nulls=True))
-    config = make_config(columns())
-    run = run_one(config, split(table, 5))
-    assert run.ev[0].native_admitted is True
-    full = _full_frame(config, table, tmp_path)
-    assert column_values(run.out, "f") == full.column("f").to_pylist()
-
-
-@NEEDS_COMPANION
-def test_1_a_multi_chunk_run_draws_by_global_position() -> None:
-    table = int_table(pa.int64(), pa.array([7] * 40, pa.int64()))
-    run = run_one(make_config(columns()), split(table, 9))
-    assert run.ev[0].native_admitted is True
-    assert len(set(column_values(run.out, "f"))) > 1
-
-
-# ---------------------------------------------------------------------------
-# 2. Missingness follows the oracle's conversion.
-# ---------------------------------------------------------------------------
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("form", sorted(METADATA_FORMS))
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_2_each_metadata_form_matches_the_oracle(typ: pa.DataType, form: str) -> None:
-    table = float_table(typ, form)
-    native, forced = native_and_oracle(columns(), split(table, 5))
-    assert_same_as_oracle(native, forced)
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_2_an_arrow_extension_nan_is_a_value_and_gets_a_draw(typ: pa.DataType) -> None:
-    table = float_table(typ, "arrow_ext")
-    native, _forced = native_and_oracle(columns(), [table])
-    got = column_values(native.out, "f")
-    assert got[2] is not None and got[5] is not None, "a valid NaN must draw"
-    assert got[7] is None, "a real null stays null"
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_2_a_numpy_nan_is_missing(typ: pa.DataType) -> None:
-    table = float_table(typ, "numpy")
-    native, _forced = native_and_oracle(columns(), [table])
-    got = column_values(native.out, "f")
-    assert got[2] is None and got[5] is None and got[7] is None
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_2_chunks_with_different_metadata_match_the_oracle(typ: pa.DataType) -> None:
-    forms = ["numpy", "arrow_ext", "nullable", "arrow_ext", "numpy"]
-    chunks = [float_table(typ, f) for f in forms]
-    native, forced = native_and_oracle(columns(), chunks)
-    assert_same_as_oracle(native, forced)
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("typ", FLOATS, ids=type_id)
-def test_2_normalization_does_not_hide_an_arrow_extension_nan(typ: pa.DataType) -> None:
-    """A later chunk with a null-typed passthrough column triggers the null-column cast, which
-    rebuilds the table without schema metadata. The mask must come from the raw chunk."""
-    first = float_table(typ, "arrow_ext", with_p=False).append_column(
-        "n", pa.array(list(range(12)), pa.int64())
-    )
-    later = float_table(typ, "arrow_ext", with_p=False).append_column("n", pa.nulls(12))
-    cols = [nd_faker(), passthrough("n")]
-    native, forced = native_and_oracle(cols, [first, later])
-    assert_same_as_oracle(native, forced)
-    assert column_values(native.out[1:], "f")[2] is not None
+    """A value-keyed faker (the default) beside an integer passthrough."""
+    faker: dict[str, Any] = {
+        "name": "f",
+        "strategy": "faker",
+        "provider": "person_first_name",
+        "pool_size": 400,
+    }
+    if namespace is not None:
+        faker["namespace"] = namespace
+    return [faker, passthrough("p")]
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +109,7 @@ def assert_declines_with_the_oracle_outcome(
 
 
 @pytest.mark.parametrize("kind", sorted(_DECLINED))
-def test_4_positional_faker_over_a_declined_family_runs_the_oracle_leg(kind: str) -> None:
+def test_4_keyed_faker_over_a_declined_family_runs_the_oracle_leg(kind: str) -> None:
     array = _DECLINED[kind]
     table = pa.table({"f": array, "p": pa.array(range(len(array)), pa.int64())})
     assert_declines_with_the_oracle_outcome(
@@ -330,8 +144,6 @@ def test_string_mask_skips_the_conversion_and_equals_it(
     dtype: str, arrow_type: pa.DataType
 ) -> None:
     import pandas as pd
-
-    from decoy_engine.execution.native import _faker_null_mask
 
     values = ["a", None, "nan", "", "b"]
     series = {

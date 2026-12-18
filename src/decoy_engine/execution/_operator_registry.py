@@ -61,7 +61,7 @@ PYTHON_PANDAS: Final = "python_pandas"
 
 Shape = Literal["kernel", "pool"]
 RequiredKernel = Literal["crypto", "index", "raw_hex", "fpe"]
-AssemblyShape = Literal["tokenizing", "null_on_empty", "type_preserving"]
+AssemblyShape = Literal["tokenizing", "null_on_empty", "type_preserving", "label_typed"]
 
 
 @dataclass(frozen=True)
@@ -270,7 +270,7 @@ _SPECS = (
         required_kernel="index",
         positive_kernel_evidence=False,
         unified_resident_types=_STRING_ONLY,
-        full_frame_assembly="tokenizing",
+        full_frame_assembly="label_typed",
     ),
     OperatorSpec(
         strategy="bucket_perturb",
@@ -388,6 +388,13 @@ COMPILED_BACKENDS: Final = frozenset(
 def operator_spec(strategy: str) -> OperatorSpec:
     """The descriptor for `strategy`; raises `KeyError` for a strategy with no native slice operator."""
     return OPERATORS[strategy]
+
+
+def is_label_typed(strategy: str) -> bool:
+    """True when `strategy` builds its output column in the label type, so an empty or all-null
+    column keeps that type. Shadow assembly and unified reconstruction both read this one rule."""
+    spec = OPERATORS.get(strategy)
+    return spec is not None and spec.full_frame_assembly == "label_typed"
 
 
 class _NamesBackend(Protocol):

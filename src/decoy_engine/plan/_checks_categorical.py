@@ -14,11 +14,8 @@ resampled from the string, not the configured category set. This module
 rejects that shape at compile time. The handlers additionally raise
 `StrategyError` on the same shape as a defense-in-depth backstop.
 
-`from_profile: true` is exempted (matches the Sprint 13 guide D5): when set,
-the authoring layer is responsible for resolving real categories from the
-column's profile before the engine ever sees the config; the engine does not
-perform that resolution itself, so it must not reject a from_profile column
-for having no explicit categories.
+`from_profile: true` is refused (MASK-VALUE-KEYED): a masking rule draws from categories fixed
+in the rule, never from the other source values.
 
 This module exports exactly one function: `check_categorical_categories`.
 """
@@ -28,7 +25,17 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine._config_text import (
+    Expected,
+    Name,
+    Problem,
+    config_refusal,
+    config_root_position,
+)
+from decoy_engine._error_base import raise_bare
+from decoy_engine.contracts.value_keyed import category_label_kind
+from decoy_engine.plan._errors import refusal_error
+from decoy_engine.plan.checks._strategy_sites import strategy_sites
 
 
 def check_categorical_categories(config: dict[str, Any]) -> None:
@@ -46,11 +53,8 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
        execution time; surfacing it at compile time gives the same signal
        before a run starts. Raises `categorical_categories_missing`.
 
-    Neither check applies when `from_profile` is truthy: that flag signals
-    the authoring layer resolves real categories from the profile before
-    the engine sees the config (Sprint 13 guide D5); the engine performs no
-    such resolution itself, so it must not reject a from_profile column for
-    lacking explicit categories.
+    A truthy `from_profile` is refused first, under `categorical_categories_missing`.
+    A nested child's `strategy_config` is checked the same way.
 
     Config-only (no profile, no source data): safe to run in both compile
     branches and in `run_config_only_checks`. Validation never mutates
@@ -78,34 +82,81 @@ def check_categorical_categories(config: dict[str, Any]) -> None:
             if not isinstance(pc, dict):
                 pc = {}
 
+            at_categories = config_root_position(
+                "tables",
+                Name(table_name),
+                "columns",
+                Name(col_name),
+                "provider_config",
+                "categories",
+            )
             if pc.get("from_profile"):
-                continue  # authoring layer resolves categories; engine does not
+                # A masking rule draws from categories fixed in the rule; deriving them (and
+                # weights) from the other source values would key the draw on the data around it.
+                at_profile = config_root_position(
+                    "tables",
+                    Name(table_name),
+                    "columns",
+                    Name(col_name),
+                    "provider_config",
+                    "from_profile",
+                )
+                refusal = config_refusal(
+                    at_profile,
+                    Problem.NOT_ALLOWED,
+                    hint="A masking categorical rule needs a fixed 'categories' list written in the rule",
+                )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_MISSING, refusal))
 
             categories = pc.get("categories")
 
             if categories is not None and not isinstance(categories, (list, tuple)):
-                raise PlanCompileError(
-                    code=reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.categories",
-                    message=(
-                        f"categorical column {col_name!r} in table {table_name!r} has "
-                        f"categories={categories!r} ({type(categories).__name__}), which "
-                        "is not a list. A string value iterates as individual "
-                        "characters at runtime, silently corrupting the output "
-                        "instead of masking with the intended category set. "
-                        "Provide categories as a list, e.g. "
-                        "['gold', 'silver', 'bronze']."
-                    ),
+                # Value-free: the refusal names the position and the kind of value, never the value.
+                refusal = config_refusal(
+                    at_categories, Problem.WRONG_TYPE, expected=Expected.LIST, got=categories
                 )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
+
+            if (
+                isinstance(categories, (list, tuple))
+                and categories
+                and category_label_kind(categories) is None
+            ):
+                # One allowlist (`category_label_kind`): all strings, all integers or all floats.
+                refusal = config_refusal(
+                    at_categories,
+                    Problem.WRONG_TYPE,
+                    expected=Expected.LIST,
+                    hint="Labels must be all strings, all integers (int64) or all floats",
+                )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_NOT_LIST, refusal))
 
             if categories is None or len(categories) == 0:
-                raise PlanCompileError(
-                    code=reasons.plan.CATEGORICAL_CATEGORIES_MISSING,
-                    path=f"tables.{table_name}.columns.{col_name}.provider_config.categories",
-                    message=(
-                        f"categorical column {col_name!r} in table {table_name!r} has "
-                        "no categories. Provide a non-empty 'categories' list, or set "
-                        "'from_profile: true' to derive categories from the source "
-                        "column's profile."
-                    ),
+                refusal = config_refusal(
+                    at_categories, Problem.MISSING, expected=Expected.NON_EMPTY_LIST
                 )
+                raise_bare(refusal_error(reasons.plan.CATEGORICAL_CATEGORIES_MISSING, refusal))
+    # A nested child (the single form or a rule) is held to the same checks as a top-level column:
+    # the site walk finds each categorical child and the body above runs on it as a plain column.
+    # Its `path` names the column's `provider_config`, as the child carries no column of its own.
+    children = [
+        site for site in strategy_sites(config) if site.nested and site.strategy == "categorical"
+    ]
+    if children:
+        check_categorical_categories(
+            {
+                "tables": [
+                    {
+                        "name": site.table,
+                        "columns": [
+                            {
+                                "name": site.column,
+                                "strategy": "categorical",
+                                "provider_config": site.config,
+                            }
+                        ],
+                    }
+                    for site in children
+                ]
+            }
+        )

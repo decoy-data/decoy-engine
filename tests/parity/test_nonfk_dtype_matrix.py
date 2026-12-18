@@ -337,8 +337,8 @@ def test_g1_every_table_pair_has_a_cell() -> None:
 
 def test_at_b2_a_pair_outside_the_table_stays_full_frame(tmp_path: Path) -> None:
     table = source_table("int64_nulls", "later_mixed")
-    non_deterministic = {**support.faker_col("p"), "deterministic": False}
-    got = _run(table, _cfg(tmp_path, table, non_deterministic))
+    set_level = {**support.faker_col("p"), "cardinality_mode": "unique", "pool_size": 1000}
+    got = _run(table, _cfg(tmp_path, table, set_level))
     block = got.quality_metrics["auto_chunk"]
     assert block["mode"] == "full_frame"
     assert "p (integer with nulls)" in block["reason"]

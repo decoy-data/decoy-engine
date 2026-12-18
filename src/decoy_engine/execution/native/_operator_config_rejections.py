@@ -18,6 +18,7 @@ import pyarrow as pa
 
 from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.contracts.column_shape import ColumnShape
+from decoy_engine.contracts.value_keyed import resolve_deterministic
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.execution.native._capabilities import StrategyCapabilities
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
@@ -47,19 +48,17 @@ def _reject(code: Decline, name: str) -> ConfigRejection:
 
 
 def is_deterministic_categorical(resolved_config: Any) -> bool:
-    """Whether a categorical column's resolved config selects the deterministic
-    (source-keyed, row-local) path -- the SINGLE source of truth the native
-    determinism gate consults at the config-only boundary.
+    """Whether a categorical column's resolved config selects the value-keyed path -- the SINGLE
+    source of truth the native determinism gate consults at the config-only boundary.
 
-    Reproduces the seed envelope's own determinism computation for a column
-    (`plan/_seed_envelope.py`): the first-class `deterministic: bool` field,
-    OR the `allow_collisions: true` alias that forces deterministic reuse. So
-    `ColumnSeed.deterministic == is_deterministic_categorical(col_config)` by
-    construction (pinned by a test), letting the config-only native-route query
-    decide determinism without a compiled `ColumnSeed`.
+    A categorical rule is always value-keyed (`resolve_deterministic`, the one reader of the
+    default), so this agrees with `ColumnSeed.deterministic` by construction, letting the
+    config-only native-route query decide without a compiled `ColumnSeed`.
     """
     get = resolved_config.get if hasattr(resolved_config, "get") else (lambda _k, _d=None: _d)
-    return bool(get("deterministic", False)) or bool(get("allow_collisions", False))
+    return resolve_deterministic(
+        {"strategy": "categorical", "deterministic": get("deterministic", None)}
+    ) or bool(get("allow_collisions", False))
 
 
 def categorical_config_rejection(

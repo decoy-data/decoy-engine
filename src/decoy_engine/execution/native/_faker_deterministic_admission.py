@@ -35,6 +35,7 @@ from decoy_engine.execution._operator_registry import (
     OPERATORS,
     POSITIONAL_FAKER_SOURCE_TYPES,
 )
+from decoy_engine.execution.native._requirements import keyed_reuse_pick_met
 from decoy_engine.execution.native._route_decline_codes import CodedDecline, RouteDeclineCode, coded
 
 # The string-output provider allowlist (the frozen C1 recipe). A deterministic Faker over a
@@ -51,8 +52,8 @@ __all__ = [
     "deterministic_faker_decline",
     "faker_provider_allowlisted",
     "faker_source_decline",
-    "is_effective_deterministic_faker",
-    "is_effective_deterministic_faker_column",
+    "is_keyed_reuse_faker_column",
+    "is_keyed_reuse_faker_entry",
     "metadata_shape_admits",
 ]
 
@@ -69,21 +70,22 @@ class C5cIiAdmissionContext:
     source_schema: pa.Schema
 
 
-def is_effective_deterministic_faker(col_entry: Mapping[str, Any]) -> bool:
-    """True for a faker column on the deterministic draw path: `deterministic: true` or the
-    `allow_collisions: true` alias (which `_seed_envelope` compiles to deterministic REUSE).
-    Mutually exclusive with `is_positional_faker_entry` (non-deterministic reuse)."""
-    return col_entry.get("strategy") == "faker" and bool(
-        col_entry.get("deterministic") or col_entry.get("allow_collisions")
+def is_keyed_reuse_faker_entry(col_entry: Mapping[str, Any]) -> bool:
+    """True for a faker column entry the keyed `reuse` pick may run: the same predicate as the seed
+    form (`keyed_reuse_pick_met`), read from the resolved config. `allow_collisions: true` compiles
+    to deterministic `reuse`. Mutually exclusive with `is_positional_faker_entry`."""
+    collisions = bool(col_entry.get("allow_collisions"))
+    return col_entry.get("strategy") == "faker" and keyed_reuse_pick_met(
+        deterministic=bool(col_entry.get("deterministic")) or collisions,
+        cardinality_mode="reuse" if collisions else (col_entry.get("cardinality_mode") or "reuse"),
+        namespace=col_entry.get("namespace"),
     )
 
 
-def is_effective_deterministic_faker_column(
-    config: Mapping[str, Any], table: str, column: str
-) -> bool:
-    """`is_effective_deterministic_faker` for `column` of `table` in a whole job config."""
+def is_keyed_reuse_faker_column(config: Mapping[str, Any], table: str, column: str) -> bool:
+    """`is_keyed_reuse_faker_entry` for `column` of `table` in a whole job config."""
     col = _column_entry(config, table, column)
-    return col is not None and is_effective_deterministic_faker(col)
+    return col is not None and is_keyed_reuse_faker_entry(col)
 
 
 def _column_entry(config: Mapping[str, Any], table: str, column: str) -> Mapping[str, Any] | None:

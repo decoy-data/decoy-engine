@@ -316,3 +316,39 @@ class TestSampledValues:
             sample_size=3,
         )
         assert len(run_sampled_values(ctx).sampled_values["t.a"]) == 3
+
+
+class TestCardinalityTypedSources:
+    """The keyed pick hashes `faker_key_bytes`, so float and timestamp sources are counted by it."""
+
+    @staticmethod
+    def _run(mode: str, source: pa.Array, output: list[str]) -> object:
+        from decoy_engine.validation.post._checks._cardinality import run_cardinality
+
+        seed = dataclasses.replace(_seed("faker"), cardinality_mode=mode)
+        ctx = _ctx(
+            (("a", seed),),
+            output=pa.table({"a": pa.array(output, pa.string())}),
+            source=pa.table({"a": source}),
+        )
+        return run_cardinality(ctx)
+
+    def test_match_on_repeated_fractional_floats_passes_with_the_expected_counts(self) -> None:
+        outcome = self._run("match_source_cardinality", pa.array([1.5, 1.5, 2.25]), ["X", "X", "Y"])
+        assert outcome.failed is False  # type: ignore[attr-defined]
+        assert outcome.warnings == ()  # type: ignore[attr-defined]
+        counts = outcome.distinct_counts["t.a"]  # type: ignore[attr-defined]
+        assert (counts.source_distinct, counts.output_distinct) == (2, 2)
+
+    def test_reuse_on_repeated_naive_timestamps_passes_with_the_expected_counts(self) -> None:
+        import datetime as dt
+
+        day = dt.datetime(2020, 1, 1, 3, 4, 5)
+        other = dt.datetime(2021, 6, 7, 8, 9, 10)
+        outcome = self._run(
+            "reuse", pa.array([day, day, other], pa.timestamp("us")), ["X", "X", "Y"]
+        )
+        assert outcome.failed is False  # type: ignore[attr-defined]
+        assert outcome.warnings == ()  # type: ignore[attr-defined]
+        counts = outcome.distinct_counts["t.a"]  # type: ignore[attr-defined]
+        assert (counts.source_distinct, counts.output_distinct) == (2, 2)

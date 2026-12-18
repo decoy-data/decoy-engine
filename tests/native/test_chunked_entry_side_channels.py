@@ -269,7 +269,7 @@ _REJECTIONS: dict[str, Callable[[], tuple[dict[str, Any], pa.Table, str]]] = {
                 "strategy": "faker",
                 "provider": "person_dob",
                 "namespace": "n",
-                "deterministic": False,
+                "cardinality_mode": "unique",
             },
         ),
         _STR.append_column("x", pa.array(["a"] * 6)),

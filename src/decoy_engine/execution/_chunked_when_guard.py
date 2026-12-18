@@ -1,10 +1,12 @@
-"""Per-chunk type guard for a positional draw under `when:` on the chunked route (C8-iii-d-2).
+"""Per-chunk type guard for a draw under `when:` on the chunked route (C8-iii-d-2, MASK-VALUE-KEYED S2).
 
-A seeded categorical or non-deterministic REUSE faker under `when:` runs chunked only when its
-TARGET and every predicate REFERENCE is a chunk-stable text type (`string` or `large_string`).
-The native leg converts and
-evaluates each predicate reference per chunk, so a numeric reference can widen (int64 -> float64
-around a null) and select different rows than the whole frame, which no position key can repair.
+A position-keyed draw under `when:` runs chunked only when its TARGET and every predicate REFERENCE
+is a chunk-stable text type (`string` or `large_string`). A value-keyed rule (a categorical, or a
+faker outside a composite group) draws the same fake for a value whatever chunk holds it, so its
+target may be any type, but its predicate is still evaluated per chunk: the native leg converts each
+reference to pandas, so a numeric reference can widen (int64 -> float64 around a null) and select
+different rows than the whole frame, which no key can repair. Its references are therefore held to
+the same text rule.
 The config-time veto cannot see Arrow types; this guard runs where schemas exist.
 
 Input batches are inferred independently, so a stream can start `string` and later supply a
@@ -52,32 +54,57 @@ class _PositionalWhenColumn:
 
 
 @dataclass(frozen=True)
+class WhenViolation:
+    """A guarded column with a target or reference that is not text or `null`."""
+
+    column: str
+    refusal_code: str
+    name: str
+    typ: pa.DataType
+
+
+@dataclass(frozen=True)
 class PositionalWhenGuard:
     """The positional+`when:` columns of one table and the per-chunk text-type check."""
 
     columns: tuple[_PositionalWhenColumn, ...]
 
-    def check_schema(self, schema: pa.Schema, *, table: str, chunk_index: int = 0) -> None:
-        """Raise the strategy's code when a target or reference in this chunk is not
-        text or `null`; `null` is an all-null chunk the reader could not type, which is safe."""
+    def violation(self, schema: pa.Schema, *, column: str | None = None) -> WhenViolation | None:
+        """The first guarded column whose target or reference is not text or `null` in `schema`,
+        or None. `column` limits the look to that one column. `null` is an all-null chunk the
+        reader could not type, which is safe.
+
+        The one reference rule: the chunked entry points raise it, and the auto-chunk planner
+        drops a column it flags, so planning and running cannot disagree."""
         for col in self.columns:
+            if column is not None and col.column != column:
+                continue
             for name in col.names:
                 if name not in schema.names:
                     continue
                 typ = schema.field(name).type
-                if is_text_or_null(typ):
-                    continue
-                raise PlanCompileError(
-                    code=col.code,
-                    path=f"tables.{table}.columns",
-                    message=(
-                        f"column {col.column!r} runs a position-keyed draw under a 'when:' "
-                        f"predicate, which the chunked route runs only when its target and every "
-                        f"referenced column is a string; chunk {chunk_index} has {name!r} typed "
-                        f"{typ}, whose per-chunk widening could select different rows than the "
-                        "whole frame."
-                    ),
-                )
+                if not is_text_or_null(typ):
+                    return WhenViolation(col.column, col.code, name, typ)
+        return None
+
+    def check_schema(self, schema: pa.Schema, *, table: str, chunk_index: int = 0) -> None:
+        """Raise the strategy's code when `violation` finds a guarded name that is not text or
+        `null` in this chunk."""
+        col = self.violation(schema)
+        if col is None:
+            return
+        name, typ = col.name, col.typ
+        raise PlanCompileError(
+            code=col.refusal_code,
+            path=f"tables.{table}.columns",
+            message=(
+                f"column {col.column!r} runs a position-keyed draw under a 'when:' "
+                f"predicate, which the chunked route runs only when its target and every "
+                f"referenced column is a string; chunk {chunk_index} has {name!r} typed "
+                f"{typ}, whose per-chunk widening could select different rows than the "
+                "whole frame."
+            ),
+        )
 
     def wrap(self, rest: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:
         """`rest`, unchanged, raising the strategy's code at the first later chunk that drifts
@@ -91,6 +118,7 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
     """The table's positional+`when:` columns and what each must keep as text (`string` or `large_string`), or None when the
     table has no such column. Classification is config-only (the same stage-A verdicts the route
     reads), so a non-positional or config-incomplete column is never guarded here."""
+    from decoy_engine.contracts.value_keyed import composite_member_names, resolve_deterministic
     from decoy_engine.execution.native._categorical_positional import positional_config_of_entry
     from decoy_engine.execution.native._faker_positional_admission import (
         positional_faker_config_of_entry,
@@ -104,9 +132,11 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
     if table_cfg is None:
         return None
     guarded: list[_PositionalWhenColumn] = []
+    composite = composite_member_names(table_cfg.get("columns") or ())
     for entry in table_cfg.get("columns") or ():
         if not isinstance(entry, dict):
             continue
+        keyed = False
         when = entry.get("when")
         if not isinstance(when, str) or not when.strip() or not closed_grammar_when(when):
             continue
@@ -114,11 +144,21 @@ def plan_positional_when_guard(config: dict[str, Any], table: str) -> Positional
             code = CAT_WHEN_CODE
         elif positional_faker_config_of_entry(entry) is not None:
             code = FAKER_WHEN_CODE
+        elif entry.get("strategy") in ("categorical", "faker") and (
+            resolve_deterministic(entry, composite) or entry.get("allow_collisions")
+        ):
+            # Value-keyed: only the predicate's references are held to text, not the target.
+            keyed = True
+            code = CAT_WHEN_CODE if entry.get("strategy") == "categorical" else FAKER_WHEN_CODE
         else:
             continue
         column = str(entry.get("name", "?"))
         refs = when_column_refs(parse_when(when))
-        names = (column, *(r.column for r in refs if r.column != column))
+        names = (
+            tuple(r.column for r in refs)
+            if keyed
+            else (column, *(r.column for r in refs if r.column != column))
+        )
         guarded.append(_PositionalWhenColumn(column, code, names))
     return PositionalWhenGuard(tuple(guarded)) if guarded else None
 
@@ -127,6 +167,7 @@ __all__ = [
     "CAT_WHEN_CODE",
     "FAKER_WHEN_CODE",
     "PositionalWhenGuard",
+    "WhenViolation",
     "closed_grammar_when",
     "plan_positional_when_guard",
 ]

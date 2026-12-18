@@ -1,20 +1,19 @@
 """C1 acceptance: admission, routing and evidence for chunked deterministic categorical.
 
 Covers the chunk-safety preflight (`_chunked.py`), the lifted veto and its mirrors, the
-string-source admission, the eight native config-gate codes, route evidence, the
+string-source admission, the six native config-gate codes, route evidence, the
 companion-absent downgrade, and the single prepared CDF artifact.
 """
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import run_mask_chunked
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution.native import _dispatch
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
@@ -23,7 +22,6 @@ from decoy_engine.execution.native._dispatch import NativeRouteEvidence
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
-from tests._declared_schema import chunked_entry_kwargs
 from tests.native._b8_support import (
     identical,
     run_one,
@@ -56,9 +54,6 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     force_whole_oracle(monkeypatch)
 
 
-NONDET = "categorical_nondeterministic_not_chunk_safe"
-
-
 def _check(columns: list[dict[str, Any]]) -> None:
     check_chunked_compatibility(make_config(columns), table=TABLE, registry=get_default_registry())
 
@@ -71,12 +66,6 @@ def _code(columns: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _chunk_stream(chunks: list[pa.Table], consumed: list[int]) -> Iterator[pa.Table]:
-    for chunk in chunks:
-        consumed.append(1)
-        yield chunk
-
-
 # ---------------------------------------------------------------------------
 # 1 and 4. Preflight chunk-safety gate (`_chunked.py`).
 # ---------------------------------------------------------------------------
@@ -86,45 +75,6 @@ def _chunk_stream(chunks: list[pa.Table], consumed: list[int]) -> Iterator[pa.Ta
 def test_either_determinism_spelling_passes_chunked_preflight(mode: str) -> None:
     assert _code([cat_col(mode=mode)]) is None
     assert _code([cat_col(mode=mode, weighted=True)]) is None
-
-
-@pytest.mark.parametrize("explicit_false", [False, True], ids=["absent", "explicit_false"])
-def test_a_non_deterministic_categorical_gets_the_distinct_code(explicit_false: bool) -> None:
-    extra = {"deterministic": False} if explicit_false else {}
-    # A config-complete seeded column is admitted by C1b-ii (see
-    # test_chunked_nondet_categorical_admission.py); an incomplete one keeps the code.
-    assert _code([cat_col(mode=None, namespace=None, **extra)]) == NONDET
-
-
-def test_the_distinct_code_names_the_column_and_the_path() -> None:
-    with pytest.raises(PlanCompileError) as info:
-        _check([cat_col("tier", mode=None, namespace=None)])
-    assert info.value.code == NONDET
-    assert info.value.path == f"tables.{TABLE}.columns"
-    assert "tier" in info.value.message
-
-
-def test_a_non_deterministic_categorical_without_a_namespace_still_gets_the_distinct_code() -> None:
-    assert _code([cat_col(mode=None, namespace=None)]) == NONDET
-
-
-@pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_non_deterministic_categorical_fails_before_any_chunk_is_read(entry: str) -> None:
-    consumed: list[int] = []
-    chunks = split(source(["a", "b", "c", "a"]), 2)
-    run = run_mask_chunked if entry == "run_mask_chunked" else run_mask_pipeline_chunked
-    config = make_config([cat_col(mode=None, namespace=None), passthrough("p")])
-    with pytest.raises(PlanCompileError) as info:
-        run(
-            config,
-            _chunk_stream(chunks, consumed),
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            key_provider=key_provider(),
-            **chunked_entry_kwargs(run, config, TABLE),
-        )
-    assert info.value.code == NONDET
-    assert consumed == []
 
 
 @pytest.mark.parametrize(
@@ -143,28 +93,6 @@ def test_a_deterministic_categorical_with_bad_weights_does_not_get_the_distinct_
     bad = cat_col()
     bad["provider_config"]["weights"] = [1.0, -1.0, 1.0, 1.0]
     assert _code([bad]) is None
-
-
-def test_a_deterministic_categorical_without_a_namespace_is_still_an_eager_failure() -> None:
-    assert _code([cat_col(namespace=None)]) == "chunked_strategy_conditions_unmet"
-
-
-def test_missing_namespace_fails_eagerly_on_both_entries() -> None:
-    consumed: list[int] = []
-    chunks = split(source(["a", "b", "c", "a"]), 2)
-    for run in (run_mask_chunked, run_mask_pipeline_chunked):
-        config = make_config([cat_col(namespace=None), passthrough("p")])
-        with pytest.raises(PlanCompileError) as info:
-            run(
-                config,
-                _chunk_stream(chunks, consumed),
-                table=TABLE,
-                engine_version=ENGINE_VERSION,
-                key_provider=key_provider(),
-                **chunked_entry_kwargs(run, config, TABLE),
-            )
-        assert info.value.code == "chunked_strategy_conditions_unmet"
-    assert consumed == []
 
 
 def test_from_profile_with_explicit_categories_is_still_not_chunk_safe() -> None:
@@ -266,11 +194,7 @@ def test_a_non_string_source_reroutes_before_masking(typ: pa.DataType) -> None:
 def _gate_config(case: str) -> dict[str, Any]:
     col = cat_col()
     cfg = col["provider_config"]
-    if case == "categorical_not_deterministic":
-        col.pop("deterministic")
-    elif case == "categorical_requires_namespace":
-        col.pop("namespace")
-    elif case == "categorical_categories_not_nonempty_list":
+    if case == "categorical_categories_not_nonempty_list":
         cfg["categories"] = []
     elif case == "categorical_categories_not_all_string":
         cfg["categories"] = ["a", 2]
@@ -288,8 +212,6 @@ def _gate_config(case: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     "case",
     [
-        "categorical_not_deterministic",
-        "categorical_requires_namespace",
         "categorical_categories_not_nonempty_list",
         "categorical_categories_not_all_string",
         "categorical_weights_shape",

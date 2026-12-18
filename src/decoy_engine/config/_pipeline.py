@@ -77,7 +77,10 @@ from decoy_engine.config._targets import (
 )
 from decoy_engine.config._validators import QuarantineConfig, ValidatorEntry
 from decoy_engine.contracts.declared_casting import ProtectedQuarantineConfig
-from decoy_engine.contracts.value_keyed import stamp_value_keyed_faker
+from decoy_engine.contracts.value_keyed import (
+    stamp_value_keyed_faker,
+    written_false_faker_locations,
+)
 from decoy_engine.errors import ConfigRuleError
 
 _PIPELINE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -220,6 +223,21 @@ class PipelineConfig(BaseModel):
         from decoy_engine.config._declared_casting import require_protected_block
 
         require_protected_block(self)
+        return self
+
+    @model_validator(mode="after")
+    def _faker_cannot_opt_out_of_the_value_key(self) -> PipelineConfig:
+        """Refuse a written `deterministic: false` on a masking `faker` rule outside a composite group.
+
+        Every such rule draws by source value, so the flag has no position draw left to select.
+        Runs before the stamp, which cannot tell a written false from a default. Names only.
+        """
+        problems = [
+            (loc, str(reasons.config.FAKER_REQUIRES_VALUE_KEY))
+            for loc in written_false_faker_locations(self.tables)
+        ]
+        if problems:
+            raise ValidationError.from_exception_data("PipelineConfig", problem_details(problems))
         return self
 
     @model_validator(mode="after")

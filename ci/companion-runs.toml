@@ -205,10 +205,6 @@ path = "tests/unit/strategies/test_bucket_perturb_shape.py"
 job = "native-companion.yml:core-companion-present"
 
 [[pending]]
-path = "tests/physical/test_c5c_i_unified_positional.py"
-question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
-
-[[pending]]
 path = "tests/physical/test_c6b_i_text_mask_unified.py"
 question = "TEST-SPEED OQ1: no companion lane for tests/physical yet (slice G1-cover)"
 

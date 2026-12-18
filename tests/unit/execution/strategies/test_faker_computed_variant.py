@@ -280,7 +280,7 @@ class _AllNull(_Routes):
 class TestAllNullSchema:
     """Finding 2: the draw owns the output type, so a column of nulls is still `string`."""
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     @pytest.mark.parametrize(("provider", "config"), [("uuid", {}), ("random_choice", CHOICE_KW)])
     def test_the_schema_is_equal_on_every_route(
         self, provider, config, deterministic, tmp_path
@@ -338,7 +338,7 @@ class TestLiveRegistryPin:
         assert pin.deterministic_faker_pin_columns(self.CONFIG, "t", schema, uuid_as_int()) == set()
         assert pin.deterministic_faker_pin_columns(self.CONFIG, "t", schema, _DEFAULT) == {"f"}
 
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True], ids=["deterministic"])
     def test_an_all_null_column_keeps_the_rebound_providers_type_on_both_routes(
         self, deterministic, tmp_path
     ) -> None:
@@ -395,7 +395,7 @@ class TestKernelBinding:
         assert faker_admit("f", pa.string(), choice, bound=bound) is None
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True])
     def test_the_sequential_run_survives_a_failing_hash_kernel(
         self, deterministic, tmp_path
     ) -> None:
@@ -500,7 +500,7 @@ class TestBackendFollowsTheBoundKernel:
         assert entries and all(e["executed_backend"] == PYTHON_SCALAR for e in entries), entries
 
     @needs_companion
-    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "positional"])
+    @pytest.mark.parametrize("deterministic", [True])
     def test_sequential_keeps_the_healthy_hash_kernel_when_the_index_kernel_is_down(
         self, deterministic, tmp_path
     ) -> None:
