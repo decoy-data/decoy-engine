@@ -547,3 +547,15 @@ def test_ea_5_the_reader_uses_the_producers_identities_and_keys() -> None:
         str(SEQUENTIAL_CODES.refused),
         str(SEQUENTIAL_CODES.unknown),
     }
+
+
+def test_ea_5_a_missing_extractor_raises_instead_of_dropping_the_counts(
+    memfit: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skipped install must be loud: `None` is only for a record the extractor rejects."""
+    record = _real_refusal_record(1, 2, 3)
+    assert memfit["listed"](record) is not None
+    monkeypatch.setattr(_safe_text, "_memory_fit_extractor", None)
+    with pytest.raises(RuntimeError) as caught:
+        memfit["listed"](record)
+    assert "1" not in str(caught.value).replace("memory-fit", "")
