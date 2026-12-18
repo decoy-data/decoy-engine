@@ -16,7 +16,12 @@ import pytest
 
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution.work_order import exact_outputs
-from decoy_engine.execution.work_order.exact_outputs import ExactOutputs, record_gather
+from decoy_engine.execution.work_order.exact_outputs import (
+    ExactColumn,
+    ExactOutputs,
+    record_gather,
+    record_proven_column,
+)
 from decoy_engine.execution.work_order.operations import ResolvedOperation, resolve_operation
 from decoy_engine.plan import GroupSeed
 from tests.unit.execution.when import _write_support as ws
@@ -246,6 +251,133 @@ def test_at8_a_length_one_short_of_the_node_rows_records_nothing() -> None:
 def test_at8_a_context_with_no_store_attribute_does_nothing() -> None:
     record_gather(ctx_for(None), "c", IDX)
     record_gather(SimpleNamespace(exact_outputs=None), "c", IDX)
+
+
+# A gated write of a nested column records the complete column it proved
+
+PROOF = pa.chunked_array([pa.array([[1, None], [2], [3]], pa.list_(pa.int64()))])
+
+
+def prove_c(store: ExactOutputs, column: str = "c", table: str = "t", proof: Any = PROOF) -> None:
+    """A scalar node writing `column`, as a gated nested write's dispatch is."""
+    store.begin_node(op(table=table, writes=frozenset({column})), 3)
+    store.record_column(table, column, proof)
+    store.end_node()
+
+
+def test_a_proven_column_resolves_as_it_is_even_for_a_created_target() -> None:
+    store = ExactOutputs()
+    prove_c(store, "z")
+    got = resolved(store)
+    assert list(got) == ["z"]
+    assert isinstance(got["z"], ExactColumn)
+    assert got["z"].array is PROOF
+    assert got["z"].field.equals(pa.field("z", PROOF.type))
+
+
+def test_a_proven_column_beside_a_source_column_resolves_without_the_source() -> None:
+    store = ExactOutputs()
+    prove_c(store)
+    assert resolved(store)["c"].array is PROOF
+
+
+def test_an_unrelated_node_keeps_a_proven_column() -> None:
+    store = ExactOutputs()
+    prove_c(store)
+    store.begin_node(op(writes=frozenset({"d"}), named_reads=frozenset({"e"})), 3)
+    store.end_node()
+    assert list(resolved(store)) == ["c"]
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        {"writes": frozenset({"c"})},
+        {"writes": frozenset({"d"}), "named_reads": frozenset({"c"})},
+        {"writes": frozenset({"d"}), "reads_unknown": True},
+        {"writes": frozenset({"d"}), "wildcard": True},
+    ],
+    ids=["same_column_write", "same_column_read", "unknown_read", "table_wide"],
+)
+def test_a_later_node_drops_a_proven_column(later: dict[str, Any]) -> None:
+    store = ExactOutputs()
+    prove_c(store)
+    store.begin_node(op(**later), 3)
+    store.end_node()
+    assert resolved(store) == {}
+
+
+def test_a_proven_column_is_consumed_once() -> None:
+    store = ExactOutputs()
+    prove_c(store)
+    assert list(resolved(store)) == ["c"]
+    assert resolved(store) == {}
+
+
+def test_a_rewrite_leaves_only_the_replacement_proof() -> None:
+    store = ExactOutputs()
+    prove_c(store)
+    again = pa.chunked_array([pa.array([[9], [8], [7]], pa.list_(pa.int64()))])
+    prove_c(store, proof=again)
+    assert resolved(store)["c"].array is again
+
+
+def test_a_fresh_proof_after_an_earlier_write_is_kept_unlike_a_gather() -> None:
+    store = ExactOutputs()
+    store.begin_node(op(writes=frozenset({"c"})), 3)
+    store.end_node()
+    prove_c(store)
+    assert list(resolved(store)) == ["c"]
+
+
+@pytest.mark.parametrize(
+    "ctx_kw",
+    [
+        {"gate_positions": np.array([0, 1])},
+        {"nested_outer_column": "outer"},
+        {"current_table": "other"},
+    ],
+    ids=["gated", "nested", "other_current_table"],
+)
+def test_a_call_the_context_marks_records_no_proof(ctx_kw: dict[str, Any]) -> None:
+    store = ExactOutputs()
+    open_c(store)
+    record_proven_column(ctx_for(store, **ctx_kw), "c", PROOF)
+    store.end_node()
+    nothing(store)
+
+
+def test_a_plain_call_records_a_proof() -> None:
+    store = ExactOutputs()
+    open_c(store)
+    record_proven_column(ctx_for(store), "c", PROOF)
+    store.end_node()
+    assert list(resolved(store)) == ["c"]
+
+
+def test_a_proof_outside_the_write_set_or_short_of_the_rows_is_not_recorded() -> None:
+    store = ExactOutputs()
+    open_c(store)
+    record_proven_column(ctx_for(store), "d", PROOF)
+    record_proven_column(ctx_for(store), "c", PROOF.slice(0, 2))
+    store.end_node()
+    nothing(store)
+
+
+@pytest.mark.parametrize("kind", ["fk", "composite", "passthrough"])
+def test_a_node_that_is_not_scalar_records_no_proof(kind: str) -> None:
+    store = ExactOutputs()
+    store.begin_node(op(kind=kind, writes=frozenset({"c"})), 3)
+    record_proven_column(ctx_for(store), "c", PROOF)
+    store.end_node()
+    nothing(store)
+
+
+def test_no_open_node_records_no_proof_and_no_store_does_nothing() -> None:
+    store = ExactOutputs()
+    record_proven_column(ctx_for(store), "c", PROOF)
+    nothing(store)
+    record_proven_column(ctx_for(None), "c", PROOF)
 
 
 # AT-23 named_reads resolution

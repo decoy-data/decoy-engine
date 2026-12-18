@@ -218,9 +218,10 @@ def table_from_pandas_keeping_source_types(
     pandas never gets to change its type (decimal precision, nullable ints, `large_string`,
     nested types). Each `arrow_columns` entry (`ExactOutputs.take_arrow_columns`) is that exact
     array under the source field's type, with no field metadata; an entry whose type carries
-    child field metadata falls back to the frame. Every other column comes
-    from the frame through `from_pandas`, as a masked column always did; `keep_types` names the
-    date columns whose source type is restored after that conversion.
+    child field metadata falls back to the frame. A proved column a node created (a gated nested
+    write with no source field) is taken the same way, at the position the frame holds it. Every
+    other column comes from the frame through `from_pandas`, as a masked column always did;
+    `keep_types` names the date columns whose source type is restored after that conversion.
 
     The frame must still be the source's rows: same count and an index still in source order (no row
     dropped or reordered since the source was read), and its remaining columns in source order. A
@@ -295,8 +296,18 @@ def table_from_pandas_keeping_source_types(
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
-    exact = {c for c in names if c in given and c not in python_names}
-    carried = {c for c in names if c in untouched or c in given}
+    # A proved column a node created has no source field. It stays where the frame holds it, so
+    # the one the frame lost is dropped, and no other column is taken from outside the source.
+    proved_created = {
+        c for c in given if c not in source_names and c in frame.columns and c not in python_names
+    }
+    given = {
+        c: entry
+        for c, entry in given.items()
+        if c in source_names or c in proved_created or c in python_names
+    }
+    exact = {c for c in names if c in given and c not in python_names} | proved_created
+    carried = {c for c in names if c in untouched or c in given} | proved_created
     # Source columns keep the source's order. A column the frame holds and the source does not
     # (a created target) sits where the frame put it.
     in_frame = [c for c in names if c in frame.columns]

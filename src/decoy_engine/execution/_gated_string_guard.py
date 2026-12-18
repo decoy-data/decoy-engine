@@ -24,7 +24,9 @@ row becomes a null and the run reports success.
 
 from __future__ import annotations
 
-from typing import Any, NoReturn
+from collections.abc import Callable
+from itertools import islice
+from typing import Any, NamedTuple, NoReturn
 
 import numpy as np
 import pandas as pd
@@ -179,28 +181,107 @@ def _not_storable(_column: str) -> NoReturn:
     raise ValueError()
 
 
-def _installed(merged: pa.Array | pa.ChunkedArray, preferred: list[tuple[Any, pa.DataType]]) -> Any:
-    """The one exit: the merged Arrow column as a pandas array, keeping a compatible extension dtype.
+class GatedWrite(NamedTuple):
+    """The column a gated write built, in the two forms its two consumers read.
 
-    A dictionary type anywhere in the column is refused, so no dictionary can carry a masked
-    value out. A null-bearing integer column stays integer (nullable), never float64."""
-    if any(pa.types.is_dictionary(node) for node in type_nodes(merged.type)):
-        raise ValueError()
+    `frame` goes into the pandas frame, where a later node reads it. `proof` is set only for a
+    nested merge: the complete Arrow column the merge proved, which the output publishes as it is
+    (a pandas cell cannot keep an integer child exact beside a null one)."""
+
+    frame: Any
+    proof: pa.ChunkedArray | None
+
+
+class _Side(NamedTuple):
+    """One input of the merge as the installer sees it."""
+
+    dtype: Any  # the pandas dtype the side held
+    arrow_type: pa.DataType  # the type it had before intake
+    live: bool  # whether any value of it survives the write
+
+
+def _is_nested(arrow_type: pa.DataType) -> bool:
+    """Whether any node below the outermost type exists: a list, struct, map, an extension's
+    storage or a run-end encoding's values."""
+    return any(True for _ in islice(type_nodes(arrow_type), 1, 2))
+
+
+def _claimed(sides: list[_Side], arrow_type: pa.DataType) -> Any:
+    """The extension dtype a side holds for exactly `arrow_type`, else None."""
+    for side in sides:
+        if (
+            side.arrow_type == arrow_type
+            and isinstance(side.dtype, pd.api.extensions.ExtensionDtype)
+            and not isinstance(side.dtype, pd.CategoricalDtype)
+        ):
+            return side.dtype
+    return None
+
+
+def _flat_frame(merged: pa.Array | pa.ChunkedArray, sides: list[_Side]) -> Any:
+    """A flat merge as a pandas array, keeping a compatible extension dtype.
+
+    A null-bearing integer column stays integer (nullable), never float64."""
     has_null = merged.null_count > 0
 
     def mapper(arrow_type: pa.DataType) -> Any:
-        for dtype, side_type in preferred:
-            if (
-                side_type == arrow_type
-                and isinstance(dtype, pd.api.extensions.ExtensionDtype)
-                and not isinstance(dtype, pd.CategoricalDtype)
-            ):
-                return dtype
+        claimed = _claimed(sides, arrow_type)
+        if claimed is not None:
+            return claimed
         if has_null and pa.types.is_integer(arrow_type):
             return exact_int_types_mapper(arrow_type)
         return None
 
     return arrow_to_series(merged, on_unrepresentable=_not_storable, types_mapper=mapper).array
+
+
+def _object_cells(
+    n_rows: int,
+    current: pd.Series | None,
+    produced: pd.Series,
+    selected: np.ndarray[Any, Any],
+    positions: np.ndarray[Any, Any],
+    *,
+    retained_live: bool,
+    produced_live: bool,
+) -> np.ndarray[Any, Any]:
+    """One object cell per row: the retained cells where the gate left a row, the produced cells
+    (in their supplied order) at `positions`. Cells are copied by reference, never converted, so
+    no cell passes through a pandas or Arrow inference. A side with no surviving value adds none."""
+    cells = np.full(n_rows, None, dtype=object)
+    if current is not None and retained_live:
+        cells[~selected] = current.to_numpy(dtype=object)[~selected]
+    if produced_live:
+        cells[positions] = produced.to_numpy(dtype=object)
+    return cells
+
+
+def _installed(
+    merged: pa.Array | pa.ChunkedArray,
+    sides: list[_Side],
+    cells: Callable[[], np.ndarray[Any, Any]],
+) -> GatedWrite:
+    """The one exit: the merged Arrow column as the pandas array and, when nested, the proof.
+
+    A dictionary type anywhere in the column is refused, so no dictionary can carry a masked
+    value out. A flat column converts as it always did. A nested column keeps the whole proven
+    array and chooses its frame form without converting it through pandas, which would send every
+    child of a list through nullable integer to float: a live exact extension claim for this very
+    type is honored; a live Arrow-backed side that the merge widened takes the merge as an Arrow
+    array; any other column holds the `cells()` as they are."""
+    if any(pa.types.is_dictionary(node) for node in type_nodes(merged.type)):
+        raise ValueError()
+    if not _is_nested(merged.type):
+        return GatedWrite(_flat_frame(merged, sides), None)
+    proof = merged if isinstance(merged, pa.ChunkedArray) else pa.chunked_array([merged])
+    live = [side for side in sides if side.live]
+    if _claimed(live, merged.type) is not None:
+        frame = _flat_frame(merged, live)
+    elif any(isinstance(side.dtype, pd.ArrowDtype) for side in live):
+        frame = pd.arrays.ArrowExtensionArray(proof)
+    else:
+        frame = cells()
+    return GatedWrite(frame, proof)
 
 
 def _is_bytes_like(arrow_type: pa.DataType) -> bool:
@@ -264,7 +345,7 @@ def _candidates(
     return _targets(kept, produced)
 
 
-def gated_column(
+def gated_write(
     current: pd.Series | None,
     produced: pd.Series,
     positions: np.ndarray[Any, Any],
@@ -273,8 +354,8 @@ def gated_column(
     table: str,
     column: str,
     strategy: str,
-) -> Any:
-    """The array to install as `column` after a gated write, or a coded refusal.
+) -> GatedWrite:
+    """The column to install after a gated write (and its proof, when nested), or a coded refusal.
 
     `current` is the column before the write (None when the handler creates it), `produced` the
     handler's values for the selected `positions`. Retained rows keep their values and order.
@@ -309,10 +390,22 @@ def gated_column(
                 raise
             except _CONVERSION_ERRORS:
                 continue
-            preferred = [(produced.dtype, produced_before)]
+            sides = [_Side(produced.dtype, produced_before, bool(produced_kinds))]
             if current is not None and side is not None:
-                preferred.insert(0, (current.dtype, side[1]))
-            result = _installed(result, preferred)
+                sides.insert(0, _Side(current.dtype, side[1], bool(retained_kinds)))
+            result = _installed(
+                result,
+                sides,
+                lambda: _object_cells(
+                    n_rows,
+                    current,
+                    produced,
+                    selected,
+                    positions,
+                    retained_live=bool(retained_kinds),
+                    produced_live=bool(produced_kinds),
+                ),
+            )
             break
     except MemoryError:
         raise
@@ -322,6 +415,30 @@ def gated_column(
     if result is None:
         raise _refusal(table, column, strategy, _label(retained_kinds), _label(produced_kinds))
     return result
+
+
+def gated_column(
+    current: pd.Series | None,
+    produced: pd.Series,
+    positions: np.ndarray[Any, Any],
+    n_rows: int,
+    *,
+    table: str,
+    column: str,
+    strategy: str,
+) -> Any:
+    """The array to install as `column` after a gated write, or a coded refusal.
+
+    The same build as `gated_write`, for a caller that wants only the frame array."""
+    return gated_write(
+        current,
+        produced,
+        positions,
+        n_rows,
+        table=table,
+        column=column,
+        strategy=strategy,
+    ).frame
 
 
 def require_same_rows(

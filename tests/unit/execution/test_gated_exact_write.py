@@ -22,6 +22,9 @@ from decoy_engine.execution import _gated_string_guard
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import lossless_int_columns, lossless_int_columns_from_config
 from decoy_engine.execution._gated_string_guard import gated_column
+from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
+from decoy_engine.execution.work_order.commits import stitch_rows
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from tests.unit.execution import _c8_iii_c_support as sup
 from tests.unit.execution import _multi_table_support as mt
 from tests.unit.execution.test_gated_secondary_output_exact_int import _joint
@@ -516,3 +519,203 @@ class TestProofDecidesTheTarget:
         a = pa.struct([("a", pa.int64())])
         b = pa.struct([("b", pa.int64())])
         assert _gated_string_guard._targets(a, b) == ()
+
+
+# A nested merge keeps the complete column it proved. Pandas converts every child of a list or a
+# struct together, so a null child beside a large integer would round it, and a positional
+# assignment of object cells would let inference pick another type. The frame keeps the cells.
+
+_LIST = pa.list_(pa.int64())
+
+
+def _gated(
+    current: pd.Series, produced: list[Any], positions: list[int], n: int
+) -> _gated_string_guard.GatedWrite:
+    return _gated_string_guard.gated_write(
+        current,
+        pd.Series(produced),
+        np.array(positions, dtype=np.int64),
+        n,
+        table="t",
+        column="c",
+        strategy="formula",
+    )
+
+
+class _Spy:
+    """Counts the guard's conversions through `arrow_to_series`."""
+
+    def __init__(self, real: Any) -> None:
+        self.real = real
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, array: Any, **kw: Any) -> Any:
+        self.calls.append(kw)
+        return self.real(array, **kw)
+
+
+@pytest.fixture
+def spy(monkeypatch: pytest.MonkeyPatch) -> _Spy:
+    found = _Spy(_gated_string_guard.arrow_to_series)
+    monkeypatch.setattr(_gated_string_guard, "arrow_to_series", found)
+    return found
+
+
+class TestNestedColumnKeepsItsProof:
+    def test_n1_a_null_child_beside_a_large_integer_publishes_exact_integers(
+        self, tmp_path: Path
+    ) -> None:
+        out = _run_col(
+            tmp_path, pa.array([[1], [_BIG]], _LIST), _formula_col("[1, None]", "g == 1")
+        )
+        assert (out.type, out.to_pylist()) == (_LIST, [[1, None], [_BIG]])
+
+    def test_n2_the_selected_row_may_be_the_second(self, tmp_path: Path) -> None:
+        out = _run_col(
+            tmp_path, pa.array([[_BIG], [1]], _LIST), _formula_col("[None, 1]", "g == 2")
+        )
+        assert (out.type, out.to_pylist()) == (_LIST, [[_BIG], [None, 1]])
+
+    def test_n3_small_integers_keep_the_integer_child_type(self, tmp_path: Path) -> None:
+        out = _run_col(tmp_path, pa.array([[1], [2]], _LIST), _formula_col("[1, None]", "g == 1"))
+        assert (out.type, out.to_pylist()) == (_LIST, [[1, None], [2]])
+
+    def test_n4_a_large_list_source_publishes_the_type_base_publishes(self, tmp_path: Path) -> None:
+        # Measured on base f18b46d23: the outer type leaves as `list`, as the intake reads it.
+        values = pa.array([[1], [_BIG]], pa.large_list(pa.int64()))
+        out = _run_col(tmp_path, values, _formula_col("[1, None]", "g == 1"))
+        assert out.type == pa.list_(pa.int64())
+        assert out.to_pylist() == [[1, None], [_BIG]]
+
+    def test_n5_object_structs_keep_the_integer_field(self) -> None:
+        current = pd.Series([{"a": _BIG}, {"a": 7}, {"a": 8}], dtype=object)
+        out = _gated(current, [{"a": 1}, {"a": None}], [1, 2], 3)
+        want = [{"a": _BIG}, {"a": 1}, {"a": None}]
+        assert out.proof is not None
+        assert out.proof.type == pa.struct([("a", pa.int64())])
+        assert out.proof.to_pylist() == want
+        assert list(out.frame) == want
+
+    def test_n6_the_frame_holds_the_cells_it_was_given(self) -> None:
+        retained = np.array([1, 2], dtype="int64")
+        cell = [9]
+        current = pd.Series([retained, np.array([3], dtype="int64")], dtype=object)
+        frame = pd.DataFrame({"c": current})
+        proof = stitch_rows(
+            frame, "c", pd.Series([cell]), np.array([1], dtype=np.int64), table="t", strategy="f"
+        )
+        assert proof is not None and proof.to_pylist() == [[1, 2], [9]]
+        assert frame["c"].iloc[0] is retained
+        assert frame["c"].iloc[1] is cell
+
+    @pytest.mark.parametrize(
+        ("rows", "new", "want"),
+        [
+            ([[1], [2]], [[3, None]], [[3, None], [2]]),
+            ([{"a": 1}, {"a": 2}], [{"a": 3}], [{"a": 3}, {"a": 2}]),
+            ([[[1]], [[2]]], [[[3]]], [[[3]], [[2]]]),
+            ([[{"a": 1}], [{"a": 2}]], [[{"a": 3}]], [[{"a": 3}], [{"a": 2}]]),
+        ],
+        ids=["list", "struct", "list_of_list", "list_of_struct"],
+    )
+    def test_n7_an_unclaimed_object_column_is_never_converted(
+        self, spy: _Spy, rows: list[Any], new: list[Any], want: list[Any]
+    ) -> None:
+        out = _gated(pd.Series(rows, dtype=object), new, [0], 2)
+        assert spy.calls == []
+        assert out.proof is not None and out.proof.to_pylist() == want
+
+    def test_n7_an_extension_array_over_a_list_is_never_converted(self, spy: _Spy) -> None:
+        merged = pa.chunked_array(
+            [pa.ExtensionArray.from_storage(_ListExt(), pa.array([[1], [2]], _LIST))]
+        )
+        out = self._install(merged)
+        assert spy.calls == []
+        assert out.proof is not None and out.proof.type == _ListExt()
+
+    def test_n7_a_run_end_encoded_array_with_list_values_is_never_converted(
+        self, spy: _Spy
+    ) -> None:
+        ree = pa.RunEndEncodedArray.from_arrays(
+            pa.array([1, 2], pa.int32()), pa.array([[1], [2]], _LIST)
+        )
+        out = self._install(pa.chunked_array([ree]))
+        assert spy.calls == []
+        assert out.proof is not None and out.proof.type == ree.type
+
+    @staticmethod
+    def _install(merged: pa.ChunkedArray) -> _gated_string_guard.GatedWrite:
+        side = _gated_string_guard._Side(np.dtype(object), _LIST, True)
+        return _gated_string_guard._installed(
+            merged, [side, side], lambda: np.array([[1], [2]], dtype=object)
+        )
+
+    def test_n7_a_live_matching_arrow_dtype_takes_the_mapped_conversion_once(
+        self, spy: _Spy
+    ) -> None:
+        narrow = pa.list_(pa.int32())
+        current = pd.Series(pd.arrays.ArrowExtensionArray(pa.array([[1], [2]], narrow)))
+        out = _gated(current, [[7]], [0], 2)
+        assert len(spy.calls) == 1
+        assert spy.calls[0]["types_mapper"](narrow) == pd.ArrowDtype(narrow)
+        assert out.frame.dtype == pd.ArrowDtype(narrow)
+        assert out.proof is not None and out.proof.to_pylist() == [[7], [2]]
+
+    def test_n8_an_unsigned_child_survives_beside_a_produced_python_list(
+        self, tmp_path: Path
+    ) -> None:
+        top = 2**64 - 1
+        values = pa.array([[top], [5]], pa.list_(pa.uint64()))
+        out = _run_col(tmp_path, values, _formula_col("[1]", "g == 2"))
+        assert (out.type, out.to_pylist()) == (pa.list_(pa.uint64()), [[top], [1]])
+
+    def test_n9_a_widened_arrow_backed_list_is_kept_and_assembled(self) -> None:
+        narrow = pa.list_(pa.int32())
+        current = pd.Series(pd.arrays.ArrowExtensionArray(pa.array([[1], [2]], narrow)))
+        out = _gated(current, [[2**40]], [0], 2)
+        assert out.frame.dtype == pd.ArrowDtype(_LIST)
+        assert out.proof is not None
+        source = pa.table({"c": pa.array([[1], [2]], narrow)})
+        exact = ExactColumn(pa.field("c", out.proof.type), out.proof)
+        table = table_from_pandas_keeping_source_types(
+            pd.DataFrame({"c": out.frame}), source, set(), arrow_columns={"c": exact}
+        )
+        assert table.schema.field("c").type == _LIST
+        assert table.column("c").to_pylist() == [[2**40], [2]]
+
+
+class _ListExt(pa.ExtensionType):
+    def __init__(self) -> None:
+        super().__init__(_LIST, "decoy.test.list_ext")
+
+    def __arrow_ext_serialize__(self) -> bytes:
+        return b""
+
+    @classmethod
+    def __arrow_ext_deserialize__(cls, storage_type: pa.DataType, serialized: bytes) -> Any:
+        return cls()
+
+
+class TestProvedColumnAtTheAssembler:
+    SOURCE = pa.table({"a": [1, 2], "b": [3, 4]})
+
+    @staticmethod
+    def _proof() -> ExactColumn:
+        array = pa.chunked_array([pa.array([[1, None], [2]], _LIST)])
+        return ExactColumn(pa.field("z", array.type), array)
+
+    def test_a_created_target_stays_where_the_frame_holds_it(self) -> None:
+        frame = pd.DataFrame({"a": [1, 2], "z": [None, None], "b": [3, 4]})
+        out = table_from_pandas_keeping_source_types(
+            frame, self.SOURCE, {"a", "b"}, arrow_columns={"z": self._proof()}
+        )
+        assert out.column_names == ["a", "z", "b"]
+        assert out.schema.field("z").type == _LIST
+        assert out.column("z").to_pylist() == [[1, None], [2]]
+
+    def test_a_proof_for_a_column_the_frame_lost_is_dropped(self) -> None:
+        frame = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+        out = table_from_pandas_keeping_source_types(
+            frame, self.SOURCE, {"a", "b"}, arrow_columns={"z": self._proof()}
+        )
+        assert out.column_names == ["a", "b"]

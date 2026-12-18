@@ -46,6 +46,7 @@ from decoy_engine.execution._exact_int_sources import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.commits import stitch_rows
+from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
@@ -565,12 +566,22 @@ def run_with_when_gate(
     # whole `columns` config). An output the handler did not return is skipped. A returned column
     # the frame lacks (a creator such as group_key) is created, with a missing value on every
     # row the gate did not select, as `df.loc[mask, col] = ...` always did.
+    proven: dict[str, Any] = {}
     for out_col in dict.fromkeys((column, *outputs)):
         if out_col not in sub_df.columns:
             continue
-        stitch_rows(df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy)
+        proof = stitch_rows(
+            df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy
+        )
+        if proof is not None:
+            proven[out_col] = proof
         if out_col != column:
             release_written_output(ctx, out_col)
     if finalize is not None:
-        df = finalize(df, column, plan)
+        # The finalizer may rewrite the frame, so no stitched column proves what it leaves.
+        return finalize(df, column, plan), warnings
+    # A stitched nested column is published as the merge proved it. Only a full-column call
+    # records: `record_proven_column` skips a gated copy and a nested child.
+    for out_col, proof in proven.items():
+        record_proven_column(ctx, out_col, proof)
     return df, warnings

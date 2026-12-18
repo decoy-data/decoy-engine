@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
-from decoy_engine.execution._gated_string_guard import gated_column
+from decoy_engine.execution._gated_string_guard import gated_write
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
@@ -29,18 +30,23 @@ def stitch_rows(
     *,
     table: str = "",
     strategy: str = "",
-) -> None:
+) -> pa.ChunkedArray | None:
     """Write a handler's `produced` values for the gated rows into `df[column]` by position.
 
     The k-th produced value belongs to row `positions[k]`; labels play no part. The whole column
     is built and checked first (`gated_column`: retained values keep their value and kind, a
     mismatch is a coded refusal), then installed. A column the frame lacks (a creator such as
     `group_key`) is created with a missing value on every row the gate did not select.
+
+    Returns the complete proven Arrow column when the merge is nested (the caller hands it to the
+    output), else None.
     """
     existing = df[column] if column in df.columns else None
-    df[column] = gated_column(
+    written = gated_write(
         existing, produced, positions, len(df), table=table, column=column, strategy=strategy
     )
+    df[column] = written.frame
+    return written.proof
 
 
 class Selection:
