@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
 from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
@@ -42,11 +43,9 @@ def sequential_fit_counts(
 
     The one mapping the refusal record and the fit notice share, so the two cannot drift.
     """
-    return {
-        "lower_bound_bytes": lower_bound_bytes,
-        "budget_bytes": budget_bytes,
-        "host_limit_bytes": host_limit_bytes,
-    }
+    return dict(
+        zip(MEMORY_FIT_COUNT_KEYS, (lower_bound_bytes, budget_bytes, host_limit_bytes), strict=True)
+    )
 
 
 def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:

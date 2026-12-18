@@ -410,10 +410,12 @@ def shown(record):
     return SafeText.literal_template("{a} {b} {c}", counts={"a": a, "b": b, "c": c})
 """
 _TIB_1024 = 1024 * 2**40
+_PAST_2_63 = 2**63 + 1
 
 
 @pytest.fixture
 def memfit() -> Iterator[dict[str, Any]]:
+    import decoy_engine.safe_output  # noqa: F401  (installs the extractor)
     from decoy_engine._safe_text import _mint
 
     original = _mint.MINT_CALLERS
@@ -427,7 +429,7 @@ def memfit() -> Iterator[dict[str, Any]]:
 
 
 def _fit_record(
-    reason: Any, counts: dict[str, int], phase: Any = None, *, namespace: str = "runtime"
+    reason: Any, counts: dict[str, Any], phase: Any = None, *, namespace: str = "runtime"
 ) -> Any:
     from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
 
@@ -441,32 +443,49 @@ def _fit_record(
 _FIT_COUNTS = {"lower_bound_bytes": _TIB_1024 + 3, "budget_bytes": 25, "host_limit_bytes": 100}
 
 
-@pytest.mark.parametrize(
-    ("namespace", "code"),
-    [("runtime", "fk_sequential_capacity_exceeded"), ("route", "fk_sequential_fit_unverified")],
-)
-def test_ea_5_a_listed_caller_renders_the_exact_counts_in_display_order(
-    memfit: dict[str, Any], namespace: str, code: str
+def _real_refusal_record(lower: int, budget: int, host: int) -> Any:
+    from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
+    from decoy_engine.reason_adapter import reason_from_exception
+
+    err = fk_capacity_refusal(
+        PricedCapacity(lower, lower, budget, host, "sequential"),
+        sequential_reason="generate_plus_mask",
+        ooc_code=None,
+    )
+    return reason_from_exception(err)
+
+
+def _real_notice_record(lower: int, budget: int, host: int) -> Any:
+    from decoy_engine._capacity.codes import SEQUENTIAL_FIT_UNVERIFIED
+    from decoy_engine.execution._errors import sequential_fit_counts
+    from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
+
+    return ReasonRecord.for_reason(
+        ("route", str(SEQUENTIAL_FIT_UNVERIFIED)),
+        phase=Phase.RESOLVE,
+        context=ReasonContext.build(counts=sequential_fit_counts(lower, budget, host)),
+    )
+
+
+@pytest.mark.parametrize("make", [_real_refusal_record, _real_notice_record])
+@pytest.mark.parametrize("budget", [25, _TIB_1024, 2**63, _PAST_2_63, 10**30])
+def test_ea_5_a_listed_caller_renders_a_real_record_in_order_at_any_size(
+    memfit: dict[str, Any], make: Any, budget: int
 ) -> None:
-    record = _fit_record(code, _FIT_COUNTS, namespace=namespace)
-    assert str(memfit["shown"](record)) == f"{_TIB_1024 + 3} 25 100"
-    big = _fit_record(code, {**_FIT_COUNTS, "budget_bytes": _TIB_1024}, namespace=namespace)
-    assert str(memfit["shown"](big)) == f"{_TIB_1024 + 3} {_TIB_1024} 100"
-    slots = memfit["listed"](record)
-    assert [type(s).__name__ for s in slots] == ["SafeCount"] * 3
+    record = make(_TIB_1024 + 3, budget, 100)
+    assert str(memfit["shown"](record)) == f"{_TIB_1024 + 3} {budget} 100"
+    assert [type(s).__name__ for s in memfit["listed"](record)] == ["SafeCount"] * 3
 
 
 def test_ea_5_an_unlisted_caller_cannot_mint_slots(memfit: dict[str, Any]) -> None:
-    record = _fit_record("fk_sequential_capacity_exceeded", _FIT_COUNTS)
     with pytest.raises(TypeError):
-        memfit["unlisted"](record)
+        memfit["unlisted"](_real_refusal_record(1, 2, 3))
 
 
 def test_ea_5_an_unlisted_caller_is_withheld_outside_strict_mode(
     memfit: dict[str, Any], production: None
 ) -> None:
-    record = _fit_record("fk_sequential_capacity_exceeded", _FIT_COUNTS)
-    assert memfit["unlisted"](record) is WITHHELD
+    assert memfit["unlisted"](_real_refusal_record(1, 2, 3)) is WITHHELD
 
 
 def test_ea_5_another_reason_or_an_incomplete_record_yields_no_slots(
@@ -482,3 +501,49 @@ def test_ea_5_another_reason_or_an_incomplete_record_yields_no_slots(
     assert memfit["listed"](partial) is None
     assert memfit["listed"](None) is None
     assert memfit["listed"]("not a record") is None
+
+
+def test_ea_5_an_int_subclass_count_yields_no_slots(memfit: dict[str, Any]) -> None:
+    class Big(int):
+        pass
+
+    record = _fit_record(
+        "fk_sequential_capacity_exceeded", {**_FIT_COUNTS, "budget_bytes": Big(25)}
+    )
+    assert memfit["listed"](record) is None
+
+
+def test_ea_5_a_bool_count_cannot_be_built_into_a_record() -> None:
+    with pytest.raises(ValueError):
+        _fit_record("fk_sequential_capacity_exceeded", {**_FIT_COUNTS, "budget_bytes": True})
+
+
+def test_ea_5_a_look_alike_record_yields_no_slots(memfit: dict[str, Any]) -> None:
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(
+        namespace="runtime",
+        code="fk_sequential_capacity_exceeded",
+        context=SimpleNamespace(counts=tuple(_FIT_COUNTS.items())),
+    )
+    assert memfit["listed"](fake) is None
+
+
+def test_ea_5_only_safe_output_may_install_the_extractor() -> None:
+    with pytest.raises(ValueError):
+        _safe_text.install_memory_fit_extractor(lambda record: (1, 2, 3))
+
+
+def test_ea_5_the_reader_uses_the_producers_identities_and_keys() -> None:
+    """One definition: the reader's reasons and ordered keys are the producers' constants."""
+    from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS, SEQUENTIAL_FIT_REFUSED
+    from decoy_engine.execution._errors import sequential_fit_counts
+    from decoy_engine.execution.pipeline._resident_fit import SEQUENTIAL_CODES
+    from decoy_engine.safe_output import _memory_fit
+
+    assert tuple(sequential_fit_counts(1, 2, 3)) == MEMORY_FIT_COUNT_KEYS
+    assert SEQUENTIAL_CODES.refused is SEQUENTIAL_FIT_REFUSED
+    assert {code for _ns, code in _memory_fit._REASONS} == {
+        str(SEQUENTIAL_CODES.refused),
+        str(SEQUENTIAL_CODES.unknown),
+    }

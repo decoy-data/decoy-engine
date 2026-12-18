@@ -24,7 +24,7 @@ import inspect
 import logging
 import os
 import string
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -42,6 +42,7 @@ __all__ = [
     "SafeName",
     "SafePath",
     "SafeText",
+    "install_memory_fit_extractor",
     "register_mint_callers",
     "strict_checks",
     "strict_checks_enabled",
@@ -281,18 +282,17 @@ class SafeCount(_Minted):
     ) -> tuple[SafeCount, SafeCount, SafeCount] | _Withheld | None:
         """The lower bound, budget and host limit of a memory verdict, as three byte slots.
 
-        Only the registered sequential refusal and its fit notice qualify, and only through the
-        three named counts of their ``ReasonRecord``; each must be an exact non-negative ``int``
-        (``bool`` and subclasses are refused). A byte count can pass the item-count cap (a
-        1024 TiB budget is 1125899906842624), so this entry has its own wider cap and takes no raw
-        number and no caller-chosen key. ``None`` for an absent or unqualified record; a caller
-        that is not listed is refused like the other builders.
+        A listed function only. The record is read by the extractor ``safe_output`` installs, which
+        accepts the registered sequential refusal and fit notice and nothing else; ``None`` for an
+        absent or unqualified record. This entry takes no raw number and no caller-chosen key. The
+        figures carry no range cap of their own: the record already holds exact non-negative ints.
         """
         site = _caller_site()
         if not _caller_is_listed():
             return _refuse(site, "SafeCount needs a listed function for memory counts")
-        values = _memory_fit_values(record)
-        if values is None:
+        extractor = _memory_fit_extractor
+        values = None if extractor is None else extractor(record)
+        if values is None or not all(type(v) is int and v >= 0 for v in values):
             return None
         lower_bound, budget, host_limit = values
         return (
@@ -302,34 +302,26 @@ class SafeCount(_Minted):
         )
 
 
-# The two reasons whose record carries the memory-fit counts, and the count keys in display order.
-_MEMORY_FIT_REASONS: Final = frozenset(
-    {("runtime", "fk_sequential_capacity_exceeded"), ("route", "fk_sequential_fit_unverified")}
-)
-_MEMORY_FIT_KEYS: Final = ("lower_bound_bytes", "budget_bytes", "host_limit_bytes")
-_MEMORY_FIT_TYPE: Final = ("decoy_engine.reasons._record", "ReasonRecord")
-_MAX_BYTE_COUNT: Final = 2**63
+# Reads the three byte figures out of a reason record. The leaf cannot import the registry, so the
+# adapter layer (`safe_output._memory_fit`) installs the one extractor that knows the reason
+# identities, the count keys and the record type. Only that module may install it.
+_MEMORY_FIT_INSTALLER: Final = "decoy_engine.safe_output._memory_fit"
+_memory_fit_extractor: Callable[[object], tuple[int, int, int] | None] | None = None
 
 
-def _memory_fit_values(record: Any) -> tuple[int, int, int] | None:
-    """The three counts of a registered memory-fit record, or ``None``. Reads attributes only
-    from an exact ``ReasonRecord``, so no other object's code runs here."""
-    kind = type(record)
-    if (kind.__module__, kind.__qualname__) != _MEMORY_FIT_TYPE:
-        return None
+def install_memory_fit_extractor(
+    extractor: Callable[[object], tuple[int, int, int] | None],
+) -> None:
+    """Called once by ``safe_output._memory_fit`` at import; any other caller is refused."""
+    global _memory_fit_extractor
+    frame = _caller_frame()
     try:
-        if (record.namespace, record.code) not in _MEMORY_FIT_REASONS:
-            return None
-        found = {key: value for key, value in record.context.counts if key in _MEMORY_FIT_KEYS}
-    except (AttributeError, TypeError, ValueError):
-        return None
-    values: list[int] = []
-    for key in _MEMORY_FIT_KEYS:
-        value = found.get(key)
-        if type(value) is not int or not 0 <= value <= _MAX_BYTE_COUNT:
-            return None
-        values.append(value)
-    return values[0], values[1], values[2]
+        module = None if frame is None else frame.f_globals.get("__name__")
+    finally:
+        del frame
+    if module != _MEMORY_FIT_INSTALLER:
+        raise ValueError("the memory-fit extractor can be installed only by safe_output")
+    _memory_fit_extractor = extractor
 
 
 class SafeText(_Minted):

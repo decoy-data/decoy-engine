@@ -24,6 +24,7 @@ from decoy_engine._safe_text import (
     strict_checks_enabled,
 )
 from decoy_engine._safe_text._locator import LocatorKind, LocatorScan, scan_locator
+from decoy_engine.safe_output import _memory_fit as _memory_fit
 from decoy_engine.safe_output._closed_text import safe_error_label, safe_reason_summary
 from decoy_engine.safe_output._event import EventKind, Flag, SafeEvent, StepRef
 from decoy_engine.safe_output._exception import SafeErrorType, safe_error_type
