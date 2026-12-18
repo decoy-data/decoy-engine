@@ -296,7 +296,7 @@ def _kernel_keyable(source: pd.Series, na_mask: np.ndarray[Any, Any]) -> bool:
     or a column of plain strings. A float, a bool, a categorical (a dictionary source) or a mixed
     column stays on the Python loop, so no lane gains a source type it was not admitted for."""
     if source.dtype.kind == "i":
-        return bool(source.dtype == np.int64)
+        return source.dtype == np.int64
     if source.dtype != object:  # a categorical (dictionary) column reports kind "O" too
         return False
     return all(isinstance(v, str) for v in source[~na_mask])
