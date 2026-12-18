@@ -364,6 +364,22 @@ def test_5_a_zero_row_table_completes_with_idle_evidence(
 
 
 @NEEDS_COMPANION
+def test_5_a_zero_row_hash_table_records_its_kernel_call_and_no_backend(
+    tmp_path: Path,
+) -> None:
+    # A value-keyed lane calls its kernel on an empty table. ROA E2: zero rows observe no backend,
+    # so no claim is made.
+    source = pa.table({"c": pa.array([], type=pa.string())})
+    on = lane_run(Case(tmp_path, source, [{"name": "c", "strategy": "hash", "namespace": "ns_h"}]))
+    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
+    assert entry["strategy"] == "hash"
+    assert entry["executed"] is True
+    assert entry["compiled_kernel_executed"] is True
+    assert "executed_backend" not in entry
+    assert entry["calls"] == 1
+
+
+@NEEDS_COMPANION
 def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None:
     from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
     from decoy_engine.execution.physical._shadow_operators import run_operator
