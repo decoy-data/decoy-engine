@@ -228,6 +228,38 @@ Each cell is further qualified by the guards below.
 Masked nullable integer columns under `truncate` or `categorical` can fail with
 `null_bearing_int_unsupported`. FK children resolved through relationships are exempt.
 
+### Value-keyed `faker` by route
+
+A masking `faker` rule that is value-keyed (the default for a top-level rule with `deterministic`
+omitted and `cardinality_mode` omitted or `reuse`) draws by its source value from the mask key.
+Admission to a native kernel depends on the source type and the route. The source types are in
+`DETERMINISTIC_FAKER_SOURCE_TYPES` and the route rules are in `execution/native/_faker_deterministic_admission.py`
+and `execution/out_of_core/_faker_native.py`.
+
+| Route | Source types that run natively | Other sources |
+| --- | --- | --- |
+| Sequential | exact string | not native (existing Python path) |
+| Chunked | string; bool and integer with the fixed-schema guarantee | not native (float and temporal sources, see below) |
+| Out of core | exact string | decline (not native) |
+
+All routes give the same output for the same source value. The native column only says which
+code ran it.
+
+### Known limits
+
+- **Float source on the chunked route.** A value-keyed `faker` rule on a float source does not run
+  natively on the chunked route. `DETERMINISTIC_FAKER_SOURCE_TYPES` in `execution/_operator_registry.py`
+  holds integer and bool types and no float or temporal type. The Python handler runs instead, so
+  the table takes the pandas path and the output is the same but slower. A position-keyed rule
+  (`deterministic: false`) with an explicit `pool_size` still runs natively on a float source. This
+  shape is rare (a fake name on a float column). A native chunked float source is a 1.x row.
+- **Composite groups and `nested` children.** A `faker` column in a `coherent_with` group, and a
+  `faker` child of a `nested` column, keep the position default when `deterministic` is omitted
+  (`composite_member_names` and `resolve_deterministic` in `contracts/value_keyed.py`). Equal source
+  values in these columns do not map to equal fakes, and they do not need the mask secret on that
+  account. Set `deterministic: true` on a rule to key it by value. A default value-keyed rule for
+  these shapes is a 1.x row.
+
 ### Why a table did not take the native lane
 
 When a table runs on the pandas oracle, `route_summary(quality_metrics).declines` names the first

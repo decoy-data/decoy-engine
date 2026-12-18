@@ -91,8 +91,10 @@ source value: the same source value maps to the same synthetic value within a
 namespace, whatever the row order, the rows in the run or the route, which keeps
 joins intact. It needs the mask secret; with none the run refuses with
 `keyed_strategy_requires_secret` before it reads any source. Without a `namespace`
-a column uses `<table>.<column>`, so two columns agree only when they share a
-`namespace` (or a `namespaces:` block or relationship binds them). All value-keyed columns of one provider, locale and pool size share one built pool; the namespace only changes which entry a value picks. Adding a
+a column uses a scope named by its provider, locale, pool size and build config
+(`kind/<provider>/<locale>/<pool_size>/<digest>`), so columns of one provider with
+the same settings agree. A `namespace` (or a `namespaces:` block or relationship) outranks that
+default. All value-keyed columns of one provider, locale and pool size share one built pool; the namespace only changes which entry a value picks. Adding a
 `namespace` later changes that column's values once. The pool is built from the
 job seed, and an omitted seed means seed 0, so two environments agree when they
 share the mask secret and either both omit the seed or set the same one. A
