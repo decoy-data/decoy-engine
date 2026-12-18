@@ -534,6 +534,33 @@ def _frame(*values: str | None) -> bytes:
 class TestTupleKey:
     """The group keys on the whole source tuple, framed in provider-role order."""
 
+    def test_the_draw_seed_is_the_mask_key_never_the_job_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from decoy_engine.generation.composite import CompositeCustom
+
+        seeds: list[bytes] = []
+        real = CompositeCustom.generate_bundle
+
+        def spy(self: Any, spec: Any, count: int, **kw: Any) -> Any:
+            seeds.append(spec.seed)
+            return real(self, spec, count, **kw)
+
+        node = _custom_node(("a", "b"), ("a", "b"))
+        ctx = StrategyContext(
+            registry=_REG,
+            pool_cache=PoolCache(),
+            relationship_graph=_GRAPH,
+            namespace_registry=_ns_registry("t", node.columns, "ns"),
+            job_seed=_SEED,
+            mask_key=bytes(range(32)),
+        )
+        with monkeypatch.context() as scope:
+            scope.setattr(CompositeCustom, "generate_bundle", spy)
+            CompositeHandler().run(pd.DataFrame({"a": ["x"], "b": ["y"]}), node, ctx)
+        assert seeds == [bytes(range(32))]
+        assert seeds[0] != _SEED
+
     def test_the_frame_is_pinned(self, monkeypatch: pytest.MonkeyPatch) -> None:
         node = _custom_node(("a", "b", "c"), ("a", "b", "c"))
         df = pd.DataFrame({"a": ["x", None], "b": ["", "q"], "c": ["zz", None]})
