@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.sentry._call_resolution import resolved_call_scopes
+from tests.sentry._call_resolution import resolved_call_scopes, resolved_calls
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src" / "decoy_engine"
@@ -230,3 +230,74 @@ def test_g8_the_early_phases_use_the_verdict_function_and_the_shared_requirement
     for phase in ("check_pre_read", "check_pre_transform"):
         assert required - _calls(source, phase) == set(), phase
     assert "resident_fit_verdict" in _calls(source, "_lower_bound_verdict")
+
+
+# ROA E3 round 3: the deferred-probe recorder is passed explicitly, and nothing else starts a run.
+PROBE_FILE = SRC / "execution" / "_probe.py"
+PROBE_CALLERS = {
+    "execution/_pipeline_routing_signals.py": ["resolve_probe_recovery"],
+    "execution/_transforms_admission.py": ["_prepared_probe"],
+    "execution/pipeline/_resident_fit.py": ["_run_probe"],
+}
+
+
+def _calls_passing_deferred(source: str, name: str) -> list[bool]:
+    return [
+        any(kw.arg == "deferred" for kw in call.keywords)
+        for call in resolved_calls(ast.parse(source), name)
+    ]
+
+
+def test_g9_probe_peak_bytes_has_exactly_the_three_admission_callers() -> None:
+    assert _production_callers("probe_peak_bytes", defined_in=PROBE_FILE) == PROBE_CALLERS
+
+
+def test_g9_each_caller_passes_the_deferred_recorder_keyword() -> None:
+    for relative in PROBE_CALLERS:
+        source = (SRC / relative).read_text(encoding="utf-8")
+        assert _calls_passing_deferred(source, "probe_peak_bytes") == [True], relative
+
+
+@pytest.mark.parametrize(
+    ("source", "passes_keyword"),
+    [
+        ("def f():\n    probe_peak_bytes(c, s, reference_table='t', target_rows=1)\n", False),
+        ("def f():\n    _probe.probe_peak_bytes(c, s, deferred=None)\n", True),
+    ],
+)
+def test_g9_seeded_callers_are_seen_and_a_dropped_keyword_is_flagged(
+    source: str, passes_keyword: bool
+) -> None:
+    assert _enclosing_calls(source, "probe_peak_bytes") == ["f"]
+    assert _calls_passing_deferred(source, "probe_peak_bytes") == [passes_keyword]
+
+
+def test_g9_seeded_new_aliased_caller_is_seen() -> None:
+    source = "from x import probe_peak_bytes as measure\ndef g():\n    measure(c, s)\n"
+    assert _enclosing_calls(source, "probe_peak_bytes") == ["g"]
+
+
+def test_g9_only_the_probe_primitive_starts_a_probe_point() -> None:
+    callers: dict[str, list[str]] = {}
+    for path in SRC.rglob("*.py"):
+        found = _enclosing_calls(path.read_text(encoding="utf-8"), "_run_one_probe")
+        if found:
+            callers[path.relative_to(SRC).as_posix()] = sorted(set(found))
+    assert callers == {"execution/_probe.py": ["probe_peak_bytes"]}
+
+
+def test_g9_the_probe_module_builds_no_context_variable() -> None:
+    assert resolved_calls(ast.parse(PROBE_FILE.read_text(encoding="utf-8")), "ContextVar") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from contextvars import ContextVar\nV = ContextVar('x')\n",
+        "from contextvars import ContextVar as CV\nV = CV('x', default=None)\n",
+        "import contextvars\nV = contextvars.ContextVar('x')\n",
+        "from contextvars import ContextVar\nmake = ContextVar\nV = make('x')\n",
+    ],
+)
+def test_g9_seeded_context_variable_spellings_are_seen(source: str) -> None:
+    assert len(resolved_calls(ast.parse(source), "ContextVar")) == 1

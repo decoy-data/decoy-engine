@@ -19,12 +19,13 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
 from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
 from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
-from decoy_engine.reasons import Phase, ReasonCode
+from decoy_engine.reasons import Phase, ReasonCode, ReasonContext
 
 
 class StrategyError(ExecutionError):
@@ -33,6 +34,18 @@ class StrategyError(ExecutionError):
     def __init__(self, *, code: str, strategy: str, message: str = "") -> None:
         self.strategy = strategy
         super().__init__(code=code, message=f"strategy={strategy!r}: {message}")
+
+
+def sequential_fit_counts(
+    lower_bound_bytes: int, budget_bytes: int, host_limit_bytes: int
+) -> dict[str, int]:
+    """The three byte figures of a sequential memory verdict, under their registered count keys.
+
+    The one mapping the refusal record and the fit notice share, so the two cannot drift.
+    """
+    return dict(
+        zip(MEMORY_FIT_COUNT_KEYS, (lower_bound_bytes, budget_bytes, host_limit_bytes), strict=True)
+    )
 
 
 def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
@@ -269,7 +282,7 @@ def fk_capacity_refusal(
             summary = reasons.get(
                 "runtime", reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
             ).summary
-            return ExecutionError(
+            refusal = ExecutionError(
                 code=reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
                 message=(
                     f"{summary} The lower bound is {case.estimate_bytes} bytes, the budget is "
@@ -278,6 +291,18 @@ def fk_capacity_refusal(
                 ),
                 _seal=_CAPACITY_SEAL,
             )
+            # The record is the value-free carrier of the same three figures; a reader never
+            # parses the message. Its phase is `resolve`, as the fit notice's is.
+            counts = sequential_fit_counts(
+                case.estimate_bytes, case.budget_bytes, case.host_limit_bytes
+            )
+            tag_exception(
+                refusal,
+                reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
+                phase=Phase.RESOLVE,
+                context=ReasonContext.build(counts=counts),
+            )
+            return refusal
         code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
         detail = (
             f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "

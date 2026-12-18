@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decoy_engine.reasons import _catalog
 from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
-from decoy_engine.reasons._types import Outcome, RetryClass
+from decoy_engine.reasons._types import Outcome, Phase, RetryClass
 
 __all__ = [
     "BOUNDED_READ_ERROR",
@@ -511,10 +511,12 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
 )
 
 # A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
-# only by `fk_capacity_refusal`, before the first mask phase.
+# only by `fk_capacity_refusal`, before the first mask phase. Its record reports `resolve` and
+# carries the three byte counts the message names.
 FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
     "fk_sequential_capacity_exceeded",
     "A linked job would hold more memory than this machine can give it on the sequential route.",
+    phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
     retry=RetryClass.ENVIRONMENT_REPAIR,
     since=UNRELEASED,
 )

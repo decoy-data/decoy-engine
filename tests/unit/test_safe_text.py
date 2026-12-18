@@ -388,3 +388,174 @@ def test_set_strict_returns_the_effective_value_in_a_forked_child() -> None:
     with ProcessPoolExecutor(max_workers=1, mp_context=ctx) as pool:
         # The child's effective strict is off, so save/restore must read False then True.
         assert pool.submit(_worker_set_strict_roundtrip).result() == (False, True, False)
+
+
+# ---- M5e EA-5: SafeCount.memory_fit_counts ----------------------------------------------------
+
+_MEMFIT_MODULE = "decoy.fixture_memfit"
+_MEMFIT_SRC = """
+from decoy_engine._safe_text import SafeCount, SafeText
+
+
+def listed(record):
+    return SafeCount.memory_fit_counts(record)
+
+
+def unlisted(record):
+    return SafeCount.memory_fit_counts(record)
+
+
+def shown(record):
+    a, b, c = SafeCount.memory_fit_counts(record)
+    return SafeText.literal_template("{a} {b} {c}", counts={"a": a, "b": b, "c": c})
+"""
+_TIB_1024 = 1024 * 2**40
+_PAST_2_63 = 2**63 + 1
+
+
+@pytest.fixture
+def memfit() -> Iterator[dict[str, Any]]:
+    import decoy_engine.safe_output  # noqa: F401  (installs the extractor)
+    from decoy_engine._safe_text import _mint
+
+    original = _mint.MINT_CALLERS
+    _mint.MINT_CALLERS = frozenset({f"{_MEMFIT_MODULE}:listed", f"{_MEMFIT_MODULE}:shown"})
+    namespace: dict[str, Any] = {"__name__": _MEMFIT_MODULE}
+    exec(compile(_MEMFIT_SRC, f"<{_MEMFIT_MODULE}>", "exec"), namespace)  # noqa: S102
+    try:
+        yield namespace
+    finally:
+        _mint.MINT_CALLERS = original
+
+
+def _fit_record(
+    reason: Any, counts: dict[str, Any], phase: Any = None, *, namespace: str = "runtime"
+) -> Any:
+    from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
+
+    return ReasonRecord.for_reason(
+        (namespace, reason),
+        phase=phase or Phase.RESOLVE,
+        context=ReasonContext.build(counts=counts),
+    )
+
+
+_FIT_COUNTS = {"lower_bound_bytes": _TIB_1024 + 3, "budget_bytes": 25, "host_limit_bytes": 100}
+
+
+def _real_refusal_record(lower: int, budget: int, host: int) -> Any:
+    from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
+    from decoy_engine.reason_adapter import reason_from_exception
+
+    err = fk_capacity_refusal(
+        PricedCapacity(lower, lower, budget, host, "sequential"),
+        sequential_reason="generate_plus_mask",
+        ooc_code=None,
+    )
+    return reason_from_exception(err)
+
+
+def _real_notice_record(lower: int, budget: int, host: int) -> Any:
+    from decoy_engine._capacity.codes import SEQUENTIAL_FIT_UNVERIFIED
+    from decoy_engine.execution._errors import sequential_fit_counts
+    from decoy_engine.reasons import Phase, ReasonContext, ReasonRecord
+
+    return ReasonRecord.for_reason(
+        ("route", str(SEQUENTIAL_FIT_UNVERIFIED)),
+        phase=Phase.RESOLVE,
+        context=ReasonContext.build(counts=sequential_fit_counts(lower, budget, host)),
+    )
+
+
+@pytest.mark.parametrize("make", [_real_refusal_record, _real_notice_record])
+@pytest.mark.parametrize("budget", [25, _TIB_1024, 2**63, _PAST_2_63, 10**30])
+def test_ea_5_a_listed_caller_renders_a_real_record_in_order_at_any_size(
+    memfit: dict[str, Any], make: Any, budget: int
+) -> None:
+    record = make(_TIB_1024 + 3, budget, 100)
+    assert str(memfit["shown"](record)) == f"{_TIB_1024 + 3} {budget} 100"
+    assert [type(s).__name__ for s in memfit["listed"](record)] == ["SafeCount"] * 3
+
+
+def test_ea_5_an_unlisted_caller_cannot_mint_slots(memfit: dict[str, Any]) -> None:
+    with pytest.raises(TypeError):
+        memfit["unlisted"](_real_refusal_record(1, 2, 3))
+
+
+def test_ea_5_an_unlisted_caller_is_withheld_outside_strict_mode(
+    memfit: dict[str, Any], production: None
+) -> None:
+    assert memfit["unlisted"](_real_refusal_record(1, 2, 3)) is WITHHELD
+
+
+def test_ea_5_another_reason_or_an_incomplete_record_yields_no_slots(
+    memfit: dict[str, Any],
+) -> None:
+    from decoy_engine.reasons import Phase
+
+    other = _fit_record("cyclic_work_ordering", _FIT_COUNTS, Phase.MASK)
+    partial = _fit_record(
+        "fk_sequential_capacity_exceeded", {"lower_bound_bytes": 1, "budget_bytes": 2}
+    )
+    assert memfit["listed"](other) is None
+    assert memfit["listed"](partial) is None
+    assert memfit["listed"](None) is None
+    assert memfit["listed"]("not a record") is None
+
+
+def test_ea_5_an_int_subclass_count_yields_no_slots(memfit: dict[str, Any]) -> None:
+    class Big(int):
+        pass
+
+    record = _fit_record(
+        "fk_sequential_capacity_exceeded", {**_FIT_COUNTS, "budget_bytes": Big(25)}
+    )
+    assert memfit["listed"](record) is None
+
+
+def test_ea_5_a_bool_count_cannot_be_built_into_a_record() -> None:
+    with pytest.raises(ValueError):
+        _fit_record("fk_sequential_capacity_exceeded", {**_FIT_COUNTS, "budget_bytes": True})
+
+
+def test_ea_5_a_look_alike_record_yields_no_slots(memfit: dict[str, Any]) -> None:
+    from types import SimpleNamespace
+
+    fake = SimpleNamespace(
+        namespace="runtime",
+        code="fk_sequential_capacity_exceeded",
+        context=SimpleNamespace(counts=tuple(_FIT_COUNTS.items())),
+    )
+    assert memfit["listed"](fake) is None
+
+
+def test_ea_5_only_safe_output_may_install_the_extractor() -> None:
+    with pytest.raises(ValueError):
+        _safe_text.install_memory_fit_extractor(lambda record: (1, 2, 3))
+
+
+def test_ea_5_the_reader_uses_the_producers_identities_and_keys() -> None:
+    """One definition: the reader's reasons and ordered keys are the producers' constants."""
+    from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS, SEQUENTIAL_FIT_REFUSED
+    from decoy_engine.execution._errors import sequential_fit_counts
+    from decoy_engine.execution.pipeline._resident_fit import SEQUENTIAL_CODES
+    from decoy_engine.safe_output import _memory_fit
+
+    assert tuple(sequential_fit_counts(1, 2, 3)) == MEMORY_FIT_COUNT_KEYS
+    assert SEQUENTIAL_CODES.refused is SEQUENTIAL_FIT_REFUSED
+    assert {code for _ns, code in _memory_fit._REASONS} == {
+        str(SEQUENTIAL_CODES.refused),
+        str(SEQUENTIAL_CODES.unknown),
+    }
+
+
+def test_ea_5_a_missing_extractor_raises_instead_of_dropping_the_counts(
+    memfit: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A skipped install must be loud: `None` is only for a record the extractor rejects."""
+    record = _real_refusal_record(1, 2, 3)
+    assert memfit["listed"](record) is not None
+    monkeypatch.setattr(_safe_text, "_memory_fit_extractor", None)
+    with pytest.raises(RuntimeError) as caught:
+        memfit["listed"](record)
+    assert str(caught.value) == "the memory-fit extractor is not installed"

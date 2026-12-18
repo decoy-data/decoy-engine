@@ -26,6 +26,13 @@ CAPACITY_REASON_CODES: frozenset[str] = frozenset(
     }
 )
 
+# The memory verdict of a linked job on the sequential route, defined once: the refusal code, the
+# unverified-fit notice code, and the registered count keys both records carry, in display order.
+# Producers (`execution`), the route table and the typed output renderer all read these.
+SEQUENTIAL_FIT_REFUSED: Final = reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
+SEQUENTIAL_FIT_UNVERIFIED: Final = reasons.route.FK_SEQUENTIAL_FIT_UNVERIFIED
+MEMORY_FIT_COUNT_KEYS: Final = ("lower_bound_bytes", "budget_bytes", "host_limit_bytes")
+
 # Every other registered code whose name says memory, budget, capacity or OOM, with the reason it
 # is not a capacity verdict. A test walks the registry so a new such code must land in one set.
 _ROUTING = (

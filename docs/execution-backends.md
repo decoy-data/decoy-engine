@@ -659,6 +659,13 @@ warning, `route/fk_sequential_fit_unverified`, with the counts `lower_bound_byte
 warning. The check reads no data and counts no CSV row: a table with no known row count adds
 nothing, so the bound stays a floor. A forced `execution_mode="sequential"` is not priced.
 
+`decoy run` reads some lazy tables whole before it routes. When the job is linked and `auto` would
+send it to `sequential`, the same check runs once more before that read. Its floor is the sum of the
+known input widths of the selected lazy tables: a Parquet table from its footer, a CSV or
+fixed-width table only from row counts already cached. Caller-held tables, the pandas copy and a
+CSV with no cached count add zero. A floor above `H` is refused with the same capacity code,
+`runtime/fk_sequential_capacity_exceeded`, with nothing read.
+
 ### The ceiling ignores `--max-memory`
 
 `H` is the detected host or cgroup limit. `--max-memory` sets the out-of-core budget only, so it

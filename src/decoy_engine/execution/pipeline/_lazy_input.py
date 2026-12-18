@@ -16,7 +16,7 @@ where the resident run fits and runs full frame.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,11 +25,22 @@ import pyarrow as pa
 from decoy_engine.execution._pipeline_sources import materialize_source
 from decoy_engine.execution.pipeline._resident_fit import check_pre_read
 from decoy_engine.execution.pipeline._routing_facts import RoutingFacts, build_routing_facts
+from decoy_engine.execution.pipeline._sequential_fit import check_before_whole_read
 from decoy_engine.profile._readers import LazySource
 
 if TYPE_CHECKING:
+    from decoy_engine.execution._pipeline_routing import BoundedAdmission
     from decoy_engine.execution.pipeline._subset_stage import SubsetStageScope
     from decoy_engine.providers_v2 import ProviderRegistry
+
+
+@dataclass(frozen=True)
+class FallbackTables:
+    """The lazy tables read whole, and the bounded admission they came from (`None` when the
+    job has no relationship answer)."""
+
+    names: frozenset[str]
+    admission: BoundedAdmission | None
 
 
 def read_resident_fallback(
@@ -38,6 +49,7 @@ def read_resident_fallback(
     *,
     rebuild: Callable[[Mapping[str, pa.Table | LazySource], SubsetStageScope | None], RoutingFacts]
     | None,
+    out_of_core_budget_bytes: int | None = None,
     **run_values: Any,
 ) -> RoutingFacts:
     """`facts` with each lazy table the run cannot keep lazy read whole.
@@ -48,12 +60,15 @@ def read_resident_fallback(
     over the resident tables, as a run handed those tables would.
     """
     sources = facts.caller_sources
-    rejected = resident_fallback_tables(config, sources, facts=facts, **run_values)
-    if not rejected:
+    selection = resident_fallback_tables(config, sources, facts=facts, **run_values)
+    if not selection.names:
         return facts
     # Before the whole read: a footer lower bound beyond the kill ceiling refuses with nothing read.
-    check_pre_read(config, sources, rejected, graph=facts.graph)
-    resident = {n: materialize_source(v) if n in rejected else v for n, v in sources.items()}
+    check_pre_read(config, sources, selection.names, graph=facts.graph)
+    check_before_whole_read(
+        sources, selection.names, selection.admission, budget_bytes=out_of_core_budget_bytes
+    )
+    resident = {n: materialize_source(v) if n in selection.names else v for n, v in sources.items()}
     if rebuild is None:
         return replace(facts, caller_sources=resident)
     return rebuild(resident, None)
@@ -73,7 +88,7 @@ def resident_fallback_tables(
     registry: ProviderRegistry | None = None,
     source_loader_schemas: Mapping[str, Any] | None = None,
     facts: RoutingFacts | None = None,
-) -> frozenset[str]:
+) -> FallbackTables:
     """The caller `LazySource` names the run cannot keep lazy; a subset of the lazy `sources`.
 
     Reads no data row beyond the bounded profile. The arguments are the run's own values and the
@@ -86,12 +101,12 @@ def resident_fallback_tables(
 
     candidates = {name: src for name, src in sources.items() if isinstance(src, LazySource)}
     if not candidates:
-        return frozenset()
+        return FallbackTables(frozenset(), None)
     if vault_writer is not None:
         # A vault run reads every lazy candidate whole: a lazy table gives routing no fit
         # estimate, so the fallback charges input bytes only. The full-frame executor may still
         # choose auto-chunk afterwards.
-        return frozenset(candidates)
+        return FallbackTables(frozenset(candidates), None)
     kinds = classify_table_kinds(config)
     keep = {name for name in candidates if kinds.get(name) == "mask"}
     declared = compile_declared_casting_contract(config)
@@ -113,7 +128,7 @@ def resident_fallback_tables(
             base_dir=base_dir,
             instance_default_locale=instance_default_locale,
         )
-        eligible = _relationship_job_is_bounded(
+        admission = _relationship_admission(
             config,
             facts,
             sources,
@@ -124,12 +139,13 @@ def resident_fallback_tables(
             table_kinds=kinds,
             source_loader_schemas=source_loader_schemas,
         )
-        if not eligible:
-            return frozenset(candidates)
-    return frozenset(candidates) - keep
+        if admission is not None and not admission.admitted:
+            return FallbackTables(frozenset(candidates), admission)
+        return FallbackTables(frozenset(candidates) - keep, admission)
+    return FallbackTables(frozenset(candidates) - keep, None)
 
 
-def _relationship_job_is_bounded(
+def _relationship_admission(
     config: dict[str, Any],
     facts: RoutingFacts,
     sources: Mapping[str, pa.Table | LazySource],
@@ -140,12 +156,12 @@ def _relationship_job_is_bounded(
     table_kinds: dict[str, str],
     sink: object | None = None,
     source_loader_schemas: Mapping[str, Any] | None = None,
-) -> bool:
-    """Whether routing would take a bounded route for this job, from the router's own answer."""
+) -> BoundedAdmission | None:
+    """The router's own bounded admission for this job, or `None` when it has no relationships."""
     from decoy_engine.execution import _pipeline_routing as routing
 
     if not facts.profile.relationships:
-        return True
+        return None
     return routing.bounded_admission(
         facts.profile,
         plan=facts.plan,
@@ -161,4 +177,4 @@ def _relationship_job_is_bounded(
         post_validation=post_validation,
         vault_writer=None,
         source_loader_schemas=source_loader_schemas,
-    ).admitted
+    )

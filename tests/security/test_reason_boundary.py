@@ -16,7 +16,12 @@ from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
-from decoy_engine.reason_adapter import capture_failure, failure_scope, reason_from_exception
+from decoy_engine.reason_adapter import (
+    capture_failure,
+    failure_scope,
+    reason_from_exception,
+    tag_exception,
+)
 from decoy_engine.reasons import Operation, Phase, ReasonContext, ReasonRecord, RetryClass
 
 MARK = "ZXQ/SECRET:7731 postgres://user:pw@host/db"
@@ -275,3 +280,11 @@ def test_a_hostile_callback_exception_never_reaches_events_results_or_logs(
     assert terminal.reason is not None and terminal.reason.code == "unexpected_error"
     # Positive control: the same hidden marker still produced a precise, safe reason.
     assert isolated.reason is not None and isolated.reason.code == "missing_mask_secret"
+
+
+def test_ea_4_tag_exception_without_context_is_the_plain_record() -> None:
+    """Green on main: the new keyword defaults to no context."""
+    code = reasons.runtime.CYCLIC_WORK_ORDERING
+    tagged = tag_exception(ConfigError("x"), code, phase=Phase.MASK)
+    assert reason_from_exception(tagged) == ReasonRecord.for_reason(code, phase=Phase.MASK)
+    assert dict(reason_from_exception(tagged).context.counts) == {}
