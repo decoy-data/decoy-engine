@@ -91,13 +91,15 @@ source value: the same source value maps to the same synthetic value within a
 namespace, whatever the row order, the rows in the run or the route, which keeps
 joins intact. It needs the mask secret; with none the run refuses with
 `keyed_strategy_requires_secret` before it reads any source. Without a `namespace`
-a column uses `<table>.<column>`, so two columns agree only when they share a
-`namespace` (or a `namespaces:` block or relationship binds them). All value-keyed columns of one provider, locale and pool size share one built pool; the namespace only changes which entry a value picks. Adding a
-`namespace` later changes that column's values once. The pool is built from the
-job seed, and an omitted seed means seed 0, so two environments agree when they
-share the mask secret and either both omit the seed or set the same one. A
-changed seed changes pooled values and leaves `uuid`, `random_int_range` and
-`random_choice` alone.
+a column uses a scope named by its provider, locale, pool size and build config
+(`kind/<provider>/<locale>/<pool_size>/<digest>`), so columns of one provider with
+the same settings agree. A `namespace` (or a `namespaces:` block or relationship) outranks that
+default. All value-keyed columns of one provider, locale and pool size share one built pool; the namespace only changes which entry a value picks. Adding a
+`namespace` later changes that column's values once. A value-keyed draw follows
+the mask key, not the job seed: changing only the seed keeps the output, and
+changing the mask secret moves it. Two environments agree when they share the
+mask secret (pinned by `test_f4_value_keyed_draw_ignores_the_job_seed_and_follows_the_mask_secret`
+in `tests/parity/test_phase_d_faker_seq_real.py`).
 
 Set `deterministic: false` to draw by row position under the job seed instead: the
 same seed and input give the same output, but equal source values do not map to
