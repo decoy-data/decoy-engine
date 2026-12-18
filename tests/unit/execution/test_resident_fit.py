@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import builtins
 import gc
+import inspect
 from collections.abc import Callable
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine.execution._transforms_table import null_bearing_int_columns
 from decoy_engine.execution.pipeline import lazy_spec, lower_bound_bytes, resident_spec
 from decoy_engine.execution.pipeline._resident_bytes import (
     TableBytesSpec,
@@ -35,43 +37,46 @@ def _lazy(schema: pa.Schema, rows: int = ROWS) -> TableBytesSpec:
 
 
 @pytest.mark.parametrize(
-    ("fields", "want_input", "want_pandas"),
+    ("fields", "want_input"),
     [
         # int64 8, float64 8, int32 4, bool 1/8 byte rounded up to 125.
         (
             [("a", pa.int64()), ("b", pa.float64()), ("c", pa.int32()), ("d", pa.bool_())],
             8000 + 8000 + 4000 + 125,
-            ROWS * (8 + 8 + 4 + 1),
         ),
-        # string and binary: 4 offset bytes per row; pandas holds one object pointer per cell.
-        ([("s", pa.string()), ("b", pa.binary())], 4000 + 4000, ROWS * (8 + 8)),
+        # string and binary: 4 offset bytes per row.
+        ([("s", pa.string()), ("b", pa.binary())], 4000 + 4000),
         # large variants: 8 offset bytes per row.
-        ([("s", pa.large_string()), ("b", pa.large_binary())], 8000 + 8000, ROWS * (8 + 8)),
-        ([("f", pa.binary(5))], 5000, ROWS * 8),
-        # decimal128 is 16 bytes in Arrow and one pointer in pandas.
-        ([("d", pa.decimal128(10, 2))], 16000, ROWS * 8),
-        # temporal widths.
-        ([("t", pa.timestamp("us")), ("d", pa.date32())], 8000 + 4000, ROWS * (8 + 8)),
-        # small ints keep their own width as the floor (an int with nulls widens to float64).
-        ([("a", pa.int8()), ("b", pa.float32())], 1000 + 4000, ROWS * (1 + 4)),
-        # dictionary: Arrow index width in the file, one byte per row of pandas codes.
-        ([("d", pa.dictionary(pa.int32(), pa.string()))], 4000, ROWS * 1),
-        # nested: list offsets, struct children summed, one pointer per row in pandas.
-        ([("l", pa.list_(pa.int64()))], 4000, ROWS * 8),
-        (
-            [("s", pa.struct([("a", pa.int64()), ("b", pa.string())]))],
-            8000 + 4000,
-            ROWS * 8,
-        ),
+        ([("s", pa.large_string()), ("b", pa.large_binary())], 8000 + 8000),
+        ([("f", pa.binary(5))], 5000),
+        ([("d", pa.decimal128(10, 2))], 16000),
+        ([("t", pa.timestamp("us")), ("d", pa.date32())], 8000 + 4000),
+        ([("a", pa.int8()), ("b", pa.float32())], 1000 + 4000),
+        # dictionary: Arrow index width in the file.
+        ([("d", pa.dictionary(pa.int32(), pa.string()))], 4000),
+        # nested: list offsets, struct children summed.
+        ([("l", pa.list_(pa.int64()))], 4000),
+        ([("s", pa.struct([("a", pa.int64()), ("b", pa.string())]))], 8000 + 4000),
     ],
 )
-def test_lazy_lower_bound_is_hand_computed(
-    fields: list[tuple[str, pa.DataType]], want_input: int, want_pandas: int
+def test_lazy_lower_bound_is_the_input_bytes_when_no_column_is_an_exact_int(
+    fields: list[tuple[str, pa.DataType]], want_input: int
 ) -> None:
+    """Pandas may hand back a view of any of these, so none is charged: the term is 0."""
     spec = _lazy(pa.schema(fields))
     assert input_bytes([spec]) == want_input
-    assert pandas_bytes([spec]) == want_pandas
-    assert lower_bound_bytes([spec]) == want_input + want_pandas
+    assert pandas_bytes([spec]) == 0
+    assert lower_bound_bytes([spec]) == want_input
+
+
+@pytest.mark.parametrize("arrow_type", [pa.int8(), pa.int32(), pa.int64()], ids=str)
+def test_lazy_spec_never_charges_a_reread(arrow_type: pa.DataType) -> None:
+    schema = pa.schema([("k", arrow_type), ("s", pa.string())])
+    assert pandas_bytes([lazy_spec(ROWS, schema)]) == 0
+
+
+def test_lazy_spec_has_no_exact_ints_parameter() -> None:
+    assert "exact_ints" not in inspect.signature(lazy_spec).parameters
 
 
 def _shared_dictionary_table() -> pa.Table:
@@ -87,7 +92,7 @@ def test_shared_dictionary_is_counted_once() -> None:
     table = _shared_dictionary_table()
     # indices: 2 chunks x 4 rows x 4 bytes = 32; dictionary: 4 offsets x 4 + 6 data bytes = 22
     assert resident_table_bytes(table) == 32 + 22
-    assert lower_bound_bytes([resident_spec(table)]) == (32 + 22) + 8 * 1
+    assert lower_bound_bytes([resident_spec(table)]) == 32 + 22  # the codes are not charged
 
 
 def test_distinct_dictionaries_are_counted_per_dictionary() -> None:
@@ -101,9 +106,10 @@ def test_distinct_dictionaries_are_counted_per_dictionary() -> None:
 
 def test_resident_input_is_the_distinct_buffer_total() -> None:
     table = pa.table({"i": pa.array([1, None, 3], pa.int64()), "s": ["x", "yy", None]})
-    spec = resident_spec(table)
+    spec = resident_spec(table, exact_ints=null_bearing_int_columns(table))
     assert input_bytes([spec]) == table.get_total_buffer_size()
-    assert pandas_bytes([spec]) == 3 * (8 + 8)
+    # `i` holds a null, so the transform frame copies it as a nullable integer (values plus mask).
+    assert pandas_bytes([spec]) == 3 * (8 + 1)  # the string column is not charged
 
 
 def test_a_table_the_run_never_converts_costs_input_only() -> None:
@@ -114,9 +120,9 @@ def test_a_table_the_run_never_converts_costs_input_only() -> None:
 
 
 def test_bound_sums_over_tables() -> None:
-    one = _lazy(pa.schema([("a", pa.int64())]), 10)
+    one = resident_spec(pa.table({"a": pa.array(range(10), pa.int64())}), exact_ints={"a"})
     two = _lazy(pa.schema([("s", pa.string())]), 20)
-    assert lower_bound_bytes([one, two]) == (80 + 80) + (80 + 160)
+    assert lower_bound_bytes([one, two]) == (80 + 90) + 80
     assert lower_bound_bytes([]) == 0
 
 
@@ -287,12 +293,10 @@ def test_disjoint_allocations_and_touching_ranges_are_still_summed() -> None:
     assert input_bytes([resident_spec(t, charge_pandas=False) for t in (one, two)]) == 16000
 
 
-def test_the_shared_pandas_columns_are_the_ones_the_transform_frame_really_shares() -> None:
-    """The prediction `resident_spec` prices with matches `to_transform_frame` buffer for buffer.
+def test_the_only_pandas_term_is_the_exact_int_reread_the_converter_really_makes() -> None:
+    """A null-bearing integer is reread as values plus a mask; every other column is uncharged.
 
-    An integer column with nulls and a `string[pyarrow]` column come back copied; the other
-    Arrow-backed columns come back over the source chunks. A wrong prediction would uncharge a
-    real copy.
+    The reread's size is measured from the converted array, so the charge equals the allocation.
     """
     import pandas as pd
 
@@ -310,14 +314,8 @@ def test_the_shared_pandas_columns_are_the_ones_the_transform_frame_really_share
     )
     table = pa.Table.from_pandas(frame, preserve_index=False)
     out = to_transform_frame(table)
-
-    def addresses(chunked: pa.ChunkedArray) -> list[int]:
-        return [b.address for chunk in chunked.chunks for b in chunk.buffers() if b]
-
-    really = {
-        name
-        for name in table.column_names
-        if (backing := getattr(out[name].array, "_pa_array", None)) is not None
-        and addresses(backing) == addresses(table.column(name))
-    }
-    assert resident_spec(table).pandas_shared == frozenset(really) == {"a", "f", "u"}
+    reread = out["n"].array
+    assert reread._data.nbytes + reread._mask.nbytes == ROWS * 9
+    spec = resident_spec(table, exact_ints=null_bearing_int_columns(table))
+    assert spec.exact_ints == frozenset({"n"})
+    assert pandas_bytes([spec]) == ROWS * 9

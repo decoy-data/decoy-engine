@@ -53,7 +53,9 @@ from decoy_engine.execution.pipeline import (
     INSUFFICIENT,
     ResidentFit,
     TableBytesSpec,
+    caller_table_spec,
     check_readback,
+    fit_bound_bytes,
     kill_ceiling,
     lazy_spec,
     lower_bound_bytes,
@@ -354,12 +356,19 @@ def _priced(table: pa.Table) -> TableBytesSpec:
     return resident_spec(table.replace_schema_metadata(None), charge_pandas=False)
 
 
+def _held(table: pa.Table) -> TableBytesSpec:
+    """A caller-held source: its buffers are reported but never proven resident, so the refusal
+    floor skips them (a memory map or a slice of a large allocation is not that many bytes)."""
+    return caller_table_spec(table.replace_schema_metadata(None), charge_pandas=False)
+
+
 class _Readback:
     """The driver's readback of one admitted stage, table by table in envelope order.
 
     Before each decode the strict lower bound over everything the driver would then hold is
-    compared with the kill ceiling (`check_readback`): the caller's resident sources and the
-    tables read so far at their measured bytes, and this table and the rest at their footer
+    compared with the kill ceiling (`check_readback`): the caller's sources (a caller table is
+    never proven resident, so it adds nothing) and the tables the driver read so far at their
+    measured bytes, and this table and the rest at their footer
     floor. Only a bound over the ceiling refuses; an undetectable ceiling checks nothing."""
 
     def __init__(
@@ -378,7 +387,7 @@ class _Readback:
 
     def run(self, names: list[str]) -> None:
         self._staged = len(names)
-        self._held = [_priced(table) for table in self._sources.values()]
+        self._held = [_held(table) for table in self._sources.values()]
         self._ceiling = kill_ceiling()
         self._footers = [self._footer(name) for name in names]
         self._measure()
@@ -401,7 +410,7 @@ class _Readback:
         reports them allocates nothing after a failure or a publication."""
         figures = Readback(
             kill_ceiling_bytes=self._ceiling,
-            sources_bytes=lower_bound_bytes(self._held),
+            sources_bytes=fit_bound_bytes(self._held),
             floor_bytes=lower_bound_bytes(self._footers),
             held_bytes=lower_bound_bytes(self._read),
             tables_read=len(self._read),

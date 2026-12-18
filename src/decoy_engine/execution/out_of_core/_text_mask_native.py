@@ -32,8 +32,13 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
-from decoy_engine.execution.native import executed_backend
+from decoy_engine.execution._operator_registry import (
+    ARROW_PYTHON,
+    PYTHON_SCALAR,
+    RUST_COMPANION,
+    Observed,
+    record_observed,
+)
 from decoy_engine.execution.native._kernels_scalar import native_text_mask
 from decoy_engine.execution.native._operator_config_rejections import text_mask_config_rejection
 from decoy_engine.execution.native._real_type_admission import string_source_type_rejection
@@ -42,7 +47,6 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 REASON_UNAVAILABLE = reasons.route.TEXT_MASK_EXTENSION_UNAVAILABLE
-_NO_BACKEND_RAN = "none"
 _REASON_NO_NATIVE_CALLS = reasons.route.NO_NATIVE_KERNEL_CALLS
 
 _DEFAULT_TOKEN = "[REDACTED]"  # noqa: S105 - redaction placeholder, not a credential
@@ -126,6 +130,7 @@ class TextMaskColumnDecision:
     config: TextMaskConfig | None = None
     rows: int = 0
     native_calls: int = 0
+    native_rows: int = 0
     spliced: bool = False
 
     @property
@@ -135,15 +140,18 @@ class TextMaskColumnDecision:
     def entry(self) -> dict[str, Any]:
         ran = self.native_calls > 0 if self.native else self.rows > 0
         reason = self.reason or (None if ran else _REASON_NO_NATIVE_CALLS)
-        backend = self.backend
-        if self.native:
-            backend = executed_backend(backend, native_admitted=True, kernel_idle=not self.spliced)
         entry: dict[str, Any] = {
             "table": self.table,
             "column": self.column,
             "path": "mask_batch",
-            "executed_backend": backend if ran else _NO_BACKEND_RAN,
         }
+        backend = ARROW_PYTHON if self.native and not self.spliced else self.backend
+        record_observed(
+            entry,
+            Observed.dispatched(backend, self.native_rows if self.native else self.rows)
+            if ran
+            else None,
+        )
         if reason is not None:
             entry["reason"] = reason
         return entry
@@ -266,6 +274,7 @@ def native_text_mask_array(
         # An empty array makes no call, so it is no run.
         if len(values):
             native.decision.native_calls += 1
+            native.decision.native_rows += len(values)
             native.decision.spliced = native.decision.spliced or spliced
         if sub_floor_notices is not None:
             for detector_id, count in notices.items():

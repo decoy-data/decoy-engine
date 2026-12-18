@@ -258,14 +258,16 @@ def disposition(quality_metrics: Mapping[str, Any], child: str = CHILD) -> dict[
             {
                 "column": c["column"],
                 "strategy": c["strategy"],
-                "executed_backend": c["executed_backend"],
+                "executed_backend": c.get("executed_backend"),
                 "calls": c["calls"],
             }
             for c in cols
         ],
         "chunk_count": max(int(c["calls"]) for c in cols),
         "native_hash_columns": sum(
-            1 for c in cols if c["strategy"] == "hash" and c["executed_backend"] == RUST_COMPANION
+            1
+            for c in cols
+            if c["strategy"] == "hash" and c.get("executed_backend") == RUST_COMPANION
         ),
         "hash_columns": sum(1 for c in cols if c["strategy"] == "hash"),
     }

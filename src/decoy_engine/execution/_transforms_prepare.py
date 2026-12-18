@@ -107,8 +107,6 @@ def prepare_resident_transforms(
             )
             sources[name] = apply_resident_table(config, name, source)
             prepared.add(name)
-        # The raw table is no longer referenced from `sources`; the caller's own
-        # mapping still owns it.
     return PreparedSources(
         sources=sources,
         prepared=frozenset(prepared),

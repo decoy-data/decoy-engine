@@ -18,10 +18,10 @@ without a cycle. `native/_chunked_evidence.py` re-exports the vocabulary names.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sized
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal
+from typing import Any, Final, Literal, Protocol
 
 import pyarrow as pa
 
@@ -29,6 +29,7 @@ __all__ = [
     "ARROW_PYTHON",
     "COMPILED_BACKENDS",
     "DETERMINISTIC_FAKER_SOURCE_TYPES",
+    "NOT_OBSERVED",
     "OPERATORS",
     "PANDAS_ORACLE",
     "POSITIONAL_FAKER_SOURCE_TYPES",
@@ -36,8 +37,11 @@ __all__ = [
     "PYTHON_SCALAR",
     "RUST_COMPANION",
     "RUST_POOL_SELECT",
+    "Observed",
     "OperatorSpec",
     "operator_spec",
+    "record_observed",
+    "strongest",
 ]
 
 # The backend vocabulary the chunked route's evidence and the unified slice share.
@@ -45,6 +49,9 @@ RUST_COMPANION: Final = "rust_companion"
 RUST_POOL_SELECT: Final = "rust_pool_select"
 ARROW_PYTHON: Final = "arrow_python"
 PANDAS_ORACLE: Final = "pandas_oracle"
+# A masked column no lane observed running (sequential and streamed out-of-core publish no
+# dispatch evidence): the summary says so rather than imply a backend.
+NOT_OBSERVED: Final = "not_observed"
 # The out-of-core route's per-value Python kernels (`kernel/_scalar`): neither the pandas oracle nor
 # an Arrow-Python kernel, so its hash loop must not borrow either label in caller-visible evidence.
 PYTHON_SCALAR: Final = "python_scalar"
@@ -388,3 +395,66 @@ def is_label_typed(strategy: str) -> bool:
     column keeps that type. Shadow assembly and unified reconstruction both read this one rule."""
     spec = OPERATORS.get(strategy)
     return spec is not None and spec.full_frame_assembly == "label_typed"
+
+
+class _NamesBackend(Protocol):
+    @property
+    def backend(self) -> str | None: ...
+
+    @property
+    def out(self) -> Sized: ...
+
+
+@dataclass(frozen=True)
+class Observed:
+    """A backend a lane saw run: the only thing `record_observed` accepts.
+
+    A kernel step names its own backend in its return value (`StepResult.backend`) and callers
+    copy it, so a planned, declared or admitted backend (a plain string) cannot become
+    evidence: `mypy` rejects it and a sentry pins the call sites. `from_step`: the step's own
+    backend, None when it observed nothing. `dispatched`: a completed adapter dispatch.
+    `folded`: an entry a lane already published, re-read when chunks, batches or tables are
+    merged. `rows` is the row count the work site processed: `record_observed` writes nothing for
+    0, so no call site can claim a backend for an empty input."""
+
+    backend: str
+    rows: int
+
+    @classmethod
+    def from_step(cls, step: _NamesBackend) -> Observed | None:
+        return None if step.backend is None else cls(step.backend, len(step.out))
+
+    @classmethod
+    def dispatched(cls, backend: str, rows: int) -> Observed:
+        return cls(backend, rows)
+
+    @classmethod
+    def folded(cls, backend: str | None) -> Observed | None:
+        # A published entry already passed the row guard when it was written.
+        return None if backend is None else cls(backend, 1)
+
+
+def _rank(backend: str) -> int:
+    return 2 if backend in COMPILED_BACKENDS else 1 if backend == ARROW_PYTHON else 0
+
+
+def strongest(have: Observed | None, new: Observed | None) -> Observed | None:
+    """The stronger of two observations, so a fold does not depend on arrival order."""
+    if new is None or have is None:
+        return new if have is None else have
+    return new if (_rank(new.backend), new.backend) > (_rank(have.backend), have.backend) else have
+
+
+def record_observed(entry: dict[str, Any], observed: Observed | None) -> None:
+    """The one writer of a column entry's `executed_backend` (a sentry pins it).
+
+    `observed` is what a lane saw run (see `Observed`). None, or an observation over 0 rows,
+    means no work ran and writes nothing, so an unselected `when:`, an empty input or a carried
+    column never reports a backend. The strongest observation wins (`strongest`: a compiled
+    backend, then Arrow work in Python, then the oracle), so the result does not depend on the
+    order of chunks, batches or tables; the oracle fills only an empty slot."""
+    if observed is None or observed.rows <= 0:
+        return
+    best = strongest(Observed.folded(entry.get("executed_backend")), observed)
+    if best is not None:
+        entry["executed_backend"] = best.backend

@@ -41,6 +41,13 @@ def _entries(key: str, *backends: str) -> dict[str, Any]:
     }
 
 
+def _full_frame(*backends: str) -> dict[str, Any]:
+    cols = [
+        {"table": "t", "column": f"c{i}", "executed_backend": b} for i, b in enumerate(backends)
+    ]
+    return {"full_frame_backends": {"columns": cols}}
+
+
 # One case per `backend_mix` value, plus the same value reached through each writer.
 CASES = [
     pytest.param({}, None, False, id="none-no-evidence"),
@@ -61,6 +68,7 @@ CASES = [
     ),
     pytest.param(_chunked("pandas_oracle"), "python", False, id="python-chunked"),
     pytest.param(_slice("made_up_backend"), "python", False, id="python-unknown-name"),
+    pytest.param(_full_frame("pandas_oracle"), "python", False, id="python-legacy-full-frame"),
 ]
 
 
@@ -210,3 +218,26 @@ def test_the_disposition_words_are_the_writers_words() -> None:
 
     assert _route_summary.MIXED_DISPOSITION == MIXED
     assert INHERITED in _route_summary._NO_BACKEND_EVIDENCE
+
+
+def _split_entry(dispatched: bool, rows: int | None) -> dict[str, Any]:
+    return {
+        "auto_chunk": {"tables": [{"table": "t", "dispatched": dispatched, "source_rows": rows}]}
+    }
+
+
+def test_a_record_without_a_route_plan_reports_only_witnessed_backends() -> None:
+    # Compat pin changed (ROA E2 r4): the reader used to add `pandas_oracle` for an undispatched
+    # split table with rows. Source rows say nothing about what ran, so it no longer guesses.
+    assert route_summary(_split_entry(False, 5)).executed_backends == ()
+    assert route_summary(_split_entry(False, 0)).executed_backends == ()
+    compiled = {**_split_entry(False, 5), **_chunked("rust_companion")}
+    summary = route_summary(compiled)
+    assert (summary.executed_backends, summary.backend_mix) == (("rust_companion",), "compiled")
+
+
+def test_a_record_with_a_route_plan_reads_the_evidence_block_not_the_guess() -> None:
+    plan = {"route_plan": {"route": "full_frame", "lane": "chunked", "transitions": []}}
+    assert route_summary({**_split_entry(False, 5), **plan}).executed_backends == ()
+    both = {**_split_entry(False, 5), **plan, **_full_frame("pandas_oracle")}
+    assert route_summary(both).executed_backends == ("pandas_oracle",)

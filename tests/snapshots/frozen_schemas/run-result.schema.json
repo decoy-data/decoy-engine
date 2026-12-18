@@ -316,9 +316,10 @@
           "anyOf": [
             {
               "enum": [
-                "pandas",
                 "native",
-                "unified_slice"
+                "arrow",
+                "python",
+                "mixed"
               ],
               "type": "string"
             },

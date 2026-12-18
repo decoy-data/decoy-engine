@@ -170,7 +170,6 @@ def test_an_all_null_column_makes_no_kernel_call_and_reports_idle(
         "table": "t",
         "column": "a",
         "path": "mask_batch",
-        "executed_backend": "none",
         "reason": "no_native_kernel_calls",
     }
 

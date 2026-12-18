@@ -41,15 +41,18 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._adapter import pandas_column_to_kernel_input
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._sequential_native_decisions import (
+    INHERITED,
     MIXED,
+    PATH_INHERITED,
     PATH_REMAP,
     PATH_SCALAR,
     ColumnDecision,
     RemapRecord,
+    inherited_entry,
 )
 from decoy_engine.execution._sequential_native_group_key import (
     GROUP_KEY,
@@ -125,8 +128,6 @@ if TYPE_CHECKING:
     from decoy_engine.relationships._graph import RelationshipGraph
     from decoy_engine.transforms.date_preserve import DateDomain
 
-PATH_INHERITED = "fk_inherited"
-INHERITED = "inherited"
 REASON_REMAP_PARENT_PYTHON = reasons.route.REMAP_PARENT_STAYS_PYTHON
 REASON_REMAP_INPUT_NOT_ARROW = reasons.route.REMAP_INPUT_NOT_ARROW
 REASON_KEY_NOT_INJECTIVE = reasons.route.SEQUENTIAL_FK_KEY_INJECTIVITY_NOT_GUARANTEED
@@ -176,9 +177,9 @@ class SeqNativeRun:
         self._bound: dict[str, Any] = {}
         self._decisions: dict[tuple[str, str], ColumnDecision] = {}
         self._remap_decisions: dict[tuple[str, str], ColumnDecision] = {}
-        self._inherited_columns: set[tuple[str, str]] = set()
         self._remap: dict[tuple[str, str], RemapRecord] = {}
-        self._inherited: list[tuple[str, dict[str, Any]]] = []
+        # (strategy, child table, child column, parent table, parent column), built at `metrics()`.
+        self._inherited: list[tuple[str, str, str, str, str]] = []
         self._key_declines: list[tuple[str, dict[str, Any]]] = []
         self._in_remap = 0
 
@@ -208,7 +209,7 @@ class SeqNativeRun:
         return ColumnDecision(
             table,
             column,
-            RUST_COMPANION if native else PYTHON_SCALAR,
+            reg.RUST_COMPANION if native else reg.PYTHON_SCALAR,
             reason,
             input_type,
             strategy=op.strategy,
@@ -258,8 +259,6 @@ class SeqNativeRun:
                         op, table, column, input_type, seed
                     )
                 continue
-            if is_child:
-                self._inherited_columns.add((table, column))
             if is_child and column not in parent_keys:
                 continue  # inherits, and no edge re-derives it: nothing to decide
             # A child that reaches here is also a parent key (a bare child `continue`d above), so
@@ -278,23 +277,7 @@ class SeqNativeRun:
                 parent_seed = parent_columns.get(pcol)
                 if parent_seed is None or parent_seed.strategy not in _KEY_STRATEGIES:
                     continue
-                parent = self._decisions.get((edge.parent_table, pcol))
-                parent_backend = (
-                    parent.backend
-                    if parent is not None
-                    else INHERITED
-                    if (edge.parent_table, pcol) in self._inherited_columns
-                    else None
-                )
-                entry = {
-                    "table": table,
-                    "column": ccol,
-                    "path": PATH_INHERITED,
-                    "executed_backend": INHERITED,
-                    "parent": f"{edge.parent_table}.{pcol}",
-                    "parent_backend": parent_backend,
-                }
-                self._inherited.append((parent_seed.strategy, entry))
+                self._inherited.append((parent_seed.strategy, table, ccol, edge.parent_table, pcol))
 
     @contextmanager
     def remap_scope(self) -> Iterator[None]:
@@ -427,14 +410,14 @@ class SeqNativeRun:
             return None
         decision, bound = gate
         if not pool_values_are_strings(pool):
-            decision.backend = PYTHON_SCALAR
+            decision.backend = reg.PYTHON_SCALAR
             decision.reason = f"faker_provider_output_not_string:{column}:{plan.provider}"
             return None
         if faker_pool_precondition_met_seed(plan):
             call = FakerCall(FAKER_DETERMINISTIC, pool, str(plan.namespace), ctx.mask_key)
         elif plan.deterministic:
             # A keyed set-level mode (`unique`, `match`, scale) needs the whole distinct set.
-            decision.backend = PYTHON_SCALAR
+            decision.backend = reg.PYTHON_SCALAR
             decision.reason = f"faker_not_deterministic_reuse_variant:{column}"
             return None
         else:
@@ -668,14 +651,13 @@ class SeqNativeRun:
         `sequential_fpe`, `sequential_categorical`). A key holds one disposition entry per
         recorded decision for that strategy - scalar for every strategy, plus REMAP and
         inherited for the key strategies (hash, fpe), plus a reporting-only decline for each
-        FK key column of a strategy that cannot be a native key. Read `executed_backend` on an
-        entry to see whether it ran native, in Python, or was inherited. A key is absent only
+        FK key column of a strategy that cannot be a native key. A key is absent only
         when the strategy recorded no decision at all (e.g. no column used it)."""
         metrics: dict[str, Any] = {}
         for op in _OPS.values():
             entries = [d.entry() for d in self._decisions.values() if d.strategy == op.strategy]
             entries.extend(r.entry() for r in self._remap.values() if r.strategy == op.strategy)
-            entries.extend(e for strategy, e in self._inherited if strategy == op.strategy)
+            entries.extend(inherited_entry(*i[1:]) for i in self._inherited if i[0] == op.strategy)
             entries.extend(e for strategy, e in self._key_declines if strategy == op.strategy)
             if entries:
                 metrics[op.disposition_key] = entries

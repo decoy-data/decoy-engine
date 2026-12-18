@@ -32,6 +32,7 @@ __all__ = [
     "DERIVED_REF_MISSING",
     "FK_FULL_FRAME_OOM_RISK_REJECTED",
     "FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED",
+    "FK_SEQUENTIAL_CAPACITY_EXCEEDED",
     "FPE_CHARSET_DEGENERATE",
     "FPE_CHARSET_DUPLICATE_SYMBOLS",
     "FPE_REQUIRES_NAMESPACE",
@@ -507,6 +508,15 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
     "text_splice_output_invalid",
     "The text splice request or its result was not valid.",
     since="1.40.0",
+)
+
+# A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
+# only by `fk_capacity_refusal`, before the first mask phase.
+FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
+    "fk_sequential_capacity_exceeded",
+    "A linked job would hold more memory than this machine can give it on the sequential route.",
+    retry=RetryClass.ENVIRONMENT_REPAIR,
+    since=UNRELEASED,
 )
 
 _d = _catalog.runtime("GenerationError")

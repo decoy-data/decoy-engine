@@ -104,7 +104,7 @@ def test_an_empty_selection_through_the_route_records_the_skip_form(
     )
     [entry] = _entries(run_seq(shape))
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
 
 
 # The reach boundary. The old nanosecond-exact predicate is a whole-day range now, stated once in

@@ -443,7 +443,8 @@ def test_t5_an_inherited_intermediate_parent_chain_is_byte_identical(
     native, spy = assert_native_matches_oracle(monkeypatch, _chain_shape())
     assert spy.count("k") >= 3
     middle = [e for e in fpe_entries(native, "k") if e["table"] == "B"]
-    assert {e["executed_backend"] for e in middle} <= {"rust_companion", "inherited"}
+    # An entry with no observed row work names no backend (ROA E2).
+    assert {e.get("executed_backend") for e in middle} <= {"rust_companion", "inherited", None}
 
 
 # T6: empty versus all-null.

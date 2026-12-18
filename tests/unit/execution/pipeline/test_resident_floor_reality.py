@@ -136,3 +136,50 @@ def test_the_floor_over_several_columns_is_the_sum_of_the_columns(tmp_path: Path
     floor, measured = _floor_and_measured(_write(tmp_path, table, row_groups=True))
     assert floor == _ROWS * (8 + 4 + 4)
     assert floor <= measured
+
+
+def _string_pyarrow_table(rows: int) -> pa.Table:
+    import pandas as pd
+
+    frame = pd.DataFrame(
+        {
+            "k": pd.array(range(rows), dtype="int64[pyarrow]"),
+            "s": pd.array([f"value-{i}" for i in range(rows)], dtype="string[pyarrow]"),
+        }
+    )
+    return pa.Table.from_pandas(frame, preserve_index=False)
+
+
+def test_a_string_pandas_column_is_charged_zero_beside_the_selected_int() -> None:
+    from decoy_engine.execution.pipeline._resident_bytes import pandas_bytes
+
+    table = _string_pyarrow_table(50)
+    # pandas may read this string column back as a view of the Arrow buffers: not proven, so 0.
+    assert table.schema.pandas_metadata["columns"][1]["numpy_type"] == "string"
+    assert pandas_bytes([resident_spec(table, exact_ints={"k"})]) == 50 * 9
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+
+
+def test_the_sequential_floor_is_the_input_plus_exactly_the_exact_int_reread() -> None:
+    from decoy_engine.execution.pipeline._resident_bytes import input_bytes, serial_floor
+    from decoy_engine.internal.pandas_compat import table_to_pandas_exact_ints
+
+    table = _string_pyarrow_table(50)
+    spec = resident_spec(table, charge_pandas=False, exact_ints={"k"})
+    floor = serial_floor({"t": spec}, {"t": None})
+    frame = table_to_pandas_exact_ints(table, {"k"}, on_unrepresentable=_refuse)
+    reread = frame["k"].array  # a new masked array: values plus a one-byte mask
+    assert reread._data.nbytes + reread._mask.nbytes == 50 * 9
+    assert floor == input_bytes([spec]) + reread._data.nbytes + reread._mask.nbytes
+
+
+def test_a_null_free_arrow_boolean_is_charged_zero() -> None:
+    from decoy_engine.execution.pipeline._resident_bytes import pandas_bytes
+
+    # The converter unpacks it to a byte a row, but that allocation is not on the proven list.
+    table = pa.table({"flag": [True, False] * 512})
+    assert pandas_bytes([resident_spec(table, exact_ints=set())]) == 0
+
+
+def _refuse(column: str | None) -> Any:
+    raise AssertionError("unrepresentable")

@@ -143,7 +143,9 @@ def _check_trial(name: str, evidence: dict[str, Any], reference: pa.Table) -> li
                 )
         else:
             oracle = [
-                c["column"] for c in route["columns"] if c["executed_backend"] == "pandas_oracle"
+                c["column"]
+                for c in route["columns"]
+                if c.get("executed_backend") == "pandas_oracle"
             ]
             if not route["native_admitted"] or oracle:
                 problems.append(f"expected native_admitted with no oracle columns, got {route}")

@@ -56,14 +56,19 @@ def _source(values: list[str | None]) -> pa.Table:
 
 
 def _assert_text_redact_evidence(
-    nodes: dict[str, dict[str, Any]], *, values: list[str | None], calls: int = 1
+    nodes: dict[str, dict[str, Any]],
+    *,
+    values: list[str | None],
+    calls: int = 1,
+    rows: list[str | None] | None = None,
 ) -> None:
+    """`values` are the cells a splice can run on; `rows` (default `values`) are all cells read."""
     assert_exact_evidence(
         _evidence_for(nodes, OPERATOR),
         operator=OPERATOR,
         compiled=splice_compiled(values),
         planned=RUST_COMPANION,
-        executed=splice_backend(values),
+        executed=splice_backend(values, rows=rows),
         calls=calls,
         table="t",
         columns=["s"],
@@ -85,7 +90,7 @@ def test_unified_route_equals_the_oracle(
     nodes = lane_nodes(tmp_path, _source(SHAPES[shape]), columns, monkeypatch)
     # No requested detector has a Rust implementation, so nothing can splice there.
     ran_in_rust = [] if config == "detectors_unknown_is_noop" else SHAPES[shape]
-    _assert_text_redact_evidence(nodes, values=ran_in_rust)
+    _assert_text_redact_evidence(nodes, values=ran_in_rust, rows=SHAPES[shape])
 
 
 # ---------------------------------------------------------------------------

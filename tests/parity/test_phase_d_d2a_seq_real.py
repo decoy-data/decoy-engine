@@ -205,7 +205,7 @@ def test_native_and_python_seq_are_byte_identical_on_every_strict_dimension(
             name,
         )
         assert table_digest(python.outputs[name]) == table_digest(native.outputs[name])
-    assert any(e["executed_backend"] == "rust_companion" for e in entries) or shape in {
+    assert any(e.get("executed_backend") == "rust_companion" for e in entries) or shape in {
         "empty",
         "when-zero-match",
     }

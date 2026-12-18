@@ -14,7 +14,6 @@ import pytest
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._sequential_native import (
-    INHERITED,
     MIXED,
     SEQ_HASH_DISPOSITION_KEY,
     BoundHashKernel,
@@ -226,9 +225,7 @@ def test_an_inherited_entry_is_kept_for_a_hash_column_after_a_non_hash_one(
     )
     entries = s.run_seq(shape).quality_metrics[SEQ_HASH_DISPOSITION_KEY]
     inherited = [e for e in entries if e["path"] == "fk_inherited"]
-    assert [(e["column"], e["parent"], e["parent_backend"]) for e in inherited] == [
-        ("b", "P.b", "rust_companion")
-    ]
+    assert [(e["column"], e["parent"]) for e in inherited] == [("b", "P.b")]
 
 
 def test_a_chain_grandchild_reports_its_inherited_parent(
@@ -241,9 +238,11 @@ def test_a_chain_grandchild_reports_its_inherited_parent(
         for e in result.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
         if e["path"] == "fk_inherited"
     }
-    assert inherited[("B", "k")]["parent_backend"] == "rust_companion"
+    assert inherited[("B", "k")]["parent"] == "A.k"
     assert inherited[("C", "k")]["parent"] == "B.k"
-    assert inherited[("C", "k")]["parent_backend"] == INHERITED
+    assert all(
+        "parent_backend" not in e and "executed_backend" not in e for e in inherited.values()
+    )
 
 
 # E8: nulls convert to nulls under the pinned type.

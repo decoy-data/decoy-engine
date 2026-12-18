@@ -170,11 +170,11 @@ def _calls(evidence: Any) -> dict[str, int]:
     return {k: v for k, v in evidence.kernel_calls.items() if k != "passthrough"}
 
 
-def _per_chunk_executed(sink: list[Any], column: str) -> list[str]:
+def _per_chunk_executed(sink: list[Any], column: str) -> list[str | None]:
     out = []
     for result in sink:
         cols = {c["column"]: c for c in result.quality_metrics["chunked_route"]["columns"]}
-        out.append(cols[column]["executed_backend"])
+        out.append(cols[column].get("executed_backend"))
     return out
 
 
@@ -227,7 +227,7 @@ def test_the_compiled_backend_is_credited_only_for_chunks_that_ran(
     assert _per_chunk_executed(sink, "s") == [
         "rust_companion",
         "rust_companion",
-        "arrow_python",
+        None,  # the `when:` selected no row in this chunk: no backend ran
         "rust_companion",
     ]
     assert evidence.compiled_kernel_executed is True
@@ -240,6 +240,6 @@ def test_a_run_of_only_zero_match_chunks_never_credits_the_compiled_backend() ->
     _out, evidence = run_native_below_gate(
         when_config("hash", "p == 'zzz'"), chunk_by_sizes(source_table(), [4, 4, 3]), sink=sink
     )
-    assert _per_chunk_executed(sink, "s") == ["arrow_python"] * 3
+    assert _per_chunk_executed(sink, "s") == [None] * 3
     assert evidence.compiled_kernel_executed is False
     assert _calls(evidence) == {}

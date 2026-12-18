@@ -42,6 +42,9 @@ class KindSpec:
     payload_schema: str
     write_model: type[BaseModel] | None = None
     read_model: type[BaseModel] | None = None
+    # What default export checks a stored payload against, when older records carry words the
+    # writer no longer accepts. ``None`` means the write model.
+    export_model: type[BaseModel] | None = None
     path_fields: tuple[str, ...] = ()
     locator_fields: tuple[str, ...] = ()
     name_fields: tuple[str, ...] = ()

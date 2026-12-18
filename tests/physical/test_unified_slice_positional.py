@@ -34,7 +34,6 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.value_keyed import default_namespace
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY, UnifiedSliceInvariantError
-from decoy_engine.execution.native._chunked_evidence import ARROW_PYTHON
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.native._plan import native_route_eligibility
 from decoy_engine.execution.physical._compiler import compile_physical_plan
@@ -327,7 +326,8 @@ def test_5_a_zero_row_faker_node_without_kernel_evidence_is_accepted() -> None:
     evidence = _recorded(FAKER_OP, compiled=False, rows=0)
     out = _assemble_one("faker", FAKER_OP, evidence, _faker_params(positional=True))
     assert out["compiled_kernel_executed"] is False
-    assert out["executed_backend"] == ARROW_PYTHON
+    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert "executed_backend" not in out
 
 
 @pytest.mark.parametrize("rows", [1, 5, None], ids=["one_row", "five_rows", "unrecorded"])

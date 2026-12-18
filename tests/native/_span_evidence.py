@@ -26,8 +26,19 @@ def splice_compiled(values: Iterable[str | None]) -> bool:
     )
 
 
-def splice_backend(values: Iterable[str | None]) -> str:
-    return "rust_companion" if splice_compiled(values) else "arrow_python"
+def splice_backend(
+    values: Iterable[str | None], *, rows: Iterable[str | None] | None = None
+) -> str | None:
+    """The backend a text_redact column reports.
+
+    `values` are the cells a splice can run on; `rows` (default `values`) are all cells read.
+    Row presence decides whether any backend ran (no rows: None); splice eligibility of `values`
+    decides which one. Both route tests use this one rule."""
+    spliceable = list(values)
+    held = spliceable if rows is None else list(rows)
+    if not held:
+        return None
+    return "rust_companion" if splice_compiled(spliceable) else "arrow_python"
 
 
 def mask_splice_compiled(values: Iterable[str | None], *, redact_only: bool = False) -> bool:
@@ -45,6 +56,9 @@ def mask_splice_compiled(values: Iterable[str | None], *, redact_only: bool = Fa
     return any(v is not None and is_ascii_safe(v) for v in values)
 
 
-def mask_backend(values: Iterable[str | None], *, redact_only: bool = False) -> str:
-    compiled = mask_splice_compiled(values, redact_only=redact_only)
+def mask_backend(values: Iterable[str | None], *, redact_only: bool = False) -> str | None:
+    rows = list(values)
+    if not rows:
+        return None
+    compiled = mask_splice_compiled(rows, redact_only=redact_only)
     return "rust_companion" if compiled else "arrow_python"

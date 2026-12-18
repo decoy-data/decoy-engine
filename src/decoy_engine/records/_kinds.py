@@ -15,6 +15,7 @@ from decoy_engine.config import SOURCE_LOCATOR_FIELDS, SOURCE_PATH_FIELDS, Sourc
 from decoy_engine.profiling import SCAN_SET_SCHEMA, ScanSetCore, ScanSetCoreRead
 from decoy_engine.profiling._scan_core import without_unproven_keys
 from decoy_engine.records._export_rules import pointer_rule
+from decoy_engine.records._historical import RunResultExport
 from decoy_engine.records._payloads import EvidencePayload, ExportLayout, SampleRunPayload
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, register_kind
@@ -150,6 +151,7 @@ RUN_RESULT = register_kind(
         payload_schema=RUN_RESULT_SCHEMA,
         write_model=RunResult,
         read_model=RunResultRead,
+        export_model=RunResultExport,
         path_fields=_RUN_RESULT_PATHS,
         export_rule=pointer_rule(_RUN_RESULT_PATHS),
         diff_rule="run-result",

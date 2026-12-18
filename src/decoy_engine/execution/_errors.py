@@ -264,8 +264,20 @@ def fk_capacity_refusal(
                 "execution_mode."
             )
     elif isinstance(case, PricedCapacity):
-        if case.route != "full_frame":
-            raise TypeError("the sequential route has no capacity code yet")
+        if case.route == "sequential":
+            # A strict lower bound, so the text names no band and no bounded route.
+            summary = reasons.get(
+                "runtime", reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED
+            ).summary
+            return ExecutionError(
+                code=reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
+                message=(
+                    f"{summary} The lower bound is {case.estimate_bytes} bytes, the budget is "
+                    f"{case.budget_bytes} bytes and the host limit is {case.host_limit_bytes} "
+                    "bytes. Run on a machine with more memory, or reduce the job size."
+                ),
+                _seal=_CAPACITY_SEAL,
+            )
         code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
         detail = (
             f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "

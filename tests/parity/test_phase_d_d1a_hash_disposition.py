@@ -103,7 +103,7 @@ def test_the_reorder_mode_really_uses_the_reorder_driver(
 def test_zero_row_table_reports_no_kernel_executed(monkeypatch: pytest.MonkeyPatch) -> None:
     install_companion(monkeypatch)
     entries = by_column(run_chain(_PAYLOAD.slice(0, 0), _SEEDS))
-    assert {e["executed_backend"] for e in entries.values()} == {"none"}
+    assert all("executed_backend" not in e for e in entries.values())
     assert {e["reason"] for e in entries.values()} == {"no_rows_hashed"}
 
 

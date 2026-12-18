@@ -22,6 +22,7 @@ _FACTORY_ONLY_CODES: Final = frozenset(
     {
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED,
+        reasons.runtime.FK_SEQUENTIAL_CAPACITY_EXCEEDED,
     }
 )
 

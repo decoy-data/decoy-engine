@@ -47,6 +47,7 @@ CATEGORY_RULES: tuple[tuple[str, str | None, str], ...] = (
     ("decoy_engine.execution._row_errors", None, "execution-result"),
     ("decoy_engine.execution._transforms", "exception", "execution-result"),
     ("decoy_engine.execution.native", None, "native-route"),
+    ("decoy_engine.execution._operator_registry", None, "native-route"),
     ("decoy_engine.execution.pipeline._route_summary", None, "route-summary"),
     ("decoy_engine.fileaccess", None, "access-capability"),
     ("decoy_engine.publication", None, "commit-receipt"),
