@@ -19,7 +19,7 @@
     "numpy": {
       "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
       "scope": "runtime",
-      "reason": "NumPy's own SPDX expression for the 3.11 and 3.12 lock pins (3.10's numpy 2.2.6 is plain BSD): BSD-3-Clause plus permissive bundled components (0BSD, MIT, Zlib, CC0-1.0). Used unmodified, pip-installed."
+      "reason": "NumPy's own SPDX expression for the lock pin: BSD-3-Clause plus permissive bundled components (0BSD, MIT, Zlib, CC0-1.0). Used unmodified, pip-installed."
     },
     "paramiko": {
       "license": "LGPL-2.1",

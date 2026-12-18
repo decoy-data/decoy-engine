@@ -7,8 +7,8 @@ is unit-testable without running a pipeline. Each node entry carries structured 
 attribution (`table`, `columns`, `strategy`, read from the plan node, not parsed from
 `node_id`, whose separators column names may themselves contain), the fields the chunked
 route publishes per column (`planned_backend`, `executed_backend`, `calls`), and the
-original three, and the executed backend comes from the one rule the chunked route also
-uses (`_chunked_evidence.executed_backend`). Elapsed time is NOT published here: as
+original three, and the executed backend is what the kernel steps reported
+(`OperatorCallEvidence.observed`). Elapsed time is NOT published here: as
 on the chunked route (`_pipeline_auto_chunk._without_elapsed`), it lives only in
 `ExecutionResult.timings` so `quality_metrics` stays deterministic. The timing records are
 still checked one-to-one against the nodes, which guarantees every node has exactly one
@@ -25,9 +25,8 @@ import pyarrow as pa
 from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
-from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._operator_registry import OPERATORS, record_observed
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
-from decoy_engine.execution.native import _chunked_evidence
 from decoy_engine.execution.native._operator_params import FakerParams
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.internal.pandas_compat import arrow_to_series
@@ -135,11 +134,7 @@ def assemble_node_evidence(
                 "without positive compiled-kernel evidence."
             )
         planned = _admission.BACKEND_BY_OPERATOR_ID[binding.operator_id]
-        # Arrow operators never run a compiled kernel, so they are never "idle".
-        kernel_idle = planned != _chunked_evidence.ARROW_PYTHON and not (
-            evidence.compiled_kernel_executed
-        )
-        node_evidence[node.node_id] = {
+        entry: dict[str, Any] = {
             # Structured attribution from the plan node (OBS-2a). The node_id
             # concatenates these with `:`/`+` separators that column names may
             # themselves contain, so a consumer must read them here, not split
@@ -151,12 +146,6 @@ def assemble_node_evidence(
             "executed": evidence.executed,
             "compiled_kernel_executed": evidence.compiled_kernel_executed,
             "planned_backend": planned,
-            "executed_backend": _chunked_evidence.executed_backend(
-                planned,
-                native_admitted=True,
-                kernel_idle=kernel_idle,
-                compiled_call=evidence.compiled_kernel_executed,
-            ),
             "calls": evidence.batches_run,
             **(
                 {"preserved_rows": evidence.preserved_rows}
@@ -164,6 +153,8 @@ def assemble_node_evidence(
                 else {}
             ),
         }
+        record_observed(entry, evidence.observed)
+        node_evidence[node.node_id] = entry
     return node_evidence
 
 

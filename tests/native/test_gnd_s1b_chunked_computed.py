@@ -154,7 +154,8 @@ def test_auto_routing_runs_chunked_and_equals_whole_frame(
     route = auto.quality_metrics["chunked_route"]
     assert route["native_admitted"] is True
     backend = {c["column"]: c for c in route["columns"]}["f"]["executed_backend"]
-    assert backend in {"rust_companion", "rust_pool_select"}
+    # A computed draw runs the compiled hash kernel: it is not a pool selection.
+    assert backend == "rust_companion"
 
 
 # ---------------------------------------------------------------------------

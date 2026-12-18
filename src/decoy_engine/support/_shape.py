@@ -169,10 +169,13 @@ class StrategyKind(str, Enum):
 class CountKey(str, Enum):
     ATTEMPT = "attempt"
     BATCHES = "batches"
+    BUDGET_BYTES = "budget_bytes"
     BYTES = "bytes"
     COLUMNS = "columns"
     ERRORS = "errors"
     FINDINGS = "findings"
+    HOST_LIMIT_BYTES = "host_limit_bytes"
+    LOWER_BOUND_BYTES = "lower_bound_bytes"
     RETRIES = "retries"
     ROWS = "rows"
     TABLES = "tables"

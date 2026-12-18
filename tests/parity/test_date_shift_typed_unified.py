@@ -159,7 +159,11 @@ def test_t3a_4_the_schema_with_metadata_equals_the_oracle(
     (the oracle gives double)."""
     table = _table(values, with_p=False)
     on, off, node = _pair(monkeypatch, _config(tmp_path, table), table)
-    assert node["executed_backend"] in {RUST_COMPANION, ARROW_PYTHON}
+    if values:
+        assert node["executed_backend"] in {RUST_COMPANION, ARROW_PYTHON}
+    else:
+        # A zero-row column has no observed row work, so it names no backend (ROA E2).
+        assert "executed_backend" not in node
     assert node["executed"] is True
     got = on.outputs["t"].schema
     assert got.metadata == off.outputs["t"].schema.metadata

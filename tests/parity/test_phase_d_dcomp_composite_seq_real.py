@@ -112,12 +112,13 @@ def test_native_seq_equals_the_oracle_and_the_python_route(
     orphan = [[w for w in r.warnings if w.code == "orphan_fk"] for r in (ff, native, python)]
     assert orphan[0] == orphan[1] == orphan[2], name
     backends = {
-        e["executed_backend"]
+        e.get("executed_backend")
         for e in native.quality_metrics[SEQ_HASH_DISPOSITION_KEY]
         if e["path"] == "scalar"
     }
-    # A parent with rows runs on the companion; an empty parent computed nothing and says so.
-    assert backends == ({"none"} if name.startswith("empty") else {"rust_companion"}), name
+    # A parent with rows runs on the companion; an empty parent computed nothing and names no
+    # backend (ROA E2).
+    assert backends == ({None} if name.startswith("empty") else {"rust_companion"}), name
 
 
 def test_fail_composite_orphan_raises_the_oracles_message_on_the_real_kernel() -> None:

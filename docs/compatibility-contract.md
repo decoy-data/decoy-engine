@@ -159,6 +159,8 @@ table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and 
 read from `quality_metrics` only. Both default to `()`, so an existing `RouteSummary(...)` call keeps working. Both are empty when the run recorded no decline or no lane evidence. The engine root
 is unchanged; `route_summary` stays the root name. Output data is unchanged.
 
+**Pre-GA additive fields with ROUTE-OUTPUT-AGREE E2 (2026-12-15).** `RouteSummary` gains seven fields, all with defaults, so an existing `RouteSummary(...)` call keeps working: `planned_route`, `planned_reason_code` and `lane` (the plan the engine made before dispatch, read from `quality_metrics["route_plan"]`), `transitions` (a tuple of `{from_route, to_route, code}` mappings, one per late route change, in order), `label` (the route that ran plus the backend that ran), `native_applicable` (true when the run recorded a backend) and `native_state` (`native`, `arrow`, `python` or `mixed`, or `None`). `quality_metrics["route_plan"]["transitions"]` is filled for a mixed fallback and for a lane planned and not taken. A full-frame run outside the unified slice adds the unstable `quality_metrics["full_frame_backends"]` block. The run-result `native.state` enum becomes `native | arrow | python | mixed`; the tolerant read model still accepts the old `pandas` and `unified_slice` values. Output data is unchanged.
+
 **Pre-GA additive fields with ROUTE-LABEL-TRUTH E-EV (2026-12-02).** `RouteSummary` gains `compiled_kernel_ran: bool`
 (default `False`) and `backend_mix: str | None` (default `None`; `"compiled"`, `"arrow"`, `"mixed"`, `"python"`). Both read
 the per-column `executed_backend` of the unified-slice nodes, the chunked columns and the out-of-core and sequential
@@ -1428,7 +1430,10 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   `chunked_dispatcher_enabled=False` the full-frame types return. Also under `auto`, a no-FK job
   that stays on the full-frame route and cannot fit the host or cgroup memory ceiling is refused
   with `runtime/nonfk_full_frame_capacity_exceeded` (a capacity code, `decoy run` exit 5) before
-  output opens, in place of an out-of-memory kill. No frozen artifact shape changes.
+  output opens, in place of an out-of-memory kill. A linked `auto` job on the sequential route
+  whose lower bound passes the same ceiling is refused with `runtime/fk_sequential_capacity_exceeded`
+  (exit 5) before output opens; a job under it runs and sends one `route/fk_sequential_fit_unverified`
+  progress warning. No frozen artifact shape changes.
   `run_pipeline` gains one more keyword-only argument (2026-10-02),
   `multi_table_dispatch_enabled: bool = True`: with no FK edge in the job, each mask table
   that would auto-chunk alone dispatches on the same lane, so the auto-chunk shape above now

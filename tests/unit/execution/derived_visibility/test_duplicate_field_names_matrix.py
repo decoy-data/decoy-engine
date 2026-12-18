@@ -338,6 +338,10 @@ def _assert_success(result: Any, work: str, *, ooc: bool) -> None:
     route_keys = set(result.quality_metrics)
     assert "route_plan" in route_keys
     assert ("out_of_core_hash" in route_keys) is ooc
+    # A legacy full-frame control masks on the whole-frame adapter and records it.
+    ran_full_frame = result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+    if work == "redact" and ran_full_frame:
+        assert "full_frame_backends" in route_keys
 
 
 def _refusal_code(exc: BaseException) -> str:

@@ -350,7 +350,7 @@ def test_an_empty_selection_records_a_no_call_entry(monkeypatch: pytest.MonkeyPa
     result = run_seq(shape)
     [entry] = result.quality_metrics[SEQ_CATEGORICAL_DISPOSITION_KEY]
     assert kernel.calls == []
-    assert entry["executed_backend"] == "none" and entry["reason"] == "no_rows_hashed"
+    assert "executed_backend" not in entry and entry["reason"] == "no_rows_hashed"
     assert result.outputs["P"].equals(run_full(shape).outputs["P"])
 
 
@@ -448,9 +448,7 @@ def test_the_hash_and_fpe_fragments_keep_their_literal_shape(
             "table": "C",
             "column": "ck",
             "path": "fk_inherited",
-            "executed_backend": "inherited",
             "parent": "P.hk",
-            "parent_backend": native,
         },
     ]
     assert metrics[SEQ_FPE_DISPOSITION_KEY] == [

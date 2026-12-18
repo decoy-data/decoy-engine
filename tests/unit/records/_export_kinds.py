@@ -24,13 +24,12 @@ from tests.unit.records._helpers import (
 )
 
 PARITY = Path(__file__).resolve().parent / "export_parity"
-RUN_RESULT_CORPUS = (
-    Path(__file__).resolve().parents[2]
-    / "integration"
-    / "compat_corpus"
-    / "run_result"
-    / "run-result-v1.json"
+_RUN_RESULT_DIR = (
+    Path(__file__).resolve().parents[2] / "integration" / "compat_corpus" / "run_result"
 )
+# What today's writer accepts, and the same document as an older writer stored it.
+RUN_RESULT_CORPUS = _RUN_RESULT_DIR / "run-result-v1-current.json"
+RUN_RESULT_HISTORICAL = _RUN_RESULT_DIR / "run-result-v1.json"
 DEV_VERSION = "0.4.0.dev3+g1a2b3c"
 
 
@@ -55,11 +54,20 @@ def scan_set_record() -> dict[str, Any]:
 
 
 def run_result_record() -> dict[str, Any]:
-    """A run-result from a development build, with no sample marker."""
+    """A sealed run-result from a development build, with no sample marker.
+
+    The historical corpus document keeps the native state it was written with (`pandas`),
+    which the current writer refuses, so the record is made with today's word and re-sealed as stored."""
     payload = json.loads(RUN_RESULT_CORPUS.read_text(encoding="utf-8"))
     payload["producer"]["cli_version"] = DEV_VERSION
     producer = {**PRODUCER, "version": DEV_VERSION}
-    return raw_of(make("run-result", payload, producer=producer))
+    stored = json.loads(RUN_RESULT_HISTORICAL.read_text(encoding="utf-8"))["route"]["native"][
+        "state"
+    ]
+    assert stored == "pandas"
+    raw = raw_of(make("run-result", payload, producer=producer))
+    raw["payload"]["route"]["native"]["state"] = stored
+    return seal(raw)
 
 
 def sample_run_record() -> dict[str, Any]:

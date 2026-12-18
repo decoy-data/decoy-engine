@@ -397,3 +397,45 @@ def test_x17_typed_values_are_never_judged() -> None:
     run = by_kind["run-result"]
     assert run["producer"]["version"] == "0.4.0.dev3+g1a2b3c"
     assert run["payload"]["producer"]["cli_version"] == "0.4.0.dev3+g1a2b3c"
+
+
+@pytest.mark.parametrize("old", ["pandas", "unified_slice"])
+def test_a_sealed_record_with_an_old_native_state_is_exported_not_withheld(old: str) -> None:
+    from tests.unit.records._export_kinds import run_result_record
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = old
+    from tests.unit.records._helpers import seal
+
+    lines = export([seal(record)])
+    header = json.loads(lines[0])
+    assert header["withheld_records"] == [] and header["unstripped"] == []
+    assert json.loads(lines[1])["record"]["payload"]["route"]["native"]["state"] == old
+
+
+def test_an_unknown_native_state_is_still_withheld() -> None:
+    from tests.unit.records._export_kinds import run_result_record
+    from tests.unit.records._helpers import seal
+
+    record = run_result_record()
+    record["payload"]["route"]["native"]["state"] = "zz_marker_state"
+    header = json.loads(export([seal(record)])[0])
+    assert len(header["withheld_records"]) == 1
+
+
+def test_the_export_states_cover_the_writer_states() -> None:
+    from typing import get_args
+
+    from decoy_engine.records._historical import RunResultExport
+    from decoy_engine.run_result import NativeRoute
+
+    def words(model: Any) -> set[str]:
+        (literal,) = (
+            a for a in get_args(model.model_fields["state"].annotation) if a is not type(None)
+        )
+        return set(get_args(literal))
+
+    export_native = RunResultExport.model_fields["route"].annotation.model_fields["native"]
+    (export_route,) = (a for a in get_args(export_native.annotation) if a is not type(None))
+    assert words(NativeRoute) <= words(export_route)
+    assert {"pandas", "unified_slice"} <= words(export_route)

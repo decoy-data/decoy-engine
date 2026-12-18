@@ -23,11 +23,18 @@ from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND as BAND
 from decoy_engine.execution.pipeline import _resident_fit as rf
-from decoy_engine.execution.pipeline import lower_bound_bytes, resident_spec
+from decoy_engine.execution.pipeline import (
+    fit_bound_bytes,
+    lazy_spec,
+    lower_bound_bytes,
+    resident_spec,
+)
+from decoy_engine.execution.pipeline._resident_bytes import caller_table_spec
 from decoy_engine.profile._readers import LazySource
 from tests._routing_overrides import override_routing
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
+from tests.unit.execution._mapped_support import backing_bytes, mapped_slice
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -95,8 +102,16 @@ def _cfg(table: pa.Table | None = None) -> dict[str, Any]:
     return support.make_cfg([support.redact_col("s"), support.pass_col("n")], path=path)
 
 
-def _lb(table: pa.Table) -> int:
+def _size(table: pa.Table) -> int:
+    """The table's resident bytes: a scale for choosing a ceiling. The floor of a caller table
+    leaves them out."""
     return lower_bound_bytes([resident_spec(table)])
+
+
+def _lb(table: pa.Table) -> int:
+    """The floor of a table the engine reads itself: priced from rows and schema (a caller table
+    adds no input bytes, so these tests hand the run a `LazySource`)."""
+    return lower_bound_bytes([lazy_spec(table.num_rows, table.schema)])
 
 
 def _kill_for_admission(admission: int) -> int:
@@ -109,7 +124,9 @@ def _kill_for_admission(admission: int) -> int:
 
 
 def _run(table: pa.Table, **extra: Any) -> Any:
-    return support.run_full_frame(_cfg(table), table, **extra)
+    cfg = _cfg(table)
+    source = LazySource(Path(cfg["sources"][support.TABLE]["path"]))
+    return support.run_full_frame(cfg, source, **extra)  # type: ignore[arg-type]
 
 
 def _fit(result: Any) -> dict[str, Any]:
@@ -136,6 +153,11 @@ def _decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(full_frame, "run_full_frame_route", spy)
 
 
+def _run_caller(table: pa.Table, **extra: Any) -> Any:
+    """The run with the table handed over whole, as a caller does; the probe measures only this."""
+    return support.run_full_frame(_cfg(table), table, **extra)
+
+
 def _refusal(table: pa.Table, **extra: Any) -> ExecutionError:
     with pytest.raises(ExecutionError) as caught:
         _run(table, **extra)
@@ -144,7 +166,7 @@ def _refusal(table: pa.Table, **extra: Any) -> ExecutionError:
 
 def test_at_c1_a_small_job_fits_and_its_output_is_unchanged(probe: _Probe) -> None:
     table = _table()
-    got = _run(table)
+    got = _run_caller(table)
     block = _fit(got)
     assert block["verdict"] == "FIT"
     assert block["code"] == CODE_FITS
@@ -159,9 +181,9 @@ def test_at_c1_a_small_job_fits_and_its_output_is_unchanged(probe: _Probe) -> No
     }
     assert all(type(v) is int for k, v in block.items() if k not in {"verdict", "code"})
     assert block["table_count"] == 1
-    assert block["lower_bound_bytes"] == _lb(table)
+    assert block["lower_bound_bytes"] == lower_bound_bytes([caller_table_spec(table)]) == 0
     assert probe.calls == []
-    forced = _run(table, execution_mode="full_frame")
+    forced = _run_caller(table, execution_mode="full_frame")
     assert got.outputs[support.TABLE].equals(forced.outputs[support.TABLE])
     assert _DECISIONS[-1].resident_fit is None
 
@@ -179,13 +201,13 @@ def test_at_c2_admission_boundary(
     monkeypatch: pytest.MonkeyPatch, delta: int, verdict: str, code: str
 ) -> None:
     table = _table()
-    lb = _lb(table)
-    kill = _kill_for_admission(lb + delta)
+    fb = fit_bound_bytes([lazy_spec(table.num_rows, table.schema)])  # main's bound: input + copy
+    kill = _kill_for_admission(fb + delta)
     _ceiling(monkeypatch, kill)
     _static(monkeypatch, 1)
     block = _fit(_run(table))
     assert (block["verdict"], block["code"]) == (verdict, code)
-    assert block["admission_ceiling_bytes"] == lb + delta
+    assert block["admission_ceiling_bytes"] == fb + delta
     assert block["kill_ceiling_bytes"] == kill
 
 
@@ -210,12 +232,12 @@ def test_at_c3_a_probe_below_the_admission_ceiling_recovers_the_job(
     monkeypatch: pytest.MonkeyPatch, probe: _Probe
 ) -> None:
     table = _table()
-    kill = _lb(table) * 20
+    kill = _size(table) * 20
     admit = rf.admission_ceiling_bytes(kill)
     _ceiling(monkeypatch, kill)
     _static(monkeypatch, admit)  # over A with the band, so step 1 does not admit
     probe.measures(int(admit / (1 + BAND)) - 1)
-    block = _fit(_run(table))
+    block = _fit(_run_caller(table))
     assert (block["verdict"], block["code"]) == ("FIT", CODE_PROBE)
     assert len(probe.calls) == 1
     assert probe.calls[0]["risk_policy"] == "measure"
@@ -224,7 +246,7 @@ def test_at_c3_a_probe_below_the_admission_ceiling_recovers_the_job(
 
 def test_at_c4_probe_thresholds(monkeypatch: pytest.MonkeyPatch, probe: _Probe) -> None:
     table = _table()
-    kill = _lb(table) * 20
+    kill = _size(table) * 20
     admit = rf.admission_ceiling_bytes(kill)
     _ceiling(monkeypatch, kill)
     _static(monkeypatch, admit)
@@ -236,22 +258,49 @@ def test_at_c4_probe_thresholds(monkeypatch: pytest.MonkeyPatch, probe: _Probe) 
         (refuse_above, "UNKNOWN"),
     ]:
         probe.measures(measured)
-        assert _fit(_run(table))["verdict"] == verdict, measured
+        assert _fit(_run_caller(table))["verdict"] == verdict, measured
     probe.measures(refuse_above + 1)
-    assert _refusal(table).code == CODE_REFUSED
+    with pytest.raises(ExecutionError) as caught:
+        _run_caller(table)
+    assert caught.value.code == CODE_REFUSED
 
 
 def test_at_c2_a_probe_never_admits_a_job_whose_lower_bound_is_at_or_above_a(
     monkeypatch: pytest.MonkeyPatch, probe: _Probe
 ) -> None:
     table = _table()
-    lb = _lb(table)
-    _ceiling(monkeypatch, _kill_for_admission(lb))
+    # A caller table's floor is 0, so a ceiling whose admission ceiling is 0 puts it at A.
+    _ceiling(monkeypatch, 1)
+    assert rf.admission_ceiling_bytes(1) == 0 == lower_bound_bytes([caller_table_spec(table)])
     _static(monkeypatch, 1)
     probe.measures(1)
-    block = _fit(_run(table))
+    block = _fit(_run_caller(table))
     assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
     assert len(probe.calls) == 1
+
+
+@pytest.mark.serial
+def test_a_mapped_caller_slice_is_not_a_fit_but_a_plain_copy_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, probe: _Probe
+) -> None:
+    """A 6-row slice of a 32 MiB mapping, with the admission ceiling below the mapping.
+
+    The refusal floor leaves the backing out, so the run is not refused; the FIT bound counts it,
+    so the run is not granted a fit either. The same two rows in their own buffer do fit."""
+    # Low cardinality: a near-unique column is a risk column, and a risk column never proves a fit.
+    strings = ["a", "b"] * 3
+    values = [1, 2] * 3
+    sliced = pa.table({"s": strings, "n": mapped_slice(tmp_path, "n", values).column("n")})
+    plain = pa.table({"s": strings, "n": pa.array(values, pa.int64())})
+    kill = 24 << 20
+    assert backing_bytes(sliced) > rf.admission_ceiling_bytes(kill)
+    _ceiling(monkeypatch, kill)
+    _static(monkeypatch, 1 << 20)
+    block = _fit(_run_caller(sliced))
+    assert (block["verdict"], block["code"]) == ("UNKNOWN", CODE_UNVERIFIED)
+    assert block["lower_bound_bytes"] < 1 << 20
+    control = _fit(_run_caller(plain))
+    assert (control["verdict"], control["code"]) == ("FIT", CODE_FITS)
 
 
 def test_at_c5_only_the_full_frame_table_is_priced(
@@ -267,6 +316,8 @@ def test_at_c5_only_the_full_frame_table_is_priced(
         },
     )
     small = _lb(sources["c"])
+    # The engine reads each table from its file; a caller table adds no input bytes.
+    sources = {n: LazySource(Path(cfg["sources"][n]["path"])) for n in sources}  # type: ignore[misc]
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, small)
     got = run_pipeline(cfg, sources=sources, **mt.kw())
@@ -329,7 +380,7 @@ def test_at_c6b_a_refused_subset_job_leaves_no_scratch(
     table = _table()
     cfg = _cfg(table)
     lazy = {support.TABLE: LazySource(Path(cfg["sources"][support.TABLE]["path"]))}
-    _ceiling(monkeypatch, 1000)
+    _ceiling(monkeypatch, 1)
     _static(monkeypatch, 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(
@@ -360,10 +411,10 @@ def test_at_c7_the_refusal_and_the_block_name_no_table_column_or_value(
     kwargs = support.run_kwargs(auto_chunk=False)
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, _lb(table) * 20)
-    ok = run_pipeline(cfg, sources={"SENTINEL_TABLE": table}, **kwargs)
+    ok = run_pipeline(cfg, sources={"SENTINEL_TABLE": LazySource(Path(path))}, **kwargs)
     _ceiling(monkeypatch, _lb(table) - 1)
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, sources={"SENTINEL_TABLE": table}, **kwargs)
+        run_pipeline(cfg, sources={"SENTINEL_TABLE": LazySource(Path(path))}, **kwargs)
     rendered = f"{caught.value} {_fit(ok)}"
     assert not any(s in rendered for s in SENTINELS)
 
@@ -480,9 +531,10 @@ def test_at_c15_through_the_isolated_entry_the_refusal_comes_back_crashed(
     table = _table()
     _static(monkeypatch, 1)
     _ceiling(monkeypatch, _lb(table) - 1)
+    cfg = _cfg(table)
     result = run_pipeline_isolated(
-        _cfg(table),
-        {support.TABLE: table},
+        cfg,
+        {support.TABLE: LazySource(Path(cfg["sources"][support.TABLE]["path"]))},
         isolate=False,
         **support.run_kwargs(auto_chunk=False),
     )

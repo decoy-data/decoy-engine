@@ -325,6 +325,24 @@ def test_the_snapshot_is_refreshed_only_through_footer_facts(tmp_path: Path) -> 
     assert lazy._seen["facts"] is not facts and lazy._seen["facts"].num_rows == 2
 
 
+def test_at_12_cached_facts_never_runs_a_counting_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "f.csv"
+    path.write_bytes(b"a,b\n1,x\n")
+    lazy = source(path)
+    passes: list[str] = []
+    real = type(lazy)._count_pass
+    monkeypatch.setattr(type(lazy), "_count_pass", lambda self: passes.append("pass") or real(self))
+    assert lazy.cached_facts() is None
+    facts = lazy.footer_facts()
+    assert passes == ["pass"]
+    assert lazy.cached_facts() is facts
+    path.write_bytes(b"a,b\n1,x\n2,y\n")
+    assert lazy.cached_facts() is None
+    assert passes == ["pass"]
+
+
 def test_the_changed_refusal_has_one_constructor() -> None:
     from decoy_engine.execution import _chunked_input
     from decoy_engine.execution._errors import ExecutionError as Reexported

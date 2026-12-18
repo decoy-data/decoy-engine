@@ -333,6 +333,7 @@ baseline = "tests/sentry/baselines/deterministic-default-readers.json"
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
 approved_growth = [
+  { key = "lossless_int_columns::execution/pipeline/_resident_fit.py::ctx_lossless", decision = "owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST: full-frame and sequential pricing read the set the conversion rereads, from one site" },
   { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "owner 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
 ]
 
@@ -445,6 +446,8 @@ approved_growth = [
   { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
   { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
   { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
+  { key = "decoy_engine.execution._operator_registry.Observed", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
+  { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
 ]
 
 [[sentry]]

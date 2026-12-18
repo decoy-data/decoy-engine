@@ -53,7 +53,9 @@ def _with_operator_rows(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _chunk_evidence() -> Any:
-    return SimpleNamespace(compiled_kernel_executed=False, kernel_calls={}, kernel_elapsed_s={})
+    return SimpleNamespace(
+        compiled_kernel_executed=False, kernel_calls={}, kernel_elapsed_s={}, ran_backend={}
+    )
 
 
 # -- the reason leaf --------------------------------------------------------------------------

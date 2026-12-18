@@ -9,11 +9,14 @@ reader of the three decision fields that name a lane.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Final
 
+from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
+from decoy_engine.execution._operator_registry import NOT_OBSERVED
+from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
 if TYPE_CHECKING:
@@ -22,14 +25,37 @@ if TYPE_CHECKING:
     from decoy_engine.execution.pipeline._plan_run import PlannedRun
 
 __all__ = [
+    "NATIVE_STATE_VOCABULARY",
     "RoutePlan",
     "RouteTransition",
+    "completed_route_plan",
     "execute_planned_route",
     "final_lane",
     "initial_route_plan",
+    "native_state",
     "planned_lane",
+    "read_route_plan",
+    "registered_reason_code",
+    "route_label",
     "stamp_route_plan",
 ]
+
+# Q2 option A (owner pending): `native_state` speaks the backend vocabulary. `"legacy"` is
+# option B, the old `pandas | native | unified_slice` words, which `NativeState` now rejects, so it
+# is a design alternative only: using it also needs a writer enum change.
+NATIVE_STATE_VOCABULARY: str = "backend"
+
+_TRANSITION_KEYS: Final = ("from_route", "to_route", "code")
+# The layer-1 routes a plan can start on, with the chunked alias `route_summary` uses.
+_PLAN_ROUTES: Final = ROUTE_NAMES | {ROUTE_AUTO_CHUNK}
+# `backend_mix` as a reader says it: the engine's `compiled` is the word `native`.
+_BACKEND_WORD: Final = {
+    "compiled": "native",
+    "arrow": "arrow",
+    "mixed": "mixed",
+    "python": "python",
+    NOT_OBSERVED: "not observed",
+}
 
 # The declared-casting refusals noted while the route ran (`declared_casting._refusals.KEY`).
 _REFUSALS_KEY = "declared_route_refusals"
@@ -102,6 +128,116 @@ def initial_route_plan(ctx: PipelineRunContext, decision: RouteDecision) -> Rout
     )
 
 
+def completed_route_plan(plan: RoutePlan, quality_metrics: Mapping[str, Any]) -> RoutePlan:
+    """``plan`` plus the late change the run recorded, as at most one transition.
+
+    Compares the route the plan named with the route that ran, both through `route_name`, so a
+    mixed fallback and a lane planned and not taken (or taken unplanned) are the same case. The
+    initial fields are never rewritten: a new value is returned."""
+    execution = quality_metrics.get("execution")
+    if not isinstance(execution, Mapping) or not isinstance(
+        mode := execution.get("execution_mode"), str
+    ):
+        return plan
+    planned = route_name(plan.route, plan.lane)
+    ran = route_name(mode, final_lane(quality_metrics))
+    if planned == ran:
+        return plan
+    code = registered_reason_code(execution.get("route_reason")) or reasons.route.OTHER
+    return replace(plan, transitions=(*plan.transitions, RouteTransition(planned, ran, code)))
+
+
+def read_route_plan(quality_metrics: Mapping[str, Any]) -> RoutePlan | None:
+    """The plan a run stamped under ``route_plan``, or None for a record that carries none.
+
+    The one reader of the stamped block, as `stamp_route_plan` is its one writer. The planner's
+    chunk fields are not stamped there, so they read as absent. A malformed transition entry
+    reads as absent."""
+    block = quality_metrics.get("route_plan")
+    if not isinstance(block, Mapping) or not _known_route(block.get("route"), _PLAN_ROUTES):
+        return None
+    stamped_route_reason = block.get("route_reason")
+    if not isinstance(stamped_route_reason, str):
+        stamped_route_reason = ""
+    lane, job = block.get("lane"), block.get("job_type")
+    entries = block.get("transitions")
+    found = [
+        RouteTransition(*(e[k] for k in _TRANSITION_KEYS))
+        for e in (entries if isinstance(entries, (list, tuple)) else ())
+        if isinstance(e, Mapping) and _is_transition(e)
+    ]
+    return RoutePlan(
+        job_type=job if isinstance(job, str) else "",
+        route=block["route"],
+        route_reason=stamped_route_reason,
+        lane=LANE_CHUNKED if lane == LANE_CHUNKED else None,
+        chunk_class=None,
+        chunk_class_reason=None,
+        transitions=tuple(found),
+    )
+
+
+def _is_transition(entry: Mapping[str, Any]) -> bool:
+    """A stamped transition whose routes are route names and whose code is a registered code.
+
+    The summary is public and reads any metrics mapping, so a stored entry is checked here
+    rather than trusted: free text never reaches a label."""
+    return (
+        _known_route(entry.get("from_route"), ROUTE_NAMES)
+        and _known_route(entry.get("to_route"), ROUTE_NAMES)
+        and reasons.find("route", entry.get("code")) is not None
+    )
+
+
+def _known_route(value: object, names: frozenset[str]) -> bool:
+    """A string in ``names``; a stored list or mapping is never looked up (it is unhashable)."""
+    return isinstance(value, str) and value in names
+
+
+def registered_reason_code(route_reason: object) -> str | None:
+    """The registered route code at the front of a route reason, or None when it names none.
+
+    The mixed fallback records ``mixed_runtime_declined:<decline>``: the suffix is free text for
+    a reader of the run log, never a field. Writer and reader of a transition share this rule."""
+    if not isinstance(route_reason, str):
+        return None
+    prefix = route_reason.partition(":")[0]
+    return prefix if reasons.find("route", prefix) is not None else None
+
+
+def route_label(
+    final_route: str, backend_mix: str | None, transitions: Sequence[RouteTransition] = ()
+) -> str:
+    """The one line a reader shows for a run: the route that ran and the backend that ran on it.
+
+    ``full_frame (native)``. With no backend evidence the backend part is left out, never
+    guessed. A late change names the route the plan started on:
+    ``full_frame (python), planned mixed: mixed_runtime_declined``."""
+    word = _BACKEND_WORD.get(backend_mix) if backend_mix is not None else None
+    label = final_route if word is None else f"{final_route} ({word})"
+    if transitions:
+        first = transitions[0]
+        label = f"{label}, planned {first.from_route}: {transitions[-1].code}"
+    return label
+
+
+def native_state(
+    backend_mix: str | None, compiled_kernel_ran: bool, unified_slice_ran: bool
+) -> str | None:
+    """The run-result ``native.state`` for the executed backends, or None with no evidence.
+
+    Option A (default) reads `backend_mix` straight: `compiled` gives `native`. Option B keeps
+    the old enum: `unified_slice` only when the slice ran on Arrow, `native` when a compiled
+    kernel ran, else `pandas`."""
+    if backend_mix is None or backend_mix == NOT_OBSERVED:
+        return None
+    if NATIVE_STATE_VOCABULARY == "backend":
+        return _BACKEND_WORD[backend_mix]
+    if backend_mix == "compiled" or (backend_mix == "mixed" and compiled_kernel_ran):
+        return "native"
+    return "unified_slice" if backend_mix == "arrow" and unified_slice_ran else "pandas"
+
+
 def stamp_route_plan(
     quality_metrics: dict[str, Any], plan: RoutePlan, *, explain_plan: bool
 ) -> None:
@@ -141,5 +277,6 @@ def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionR
     dispatch.emit_route(planned.progress, planned.decision)
     with run_native_threads(planned.ctx.native_threads):
         result = dispatch.execute_route(planned.ctx, planned.decision, planned.refusals)
-    stamp_route_plan(result.quality_metrics, planned.plan, explain_plan=explain_plan)
+    done = completed_route_plan(planned.plan, result.quality_metrics)
+    stamp_route_plan(result.quality_metrics, done, explain_plan=explain_plan)
     return result

@@ -27,10 +27,9 @@ unmodified, pip-installed; vendored or modified copies are forbidden:
     Optional (cloud, gcs, hashicorp-vault, ner extras), used unmodified, pip-installed
     as the CA bundle. MPL-2.0 copyleft is file-level and binds only changes to certifi's
     own files; none are made, and vendored or modified copies are forbidden.
-  numpy 2.4.6, 2.5.0 -- BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 (runtime)
-    NumPy's own SPDX expression for the 3.11 and 3.12 lock pins (3.10's numpy 2.2.6 is
-    plain BSD): BSD-3-Clause plus permissive bundled components (0BSD, MIT, Zlib,
-    CC0-1.0). Used unmodified, pip-installed.
+  numpy 2.5.0 -- BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 (runtime)
+    NumPy's own SPDX expression for the lock pin: BSD-3-Clause plus permissive bundled
+    components (0BSD, MIT, Zlib, CC0-1.0). Used unmodified, pip-installed.
   paramiko 5.0.0 -- LGPL-2.1 (optional)
     Optional (sftp extra) only, used unmodified, pip-installed as a separate library the
     user can replace with their own build. Vendored or modified copies are forbidden.
@@ -72,7 +71,6 @@ Format: name==version, two spaces, license, two spaces, [runtime] or
   dm-tree==0.1.10  Apache-2.0  [runtime]
   dp-accounting==0.6.0  Apache-2.0  [runtime]
   duckdb==1.5.4  MIT  [runtime]
-  exceptiongroup==1.3.1  MIT  [extra: ner]
   faker==40.54.0  MIT  [runtime]
   google-api-core==2.31.0  Apache-2.0  [extra: cloud, gcs]
   google-auth==2.55.1  Apache-2.0  [extra: cloud, gcs]
@@ -101,8 +99,6 @@ Format: name==version, two spaces, license, two spaces, [runtime] or
   mpmath==1.4.1  BSD-3-Clause  [runtime]
   murmurhash==1.0.15  MIT  [extra: ner]
   numexpr==2.14.1  MIT  [runtime]
-  numpy==2.2.6  BSD-family-unspecified-clause  [runtime]
-  numpy==2.4.6  BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0  [runtime]
   numpy==2.5.0  BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0  [runtime]
   opendp==0.15.1  MIT  [runtime]
   packaging==26.2  Apache-2.0 OR BSD-2-Clause  [runtime]
@@ -131,8 +127,6 @@ Format: name==version, two spaces, license, two spaces, [runtime] or
   rich==15.0.0  MIT  [extra: ner]
   s3transfer==0.19.0  Apache-2.0  [extra: cloud, gcs]
   scikit-learn==1.7.2  BSD-3-Clause  [runtime]
-  scipy==1.15.3  BSD-family-unspecified-clause  [runtime]
-  scipy==1.17.1  BSD-family-unspecified-clause  [runtime]
   scipy==1.18.0  BSD-family-unspecified-clause  [runtime]
   setuptools==84.1.0  MIT  [extra: ner]
   shellingham==1.5.4  ISC  [extra: ner]

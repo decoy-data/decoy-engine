@@ -124,7 +124,9 @@ def test_output_contract_per_strategy(
     )
     if present and key in strategies.NEEDS_SPLICE_ENTRY and not support.SPLICE_PRESENT:
         executed = strategies.EXECUTED_WITHOUT_COMPANION.get(key, planned)
-    assert by_column["val"]["executed_backend"] == (executed if native else "pandas_oracle")
+    # A passthrough column runs no kernel step, so nothing names a backend for it.
+    expected = None if key == "passthrough" else (executed if native else "pandas_oracle")
+    assert by_column["val"].get("executed_backend") == expected
 
     masked_names = {"val"} if key != "passthrough" else set()
     support.check_contract(

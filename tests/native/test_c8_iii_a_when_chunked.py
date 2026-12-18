@@ -92,7 +92,11 @@ def _records(outcome: Outcome) -> tuple[RowErrorRecord, ...]:
 
 
 def _metrics(result: Any) -> dict[str, Any]:
-    return {k: v for k, v in result.quality_metrics.items() if k != "chunked_route"}
+    return {
+        k: v
+        for k, v in result.quality_metrics.items()
+        if k not in {"chunked_route", "full_frame_backends"}
+    }
 
 
 def assert_same(native: Outcome, forced: Outcome) -> None:

@@ -18,13 +18,12 @@ The run loop:
    up front (pre-mask) so a child can reconstruct the parent key mapping.
 5. Convert each frame back to `pa.Table` and return `ExecutionResult`.
 
-Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is
-deferred to S13: the S4 faker adapter shares a per-locale Faker instance and does
-seed_instance()+generate, so concurrent pool builds for one locale are not
-thread-safe (they race on the shared RNG and break determinism). Making the
-adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds
-is S13's. FPE's per-row chunked parallelism is independent (pure derive per row)
-and stays live via the `fpe_chunk_count` knob.
+Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is deferred to S13: the
+S4 faker adapter shares a per-locale Faker instance and does seed_instance()+generate, so concurrent
+pool builds for one locale are not thread-safe (they race on the shared RNG and break determinism).
+Making the adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds is
+S13's. FPE's per-row chunked parallelism is independent (pure derive per row) and stays live via the
+`fpe_chunk_count` knob.
 """
 
 from __future__ import annotations
@@ -361,7 +360,9 @@ class PandasExecutionAdapter:
             timings=tuple(collector.records),
             boundary_conversion_ms=conversion_ms,
             warnings=tuple(warnings),
-            quality_metrics={**ctx.code_set_corpora_metrics(), **ctx.date_preserve_metrics()},
+            quality_metrics=ctx.code_set_corpora_metrics()
+            | ctx.date_preserve_metrics()
+            | run_state.backend_metrics,
             row_errors=tuple(row_error_records),
         )
 

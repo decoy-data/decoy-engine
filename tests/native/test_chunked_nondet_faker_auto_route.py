@@ -107,7 +107,9 @@ def test_string_and_numeric_run_the_native_leg_and_every_other_source_runs_the_o
     else:
         # `p` is native, so the table runs mixed: only the null-typed Faker column takes the oracle.
         assert route["native_admitted"] is True
-        assert evidence["executed_backend"] == "pandas_oracle"
+        # The null-typed column takes the whole-frame oracle leg; its draw ran the compiled index
+        # kernel, so the work site is `rust_pool_select`.
+        assert evidence["executed_backend"] == "rust_pool_select"
         assert [r["column"] for r in route["decline_records"]] == ["f"]
 
 

@@ -32,7 +32,20 @@ MAX_COUNTS = 16
 MAX_REF_LEN = 64
 MAX_IDENTITY_LEN = 96
 COUNT_KEYS = frozenset(
-    {"rows", "bytes", "tables", "columns", "batches", "attempt", "retries", "findings", "errors"}
+    {
+        "rows",
+        "bytes",
+        "tables",
+        "columns",
+        "batches",
+        "attempt",
+        "retries",
+        "findings",
+        "errors",
+        "lower_bound_bytes",
+        "budget_bytes",
+        "host_limit_bytes",
+    }
 )
 
 _SAFE_REF = re.compile(rf"^[A-Za-z0-9][A-Za-z0-9_.\-]{{0,{MAX_REF_LEN - 1}}}\Z")
