@@ -33,7 +33,13 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import array_chunks, is_text, scatter_text, type_nodes
+from decoy_engine._arrow_types import (
+    array_chunks,
+    is_text,
+    scatter_text,
+    type_kind,
+    type_nodes,
+)
 from decoy_engine.contracts.value_kind import (
     FLOAT,
     INTEGER,
@@ -201,9 +207,12 @@ class _Side(NamedTuple):
 
 
 def _is_nested(arrow_type: pa.DataType) -> bool:
-    """Whether any node below the outermost type exists: a list, struct, map, an extension's
-    storage or a run-end encoding's values."""
-    return any(True for _ in islice(type_nodes(arrow_type), 1, 2))
+    """Whether the type is not flat: a root the shared classification calls nested (an empty struct
+    has no child), or any node below it, such as an extension's storage or a run-end encoding's
+    values."""
+    return type_kind(arrow_type) != "other" or any(
+        True for _ in islice(type_nodes(arrow_type), 1, 2)
+    )
 
 
 def _claimed(sides: list[_Side], arrow_type: pa.DataType) -> Any:

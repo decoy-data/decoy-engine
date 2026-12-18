@@ -11,10 +11,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import WorkNode, build_work_list
+from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order import exact_outputs
 from decoy_engine.execution.work_order.exact_outputs import (
     ExactColumn,
@@ -63,8 +66,13 @@ def shuffle_c(store: ExactOutputs, table: str = "t", n: int = 3) -> None:
     store.end_node()
 
 
-def resolved(store: ExactOutputs, table: str = "t") -> dict[str, Any]:
-    return store.take_arrow_columns(table, SOURCE)
+FRAME = ("c", "d", "z")  # the source's columns and a created target `z`, all present
+
+
+def resolved(
+    store: ExactOutputs, table: str = "t", frame: tuple[str, ...] = FRAME
+) -> dict[str, Any]:
+    return store.take_arrow_columns(table, SOURCE, frame)
 
 
 def nothing(store: ExactOutputs) -> None:
@@ -289,6 +297,64 @@ def test_an_unrelated_node_keeps_a_proven_column() -> None:
     assert list(resolved(store)) == ["c"]
 
 
+# A proof is consumed against the final frame: it never restores a column the frame lost
+
+_LIST = pa.list_(pa.int64())
+_TWO = pa.chunked_array([pa.array([[1, None], [2]], _LIST)])
+_NESTED_SOURCE = pa.table({"c": pa.array([[5], [6]], _LIST), "g": [1, 2]})
+
+
+def _prove_two(store: ExactOutputs, column: str = "c") -> None:
+    store.begin_node(op(writes=frozenset({column})), 2)
+    store.record_column("t", column, _TWO)
+    store.end_node()
+
+
+def _assemble(store: ExactOutputs, frame: pd.DataFrame) -> pa.Table:
+    """The store-to-assembler handoff, as both production callers make it."""
+    return table_from_pandas_keeping_source_types(
+        frame,
+        _NESTED_SOURCE,
+        {"g"},
+        arrow_columns=store.take_arrow_columns("t", _NESTED_SOURCE, frame.columns),
+    )
+
+
+def test_a_proof_for_a_source_field_the_frame_lost_reaches_the_columns_mismatch() -> None:
+    store = ExactOutputs()
+    _prove_two(store)
+    with pytest.raises(ExecutionError) as exc:
+        _assemble(store, pd.DataFrame({"g": [1, 2]}))
+    assert exc.value.code == "output_assembly_columns_mismatch"
+    # The discarded proof was consumed: a later take finds nothing for `c`.
+    assert store.take_arrow_columns("t", _NESTED_SOURCE, ["c", "g"]) == {}
+
+
+def test_a_proof_for_a_source_field_the_frame_holds_is_published() -> None:
+    store = ExactOutputs()
+    _prove_two(store)
+    frame = pd.DataFrame({"c": pd.Series([[9], [9]], dtype=object), "g": [1, 2]})
+    out = _assemble(store, frame)
+    assert (out.schema.field("c").type, out.column("c").to_pylist()) == (_LIST, [[1, None], [2]])
+    assert store.take_arrow_columns("t", _NESTED_SOURCE, ["c", "g"]) == {}
+
+
+def test_a_gather_for_a_flat_source_field_the_frame_lost_still_resolves_by_provenance() -> None:
+    store = ExactOutputs()
+    shuffle_c(store)
+    got = resolved(store, frame=("d",))
+    assert got["c"].array.to_pylist() == [30, 10, 20]
+
+
+def test_a_created_gated_target_resolves_when_present_and_is_discarded_when_absent() -> None:
+    present, absent = ExactOutputs(), ExactOutputs()
+    prove_c(present, "z")
+    prove_c(absent, "z")
+    assert list(resolved(present, frame=("c", "z"))) == ["z"]
+    assert resolved(absent, frame=("c",)) == {}
+    assert resolved(absent) == {}  # consumed once, not kept for a later take
+
+
 @pytest.mark.parametrize(
     "later",
     [
@@ -454,7 +520,7 @@ def _recorded(t: pa.DataType) -> bool:
     store.gather("t", "c", np.array([], dtype=np.int64))
     store.end_node()
     empty = pa.table({"c": pa.chunked_array([], type=t)})
-    return "c" in store.take_arrow_columns("t", empty)
+    return "c" in store.take_arrow_columns("t", empty, empty.column_names)
 
 
 @pytest.mark.parametrize("t", FLAT, ids=str)
@@ -479,7 +545,7 @@ def test_a_32_bit_offset_column_at_the_byte_limit_records_nothing(
         store.begin_node(op(writes=frozenset({"c"})), 4)
         store.gather("t", "c", np.arange(4, dtype=np.int64))
         store.end_node()
-        assert ("c" in store.take_arrow_columns("t", source)) is want
+        assert ("c" in store.take_arrow_columns("t", source, source.column_names)) is want
 
 
 @pytest.mark.parametrize(

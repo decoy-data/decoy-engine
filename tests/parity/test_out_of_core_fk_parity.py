@@ -620,14 +620,9 @@ def _saved_hash_fixture(
     )
 
 
-@pytest.mark.parametrize("policy", [OrphanPolicy.PRESERVE, OrphanPolicy.WARN])
-@pytest.mark.parametrize(("strategy", "parent_kind", "child_kind"), _G8_SHAPES)
-def test_g8_masked_numeric_key_with_an_orphan_raises_the_ordered_code_pair(
-    strategy: str, parent_kind: str, child_kind: str, policy: OrphanPolicy
-) -> None:
-    """A masked numeric key beside a kept orphan: the oracle refuses at assembly, the
-    out-of-core route declines the key dtype. Both raise, so neither writes output."""
-    plan, sources, graph = _saved_hash_fixture(child_kind, strategy, parent_kind, policy)
+def _assert_ordered_refusal_pair(fixture: tuple[Any, dict[str, pa.Table], Any]) -> None:
+    """Both routes raise, oracle first, and the codes are the fixed ordered pair."""
+    plan, sources, graph = fixture
     kw = {"unconfigured_column_policy": UNDECLARED_ON_PURPOSE}
     codes: list[str | None] = []
     for run in (_run_oracle, _run_ooc):
@@ -635,6 +630,16 @@ def test_g8_masked_numeric_key_with_an_orphan_raises_the_ordered_code_pair(
             run(plan, sources, graph, **kw)
         codes.append(exc.value.code)
     assert tuple(codes) == _ORACLE_AND_OOC_REFUSAL_CODES
+
+
+@pytest.mark.parametrize("policy", [OrphanPolicy.PRESERVE, OrphanPolicy.WARN])
+@pytest.mark.parametrize(("strategy", "parent_kind", "child_kind"), _G8_SHAPES)
+def test_g8_masked_numeric_key_with_an_orphan_raises_the_ordered_code_pair(
+    strategy: str, parent_kind: str, child_kind: str, policy: OrphanPolicy
+) -> None:
+    """A masked numeric key beside a kept orphan: the oracle refuses at assembly, the
+    out-of-core route declines the key dtype. Both raise, so neither writes output."""
+    _assert_ordered_refusal_pair(_saved_hash_fixture(child_kind, strategy, parent_kind, policy))
 
 
 def _nan_parent_fixture(refs: list[int | None]) -> tuple[Any, dict[str, pa.Table], Any]:
@@ -656,14 +661,8 @@ def test_g8_a_nan_parent_row_beside_a_real_match_raises_the_ordered_code_pair() 
     relation = _fk_relation(sources)
     assert relation == (True, True)
     assert _fk_pair_eligible("redact", "float", "float", OrphanPolicy.PRESERVE, relation)
-    kw = {"unconfigured_column_policy": UNDECLARED_ON_PURPOSE}
-    codes: list[str | None] = []
-    for run in (_run_oracle, _run_ooc):
-        with pytest.raises(ExecutionError) as exc:
-            run(plan, sources, graph, **kw)
-        codes.append(exc.value.code)
     # Measured in the m5 mutation log: unequal codes, so an equal unrelated pair must not pass.
-    assert tuple(codes) == _ORACLE_AND_OOC_REFUSAL_CODES
+    _assert_ordered_refusal_pair((plan, sources, graph))
 
 
 def test_g8_a_nan_parent_row_with_only_orphans_is_not_eligible_and_fails_closed() -> None:

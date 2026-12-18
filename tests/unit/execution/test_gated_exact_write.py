@@ -669,6 +669,32 @@ class TestNestedColumnKeepsItsProof:
         out = _run_col(tmp_path, values, _formula_col("[1]", "g == 2"))
         assert (out.type, out.to_pylist()) == (pa.list_(pa.uint64()), [[top], [1]])
 
+    def test_n8_a_later_reader_that_matches_no_row_refuses_without_the_retained_maximum(
+        self, tmp_path: Path
+    ) -> None:
+        # Measured on 55406f282: the write alone publishes the exact type; the named read drops
+        # the proof, and assembly refuses with a typed error. Main fails earlier with an
+        # OverflowError. Rebuilding the cells at the proven type is EXACT-PRODUCED-INTS: when it
+        # lands this assertion becomes a success pin, updated on purpose.
+        top = 2**64 - 1
+        source = pa.table(
+            {"c": pa.array([[top], [5]], pa.list_(pa.uint64())), "g": [1, 2], "d": [0, 0]}
+        )
+        rules = [
+            _formula_col("[1]", "g == 2"),
+            _PASS,
+            {
+                "name": "d",
+                "strategy": "derived",
+                "when": "g < 0",
+                "provider_config": {"expression": 'concat(c, "!")'},
+            },
+        ]
+        with pytest.raises(ExecutionError) as exc:
+            _run_two(tmp_path, source, rules)
+        assert exc.value.code == "masked_output_not_convertible"
+        assert str(top) not in str(exc.value)
+
     def test_n9_a_widened_arrow_backed_list_is_kept_and_assembled(self) -> None:
         narrow = pa.list_(pa.int32())
         current = pd.Series(pd.arrays.ArrowExtensionArray(pa.array([[1], [2]], narrow)))
@@ -682,6 +708,28 @@ class TestNestedColumnKeepsItsProof:
         )
         assert table.schema.field("c").type == _LIST
         assert table.column("c").to_pylist() == [[2**40], [2]]
+
+
+class TestZeroFieldStruct:
+    def test_n10_an_all_null_zero_field_struct_keeps_its_type_without_conversion(
+        self, spy: _Spy
+    ) -> None:
+        empty = pa.struct([])
+        source = pa.table({"c": pa.array([{}, None], type=empty)})
+        frame = pd.DataFrame({"c": pd.Series([{}, None], dtype=object)})
+        proof = stitch_rows(
+            frame, "c", pd.Series([None], dtype=object), np.array([0], dtype=np.int64),
+            table="t", strategy="f",
+        )  # fmt: skip
+        assert spy.calls == []
+        assert frame["c"].isna().tolist() == [True, True]
+        assert proof is not None
+        exact = ExactColumn(pa.field("c", proof.type), proof)
+        table = table_from_pandas_keeping_source_types(
+            frame, source, set(), arrow_columns={"c": exact}
+        )
+        assert table.schema.field("c").type == empty
+        assert table.column("c").to_pylist() == [None, None]
 
 
 class _ListExt(pa.ExtensionType):

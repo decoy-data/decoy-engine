@@ -23,6 +23,8 @@ import numpy as np
 import pyarrow as pa
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from decoy_engine.execution.work_order.operations import ResolvedOperation
 
 
@@ -151,17 +153,23 @@ class ExactOutputs:
             return
         self._outputs[(table, column)] = ExactColumn(pa.field(column, array.type), array)
 
-    def take_arrow_columns(self, table: str, source: pa.Table) -> dict[str, ExactColumn]:
-        """Resolve and release the table's outputs against its source Arrow table.
+    def take_arrow_columns(
+        self, table: str, source: pa.Table, frame_columns: Iterable[Any]
+    ) -> dict[str, ExactColumn]:
+        """Resolve and release the table's outputs against its source Arrow table and the final
+        frame's column names.
 
         A recorded column is handed over as it is, whether the source holds it or the node created
-        it. A gather needs its source column."""
+        it, but only while the frame still holds that column: a proof for a column the frame lost
+        would put it back. A gather needs its source column."""
+        in_frame = set(frame_columns)
         resolved: dict[str, ExactColumn] = {}
         for key in [k for k in self._outputs if k[0] == table]:
             output = self._outputs.pop(key)
             column = key[1]
             if isinstance(output, ExactColumn):
-                resolved[column] = output
+                if column in in_frame:
+                    resolved[column] = output
                 continue
             if column not in source.schema.names:
                 continue
