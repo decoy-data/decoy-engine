@@ -21,8 +21,42 @@ existed before DE-02 applies unchanged; only the root IKM fed into it moved.
 
 ```
 mask_key = HKDF-SHA256(secret, purpose/version)     (a >=32-byte secret is admitted)
-mask_key = job_seed                                (only for plans with NO keyed strategy; inert)
 ```
+
+A plan with a keyed strategy and no admitted secret is refused. There is no
+`job_seed` fallback.
+
+### What the mask key controls
+
+The mask key controls every masked value that is drawn by its source value. Equal
+source values give equal fake values, in any row order, in any subset of the rows
+and on any route. A top-level masking `faker` rule is in this group by default: it is
+value-keyed when `deterministic` is omitted and `cardinality_mode` is omitted or
+`reuse`, and it is not in a `coherent_with` group (`resolve_deterministic` in
+`src/decoy_engine/contracts/value_keyed.py`). That rule is the only place that
+decides keyed-ness. Config validation and the secret check that runs before
+validation both call it, so a raw config and its validated form cannot disagree.
+
+Because the rule is keyed, it needs the mask secret. With none, the run refuses with
+`keyed_strategy_requires_secret` before any source is read.
+
+Namespaces choose which columns agree. A value-keyed `faker` rule that names no
+namespace gets `kind/<provider>/<locale>/<pool_size>/<config digest>`
+(`default_namespace` in `value_keyed.py`). An explicit `namespaces:` block or
+relationship binding outranks that default (`build_namespace_registry`).
+
+Position-keyed draws still use the job seed. These are `deterministic: false`, the
+`unique`, `match_source_cardinality` and `scale_source_cardinality` modes, `faker`
+columns in a `coherent_with` group, `nested` children, and all generation. A `faker`
+rule with `deterministic: false` needs no secret.
+
+### The seed note
+
+`global_settings.seed` is optional. An omitted seed runs as seed 0
+(`DEFAULT_SEED` in `src/decoy_engine/contracts/job_seed.py`), for masking,
+generation and profiling alike. The seed does not key a value-keyed `faker` rule: a
+changed job seed keeps its output, and a changed mask secret moves it
+(`tests/parity/test_phase_d_faker_seq_real.py`). Do not treat the seed as a secret.
 
 ## Where the secret comes from
 
@@ -33,7 +67,7 @@ stores a secret itself:
   enforced at construction) and derives `mask_key()` as
   `HKDF-SHA256(secret, salt=<keyprovider salt>, info="decoy/mask/{key_version}")`.
 - **`SeedKeyProvider`** stays importable but is **never a secret**: keyed work given one fails
-  with `keyed_strategy_requires_secret`. `job_seed` is for generation only.
+  with `keyed_strategy_requires_secret`. `job_seed` drives generation and position-keyed draws only.
 - **`global_settings.mask_secret_ref`** is a *reference*, never the secret itself, resolved by the
   versioned `secret-provider/v1` contract (see [secret providers](secret-providers.md)): `env:NAME`,
   `file:/PATH` (hex- or base64-decoded for the mask root; any other requirement needs an explicit
@@ -87,7 +121,7 @@ export DECOY_MASK_SECRET=$(openssl rand -hex 32)
 
 ```yaml
 global_settings:
-  seed: 42
+  seed: 42            # optional; an omitted seed runs as seed 0
   mask_secret_ref: "env:DECOY_MASK_SECRET"
 ```
 
