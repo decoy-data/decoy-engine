@@ -5,7 +5,7 @@
 # `dir_category` (protected_root, protected_child, output_parent, published_output, non_row) and
 # `dir_test` (an existing pytest node id; every category but protected_root) mark directory
 # creators for tests/sentry/protected_dir (G-ONE-PROTECTED-DIR).
-# Count: 190 (asserted by the sentry).
+# Count: 189 (asserted by the sentry).
 
 [[entry]]
 module = "decoy_engine/connectors/sftp.py"
@@ -1532,19 +1532,10 @@ reason = "the allocator tightens an existing open directory only when it is empt
 
 [[entry]]
 module = "decoy_engine/publication/_members.py"
-function = "_digest"
-sink = "mmap.mmap"
-ordinal = 0
-rule = "a descriptor `OutputTxn.open_file` returned for a validated component of a publication stage; read-only map, no path"
-owner = "cam"
-reason = "F22 5.2: the publisher measures each staged table itself (SHA-256 over the read-only map) through the stage capability"
-
-[[entry]]
-module = "decoy_engine/publication/_members.py"
 function = "_measure_fd"
 sink = "pyarrow.parquet.ParquetFile"
 ordinal = 0
-rule = "a file object over a dup of the descriptor `OutputTxn.open_file` returned for a validated stage component; no path"
+rule = "a file object over a positional reader of a descriptor already opened through file access (`OutputTxn.open_file` for a stage component, or the descriptor handed to `measure_checkpoint`); no path, the holder's file offset untouched"
 owner = "cam"
 reason = "F22 5.2: the row count comes from the staged table's Parquet footer, read by the publisher through the stage capability"
 
