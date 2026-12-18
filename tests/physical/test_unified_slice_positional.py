@@ -346,6 +346,22 @@ def test_5_a_zero_row_exemption_is_only_for_the_positional_faker(params: str | N
 
 
 @NEEDS_COMPANION
+@pytest.mark.parametrize("build, operator", VARIANT_PARAMS)
+def test_5_a_zero_row_table_completes_with_idle_evidence(
+    tmp_path: Path, build: Callable[[], dict[str, Any]], operator: str
+) -> None:
+    source = pa.table({"c": pa.array([], type=pa.string())})
+    on = lane_run(Case(tmp_path, source, [build()]))
+    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
+    assert entry["operator"] == operator
+    assert entry["executed"] is True
+    assert entry["compiled_kernel_executed"] is False
+    # ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert "executed_backend" not in entry
+    assert entry["calls"] == 1
+
+
+@NEEDS_COMPANION
 def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None:
     from decoy_engine.execution.native._index_ext import load_compiled_index_kernel
     from decoy_engine.execution.physical._shadow_operators import run_operator
@@ -375,61 +391,6 @@ def test_5_rows_seen_sums_across_the_batches_of_one_node(tmp_path: Path) -> None
         whole, binding=binding, ctx=ctx, evidence=one_pass, index_kernel=kernel, row_offset=0
     )
     assert parts == out.to_pylist()
-
-
-# Evidence of the deterministic operators on a zero-row table, recorded on engine main
-# 3e8d259e before this change. The value is the node entry minus its operator name.
-_DETERMINISTIC_ZERO_ROW: dict[str, tuple[Callable[[], dict[str, Any]], dict[str, Any]]] = {
-    "det_faker": (
-        lambda: keyed_faker(),
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "faker",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_pool_select",
-            "executed_backend": "rust_pool_select",
-            "calls": 1,
-        },
-    ),
-    "det_categorical": (
-        lambda: cat_col(),
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "categorical",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_companion",
-            "executed_backend": "rust_companion",
-            "calls": 1,
-        },
-    ),
-    "hash": (
-        lambda: {"name": "c", "strategy": "hash", "namespace": "ns_h"},
-        {
-            "table": "t",
-            "columns": ["c"],
-            "strategy": "hash",
-            "executed": True,
-            "compiled_kernel_executed": True,
-            "planned_backend": "rust_companion",
-            "executed_backend": "rust_companion",
-            "calls": 1,
-        },
-    ),
-}
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("name", sorted(_DETERMINISTIC_ZERO_ROW))
-def test_5_deterministic_zero_row_evidence_is_unchanged(tmp_path: Path, name: str) -> None:
-    build, expected = _DETERMINISTIC_ZERO_ROW[name]
-    source = pa.table({"c": pa.array([], type=pa.string())})
-    on = lane_run(Case(tmp_path, source, [build()]))
-    (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
-    assert {k: v for k, v in entry.items() if k != "operator"} == expected
 
 
 # ---------------------------------------------------------------------------
