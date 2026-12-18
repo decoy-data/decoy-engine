@@ -347,7 +347,7 @@ def test_5_a_zero_row_exemption_is_only_for_the_positional_faker(params: str | N
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("build, operator", VARIANT_PARAMS)
-def test_5_a_zero_row_table_completes_with_idle_evidence(
+def test_5_a_zero_row_keyed_table_calls_its_kernel_and_claims_no_backend(
     tmp_path: Path, build: Callable[[], dict[str, Any]], operator: str
 ) -> None:
     source = pa.table({"c": pa.array([], type=pa.string())})
