@@ -68,52 +68,52 @@
           {
             "member_id": "191244612",
             "ssn": "708-05-5553",
-            "first_name": "Heather",
-            "last_name": "Smith",
-            "email": "heather.smith@example.net",
-            "city": "Raleigh",
-            "state": "NC",
-            "zip": "27601"
+            "first_name": "James",
+            "last_name": "Logan",
+            "email": "james.logan@example.net",
+            "city": "Santa Ana",
+            "state": "CA",
+            "zip": "92701"
           },
           {
             "member_id": "741802456",
             "ssn": "927-48-8012",
             "first_name": "Katie",
-            "last_name": "Thomas",
-            "email": "katie.thomas@corp.example.com",
-            "city": "St. Louis",
-            "state": "MO",
-            "zip": "63101"
+            "last_name": "Cisneros",
+            "email": "katie.cisneros@example.com",
+            "city": "Corpus Christi",
+            "state": "TX",
+            "zip": "78401"
           },
           {
             "member_id": "950023739",
             "ssn": "287-88-8452",
-            "first_name": "Sonia",
-            "last_name": "Hall",
-            "email": "sonia.hall@mail.example.com",
-            "city": "Philadelphia",
-            "state": "PA",
-            "zip": "19101"
+            "first_name": "Jimmy",
+            "last_name": "Cooper",
+            "email": "jimmy.cooper@example.org",
+            "city": "Nashville",
+            "state": "TN",
+            "zip": "37201"
           },
           {
             "member_id": "276857948",
             "ssn": "054-83-0675",
-            "first_name": "Victoria",
-            "last_name": "Reeves",
-            "email": "victoria.reeves@mail.example.com",
-            "city": "New York",
-            "state": "NY",
-            "zip": "10001"
+            "first_name": "Dawn",
+            "last_name": "Perez",
+            "email": "dawn.perez@example.org",
+            "city": "Kansas City",
+            "state": "MO",
+            "zip": "64101"
           },
           {
             "member_id": "697618065",
             "ssn": "741-24-5926",
-            "first_name": "Nicole",
-            "last_name": "Mitchell",
-            "email": "nicole.mitchell@example.org",
-            "city": "Baltimore",
-            "state": "MD",
-            "zip": "21201"
+            "first_name": "Julie",
+            "last_name": "Hester",
+            "email": "julie.hester@mail.example.com",
+            "city": "Jacksonville",
+            "state": "FL",
+            "zip": "32201"
           }
         ]
       },
