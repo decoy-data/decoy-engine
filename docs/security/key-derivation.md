@@ -50,7 +50,7 @@ Position-keyed draws still use the job seed. These are `deterministic: false`, t
 columns in a `coherent_with` group, `nested` children, and all generation. A `faker`
 rule with `deterministic: false` needs no secret, unless it also sets
 `allow_collisions: true` or `vault: true`. `allow_collisions: true` draws by value, so it
-needs the mask secret. `vault: true` needs a secret on its own.
+needs the mask secret. `vault: true` needs the mask secret on its own.
 
 ### The seed note
 
