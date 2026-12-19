@@ -20,7 +20,6 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
-import os
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, TypeVar
@@ -57,11 +56,8 @@ _FAMILY_BODY = frozenset(
     }
 )
 
-_STRICT_ENV = "DECOY_REFUSAL_STRICT"
-
-
-def _strict() -> bool:
-    return os.environ.get(_STRICT_ENV) == "1"
+# Tests set this to refuse an unregistered code; production stores the registered fallback symbol.
+STRICT = False
 
 
 def _resolve(code: object, column: object) -> tuple[ReasonCode, str | None]:
@@ -80,7 +76,7 @@ def _resolve(code: object, column: object) -> tuple[ReasonCode, str | None]:
             return _decoy.UNREGISTERED_REASON, None
         approved = approve_name(column) if type(column) is str else None
         return code, approved
-    if _strict():
+    if STRICT:
         raise TypeError("a refusal needs a registered reason code")
     return _decoy.UNREGISTERED_REASON, None
 
@@ -144,10 +140,7 @@ def _checked_copy(exc: CodedRefusal) -> BaseException | None:
     code = fields.get("code")
     if type(code) is not ReasonCode:
         return None
-    try:
-        return type(exc)(code, column=fields.get("column"))
-    except Exception:
-        return None
+    return type(exc)(code, column=fields.get("column"))
 
 
 def _outgoing(
@@ -200,7 +193,7 @@ def refusal_boundary(
                 return fn(*box.item(0), **box.item(1))
             except Exception as exc:
                 outgoing = _outgoing(exc, fallback, entry, resource)
-            raise_bare(outgoing)
+            raise raise_bare(outgoing)
 
         wrapper.__decoy_refusal_boundary__ = True  # type: ignore[attr-defined]
         return wrapper  # type: ignore[return-value]

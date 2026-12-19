@@ -29,7 +29,6 @@ __all__ = [
     "DEDUPE_UNSUPPORTED_TYPE",
     "DERIVE_COLUMN_ALREADY_EXISTS",
     "DERIVE_EXPRESSION_ERROR",
-    "DERIVE_RESULT_LENGTH_MISMATCH",
     "DERIVE_RESULT_NOT_CONVERTIBLE",
     "DROP_COLUMN_MISSING",
     "DUPLICATE_SOURCE_FIELD_NAMES",
@@ -91,7 +90,6 @@ __all__ = [
     "TOP_CODE_BOUNDS_UNRESOLVABLE",
     "TOP_CODE_NON_INTEGRAL_OBJECT_COLUMN",
     "TOP_CODE_WITH_WHEN_UNSUPPORTED",
-    "TRANSFORM_FAILED",
     "TRANSFORM_LINEAGE_MISMATCH",
     "TRUNCATE_KEEP_INVALID",
     "TRUNCATE_LENGTH_INVALID",
@@ -401,13 +399,9 @@ WINDOWED_DATE_POSITION_OUT_OF_DOMAIN = _d(
 
 _d = _catalog.runtime("decoy_engine.execution._transforms_table")
 
-DERIVE_RESULT_LENGTH_MISMATCH = _d(
-    "derive_result_length_mismatch", "Derive result length mismatch.", since=UNRELEASED
-)
 DERIVE_RESULT_NOT_CONVERTIBLE = _d(
     "derive_result_not_convertible", "Derive result not convertible."
 )
-TRANSFORM_FAILED = _d("transform_failed", "Transform failed.", since=UNRELEASED)
 TRANSFORM_LINEAGE_MISMATCH = _d("transform_lineage_mismatch", "Transform lineage mismatch.")
 
 _d = _catalog.runtime("decoy_engine.execution.native._when_admission")

@@ -203,7 +203,7 @@ def test_the_public_reexports_are_the_wrapped_callables():
 
 
 def test_seeded_a_new_public_entry_without_a_boundary_fails():
-    fake = ModuleType("decoy_engine.quality.seeded")
+    fake = ModuleType("seeded_surface")
 
     def fresh_entry(x):
         return x
@@ -211,12 +211,12 @@ def test_seeded_a_new_public_entry_without_a_boundary_fails():
     fresh_entry.__module__ = fake.__name__
     fake.fresh_entry = fresh_entry  # type: ignore[attr-defined]
     assert problems({fake.__name__: fake}, frozenset(), {}) == [
-        "('decoy_engine.quality.seeded', 'fresh_entry'): public entry with no boundary and no total reason"
+        "('seeded_surface', 'fresh_entry'): public entry with no boundary and no total reason"
     ]
 
 
 def test_seeded_a_marker_on_the_wrong_callable_fails():
-    fake = ModuleType("decoy_engine.quality.seeded")
+    fake = ModuleType("seeded_surface")
 
     def entry(x):
         return x

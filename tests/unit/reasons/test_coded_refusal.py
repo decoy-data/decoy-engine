@@ -9,7 +9,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine._error_base import DecoyError
-from decoy_engine.reasons import CodedRefusal, ReasonCode, refusal_boundary
+from decoy_engine.reasons import CodedRefusal, ReasonCode, _refusal, refusal_boundary
 
 _URL = "https://u:F31PASSWORD@example.invalid/x"
 _CODE = reasons.quality.DP_CARRIER_UNKNOWN
@@ -17,11 +17,6 @@ _CODE = reasons.quality.DP_CARRIER_UNKNOWN
 
 class _Family(CodedRefusal):
     HINTS = {"dp_carrier_unknown": "Pick a known carrier."}
-
-
-@pytest.fixture(autouse=True)
-def _lenient(monkeypatch):
-    monkeypatch.delenv("DECOY_REFUSAL_STRICT", raising=False)
 
 
 def _summary(code: ReasonCode) -> str:
@@ -69,7 +64,7 @@ def test_an_unregistered_code_is_replaced_by_the_registered_symbol(code):
 
 
 def test_strict_mode_refuses_an_unregistered_code(monkeypatch):
-    monkeypatch.setenv("DECOY_REFUSAL_STRICT", "1")
+    monkeypatch.setattr(_refusal, "STRICT", True)
     with pytest.raises(TypeError):
         _Family(ReasonCode("no_such_code", "quality"))
 

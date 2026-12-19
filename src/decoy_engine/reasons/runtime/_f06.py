@@ -19,12 +19,14 @@ __all__ = [
     "DECLARED_INTEGER_INVALID",
     "DECLARED_INTEGER_OVERFLOW",
     "DECLARED_OUTPUT_WIDTH_OVERFLOW",
+    "DERIVE_RESULT_LENGTH_MISMATCH",
     "FIXED_WIDTH_RECORD_OVERLONG",
     "PROTECTED_QUARANTINE_ACCESS_DENIED",
     "PROTECTED_QUARANTINE_CLEANUP_FAILED",
     "PROTECTED_QUARANTINE_EXPIRED",
     "PROTECTED_QUARANTINE_SEAL_FAILED",
     "PROTECTED_QUARANTINE_WRITE_FAILED",
+    "TRANSFORM_FAILED",
 ]
 
 _d = _catalog.runtime("decoy_engine.declared_casting")
@@ -113,3 +115,10 @@ PROTECTED_QUARANTINE_EXPIRED = _d(
     "The protected quarantine artifact is past its retention period.",
     **_ACCESS,
 )
+
+_d = _catalog.runtime("decoy_engine.execution._transforms_table")
+
+DERIVE_RESULT_LENGTH_MISMATCH = _d(
+    "derive_result_length_mismatch", "Derive result length mismatch.", since=UNRELEASED
+)
+TRANSFORM_FAILED = _d("transform_failed", "Transform failed.", since=UNRELEASED)
