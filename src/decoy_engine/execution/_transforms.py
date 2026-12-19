@@ -99,14 +99,28 @@ def _eval_clamped(df: pd.DataFrame, expression: str, *, label: str) -> object:
 _EVAL_FAILED = object()
 
 
+# The classes a bad expression makes pandas or numexpr raise: an undefined name (`NameError`),
+# bad syntax, a wrong operand type or value, a missing attribute or key, an unsupported operator,
+# and arithmetic faults. A missing numexpr (`ImportError`) and any other class are not here, so
+# they reach the entry boundary.
+_EXPRESSION_FAILURES = (
+    ArithmeticError,
+    AttributeError,
+    LookupError,
+    NameError,
+    NotImplementedError,
+    SyntaxError,
+    TypeError,
+    ValueError,
+)
+
+
 def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
-    """`_eval_clamped`, with any evaluator failure (other than a missing numexpr) turned into
-    `_EVAL_FAILED`. The evaluator's exception quotes the expression, so it is dropped here."""
+    """`_eval_clamped`, with an expression failure turned into `_EVAL_FAILED`. The evaluator's
+    exception quotes the expression, so it is dropped here."""
     try:
         return _eval_clamped(df, expression, label=label)
-    except ImportError:
-        raise
-    except Exception:
+    except _EXPRESSION_FAILURES:
         return _EVAL_FAILED
 
 

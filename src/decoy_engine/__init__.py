@@ -223,7 +223,7 @@ from decoy_engine.providers_v2 import (
     get_default_registry,
 )
 from decoy_engine.reason_adapter import reason_from_exception
-from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
+from decoy_engine.reasons import CodedRefusal, PublicationState, ReasonContext, ReasonRecord
 from decoy_engine.records import DecodedRecord, OpaqueRecord, RecordError, RecordNeedsNewer
 from decoy_engine.relationships import (
     NamespaceBinding,
@@ -271,6 +271,7 @@ __all__ = [
     "CapacityVerdict",
     "CheckpointEvent",
     "CheckpointInfo",
+    "CodedRefusal",
     "ColumnProfile",
     "ColumnSeed",
     "CompositeCustom",

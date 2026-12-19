@@ -219,3 +219,44 @@ def test_a_provenance_refusal_is_not_relabelled_by_the_transform_boundary(monkey
     with pytest.raises(ProvenanceError) as exc:
         _transforms.apply_transform(pd.DataFrame({"a": [1]}), LimitOp(op="limit", n=1))
     assert exc.value.code == reasons.quality.DP_STACK_UNCERTIFIED
+
+
+def test_an_unexpected_evaluator_error_reaches_the_boundary_as_the_fallback(monkeypatch):
+    """Only the named expression failures become an expression refusal; any other class is not
+    swallowed in `_eval_guarded` and the entry boundary turns it into `transform_failed`."""
+
+    class Odd(Exception):
+        pass
+
+    def odd(*_a, **_k):
+        raise Odd(_MARK)
+
+    monkeypatch.setattr(_transforms, "_eval_clamped", odd)
+    frame = pd.DataFrame({"a": [1]})
+    from decoy_engine.config import FilterOp
+
+    with pytest.raises(TransformError) as exc:
+        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a > 0"))
+    assert exc.value.code == reasons.runtime.TRANSFORM_FAILED
+    _clean(exc.value)
+
+    def named(*_a, **_k):
+        raise NameError(_MARK)
+
+    monkeypatch.setattr(_transforms, "_eval_clamped", named)
+    with pytest.raises(TransformError) as exc:
+        _transforms.apply_transform(frame, FilterOp(op="filter", expression="a > 0"))
+    assert exc.value.code == reasons.runtime.FILTER_EXPRESSION_ERROR
+    _clean(exc.value)
+
+
+def test_coded_refusal_is_a_root_export_and_the_base_of_the_four_families():
+    from decoy_engine.quality.carriers import CarrierError
+    from decoy_engine.quality.dp import DpError
+    from decoy_engine.quality.dp_budget import DpBudgetError
+
+    assert decoy_engine.CodedRefusal is reasons.CodedRefusal
+    assert all(
+        issubclass(c, decoy_engine.CodedRefusal)
+        for c in (TransformError, CarrierError, DpError, DpBudgetError)
+    )
