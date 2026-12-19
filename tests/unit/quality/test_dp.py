@@ -22,6 +22,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.quality.carriers import CarrierError, decode_flag, decode_number, decode_text
 from decoy_engine.quality.dp import (
     DpError,
@@ -191,11 +192,10 @@ def test_validate_fit_params_accepts_the_minimum_two_bins() -> None:
 
 
 def test_dp_error_exposes_code_and_message_attributes() -> None:
-    # Callers branch on .code and surface .message; both must be the passed
-    # values, not None.
-    err = DpError(code="dp_test", message="a human message")
-    assert err.code == "dp_test"
-    assert err.message == "a human message"
+    # Callers branch on .code and surface .message; the text is built from the code alone.
+    err = DpError(reasons.quality.DP_EPSILON_INVALID)
+    assert err.code == reasons.quality.DP_EPSILON_INVALID
+    assert err.message == str(err) and "dp_epsilon_invalid" in err.message
 
 
 class TestConfigValidation:
@@ -1744,7 +1744,7 @@ class TestCheckDpFitRequest:
 
         def prepare(column_schema, *, epsilon, delta, numeric_bins):
             seen.append("prepare")
-            raise DpError(code="dp_sentinel", message="stub")
+            raise DpError(reasons.quality.DP_FIT_FAILED)
 
         monkeypatch.setattr(dp, "_prepare_dp_fit_request", prepare)
         source = pd.DataFrame({"age": [1.0]})
@@ -1752,7 +1752,7 @@ class TestCheckDpFitRequest:
             dp.check_dp_fit_request(self._SCHEMA, epsilon=1.0, delta=1e-6)
         with pytest.raises(DpError) as fit_exc:
             dp.fit_dp_snapshot(source, self._SCHEMA, epsilon=1.0, delta=1e-6)
-        assert (check_exc.value.code, fit_exc.value.code) == ("dp_sentinel", "dp_sentinel")
+        assert (check_exc.value.code, fit_exc.value.code) == ("dp_fit_failed", "dp_fit_failed")
         assert seen == ["prepare", "prepare"]
 
     def test_check_takes_the_request_parameters_and_no_data(self):

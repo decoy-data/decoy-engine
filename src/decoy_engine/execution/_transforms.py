@@ -47,8 +47,8 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
 
 import numpy as np
 import pandas as pd
@@ -65,9 +65,10 @@ from decoy_engine.config import (
     SortOp,
     TransformOp,
 )
-from decoy_engine.errors import DecoyError
+from decoy_engine.reasons import CodedRefusal
 
 _log = logging.getLogger(__name__)
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def _eval_clamped(df: pd.DataFrame, expression: str, *, label: str) -> object:
@@ -109,37 +110,64 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
         return _EVAL_FAILED
 
 
-# Reasons whose raise site holds a customer expression. An expression embeds literal data
-# values, so these codes carry the registry's fixed summary and never a caller's message.
-_EXPRESSION_REFUSALS: frozenset[str] = frozenset(
-    {
-        reasons.runtime.FILTER_EXPRESSION_ERROR,
-        reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN,
-        reasons.runtime.DERIVE_EXPRESSION_ERROR,
-    }
-)
+def _resource_refusal(exc: BaseException) -> BaseException | None:
+    """A fresh value-free copy of a memory, capacity or storage failure, else `None`."""
+    if isinstance(exc, pa.ArrowCapacityError):
+        return pa.ArrowCapacityError("transform exceeded an Arrow capacity limit")
+    from decoy_engine.fileaccess import classified_failure
+
+    found = classified_failure(exc)
+    if found is None:
+        return None
+    return found.fresh if found.fresh is not None else MemoryError()
 
 
-class TransformError(DecoyError):
+class TransformError(CodedRefusal):
     """Raised by apply_transforms when an op references missing columns or
     would overwrite an existing one. Carries ``code`` so the platform's
     failed-path classifier can route it to the right manifest section.
 
-    A code in ``_EXPRESSION_REFUSALS`` never stores a supplied message: the text is the reason
-    registry's fixed summary, plus the derive target column (a config name) when ``column`` is
-    given. A new raise site for an expression failure cannot put the expression into the
-    exception, and an expression raise site passes no message at all.
+    The text is fixed by the code (`CodedRefusal`) plus the configured column when one is
+    named. An expression, a column list or a pandas message never reaches it.
     """
 
-    def __init__(self, code: str, message: str = "", *, column: str | None = None) -> None:
-        if code in _EXPRESSION_REFUSALS:
-            fixed = reasons.catalog_summary(getattr(code, "namespace", "runtime"), code) or str(
-                code
-            )
-            message = fixed if column is None else f"{fixed} Column {column!r}."
-        self.code = code
-        self.message = message
-        super().__init__(message)
+    HINTS = {
+        "config_references_stored_index": (
+            "The config references a field the source stores as a pandas index field. "
+            "Transforms discard the stored index, so the reference would not resolve; "
+            "reference a data column instead."
+        ),
+        "numexpr_required": "Transforms require numexpr; install it with: pip install numexpr",
+        "sort_column_missing": "A sort.by column is not in the table.",
+        "sort_ascending_length_mismatch": "sort.ascending must have one entry per sort.by column.",
+        "sort_unsupported_type": (
+            "A sort.by column cannot be ordered, or holds nested (list/struct/map) values."
+        ),
+        "dedupe_column_missing": "A dedupe.columns entry is not in the table.",
+        "dedupe_unsupported_type": (
+            "A dedupe column cannot be compared, or holds nested (list/struct/map) values."
+        ),
+        "derive_column_already_exists": (
+            "The derive.column already exists on the table; rename it or drop the existing "
+            "column first."
+        ),
+        "derive_result_length_mismatch": "A derive result must have one value per table row.",
+        "drop_column_missing": "A drop_column entry is not in the table.",
+        "unknown_transform_op": "The transform op type is not supported.",
+        "duplicate_source_field_names": "The source repeats a field name; rename the duplicates.",
+        "transform_lineage_mismatch": "The transform output columns did not match the tracked bindings.",
+        "derive_result_not_convertible": "The derived column could not be converted to Arrow.",
+        "transform_failed": "A transform could not be applied to this table.",
+    }
+
+
+def transform_failed() -> TransformError:
+    return TransformError(reasons.runtime.TRANSFORM_FAILED)
+
+
+def transform_boundary(entry: str) -> Callable[[_F], _F]:
+    """The boundary of a public transform entry: a foreign failure becomes `transform_failed`."""
+    return reasons.refusal_boundary(transform_failed, entry=entry, resource=_resource_refusal)
 
 
 def _structured_references(table_config: Mapping[str, Any], config: Mapping[str, Any]) -> set[str]:
@@ -183,6 +211,7 @@ def _structured_references(table_config: Mapping[str, Any], config: Mapping[str,
     return refs | (final - derived)
 
 
+@transform_boundary("check_transform_source_schema")
 def check_transform_source_schema(
     config: Mapping[str, Any], table_name: str, schema: pa.Schema
 ) -> None:
@@ -205,16 +234,10 @@ def check_transform_source_schema(
     )
     hit = sorted(stored & _structured_references(table_config, config))
     if hit:
-        raise TransformError(
-            code=reasons.runtime.CONFIG_REFERENCES_STORED_INDEX,
-            message=(
-                f"table {table_name!r}: config references {hit}, which the source stores as "
-                "a pandas index field. Transforms discard the stored index, so the "
-                "reference would not resolve; reference a data column instead."
-            ),
-        )
+        raise TransformError(reasons.runtime.CONFIG_REFERENCES_STORED_INDEX, column=table_name)
 
 
+@transform_boundary("reject_config_references_stored_index")
 def reject_config_references_stored_index(
     config: Mapping[str, Any], table: str, schema: pa.Schema, registry: Any
 ) -> None:
@@ -250,30 +273,25 @@ def reject_config_references_stored_index(
         f for f in stored if f in referenced or unicodedata.normalize("NFKC", f) in normalized
     )
     if hit:
-        raise TransformError(
-            code=reasons.runtime.CONFIG_REFERENCES_STORED_INDEX,
-            message=(
-                f"table {table!r}: config references {hit}, which the source stores as a "
-                "pandas index field. The chunked masker consumes the stored index, so the "
-                "reference would not resolve; reference a data column instead."
-            ),
-        )
+        raise TransformError(reasons.runtime.CONFIG_REFERENCES_STORED_INDEX, column=table)
 
 
 def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
+    numexpr_missing = False
+    mask: object = _EVAL_FAILED
     try:
         # Q16 + Dennis C1 fix: pin engine to numexpr AND clamp the eval
         # scope to the DataFrame's columns. The local_dict/global_dict
         # empties block @var-style scope walks that would otherwise reach
         # module-top imports (e.g. `@pd.compat.os.system(...)`).
         mask = _eval_guarded(df, op.expression, label="filter")
-    except ImportError as exc:
-        raise TransformError(
-            code=reasons.runtime.NUMEXPR_REQUIRED,
-            message=("transforms require numexpr; install it with: pip install numexpr"),
-        ) from exc
+    except ImportError:
+        numexpr_missing = True
+    # Raised outside the handler: nothing from the evaluator follows the refusal.
+    if numexpr_missing:
+        raise TransformError(reasons.runtime.NUMEXPR_REQUIRED)
     if mask is _EVAL_FAILED:
-        raise TransformError(code=reasons.runtime.FILTER_EXPRESSION_ERROR)
+        raise TransformError(reasons.runtime.FILTER_EXPRESSION_ERROR)
     # QA-10 F8 (2026-06-01): accept pandas nullable BooleanDtype too.
     # The pre-fix equality check `mask.dtype != bool` rejected
     # `pd.BooleanDtype()` which arises naturally from numexpr eval over
@@ -282,14 +300,16 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     # numpy bool and pandas nullable BooleanDtype. Same fix shape as
     # QA-3 F4 closure on the masking-side `when_gate`.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
-        raise TransformError(code=reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
+        raise TransformError(reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
     return df[mask]
 
 
 _NESTED = (list, tuple, dict, set, np.ndarray)
 
 
-def _reject_nested_keys(df: pd.DataFrame, columns: Any, *, code: str, op: str) -> None:
+def _reject_nested_keys(
+    df: pd.DataFrame, columns: Any, *, code: reasons.ReasonCode, op: str
+) -> None:
     """Nested values (Arrow list/struct/map columns) have no pandas sort order or hash,
     and pandas does not always fail on them: it can compare them by identity. Refuse
     them as keys up front."""
@@ -299,35 +319,25 @@ def _reject_nested_keys(df: pd.DataFrame, columns: Any, *, code: str, op: str) -
             continue
         first = series.dropna().head(1)
         if len(first) and isinstance(first.iloc[0], _NESTED):
-            raise TransformError(
-                code=code,
-                message=f"{op} cannot use column {col!r}: it holds nested (list/struct/map) values",
-            )
+            raise TransformError(code)
 
 
 def _apply_sort(df: pd.DataFrame, op: SortOp) -> pd.DataFrame:
     missing = [c for c in op.by if c not in df.columns]
     if missing:
-        raise TransformError(
-            code=reasons.runtime.SORT_COLUMN_MISSING,
-            message=f"sort.by columns not in table: {missing}",
-        )
+        raise TransformError(reasons.runtime.SORT_COLUMN_MISSING)
     ascending = op.ascending
     if isinstance(ascending, list) and len(ascending) != len(op.by):
-        raise TransformError(
-            code=reasons.runtime.SORT_ASCENDING_LENGTH_MISMATCH,
-            message=(
-                f"sort.ascending length {len(ascending)} does not match by length {len(op.by)}"
-            ),
-        )
+        raise TransformError(reasons.runtime.SORT_ASCENDING_LENGTH_MISMATCH)
     _reject_nested_keys(df, op.by, code=reasons.plan.SORT_UNSUPPORTED_TYPE, op="sort")
+    result: pd.DataFrame | None = None
     try:
-        return df.sort_values(by=op.by, ascending=ascending, kind="stable")
-    except (TypeError, ValueError) as exc:
-        raise TransformError(
-            code=reasons.runtime.SORT_UNSUPPORTED_TYPE,
-            message=f"sort.by columns {op.by} cannot be ordered: {type(exc).__name__}",
-        ) from exc
+        result = df.sort_values(by=op.by, ascending=ascending, kind="stable")
+    except (TypeError, ValueError):
+        result = None
+    if result is None:
+        raise TransformError(reasons.runtime.SORT_UNSUPPORTED_TYPE)
+    return result
 
 
 def _apply_limit(df: pd.DataFrame, op: LimitOp) -> pd.DataFrame:
@@ -338,56 +348,57 @@ def _apply_dedupe(df: pd.DataFrame, op: DedupeOp) -> pd.DataFrame:
     if op.columns is not None:
         missing = [c for c in op.columns if c not in df.columns]
         if missing:
-            raise TransformError(
-                code=reasons.runtime.DEDUPE_COLUMN_MISSING,
-                message=f"dedupe.columns not in table: {missing}",
-            )
+            raise TransformError(reasons.runtime.DEDUPE_COLUMN_MISSING)
     keys = op.columns if op.columns is not None else list(df.columns)
     _reject_nested_keys(df, keys, code=reasons.plan.DEDUPE_UNSUPPORTED_TYPE, op="dedupe")
+    result: pd.DataFrame | None = None
     try:
-        return df.drop_duplicates(subset=op.columns)
-    except (TypeError, ValueError) as exc:
-        raise TransformError(
-            code=reasons.runtime.DEDUPE_UNSUPPORTED_TYPE,
-            message=f"dedupe columns cannot be compared: {type(exc).__name__}",
-        ) from exc
+        result = df.drop_duplicates(subset=op.columns)
+    except (TypeError, ValueError):
+        result = None
+    if result is None:
+        raise TransformError(reasons.runtime.DEDUPE_UNSUPPORTED_TYPE)
+    return result
 
 
 def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
     if op.column in df.columns:
-        raise TransformError(
-            code=reasons.runtime.DERIVE_COLUMN_ALREADY_EXISTS,
-            message=(
-                f"derive.column {op.column!r} already exists on the table; "
-                "rename it or drop the existing column first."
-            ),
-        )
+        raise TransformError(reasons.runtime.DERIVE_COLUMN_ALREADY_EXISTS)
+    numexpr_missing = False
+    result: object = _EVAL_FAILED
     try:
         # Q16 + Dennis C1 fix: see _apply_filter for the full rationale.
-        result = _eval_guarded(df, op.expression, label=f"derive {op.column!r}")
-    except ImportError as exc:
-        raise TransformError(
-            code=reasons.runtime.NUMEXPR_REQUIRED,
-            message=("transforms require numexpr; install it with: pip install numexpr"),
-        ) from exc
+        result = _eval_guarded(df, op.expression, label="derive")
+    except ImportError:
+        numexpr_missing = True
+    if numexpr_missing:
+        raise TransformError(reasons.runtime.NUMEXPR_REQUIRED)
     if result is _EVAL_FAILED:
-        raise TransformError(code=reasons.runtime.DERIVE_EXPRESSION_ERROR, column=op.column)
+        raise TransformError(reasons.runtime.DERIVE_EXPRESSION_ERROR, column=op.column)
     # Q21 fix: df.assign() avoids the df.copy() full materialization; pandas
     # internally shares column references for unmodified columns. At 1M rows
     # x 50 columns this is ~200-400 MB savings per derive op.
-    return df.assign(**{op.column: result})
+    assigned: pd.DataFrame | None = None
+    try:
+        assigned = df.assign(**{op.column: result})
+    except ValueError:
+        # Only a positional array whose leading length differs from the frame is a length
+        # mismatch; any other failure goes to the entry boundary.
+        if not (isinstance(result, (np.ndarray, list, tuple)) and len(result) != len(df)):
+            raise
+    if assigned is None:
+        raise TransformError(reasons.runtime.DERIVE_RESULT_LENGTH_MISMATCH, column=op.column)
+    return assigned
 
 
 def _apply_drop_column(df: pd.DataFrame, op: DropColumnOp) -> pd.DataFrame:
     missing = [c for c in op.columns if c not in df.columns]
     if missing:
-        raise TransformError(
-            code=reasons.runtime.DROP_COLUMN_MISSING,
-            message=f"drop_column.columns not in table: {missing}",
-        )
+        raise TransformError(reasons.runtime.DROP_COLUMN_MISSING)
     return df.drop(columns=op.columns)
 
 
+@transform_boundary("apply_transform")
 def apply_transform(df: pd.DataFrame, op: TransformOp) -> pd.DataFrame:
     """Apply a single transform op. Pure: returns a new DataFrame; never mutates."""
     if isinstance(op, FilterOp):
@@ -402,12 +413,10 @@ def apply_transform(df: pd.DataFrame, op: TransformOp) -> pd.DataFrame:
         return _apply_derive(df, op)
     if isinstance(op, DropColumnOp):
         return _apply_drop_column(df, op)
-    raise TransformError(
-        code=reasons.runtime.UNKNOWN_TRANSFORM_OP,
-        message=f"unknown transform op type: {type(op).__name__}",
-    )
+    raise TransformError(reasons.runtime.UNKNOWN_TRANSFORM_OP)
 
 
+@transform_boundary("apply_transforms")
 def apply_transforms(df: pd.DataFrame, ops: list[TransformOp]) -> pd.DataFrame:
     """Apply transforms in declared order; each op sees the prior op's output."""
     for op in ops:

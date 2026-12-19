@@ -90,19 +90,17 @@ def test_fallback_warning_is_logged_as_a_fixed_diagnostic(caplog):
     assert rendered == ["transform filter: numexpr fell back to the python engine"]
 
 
-@pytest.mark.parametrize(
-    "code",
-    [
+def test_the_exception_text_is_a_function_of_code_and_column():
+    for expr_code in (
         reasons.runtime.FILTER_EXPRESSION_ERROR,
         reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN,
         reasons.runtime.DERIVE_EXPRESSION_ERROR,
-    ],
-)
-def test_the_exception_refuses_to_store_text_for_an_expression_code(code):
-    err = TransformError(code, f"expression {_URL!r} failed")
-    _assert_clean(err)
-    assert err.code == code and err.message == str(err) and err.args == (str(err),)
-    assert err.message == reasons.catalog_summary("runtime", code)
+    ):
+        err = TransformError(expr_code, column="d")
+        _assert_clean(err)
+        assert err.code == expr_code and err.column == "d"
+        assert err.message == str(err) and err.args == (str(err),)
+        assert reasons.catalog_summary("runtime", expr_code) in err.message
 
 
 def test_derive_result_conversion_failure_chains_nothing(tmp_path, monkeypatch):
@@ -119,3 +117,17 @@ def test_derive_result_conversion_failure_chains_nothing(tmp_path, monkeypatch):
         _run(tmp_path, {"op": "derive", "column": "d", "expression": "age + 1"})
     assert exc.value.code == reasons.runtime.DERIVE_RESULT_NOT_CONVERTIBLE
     _assert_clean(exc.value)
+
+
+def test_f31_boundary_regression_derive_length_mismatch(tmp_path):
+    """`unique()` returns an array shorter than the frame; pandas rejects the assignment with a
+    ValueError that quotes the lengths. The refusal is coded and carries none of it."""
+    table = pa.table({"age": pa.array([7, 7, 8], pa.int64())})
+    cfg = single_table_config(
+        tmp_path, table, transforms=[{"op": "derive", "column": "d", "expression": "age.unique()"}]
+    )
+    with pytest.raises(TransformError) as exc:
+        apply_table_transforms(cfg, "t", table)
+    assert exc.value.code == "derive_result_length_mismatch"
+    _assert_clean(exc.value)
+    assert exc.value.args == (str(exc.value),)

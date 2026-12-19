@@ -59,17 +59,18 @@ import datetime
 import math
 import numbers
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 
 from decoy_engine import reasons
-from decoy_engine.errors import DecoyError
 
 # Re-exported so the DP artifact schema is anchored in this pandas-free
 # layer rather than in the pandas-bearing `snapshot.py` (guide section 3.8).
 from decoy_engine.quality.dp_schema import DP_SNAPSHOT_SCHEMA_VERSION
+from decoy_engine.reasons import CodedRefusal
 
 __all__ = [
     "DP_SNAPSHOT_SCHEMA_VERSION",
@@ -81,63 +82,80 @@ __all__ = [
     "TextColumn",
     "decode_flag",
     "decode_number",
+    "decode_number_in_bounds",
     "decode_text",
     "released_values",
     "sanitize_carrier_table",
 ]
 
+_F = TypeVar("_F", bound=Callable[..., Any])
 _VALID_CARRIERS = ("number", "flag", "text")
 _NO_BOUNDS = object()
 
 
-class CarrierError(DecoyError):
+class CarrierError(CodedRefusal):
     """A canonical-invariant violation the carrier layer cannot silently
     degrade past (guide section 3.1). Structural (a `bool` row_count, a
     schema/key mismatch, a dtype or length that is not what the carrier
     promises) rather than per-cell: those are out of the value domain and
     fail loud, whereas a per-cell FFI-safety failure only drops the cell.
-    Carries a machine-readable code.
 
-    The message is built here from the code, the column name (a config name) and ``expected``,
-    a fixed phrase that states the required shape. A raise site passes a literal for
-    ``expected``, never a formatted string, so an observed count, length, bound or value cannot
-    reach the exception (a DP caller's exact counts are what DP protects). A test pins that no
-    call site formats the phrase.
+    The text is a function of the code and the column name alone (`CodedRefusal`), so an
+    observed count, length, bound or value cannot reach it (a DP caller's exact counts are what
+    DP protects). `HINTS` states the required shape for each code.
     """
 
-    def __init__(self, *, code: str, column: str | None = None, expected: str = "") -> None:
-        where = "" if column is None else f"column {column!r}: "
-        self.code = code
-        self.column = column
-        self.message = f"{where}{expected}"
-        super().__init__(f"[{code}] {self.message}")
+    HINTS = {
+        "dp_carrier_unknown": "Expected one of 'number', 'flag', 'text'.",
+        "dp_kind_unknown": "Expected one of 'numeric', 'categorical'.",
+        "dp_carrier_bounds_order": "Bounds must satisfy lower < upper.",
+        "dp_carrier_validity_shape": "Validity must be a 1-D bool ndarray.",
+        "dp_carrier_validity_length": "Validity length must equal row_count.",
+        "dp_carrier_bounds_type": "A bound must be a real number readable as a float.",
+        "dp_carrier_bounds_nonfinite": "A bound must be finite.",
+        "dp_carrier_type_mismatch": "The column type must match its declared carrier.",
+        "dp_carrier_number_dtype": "NumberColumn values must be a 1-D float64 ndarray.",
+        "dp_carrier_number_length": "Values length must equal row_count.",
+        "dp_carrier_bounds_missing": "A 'number' carrier requires (lower, upper) bounds.",
+        "dp_carrier_flag_dtype": "FlagColumn values must be a 1-D bool ndarray.",
+        "dp_carrier_flag_length": "Values length must equal row_count.",
+        "dp_carrier_text_shape": "TextColumn values must be a tuple with one entry per row.",
+        "dp_carrier_row_count_type": "row_count must be a non-bool int.",
+        "dp_carrier_row_count_negative": "row_count must be non-negative.",
+        "dp_carrier_schema_mismatch": "The table columns must match the schema columns.",
+        "dp_schema_type": "column_schema must be a dict.",
+        "dp_adapter_source_type": "The source must be a pandas DataFrame.",
+        "dp_adapter_missing_column": "The DataFrame must contain every schema column.",
+        "dp_adapter_duplicate_column": "The DataFrame must not repeat a schema column label.",
+        "dp_schema_column_type": "The schema entry must be a dict.",
+        "dp_adapter_ambiguous_column": (
+            "The column must select a single Series, not a duplicate or partial MultiIndex label."
+        ),
+        "dp_kind_carrier_mismatch": "The kind does not allow the declared carrier.",
+        "dp_input_malformed": "A carrier table or schema has a shape the DP fit does not accept.",
+    }
 
 
-def unknown_carrier_error(column: str) -> CarrierError:
-    """The one builder for an unknown `carrier` refusal; every path that raises it uses this."""
-    return CarrierError(
-        code=reasons.quality.DP_CARRIER_UNKNOWN,
-        column=column,
-        expected="unknown carrier, expected one of 'number', 'flag', 'text'",
-    )
+def _malformed() -> CarrierError:
+    return CarrierError(reasons.quality.DP_INPUT_MALFORMED)
 
 
-def unknown_kind_error(column: str) -> CarrierError:
-    """The one builder for an unknown `kind` refusal; every path that raises it uses this."""
-    return CarrierError(
-        code=reasons.quality.DP_KIND_UNKNOWN,
-        column=column,
-        expected="unknown kind, expected one of 'numeric', 'categorical'",
-    )
+def resource_failure(exc: BaseException) -> BaseException | None:
+    """A fresh, value-free copy of a memory or storage failure, else `None`.
+
+    The import is local so the pandas-free carrier path loads no file-access layer.
+    """
+    from decoy_engine.fileaccess import classified_failure
+
+    found = classified_failure(exc)
+    if found is None:
+        return None
+    return found.fresh if found.fresh is not None else MemoryError()
 
 
-def bounds_order_error(column: str) -> CarrierError:
-    """The refusal for number bounds that are not `lower < upper`. It never quotes the bounds."""
-    return CarrierError(
-        code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-        column=column,
-        expected="bounds must satisfy lower < upper",
-    )
+def dp_input_boundary(entry: str) -> Callable[[_F], _F]:
+    """The boundary of a public DP input entry: a foreign failure becomes `dp_input_malformed`."""
+    return reasons.refusal_boundary(_malformed, entry=entry, resource=resource_failure)
 
 
 # --- Boxing-invariant scalar predicates (numpy-only, no pandas) ------------
@@ -197,6 +215,18 @@ def decode_number(value: Any, *, lower: float, upper: float) -> tuple[float, boo
     equal-strength to the matrix it replaces -- do not "fix" it into a
     divergence. It is intentionally asymmetric with the flag codec, which
     rejects `str`/`bytes` to kill the `float("1")->True` smuggle."""
+    lo = _validate_bound(None, lower)
+    up = _validate_bound(None, upper)
+    if not lo < up:
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_ORDER)
+    return decode_number_in_bounds(value, lower=lo, upper=up)
+
+
+def decode_number_in_bounds(value: Any, *, lower: float, upper: float) -> tuple[float, bool]:
+    """`decode_number` for bounds the caller already validated (finite floats, lower < upper).
+
+    The sanitizer and the adapter validate the schema bounds once, then call this per cell, so
+    the bound check runs once per column and not once per row."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # section 3.7 single-threaded precondition
         try:
@@ -331,30 +361,18 @@ class CarrierTable:
 
 def _check_validity(validity: Any, row_count: int, name: str) -> np.ndarray:
     if not isinstance(validity, np.ndarray) or validity.ndim != 1 or validity.dtype != np.bool_:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_VALIDITY_SHAPE,
-            column=name,
-            expected="validity must be a 1-D bool ndarray",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_VALIDITY_SHAPE, column=name)
     if validity.shape[0] != row_count:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_VALIDITY_LENGTH,
-            column=name,
-            expected="validity length must equal row_count",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_VALIDITY_LENGTH, column=name)
     return validity
 
 
-def _validate_bound(name: str, b: Any) -> float:
+def _validate_bound(name: str | None, b: Any) -> float:
     """A clamp bound must be a finite real number (not bool, str, complex, None,
     NaN, or +/-inf). Returns it as a plain float. Structural: raises before any
     cell is processed so a malformed schema fails data-independently."""
     if isinstance(b, bool) or not isinstance(b, numbers.Real):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_BOUNDS_TYPE,
-            column=name,
-            expected="a bound must be a real number",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE, column=name)
     fb: float | None = None
     try:
         fb = float(b)
@@ -366,51 +384,27 @@ def _validate_bound(name: str, b: Any) -> float:
         # is raised below, outside the handler, with nothing chained.
         fb = None
     if fb is None:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_BOUNDS_TYPE,
-            column=name,
-            expected="a bound must be readable as a float",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE, column=name)
     if not math.isfinite(fb):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_BOUNDS_NONFINITE,
-            column=name,
-            expected="a bound must be finite",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_NONFINITE, column=name)
     return fb
 
 
 def _sanitize_number(name: str, col: Column, spec: dict, row_count: int) -> NumberColumn:
     if not isinstance(col, NumberColumn):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            column=name,
-            expected="the column type must match its declared carrier",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_TYPE_MISMATCH, column=name)
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, np.ndarray) or values.ndim != 1 or values.dtype != np.float64:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_NUMBER_DTYPE,
-            column=name,
-            expected="NumberColumn values must be a 1-D float64 ndarray",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_NUMBER_DTYPE, column=name)
     if values.shape[0] != row_count:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_NUMBER_LENGTH,
-            column=name,
-            expected="values length must equal row_count",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_NUMBER_LENGTH, column=name)
     try:
         lower, upper = spec["bounds"]
     except (KeyError, TypeError, ValueError):
         lower = upper = _NO_BOUNDS
     if lower is _NO_BOUNDS:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_BOUNDS_MISSING,
-            column=name,
-            expected="a 'number' carrier requires (lower, upper) bounds",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_MISSING, column=name)
     # Canonicalize + validate bounds ONCE, before touching any private cell.
     # Bounds are schema config, not data: malformed bounds are a STRUCTURAL error
     # and must fail loud independently of the rows. Deferring the check to the
@@ -420,13 +414,13 @@ def _sanitize_number(name: str, col: Column, spec: dict, row_count: int) -> Numb
     lower = _validate_bound(name, lower)
     upper = _validate_bound(name, upper)
     if not lower < upper:
-        raise bounds_order_error(name)
+        raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_ORDER, column=name)
     out_values = np.zeros(row_count, dtype=np.float64)
     out_validity = np.zeros(row_count, dtype=np.bool_)
     for i in range(row_count):
         if not validity[i]:
             continue
-        v, ok = decode_number(values[i], lower=lower, upper=upper)
+        v, ok = decode_number_in_bounds(values[i], lower=lower, upper=upper)
         out_values[i] = v
         out_validity[i] = ok
     return NumberColumn(values=out_values, validity=out_validity)
@@ -434,25 +428,13 @@ def _sanitize_number(name: str, col: Column, spec: dict, row_count: int) -> Numb
 
 def _sanitize_flag(name: str, col: Column, row_count: int) -> FlagColumn:
     if not isinstance(col, FlagColumn):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            column=name,
-            expected="the column type must match its declared carrier",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_TYPE_MISMATCH, column=name)
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, np.ndarray) or values.ndim != 1 or values.dtype != np.bool_:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_FLAG_DTYPE,
-            column=name,
-            expected="FlagColumn values must be a 1-D bool ndarray",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_FLAG_DTYPE, column=name)
     if values.shape[0] != row_count:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_FLAG_LENGTH,
-            column=name,
-            expected="values length must equal row_count",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_FLAG_LENGTH, column=name)
     out_values = np.zeros(row_count, dtype=np.bool_)
     out_validity = np.zeros(row_count, dtype=np.bool_)
     for i in range(row_count):
@@ -466,19 +448,11 @@ def _sanitize_flag(name: str, col: Column, row_count: int) -> FlagColumn:
 
 def _sanitize_text(name: str, col: Column, row_count: int) -> TextColumn:
     if not isinstance(col, TextColumn):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            column=name,
-            expected="the column type must match its declared carrier",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_TYPE_MISMATCH, column=name)
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, tuple) or len(values) != row_count:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_TEXT_SHAPE,
-            column=name,
-            expected="TextColumn values must be a tuple with one entry per row",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_TEXT_SHAPE, column=name)
     out_values: list[str] = []
     out_validity = np.zeros(row_count, dtype=np.bool_)
     for i in range(row_count):
@@ -491,6 +465,7 @@ def _sanitize_text(name: str, col: Column, row_count: int) -> TextColumn:
     return TextColumn(values=tuple(out_values), validity=out_validity)
 
 
+@dp_input_boundary("sanitize_carrier_table")
 def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) -> CarrierTable:
     """Enforce the section 3.1 canonical invariants and re-apply the codec
     FFI-safety checks, returning a sanitized `CarrierTable`.
@@ -504,20 +479,11 @@ def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) 
     recordwise and therefore adjacency-preserving."""
     rc = table.row_count
     if isinstance(rc, bool) or not isinstance(rc, int):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_ROW_COUNT_TYPE,
-            expected="row_count must be a non-bool int",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_ROW_COUNT_TYPE)
     if rc < 0:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_ROW_COUNT_NEGATIVE,
-            expected="row_count must be non-negative",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_ROW_COUNT_NEGATIVE)
     if set(table.columns.keys()) != set(column_schema.keys()):
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_SCHEMA_MISMATCH,
-            expected="the table columns must match the schema columns",
-        )
+        raise CarrierError(reasons.quality.DP_CARRIER_SCHEMA_MISMATCH)
     sanitized: dict[str, Column] = {}
     for name, spec in column_schema.items():
         carrier = spec.get("carrier")
@@ -529,10 +495,11 @@ def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) 
         elif carrier == "text":
             sanitized[name] = _sanitize_text(name, col, rc)
         else:
-            raise unknown_carrier_error(name)
+            raise CarrierError(reasons.quality.DP_CARRIER_UNKNOWN, column=name)
     return CarrierTable(row_count=rc, columns=sanitized)
 
 
+@dp_input_boundary("released_values")
 def released_values(table: CarrierTable) -> dict[str, list]:
     """The per-column vector that enters the OpenDP FFI: only the valid
     cells, in row order. Invalid positions contribute nothing, which is

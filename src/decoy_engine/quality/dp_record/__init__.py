@@ -9,6 +9,7 @@ from decoy_engine.quality.dp_record._record import (
     Provenance,
     ProvenanceError,
     coerce_recorded,
+    malformed_record,
     refusal_error,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "Provenance",
     "ProvenanceError",
     "coerce_recorded",
+    "malformed_record",
     "refusal_error",
 ]

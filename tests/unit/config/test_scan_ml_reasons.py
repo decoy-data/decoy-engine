@@ -139,5 +139,5 @@ def test_a_code_registered_in_both_namespaces_keeps_the_family_record(
     from decoy_engine.execution._transforms import TransformError
     from decoy_engine.reason_adapter import reason_from_exception
 
-    record = reason_from_exception(TransformError(code=symbol, message="m"))
+    record = reason_from_exception(TransformError(symbol))
     assert (record.namespace, record.code) == ("runtime", str(symbol))

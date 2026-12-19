@@ -80,6 +80,7 @@ from decoy_engine.quality.dp_record import (
     Provenance,
     ProvenanceError,
     coerce_recorded,
+    malformed_record,
     refusal_error,
 )
 
@@ -104,6 +105,20 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
+def _stack_uncertified() -> ProvenanceError:
+    return ProvenanceError(
+        code=reasons.quality.DP_STACK_UNCERTIFIED,
+        message="the proof stack could not be established on this host.",
+    )
+
+
+def _lock_unreadable() -> ProvenanceError:
+    return ProvenanceError(
+        code=reasons.quality.DP_LOCK_PARSE_ERROR, message="the lock file could not be read."
+    )
+
+
+@reasons.refusal_boundary(_stack_uncertified, entry="installed_distribution_set")
 def installed_distribution_set() -> tuple[tuple[str, str], ...]:
     """The sorted, PEP-503-canonicalized ``(name, version)`` pairs of every
     installed distribution.
@@ -165,6 +180,7 @@ def _canonical_serialization(dist_set: Iterable[tuple[str, str]]) -> str:
     return "\n".join(f"{name}=={version}" for name, version in sorted(dist_set))
 
 
+@reasons.refusal_boundary(_lock_unreadable, entry="compute_lock_fingerprint")
 def compute_lock_fingerprint(dist_set: Iterable[tuple[str, str]]) -> str:
     """A stable SHA-256 hex fingerprint over the canonical serialization of a
     distribution set. Deterministic and platform-independent given the same
@@ -178,6 +194,7 @@ def compute_lock_fingerprint(dist_set: Iterable[tuple[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 
+@reasons.refusal_boundary(_stack_uncertified, entry="current_platform")
 def current_platform() -> PlatformTriple:
     """The running platform triple. ``libc`` is the family only (not the patch,
     which v1 does not gate on -- see the module docstring's honest-scope note)."""
@@ -190,6 +207,7 @@ def current_platform() -> PlatformTriple:
     )
 
 
+@reasons.refusal_boundary(_stack_uncertified, entry="current_cpython")
 def current_cpython() -> str:
     """The full CPython version: ``major.minor.micro.releaselevel``. The FULL
     patch, not a bare minor (section 3.8, round-5): a ``3.10`` row admits a
@@ -199,6 +217,7 @@ def current_cpython() -> str:
     return f"{info.major}.{info.minor}.{info.micro}.{info.releaselevel}"
 
 
+@reasons.refusal_boundary(_stack_uncertified, entry="current_provenance")
 def current_provenance() -> Provenance:
     """The full boundary-independent identity of THIS running environment,
     computed live from ``importlib.metadata`` + the interpreter."""
@@ -281,6 +300,7 @@ _CERTIFIED_ANNOTATIONS: dict[str, dict[str, str]] = {
 # ---------------------------------------------------------------------------
 
 
+@reasons.refusal_boundary(_stack_uncertified, entry="check_fit_environment")
 def check_fit_environment() -> None:
     """FIT-TIME gate. Fail closed BEFORE any private data is read.
 
@@ -326,6 +346,7 @@ def check_fit_environment() -> None:
         )
 
 
+@reasons.refusal_boundary(malformed_record, entry="validate_recorded_provenance")
 def validate_recorded_provenance(recorded: object) -> None:
     """GENERATION-TIME gate. Validate an artifact's RECORDED
     ``(platform, cpython, fingerprint)`` against the static certified set.
@@ -379,6 +400,7 @@ def _read_lock_bytes(lock_file: fileaccess.FileHandle) -> bytes:
         return handle.read()
 
 
+@reasons.refusal_boundary(_lock_unreadable, entry="assert_lock_matches_installed")
 def assert_lock_matches_installed(lock_path: str | Path | None = None) -> None:
     """Assert every installed distribution is a marker-selected ``uv.lock`` pin
     at the exact same version. This is the guard that the fingerprint is

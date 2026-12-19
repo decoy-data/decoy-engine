@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._error_base import raise_bare
 from decoy_engine._field_names import duplicate_names_message
 from decoy_engine.contracts.value_keyed import category_label_kind, gated_source_admitted
 from decoy_engine.execution._adapter import provider_config_to_dict
@@ -68,9 +69,10 @@ def refuse_duplicate_field_names(table: str, names: Iterable[str]) -> None:
     and a count, never the names: a header is producer-controlled text. The owner stays
     `TransformError`, the pinned owner of this reason identity.
     """
-    message = duplicate_names_message(table, names)
-    if message is not None:
-        raise TransformError(code=reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, message=message)
+    if duplicate_names_message(table, names) is None:
+        return
+    # Raised here, not from inside a caller's handler: the refusal inherits nothing active.
+    raise_bare(TransformError(reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, column=table))
 
 
 def refused_per_chunk(chunks: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:

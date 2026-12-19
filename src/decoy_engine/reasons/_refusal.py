@@ -109,7 +109,7 @@ class CodedRefusal(DecoyError):  # noqa: N818
             raise TypeError("HINTS must map code strings to fixed phrases")
         cls.HINTS = MappingProxyType(dict(hints))
 
-    def __init__(self, code: ReasonCode, *, column: str | None = None) -> None:
+    def __init__(self, code: ReasonCode, /, *, column: str | None = None) -> None:
         if type(self) is CodedRefusal:
             raise TypeError("CodedRefusal is a base; raise a concrete family")
         resolved, approved = _resolve(code, column)

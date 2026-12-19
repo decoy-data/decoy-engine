@@ -7,9 +7,6 @@ the refusal carries no cause or context that could hold the raw error.
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -264,20 +261,41 @@ def test_missing_bounds_refusal_chains_nothing():
     _assert_clean(exc.value, ())
 
 
-def test_no_carrier_error_site_formats_its_phrase():
-    """By construction: `expected` is a literal and there is no free-text `message`."""
-    root = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
-    offenders = []
-    for path in root.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not (
-                isinstance(node, ast.Call) and getattr(node.func, "id", None) == "CarrierError"
-            ):
-                continue
-            kwargs = {kw.arg: kw.value for kw in node.keywords}
-            expected = kwargs.get("expected")
-            literal = isinstance(expected, ast.Constant) and isinstance(expected.value, str)
-            if "message" in kwargs or not literal or node.args:
-                offenders.append(f"{path.relative_to(root)}:{node.lineno}")
-    assert not offenders, offenders
+# -- the public boundary: a failure the engine never raised itself ---------------------------
+# Each case reaches a foreign exception (AttributeError, IndexError) on the old revision.
+
+
+def test_f31_boundary_regression_empty_columns_list():
+    """A directly built CarrierTable whose `columns` is a list, not a mapping."""
+    table = CarrierTable(3, [])  # type: ignore[arg-type]
+    with pytest.raises(CarrierError) as exc:
+        fit_dp_snapshot(table, _OK, epsilon=1.0, delta=1e-6)
+    assert exc.value.code == "dp_input_malformed"
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+    assert exc.value.args == (str(exc.value),)
+
+
+def test_f31_boundary_regression_schema_entry_not_a_mapping():
+    """A schema entry that is a number reaches `.get` in the sanitizer."""
+    table = CarrierTable(
+        row_count=2,
+        columns={"age": NumberColumn(np.zeros(2), np.ones(2, dtype=np.bool_))},
+    )
+    with pytest.raises(CarrierError) as exc:
+        sanitize_carrier_table(table, {"age": 5})  # type: ignore[dict-item]
+    assert exc.value.code == "dp_input_malformed"
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+
+def test_f31_boundary_regression_short_validity_mask():
+    """A two-element mask against row_count 5 reaches an index error in `released_values`."""
+    from decoy_engine.quality.carriers import released_values
+
+    table = CarrierTable(
+        row_count=5,
+        columns={"age": NumberColumn(np.zeros(5), np.array([True, True]))},
+    )
+    with pytest.raises(CarrierError) as exc:
+        released_values(table)
+    assert exc.value.code == "dp_input_malformed"
+    assert exc.value.__cause__ is None and exc.value.__context__ is None

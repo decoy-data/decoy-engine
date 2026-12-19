@@ -47,9 +47,11 @@ def test_classifying_and_naming_a_memory_error_imports_no_family_module() -> Non
 def test_a_family_exception_from_an_imported_module_still_classifies() -> None:
     from decoy_engine.quality.dp import DpError
 
-    # An unregistered code on a family class is `unregistered_reason`; a class the adapter did not
-    # recognise at all would be `unexpected_error`.
-    record = reason_from_exception(DpError(code="no_such_code", message="m"))
+    # A family refusal built with an unregistered code stores `unregistered_reason`; a class the
+    # adapter did not recognise at all would be `unexpected_error`.
+    from decoy_engine.reasons import ReasonCode
+
+    record = reason_from_exception(DpError(ReasonCode("no_such_code", "quality")))
     assert (record.namespace, record.code) == ("decoy", "unregistered_reason")
 
 
