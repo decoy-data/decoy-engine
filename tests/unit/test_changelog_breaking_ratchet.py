@@ -36,7 +36,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "a 0.28.17 job in this case already failed with a raw ArrowInvalid; it now fails with a coded "
         "refusal that names no value. The gated numeric mixes that used to be written are in the new Breaking bullet"
     ),
-    ("0.28.18", "New pending reason `runtime/masked_output_not_convertible`. "): (
+    ("0.28.18", "New reason `runtime/masked_output_not_convertible` (registry"): (
         "a new reason code; it replaces a raw ArrowInvalid on a masked column no Arrow type can hold, "
         "so a job that ran in 0.28.17 still runs"
     ),
