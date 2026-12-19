@@ -71,7 +71,7 @@ def _exact_series(
     if kind == "integer":
         return _integer_series(cells, index, name)
     if kind == "mixed-integer-float" and not _floats_hold_every_int(cells):
-        return pd.Series(object_cells(cells), index=index, name=name)
+        return pd.Series(object_cells(cells), index=index, name=name, dtype=object)
     return None
 
 
@@ -96,11 +96,11 @@ def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) ->
     mask = missing_mask(arr)
     kept = arr[~mask]
     if not len(kept):
-        return pd.Series(arr, index=index, name=name)
+        return pd.Series(arr, index=index, name=name, dtype=object)
     try:
         domain = int_domain(int(min(kept)), int(max(kept)))
     except IntRangeError:
-        return pd.Series(arr, index=index, name=name)
+        return pd.Series(arr, index=index, name=name, dtype=object)
     if mask.any():
         return pd.Series(nullable_int_array(arr, mask, domain), index=index, name=name)
     return pd.Series(arr.astype(np.dtype(domain)), index=index, name=name)
