@@ -202,6 +202,7 @@ _INVALID_FLAG: tuple[bool, bool] = (False, False)
 _INVALID_TEXT: tuple[str, bool] = ("", False)
 
 
+@dp_input_boundary("decode_number")
 def decode_number(value: Any, *, lower: float, upper: float) -> tuple[float, bool]:
     """Total number codec (guide section 3.2). Reject containers and
     temporals before unboxing; a zero-imaginary complex keeps its real
@@ -376,12 +377,11 @@ def _validate_bound(name: str | None, b: Any) -> float:
     fb: float | None = None
     try:
         fb = float(b)
-    except (KeyboardInterrupt, SystemExit):
-        raise
-    except BaseException:
-        # A Real whose float() itself raises (a hostile __float__, an int too large to convert)
-        # is still a malformed bound. Its error text can carry the value, so the coded refusal
-        # is raised below, outside the handler, with nothing chained.
+    except (ArithmeticError, TypeError, ValueError):
+        # A Real whose float() cannot convert (an int too large to convert, a __float__ that
+        # fails) is still a malformed bound. Its error text can carry the value, so the coded
+        # refusal is raised below, outside the handler, with nothing chained. Any other class
+        # reaches the entry boundary.
         fb = None
     if fb is None:
         raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE, column=name)

@@ -27,6 +27,7 @@ BOUNDARY: frozenset[tuple[str, str]] = frozenset(
     {
         ("decoy_engine.quality.carriers", "sanitize_carrier_table"),
         ("decoy_engine.quality.carriers", "released_values"),
+        ("decoy_engine.quality.carriers", "decode_number"),
         ("decoy_engine.quality.carrier_adapter", "dataframe_to_carrier_table"),
         ("decoy_engine.quality.dp_fit_schema", "freeze_column_schema"),
         ("decoy_engine.quality.dp_fit_schema", "parse_column_schema"),
@@ -64,7 +65,6 @@ BOUNDARY: frozenset[tuple[str, str]] = frozenset(
 TOTAL: dict[tuple[str, str], str] = {
     ("decoy_engine.quality.carriers", "decode_flag"): "total cell codec, never raises on a cell",
     ("decoy_engine.quality.carriers", "decode_text"): "total cell codec, never raises on a cell",
-    ("decoy_engine.quality.carriers", "decode_number"): "checks its bounds with a coded refusal",
     ("decoy_engine.quality.carriers", "decode_number_in_bounds"): "total cell codec",
     ("decoy_engine.quality.carriers", "resource_failure"): "boundary helper, takes an exception",
     ("decoy_engine.quality.carriers", "dp_input_boundary"): "the decorator itself",
