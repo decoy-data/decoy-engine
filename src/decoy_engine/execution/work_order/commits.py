@@ -19,26 +19,13 @@ from decoy_engine.execution._operator_registry import (
     Observed,
     record_observed,
 )
+from decoy_engine.execution.work_order.cells import fits_integer_dtype, is_missing
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool import QualityWarning
-
-
-def _is_missing(value: object) -> bool:
-    return value is None or value is pd.NA or (isinstance(value, float) and value != value)
-
-
-def _fits_integer_dtype(value: object, dtype: Any) -> bool:
-    """Whether `value` is an integer scalar (not a bool) inside the nullable integer `dtype`.
-
-    The bounds compare as Python integers, so nothing is cast before it is known to fit."""
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
-        return False
-    info = np.iinfo(dtype.numpy_dtype)
-    return int(info.min) <= int(value) <= int(info.max)
 
 
 def _stitch_exact(
@@ -55,8 +42,8 @@ def _stitch_exact(
         isinstance(dtype, pd.api.extensions.ExtensionDtype) and pd.api.types.is_integer_dtype(dtype)
     ):
         return None
-    cells = [None if _is_missing(v) else v for v in produced.tolist()]
-    if all(v is None or _fits_integer_dtype(v, dtype) for v in cells):
+    cells = [None if is_missing(v) else v for v in produced.tolist()]
+    if all(v is None or fits_integer_dtype(v, dtype) for v in cells):
         merged = current.array.copy()
         merged[positions] = pd.array(cells, dtype=dtype)
         return merged

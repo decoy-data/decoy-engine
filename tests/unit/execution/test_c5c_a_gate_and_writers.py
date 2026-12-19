@@ -616,3 +616,46 @@ def test_exact_redesign_null_free_keyed_column_keeps_its_numpy_dtype() -> None:
     )
     _, seen = _rd_run(sup.seed_of("passthrough"), table)
     assert next(m for m in seen[0] if m.name == "n").dtype == "int64"
+
+
+# 9. T4: a non-keyed joint_mask writer onto a value-keyed integer column ------------------------
+
+
+@pytest.mark.parametrize("route", ["full_frame", "sequential"])
+def test_exact_redesign_joint_mask_writes_onto_a_value_keyed_integer_column(
+    tmp_path: Any, route: str
+) -> None:
+    """The joint writer is not keyed; `n` is, through the composite (n, z). Integers above 2**53
+    and the null come out exact, and the write retires the column's legacy float view."""
+    from decoy_engine.execution._exact_int_sources import LegacyInput
+
+    run = ws.run if route == "full_frame" else ws.run_sequential
+    ref = ws.reference(tmp_path / "r.parquet", a=["off"], n=[10])
+    plan = ws.plan(
+        [
+            ("a", ws.joint(ref, ["a", "n"], key_by="k", when="a == 'on'")),
+            ("z", _composite(("n",), [{"column": "z", "provider": "person_first_name"}])),
+        ]
+    )
+    table = pa.table(
+        {
+            "k": pa.array(["k"] * 4),
+            "a": pa.array(["off", "off", "on", "off"]),
+            "z": pa.array(["x"] * 4),
+            "n": pa.array(_RD_VALUES, type=pa.int64()),
+        }
+    )
+    retired: list[str] = []
+    real_retire = LegacyInput.retire
+
+    def spy(self: Any, column: str) -> None:
+        retired.append(column)
+        real_retire(self, column)
+
+    with patch.object(LegacyInput, "retire", spy):
+        out = run(
+            plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
+        )
+    assert out.column("n").to_pylist() == [_BIG, _BIG + 1, 10, None]
+    assert out.column("n").type == pa.int64()
+    assert "n" in retired

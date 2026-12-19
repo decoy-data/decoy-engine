@@ -22,6 +22,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._fk_keys import LosslessInts
+from decoy_engine.execution.work_order.cells import fits_integer_dtype, is_exact_int, is_missing
 from decoy_engine.execution.work_order.rows import positional_frame
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.plan._types import ColumnSeed
@@ -88,24 +89,16 @@ def ingest_tables(
 def keys_on_source_value(node: WorkNode) -> bool:
     """Whether the node draws from the source value of each of its columns, so an exact key helps.
 
-    A deterministic scalar Faker, an ungated scalar hash (a gated hash on an integer column is
-    rejected at admission) and a composite group, which keys on the tuple of all its members.
-    Hash is keyed, so it needs no namespace flag. Each strategy that moves to a value key adds
-    its own line here.
+    A scalar that `scalar_reads_live` names (the one owner of that test: a deterministic Faker or
+    an ungated hash) and a composite group, which keys on the tuple of all its members. Each
+    strategy that moves to a value key is added to `scalar_reads_live`.
     """
     plan = node.plan_slice
     if node.kind == "composite":
         return True
     if node.kind != "scalar" or not isinstance(plan, ColumnSeed):
         return False
-    return (node.strategy == "faker" and plan.deterministic) or (
-        node.strategy == "hash" and plan.when is None
-    )
-
-
-def _is_exact_int(value: object) -> bool:
-    """An integer scalar that is not a bool (`True` is an `int` to Python, not to a column)."""
-    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
+    return scalar_reads_live(plan)
 
 
 def legacy_view(series: pd.Series[Any]) -> pd.Series[Any]:
@@ -122,7 +115,7 @@ def legacy_view(series: pd.Series[Any]) -> pd.Series[Any]:
             series.to_numpy(dtype=np.float64, na_value=np.nan), index=series.index, name=series.name
         )
     if pd.api.types.is_object_dtype(dtype):
-        cells = [float(v) if _is_exact_int(v) else v for v in series.tolist()]
+        cells = [float(v) if is_exact_int(v) else v for v in series.tolist()]
         return pd.Series(cells, index=series.index, name=series.name, dtype=object).infer_objects()
     return series
 
@@ -160,19 +153,12 @@ def exact_cells(ctx: StrategyContext, column: str, values: list[Any]) -> Any:
     dtype = table_dtypes.get(column)
     if dtype is None:
         return values
-    info = np.iinfo(dtype.numpy_dtype)
     for v in values:
-        if _is_na(v):
-            continue
-        if not _is_exact_int(v) or not int(info.min) <= int(v) <= int(info.max):
+        if not is_missing(v) and not fits_integer_dtype(v, dtype):
             return values
-    if all(_is_na(v) for v in values):
+    if all(is_missing(v) for v in values):
         return values  # nothing to keep exact: an all-null write keeps the writer's own type
-    return pd.array([None if _is_na(v) else v for v in values], dtype=dtype)
-
-
-def _is_na(value: object) -> bool:
-    return value is None or value is pd.NA or (isinstance(value, float) and value != value)
+    return pd.array([None if is_missing(v) else v for v in values], dtype=dtype)
 
 
 def legacy_columns(ctx: StrategyContext, table: str) -> set[str]:
@@ -252,7 +238,7 @@ def wrote_integers(produced: pd.Series[Any]) -> bool:
         return bool(produced.notna().any())
     if produced.dtype != object:
         return False
-    return any(_is_exact_int(v) for v in produced.tolist())
+    return any(is_exact_int(v) for v in produced.tolist())
 
 
 def selected_positions(mask: pd.Series[Any]) -> np.ndarray[Any, Any]:

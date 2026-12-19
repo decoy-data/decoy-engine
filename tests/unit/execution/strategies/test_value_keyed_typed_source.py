@@ -15,9 +15,10 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._adapter import StrategyContext
-from decoy_engine.execution._exact_int_sources import keys_on_source_value
+from decoy_engine.execution._exact_int_sources import keys_on_source_value, scalar_reads_live
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._runner import WorkNode
+from decoy_engine.execution._strategies import SCALAR_HANDLERS
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.generation.composite import CompositeCustom
 from decoy_engine.generation.pool._cache import PoolCache
@@ -101,6 +102,19 @@ class TestPredicate:
     )
     def test_the_predicate_per_strategy(self, node: WorkNode, expected: bool) -> None:
         assert keys_on_source_value(node) is expected
+
+    @pytest.mark.parametrize("strategy", sorted(SCALAR_HANDLERS))
+    @pytest.mark.parametrize("deterministic", [True, False])
+    @pytest.mark.parametrize("when", [None, "x > 1"])
+    def test_the_two_predicates_agree_for_every_registered_strategy(
+        self, strategy: str, deterministic: bool, when: str | None
+    ) -> None:
+        """One owner: `keys_on_source_value` of a scalar node is `scalar_reads_live` of its plan."""
+        node = _scalar(
+            "x", strategy=strategy, provider=None, deterministic=deterministic, when=when
+        )
+        assert isinstance(node.plan_slice, ColumnSeed)
+        assert keys_on_source_value(node) is scalar_reads_live(node.plan_slice)
 
     def test_a_composite_fk_group_is_not_a_value_keyed_node(self) -> None:
         from decoy_engine.plan._types import GroupSeed
