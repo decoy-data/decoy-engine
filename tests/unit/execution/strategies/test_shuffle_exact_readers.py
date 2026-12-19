@@ -25,17 +25,19 @@ ROUTES = ["full", "sequential"]
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_at22_a_derived_reader_keeps_the_column_on_todays_path(route: str) -> None:
+def test_at22_a_derived_reader_keeps_the_exact_column(route: str) -> None:
+    # EXACT-PRODUCED-INTS E1: a column a `derived` expression reads is ingested as exact integers,
+    # so it stays int64 (it was rounded to double above 2**53 before) and the expression sees the
+    # exact value.
     c = pa.array([2**53 + 1, 1, None, 2, 3, 4], pa.int64())
     out = sup.run(sup.derived_job(c, "case_when(c > 9007199254740992, 1, 0)"), route).outputs["T"]
     got = out.column("c")
-    assert str(got.type) == "double"
-    # Today the shuffled column is the rounded values in the shuffled order.
-    rounded = pa.array([float(v) if v is not None else None for v in c.to_pylist()])
-    assert sup.reprs(got) == sup.reprs(rounded.take(pa.array(sup.expected_indices(c))))
+    assert str(got.type) == "int64"
+    assert got.to_pylist() == c.take(pa.array(sup.expected_indices(c))).to_pylist()
     published = got.to_pylist()
     want = [None if v is None else int(v > 9007199254740992) for v in published]
     assert out.column("d").to_pylist() == want
+    assert 1 in want  # the 2**53 + 1 row compares exactly
 
 
 @pytest.mark.parametrize("route", ROUTES)

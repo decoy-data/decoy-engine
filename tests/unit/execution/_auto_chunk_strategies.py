@@ -233,6 +233,9 @@ EXECUTED_WITHOUT_COMPANION: dict[str, str] = {
     "text_redact": "arrow_python",
     "text_mask": "arrow_python",
 }
+# Strategies the declined full-frame lane still draws through the compiled index kernel when the
+# companion is present, so its witnessed backend is `rust_pool_select` (#1102), not the oracle.
+FULL_FRAME_INDEX_DRAW = frozenset({"faker:deterministic", "windowed_date"})
 # Strategies whose executed backend needs the additive splice entry, not only the companion.
 NEEDS_SPLICE_ENTRY = frozenset({"text_redact"})
 # B1's refusal reason (prefix) for the keys the native route does not run, as observed on main.

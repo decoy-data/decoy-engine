@@ -2111,6 +2111,14 @@ native-admissible categorical columns. A column with more than 2 GiB of text is 
 `string` arrays. A single surviving value over 2 GiB raises `chunked_schema_mismatch`. Masked values
 do not change, and no determinism golden baseline changed.
 
+**Derived integers stay exact (EXACT-PRODUCED-INTS E1, 2026-12-19).** A `derived` column that
+mixes integers with missing values is now `int64` (or `uint64` past the signed range) with nulls.
+Before, it was `float64` and rounded integers above 2**53. `derived` reads, comparisons and bounds
+use Python numbers, so arithmetic on a `Float32` column runs at 64 bits and comparisons are exact.
+Float division by zero follows IEEE on every route. Integers no single Arrow type holds are
+refused with `masked_output_not_convertible` or `generation_value_type_mismatch`, naming no value.
+Pre-GA, this is the dated entry for these output-type changes. No golden baseline changes.
+
 **Refusal record names its counts (MEMLIMIT-REFUSE M5e, 2026-12-18).** The reason record of
 `runtime/fk_sequential_capacity_exceeded` now carries the three counts `lower_bound_bytes`,
 `budget_bytes` and `host_limit_bytes` and reports phase `resolve` (it reported `unknown`), so a

@@ -33,6 +33,7 @@ from decoy_engine.generation.statistical import (
     fallback_counts,
 )
 from decoy_engine.generators.derivation import GenDeriveContext
+from decoy_engine.internal.exact_values import NotRepresentableError, generated_column
 
 _log = logging.getLogger(__name__)
 
@@ -134,22 +135,42 @@ def arrow_table(
 
     declared = output_types(columns)
     data = cast_output_columns(dict(data), declared, table_name=table_name)
+    derived = {str(c.get("name")) for c in columns or () if c.get("type") == "derived"}
     arrays: dict[str, Any] = {}
-    for name, values in data.items():
-        spec = statistical_specs.get((table_name, name))
-        if name in declared:
-            arrays[name] = pa.array(values, type=declared[name].arrow_type)
-        elif name in declared_types:
-            arrays[name] = pa.array(values, type=declared_types[name])
-        elif parent_types and name in parent_types:
-            arrays[name] = pa.array(values, type=parent_types[name])
-        elif name in text_columns:
-            arrays[name] = pa.array(values, type=pa.string())
-        elif spec is not None and spec.cell_format is not None:
-            arrays[name] = pa.array(values, type=cell_format_arrow_type(spec))
-        else:
-            arrays[name] = values
-    return pa.table(arrays)
+    # Every Arrow conversion of the drawn values runs in this one handler, and only a flag leaves
+    # it: Arrow's own error text quotes the offending cell, so the fixed refusal is raised after
+    # the block closes and chains nothing.
+    mismatch = False
+    try:
+        for name, values in data.items():
+            spec = statistical_specs.get((table_name, name))
+            if name in declared:
+                arrays[name] = pa.array(values, type=declared[name].arrow_type)
+            elif name in declared_types:
+                arrays[name] = pa.array(values, type=declared_types[name])
+            elif parent_types and name in parent_types:
+                arrays[name] = pa.array(values, type=parent_types[name])
+            elif name in text_columns:
+                arrays[name] = pa.array(values, type=pa.string())
+            elif spec is not None and spec.cell_format is not None:
+                arrays[name] = pa.array(values, type=cell_format_arrow_type(spec))
+            elif name in derived:
+                # Original cells in, an exact integer type out: Arrow never infers it from a
+                # rounded mix.
+                arrays[name] = generated_column(values)
+            else:
+                arrays[name] = values
+        table = pa.table(arrays)
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError, NotRepresentableError):
+        mismatch = True
+    if mismatch:
+        from decoy_engine._execution_error import ExecutionError
+
+        raise ExecutionError(
+            code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
+            message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
+        )
+    return table
 
 
 def warn_on_table_fidelity(

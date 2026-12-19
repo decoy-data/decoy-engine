@@ -35,6 +35,11 @@ HASH_C = {"name": "c", "strategy": "hash", "namespace": "ns_h"}
 CHUNKED: dict[str, Any] = {"auto_chunk_threshold_rows": 10, "chunk_size_rows": 16}
 
 
+# A deterministic faker draws through the compiled index kernel when the companion is present, and
+# the route summary reports the kernel that drew (#1102); without it the reference kernel is the oracle.
+FAKER_DRAW = "rust_pool_select" if native_companion_status().ok else "pandas_oracle"
+
+
 def _table(n: int = 60, *names: str) -> pa.Table:
     return pa.table({m: pa.array([f"{SENTINEL}_{i % 9}" for i in range(n)]) for m in names})
 
@@ -188,13 +193,14 @@ def test_a_hash_column_adds_the_companion(tmp_path: Path) -> None:
 
 def test_a_chunked_oracle_column_reports_pandas_oracle(tmp_path: Path) -> None:
     run = _chunked(tmp_path, [FAKER_DOB], ("x",))
-    assert route_summary(run.quality_metrics).executed_backends == ("pandas_oracle",)
+    assert route_summary(run.quality_metrics).executed_backends == (FAKER_DRAW,)
 
 
 def test_a_full_frame_decline_reports_the_adapter_backend_it_ran(tmp_path: Path) -> None:
     run = Case(_dir(tmp_path, "f"), _table(60, "x", "y"), [FAKER_DOB, {**SHUFFLE, "name": "y"}])
     got = route_summary(run.run(lane=True, **CHUNKED).quality_metrics)
-    assert got.executed_backends == ("pandas_oracle",)  # no lane evidence, the adapter's own
+    # No lane evidence, the adapter's own: the shuffle runs the oracle, the faker its draw kernel.
+    assert got.executed_backends == tuple(sorted({"pandas_oracle", FAKER_DRAW}))
     assert got.declines  # the slice declined, so the decline is still reported
 
 
@@ -228,7 +234,7 @@ def test_partial_split_adds_the_oracle_for_a_nonempty_full_frame_table(tmp_path:
     tables = {t["table"]: t for t in run.quality_metrics["auto_chunk"]["tables"]}
     assert tables["big"]["dispatched"] is True and tables["small"]["dispatched"] is False
     summary = route_summary(run.quality_metrics)
-    assert summary.executed_backends == ("pandas_oracle", "rust_companion")
+    assert summary.executed_backends == ("rust_companion", "rust_pool_select")
     assert "big" not in {d.table for d in summary.declines}  # big ran natively
 
 
