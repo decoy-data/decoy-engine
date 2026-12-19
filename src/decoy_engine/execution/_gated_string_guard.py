@@ -20,6 +20,7 @@ row becomes a null and the run reports success.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -63,6 +64,18 @@ def _column_would_be_mixed(source: pd.Series, produced: pd.Series, mask: pd.Seri
     return retained_number or produced_has_other
 
 
+def _numeric_target(series: pd.Series) -> pd.Series:
+    """The column as this guard judges it: numeric when it holds only numbers and nulls.
+
+    A fraction or a bool written earlier leaves an exact integer column as object."""
+    kinds = ("integer", "floating", "mixed-integer-float")
+    if series.dtype == object and pd.api.types.infer_dtype(series, skipna=True) in kinds:
+        return pd.Series(
+            [np.nan if pd.isna(v) else float(v) for v in series.tolist()], index=series.index
+        )
+    return series
+
+
 def reject_gated_string_on_numeric(
     source: pd.Series,
     produced: pd.Series,
@@ -78,6 +91,7 @@ def reject_gated_string_on_numeric(
     gated subset, `mask` the gate. Boolean columns are not numeric here. Not raised: numeric-only
     output (values passed through), and uniformly-string output that replaces every non-null row.
     """
+    source = _numeric_target(source)
     if not pd.api.types.is_numeric_dtype(source) or pd.api.types.is_bool_dtype(source):
         return
     if not _column_would_be_mixed(source, produced, mask):

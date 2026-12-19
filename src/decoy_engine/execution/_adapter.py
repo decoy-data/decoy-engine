@@ -283,10 +283,6 @@ class StrategyContext:
     # handlers read it to refuse a column the plan does not list as typed when it has no
     # declaration or format. Empty for a caller that skipped compile, which refuses.
     column_shapes: Mapping[tuple[str, str], ColumnShape] = field(default_factory=dict)
-    # Integer Faker sources that pandas widened to float64, as their original Arrow
-    # columns keyed (table, column), so deterministic keying sees exact integers. The
-    # adapter fills it per table or chunk and releases it with that frame.
-    exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] = field(default_factory=dict)
     # Exact Arrow outputs the handlers record for the assembler (`shuffle`). None on a hand-built
     # context and on every route that builds no store, which keeps the frame path.
     exact_outputs: ExactOutputs | None = None

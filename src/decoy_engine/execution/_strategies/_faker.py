@@ -35,7 +35,7 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
-from decoy_engine.execution._exact_int_sources import exact_cells, sampling_source
+from decoy_engine.execution._exact_int_sources import exact_cells
 from decoy_engine.execution._strategies._faker_positional import (
     computed_mask_draw,
     positional_pool_indices,
@@ -133,7 +133,7 @@ class FakerStrategyHandler:
                 df[column] = picked
                 return df
         drawn = computed_mask_draw(
-            sampling_source(ctx, column, df[column], deterministic=plan.deterministic),
+            df[column],
             spec=spec,
             mode="deterministic" if plan.deterministic else "positional",
             seed=ctx.mask_key if plan.deterministic else ctx.job_seed,
@@ -142,9 +142,9 @@ class FakerStrategyHandler:
             gate_positions=getattr(ctx, "gate_positions", None),
         )
         written = _arrow_to_column(drawn)
-        df[column] = (
-            exact_cells(ctx, column, written.tolist()) if written.dtype == object else written
-        )
+        cells = written.tolist()
+        typed = exact_cells(ctx, column, cells) if written.dtype == object else cells
+        df[column] = written if typed is cells else typed
         return df
 
     def run(
@@ -245,7 +245,7 @@ class FakerStrategyHandler:
             n,
             mode=mode,
             seed=select_seed,
-            source=sampling_source(ctx, column, source, deterministic=plan.deterministic),
+            source=source,
             namespace=plan.namespace,
             deterministic=plan.deterministic,
             scale=scale,

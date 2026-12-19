@@ -147,12 +147,8 @@ from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._adapter import ExecutionResult, StrategyContext
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._exact_int_sources import (
-    ingest_table,
-    register_exact_int_sources,
-    release_table,
-)
-from decoy_engine.execution._fk_keys import lossless_int_columns
+from decoy_engine.execution._exact_int_sources import ingest_into, release_table
+from decoy_engine.execution._fk_keys import lossless_int_columns, to_pandas_fk_safe
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
@@ -333,7 +329,7 @@ def run_sequential(
         source_snapshot_columns=group_anchor_cols,
         exact_outputs=exact,
     )
-    run_state = WorkOrderRun(order, exact, ctx.exact_int_sources)
+    run_state = WorkOrderRun(order, exact)
 
     parent_map_cache: dict[_NodeKey, dict[_KeyTuple, _KeyTuple]] = {}
     # S2 (quarantine-aware FK resolution): errored_keys_cache mirrors
@@ -400,12 +396,9 @@ def run_sequential(
                 # silently widens to float64 on this table-at-a-time load either.
                 # HC-3a P1 #2: date_shift group_by anchor columns get the same
                 # lossless int+null path (union into the FK-safe set).
-                df, kept_index = ingest_table(
-                    src, table, lossless, ctx.legacy_int_columns, ctx.keyed_int_dtypes
-                )
+                df, kept_index = ingest_into(ctx, src, table, lossless, to_pandas_fk_safe)
                 conversion_ms += (time.perf_counter() - t0) * 1000.0
                 frames[table] = df
-                register_exact_int_sources(ctx, table, src, df, order)
                 native_run.prepare_table(plan, table, src.schema, graph)
                 # C5c-ii: capture the degenerate-Faker pin set from the SOURCE schema before
                 # `src` is released; applied to this table's output after from_pandas below.
@@ -582,9 +575,7 @@ def run_sequential(
                 # consumer), so evict them with the frame.
                 for snap_key in [k for k in ctx.group_anchor_snapshots if k[0] == table]:
                     del ctx.group_anchor_snapshots[snap_key]
-                release_table(ctx.exact_int_sources, table)
-                ctx.legacy_int_columns.pop(table, None)
-                ctx.keyed_int_dtypes.pop(table, None)
+                release_table(ctx, table)
 
                 # Release any parent map whose every child consumer is now done.
                 for edge in graph.edges:

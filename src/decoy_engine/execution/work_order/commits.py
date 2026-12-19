@@ -22,8 +22,6 @@ from decoy_engine.execution._operator_registry import (
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
-    import pyarrow as pa
-
     from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool import QualityWarning
@@ -62,9 +60,9 @@ def _stitch_exact(
         merged = current.array.copy()
         merged[positions] = pd.array(cells, dtype=dtype)
         return merged
-    boxed = current.to_numpy(dtype=object, na_value=pd.NA)
+    boxed = current.to_numpy(dtype=object, na_value=np.nan, copy=True)
     for position, cell in zip(positions, cells, strict=True):
-        boxed[position] = pd.NA if cell is None else cell
+        boxed[position] = np.nan if cell is None else cell
     return boxed
 
 
@@ -108,11 +106,8 @@ class WorkOrderRun:
         self,
         order: WorkOrder,
         exact_outputs: ExactOutputs | None = None,
-        exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] | None = None,
     ) -> None:
         self.order = order
-        # The context's saved exact integers; `dispatch` drops what a node wrote from it.
-        self.exact_int_sources = exact_int_sources
         self.selection = Selection()
         self.exact_outputs = exact_outputs
         # (table, column) -> the backend that ran its node, from `dispatch` alone.
@@ -157,28 +152,12 @@ class WorkOrderRun:
     ) -> list[QualityWarning]:
         """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection.
 
-        The columns the node wrote are dropped from the saved exact integers here, the one commit
-        point of every route, so no later node keys from a source the frame no longer holds."""
+        This is the one commit point of every route."""
         self.selection = Selection()
         with kernel_witness() as witness:
             warnings = self._call(call, node, frames, *args, **kwargs)
         self._note_backend(node, frames, witness.compiled)
-        if self.exact_int_sources:
-            self._release_written(node, self.exact_int_sources)
         return warnings
-
-    def _release_written(
-        self, node: WorkNode, exact_int_sources: dict[tuple[str, str], pa.ChunkedArray]
-    ) -> None:
-        """Forget the saved exact ints of every column the node changed.
-
-        A gate that selected no row changed nothing, so its columns keep their source. Any other
-        write, whole or partial, leaves the frame holding values the source no longer matches."""
-        positions = self.selection.positions
-        if node.strategy == "passthrough" or (positions is not None and not positions.size):
-            return
-        for column in self.order.ops[node.key].writes:
-            exact_int_sources.pop((node.table, column), None)
 
     def _call(
         self,

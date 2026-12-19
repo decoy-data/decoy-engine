@@ -319,8 +319,10 @@ class _Traps:
         )
         real_ingest = exact.ingest_table
 
-        def spy(source: Any, table: str, lossless: Any, legacy: Any, dtypes: Any) -> Any:
-            result = real_ingest(source, table, lossless, legacy, dtypes)
+        def spy(
+            source: Any, table: str, lossless: Any, legacy: Any, dtypes: Any, *rest: Any
+        ) -> Any:
+            result = real_ingest(source, table, lossless, legacy, dtypes, *rest)
             self.registered.append({(table, c): d for c, d in dtypes[table].items()})
             return result
 

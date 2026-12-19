@@ -32,7 +32,7 @@ ALLOWED: dict[str, str] = {
     "_strategies/_categorical.py": NON_FAKER,
     "_strategies/_shuffle.py": NON_FAKER,
     "_strategies/nested/_handler.py": NON_FAKER,
-    "_exact_int_sources.py": "registers exact integers for a deterministic faker",
+    "_exact_int_sources.py": "names the keyed columns: a deterministic faker keys on its source value",
     "_faker_degenerate_pin.py": "reads the seed flag of a deterministic faker after the entry check",
     "_pipeline_multi_table.py": NON_FAKER,
     "_chunked.py": ARGS,

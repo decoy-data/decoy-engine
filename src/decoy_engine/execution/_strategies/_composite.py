@@ -27,7 +27,7 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._exact_int_sources import exact_cells, sampling_source
+from decoy_engine.execution._exact_int_sources import exact_cells
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.generation.composite import COMPOSITES, frame_members
 from decoy_engine.generation.pool._events import QualityWarning
@@ -114,7 +114,7 @@ class CompositeHandler:
                 ),
             )
         order = _member_order(node, bundle_columns)
-        members = [sampling_source(ctx, c, df[c], deterministic=True) for c in order]
+        members = [df[c] for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
         frames = frame_members(members)
 

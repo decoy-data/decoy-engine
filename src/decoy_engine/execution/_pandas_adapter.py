@@ -48,7 +48,7 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._exact_int_sources import ingest_tables, register_exact_int_sources
+from decoy_engine.execution._exact_int_sources import ingest_tables
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
@@ -58,6 +58,7 @@ from decoy_engine.execution._fk_keys import (
     lossless_fk_int_values,
     lossless_int_columns,
     remap_pairing_of,
+    to_pandas_fk_safe,
 )
 from decoy_engine.execution._fk_resolve import (
     cascade_row_errors,
@@ -211,7 +212,7 @@ class PandasExecutionAdapter:
             if lossless_plan is None
             else lossless_int_columns(lossless_plan, registry, relationship_graph)
         )
-        converted, legacy, dtypes = ingest_tables(sources, lossless)
+        converted, legacy, dtypes = ingest_tables(sources, lossless, to_pandas_fk_safe)
         frames: dict[str, pd.DataFrame] = {t: frame for t, (frame, _kept) in converted.items()}
         kept_indexes = {t: kept for t, (_frame, kept) in converted.items()}
         conversion_ms = (time.perf_counter() - t0) * 1000.0
@@ -250,10 +251,8 @@ class PandasExecutionAdapter:
             keyed_int_dtypes=dtypes,
         )
 
-        run_state = WorkOrderRun(order, exact, ctx.exact_int_sources)
+        run_state = WorkOrderRun(order, exact)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
-        for t, frame in frames.items():
-            register_exact_int_sources(ctx, t, sources[t], frame, order)
 
         # FK-parent columns are snapshotted pre-mask so an FK child can rebuild
         # the parent source->masked key map. Parents always mask before children

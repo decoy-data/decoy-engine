@@ -1,9 +1,8 @@
 """MASK-VALUE-KEYED S3: the exact-integer source of every composite member.
 
 pandas widens an Arrow integer column that holds a null to float64, which rounds a value above
-2**53. The composite handler reads each member through `sampling_source`, and the adapter registers
-every widened integer member (not only the first column of the node) so the framed key holds the
-value's exact bytes.
+2**53. Ingest keeps every keyed integer member (not only the first column of the node) as an exact
+nullable integer, so the framed key holds the value's exact bytes.
 """
 
 from __future__ import annotations
@@ -16,10 +15,8 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._adapter import StrategyContext
-from decoy_engine.execution._exact_int_sources import (
-    exact_int_faker_sources,
-    keys_on_source_value,
-)
+from decoy_engine.execution._exact_int_sources import keys_on_source_value
+from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.generation.composite import CompositeCustom
@@ -126,28 +123,29 @@ def _widened_source() -> tuple[pa.Table, pd.DataFrame]:
     return source, source.to_pandas()
 
 
-class TestRegistration:
-    def test_a_three_member_group_registers_both_widened_integers(self) -> None:
-        source, frame = _widened_source()
-        assert frame["b"].dtype == "float64"
-        registered = exact_int_faker_sources("t", source, frame, [_group(("a", "b", "c"))])
-        assert set(registered) == {("t", "b"), ("t", "c")}
-        assert registered[("t", "b")].to_pylist() == [_BIG, None, 5]
-
-    def test_an_earlier_writer_hides_only_its_own_member(self) -> None:
-        source, frame = _widened_source()
-        earlier = _scalar("b", strategy="redact", provider=None, deterministic=False)
-        registered = exact_int_faker_sources("t", source, frame, [earlier, _group(("a", "b", "c"))])
-        # `b` holds the redact output by now, so its frame value is the key; `c` is untouched.
-        assert set(registered) == {("t", "c")}
-
-    def test_a_node_that_does_not_key_on_source_registers_nothing(self) -> None:
-        source, frame = _widened_source()
-        node = _scalar("b", deterministic=False)
-        assert exact_int_faker_sources("t", source, frame, [node]) == {}
+def _frame(source: pa.Table) -> pd.DataFrame:
+    """The frame ingest builds when every integer member is keyed."""
+    return to_pandas_fk_safe(source, ["b", "c"])
 
 
-def _handler_ctx(columns: tuple[str, ...], exact: dict[tuple[str, str], Any]) -> StrategyContext:
+class TestIngest:
+    def test_a_three_member_group_ingests_both_integers_exactly(self) -> None:
+        source, plain = _widened_source()
+        assert plain["b"].dtype == "float64"
+        frame = _frame(source)
+        assert str(frame["b"].dtype) == "Int64" and str(frame["c"].dtype) == "Int64"
+        assert frame["b"].tolist()[0] == _BIG
+
+    def test_the_group_names_every_member_as_keyed(self) -> None:
+        from decoy_engine.execution._fk_keys import LosslessInts
+
+        source, _ = _widened_source()
+        lossless = LosslessInts({}, {}, {"t": frozenset(("a", "b", "c"))})
+        assert lossless.for_table("t", source) == {"b", "c"}
+        assert lossless.keyed_only("t", source) == {"b", "c"}
+
+
+def _handler_ctx(columns: tuple[str, ...]) -> StrategyContext:
     return StrategyContext(
         registry=get_default_registry(),
         pool_cache=PoolCache(),
@@ -158,7 +156,6 @@ def _handler_ctx(columns: tuple[str, ...], exact: dict[tuple[str, str], Any]) ->
         job_seed=_JOB,
         mask_key=_KEY,
         current_table="t",
-        exact_int_sources=exact,
     )
 
 
@@ -178,7 +175,6 @@ def _run(
 ) -> tuple[pd.DataFrame, list[Any]]:
     columns = ("a", "b", "c")
     node = _group(columns)
-    exact = exact_int_faker_sources("t", source, frame, [node])
     seen: list[Any] = []
     real = CompositeCustom.generate_bundle
 
@@ -188,7 +184,7 @@ def _run(
 
     with monkeypatch.context() as scope:
         scope.setattr(CompositeCustom, "generate_bundle", spy)
-        out, _ = CompositeHandler().run(frame.copy(), node, _handler_ctx(columns, exact))
+        out, _ = CompositeHandler().run(frame.copy(), node, _handler_ctx(columns))
     return out, seen
 
 
@@ -211,8 +207,8 @@ def test_a_null_beside_a_large_integer_keeps_its_exact_key(monkeypatch: pytest.M
         }
     )
     assert with_null.to_pandas()["b"].dtype == "float64"
-    alone, alone_keys = _run(clean, clean.to_pandas(), monkeypatch)
-    beside, beside_keys = _run(with_null, with_null.to_pandas(), monkeypatch)
+    alone, alone_keys = _run(clean, _frame(clean), monkeypatch)
+    beside, beside_keys = _run(with_null, _frame(with_null), monkeypatch)
     assert faker_key_bytes(_BIG) != faker_key_bytes(2**53)
     assert beside_keys[0] == alone_keys[0] == _framed("x", _BIG, "p")
     assert beside_keys[1] == _framed("y", None, "q")

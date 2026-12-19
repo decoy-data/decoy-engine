@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -18,13 +17,8 @@ import pytest
 from decoy_engine import run_mask_pipeline_chunked
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import PandasExecutionAdapter, run_pipeline
-from decoy_engine.execution._adapter import StrategyContext
-from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.generation.pool import _sampler
-from decoy_engine.generation.pool._cache import PoolCache
-from decoy_engine.generation.pool._errors import GenerationError
 from tests._declared_schema import declare_rest, declared_schema
-from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.unit.execution import _c5c_a_support as sup
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -417,127 +411,6 @@ def test_all_rows_gate_selecting_only_null_rows_keeps_nulls() -> None:
     assert sup.column(out)[0] is None and sup.column(out)[2] is None
 
 
-# 6. Wiring guard ------------------------------------------------------------------
-
-
-def _ctx(sources: dict[tuple[str, str], pa.ChunkedArray], **kw: Any) -> StrategyContext:
-    return StrategyContext(
-        registry=sup.REG,
-        pool_cache=PoolCache(),
-        relationship_graph=sup.GRAPH,
-        namespace_registry=sup.NS,
-        job_seed=sup.SEED,
-        # The handler is driven directly, so it gets the key the run() route is admitted under.
-        mask_key=THROWAWAY_KEY_PROVIDER.mask_key(),
-        current_table="t",
-        exact_int_sources=sources,
-        **kw,
-    )
-
-
-def test_null_mask_mismatch_raises_a_coded_error() -> None:
-    df = pd.DataFrame({"n": [1.0, None, 3.0]})
-    wrong = pa.chunked_array([pa.array([1, 2, None], type=pa.int64())])
-    with pytest.raises(GenerationError) as exc:
-        FakerStrategyHandler().run(df, "n", sup.faker_seed(), _ctx({("t", "n"): wrong}))
-    assert exc.value.code == "exact_int_null_mask_mismatch"
-
-
-def test_length_mismatch_raises_a_coded_error() -> None:
-    df = pd.DataFrame({"n": [1.0, None, 3.0]})
-    short = pa.chunked_array([pa.array([1, None], type=pa.int64())])
-    with pytest.raises(GenerationError) as exc:
-        FakerStrategyHandler().run(df, "n", sup.faker_seed(), _ctx({("t", "n"): short}))
-    assert exc.value.code == "exact_int_null_mask_mismatch"
-
-
-def test_handler_uses_gate_positions_for_a_subset_frame() -> None:
-    exact = pa.chunked_array([pa.array([10, None, 30, 40], type=pa.int64())])
-    sub = pd.DataFrame({"n": [30.0, 40.0]}, index=[2, 3])
-    got, _ = FakerStrategyHandler().run(
-        sub.copy(),
-        "n",
-        sup.faker_seed(),
-        _ctx({("t", "n"): exact}, gate_positions=pa_positions([2, 3])),
-    )
-    full = pa.table({"n": pa.array([30, 40], type=pa.int64())})
-    expected = sup.column(sup.run(_plan(), full))
-    assert got["n"].tolist() == expected
-
-
-def pa_positions(values: list[int]) -> Any:
-    import numpy as np
-
-    return np.asarray(values, dtype=np.intp)
-
-
-# Which columns the adapter registers ----------------------------------------------
-
-
-def _node(column: str, seed: Any, *, kind: str = "scalar", columns: tuple[str, ...] | None = None):
-    from decoy_engine.execution._runner import WorkNode
-
-    return WorkNode(
-        table="t",
-        columns=columns or (column,),
-        kind=kind,
-        strategy=seed.strategy,
-        provider=seed.provider,
-        plan_slice=seed,
-    )
-
-
-def _registered(arrow: pa.Array, *, frame: pd.DataFrame | None = None, seed: Any = None) -> bool:
-    from decoy_engine.execution._exact_int_sources import exact_int_faker_sources
-
-    table = pa.table({"n": arrow})
-    frame = table.to_pandas() if frame is None else frame
-    node = _node("n", seed or sup.faker_seed())
-    return ("t", "n") in exact_int_faker_sources("t", table, frame, [node])
-
-
-def test_only_a_widened_nullable_integer_column_is_registered() -> None:
-    assert _registered(pa.array([1, None, 3], type=pa.int64()))
-    assert _registered(pa.array([1, None], type=pa.uint8()))
-    # Already exact in the frame, or nothing to key.
-    assert not _registered(pa.array([1, 2, 3], type=pa.int64()))
-    assert not _registered(pa.array([None, None], type=pa.int64()))
-    assert not _registered(pa.array([], type=pa.int64()))
-    nullable = pa.table({"n": pa.array([1, None], type=pa.int64())}).to_pandas()
-    assert not _registered(
-        pa.array([1, None], type=pa.int64()), frame=nullable.astype({"n": "Int64"})
-    )
-    # Not an integer source, or not a deterministic Faker node.
-    assert not _registered(pa.array([1.5, None], type=pa.float64()))
-    assert not _registered(pa.array(["a", None]))
-    assert not _registered(
-        pa.array([1, None], type=pa.int64()), seed=sup.faker_seed(deterministic=False)
-    )
-    assert not _registered(pa.array([1, None], type=pa.int64()), seed=sup.seed_of("redact"))
-
-
-def test_a_nondeterministic_faker_ignores_registered_exact_values() -> None:
-    df = pd.DataFrame({"n": [1.0, None, 3.0]})
-    exact = pa.chunked_array([pa.array([1, None, 3], type=pa.int64())])
-    seed = sup.faker_seed(deterministic=False)
-    with_exact, _ = FakerStrategyHandler().run(df.copy(), "n", seed, _ctx({("t", "n"): exact}))
-    without, _ = FakerStrategyHandler().run(df.copy(), "n", seed, _ctx({}))
-    assert with_exact["n"].tolist() == without["n"].tolist()
-
-
-def test_registration_follows_the_real_order_for_a_multi_column_writer() -> None:
-    from decoy_engine.execution._exact_int_sources import exact_int_faker_sources
-
-    table = pa.table({"a": pa.array(["x", "y"]), "n": pa.array([1, None], type=pa.int64())})
-    frame = table.to_pandas()
-    faker = _node("n", sup.faker_seed())
-    writer = _node("a", sup.seed_of("composite"), kind="composite", columns=("a", "n"))
-    # A composite group keys on each member it reads, so it registers its widened member; the
-    # composite handler releases the column once written, so a later scalar never keys from it.
-    assert list(exact_int_faker_sources("t", table, frame, [writer, faker])) == [("t", "n")]
-    assert list(exact_int_faker_sources("t", table, frame, [faker, writer])) == [("t", "n")]
-
-
 def _fk_child_job(
     tmp_path: Path, child_pids: list[int | None], child_n: list[int | None]
 ) -> dict[str, Any]:
@@ -607,34 +480,3 @@ def test_fk_child_column_is_untouched_and_a_nullable_sibling_now_works(tmp_path:
     assert with_null_n["child"]["n"][1] is None
     assert with_null_n["child"]["n"][0] == null_free_n["child"]["n"][0]
     assert with_null_n["child"]["n"][2] == null_free_n["child"]["n"][2]
-
-
-# Nested child calls never read a real column's exact integers ---------------------------------
-
-
-def _leaves_ctx(source: pa.ChunkedArray) -> StrategyContext:
-    """A context registering a real column whose name collides with nested dispatch's leaf name."""
-    return _ctx({("t", "_nested_leaves"): source}, nested_outer_column="payload")
-
-
-def test_nested_leaves_ignore_a_same_named_source_with_a_different_null_mask() -> None:
-    leaves = pd.DataFrame({"_nested_leaves": ["alice", "bob", None]})
-    source = pa.chunked_array([pa.array([1, None, 3], type=pa.int64())])
-    out, _ = FakerStrategyHandler().run(
-        leaves.copy(), "_nested_leaves", sup.faker_seed(), _leaves_ctx(source)
-    )
-    assert out["_nested_leaves"].iloc[2] is None
-
-
-def test_nested_leaves_key_on_their_own_values_when_the_null_masks_match() -> None:
-    # Identical leaf values must map identically; keyed from [1, None, 3] they would not.
-    leaves = pd.DataFrame({"_nested_leaves": ["alice", None, "alice"]})
-    source = pa.chunked_array([pa.array([1, None, 3], type=pa.int64())])
-    out, _ = FakerStrategyHandler().run(
-        leaves.copy(), "_nested_leaves", sup.faker_seed(), _leaves_ctx(source)
-    )
-    plain, _ = FakerStrategyHandler().run(
-        leaves.copy(), "_nested_leaves", sup.faker_seed(), _ctx({}, nested_outer_column="payload")
-    )
-    assert out["_nested_leaves"].iloc[0] == out["_nested_leaves"].iloc[2]
-    assert out["_nested_leaves"].to_list() == plain["_nested_leaves"].to_list()

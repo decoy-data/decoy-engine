@@ -272,7 +272,6 @@ _PINNED_RUN_CALLS = frozenset(
         "apply_degenerate_faker_pin",
         "parent_cols.get",
         "parent_cols.setdefault",
-        "register_exact_int_sources",
         "require_mask_key",
         "row_error_records.extend",
         "run_chunk_ingest_guards",

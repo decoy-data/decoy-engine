@@ -14,6 +14,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies import _composite as _composite_handler
 from decoy_engine.generation.composite import frame_members
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+from tests._declared_schema import UNDECLARED_ON_PURPOSE
 from tests.unit.execution import _c5c_a_support as sup
 from tests.unit.execution.when import _write_support as ws
 
@@ -510,3 +511,96 @@ def test_exact_redesign_legacy_homogeneous_write_then_formula(tmp_path: Any, mat
     out = sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
     got = out.outputs["t"].column("n").to_pylist()
     assert got[1:] == (["7", "7", None] if matched else ["7.0", "7.0", None])
+
+
+# 8. Exact-int redesign: keyed readers after a real earlier writer, ingest check ---------------
+
+
+def _rd_reader(strategy: str) -> Any:
+    if strategy == "hash":
+        return ws.seed("hash", namespace="nm", deterministic=True)
+    return ws.seed(
+        "faker",
+        deterministic=True,
+        namespace="nm",
+        provider="person_last_name",
+        backend_type="faker",
+        cardinality_mode="reuse",
+    )
+
+
+@pytest.mark.parametrize("route", ["full_frame", "sequential"])
+@pytest.mark.parametrize("strategy", ["hash", "faker"])
+def test_exact_redesign_keyed_reader_after_a_secondary_writer_matches_the_control(
+    tmp_path: Any, strategy: str, route: str
+) -> None:
+    run = ws.run if route == "full_frame" else ws.run_sequential
+    ref = ws.reference(tmp_path / "r.parquet", a=["off"], n=[10])
+    base = {
+        "k": pa.array(["k"] * 4),
+        "a": pa.array(["off", "off", "on", "off"]),
+    }
+    table = pa.table({**base, "n": pa.array(_RD_VALUES, type=pa.int64())})
+    plan = ws.plan(
+        [
+            ("a", ws.joint(ref, ["a", "n"], key_by="k", when="a == 'on'")),
+            ("n", _rd_reader(strategy)),
+        ]
+    )
+    got = run(plan, table, bound=(("n",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    control_table = pa.table({**base, "n": pa.array([_BIG, _BIG + 1, 10, None], type=pa.int64())})
+    control_plan = ws.plan([("a", ws.seed("passthrough")), ("n", _rd_reader(strategy))])
+    control = run(
+        control_plan,
+        control_table,
+        bound=(("n",),),
+        unconfigured_column_policy=UNDECLARED_ON_PURPOSE,
+    )
+    assert got.column("n").to_pylist() == control.column("n").to_pylist()
+    tokens = got.column("n").to_pylist()
+    assert tokens[0] != tokens[1]  # 2**53 and 2**53+1 stay two keys
+
+
+@pytest.mark.parametrize("entry", ["full_frame", "sequential"])
+def test_exact_redesign_ingest_check_refuses_a_dropped_keyed_selection(entry: str) -> None:
+    from decoy_engine.execution._fk_keys import LosslessInts
+
+    def without_keyed(self: LosslessInts, table: str, source: Any = None) -> set[str]:
+        return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
+
+    plan = ws.plan([("z", _composite(("n",), [{"column": "z", "provider": "person_first_name"}]))])
+    table = pa.table(
+        {"z": pa.array(["x"] * 3), "n": pa.array([_BIG, _BIG + 1, None], type=pa.int64())}
+    )
+    run = ws.run if entry == "full_frame" else ws.run_sequential
+    with patch.object(LosslessInts, "for_table", without_keyed):
+        with pytest.raises(Exception) as exc:
+            run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    assert getattr(exc.value, "code", None) == "exact_int_null_mask_mismatch"
+    run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+
+
+@pytest.mark.parametrize("arrow_type", [pa.int32(), pa.uint32(), pa.uint64()], ids=str)
+def test_exact_redesign_composite_member_keeps_its_width(arrow_type: pa.DataType) -> None:
+    top = (
+        2**31 - 1
+        if arrow_type == pa.int32()
+        else 2**32 - 1
+        if arrow_type == pa.uint32()
+        else 2**64 - 1
+    )
+    _, seen = _rd_run(
+        sup.seed_of("passthrough"),
+        pa.table(
+            {
+                "f": pa.array([0, 0, 0]),
+                "z": pa.array(["x"] * 3),
+                "n": pa.array([top, top - 1, None], type=arrow_type),
+            }
+        ),
+    )
+    n = next(m for m in seen[0] if m.name == "n")
+    assert n.tolist()[:2] == [top, top - 1] and pd.isna(n.tolist()[2])
+    assert (
+        str(n.dtype) == {"int32": "Int32", "uint32": "UInt32", "uint64": "UInt64"}[str(arrow_type)]
+    )

@@ -415,7 +415,7 @@ def lossless_int_columns(
     keyed: dict[str, set[str]] = {}
     for node in nodes:
         if keys_on_source_value(node):
-            keyed.setdefault(node.table, set()).update(node.columns)
+            keyed[node.table] = keyed.get(node.table, set()) | set(node.columns)
     return LosslessInts(
         {t: frozenset(c) for t, c in exact.items()},
         when_read_columns(plan),

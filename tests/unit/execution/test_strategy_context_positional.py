@@ -33,7 +33,6 @@ POSITIONAL = [
     "row_offset",
     "declared_date_columns",
     "column_shapes",
-    "exact_int_sources",
     "exact_outputs",
     "gate_positions",
     "source_row_count",

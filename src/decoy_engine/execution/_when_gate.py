@@ -42,8 +42,6 @@ from decoy_engine.execution._exact_int_sources import (
     LegacyInput,
     gated_context,
     legacy_columns,
-    legacy_view,
-    release_written_output,
     retire_on_dtype_change,
     selected_positions,
     wrote_integers,
@@ -535,9 +533,7 @@ def run_with_when_gate(
         given = LegacyInput(ctx, table, df, plan)
         out, warnings = handler.run(given.view, column, plan, ctx)
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
-        if given.columns:
-            out = given.commit_whole(df, out)
-        return out, warnings
+        return given.commit_whole(df, out, (column, *outputs)), warnings
 
     # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
     # skipped by the zero-match short-circuit below, so a missing corpus passed silently when the
@@ -554,11 +550,10 @@ def run_with_when_gate(
         selection.positions = positions
     finalize = getattr(handler, "finalize_gated", None)
     keyed = getattr(ctx, "keyed_int_dtypes", {}).get(table, {})
-    held = {c: df[c].dtype for c in legacy_columns(ctx, table) if c in df.columns}
+    held = {c: df[c].dtype for c in legacy_columns(ctx, table) if c in df}
     if not positions.size:
-        if finalize is not None:
-            df = finalize(df, column, plan)
-            retire_on_dtype_change(ctx, table, df, held)
+        df = df if finalize is None else finalize(df, column, plan)
+        retire_on_dtype_change(ctx, table, df, held)
         return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
@@ -588,37 +583,16 @@ def run_with_when_gate(
             continue
         produced = sub_df[out_col]
         if given.unchanged(sub_df, out_col):
-            continue  # a projected column the handler did not write: the frame's exact one stays
+            continue  # a projected column the handler left alone: the exact one stays
         if out_col in df.columns:
             reject_gated_string_on_numeric(
-                _numeric_target(df[out_col]),
-                produced,
-                mask,
-                table=table,
-                column=out_col,
-                strategy=plan.strategy,
+                df[out_col], produced, mask, table=table, column=out_col, strategy=plan.strategy
             )
             widen_numeric_target_for_strings(df, out_col, produced)
         stitch_rows(df, out_col, produced, positions, exact=out_col in keyed)
         if out_col in legacy_columns(ctx, table) and wrote_integers(produced):
-            given.retire(out_col)  # an integer write makes the column's own dtype the truth
-        if out_col != column:
-            release_written_output(ctx, out_col)
+            given.retire(out_col)  # an integer write: the column's own dtype is now the truth
     if finalize is not None:
         df = finalize(df, column, plan)
         retire_on_dtype_change(ctx, table, df, held)
     return df, warnings
-
-
-def _numeric_target(series: pd.Series) -> pd.Series:
-    """The column as the string guard judges it: numeric when it holds only numbers and nulls.
-
-    A fraction or a bool written earlier leaves an exact integer column as object; the guard
-    still has to see a numeric target there."""
-    if series.dtype == object and pd.api.types.infer_dtype(series, skipna=True) in (
-        "integer",
-        "floating",
-        "mixed-integer-float",
-    ):
-        return legacy_view(series)
-    return series

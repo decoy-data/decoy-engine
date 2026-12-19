@@ -512,13 +512,11 @@ def table_to_pandas_exact_ints(
     Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
     beyond 2**53. Other columns keep pyarrow's default (`exact_int_targets`). A column that does
     not fit its dtype calls `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
-
-    `widened`, when given, collects the columns the ordinary conversion above made float64, read
-    before the exact re-read replaces them: the columns whose legacy float view differs.
+    `widened` collects the columns the ordinary conversion made float64, before the re-read.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
     for col in exact_int_targets(table, columns):
-        if widened is not None and col in df.columns and df[col].dtype == np.float64:
+        if widened is not None and col in df and df[col].dtype == np.float64:
             widened.add(col)
         series = arrow_to_series(
             table.column(col),
