@@ -386,12 +386,22 @@ def parse_call_site(reference: str) -> CallSite:
     return CallSite(match.group("path"), match.group("qual"), int(n) if n else None)
 
 
+def _is_overload_stub(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(
+        (isinstance(d, ast.Name) and d.id == "overload")
+        or (isinstance(d, ast.Attribute) and d.attr == "overload")
+        for d in node.decorator_list
+    )
+
+
 def _functions(tree: ast.AST) -> Iterable[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     def walk(node: ast.AST, prefix: tuple[str, ...]) -> Iterable[tuple[str, ast.AST]]:
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 names = (*prefix, child.name)
-                if not isinstance(child, ast.ClassDef):
+                # An @overload stub shares the name but holds no body, so a call site
+                # names the implementation.
+                if not isinstance(child, ast.ClassDef) and not _is_overload_stub(child):
                     yield ".".join(names), child
                 yield from walk(child, names)
             else:
