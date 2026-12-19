@@ -200,6 +200,12 @@ def b1_as_the_lane(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def remove_companion(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make `decoy_engine_native` unimportable, as on a machine without it."""
     monkeypatch.setitem(sys.modules, "decoy_engine_native", None)
+    # The sampler caches the compiled index kernel once per process; without a reset a test that
+    # ran earlier leaves it loaded and the draw still reports the compiled kernel.
+    from decoy_engine.generation.pool import _sampler
+
+    monkeypatch.setattr(_sampler, "_COMPILED_INDEX_KERNEL", None)
+    monkeypatch.setattr(_sampler, "_COMPILED_INDEX_KERNEL_LOADED", False)
 
 
 def string_source(n: int = ROWS) -> dict[str, pa.Array]:
