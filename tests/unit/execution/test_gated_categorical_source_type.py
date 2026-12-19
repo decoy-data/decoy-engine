@@ -585,7 +585,7 @@ def _masked(
     from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
     from decoy_engine.execution.native._operator_params import CategoricalParams
     from decoy_engine.execution.native._operator_step import run_kernel_step_masked
-    from tests.native._r1b_support import INDEX_KERNEL, MASK_KEY
+    from tests.native._r1b_support import MASK_KEY, real_kernels
 
     return run_kernel_step_masked(
         CategoricalParams(PreparedCategorical(labels, None, positional=positional), "ns"),
@@ -593,7 +593,7 @@ def _masked(
         pa.array(mask),
         mask_key=MASK_KEY,
         native_threads=1,
-        index_kernel=INDEX_KERNEL,
+        index_kernel=real_kernels()[0],
         row_offset=3,
         table="t",
         column="c",
@@ -646,7 +646,7 @@ def test_native_selected_labels_reach_every_chunk_of_a_chunked_source(
     from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
     from decoy_engine.execution.native._operator_params import CategoricalParams
     from decoy_engine.execution.native._operator_step import run_kernel_step_masked
-    from tests.native._r1b_support import INDEX_KERNEL, MASK_KEY
+    from tests.native._r1b_support import MASK_KEY, real_kernels
 
     source = pa.chunked_array([pa.array(["a", "b"]), pa.array(["c", "d"])], pa.string())
     result = run_kernel_step_masked(
@@ -655,7 +655,7 @@ def test_native_selected_labels_reach_every_chunk_of_a_chunked_source(
         pa.array([True, False, False, True]),
         mask_key=MASK_KEY,
         native_threads=1,
-        index_kernel=INDEX_KERNEL,
+        index_kernel=real_kernels()[0],
     )
     assert result.out.to_pylist() == ["abcd", "b", "c", "abcd"]
     _legal_string_chunks(result.out)
