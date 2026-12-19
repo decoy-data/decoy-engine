@@ -147,8 +147,12 @@ from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._adapter import ExecutionResult, StrategyContext
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._exact_int_sources import register_exact_int_sources, release_table
-from decoy_engine.execution._fk_keys import lossless_int_columns, to_pandas_fk_safe
+from decoy_engine.execution._exact_int_sources import (
+    ingest_table,
+    register_exact_int_sources,
+    release_table,
+)
+from decoy_engine.execution._fk_keys import lossless_int_columns
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import (
     UnconfiguredColumnPolicy,
@@ -176,7 +180,7 @@ from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.sequential._whole_table_sink import is_whole_table_sink
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
-from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
+from decoy_engine.execution.work_order.rows import take_source_snapshots
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
@@ -396,8 +400,8 @@ def run_sequential(
                 # silently widens to float64 on this table-at-a-time load either.
                 # HC-3a P1 #2: date_shift group_by anchor columns get the same
                 # lossless int+null path (union into the FK-safe set).
-                df, kept_index = positional_frame(
-                    to_pandas_fk_safe(src, lossless.for_table(table, src), table_name=table)
+                df, kept_index = ingest_table(
+                    src, table, lossless, ctx.legacy_int_columns, ctx.keyed_int_dtypes
                 )
                 conversion_ms += (time.perf_counter() - t0) * 1000.0
                 frames[table] = df
@@ -520,6 +524,7 @@ def run_sequential(
                         [c for (t, c) in ctx.native_date_columns if t == table],
                         arrow_columns=exact.take_arrow_columns(table, src),
                         kept_index=kept_index,
+                        legacy_columns=ctx.legacy_int_columns.get(table, ()),
                     ),
                     faker_pin,
                 )
@@ -578,6 +583,8 @@ def run_sequential(
                 for snap_key in [k for k in ctx.group_anchor_snapshots if k[0] == table]:
                     del ctx.group_anchor_snapshots[snap_key]
                 release_table(ctx.exact_int_sources, table)
+                ctx.legacy_int_columns.pop(table, None)
+                ctx.keyed_int_dtypes.pop(table, None)
 
                 # Release any parent map whose every child consumer is now done.
                 for edge in graph.edges:

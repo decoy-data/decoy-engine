@@ -20,6 +20,7 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
+from decoy_engine.execution._exact_int_sources import exact_cells
 from decoy_engine.execution.work_order.exact_outputs import writes_whole_column
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import arrow_to_series
@@ -104,5 +105,5 @@ class RedactHandler:
                     name=column,
                 ).array
             else:
-                df[column] = masked.to_pylist()
+                df[column] = exact_cells(ctx, column, masked.to_pylist())
         return df, []

@@ -29,18 +29,68 @@ if TYPE_CHECKING:
     from decoy_engine.generation.pool import QualityWarning
 
 
+def _is_missing(value: object) -> bool:
+    return value is None or value is pd.NA or (isinstance(value, float) and value != value)
+
+
+def _fits_integer_dtype(value: object, dtype: Any) -> bool:
+    """Whether `value` is an integer scalar (not a bool) inside the nullable integer `dtype`.
+
+    The bounds compare as Python integers, so nothing is cast before it is known to fit."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+        return False
+    info = np.iinfo(dtype.numpy_dtype)
+    return int(info.min) <= int(value) <= int(info.max)
+
+
+def _stitch_exact(
+    current: pd.Series, produced: pd.Series, positions: np.ndarray[Any, Any]
+) -> Any | None:
+    """The column after the gated write, when `current` is a nullable integer column.
+
+    Every produced cell is read by its own scalar kind. Integers that fit the column's dtype keep
+    its width. A bool, a float (whole or not), a string or an integer outside the dtype's range
+    cannot live in it: the column becomes object, every retained cell a Python int and every
+    written cell exactly what the handler produced. None means `current` is not that column."""
+    dtype = current.dtype
+    if not (
+        isinstance(dtype, pd.api.extensions.ExtensionDtype) and pd.api.types.is_integer_dtype(dtype)
+    ):
+        return None
+    cells = [None if _is_missing(v) else v for v in produced.tolist()]
+    if all(v is None or _fits_integer_dtype(v, dtype) for v in cells):
+        merged = current.array.copy()
+        merged[positions] = pd.array(cells, dtype=dtype)
+        return merged
+    boxed = current.to_numpy(dtype=object, na_value=pd.NA)
+    for position, cell in zip(positions, cells, strict=True):
+        boxed[position] = pd.NA if cell is None else cell
+    return boxed
+
+
 def stitch_rows(
-    df: pd.DataFrame, column: str, produced: pd.Series, positions: np.ndarray[Any, Any]
+    df: pd.DataFrame,
+    column: str,
+    produced: pd.Series,
+    positions: np.ndarray[Any, Any],
+    *,
+    exact: bool = False,
 ) -> None:
     """Write a handler's `produced` values for the gated rows into `df[column]` by position.
 
     The k-th produced value belongs to row `positions[k]`; labels play no part. An existing
-    column keeps its dtype rules (`iloc` assignment). A column the frame lacks (a creator such as
-    `group_key`) is created with a missing value on every row the gate did not select, the dtype
-    pandas gives a partial fill (`df.loc[mask, column] = ...` on main).
+    column keeps its dtype rules (`iloc` assignment), except an `exact` column (one the frame
+    holds as a nullable integer for value keying): it keeps every untouched integer
+    (`_stitch_exact`). A column the frame lacks (a
+    creator such as `group_key`) is created with a missing value on every row the gate did not
+    select, the dtype pandas gives a partial fill (`df.loc[mask, column] = ...` on main).
     """
     if column in df.columns:
-        df.iloc[positions, df.columns.get_loc(column)] = produced.array
+        merged = _stitch_exact(df[column], produced, positions) if exact else None
+        if merged is not None:
+            df[column] = merged
+        else:
+            df.iloc[positions, df.columns.get_loc(column)] = produced.array
     else:
         df[column] = pd.Series(produced.array, index=positions).reindex(range(len(df))).array
 

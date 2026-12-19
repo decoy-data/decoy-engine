@@ -317,15 +317,16 @@ class _Traps:
             "parents_of",
             self._trap(RelationshipGraph.parents_of, "parents_of"),
         )
-        real_register = exact.register_exact_int_sources
+        real_ingest = exact.ingest_table
 
-        def spy(ctx: Any, table: str, *args: Any, **kwargs: Any) -> None:
-            real_register(ctx, table, *args, **kwargs)
-            self.registered.append(dict(ctx.exact_int_sources))
+        def spy(source: Any, table: str, lossless: Any, legacy: Any, dtypes: Any) -> Any:
+            result = real_ingest(source, table, lossless, legacy, dtypes)
+            self.registered.append({(table, c): d for c, d in dtypes[table].items()})
+            return result
 
         for module in modules:
-            if getattr(module, "register_exact_int_sources", None) is real_register:
-                monkeypatch.setattr(module, "register_exact_int_sources", spy)
+            if getattr(module, "ingest_table", None) is real_ingest:
+                monkeypatch.setattr(module, "ingest_table", spy)
         assert PandasExecutionAdapter
 
     def _counting(self, original: Callable[..., Any]) -> Callable[..., Any]:
@@ -448,8 +449,6 @@ def test_exact_integer_registration_reads_compiled_writes(
             "n": pa.array(big, type=pa.int64()),
         }
     )
-    try:
-        run(writer_first, t2, bound=(("n",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
-    except Exception:
-        pass
-    assert not traps.registered or ("t", "n") not in traps.registered[-1]
+    run(writer_first, t2, bound=(("n",),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+    # An earlier writer no longer suppresses exact ingest: the frame is the one copy.
+    assert traps.registered and ("t", "n") in traps.registered[-1]

@@ -39,9 +39,14 @@ from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
+    LegacyInput,
     gated_context,
+    legacy_columns,
+    legacy_view,
     release_written_output,
+    retire_on_dtype_change,
     selected_positions,
+    wrote_integers,
 )
 from decoy_engine.execution._gated_string_guard import (
     reject_gated_string_on_numeric,
@@ -527,8 +532,11 @@ def run_with_when_gate(
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
     if plan.when is None:
         rows = df.index
-        out, warnings = handler.run(df, column, plan, ctx)
+        given = LegacyInput(ctx, table, df, plan)
+        out, warnings = handler.run(given.view, column, plan, ctx)
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
+        if given.columns:
+            out = given.commit_whole(df, out)
         return out, warnings
 
     # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
@@ -545,8 +553,13 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     finalize = getattr(handler, "finalize_gated", None)
+    keyed = getattr(ctx, "keyed_int_dtypes", {}).get(table, {})
+    held = {c: df[c].dtype for c in legacy_columns(ctx, table) if c in df.columns}
     if not positions.size:
-        return (df if finalize is None else finalize(df, column, plan)), []
+        if finalize is not None:
+            df = finalize(df, column, plan)
+            retire_on_dtype_change(ctx, table, df, held)
+        return df, []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
     # for the row-count check), snapshots are read at the same positions (`snapshot_rows`) and the
@@ -554,8 +567,9 @@ def run_with_when_gate(
     sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
+    given = LegacyInput(ctx, table, sub_df, plan)
     sub_df, warnings = handler.run(
-        sub_df, column, plan, gated_context(ctx, column, positions, len(df))
+        given.view, column, plan, gated_context(ctx, column, positions, len(df))
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
@@ -573,14 +587,38 @@ def run_with_when_gate(
         if out_col not in sub_df.columns:
             continue
         produced = sub_df[out_col]
+        if given.unchanged(sub_df, out_col):
+            continue  # a projected column the handler did not write: the frame's exact one stays
         if out_col in df.columns:
             reject_gated_string_on_numeric(
-                df[out_col], produced, mask, table=table, column=out_col, strategy=plan.strategy
+                _numeric_target(df[out_col]),
+                produced,
+                mask,
+                table=table,
+                column=out_col,
+                strategy=plan.strategy,
             )
             widen_numeric_target_for_strings(df, out_col, produced)
-        stitch_rows(df, out_col, produced, positions)
+        stitch_rows(df, out_col, produced, positions, exact=out_col in keyed)
+        if out_col in legacy_columns(ctx, table) and wrote_integers(produced):
+            given.retire(out_col)  # an integer write makes the column's own dtype the truth
         if out_col != column:
             release_written_output(ctx, out_col)
     if finalize is not None:
         df = finalize(df, column, plan)
+        retire_on_dtype_change(ctx, table, df, held)
     return df, warnings
+
+
+def _numeric_target(series: pd.Series) -> pd.Series:
+    """The column as the string guard judges it: numeric when it holds only numbers and nulls.
+
+    A fraction or a bool written earlier leaves an exact integer column as object; the guard
+    still has to see a numeric target there."""
+    if series.dtype == object and pd.api.types.infer_dtype(series, skipna=True) in (
+        "integer",
+        "floating",
+        "mixed-integer-float",
+    ):
+        return legacy_view(series)
+    return series

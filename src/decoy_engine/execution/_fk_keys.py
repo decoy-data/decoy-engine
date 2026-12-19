@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import numbers
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 import pandas as pd
@@ -336,21 +336,43 @@ class LosslessInts:
 
     exact: Mapping[str, frozenset[str]]
     when_read: Mapping[str, frozenset[str]]
+    value_keyed: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
-    def for_table(self, table: str, source: pa.Table | None = None) -> set[str]:
-        """The columns of `table` to pass to `to_pandas_fk_safe`. Without `source` every
-        `when:`-read column is included (a superset: naming a non-integer column is harmless)."""
-        if source is None:
-            return set(self.exact.get(table, ())) | set(self.when_read.get(table, frozenset()))
+    def _selected(self, names: Iterable[str], source: pa.Table) -> set[str]:
+        """The integer columns among `names` that hold a null in `source`."""
         schema = source.schema
-        cols = set(self.exact.get(table, ()))
-        return cols | {
+        return {
             n
-            for n in self.when_read.get(table, frozenset())
+            for n in names
             if n in schema.names
             and pa.types.is_integer(schema.field(n).type)
             and source.column(n).null_count > 0
         }
+
+    def for_table(self, table: str, source: pa.Table | None = None) -> set[str]:
+        """The columns of `table` to pass to `to_pandas_fk_safe`. Without `source` every
+        `when:`-read and value-keyed column is included (a superset: naming a non-integer
+        column is harmless).
+
+        `value_keyed` columns are the ones a deterministic Faker, an ungated hash or a composite
+        keys by value. Like `when_read`, only one that holds a null needs the exact dtype.
+        """
+        if source is None:
+            return (
+                set(self.exact.get(table, ()))
+                | set(self.when_read.get(table, frozenset()))
+                | set(self.value_keyed.get(table, frozenset()))
+            )
+        cols = set(self.exact.get(table, ()))
+        cols |= self._selected(self.when_read.get(table, frozenset()), source)
+        return cols | self._selected(self.value_keyed.get(table, frozenset()), source)
+
+    def keyed_only(self, table: str, source: pa.Table) -> set[str]:
+        """The columns only value keying protects: they ingested as float64 before the keyed
+        strategies read the source value, so non-keyed readers still see that legacy float view."""
+        protected = set(self.exact.get(table, ()))
+        protected |= self._selected(self.when_read.get(table, frozenset()), source)
+        return self._selected(self.value_keyed.get(table, frozenset()), source) - protected
 
 
 def lossless_int_columns(
@@ -368,6 +390,7 @@ def lossless_int_columns(
     Arrow-integer-typed is left alone by the conversion, so naming a string column is harmless.
     """
     from decoy_engine.declared_casting._boundary import declared_integer_columns
+    from decoy_engine.execution._exact_int_sources import keys_on_source_value
     from decoy_engine.execution._runner import (
         _nodes,
         group_key_group_by_columns,
@@ -389,7 +412,15 @@ def lossless_int_columns(
     ):
         for table, cols in source.items():
             exact[table] = exact.get(table, set()) | set(cols)
-    return LosslessInts({t: frozenset(c) for t, c in exact.items()}, when_read_columns(plan))
+    keyed: dict[str, set[str]] = {}
+    for node in nodes:
+        if keys_on_source_value(node):
+            keyed.setdefault(node.table, set()).update(node.columns)
+    return LosslessInts(
+        {t: frozenset(c) for t, c in exact.items()},
+        when_read_columns(plan),
+        {t: frozenset(c) for t, c in keyed.items()},
+    )
 
 
 def lossless_int_columns_from_config(
@@ -426,7 +457,11 @@ _FULL_FRAME_NOTE = (
 
 
 def to_pandas_fk_safe(
-    table: pa.Table, fk_columns: Collection[str], *, table_name: str | None = None
+    table: pa.Table,
+    fk_columns: Collection[str],
+    *,
+    table_name: str | None = None,
+    widened: set[str] | None = None,
 ) -> pd.DataFrame:
     """Convert one Arrow table to pandas, keeping every FK-relevant integer
     column exact.
@@ -480,6 +515,7 @@ def to_pandas_fk_safe(
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
         on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
+        widened=widened,
     )
 
 

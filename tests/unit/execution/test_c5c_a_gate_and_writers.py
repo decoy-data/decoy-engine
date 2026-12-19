@@ -15,6 +15,7 @@ from decoy_engine.execution._strategies import _composite as _composite_handler
 from decoy_engine.generation.composite import frame_members
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
 from tests.unit.execution import _c5c_a_support as sup
+from tests.unit.execution.when import _write_support as ws
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -68,7 +69,7 @@ def _check_numeric(
         elif flag == 1:
             assert got == expected[src], i
         else:
-            assert got == float(src), i
+            assert got == src, i  # an integer write keeps the untouched ints exact (int64 out)
 
 
 @pytest.mark.parametrize(
@@ -112,7 +113,7 @@ def test_nullable_boolean_predicate_with_na_selects_like_loc() -> None:
         elif i in selected:
             assert got == expected[src]
         else:
-            assert got == float(src)
+            assert got == src
 
 
 # 3b. String output ----------------------------------------------------------------
@@ -292,3 +293,220 @@ def test_float_source_under_an_earlier_writer_keys_by_value() -> None:
     out = sup.column(sup.run(plan, table))
     assert out[0] == out[2]
     assert out[1] is None
+
+
+# 6. Exact-int redesign: the frame holds the exact integers ---------------------------------
+
+_BIG = 2**53
+_RD_VALUES: list[int | None] = [_BIG, _BIG + 1, 7, None]
+_RD_FLAGS = [0, 0, 1, 0]
+
+
+def _rd_table(values: list[int | None], flags: list[int] | None = None) -> pa.Table:
+    return pa.table(
+        {
+            "f": pa.array(_RD_FLAGS if flags is None else flags),
+            "z": pa.array(["x"] * len(values)),
+            "n": pa.array(values, type=pa.int64()),
+        }
+    )
+
+
+def _rd_run(writer: Any, table: pa.Table) -> tuple[Any, list[list[pd.Series]]]:
+    """Run writer(n) then the composite (n, z), which writes only its peer z.
+
+    Returns the result and a copy of the members the composite received, taken at call time."""
+    seen: list[list[pd.Series]] = []
+
+    def spy(members: Any) -> Any:
+        seen.append([m.copy() for m in members])
+        return frame_members(members)
+
+    plan = sup.plan_of(
+        {
+            "f": sup.seed_of("passthrough"),
+            "n": writer,
+            "z": _composite(("n",), [{"column": "z", "provider": "person_first_name"}]),
+        }
+    )
+    with patch.object(_composite_handler, "frame_members", spy):
+        result = sup.run(plan, table, namespaces=_composite_ns(("n", "z")))
+    return result, seen
+
+
+def _rd_frames(members: list[pd.Series]) -> list[bytes | None]:
+    return frame_members(members)
+
+
+def _rd_control(values: list[int | None]) -> list[bytes | None]:
+    """The keys the composite builds when n arrives untouched, null-free or not."""
+    _, seen = _rd_run(sup.seed_of("passthrough"), _rd_table(values))
+    return _rd_frames(seen[0])
+
+
+@pytest.mark.parametrize(
+    ("writer", "delivered"),
+    [
+        (sup.seed_of("passthrough"), _RD_VALUES),
+        # A zero-match writer still delivers the pinned double, as it always did.
+        (
+            sup.seed_of("redact", when="f == 9", redact_with=10),
+            [float(_BIG), float(_BIG), 7.0, None],
+        ),
+    ],
+    ids=["passthrough", "zero_match_gate"],
+)
+def test_exact_redesign_untouched_n_keys_exactly(writer: Any, delivered: list[Any]) -> None:
+    result, seen = _rd_run(writer, _rd_table(_RD_VALUES))
+    frames = _rd_frames(seen[0])
+    control = _rd_control([_BIG, _BIG + 1, 7, 99])
+    assert frames[:3] == control[:3]
+    assert frames[0] != frames[1]
+    assert frames[3] != control[3]  # the null member keys on its own marker
+    assert result.outputs["t"].column("n").to_pylist() == delivered
+
+
+def test_exact_redesign_partial_write_keeps_untouched_keys_and_delivers_int64() -> None:
+    writer = sup.seed_of("redact", when="f == 1", redact_with=10)
+    result, seen = _rd_run(writer, _rd_table(_RD_VALUES))
+    frames = _rd_frames(seen[0])
+    control = _rd_control([_BIG, _BIG + 1, 10, 99])
+    assert frames[:3] == control[:3]
+    assert frames[3] != control[3]
+    delivered = result.outputs["t"].column("n")
+    assert delivered.to_pylist() == [_BIG, _BIG + 1, 10, None]
+    assert delivered.type == pa.int64()
+
+
+@pytest.mark.parametrize(
+    ("write", "kind"),
+    [(True, bool), (-1, int)],
+    ids=["bool", "negative"],
+)
+def test_exact_redesign_partial_write_preserves_the_scalar_kind(write: Any, kind: type) -> None:
+    writer = sup.seed_of("redact", when="f == 1", redact_with=write)
+    _, seen = _rd_run(writer, _rd_table(_RD_VALUES))
+    n = next(m for m in seen[0] if m.name == "n")
+    cells = n.tolist()
+    assert type(cells[2]) is kind
+    assert cells[0] == _BIG and cells[1] == _BIG + 1 and type(cells[0]) is int
+    assert pd.isna(cells[3])
+
+
+def test_exact_redesign_fraction_write_delivers_the_pinned_double() -> None:
+    writer = sup.seed_of("redact", when="f == 1", redact_with=0.5)
+    result, seen = _rd_run(writer, _rd_table(_RD_VALUES))
+    n = next(m for m in seen[0] if m.name == "n").tolist()
+    assert n[0] == _BIG and n[1] == _BIG + 1 and n[2] == 0.5 and pd.isna(n[3])
+    delivered = result.outputs["t"].column("n")
+    assert delivered.type == pa.float64()
+    assert delivered.to_pylist() == [float(_BIG), float(_BIG), 0.5, None]
+
+
+def test_exact_redesign_gated_redact_writes_the_new_large_value_and_the_null() -> None:
+    big = 2**53 + 1
+    writer = sup.seed_of("redact", when="f == 1", redact_with=big)
+    flags = [1, 0, 1, 0]
+    _, seen = _rd_run(writer, _rd_table([7, 8, None, 9], flags))
+    cells = next(m for m in seen[0] if m.name == "n").tolist()
+    assert cells[0] == big and cells[1] == 8 and pd.isna(cells[2]) and cells[3] == 9
+
+
+# 7. Exact-int redesign: readers that are not keyed keep the legacy float view ----------------
+
+
+def _rd_formula_run(values: list[Any], arrow_type: pa.DataType) -> list[Any]:
+    """formula str(value) on n, then a composite (n, z) that writes only z."""
+    plan = sup.plan_of(
+        {
+            "n": sup.seed_of("formula", formula="str(value)"),
+            "z": _composite(("n",), [{"column": "z", "provider": "person_first_name"}]),
+        }
+    )
+    table = pa.table({"z": pa.array(["x"] * len(values)), "n": pa.array(values, type=arrow_type)})
+    result = sup.run(plan, table, namespaces=_composite_ns(("n", "z")))
+    return result.outputs["t"].column("n").to_pylist()
+
+
+@pytest.mark.parametrize("arrow_type", [pa.int64(), pa.int32(), pa.uint64()], ids=str)
+def test_exact_redesign_legacy_formula_reader_sees_float_beside_a_null(
+    arrow_type: pa.DataType,
+) -> None:
+    assert _rd_formula_run([7, None], arrow_type) == ["7.0", None]
+
+
+def test_exact_redesign_legacy_formula_reader_sees_int_without_a_null() -> None:
+    assert _rd_formula_run([7, 8], pa.int64()) == ["7", "8"]
+
+
+# Final behaviour of the mixed-write fixture; the pinned one at 6f0fbb1f1 differs per row choice.
+_MIXED_FINAL = ["True", "7", "7", None]
+
+
+def _mixed_job(tmp_path: Any, b_row: int) -> tuple[Any, pa.Table]:
+    ref_a = ws.reference(tmp_path / "ra.parquet", a=["off"], n=[True])
+    ref_b = ws.reference(tmp_path / "rb.parquet", b=["off"], n=[7])
+    plan = sup.plan_of(
+        {
+            "a": ws.joint(ref_a, ["a", "n"], key_by="ka", when="a == 'on'"),
+            "b": ws.joint(ref_b, ["b", "n"], key_by="kb", when="b == 'on'"),
+            "m": _composite(("n",), [{"column": "m", "provider": "person_first_name"}]),
+            "n": sup.seed_of("formula", formula="str(value)"),
+            "ka": sup.seed_of("passthrough"),
+            "kb": sup.seed_of("passthrough"),
+        }
+    )
+    rows = 4
+    table = pa.table(
+        {
+            "a": pa.array(["on", "off", "off", "off"]),
+            "b": pa.array(["off" if i != b_row else "on" for i in range(rows)]),
+            "ka": pa.array(["k"] * rows),
+            "kb": pa.array(["k"] * rows),
+            "m": pa.array(["x"] * rows),
+            "n": pa.array([3, 7, 7, None], type=pa.int64()),
+        }
+    )
+    return plan, table
+
+
+@pytest.mark.parametrize("b_row", [1, 2])
+def test_exact_redesign_legacy_mixed_writes(tmp_path: Any, b_row: int) -> None:
+    plan, table = _mixed_job(tmp_path, b_row)
+    seen: list[pd.Series] = []
+
+    def spy(members: Any) -> Any:
+        seen.extend(m.copy() for m in members if m.name == "n")
+        return frame_members(members)
+
+    with patch.object(_composite_handler, "frame_members", spy):
+        result = sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
+    live = seen[0].tolist()
+    assert type(live[0]) is bool and live[0] is True
+    assert [type(live[i]) for i in (1, 2)] == [int, int] and live[1:3] == [7, 7]
+    assert pd.isna(live[3])
+    assert result.outputs["t"].column("n").to_pylist() == _MIXED_FINAL
+
+
+@pytest.mark.parametrize("matched", [True, False])
+def test_exact_redesign_legacy_homogeneous_write_then_formula(tmp_path: Any, matched: bool) -> None:
+    ref = ws.reference(tmp_path / "r.parquet", a=["off"], n=[7])
+    plan = sup.plan_of(
+        {
+            "a": ws.joint(ref, ["a", "n"], key_by="ka", when="a == 'on'"),
+            "m": _composite(("n",), [{"column": "m", "provider": "person_first_name"}]),
+            "n": sup.seed_of("formula", formula="str(value)"),
+            "ka": sup.seed_of("passthrough"),
+        }
+    )
+    table = pa.table(
+        {
+            "a": pa.array(["on" if matched else "off", "off", "off", "off"]),
+            "ka": pa.array(["k"] * 4),
+            "m": pa.array(["x"] * 4),
+            "n": pa.array([3, 7, 7, None], type=pa.int64()),
+        }
+    )
+    out = sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
+    got = out.outputs["t"].column("n").to_pylist()
+    assert got[1:] == (["7", "7", None] if matched else ["7.0", "7.0", None])

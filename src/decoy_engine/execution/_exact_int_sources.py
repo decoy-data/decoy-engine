@@ -18,6 +18,8 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine.execution._fk_keys import LosslessInts, to_pandas_fk_safe
+from decoy_engine.execution.work_order.rows import positional_frame
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.plan._types import ColumnSeed
 
@@ -26,6 +28,39 @@ if TYPE_CHECKING:
     from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.work_order import WorkOrder
     from decoy_engine.execution.work_order.operations import NodeKey, ResolvedOperation
+
+
+def ingest_table(
+    source: pa.Table,
+    table: str,
+    lossless: LosslessInts,
+    legacy: dict[str, set[str]],
+    dtypes: dict[str, dict[str, Any]],
+) -> tuple[pd.DataFrame, pd.Index]:
+    """`source` as the run's frame (and its kept index), every protected integer column exact.
+
+    The columns only value keying protects that the ordinary conversion made float64 are the
+    table's legacy columns: non-keyed readers and the output still see them as float64."""
+    widened: set[str] = set()
+    frame = to_pandas_fk_safe(
+        source, lossless.for_table(table, source), table_name=table, widened=widened
+    )
+    kept = widened & lossless.keyed_only(table, source)
+    legacy[table] = set(kept)
+    dtypes[table] = {c: frame[c].dtype for c in kept}
+    return positional_frame(frame)
+
+
+def ingest_tables(
+    sources: Mapping[str, pa.Table], lossless: LosslessInts
+) -> tuple[
+    dict[str, tuple[pd.DataFrame, pd.Index]], dict[str, set[str]], dict[str, dict[str, Any]]
+]:
+    """Every source as `ingest_table` converts it, with the legacy columns and dtypes per table."""
+    legacy: dict[str, set[str]] = {}
+    dtypes: dict[str, dict[str, Any]] = {}
+    converted = {t: ingest_table(s, t, lossless, legacy, dtypes) for t, s in sources.items()}
+    return converted, legacy, dtypes
 
 
 def _widened_int_column(source: pa.Table, frame: pd.DataFrame, column: str) -> bool:
@@ -126,6 +161,151 @@ def release_written_output(ctx: StrategyContext, column: str) -> None:
 def release_table(sources: dict[tuple[str, str], pa.ChunkedArray], table: str) -> None:
     for key in [k for k in sources if k[0] == table]:
         del sources[key]
+
+
+def _is_exact_int(value: object) -> bool:
+    """An integer scalar that is not a bool (`True` is an `int` to Python, not to a column)."""
+    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
+
+
+def legacy_view(series: pd.Series[Any]) -> pd.Series[Any]:
+    """The column as the ordinary conversion held it: float64 with NaN for an integer column.
+
+    A column the engine keeps as an exact nullable integer only so value keying can read it still
+    reads as float64 to every other handler, so their output does not change. An object column
+    (a bool or a fraction was written beside the integers) reads its integer cells as floats and
+    keeps the rest, as the float64 column did when it went to object.
+    """
+    dtype = series.dtype
+    if isinstance(dtype, pd.api.extensions.ExtensionDtype) and pd.api.types.is_integer_dtype(dtype):
+        return pd.Series(
+            series.to_numpy(dtype=np.float64, na_value=np.nan), index=series.index, name=series.name
+        )
+    if pd.api.types.is_object_dtype(dtype):
+        cells = [
+            float(v) if _is_exact_int(v) else (np.nan if v is pd.NA or v is None else v)
+            for v in series.tolist()
+        ]
+        return pd.Series(cells, index=series.index, name=series.name, dtype=object).infer_objects()
+    return series
+
+
+def project_legacy(df: pd.DataFrame, columns: Iterable[str]) -> pd.DataFrame:
+    """`df` with the named columns read through `legacy_view`; `df` itself is not changed.
+
+    The projection is for a handler's input only. A column read this way is never written back
+    unless the handler wrote it."""
+    present = [c for c in columns if c in df.columns]
+    if not present:
+        return df
+    view = df.copy(deep=False)
+    for column in present:
+        view[column] = legacy_view(df[column]).array
+    return view
+
+
+def scalar_reads_live(plan: ColumnSeed) -> bool:
+    """Whether a scalar handler keys from the live column, so it reads no legacy projection."""
+    return (plan.strategy == "faker" and plan.deterministic) or (
+        plan.strategy == "hash" and plan.when is None
+    )
+
+
+def exact_cells(ctx: StrategyContext, column: str, values: list[Any]) -> Any:
+    """`values` ready to assign to `column`, integers kept exact when ingest gave it an integer dtype.
+
+    Plain list assignment infers float64 beside a null and rounds an integer above 2**53; the
+    integers go in as an array of the column's own nullable dtype. Anything else (a non-integer
+    cell, an integer that does not fit, a column ingest did not type) is returned as it came."""
+    dtype = (
+        getattr(ctx, "keyed_int_dtypes", {}).get(getattr(ctx, "current_table", ""), {}).get(column)
+    )
+    if dtype is None:
+        return values
+    info = np.iinfo(dtype.numpy_dtype)
+    for v in values:
+        if v is None or v is pd.NA or (isinstance(v, float) and v != v):
+            continue
+        if not _is_exact_int(v) or not int(info.min) <= int(v) <= int(info.max):
+            return values
+    return pd.array([None if _is_na(v) else v for v in values], dtype=dtype)
+
+
+def _is_na(value: object) -> bool:
+    return value is None or value is pd.NA or (isinstance(value, float) and value != value)
+
+
+def legacy_columns(ctx: StrategyContext, table: str) -> set[str]:
+    """The table's columns that still read as their legacy float view (empty on a bare context)."""
+    return getattr(ctx, "legacy_int_columns", {}).get(table, set())
+
+
+class LegacyInput:
+    """One non-keyed handler call's input: `df` with the legacy-view columns read as float64.
+
+    Only what the handler wrote is committed back (`unchanged` tells a projected sibling the
+    handler left alone from one it wrote), so a projected cell never replaces an exact one.
+    """
+
+    def __init__(
+        self, ctx: StrategyContext, table: str, df: pd.DataFrame, plan: ColumnSeed
+    ) -> None:
+        self._ctx = ctx
+        self._table = table
+        reads_live = plan.strategy == "passthrough" or scalar_reads_live(plan)
+        names = set() if reads_live else legacy_columns(ctx, table)
+        self.columns = [c for c in df.columns if c in names]
+        self.view = project_legacy(df, self.columns)
+        self._before = {c: self.view[c] for c in self.columns}
+
+    def unchanged(self, frame: pd.DataFrame, column: str) -> bool:
+        """Whether `column` is a projected column the handler left as it was given."""
+        before = self._before.get(column)
+        if before is None or column not in frame.columns:
+            return False
+        after = frame[column]
+        return bool(after.dtype == before.dtype and after.equals(before))
+
+    def retire(self, column: str) -> None:
+        """The column's value is now what a handler wrote: it reads as its own dtype."""
+        self._ctx.legacy_int_columns.get(self._table, set()).discard(column)
+
+    def commit_whole(self, df: pd.DataFrame, out: pd.DataFrame) -> pd.DataFrame:
+        """`out` from a whole-column call, with every projected column the handler did not
+        write put back to `df`'s exact one. A written one takes the handler's own dtype."""
+        for column in self.columns:
+            if column not in out.columns:
+                continue
+            if self.unchanged(out, column):
+                out[column] = df[column].array
+            else:
+                self.retire(column)
+        return out
+
+
+def retire_on_dtype_change(
+    ctx: StrategyContext, table: str, df: pd.DataFrame, before: Mapping[str, Any]
+) -> None:
+    """Retire a legacy column whose dtype a finalizer changed: its dtype is now its own."""
+    for column, dtype in before.items():
+        if column in df.columns and df[column].dtype != dtype:
+            ctx.legacy_int_columns.get(table, set()).discard(column)
+
+
+def wrote_integers(produced: pd.Series[Any]) -> bool:
+    """Whether a gated write put at least one integer scalar into the column.
+
+    A bool, a float (even `1.0`) and a selection that produced only nulls are not integer writes.
+    The kind is read from the cells before pandas can coerce them."""
+    if pd.api.types.is_bool_dtype(produced.dtype) and not pd.api.types.is_object_dtype(
+        produced.dtype
+    ):
+        return False
+    if pd.api.types.is_integer_dtype(produced.dtype):
+        return bool(produced.notna().any())
+    if produced.dtype != object:
+        return False
+    return any(_is_exact_int(v) for v in produced.tolist())
 
 
 def selected_positions(mask: pd.Series[Any]) -> np.ndarray[Any, Any]:

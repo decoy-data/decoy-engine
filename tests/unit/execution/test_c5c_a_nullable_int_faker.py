@@ -337,7 +337,7 @@ def test_sequential_route_releases_the_references_with_the_table(
     def spy(self: Any, node: Any, *args: Any, **kw: Any) -> Any:
         ctx = args[-1]
         held["ctx"] = ctx
-        seen[node.table] = len(ctx.exact_int_sources)
+        seen[node.table] = len(ctx.legacy_int_columns.get(node.table, ()))
         return orig(self, node, *args, **kw)
 
     monkeypatch.setattr(PandasExecutionAdapter, "_dispatch_mask_node", spy)
@@ -346,7 +346,7 @@ def test_sequential_route_releases_the_references_with_the_table(
     assert seen["parent"] == 1
     # The parent's frame is evicted before the child runs; its buffers go with it.
     assert seen["child"] == 0
-    assert held["ctx"].exact_int_sources == {}
+    assert held["ctx"].legacy_int_columns == {}
 
 
 def test_two_tables_with_the_same_column_name_keep_separate_sources() -> None:
