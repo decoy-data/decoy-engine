@@ -68,7 +68,7 @@ def _assign(frame: Any, values: Any, convert: Any) -> None:
     frame["c"] = values if convert is None else convert(values).array
 
 
-def _check(case: str, frame: Any, values: Any, has_leaf: bool) -> dict[str, Any]:
+def _check(case: str, frame: Any, values: Any, convert: Any) -> dict[str, Any]:
     """Output facts, taken outside the timed region."""
     import numpy as np
     import pandas as pd
@@ -83,8 +83,9 @@ def _check(case: str, frame: Any, values: Any, has_leaf: bool) -> dict[str, Any]
     if case in {"int", "uint", "int_none", "uint_none"}:
         want = BIG if case.startswith("int") else U_BIG
         facts["last_exact"] = (not pd.isna(last)) and int(last) == want
-    if case == "typed_int" and has_leaf:
-        facts["no_copy"] = bool(np.shares_memory(col.to_numpy(), values))
+    if case == "typed_int" and convert is not None:
+        # The leaf must hand back the very buffer it was given (pandas copies on assignment).
+        facts["no_copy"] = bool(np.shares_memory(convert(values).to_numpy(), values))
     return facts
 
 
@@ -97,10 +98,11 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
     path = str(Path(decoy_engine.__file__).resolve())
     if not path.startswith(str(Path(checkout).resolve())):
         raise SystemExit("worker imported decoy_engine from outside its checkout")
+    convert: Any = None
     try:
         from decoy_engine.internal.exact_values import frame_values as convert
     except ImportError:
-        convert = None
+        pass
     if stage == "derived":
         return _derived_worker(rows, path, convert)
     values = _values(case, rows)
@@ -111,7 +113,7 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
         start = time.perf_counter()
         _assign(frame, values, convert)
         times.append(time.perf_counter() - start)
-    return {"path": path, "seconds": times[-1], **_check(case, frame, values, convert is not None)}
+    return {"path": path, "seconds": times[-1], **_check(case, frame, values, convert)}
 
 
 def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
@@ -139,7 +141,7 @@ def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
         coherent_with=(),
     )
     table_seed = TableSeed(per_column=(("c", seed),), per_group=())
-    plan = SimpleNamespace(
+    plan: Any = SimpleNamespace(
         seed_envelope=SeedEnvelope(job_seed=b"\xca\xfe" * 4, per_table=(("t", table_seed),))
     )
     a = [None if i % 1000 == 999 else i for i in range(rows)]

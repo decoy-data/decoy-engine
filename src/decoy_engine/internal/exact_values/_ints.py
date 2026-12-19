@@ -65,8 +65,12 @@ def missing_mask(cells: np.ndarray) -> np.ndarray:
     return np.asarray(pd.isna(cells), dtype=bool)
 
 
-def object_cells(values: Sequence[object]) -> np.ndarray:
-    """A one-dimensional object array of scalar cells (never nested; callers classify first)."""
+def object_cells(values: Sequence[object] | np.ndarray) -> np.ndarray:
+    """A one-dimensional object array of scalar cells (never nested; callers classify first).
+
+    An object array passes through as it is."""
+    if isinstance(values, np.ndarray):
+        return values
     cells = np.empty(len(values), dtype=object)
     cells[:] = list(values)
     return cells
@@ -122,7 +126,7 @@ def inexact_object_cells(values: Sequence[object] | np.ndarray) -> bool:
     kind = infer_dtype(values, skipna=True)
     if kind not in {"integer", "mixed-integer-float"}:
         return False
-    cells = values if isinstance(values, np.ndarray) else object_cells(values)
+    cells = object_cells(values)
     ints = [
         int(v)
         for v in cells[~missing_mask(cells)]

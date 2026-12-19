@@ -76,7 +76,7 @@ def _exact_series(
 
 
 def _floats_hold_every_int(cells: Sequence[Any] | np.ndarray) -> bool:
-    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    arr = object_cells(cells)
     return all(
         float_exact(int(v))
         for v in arr[~missing_mask(arr)]
@@ -92,7 +92,7 @@ def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) ->
             return pd.Series(np.asarray(cells, dtype=width), index=index, name=name)
         except (TypeError, ValueError, OverflowError):
             continue
-    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    arr = object_cells(cells)
     mask = missing_mask(arr)
     kept = arr[~mask]
     if not len(kept):
@@ -116,7 +116,7 @@ def _declared_series(
         return exact if exact is not None else pd.Series(cells, index=index, name=name)
     if kind not in {"integer", "empty"}:
         raise NotRepresentableError("cells are not integers for the declared type") from None
-    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    arr = object_cells(cells)
     mask = missing_mask(arr)
     kept = arr[~mask]
     info = np.iinfo(np.dtype(str(declared)))
