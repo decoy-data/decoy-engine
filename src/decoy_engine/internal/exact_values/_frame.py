@@ -137,3 +137,36 @@ def _declared_series(
     if len(kept) and (int(min(kept)) < info.min or int(max(kept)) > info.max):
         raise NotRepresentableError("integer outside the declared range") from None
     return pd.Series(nullable_int_array(arr, mask, str(declared)), index=index, name=name)
+
+
+_INT, _FLOAT, _STR, _NONE, _OTHER = 1, 2, 4, 8, 16
+_KIND: dict[type, int] = {int: _INT, float: _FLOAT, str: _STR, type(None): _NONE}
+
+
+class CellColumn:
+    """Original cells collected one at a time, classified as they arrive.
+
+    A producer that already loops over rows (the derived handler) appends each result here, so the
+    column kind is known when the loop ends and no second pass over the cells is needed. Only the
+    exact Python types `int`, `float`, `str` and `None` are classified (a bool or a NumPy scalar
+    counts as other); `series()` then builds directly for an all-int, all-float or all-text
+    column and hands every other mix to `frame_values`, which owns every range and exactness rule.
+    """
+
+    def __init__(self) -> None:
+        self._cells: list[Any] = []
+        self._seen = 0
+
+    def append(self, value: Any) -> None:
+        self._seen |= _KIND.get(type(value), _OTHER)
+        self._cells.append(value)
+
+    def series(self) -> pd.Series:
+        cells, seen = self._cells, self._seen
+        if seen == _INT:
+            return _integer_series(cells, None, None)
+        if seen == _STR:
+            return pd.Series(np.array(cells, dtype=object), copy=False)
+        if seen == _FLOAT:
+            return pd.Series(np.asarray(cells, dtype=np.float64), copy=False)
+        return frame_values(cells)

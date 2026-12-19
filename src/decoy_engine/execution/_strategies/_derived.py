@@ -48,7 +48,7 @@ from decoy_engine.execution._adapter import StrategyContext, StrategyOption, pro
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.expressions import column_refs
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.internal.exact_values import frame_values
+from decoy_engine.internal.exact_values import CellColumn
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
@@ -120,7 +120,7 @@ class DerivedStrategyHandler:
                 ),
             )
 
-        out: list[object] = []
+        out = CellColumn()
         failure: str | None = None
         # A frame projected to zero columns iterates zero rows, so a constant expression
         # gets one empty tuple per row instead.
@@ -145,5 +145,5 @@ class DerivedStrategyHandler:
 
         # The first step from original cells to a frame column: pandas would infer a float for
         # an integer beside a missing value. The array assigns by position, whatever the labels.
-        df[column] = frame_values(out).array
+        df[column] = out.series().array
         return df, []

@@ -14,6 +14,7 @@ import pytest
 
 from decoy_engine.internal import exact_values
 from decoy_engine.internal.exact_values import (
+    CellColumn,
     IntRangeError,
     NotRepresentableError,
     exact_int_array,
@@ -207,8 +208,66 @@ class TestExactIntArray:
         assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 
+def _collected(values: list[Any]) -> pd.Series:
+    column = CellColumn()
+    for v in values:
+        column.append(v)
+    return column.series()
+
+
+class TestCellColumn:
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [1, BIG, 3],
+            [2**63 + 5, 1],
+            [-1, U64_MAX],
+            [BIG, None],
+            [1.5, 2.5],
+            [1.5, None],
+            ["a", "b"],
+            ["a", None],
+            [BIG, 0.5],
+            [3, 0.5, None],
+            [True, False],
+            [True, 2],
+            [np.uint64(U64_MAX), None],
+            [[1], [2]],
+            [None, None],
+            [],
+        ],
+    )
+    def test_same_column_as_frame_values(self, values: list[Any]) -> None:
+        got, want = _collected(values), frame_values(values)
+        assert got.dtype == want.dtype
+        assert got.astype(object).tolist() == want.astype(object).tolist() or got.isna().equals(
+            want.isna()
+        )
+        assert [type(v) for v in got.astype(object)] == [type(v) for v in want.astype(object)]
+
+    @pytest.mark.parametrize("values", [[1, BIG], ["a", "b"], [1.5, 2.5]])
+    def test_a_single_kind_column_is_not_scanned_again(
+        self, values: list[Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*_a: Any, **_k: Any) -> str:
+            raise AssertionError("cells were classified a second time")
+
+        from decoy_engine.internal.exact_values import _frame
+
+        monkeypatch.setattr(_frame, "infer_dtype", boom)
+        assert len(_collected(values)) == 2
+
+    def test_out_of_domain_ints_keep_their_cells(self) -> None:
+        out = _collected([-1, U64_MAX])
+        assert out.dtype == object and out.tolist() == [-1, U64_MAX]
+
+    def test_inexact_mixture_keeps_its_cells(self) -> None:
+        assert _collected([BIG, 0.5]).tolist() == [BIG, 0.5]
+
+
 def test_public_surface() -> None:
     assert set(exact_values.__all__) == {
+        "CellColumn",
         "IntRangeError",
         "NotRepresentableError",
         "exact_int_array",
