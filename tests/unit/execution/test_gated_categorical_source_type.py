@@ -126,6 +126,8 @@ def test_a_large_string_source_runs_whole_frame_like_a_string_source(
     tmp_path: Path, when: str
 ) -> None:
     labels = ["X", "Y", "Z"]
+    (tmp_path / "s").mkdir()
+    (tmp_path / "l").mkdir()
     narrow = _run(tmp_path / "s", pa.string(), ["picked", MARKER], labels, when)
     wide = _run(tmp_path / "l", pa.large_string(), ["picked", MARKER], labels, when)
     assert wide.column("c").cast(pa.string()).to_pylist() == narrow.column("c").to_pylist()
