@@ -265,6 +265,22 @@ def _wide_text(series: pd.Series) -> pa.Array | pa.ChunkedArray | None:
     return None
 
 
+def finalize_gated_text(df: pd.DataFrame, column: str) -> None:
+    """Rewrite a gated text categorical's column in place as the `gated_text_column` result,
+    stored as an Arrow-backed pandas column, so its pandas dtype and schema metadata are the
+    same whichever route finished the gate. A column that holds no text is left as it is.
+
+    The oracle gate calls this through `finalize_gated`, and the unified-slice reconstruction
+    calls it after it replays the gate, so the two cannot disagree on the column."""
+    wide = _wide_text(df[column])
+    if wide is not None:
+        df[column] = pd.Series(
+            pd.arrays.ArrowExtensionArray(gated_text_column(wide)),
+            index=df.index,
+            name=column,
+        )
+
+
 def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
     """`picks` as a column value for the frame, typed from the label kind, never inferred.
 
@@ -376,15 +392,8 @@ class CategoricalStrategyHandler:
         if df[column].isna().all():
             df[column] = labels_column([None] * len(df), categories)
             return df
-        if category_label_kind(categories) != "str":
-            return df
-        wide = _wide_text(df[column])
-        if wide is not None:
-            df[column] = pd.Series(
-                pd.arrays.ArrowExtensionArray(gated_text_column(wide)),
-                index=df.index,
-                name=column,
-            )
+        if category_label_kind(categories) == "str":
+            finalize_gated_text(df, column)
         return df
 
     def run(
