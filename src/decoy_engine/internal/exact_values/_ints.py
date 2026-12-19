@@ -9,18 +9,21 @@ reason token; a value never reaches one.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import pandas as pd
 from pandas.api.types import infer_dtype
+
+from decoy_engine._safe_text import SafeText
+from decoy_engine.errors import DecoyError
 
 INT64_MIN: Final = -(2**63)
 INT64_MAX: Final = 2**63 - 1
 UINT64_MAX: Final = 2**64 - 1
 
 
-class NotRepresentableError(ValueError):
+class NotRepresentableError(DecoyError, ValueError):
     """The cells cannot be built as the asked type. The message is fixed text, never a cell."""
 
 
@@ -64,16 +67,22 @@ def object_cells(values: Sequence[object] | np.ndarray) -> np.ndarray:
     return cells
 
 
+def _astype_or_none(data: np.ndarray, dtype: np.dtype[Any]) -> np.ndarray | None:
+    try:
+        return data.astype(dtype)
+    except OverflowError:
+        return None
+
+
 def nullable_int_array(
     cells: np.ndarray, mask: np.ndarray, domain: str
 ) -> pd.api.extensions.ExtensionArray:
     """The nullable array of `domain` ("int8" ... "uint64") from original cells and a mask."""
     data = cells.copy()
     data[mask] = 0
-    try:
-        built = data.astype(np.dtype(domain))
-    except OverflowError:
-        raise NotRepresentableError("integer outside the declared range") from None
+    built = _astype_or_none(data, np.dtype(domain))
+    if built is None:
+        raise NotRepresentableError(SafeText.const("integer outside the declared range"))
     return pd.arrays.IntegerArray(built, mask)
 
 

@@ -10,6 +10,7 @@ import dataclasses
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -111,3 +112,56 @@ def test_at30_another_nullable_integer_dtype_keeps_its_type_through_an_identity(
     out = run_handler(frame)
     assert str(out["d"].dtype) == want
     assert out["d"].tolist() == [7, 8]
+
+
+# NumPy scalars never reach the evaluator, the bounds or the functions: one conversion, in the row reader
+
+
+def _cells(frame: pd.DataFrame, column: str) -> list[Any]:
+    return [None if pd.isna(v) else int(v) for v in frame[column].astype(object)]
+
+
+def _run_expression(
+    frame: pd.DataFrame, expression: str, bounds: dict[str, float] | None = None
+) -> pd.DataFrame:
+    cfg: tuple[tuple[str, Any], ...] = (("expression", expression),)
+    if bounds is not None:
+        cfg += (("bounds", bounds),)
+    seed = dataclasses.replace(ws.derived(expression), provider_config=cfg)
+    out, _ = _derived.DerivedStrategyHandler().run(
+        frame,
+        "d",
+        seed,
+        SimpleNamespace(current_table="t"),  # type: ignore[arg-type]
+    )
+    return out
+
+
+def test_a_bound_that_is_exact_as_a_float_clips_the_adjacent_unsigned_value() -> None:
+    frame = pd.DataFrame({"c": pd.array([2**63 + 5, None, 2**63 + 5], dtype="UInt64")})
+    out = _run_expression(frame, "c", {"max": 2.0**63})
+    assert _cells(out, "d") == [2**63, None, 2**63]
+
+
+def test_unsigned_subtraction_goes_below_zero_instead_of_wrapping() -> None:
+    frame = pd.DataFrame({"c": pd.array([2**63 + 5, None, 2**63 + 5], dtype="UInt64")})
+    out = _run_expression(frame, "c - 9223372036854775814")
+    assert _cells(out, "d") == [-1, None, -1]
+
+
+def test_slice_takes_a_nullable_unsigned_index() -> None:
+    frame = pd.DataFrame({"c": pd.array([1, None, 2], dtype="UInt64")})
+    out = _run_expression(frame, 'slice("abc", c)')
+    assert out["d"].tolist() == ["bc", None, "c"]
+
+
+def test_no_numpy_scalar_leaves_the_row_reader() -> None:
+    frame = pd.DataFrame(
+        {
+            "u": pd.array([1, None], dtype="UInt64"),
+            "i": pd.array([1, None], dtype="Int32"),
+            "n": pd.Series([1, 2], dtype="int16"),
+        }
+    )
+    for row in _derived._row_cells(frame, ["u", "i", "n"]):
+        assert not any(isinstance(v, np.generic) for v in row)

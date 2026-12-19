@@ -40,6 +40,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -48,24 +49,32 @@ from decoy_engine.execution._adapter import StrategyContext, StrategyOption, pro
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.expressions import column_refs
 from decoy_engine.generation.pool._events import QualityWarning
-from decoy_engine.internal.exact_values import CellColumn, column_array
+from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
-_PYTHON_SCALAR_DTYPES = (pd.Int64Dtype(), pd.BooleanDtype())
-
 
 def _row_cells(df: pd.DataFrame, refs: list[str]) -> Iterator[tuple[Any, ...]]:
-    """One tuple of the referenced cells per row. An Int64 or boolean column (the dtypes the
-    engine writes for an integer or boolean literal) gives NumPy scalars, and the expression
-    evaluator is written for Python ones, so only those columns convert. Every other dtype keeps
-    its cells, and with them its output type. Missing cells pass through unchanged."""
+    """One tuple of the referenced cells per row, as plain Python values.
+
+    The expression evaluator, the bounds and the functions are written for Python scalars, and
+    a NumPy integer would wrap or round where a Python one does not. So every NumPy scalar
+    (the cells of a nullable integer or boolean column) becomes its Python value here, once.
+    Missing cells pass through unchanged."""
     frame = df[refs]
-    convert = [dt in _PYTHON_SCALAR_DTYPES for dt in frame.dtypes]
     for row in frame.itertuples(index=False, name=None):
-        yield tuple(
-            v.item() if conv and v is not pd.NA else v for v, conv in zip(row, convert, strict=True)
-        )
+        yield tuple(v.item() if isinstance(v, np.generic) else v for v in row)
+
+
+def _source_width(df: pd.DataFrame, refs: list[str], expression: str) -> Any:
+    """The integer dtype of the column when the expression is that bare column, else None."""
+    ref = expression.strip()
+    if len(refs) != 1 or ref != refs[0]:
+        return None
+    dtype = df[ref].dtype
+    if pd.api.types.is_integer_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype):
+        return getattr(dtype, "numpy_dtype", dtype)
+    return None
 
 
 class DerivedStrategyHandler:
@@ -133,5 +142,5 @@ class DerivedStrategyHandler:
 
         # The first step from original cells to a frame column: pandas would infer a float for
         # an integer beside a missing value. The array assigns by position, whatever the labels.
-        df[column] = column_array(out.series())
+        df[column] = produced_array(out, width=_source_width(df, refs, config.compiled.source))
         return df, []

@@ -15,6 +15,7 @@ import pandas as pd
 import pyarrow as pa
 from pandas.api.types import infer_dtype, is_object_dtype
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.internal.exact_values._ints import (
     IntRangeError,
     NotRepresentableError,
@@ -138,13 +139,15 @@ def _declared_series(
         exact = _exact_series(cells, None, index, name)
         return exact if exact is not None else pd.Series(cells, index=index, name=name)
     if kind not in {"integer", "empty"}:
-        raise NotRepresentableError("cells are not integers for the declared type") from None
+        raise NotRepresentableError(
+            SafeText.const("cells are not integers for the declared type")
+        ) from None
     arr = object_cells(cells)
     mask = missing_mask(arr)
     kept = arr[~mask]
     info = np.iinfo(np.dtype(str(declared)))
     if len(kept) and (int(min(kept)) < info.min or int(max(kept)) > info.max):
-        raise NotRepresentableError("integer outside the declared range") from None
+        raise NotRepresentableError(SafeText.const("integer outside the declared range")) from None
     return pd.Series(nullable_int_array(arr, mask, str(declared)), index=index, name=name)
 
 
@@ -179,6 +182,46 @@ class CellColumn:
         if seen == _FLOAT:
             return pd.Series(np.asarray(cells, dtype=np.float64), copy=False)
         return frame_values(cells)
+
+
+def keep_width(series: pd.Series, dtype: Any) -> pd.Series:
+    """`series` (integers built from Python ints) narrowed to the integer `dtype` of its source column.
+
+    The width comes from the column's declared type, never from a scalar's type. A null-free
+    result is the NumPy dtype, a result with missing cells the nullable array. A series that is
+    not integer, or holds a value outside `dtype`, comes back unchanged."""
+    target = np.dtype(dtype)
+    if target.kind not in "iu" or not pd.api.types.is_integer_dtype(series.dtype):
+        return series
+    mask = series.isna().to_numpy()
+    kept = series[~mask]
+    info = np.iinfo(target)
+    if len(kept) and (int(kept.min()) < info.min or int(kept.max()) > info.max):
+        return series
+    data = series.fillna(0).to_numpy(dtype=target)
+    built = pd.arrays.IntegerArray(data, mask) if mask.any() else data
+    return pd.Series(built, index=series.index, name=series.name)
+
+
+def produced_array(
+    values: CellColumn | pd.Series | np.ndarray, *, width: Any = None
+) -> np.ndarray | pd.api.extensions.ExtensionArray:
+    """The checked entry point for a producer: the array to assign to a frame column.
+
+    Takes a `CellColumn` (cells classified as the producer's loop made them) or an already typed
+    buffer. A raw list or an object buffer is refused, because only the collector knows how to
+    keep every integer exact; a producer that builds one hands the cells to a `CellColumn`.
+    `width` is the integer dtype of a source column the result copies.
+    """
+    if isinstance(values, CellColumn):
+        series = values.series()
+    elif isinstance(values, (pd.Series, np.ndarray)) and not _is_cells(values):
+        series = frame_values(values)
+    else:
+        raise TypeError("a producer hands over a CellColumn or a typed buffer, not raw cells")
+    if width is not None:
+        series = keep_width(series, width)
+    return column_array(series)
 
 
 def column_array(series: pd.Series) -> np.ndarray | pd.api.extensions.ExtensionArray:

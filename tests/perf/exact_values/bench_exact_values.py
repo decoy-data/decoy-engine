@@ -266,7 +266,11 @@ def _controller(args: argparse.Namespace) -> int:
             failures.append(f"{case}: control output differs from the baseline")
         if cand_o.get("no_copy") is False:
             failures.append(f"{case}: a typed buffer was copied")
-        if budget is not None and median > budget:
+        if args.stage == "primitive":
+            # A raw list is not a producer path any more (`produced_array` refuses it), so its
+            # timing is reported and the budgets stay on `collected` and `derived`.
+            print(f"[{case}] raw-list timing is report-only")
+        elif budget is not None and median > budget:
             failures.append(f"{case}: median ratio {median:.3f} is over {budget}")
     for line in failures:
         print("FAIL", line)

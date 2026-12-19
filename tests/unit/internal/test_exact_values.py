@@ -293,4 +293,6 @@ def test_public_surface() -> None:
         "exact_int_array",
         "frame_values",
         "inexact_object_cells",
+        "keep_width",
+        "produced_array",
     }
