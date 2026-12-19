@@ -11,6 +11,7 @@ import importlib
 from collections.abc import Iterable, Mapping
 from typing import Any, Final, Literal, get_args
 
+import numpy as np
 import pyarrow as pa
 
 # Typed as Any: the compute kernels are registered at runtime, so stubs miss them.
@@ -94,3 +95,54 @@ def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> l
     schema = source if isinstance(source, pa.Schema) else source.schema
     fields = {f.name: f.type for f in schema}
     return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
+
+
+def list_values(array: pa.Array) -> tuple[pa.Array, np.ndarray[Any, np.dtype[np.int64]]]:
+    """A list-like array's leaf values and each row's offsets into them, both for this slice only.
+
+    A map gives its items, since the keys are read from pyarrow's own cell. The values under a null
+    row are kept, so every row's range is `offsets[i]:offsets[i + 1]` whatever its validity."""
+    if pa.types.is_fixed_size_list(array.type):
+        size = array.type.list_size
+        values = array.values.slice(array.offset * size, len(array) * size)
+        return values, np.arange(len(array) + 1, dtype=np.int64) * size
+    offsets = np.asarray(array.offsets, dtype=np.int64)
+    child = array.items if pa.types.is_map(array.type) else array.values
+    return child.slice(int(offsets[0]), int(offsets[-1] - offsets[0])), offsets - offsets[0]
+
+
+def _list_like(arrow_type: pa.DataType) -> bool:
+    return (
+        pa.types.is_list(arrow_type)
+        or pa.types.is_large_list(arrow_type)
+        or pa.types.is_fixed_size_list(arrow_type)
+        or pa.types.is_map(arrow_type)
+    )
+
+
+def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
+    """True when `array` holds a null integer leaf under a list, which `to_pandas` reads as float.
+
+    Reads `null_count` of the leaf arrays only, never a value. A leaf with no list above it is
+    left alone: pyarrow reads a struct's integer field as a Python int or None."""
+    arrow_type = array.type
+    if pa.types.is_integer(arrow_type):
+        return in_list and array.null_count > 0
+    if _list_like(arrow_type):
+        return needs_exact_nested(list_values(array)[0], in_list=True)
+    if pa.types.is_struct(arrow_type):
+        return any(needs_exact_nested(child, in_list=in_list) for child in array.flatten())
+    return False
+
+
+def exact_nested_int_targets(table: pa.Table) -> list[str]:
+    """The columns `table_to_pandas_exact_ints` rereads for nested integers.
+
+    A list-like or struct column with an integer leaf under a list and a null in that leaf. Every
+    such column is wrong in the default read, whatever consumes it, so this is not tied to the
+    lossless set."""
+    return [
+        field.name
+        for field in table.schema
+        if any(needs_exact_nested(chunk) for chunk in table.column(field.name).chunks)
+    ]

@@ -24,6 +24,7 @@ from decoy_engine.internal.exact_values._ints import (
     exact_int_array,
     inexact_object_cells,
 )
+from decoy_engine.internal.exact_values._nested import exact_nested_cells
 from decoy_engine.internal.exact_values._scalars import (
     BoundSyntaxError,
     Float32Text,
@@ -55,6 +56,7 @@ __all__ = [
     "evaluator_scalar",
     "exact_bound",
     "exact_int_array",
+    "exact_nested_cells",
     "float_edge",
     "frame_values",
     "generated_column",

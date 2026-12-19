@@ -26,11 +26,13 @@ from decoy_engine.internal.arrow_widening import (
     WIDENABLE,
     WidenedTypeName,
     exact_int_targets,
+    exact_nested_int_targets,
     is_widenable,
     widen_array,
     widen_columns,
     widens_exactly,
 )
+from decoy_engine.internal.exact_values import exact_nested_cells
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -525,6 +527,8 @@ def table_to_pandas_exact_ints(
         # `.array` carries no index, so the assignment is positional even when `df` has a
         # non-default index.
         df[col] = series.array
+    for col in exact_nested_int_targets(table):
+        df[col] = exact_nested_cells(table.column(col))
     return df
 
 
