@@ -153,18 +153,18 @@ def _validate_fit_params(*, epsilon: float, delta: float, numeric_bins: int) -> 
     except (TypeError, ValueError) as exc:
         raise DpError(
             code=reasons.quality.DP_EPSILON_INVALID,
-            message=f"epsilon must be a number; got {epsilon!r}.",
+            message="epsilon must be a number.",
         ) from exc
     if not math.isfinite(epsilon) or epsilon <= 0:
         raise DpError(
             code=reasons.quality.DP_EPSILON_INVALID,
-            message=f"epsilon must be a finite float > 0; got {epsilon!r}.",
+            message="epsilon must be a finite float > 0.",
         )
     try:
         delta = float(delta)
     except (TypeError, ValueError) as exc:
         raise DpError(
-            code=reasons.quality.DP_DELTA_INVALID, message=f"delta must be a number; got {delta!r}."
+            code=reasons.quality.DP_DELTA_INVALID, message="delta must be a number."
         ) from exc
     # Settled (guide section 9.10 item 2): delta=0 is rejected even for a
     # numeric-only fit. Uniformity across fits wins over the marginally
@@ -173,7 +173,7 @@ def _validate_fit_params(*, epsilon: float, delta: float, numeric_bins: int) -> 
         raise DpError(
             code=reasons.quality.DP_DELTA_INVALID,
             message=(
-                f"delta must be a finite float in (0, 1); got {delta!r}. delta=0 is "
+                "delta must be a finite float in (0, 1). delta=0 is "
                 "rejected even for an all-numeric fit (uniformity across fits), and "
                 "delta>=1 is not a meaningful failure probability."
             ),
@@ -185,7 +185,7 @@ def _validate_fit_params(*, epsilon: float, delta: float, numeric_bins: int) -> 
     ):
         raise DpError(
             code=reasons.quality.DP_NUMERIC_BINS_INVALID,
-            message=f"numeric_bins must be an int from 2 to {MAX_NUMERIC_BINS}; got {numeric_bins!r}.",
+            message=f"numeric_bins must be an int from 2 to {MAX_NUMERIC_BINS}.",
         )
 
 

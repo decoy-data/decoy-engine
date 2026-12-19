@@ -9,6 +9,11 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+### Fixed
+
+- a failed `filter` or `derive` expression, or a `filter` that does not return booleans, now raises `TransformError` with fixed text and no expression, so a literal such as an email or a URL password is never in the message or `args`
+- `check_dp_fit_request` and `fit_dp_snapshot` refusals for `carrier`, `kind`, `epsilon`, `delta` and `numeric_bins` state the expected type or the allowed choices and no longer quote the rejected value
+
 ## [0.28.18] - 2026-12-18
 
 ### Breaking for consumers

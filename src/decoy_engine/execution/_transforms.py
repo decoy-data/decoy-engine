@@ -94,13 +94,31 @@ def _eval_clamped(df: pd.DataFrame, expression: str, *, label: str) -> object:
     return result
 
 
+# Reasons whose raise site holds a customer expression. An expression embeds literal data
+# values, so these codes carry a fixed text from this table and never the caller's message.
+_EXPRESSION_REFUSALS: dict[str, str] = {
+    reasons.runtime.FILTER_EXPRESSION_ERROR: "filter expression failed to evaluate",
+    reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN: (
+        "filter expression did not yield a boolean Series"
+    ),
+    reasons.runtime.DERIVE_EXPRESSION_ERROR: "derive expression failed to evaluate",
+}
+
+
 class TransformError(DecoyError):
     """Raised by apply_transforms when an op references missing columns or
     would overwrite an existing one. Carries ``code`` so the platform's
     failed-path classifier can route it to the right manifest section.
+
+    A code in ``_EXPRESSION_REFUSALS`` never stores the supplied message: the text is the fixed
+    one for that reason, plus the derive target column (a config name) when ``column`` is given.
+    A new raise site for an expression failure cannot put the expression into the exception.
     """
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, column: str | None = None) -> None:
+        fixed = _EXPRESSION_REFUSALS.get(code)
+        if fixed is not None:
+            message = fixed if column is None else f"{fixed} for column {column!r}"
         self.code = code
         self.message = message
         super().__init__(message)
@@ -239,8 +257,8 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     except Exception as exc:
         raise TransformError(
             code=reasons.runtime.FILTER_EXPRESSION_ERROR,
-            message=f"filter expression {op.expression!r} failed: {type(exc).__name__}",
-        ) from exc
+            message=f"filter expression failed: {type(exc).__name__}",
+        ) from None
     # QA-10 F8 (2026-06-01): accept pandas nullable BooleanDtype too.
     # The pre-fix equality check `mask.dtype != bool` rejected
     # `pd.BooleanDtype()` which arises naturally from numexpr eval over
@@ -251,10 +269,7 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
         raise TransformError(
             code=reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN,
-            message=(
-                f"filter expression {op.expression!r} did not yield a boolean Series "
-                f"(got {type(mask).__name__})"
-            ),
+            message=f"filter expression did not yield a boolean Series (got {type(mask).__name__})",
         )
     return df[mask]
 
@@ -346,11 +361,9 @@ def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
     except Exception as exc:
         raise TransformError(
             code=reasons.runtime.DERIVE_EXPRESSION_ERROR,
-            message=(
-                f"derive expression {op.expression!r} for column {op.column!r} failed: "
-                f"{type(exc).__name__}"
-            ),
-        ) from exc
+            message=f"derive expression failed: {type(exc).__name__}",
+            column=op.column,
+        ) from None
     # Q21 fix: df.assign() avoids the df.copy() full materialization; pandas
     # internally shares column references for unmodified columns. At 1M rows
     # x 50 columns this is ~200-400 MB savings per derive op.

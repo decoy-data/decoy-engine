@@ -1774,7 +1774,7 @@ def test_dp_numeric_bins_has_the_shared_ceiling() -> None:
         with pytest.raises(DpError) as exc:
             _validate_fit_params(epsilon=1.0, delta=1e-6, numeric_bins=bad)
         assert exc.value.code == "dp_numeric_bins_invalid"
-    assert str(exc.value).endswith(f"from 2 to {MAX_NUMERIC_BINS}; got 1.")
+    assert str(exc.value).endswith(f"from 2 to {MAX_NUMERIC_BINS}.")
     with pytest.raises(DpError) as over:
         _validate_fit_params(epsilon=1.0, delta=1e-6, numeric_bins=1001)
-    assert str(over.value).endswith("from 2 to 1000; got 1001.")
+    assert str(over.value).endswith("from 2 to 1000.")

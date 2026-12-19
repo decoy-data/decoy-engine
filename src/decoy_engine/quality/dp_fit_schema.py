@@ -85,8 +85,7 @@ def parse_column_schema(
             raise CarrierError(
                 code=reasons.quality.DP_CARRIER_UNKNOWN,
                 message=(
-                    f"column {name!r}: unknown carrier {carrier!r}, expected one of "
-                    "('number', 'flag', 'text')"
+                    f"column {name!r}: unknown carrier, expected one of ('number', 'flag', 'text')"
                 ),
             )
         kind = spec.get("kind")
@@ -95,8 +94,7 @@ def parse_column_schema(
                 raise CarrierError(
                     code=reasons.quality.DP_KIND_UNKNOWN,
                     message=(
-                        f"column {name!r}: unknown kind {kind!r}, expected one of "
-                        f"{tuple(_KIND_TO_CARRIERS)}"
+                        f"column {name!r}: unknown kind, expected one of {tuple(_KIND_TO_CARRIERS)}"
                     ),
                 )
             allowed = _KIND_TO_CARRIERS[kind]
@@ -104,7 +102,7 @@ def parse_column_schema(
                 raise CarrierError(
                     code=reasons.quality.DP_KIND_CARRIER_MISMATCH,
                     message=(
-                        f"column {name!r}: kind {kind!r} does not allow carrier {carrier!r} "
+                        f"column {name!r}: kind {kind} does not allow carrier {carrier} "
                         f"(allowed: {allowed})"
                     ),
                 )
