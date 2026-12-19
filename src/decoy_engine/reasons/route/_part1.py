@@ -289,7 +289,7 @@ NONFK_FULL_FRAME_UNVERIFIED = _d(
 FK_SEQUENTIAL_FIT_UNVERIFIED = _d(
     "fk_sequential_fit_unverified",
     "The sequential route's memory fit could not be proven; the job runs.",
-    since=UNRELEASED,
+    since="1.45.0",
 )
 _d = _catalog.route("decoy_engine.execution.physical._reasons")
 NO_RELATIONSHIPS = _d("no_relationships", "No relationships.")

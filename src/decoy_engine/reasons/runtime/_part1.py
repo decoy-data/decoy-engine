@@ -517,7 +517,7 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
 MASKED_OUTPUT_NOT_CONVERTIBLE = _d(
     "masked_output_not_convertible",
     "A masked column held values that no single Arrow type can store together.",
-    since=UNRELEASED,
+    since="1.45.0",
 )
 
 # A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
@@ -528,7 +528,7 @@ FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
     "A linked job would hold more memory than this machine can give it on the sequential route.",
     phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
     retry=RetryClass.ENVIRONMENT_REPAIR,
-    since=UNRELEASED,
+    since="1.45.0",
 )
 
 _d = _catalog.runtime("GenerationError")

@@ -32,6 +32,38 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.18", "A `when:`-gated `faker` (`random_int_range`) or `formula` ov"): (
+        "a 0.28.17 job in this case already failed with a raw ArrowInvalid; it now fails with a coded "
+        "refusal that names no value. The gated numeric mixes that used to be written are in the new Breaking bullet"
+    ),
+    ("0.28.18", "New reason `runtime/masked_output_not_convertible` (registry"): (
+        "a new reason code; it replaces a raw ArrowInvalid on a masked column no Arrow type can hold, "
+        "so a job that ran in 0.28.17 still runs"
+    ),
+    ("0.28.18", "`decoy_engine.publication.measure_checkpoint(fd, name)` meas"): (
+        "a new function; the ValueError applies only to the new call, so no existing call changes"
+    ),
+    ("0.28.18", "A masking `faker` rule is value-keyed in every cardinality m"): (
+        "the Breaking bullets on the output change, on `deterministic: false` and `from_profile: true`, on the mask secret outside composite groups, the scale-mode failures and the changed output of successful runs, the categories list, on the profiled overflow error, on the categorical labels, gated source and chunked predicate refusals, and on the forced out-of-core refusal cover it"
+    ),
+    ("0.28.18", "An out-of-core `categorical` now admits only string, large_s"): (
+        "the Breaking bullets on the forced out-of-core categorical refusal and on the all-null or empty column label type cover it; the automatic route falls back"
+    ),
+    ("0.28.18", "A linked job that `decoy run` would read whole for the seque"): (
+        "the Breaking bullet on `runtime/fk_sequential_capacity_exceeded` (exit 5) covers the refusal, which is new since 0.28.17; this entry only moves the check before the read; a job that fits is unchanged"
+    ),
+    ("0.28.18", "A Parquet file with a repeated top-level column name is refu"): (
+        "the Breaking bullet on a PyArrow 26 projection of unique columns from a file with a repeated column name covers the one read that worked before and now fails; the rest is equal refusal text, as `ArrowInvalid` under permissive access or `FileAccessReadError` under strict access"
+    ),
+    ("0.28.18", "One-to-one pool placement takes an optional per-key set of v"): (
+        "a new optional argument that no caller passes yet; the placement error applies only when the argument is used"
+    ),
+    ("0.28.18", "- `apply_review` keeps `reasons` in step with `notes`: a con"): (
+        "a new field kept in step with notes; a reject writes a note, not a refusal, so no existing call changes"
+    ),
+    ("0.28.18", "`generation/pool/_modes/_one_to_one.py` holds `place_one_to_"): (
+        "the unique and match_source_cardinality samplers call it, and the Breaking bullets on the mask secret and uniqueness_impossible cover what they now refuse; the module adds no other call"
+    ),
     ("0.28.17", "The four refusals that stop a linked job before it reads (`f"): (
         "the Breaking bullet on constructing ExecutionError with the two capacity codes covers the one call that now fails; the rest is message text"
     ),

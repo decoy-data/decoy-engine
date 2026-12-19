@@ -62,7 +62,7 @@ CARDINALITY_NOT_CHECKED = _d(
     "cardinality_not_checked",
     "A unique or match_source_cardinality column was not checked after the run, so the check "
     "says nothing about it.",
-    since=UNRELEASED,
+    since="1.45.0",
 )
 DRIFT_NOT_CHECKED = _d(
     "drift_not_checked",
