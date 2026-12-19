@@ -7,6 +7,9 @@ the refusal carries no cause or context that could hold the raw error.
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -16,7 +19,9 @@ from decoy_engine.quality.carrier_adapter import dataframe_to_carrier_table
 from decoy_engine.quality.carriers import (
     CarrierError,
     CarrierTable,
+    FlagColumn,
     NumberColumn,
+    TextColumn,
     sanitize_carrier_table,
 )
 from decoy_engine.quality.dp import DpError, fit_dp_snapshot
@@ -181,3 +186,98 @@ def test_fit_withholds_the_parameters_of_an_infeasible_schedule():
     assert exc.value.code == "dp_budget_infeasible"
     assert "fit fewer columns" in str(exc.value)
     _assert_clean(exc.value, ("1.2345e-09", "9.8765e-10", "1.2345e-9", "9.8765e-10"))
+
+
+def _bad_table(**changes):
+    """A one-column number table whose declared counts disagree with its arrays."""
+    values = np.zeros(7, dtype=np.float64)
+    validity = np.ones(7, dtype=np.bool_)
+    fields = {"row_count": 7, "values": values, "validity": validity}
+    fields.update(changes)
+    column = NumberColumn(values=fields["values"], validity=fields["validity"])
+    return CarrierTable(row_count=fields["row_count"], columns={"age": column})
+
+
+def _assert_no_digits(exc: BaseException) -> None:
+    for text in (str(exc), exc.message, *(str(a) for a in exc.args)):
+        assert not any(ch.isdigit() for ch in text), text
+
+
+@pytest.mark.parametrize(
+    ("table", "code"),
+    [
+        (_bad_table(row_count=-731942), "dp_carrier_row_count_negative"),
+        (_bad_table(row_count=731942), "dp_carrier_validity_length"),
+        (
+            _bad_table(row_count=731942, validity=np.ones(731942, dtype=np.bool_)),
+            "dp_carrier_number_length",
+        ),
+        (_bad_table(row_count=5), "dp_carrier_validity_length"),
+    ],
+)
+def test_public_fit_withholds_submitted_counts_and_lengths(table, code):
+    with pytest.raises(CarrierError) as exc:
+        fit_dp_snapshot(table, _OK, epsilon=1.0, delta=1e-6)
+    assert exc.value.code == code
+    assert "'age'" in str(exc.value) or code == "dp_carrier_row_count_negative"
+    _assert_clean(exc.value, ("731942", "-731942"))
+    _assert_no_digits(exc.value)
+
+
+def test_public_fit_withholds_flag_and_text_lengths():
+    flag = CarrierTable(
+        row_count=731942,
+        columns={"f": FlagColumn(np.zeros(3, dtype=np.bool_), np.ones(731942, dtype=np.bool_))},
+    )
+    text = CarrierTable(
+        row_count=731942,
+        columns={"t": TextColumn(("a", "b"), np.ones(731942, dtype=np.bool_))},
+    )
+    cases = [
+        (flag, {"f": {"kind": "categorical", "carrier": "flag"}}, "dp_carrier_flag_length"),
+        (text, {"t": {"kind": "categorical", "carrier": "text"}}, "dp_carrier_text_shape"),
+    ]
+    for table, schema, code in cases:
+        with pytest.raises(CarrierError) as exc:
+            sanitize_carrier_table(table, schema)
+        assert exc.value.code == code
+        _assert_clean(exc.value, ("731942",))
+        _assert_no_digits(exc.value)
+
+
+def test_unreadable_bound_refusal_chains_nothing():
+    """float() on an oversized int raises with the number in its text; none of it follows."""
+    huge = 10**400
+    for bounds in ((huge, 1), (0.0, huge)):
+        with pytest.raises(CarrierError) as exc:
+            check_dp_fit_request(_schema(bounds=bounds), epsilon=1.0, delta=1e-6, numeric_bins=8)
+        assert exc.value.code == "dp_carrier_bounds_type"
+        _assert_clean(exc.value, ("1000000", "OverflowError"))
+
+
+def test_missing_bounds_refusal_chains_nothing():
+    schema = {"age": {"kind": "numeric", "carrier": "number"}}
+    table = _bad_table()
+    with pytest.raises(CarrierError) as exc:
+        sanitize_carrier_table(table, schema)
+    assert exc.value.code == "dp_carrier_bounds_missing"
+    _assert_clean(exc.value, ())
+
+
+def test_no_carrier_error_site_formats_its_phrase():
+    """By construction: `expected` is a literal and there is no free-text `message`."""
+    root = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
+    offenders = []
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Call) and getattr(node.func, "id", None) == "CarrierError"
+            ):
+                continue
+            kwargs = {kw.arg: kw.value for kw in node.keywords}
+            expected = kwargs.get("expected")
+            literal = isinstance(expected, ast.Constant) and isinstance(expected.value, str)
+            if "message" in kwargs or not literal or node.args:
+                offenders.append(f"{path.relative_to(root)}:{node.lineno}")
+    assert not offenders, offenders

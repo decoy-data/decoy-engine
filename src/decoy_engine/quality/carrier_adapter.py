@@ -107,43 +107,43 @@ def _validate_column_schema(column_schema: Any) -> dict[str, tuple[float, float]
     if not isinstance(column_schema, dict):
         raise CarrierError(
             code=reasons.quality.DP_SCHEMA_TYPE,
-            message=f"column_schema must be a dict, got {type(column_schema).__name__}",
+            expected="column_schema must be a dict",
         )
     number_bounds: dict[str, tuple[float, float]] = {}
     for name, spec in column_schema.items():
         if not isinstance(spec, dict):
             raise CarrierError(
                 code=reasons.quality.DP_SCHEMA_COLUMN_TYPE,
-                message=f"column {name!r}: schema entry must be a dict, got {type(spec).__name__}",
+                column=name,
+                expected="the schema entry must be a dict",
             )
         carrier = spec.get("carrier")
         # `isinstance str` FIRST, so a non-string (a numpy array whose `== "number"`
         # is truthy, an unhashable value) is rejected with a coded error instead of
         # slipping through `in` or raising a raw TypeError.
         if not isinstance(carrier, str) or carrier not in _VALID_CARRIERS:
-            raise unknown_carrier_error(name, _VALID_CARRIERS)
+            raise unknown_carrier_error(name)
         kind = spec.get("kind")
         if kind is not None:
             if not isinstance(kind, str) or kind not in _KIND_TO_CARRIERS:
-                raise unknown_kind_error(name, tuple(_KIND_TO_CARRIERS))
+                raise unknown_kind_error(name)
             allowed = _KIND_TO_CARRIERS[kind]
             if carrier not in allowed:
                 raise CarrierError(
                     code=reasons.quality.DP_KIND_CARRIER_MISMATCH,
-                    message=(
-                        f"column {name!r}: kind {kind!r} does not allow carrier {carrier!r} "
-                        f"(allowed: {allowed})"
-                    ),
+                    column=name,
+                    expected="the kind does not allow the declared carrier",
                 )
         if carrier == "number":
             bounds = spec.get("bounds")
             if not isinstance(bounds, (tuple, list)) or len(bounds) != 2:
                 raise CarrierError(
                     code=reasons.quality.DP_CARRIER_BOUNDS_MISSING,
-                    message=f"column {name!r}: a 'number' carrier requires (lower, upper) bounds",
+                    column=name,
+                    expected="a 'number' carrier requires (lower, upper) bounds",
                 )
-            lower = _validate_bound(name, "lower", bounds[0])
-            upper = _validate_bound(name, "upper", bounds[1])
+            lower = _validate_bound(name, bounds[0])
+            upper = _validate_bound(name, bounds[1])
             if not lower < upper:
                 raise bounds_order_error(name)
             number_bounds[name] = (lower, upper)
@@ -268,14 +268,14 @@ def dataframe_to_carrier_table(df: pd.DataFrame, column_schema: dict[str, dict])
     if not isinstance(df, pd.DataFrame):
         raise CarrierError(
             code=reasons.quality.DP_ADAPTER_SOURCE_TYPE,
-            message=f"source must be a pandas DataFrame, got {type(df).__name__}",
+            expected="source must be a pandas DataFrame",
         )
     number_bounds = _validate_column_schema(column_schema)
     missing = [name for name in column_schema if name not in df.columns]
     if missing:
         raise CarrierError(
             code=reasons.quality.DP_ADAPTER_MISSING_COLUMN,
-            message=f"DataFrame is missing schema columns: {sorted(missing)}",
+            expected="the DataFrame must contain every schema column",
         )
     # A schema key that maps to two DataFrame columns makes `df[name]` a
     # DataFrame, not a Series; that is a structural (columns-level) problem, not
@@ -285,7 +285,7 @@ def dataframe_to_carrier_table(df: pd.DataFrame, column_schema: dict[str, dict])
     if duplicated:
         raise CarrierError(
             code=reasons.quality.DP_ADAPTER_DUPLICATE_COLUMN,
-            message=f"DataFrame has duplicate labels for schema columns: {sorted(duplicated)}",
+            expected="the DataFrame must not repeat a schema column label",
         )
     row_count = len(df)
     columns: dict[str, Column] = {}
@@ -298,10 +298,8 @@ def dataframe_to_carrier_table(df: pd.DataFrame, column_schema: dict[str, dict])
         if not isinstance(series, pd.Series):
             raise CarrierError(
                 code=reasons.quality.DP_ADAPTER_AMBIGUOUS_COLUMN,
-                message=(
-                    f"column {name!r}: selects a {type(series).__name__}, not a single Series "
-                    "(duplicate or partial MultiIndex label)"
-                ),
+                column=name,
+                expected="the column must select a single Series, not a duplicate or partial MultiIndex label",
             )
         if carrier == "number":
             lower, upper = number_bounds[name]

@@ -100,13 +100,18 @@ def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
             arrays.append(pc.take(table.column(position), ordinals))
             fields.append(table.schema.field(position))
         else:
+            derived: pa.Array | pa.ChunkedArray | None = None
             try:
                 derived = pa.array(frame[name], from_pandas=True)
-            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError) as exc:
+            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
+                # Arrow's text can describe the rejected value; the coded refusal is raised below,
+                # outside the handler, so nothing is chained to it.
+                derived = None
+            if derived is None:
                 raise _transforms.TransformError(
                     code=reasons.runtime.DERIVE_RESULT_NOT_CONVERTIBLE,
                     message=f"derived column {name!r} could not be converted to Arrow",
-                ) from exc
+                )
             arrays.append(derived)
             fields.append(pa.field(name, derived.type))
     # The pandas blob is derived from the columns this table really has (`fresh` names the dtypes

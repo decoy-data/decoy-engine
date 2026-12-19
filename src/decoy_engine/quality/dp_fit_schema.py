@@ -76,7 +76,7 @@ def parse_column_schema(
     if not isinstance(column_schema, dict):
         raise CarrierError(
             code=reasons.quality.DP_SCHEMA_TYPE,
-            message=f"column_schema must be a dict, got {type(column_schema).__name__}",
+            expected="column_schema must be a dict",
         )
     numeric_bounds: dict[str, tuple[float, float]] = {}
     categorical_carriers: dict[str, str] = {}
@@ -84,33 +84,33 @@ def parse_column_schema(
         if not isinstance(spec, dict):
             raise CarrierError(
                 code=reasons.quality.DP_SCHEMA_COLUMN_TYPE,
-                message=f"column {name!r}: schema entry must be a dict, got {type(spec).__name__}",
+                column=name,
+                expected="the schema entry must be a dict",
             )
         carrier = spec.get("carrier")
         if not isinstance(carrier, str) or carrier not in ("number", "flag", "text"):
-            raise unknown_carrier_error(name, ("number", "flag", "text"))
+            raise unknown_carrier_error(name)
         kind = spec.get("kind")
         if kind is not None:
             if not isinstance(kind, str) or kind not in _KIND_TO_CARRIERS:
-                raise unknown_kind_error(name, tuple(_KIND_TO_CARRIERS))
+                raise unknown_kind_error(name)
             allowed = _KIND_TO_CARRIERS[kind]
             if carrier not in allowed:
                 raise CarrierError(
                     code=reasons.quality.DP_KIND_CARRIER_MISMATCH,
-                    message=(
-                        f"column {name!r}: kind {kind} does not allow carrier {carrier} "
-                        f"(allowed: {allowed})"
-                    ),
+                    column=name,
+                    expected="the kind does not allow the declared carrier",
                 )
         if carrier == "number":
             bounds = spec.get("bounds")
             if not isinstance(bounds, (tuple, list)) or len(bounds) != 2:
                 raise CarrierError(
                     code=reasons.quality.DP_CARRIER_BOUNDS_MISSING,
-                    message=f"column {name!r}: a 'number' carrier requires (lower, upper) bounds",
+                    column=name,
+                    expected="a 'number' carrier requires (lower, upper) bounds",
                 )
-            lower = _validate_bound(name, "lower", bounds[0])
-            upper = _validate_bound(name, "upper", bounds[1])
+            lower = _validate_bound(name, bounds[0])
+            upper = _validate_bound(name, bounds[1])
             if not lower < upper:
                 raise bounds_order_error(name)
             numeric_bounds[name] = (lower, upper)

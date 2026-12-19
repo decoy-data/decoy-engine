@@ -103,3 +103,19 @@ def test_the_exception_refuses_to_store_text_for_an_expression_code(code):
     _assert_clean(err)
     assert err.code == code and err.message == str(err) and err.args == (str(err),)
     assert err.message == reasons.catalog_summary("runtime", code)
+
+
+def test_derive_result_conversion_failure_chains_nothing(tmp_path, monkeypatch):
+    """Arrow's own error text can describe the rejected value, so the refusal carries no chain."""
+    real = pa.array
+
+    def fail_on_derived(values, *args, **kwargs):
+        if kwargs.get("from_pandas"):
+            raise pa.ArrowInvalid(f"could not convert {_EMAIL}")
+        return real(values, *args, **kwargs)
+
+    monkeypatch.setattr(pa, "array", fail_on_derived)
+    with pytest.raises(TransformError) as exc:
+        _run(tmp_path, {"op": "derive", "column": "d", "expression": "age + 1"})
+    assert exc.value.code == reasons.runtime.DERIVE_RESULT_NOT_CONVERTIBLE
+    _assert_clean(exc.value)

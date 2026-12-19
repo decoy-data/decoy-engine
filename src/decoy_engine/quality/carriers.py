@@ -87,6 +87,7 @@ __all__ = [
 ]
 
 _VALID_CARRIERS = ("number", "flag", "text")
+_NO_BOUNDS = object()
 
 
 class CarrierError(DecoyError):
@@ -95,33 +96,38 @@ class CarrierError(DecoyError):
     schema/key mismatch, a dtype or length that is not what the carrier
     promises) rather than per-cell: those are out of the value domain and
     fail loud, whereas a per-cell FFI-safety failure only drops the cell.
-    Carries a machine-readable code."""
+    Carries a machine-readable code.
 
-    def __init__(self, *, code: str, message: str) -> None:
+    The message is built here from the code, the column name (a config name) and ``expected``,
+    a fixed phrase that states the required shape. A raise site passes a literal for
+    ``expected``, never a formatted string, so an observed count, length, bound or value cannot
+    reach the exception (a DP caller's exact counts are what DP protects). A test pins that no
+    call site formats the phrase.
+    """
+
+    def __init__(self, *, code: str, column: str | None = None, expected: str = "") -> None:
+        where = "" if column is None else f"column {column!r}: "
         self.code = code
-        self.message = message
-        super().__init__(f"[{code}] {message}")
+        self.column = column
+        self.message = f"{where}{expected}"
+        super().__init__(f"[{code}] {self.message}")
 
 
-def _unknown_choice_message(noun: str, column: str, allowed: tuple[str, ...]) -> str:
-    # The submitted operand is attacker- or data-derived text, so the message names the column
-    # (a config name) and the allowed choices only.
-    return f"column {column!r}: unknown {noun}, expected one of {allowed}"
-
-
-def unknown_carrier_error(column: str, allowed: tuple[str, ...]) -> CarrierError:
+def unknown_carrier_error(column: str) -> CarrierError:
     """The one builder for an unknown `carrier` refusal; every path that raises it uses this."""
     return CarrierError(
         code=reasons.quality.DP_CARRIER_UNKNOWN,
-        message=_unknown_choice_message("carrier", column, allowed),
+        column=column,
+        expected="unknown carrier, expected one of 'number', 'flag', 'text'",
     )
 
 
-def unknown_kind_error(column: str, allowed: tuple[str, ...]) -> CarrierError:
+def unknown_kind_error(column: str) -> CarrierError:
     """The one builder for an unknown `kind` refusal; every path that raises it uses this."""
     return CarrierError(
         code=reasons.quality.DP_KIND_UNKNOWN,
-        message=_unknown_choice_message("kind", column, allowed),
+        column=column,
+        expected="unknown kind, expected one of 'numeric', 'categorical'",
     )
 
 
@@ -129,7 +135,8 @@ def bounds_order_error(column: str) -> CarrierError:
     """The refusal for number bounds that are not `lower < upper`. It never quotes the bounds."""
     return CarrierError(
         code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-        message=f"column {column!r}: bounds must satisfy lower < upper",
+        column=column,
+        expected="bounds must satisfy lower < upper",
     )
 
 
@@ -326,42 +333,49 @@ def _check_validity(validity: Any, row_count: int, name: str) -> np.ndarray:
     if not isinstance(validity, np.ndarray) or validity.ndim != 1 or validity.dtype != np.bool_:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_VALIDITY_SHAPE,
-            message=f"column {name!r}: validity must be a 1-D bool ndarray",
+            column=name,
+            expected="validity must be a 1-D bool ndarray",
         )
     if validity.shape[0] != row_count:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_VALIDITY_LENGTH,
-            message=f"column {name!r}: validity length {validity.shape[0]} != row_count {row_count}",
+            column=name,
+            expected="validity length must equal row_count",
         )
     return validity
 
 
-def _validate_bound(name: str, which: str, b: Any) -> float:
+def _validate_bound(name: str, b: Any) -> float:
     """A clamp bound must be a finite real number (not bool, str, complex, None,
     NaN, or +/-inf). Returns it as a plain float. Structural: raises before any
     cell is processed so a malformed schema fails data-independently."""
     if isinstance(b, bool) or not isinstance(b, numbers.Real):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_BOUNDS_TYPE,
-            message=f"column {name!r}: {which} bound must be a real number, got {type(b).__name__}",
+            column=name,
+            expected="a bound must be a real number",
         )
+    fb: float | None = None
     try:
         fb = float(b)
     except (KeyboardInterrupt, SystemExit):
         raise
-    except BaseException as exc:
-        # A Real whose float() itself raises (a hostile __float__, an int too
-        # large to convert) is still a malformed bound -- normalize to a coded
-        # structural error rather than letting a raw OverflowError/RuntimeError
-        # escape. Data-independent: happens before any cell is read.
+    except BaseException:
+        # A Real whose float() itself raises (a hostile __float__, an int too large to convert)
+        # is still a malformed bound. Its error text can carry the value, so the coded refusal
+        # is raised below, outside the handler, with nothing chained.
+        fb = None
+    if fb is None:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_BOUNDS_TYPE,
-            message=f"column {name!r}: {which} bound could not be read as a float ({type(exc).__name__})",
-        ) from exc
+            column=name,
+            expected="a bound must be readable as a float",
+        )
     if not math.isfinite(fb):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_BOUNDS_NONFINITE,
-            message=f"column {name!r}: {which} bound must be finite",
+            column=name,
+            expected="a bound must be finite",
         )
     return fb
 
@@ -370,35 +384,41 @@ def _sanitize_number(name: str, col: Column, spec: dict, row_count: int) -> Numb
     if not isinstance(col, NumberColumn):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            message=f"column {name!r}: declared carrier 'number' but column is {type(col).__name__}",
+            column=name,
+            expected="the column type must match its declared carrier",
         )
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, np.ndarray) or values.ndim != 1 or values.dtype != np.float64:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_NUMBER_DTYPE,
-            message=f"column {name!r}: NumberColumn values must be a 1-D float64 ndarray",
+            column=name,
+            expected="NumberColumn values must be a 1-D float64 ndarray",
         )
     if values.shape[0] != row_count:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_NUMBER_LENGTH,
-            message=f"column {name!r}: values length {values.shape[0]} != row_count {row_count}",
+            column=name,
+            expected="values length must equal row_count",
         )
     try:
         lower, upper = spec["bounds"]
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError):
+        lower = upper = _NO_BOUNDS
+    if lower is _NO_BOUNDS:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_BOUNDS_MISSING,
-            message=f"column {name!r}: a 'number' carrier requires (lower, upper) bounds",
-        ) from exc
+            column=name,
+            expected="a 'number' carrier requires (lower, upper) bounds",
+        )
     # Canonicalize + validate bounds ONCE, before touching any private cell.
     # Bounds are schema config, not data: malformed bounds are a STRUCTURAL error
     # and must fail loud independently of the rows. Deferring the check to the
     # per-cell clamp makes it data-dependent -- an empty table would sanitize while
     # its one-row neighbour raises (a fit-success adjacency observable), and a NaN
     # bound would clamp a released value to NaN, past OpenDP's nan=False domain.
-    lower = _validate_bound(name, "lower", lower)
-    upper = _validate_bound(name, "upper", upper)
+    lower = _validate_bound(name, lower)
+    upper = _validate_bound(name, upper)
     if not lower < upper:
         raise bounds_order_error(name)
     out_values = np.zeros(row_count, dtype=np.float64)
@@ -416,19 +436,22 @@ def _sanitize_flag(name: str, col: Column, row_count: int) -> FlagColumn:
     if not isinstance(col, FlagColumn):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            message=f"column {name!r}: declared carrier 'flag' but column is {type(col).__name__}",
+            column=name,
+            expected="the column type must match its declared carrier",
         )
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, np.ndarray) or values.ndim != 1 or values.dtype != np.bool_:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_FLAG_DTYPE,
-            message=f"column {name!r}: FlagColumn values must be a 1-D bool ndarray",
+            column=name,
+            expected="FlagColumn values must be a 1-D bool ndarray",
         )
     if values.shape[0] != row_count:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_FLAG_LENGTH,
-            message=f"column {name!r}: values length {values.shape[0]} != row_count {row_count}",
+            column=name,
+            expected="values length must equal row_count",
         )
     out_values = np.zeros(row_count, dtype=np.bool_)
     out_validity = np.zeros(row_count, dtype=np.bool_)
@@ -445,14 +468,16 @@ def _sanitize_text(name: str, col: Column, row_count: int) -> TextColumn:
     if not isinstance(col, TextColumn):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_TYPE_MISMATCH,
-            message=f"column {name!r}: declared carrier 'text' but column is {type(col).__name__}",
+            column=name,
+            expected="the column type must match its declared carrier",
         )
     validity = _check_validity(col.validity, row_count, name)
     values = col.values
     if not isinstance(values, tuple) or len(values) != row_count:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_TEXT_SHAPE,
-            message=f"column {name!r}: TextColumn values must be a length-{row_count} tuple",
+            column=name,
+            expected="TextColumn values must be a tuple with one entry per row",
         )
     out_values: list[str] = []
     out_validity = np.zeros(row_count, dtype=np.bool_)
@@ -481,17 +506,17 @@ def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) 
     if isinstance(rc, bool) or not isinstance(rc, int):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_ROW_COUNT_TYPE,
-            message=f"row_count must be a non-bool int, got {type(rc).__name__}",
+            expected="row_count must be a non-bool int",
         )
     if rc < 0:
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_ROW_COUNT_NEGATIVE,
-            message=f"row_count must be non-negative, got {rc}",
+            expected="row_count must be non-negative",
         )
     if set(table.columns.keys()) != set(column_schema.keys()):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_SCHEMA_MISMATCH,
-            message=(f"column keys {sorted(table.columns)} != schema keys {sorted(column_schema)}"),
+            expected="the table columns must match the schema columns",
         )
     sanitized: dict[str, Column] = {}
     for name, spec in column_schema.items():
@@ -504,7 +529,7 @@ def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) 
         elif carrier == "text":
             sanitized[name] = _sanitize_text(name, col, rc)
         else:
-            raise unknown_carrier_error(name, _VALID_CARRIERS)
+            raise unknown_carrier_error(name)
     return CarrierTable(row_count=rc, columns=sanitized)
 
 
