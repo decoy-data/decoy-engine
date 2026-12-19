@@ -96,6 +96,17 @@ def test_a_new_secret_function_is_missing_from_the_census(scratch_tree: Path) ->
     ]
 
 
+def test_an_overload_stub_binds_no_material(scratch_tree: Path) -> None:
+    source = (
+        "from typing import overload\n\n\n"
+        "@overload\n"
+        "def verify_upload(signing_key: bytes, flag: int) -> int: ...\n"
+    )
+    root = _with_seed(scratch_tree, source)
+    missing, stale = census.drift(census.derive(root), census.load_census())
+    assert (missing, stale) == ([], [])
+
+
 def test_a_census_claim_the_seeded_function_does_not_bear_out_fails(scratch_tree: Path) -> None:
     root = _with_seed(scratch_tree, SEEDED.read_text(encoding="utf-8"))
     assert verdicts.check_census([_seeded_row()], root) == [

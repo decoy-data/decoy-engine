@@ -402,7 +402,8 @@ class TestHandlerFrameOrdinal:
         out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "col", plan, _Ctx())
         got = out["col"].tolist()
         assert got[0] == CATS[KAT_UNIFORM_NS[0]]
-        assert got[1] is None
+        # The gated text column leaves as an Arrow `string` column, whose missing value is `pd.NA`.
+        assert pd.isna(got[1])
         assert got[2] == "c"
         assert got[3] == CATS[KAT_UNIFORM_NS[3]]
 
