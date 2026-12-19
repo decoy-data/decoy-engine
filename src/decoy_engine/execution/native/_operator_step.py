@@ -256,6 +256,8 @@ def run_kernel_step(
         if isinstance(params, CategoricalParams):
             kernel = _index_kernel_for(params, index_kernel)
             prepared = params.prepared
+            # Only a gated call names the width contract, so an ungated call passes what it always did.
+            gated_width: dict[str, Any] = {"fixed_text": True} if fixed_text else {}
             if not prepared.positional:
                 out = native_categorical(
                     source,
@@ -265,7 +267,7 @@ def run_kernel_step(
                     namespace=params.namespace or "",
                     index_kernel=kernel,
                     native_threads=native_threads,
-                    fixed_text=fixed_text,
+                    **gated_width,
                 )
                 return StepResult(out, RUST_COMPANION)
             if len(source) == 0:
@@ -280,7 +282,7 @@ def run_kernel_step(
                 index_kernel=kernel,
                 native_threads=native_threads,
                 gate_positions=gate_positions,
-                fixed_text=fixed_text,
+                **gated_width,
             )
             return StepResult(out, RUST_COMPANION)
         derive_calls: list[int] = []
