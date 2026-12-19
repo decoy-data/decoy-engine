@@ -157,7 +157,10 @@ def test_faker_never_keys_from_a_stale_integer_source(tmp_path: Path) -> None:
     nodes = list(build_work_list(seed_plan, ws.REG))
     graph = RelationshipGraph(edges=(), ordering=())
     ordered = sorted(nodes, key=lambda n: n.columns)  # city's joint mask first, then n
-    # The frame is the one copy: n ingests exact whatever writes it first.
+    # The frame is the one copy: n ingests exact whatever writes it first. A gated write targets
+    # it, so it is exact as a `when_read` column and never a legacy (keyed-only) one.
     lossless = lossless_int_columns(seed_plan, ws.REG, graph, ordered)
-    assert lossless.keyed_only("t", source) == {"n"}
+    assert "n" in lossless.when_read["t"]
+    assert "n" in lossless.value_keyed["t"]
+    assert lossless.keyed_only("t", source) == set()
     assert str(to_pandas_fk_safe(source, lossless.for_table("t", source))["n"].dtype) == "Int64"

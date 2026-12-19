@@ -310,9 +310,6 @@ class StrategyContext:
     # can read them. Every other handler, and the output assembler, still read them as float64
     # (`_exact_int_sources.legacy_view`) until a write makes the column's own dtype the truth.
     legacy_int_columns: dict[str, set[str]] = field(default_factory=dict, kw_only=True)
-    # table -> column -> the nullable integer dtype ingest gave those columns. It is fixed for the
-    # table's life: a producer writing integers into one keeps them exact in that dtype.
-    keyed_int_dtypes: dict[str, dict[str, Any]] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
         # A frozen dataclass forbids attribute assignment; object.__setattr__ is

@@ -3,8 +3,9 @@
 pandas widens an Arrow integer column with a null to float64, and deterministic keying refuses a
 float, so the job fails. Ingest therefore keeps a keyed integer column that holds a null as an
 exact nullable integer (`LosslessInts.value_keyed`). The frame is the only copy of the values:
-keyed handlers read it, a gated write stitches into it by position, and the canonical bytes equal
-those of the same value in a null-free int64 column.
+keyed handlers read it and the canonical bytes equal those of the same value in a null-free int64
+column. A column a `when:`-gated write targets is exact for its own reason (`when_read`), so the
+gate's one merge (`gated_write`) owns it and it is never a legacy column.
 
 Every other reader, and the output assembler, still see such a column as float64 until a write
 replaces it (`legacy_view`), so no job's other output changes.
@@ -22,10 +23,8 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._fk_keys import LosslessInts
-from decoy_engine.execution.work_order.cells import fits_integer_dtype, is_exact_int, is_missing
 from decoy_engine.execution.work_order.rows import positional_frame
 from decoy_engine.generation.pool._errors import GenerationError
-from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan._types import ColumnSeed
 
 if TYPE_CHECKING:
@@ -38,7 +37,6 @@ def ingest_table(
     table: str,
     lossless: LosslessInts,
     legacy: dict[str, set[str]],
-    dtypes: dict[str, dict[str, Any]],
     convert: Callable[..., pd.DataFrame],
 ) -> tuple[pd.DataFrame, pd.Index]:
     """`source` as the run's frame (and its kept index), every protected integer column exact.
@@ -50,7 +48,6 @@ def ingest_table(
     kept = widened & lossless.keyed_only(table, source)
     sampling_source(table, source, frame, lossless.value_keyed.get(table, ()))
     legacy[table] = set(kept)
-    dtypes[table] = {c: frame[c].dtype for c in kept}
     return positional_frame(frame)
 
 
@@ -62,29 +59,21 @@ def ingest_into(
     convert: Callable[..., pd.DataFrame],
 ) -> tuple[pd.DataFrame, pd.Index]:
     """`ingest_table` for the sequential route: the table's views live on `ctx` until released."""
-    return ingest_table(
-        source, table, lossless, ctx.legacy_int_columns, ctx.keyed_int_dtypes, convert
-    )
+    return ingest_table(source, table, lossless, ctx.legacy_int_columns, convert)
 
 
 def release_table(ctx: StrategyContext, table: str) -> None:
     """Drop the table's column views with its frame."""
     ctx.legacy_int_columns.pop(table, None)
-    ctx.keyed_int_dtypes.pop(table, None)
 
 
 def ingest_tables(
     sources: Mapping[str, pa.Table], lossless: LosslessInts, convert: Callable[..., pd.DataFrame]
-) -> tuple[
-    dict[str, tuple[pd.DataFrame, pd.Index]], dict[str, set[str]], dict[str, dict[str, Any]]
-]:
-    """Every source as `ingest_table` converts it, with the legacy columns and dtypes per table."""
+) -> tuple[dict[str, tuple[pd.DataFrame, pd.Index]], dict[str, set[str]]]:
+    """Every source as `ingest_table` converts it, with the legacy columns per table."""
     legacy: dict[str, set[str]] = {}
-    dtypes: dict[str, dict[str, Any]] = {}
-    converted = {
-        t: ingest_table(s, t, lossless, legacy, dtypes, convert) for t, s in sources.items()
-    }
-    return converted, legacy, dtypes
+    converted = {t: ingest_table(s, t, lossless, legacy, convert) for t, s in sources.items()}
+    return converted, legacy
 
 
 def keys_on_source_value(node: WorkNode) -> bool:
@@ -106,18 +95,15 @@ def legacy_view(series: pd.Series[Any]) -> pd.Series[Any]:
     """The column as the ordinary conversion held it: float64 with NaN for an integer column.
 
     A column the engine keeps as an exact nullable integer only so value keying can read it still
-    reads as float64 to every other handler, so their output does not change. An object column
-    (a bool or a fraction was written beside the integers) reads its integer cells as floats and
-    keeps the rest, as the float64 column did when it went to object.
+    reads as float64 to every other handler, so their output does not change. Any other dtype is
+    returned as it is: a write retires the column, and a gated write never targets one (its targets
+    ingest exact through `LosslessInts.when_read`).
     """
     dtype = series.dtype
     if isinstance(dtype, pd.api.extensions.ExtensionDtype) and pd.api.types.is_integer_dtype(dtype):
         return pd.Series(
             series.to_numpy(dtype=np.float64, na_value=np.nan), index=series.index, name=series.name
         )
-    if pd.api.types.is_object_dtype(dtype):
-        cells = [float(v) if is_exact_int(v) else v for v in series.tolist()]
-        return pd.Series(cells, index=series.index, name=series.name, dtype=object).infer_objects()
     return series
 
 
@@ -142,30 +128,6 @@ def scalar_reads_live(plan: ColumnSeed) -> bool:
     )
 
 
-def exact_cells(ctx: StrategyContext, column: str, values: list[Any]) -> Any:
-    """`values` ready to assign to `column` for a gated write, integers exact when ingest typed it.
-
-    Plain list assignment infers float64 beside a null and rounds an integer above 2**53; the
-    integers go in through `produced_array` (the one exact-values entry) at the column's own
-    width. Anything else (a non-integer
-    cell, an integer that does not fit, a column ingest did not type) is returned as it came."""
-    if getattr(ctx, "gate_positions", None) is None:
-        return values  # a whole-column write takes the dtype its values give it
-    table_dtypes = getattr(ctx, "keyed_int_dtypes", {}).get(getattr(ctx, "current_table", ""), {})
-    dtype = table_dtypes.get(column)
-    if dtype is None:
-        return values
-    for v in values:
-        if not is_missing(v) and not fits_integer_dtype(v, dtype):
-            return values
-    if all(is_missing(v) for v in values):
-        return values  # nothing to keep exact: an all-null write keeps the writer's own type
-    cells = CellColumn()
-    for v in values:
-        cells.append(None if is_missing(v) else v)
-    return produced_array(cells, width=dtype.numpy_dtype)
-
-
 def legacy_columns(ctx: StrategyContext, table: str) -> set[str]:
     """The table's columns that still read as their legacy float view (empty on a bare context)."""
     return getattr(ctx, "legacy_int_columns", {}).get(table, set())
@@ -179,13 +141,19 @@ class LegacyInput:
     """
 
     def __init__(
-        self, ctx: StrategyContext, table: str, df: pd.DataFrame, plan: ColumnSeed
+        self,
+        ctx: StrategyContext,
+        table: str,
+        df: pd.DataFrame,
+        plan: ColumnSeed,
+        keep_exact: Iterable[str] = (),
     ) -> None:
         self._ctx = ctx
         self._table = table
         self._writes = plan.strategy != "passthrough"
         self._live_reader = scalar_reads_live(plan)
-        names = set() if not self._writes or self._live_reader else legacy_columns(ctx, table)
+        names = set() if not self._writes or self._live_reader else set(legacy_columns(ctx, table))
+        names -= set(keep_exact)  # a gated write's targets: the merge reads them exact
         self.columns = [c for c in df.columns if c in names]
         self.view = project_legacy(df, self.columns)
         self._before = {c: self.view[c] for c in self.columns}
@@ -219,31 +187,6 @@ class LegacyInput:
             else:
                 self.retire(column)
         return out
-
-
-def retire_on_dtype_change(
-    ctx: StrategyContext, table: str, df: pd.DataFrame, before: Mapping[str, Any]
-) -> None:
-    """Retire a legacy column whose dtype a finalizer changed: its dtype is now its own."""
-    for column, dtype in before.items():
-        if column in df.columns and df[column].dtype != dtype:
-            ctx.legacy_int_columns.get(table, set()).discard(column)
-
-
-def wrote_integers(produced: pd.Series[Any]) -> bool:
-    """Whether a gated write put at least one integer scalar into the column.
-
-    A bool, a float (even `1.0`) and a selection that produced only nulls are not integer writes.
-    The kind is read from the cells before pandas can coerce them."""
-    if pd.api.types.is_bool_dtype(produced.dtype) and not pd.api.types.is_object_dtype(
-        produced.dtype
-    ):
-        return False
-    if pd.api.types.is_integer_dtype(produced.dtype):
-        return bool(produced.notna().any())
-    if produced.dtype != object:
-        return False
-    return any(is_exact_int(v) for v in produced.tolist())
 
 
 def selected_positions(mask: pd.Series[Any]) -> np.ndarray[Any, Any]:

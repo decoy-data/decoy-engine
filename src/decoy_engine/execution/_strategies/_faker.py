@@ -35,7 +35,6 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
-from decoy_engine.execution._exact_int_sources import exact_cells
 from decoy_engine.execution._strategies._faker_positional import (
     computed_mask_draw,
     positional_pool_indices,
@@ -141,10 +140,7 @@ class FakerStrategyHandler:
             row_offset=ctx.row_offset,
             gate_positions=getattr(ctx, "gate_positions", None),
         )
-        written = _arrow_to_column(drawn)
-        cells = written.tolist()
-        typed = exact_cells(ctx, column, cells) if written.dtype == object else cells
-        df[column] = written if typed is cells else typed
+        df[column] = _arrow_to_column(drawn)
         return df
 
     def run(
@@ -230,9 +226,7 @@ class FakerStrategyHandler:
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
             chosen = pool.values[idx]
-            df[column] = exact_cells(
-                ctx, column, [None if na_mask[i] else chosen[i] for i in range(n)]
-            )
+            df[column] = [None if na_mask[i] else chosen[i] for i in range(n)]
             return df, []
 
         # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
@@ -254,5 +248,5 @@ class FakerStrategyHandler:
         )
 
         values = list(sampled)
-        df[column] = exact_cells(ctx, column, [None if na_mask[i] else values[i] for i in range(n)])
+        df[column] = [None if na_mask[i] else values[i] for i in range(n)]
         return df, []

@@ -212,7 +212,7 @@ class PandasExecutionAdapter:
             if lossless_plan is None
             else lossless_int_columns(lossless_plan, registry, relationship_graph)
         )
-        converted, legacy, dtypes = ingest_tables(sources, lossless, to_pandas_fk_safe)
+        converted, legacy = ingest_tables(sources, lossless, to_pandas_fk_safe)
         frames: dict[str, pd.DataFrame] = {t: frame for t, (frame, _kept) in converted.items()}
         kept_indexes = {t: kept for t, (_frame, kept) in converted.items()}
         conversion_ms = (time.perf_counter() - t0) * 1000.0
@@ -248,7 +248,6 @@ class PandasExecutionAdapter:
             exact_outputs=exact,
             source_schemas={t: x.schema for t, x in sources.items()},
             legacy_int_columns=legacy,
-            keyed_int_dtypes=dtypes,
         )
 
         run_state = WorkOrderRun(order, exact)

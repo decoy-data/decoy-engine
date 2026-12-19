@@ -349,11 +349,8 @@ def _rd_control(values: list[int | None]) -> list[bytes | None]:
     ("writer", "delivered"),
     [
         (sup.seed_of("passthrough"), _RD_VALUES),
-        # A zero-match writer still delivers the pinned double, as it always did.
-        (
-            sup.seed_of("redact", when="f == 9", redact_with=10),
-            [float(_BIG), float(_BIG), 7.0, None],
-        ),
+        # A zero-match gate keeps the exact int64 column (GATED-TYPE-LEAK).
+        (sup.seed_of("redact", when="f == 9", redact_with=10), _RD_VALUES),
     ],
     ids=["passthrough", "zero_match_gate"],
 )
@@ -365,6 +362,7 @@ def test_exact_redesign_untouched_n_keys_exactly(writer: Any, delivered: list[An
     assert frames[0] != frames[1]
     assert frames[3] != control[3]  # the null member keys on its own marker
     assert result.outputs["t"].column("n").to_pylist() == delivered
+    assert result.outputs["t"].column("n").type == pa.int64()
 
 
 def test_exact_redesign_partial_write_keeps_untouched_keys_and_delivers_int64() -> None:
@@ -379,11 +377,7 @@ def test_exact_redesign_partial_write_keeps_untouched_keys_and_delivers_int64() 
     assert delivered.type == pa.int64()
 
 
-@pytest.mark.parametrize(
-    ("write", "kind"),
-    [(True, bool), (-1, int)],
-    ids=["bool", "negative"],
-)
+@pytest.mark.parametrize(("write", "kind"), [(-1, int)], ids=["negative"])
 def test_exact_redesign_partial_write_preserves_the_scalar_kind(write: Any, kind: type) -> None:
     writer = sup.seed_of("redact", when="f == 1", redact_with=write)
     _, seen = _rd_run(writer, _rd_table(_RD_VALUES))
@@ -394,14 +388,37 @@ def test_exact_redesign_partial_write_preserves_the_scalar_kind(write: Any, kind
     assert pd.isna(cells[3])
 
 
-def test_exact_redesign_fraction_write_delivers_the_pinned_double() -> None:
-    writer = sup.seed_of("redact", when="f == 1", redact_with=0.5)
+def _assert_kind_refusal(exc: ExecutionError, strategy: str, produced: str) -> None:
+    """The coded gated refusal, naming kinds and the column only, never a value."""
+    assert exc.code == "gated_string_output_on_numeric_unsupported"
+    text = str(exc)
+    assert "t.n" in text and repr(strategy) in text
+    assert f"{produced} values beside retained integer values" in text
+    assert str(_BIG) not in text and str(_BIG + 1) not in text
+
+
+@pytest.mark.parametrize(
+    ("write", "produced"), [(True, "bool"), (0.5, "float")], ids=["bool", "fraction"]
+)
+def test_exact_redesign_kind_change_beside_exact_integers_is_refused(
+    write: Any, produced: str
+) -> None:
+    """A bool or a fraction cannot sit beside the retained exact integers (GATED-TYPE-LEAK)."""
+    writer = sup.seed_of("redact", when="f == 1", redact_with=write)
+    with pytest.raises(ExecutionError) as exc:
+        _rd_run(writer, _rd_table(_RD_VALUES))
+    _assert_kind_refusal(exc.value, "redact", produced)
+    assert str(write) not in str(exc.value)
+
+
+def test_exact_redesign_whole_float_write_keeps_the_exact_int64() -> None:
+    writer = sup.seed_of("redact", when="f == 1", redact_with=10.0)
     result, seen = _rd_run(writer, _rd_table(_RD_VALUES))
-    n = next(m for m in seen[0] if m.name == "n").tolist()
-    assert n[0] == _BIG and n[1] == _BIG + 1 and n[2] == 0.5 and pd.isna(n[3])
+    frames = _rd_frames(seen[0])
+    assert frames[:3] == _rd_control([_BIG, _BIG + 1, 10, 99])[:3]
     delivered = result.outputs["t"].column("n")
-    assert delivered.type == pa.float64()
-    assert delivered.to_pylist() == [float(_BIG), float(_BIG), 0.5, None]
+    assert delivered.type == pa.int64()
+    assert delivered.to_pylist() == [_BIG, _BIG + 1, 10, None]
 
 
 def test_exact_redesign_gated_redact_writes_the_new_large_value_and_the_null() -> None:
@@ -440,10 +457,6 @@ def test_exact_redesign_legacy_formula_reader_sees_int_without_a_null() -> None:
     assert _rd_formula_run([7, 8], pa.int64()) == ["7", "8"]
 
 
-# Final behaviour of the mixed-write fixture; the pinned one at 6f0fbb1f1 differs per row choice.
-_MIXED_FINAL = ["True", "7", "7", None]
-
-
 def _mixed_job(tmp_path: Any, b_row: int) -> tuple[Any, pa.Table]:
     ref_a = ws.reference(tmp_path / "ra.parquet", a=["off"], n=[True])
     ref_b = ws.reference(tmp_path / "rb.parquet", b=["off"], n=[7])
@@ -473,6 +486,8 @@ def _mixed_job(tmp_path: Any, b_row: int) -> tuple[Any, pa.Table]:
 
 @pytest.mark.parametrize("b_row", [1, 2])
 def test_exact_redesign_legacy_mixed_writes(tmp_path: Any, b_row: int) -> None:
+    """A gated joint write of a bool beside the retained exact integers is refused before any
+    later node keys on the column (GATED-TYPE-LEAK), whichever row the second writer picks."""
     plan, table = _mixed_job(tmp_path, b_row)
     seen: list[pd.Series] = []
 
@@ -481,12 +496,13 @@ def test_exact_redesign_legacy_mixed_writes(tmp_path: Any, b_row: int) -> None:
         return frame_members(members)
 
     with patch.object(_composite_handler, "frame_members", spy):
-        result = sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
-    live = seen[0].tolist()
-    assert type(live[0]) is bool and live[0] is True
-    assert [type(live[i]) for i in (1, 2)] == [int, int] and live[1:3] == [7, 7]
-    assert pd.isna(live[3])
-    assert result.outputs["t"].column("n").to_pylist() == _MIXED_FINAL
+        with pytest.raises(ExecutionError) as exc:
+            sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
+    assert exc.value.__cause__ is None
+    assert exc.value.code == "gated_string_output_on_numeric_unsupported"
+    assert "t.n" in str(exc.value) and "'joint_mask'" in str(exc.value)
+    assert "bool values beside retained integer values" in str(exc.value)
+    assert seen == []  # refused before the composite keyed on a mixed column
 
 
 @pytest.mark.parametrize("matched", [True, False])
@@ -510,7 +526,9 @@ def test_exact_redesign_legacy_homogeneous_write_then_formula(tmp_path: Any, mat
     )
     out = sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
     got = out.outputs["t"].column("n").to_pylist()
-    assert got[1:] == (["7", "7", None] if matched else ["7.0", "7.0", None])
+    # A gated-write target ingests exact, so the formula reads integers whether or not the gate
+    # matched: no float64 view ("7.0") reaches it.
+    assert got == (["7", "7", "7", None] if matched else ["3", "7", "7", None])
 
 
 # 8. Exact-int redesign: keyed readers after a real earlier writer, ingest check ---------------
@@ -626,8 +644,9 @@ def test_exact_redesign_joint_mask_writes_onto_a_value_keyed_integer_column(
     tmp_path: Any, route: str
 ) -> None:
     """The joint writer is not keyed; `n` is, through the composite (n, z). Integers above 2**53
-    and the null come out exact, and the write retires the column's legacy float view."""
-    from decoy_engine.execution._exact_int_sources import LegacyInput
+    and the null come out exact. `n` is a gated-write target, so it ingests exact as a `when_read`
+    column: no handler is ever handed a float64 view of it, so there is nothing to retire."""
+    from decoy_engine.execution import _exact_int_sources
 
     run = ws.run if route == "full_frame" else ws.run_sequential
     ref = ws.reference(tmp_path / "r.parquet", a=["off"], n=[10])
@@ -645,17 +664,18 @@ def test_exact_redesign_joint_mask_writes_onto_a_value_keyed_integer_column(
             "n": pa.array(_RD_VALUES, type=pa.int64()),
         }
     )
-    retired: list[str] = []
-    real_retire = LegacyInput.retire
+    projected: list[str] = []
+    real_project = _exact_int_sources.project_legacy
 
-    def spy(self: Any, column: str) -> None:
-        retired.append(column)
-        real_retire(self, column)
+    def spy(df: pd.DataFrame, columns: Any) -> pd.DataFrame:
+        columns = list(columns)
+        projected.extend(columns)
+        return real_project(df, columns)
 
-    with patch.object(LegacyInput, "retire", spy):
+    with patch.object(_exact_int_sources, "project_legacy", spy):
         out = run(
             plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE
         )
     assert out.column("n").to_pylist() == [_BIG, _BIG + 1, 10, None]
     assert out.column("n").type == pa.int64()
-    assert "n" in retired
+    assert "n" not in projected

@@ -27,7 +27,6 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._exact_int_sources import exact_cells
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.generation.composite import COMPOSITES, frame_members
 from decoy_engine.generation.pool._events import QualityWarning
@@ -147,5 +146,5 @@ class CompositeHandler:
             if own_nulls is not None:
                 # A member keeps its own null: the bundle was drawn from the rest of the tuple.
                 written = [pd.NA if own_nulls[i] else v for i, v in enumerate(written)]
-            df[out_col] = exact_cells(ctx, out_col, written)
+            df[out_col] = written
         return df, []

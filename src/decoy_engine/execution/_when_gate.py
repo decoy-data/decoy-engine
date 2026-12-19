@@ -41,10 +41,7 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
     LegacyInput,
     gated_context,
-    legacy_columns,
-    retire_on_dtype_change,
     selected_positions,
-    wrote_integers,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import RowError
@@ -546,11 +543,8 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     finalize = getattr(handler, "finalize_gated", None)
-    held = {c: df[c].dtype for c in legacy_columns(ctx, table) if c in df}
     if not positions.size:
-        df = df if finalize is None else finalize(df, column, plan)
-        retire_on_dtype_change(ctx, table, df, held)
-        return df, []
+        return (df if finalize is None else finalize(df, column, plan)), []
 
     # Rows travel by position from here on: the handler sees `df.iloc[positions]` (labels kept
     # for the row-count check), snapshots are read at the same positions (`snapshot_rows`) and the
@@ -558,9 +552,13 @@ def run_with_when_gate(
     sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
-    given = LegacyInput(ctx, table, sub_df, plan)
+    # A gated write's targets ingest exact (`when_read`) and are never projected, so the merge
+    # below always reads what the handler wrote beside the exact retained values.
     sub_df, warnings = handler.run(
-        given.view, column, plan, gated_context(ctx, column, positions, len(df))
+        LegacyInput(ctx, table, sub_df, plan, keep_exact=(column, *outputs)).view,
+        column,
+        plan,
+        gated_context(ctx, column, positions, len(df)),
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
@@ -578,19 +576,14 @@ def run_with_when_gate(
     for out_col in dict.fromkeys((column, *outputs)):
         if out_col not in sub_df.columns:
             continue
-        produced = sub_df[out_col]
-        if given.unchanged(sub_df, out_col):
-            continue  # a projected column the handler left alone: the exact one stays
-        proof = stitch_rows(df, out_col, produced, positions, table=table, strategy=plan.strategy)
+        proof = stitch_rows(
+            df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy
+        )
         if proof is not None:
             proven[out_col] = proof
-        if out_col in legacy_columns(ctx, table) and wrote_integers(produced):
-            given.retire(out_col)  # an integer write: the column's own dtype is now the truth
     if finalize is not None:
         # The finalizer may rewrite the frame, so no stitched column proves what it leaves.
-        df = finalize(df, column, plan)
-        retire_on_dtype_change(ctx, table, df, held)
-        return df, warnings
+        return finalize(df, column, plan), warnings
     # A stitched nested column is published as the merge proved it. Only a full-column call
     # records: `record_proven_column` skips a gated copy and a nested child.
     for out_col, proof in proven.items():
