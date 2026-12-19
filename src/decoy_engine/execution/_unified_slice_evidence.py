@@ -27,7 +27,7 @@ from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed, record_observed
-from decoy_engine.execution._strategies._categorical import finalize_gated_text
+from decoy_engine.execution._strategies import finalize_gated_text
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native._operator_params import FakerParams
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types

@@ -35,7 +35,10 @@ from decoy_engine.execution._strategies._bucketize import (
     render_exceptional_bucket_labels,
     resolve_bucketize_settings,
 )
-from decoy_engine.execution._strategies._categorical import CategoricalStrategyHandler
+from decoy_engine.execution._strategies._categorical import (
+    CategoricalStrategyHandler,
+    finalize_gated_text,
+)
 from decoy_engine.execution._strategies._code_set import CodeSetHandler
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.execution._strategies._derived import DerivedStrategyHandler
@@ -255,6 +258,7 @@ __all__ = [
     "TopCodeStrategyHandler",
     "TruncateHandler",
     "WindowedDateStrategyHandler",
+    "finalize_gated_text",
     "output_declaration",
     "redact_label",
     "redact_output_type",
