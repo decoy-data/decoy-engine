@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._lexeme import lexeme_columns_by_table
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import ExecutionError
@@ -230,7 +231,7 @@ def fold_route_evidence(state: _RouteFold, result: Any) -> None:
                 code=reasons.runtime.CHUNKED_ROUTE_EVIDENCE_MIXED_TABLES,
                 message=(
                     "chunk evidence takes the results of one table; got "
-                    f"{state.head['table']!r} and {evidence['table']!r}."
+                    f"{name_repr(state.head['table'])} and {name_repr(evidence['table'])}."
                 ),
             )
         listed = evidence.get("pandas_read_passthrough")
@@ -331,7 +332,7 @@ class StreamStats:
 def _mismatch(table: str, detail: str) -> ExecutionError:
     return ExecutionError(
         code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
-        message=f"cannot join the chunks of table {table!r}: {detail}.",
+        message=f"cannot join the chunks of table {name_repr(table)}: {detail}.",
     )
 
 
@@ -470,7 +471,7 @@ class _Spill:
     def _unavailable(self, why: str) -> ExecutionError:
         return ExecutionError(
             code=reasons.runtime.HOLD_BACK_SPILL_UNAVAILABLE,
-            message=f"table {self.table!r} holds back more than one row group; the spill {why}.",
+            message=f"table {name_repr(self.table)} holds back more than one row group; the spill {why}.",
         )
 
     def _make_stage(self) -> ScratchArena:

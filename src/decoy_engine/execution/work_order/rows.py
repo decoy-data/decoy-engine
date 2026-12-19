@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
 
 if TYPE_CHECKING:
@@ -85,7 +86,7 @@ def take_source_snapshots(
                 code=reasons.runtime.WHEN_EXPRESSION_ERROR,
                 strategy=op.node.strategy,
                 message=(
-                    f"when: on table {table!r} names a column the table does not hold "
+                    f"when: on table {name_repr(table)} names a column the table does not hold "
                     "before masking starts"
                 ),
             )

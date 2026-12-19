@@ -20,6 +20,7 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
+import sys
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, TypeVar
@@ -27,11 +28,12 @@ from typing import Any, TypeVar
 from decoy_engine._error_base import DecoyError, raise_bare
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine._safe_text._name import approve_name
+from decoy_engine._safe_text._resource import fresh_resource_failure
 from decoy_engine.reasons import decoy as _decoy
 from decoy_engine.reasons._registry import catalog_summary
 from decoy_engine.reasons._types import ReasonCode
 
-__all__ = ["CodedRefusal", "refusal_boundary", "register_resource_classifier"]
+__all__ = ["CodedRefusal", "refusal_boundary"]
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 _log = logging.getLogger(__name__)
@@ -133,20 +135,6 @@ def _rebuild(
 
 Resource = Callable[[BaseException], BaseException | None]
 
-# The one memory and storage rule every boundary applies before its domain fallback. The
-# classifier lives in `fileaccess` (above this layer), which registers it once when the package
-# imports; the engine root imports `fileaccess`, so every boundary sees it.
-_shared_resource: Resource | None = None
-
-
-def register_resource_classifier(classifier: Resource) -> None:
-    """Install the shared resource rule. One classifier per process; a second, different one is a
-    wiring error."""
-    global _shared_resource
-    if _shared_resource is not None and _shared_resource is not classifier:
-        raise TypeError("a resource classifier is already registered")
-    _shared_resource = classifier
-
 
 def _checked_copy(exc: CodedRefusal) -> BaseException | None:
     """A fresh refusal of the same family built from the stored code and column only."""
@@ -162,6 +150,7 @@ def _outgoing(
     fallback: Callable[[], BaseException],
     entry: str,
     resource: Resource | None,
+    inherited_id: int | None,
 ) -> BaseException:
     if isinstance(exc, CodedRefusal):
         rebuilt = _checked_copy(exc)
@@ -170,10 +159,11 @@ def _outgoing(
     elif isinstance(exc, DecoyError):
         return exc  # an engine domain refusal from its own checked producer
     else:
-        for rule in (resource, _shared_resource):
-            fresh = rule(exc) if rule is not None else None
-            if fresh is not None:
-                return fresh
+        fresh = resource(exc) if resource is not None else None
+        if fresh is None:
+            fresh = fresh_resource_failure(exc, inherited_id=inherited_id)
+        if fresh is not None:
+            return fresh
     _log.debug("refusal boundary replaced a foreign failure (entry=%s)", entry)
     return fallback()
 
@@ -185,10 +175,11 @@ def refusal_boundary(
 
     ``fallback`` builds the entry's fixed refusal and is called only on a failure. ``resource``
     is an optional domain hook (for example an Arrow capacity limit) tried first; then the shared
-    memory and storage rule registered by `fileaccess` runs on every boundary, so an inner boundary
+    memory and storage rule (`_safe_text._resource`) runs on every boundary, so an inner boundary
     can never turn a resource failure into its domain refusal. Both return a fresh value-free
-    exception or ``None``. ``entry`` is the fixed name the
-    one DEBUG record carries. Arguments travel in an `OpaqueBox` so the wrapper frame holds no
+    exception or ``None``. The rule ignores the exception the caller was already handling when
+    the boundary was entered (Python links it as the `__context__` of whatever the operation
+    raises). ``entry`` is the fixed name the one DEBUG record carries. Arguments travel in an `OpaqueBox` so the wrapper frame holds no
     value; the result is returned unchanged and nothing is logged on success.
     """
 
@@ -206,10 +197,15 @@ def refusal_boundary(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             box = OpaqueBox(args, kwargs)
             del args, kwargs
+            # Only the id: a reference would keep the caller's exception, and its text, alive in
+            # this frame.
+            inherited = sys.exc_info()[1]
+            inherited_id = None if inherited is None else id(inherited)
+            del inherited
             try:
                 return fn(*box.item(0), **box.item(1))
             except Exception as exc:
-                outgoing = _outgoing(exc, fallback, entry, resource)
+                outgoing = _outgoing(exc, fallback, entry, resource, inherited_id)
             raise raise_bare(outgoing)
 
         wrapper.__decoy_refusal_boundary__ = True  # type: ignore[attr-defined]

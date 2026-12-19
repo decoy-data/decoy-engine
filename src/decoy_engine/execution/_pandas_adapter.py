@@ -36,6 +36,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
@@ -425,8 +426,8 @@ class PandasExecutionAdapter:
             raise ExecutionError(
                 code=reasons.runtime.COMPOSITE_FK_GROUP_NO_EDGE,
                 message=(
-                    f"node kind {node.kind!r} (columns={node.columns}) on table "
-                    f"{node.table!r} is not an FK child but is not a scalar/composite "
+                    f"node kind {node.kind!r} (columns={names_text(node.columns)}) on table "
+                    f"{name_repr(node.table)} is not an FK child but is not a scalar/composite "
                     "node; the relationship graph has no edge for it."
                 ),
             )
@@ -434,13 +435,13 @@ class PandasExecutionAdapter:
         if handler is None:
             raise ExecutionError(
                 code=reasons.runtime.UNSUPPORTED_STRATEGY,
-                message=f"no handler for strategy {node.strategy!r} on {node.columns}.",
+                message=f"no handler for strategy {node.strategy!r} on {names_text(node.columns)}.",
             )
         plan_slice = node.plan_slice
         if not isinstance(plan_slice, ColumnSeed):  # narrows for the scalar handler
             raise ExecutionError(
                 code=reasons.runtime.UNSUPPORTED_STRATEGY,
-                message=f"scalar node {node.columns} has a non-ColumnSeed plan slice.",
+                message=f"scalar node {names_text(node.columns)} has a non-ColumnSeed plan slice.",
             )
         with timed_strategy(node.strategy, ",".join(node.columns)):
             # MG-3 / M3 (2026-05-31): the when_gate is a no-op when

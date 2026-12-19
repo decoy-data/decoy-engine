@@ -120,6 +120,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._external_sort_bounding import (
     _bounded_batches,
@@ -251,8 +252,8 @@ class BoundedExternalSorter:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_SORT_KEY_MISSING,
                 message=(
-                    f"sort key column {self._sort_key_column!r} is not in the "
-                    f"batch schema {batch.schema.names}."
+                    f"sort key column {name_repr(self._sort_key_column)} is not in the "
+                    f"batch schema {names_text(batch.schema.names)}."
                 ),
             )
         key = batch.column(self._sort_key_column)
@@ -261,7 +262,7 @@ class BoundedExternalSorter:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_SORT_KEY_TYPE_UNSUPPORTED,
                     message=(
-                        f"sort key column {self._sort_key_column!r} has type "
+                        f"sort key column {name_repr(self._sort_key_column)} has type "
                         f"{key.type}, which the bounded sorter does not support "
                         "(supported: integer, string, large_string, binary, "
                         "large_binary, date, timestamp; float is excluded because "
@@ -273,7 +274,7 @@ class BoundedExternalSorter:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_SORT_KEY_TYPE_DRIFT,
                 message=(
-                    f"sort key column {self._sort_key_column!r} changed type from "
+                    f"sort key column {name_repr(self._sort_key_column)} changed type from "
                     f"{self._key_type} to {key.type} between batches; the key type "
                     "must be stable for a well-defined ordering."
                 ),
@@ -282,7 +283,7 @@ class BoundedExternalSorter:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_SORT_KEY_NULL,
                 message=(
-                    f"sort key column {self._sort_key_column!r} has "
+                    f"sort key column {name_repr(self._sort_key_column)} has "
                     f"{key.null_count} null value(s); a null key has no place in "
                     "a total order and would silently drop rows in the merge."
                 ),
@@ -311,7 +312,7 @@ class BoundedExternalSorter:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_SORT_ROW_INDEX_UNBOUNDED,
                     message=(
-                        f"schema {batch.schema.names} admits rows as narrow as "
+                        f"schema {names_text(batch.schema.names)} admits rows as narrow as "
                         f"{min_row} bytes, under the {INDEX_BYTES}-byte sort index "
                         "per row; after the flush sort reorders rows, such rows "
                         "can cluster into a run batch whose index exceeds the "

@@ -23,6 +23,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
@@ -505,7 +506,7 @@ class DeclaredCastRun:
 
             raise DeclaredCastRouteError(
                 code=reasons.route.DECLARED_CAST_INPUT_TYPE_INCOMPATIBLE,
-                message=f"column {col.name!r} arrived with a physical type its declared contract cannot parse.",
+                message=f"column {name_repr(col.name)} arrived with a physical type its declared contract cannot parse.",
             )
 
     def _disposition(

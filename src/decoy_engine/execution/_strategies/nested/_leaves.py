@@ -19,6 +19,7 @@ from decoy_engine._canonical import (
     MASK_MAX_DEPTH,
     strict_json_read,
 )
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
@@ -57,7 +58,7 @@ def find_matches(expr: Any, parsed: Any, column: str) -> list[Any]:
             code=reasons.runtime.NESTED_TARGET_UNWRITABLE_CONTAINER,
             strategy="nested",
             message=(
-                f"nested target cannot be applied to this cell in column {column!r}: an array "
+                f"nested target cannot be applied to this cell in column {name_repr(column)}: an array "
                 "selector on a value that is not an array. Failing closed to avoid leaking the "
                 "source value."
             ),

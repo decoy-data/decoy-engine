@@ -43,6 +43,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution import _guards
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
@@ -102,7 +103,7 @@ class DerivedStrategyHandler:
             raise ExecutionError(
                 code=reasons.runtime.DERIVED_REF_MISSING,
                 message=(
-                    f"derived column {column!r} references column(s) {missing} that the "
+                    f"derived column {name_repr(column)} references column(s) {names_text(missing)} that the "
                     "source does not have; nothing was evaluated."
                 ),
             )

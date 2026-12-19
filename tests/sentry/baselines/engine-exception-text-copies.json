@@ -2,6 +2,14 @@
  "sentry_id": "engine-exception-text-copies",
  "created_in": "AE4",
  "entries": {
+  "audit::_safe_text/_resource.py::is_memory_failure::str(exc)::assign": {
+   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
+   "max": 1
+  },
+  "audit::_safe_text/_resource.py::resurface_scrubbed::str(exc)::assign": {
+   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
+   "max": 1
+  },
   "audit::config/_declared_casting.py::_raise::exc.message::return": {
    "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
    "max": 1
@@ -67,14 +75,6 @@
    "max": 1
   },
   "audit::execution/pipeline/_stream.py::_compat_failure::exc.message::return": {
-   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
-   "max": 1
-  },
-  "audit::fileaccess/_errors.py::is_memory_failure::str(exc)::assign": {
-   "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
-   "max": 1
-  },
-  "audit::fileaccess/_errors.py::resurface_scrubbed::str(exc)::assign": {
    "reason": "AE4 inventory of engine exception-text copies (F31 audit census); existing site, shrink-only via its max",
    "max": 1
   },

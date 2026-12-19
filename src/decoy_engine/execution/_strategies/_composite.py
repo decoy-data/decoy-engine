@@ -15,6 +15,7 @@ from __future__ import annotations
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import WorkNode
@@ -40,7 +41,7 @@ class CompositeHandler:
             raise ExecutionError(
                 code=reasons.runtime.COMPOSITE_NAMESPACE_UNRESOLVED,
                 message=(
-                    f"composite group ({node.table!r}, {node.columns}) has no namespace "
+                    f"composite group ({name_repr(node.table)}, {names_text(node.columns)}) has no namespace "
                     "binding; build_namespace_registry should auto-bind the whole tuple."
                 ),
             )
@@ -48,7 +49,7 @@ class CompositeHandler:
         if not isinstance(col_seed, ColumnSeed):
             raise ExecutionError(
                 code=reasons.runtime.UNSUPPORTED_STRATEGY,
-                message=f"composite node {node.columns} has no ColumnSeed plan slice.",
+                message=f"composite node {names_text(node.columns)} has no ColumnSeed plan slice.",
             )
 
         descriptor = COMPOSITES.get(node.provider or "")
@@ -68,7 +69,7 @@ class CompositeHandler:
                 raise ExecutionError(
                     code=reasons.runtime.COMPOSITE_CUSTOM_BUNDLE_SHAPE,
                     message=(
-                        f"composite_custom on {node.columns}: provider_config['bundle'] "
+                        f"composite_custom on {names_text(node.columns)}: provider_config['bundle'] "
                         f"must be a list, got {type(bundle_decl).__name__}."
                     ),
                 )
@@ -100,8 +101,8 @@ class CompositeHandler:
                 raise ExecutionError(
                     code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
                     message=(
-                        f"composite {node.provider!r} produced output column {out_col!r} "
-                        f"which is not in table {node.table!r}; columns={node.columns}."
+                        f"composite {node.provider!r} produced output column {name_repr(out_col)} "
+                        f"which is not in table {name_repr(node.table)}; columns={names_text(node.columns)}."
                     ),
                 )
             df[out_col] = list(series)

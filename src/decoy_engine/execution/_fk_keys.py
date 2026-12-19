@@ -56,7 +56,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import full_frame_unrepresentable
+from decoy_engine._execution_error import full_frame_unrepresentable, name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
@@ -283,7 +283,7 @@ def fk_nullable_int_array(
 
 
 def _raise_fk_range(table: str | None, column: str | None, reason: str) -> NoReturn:
-    where = f" {table}.{column}" if table and column else ""
+    where = f" {name_text(table)}.{name_text(column)}" if table and column else ""
     raise ExecutionError(
         code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
         message=f"FK output column{where}: a resolved key {reason}.",
@@ -495,7 +495,7 @@ def to_pandas_fk_safe(
     def unsupported(col: str) -> NoReturn:
         raise ExecutionError(
             code=FK_KEY_DTYPE_UNSUPPORTED_CODE,
-            message=f"FK column {col!r} could not be ingested as a lossless nullable integer.",
+            message=f"FK column {name_repr(col)} could not be ingested as a lossless nullable integer.",
         )
 
     return table_to_pandas_exact_ints(

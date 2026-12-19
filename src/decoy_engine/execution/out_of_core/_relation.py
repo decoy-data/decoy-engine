@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final, TypeAlias
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
@@ -109,7 +110,7 @@ def build_parent_key_relation(
             if seed is None:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
-                    message=f"parent key {edge.parent_table}.{parent_col} is not in the plan.",
+                    message=f"parent key {name_text(edge.parent_table)}.{name_text(parent_col)} is not in the plan.",
                 )
             if seed.strategy == "hash" and seed.namespace is None:
                 raise ExecutionError(
@@ -119,7 +120,7 @@ def build_parent_key_relation(
             if schema is not None and parent_col not in schema.names:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_COLUMN_MISSING,
-                    message=f"parent source table has no column {parent_col!r}.",
+                    message=f"parent source table has no column {name_repr(parent_col)}.",
                 )
             source_type = schema.field(parent_col).type if schema is not None else None
             masked_types.append(masked_output_type(seed, source_type))
@@ -219,12 +220,12 @@ def build_parent_key_relation_aligned(
         if source_schema is not None and parent_col not in source_schema.names:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_PARENT_COLUMN_MISSING,
-                message=f"parent source table has no column {parent_col!r}.",
+                message=f"parent source table has no column {name_repr(parent_col)}.",
             )
         if parent_col not in masked_schema.names:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_PARENT_COLUMN_MISSING,
-                message=f"masked parent table has no column {parent_col!r}.",
+                message=f"masked parent table has no column {name_repr(parent_col)}.",
             )
     if masked_types is None:
         masked_types = tuple(masked_schema.field(col).type for col in edge.parent_columns)
@@ -388,7 +389,7 @@ def _parent_key_batches(
             if batch.schema.get_field_index(col) < 0:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_COLUMN_MISSING,
-                    message=f"parent source table has no column {col!r}.",
+                    message=f"parent source table has no column {name_repr(col)}.",
                 )
         for start in range(0, batch.num_rows, batch_rows):
             length = min(batch_rows, batch.num_rows - start)

@@ -53,6 +53,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.bucketize_width import EXACT_INT_BOUND
 from decoy_engine.contracts.label_text import is_utf8_text
 from decoy_engine.execution._adapter import (
@@ -159,7 +160,7 @@ def resolve_top_code_settings(cfg: Mapping[str, Any], column: str) -> TopCodeSet
             code=reasons.runtime.TOP_CODE_BOUNDS_UNRESOLVABLE,
             strategy="top_code",
             message=(
-                f"column {column!r} uses top_code but neither a known preset nor a "
+                f"column {name_repr(column)} uses top_code but neither a known preset nor a "
                 "resolvable numeric cap with a non-empty UTF-8 over_label is configured."
             ),
         )
@@ -386,7 +387,7 @@ class TopCodeStrategyHandler:
                     code=reasons.runtime.TOP_CODE_NON_INTEGRAL_OBJECT_COLUMN,
                     strategy="top_code",
                     message=(
-                        f"column {column!r} is an object/string column holding a "
+                        f"column {name_repr(column)} is an object/string column holding a "
                         "non-integer numeric value (a decimal). top_code will not "
                         "coerce such a column through float64 -- a tail value one "
                         "ULP above the cap would collapse into range and escape "

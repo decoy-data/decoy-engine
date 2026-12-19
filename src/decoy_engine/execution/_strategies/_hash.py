@@ -19,6 +19,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -67,7 +68,7 @@ class HashStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.HASH_REQUIRES_NAMESPACE,
                 strategy="hash",
-                message=f"column {column!r} uses the hash strategy but has no namespace.",
+                message=f"column {name_repr(column)} uses the hash strategy but has no namespace.",
             )
         cfg = provider_config_to_dict(plan.provider_config)
         truncate = hash_truncate(cfg)

@@ -20,7 +20,7 @@ from typing import Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
-from decoy_engine._execution_error import _CAPACITY_SEAL
+from decoy_engine._execution_error import _CAPACITY_SEAL, name_repr
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
 from decoy_engine.errors import ConfigError
@@ -58,7 +58,7 @@ def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
     return StrategyError(
         code=reasons.runtime.UNSUPPORTED_STRATEGY,
         strategy="text_mask",
-        message=f"column {column!r}: a span's detector cannot take its strategy.",
+        message=f"column {name_repr(column)}: a span's detector cannot take its strategy.",
     )
 
 
@@ -71,7 +71,7 @@ def text_mask_fail_closed_error(column: str | None) -> StrategyError:
         code=reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
         strategy="text_mask",
         message=(
-            f"column {column!r}: a text span is outside the FPE domain of its charset. "
+            f"column {name_repr(column)}: a text span is outside the FPE domain of its charset. "
             "The engine fails closed rather than silently choose a sub_floor_span fallback."
         ),
     )

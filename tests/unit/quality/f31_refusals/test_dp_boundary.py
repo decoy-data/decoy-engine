@@ -346,3 +346,48 @@ def test_fit_preflight_keeps_a_memory_error_from_the_distribution_scan(monkeypat
     assert exc.value.__cause__ is None and exc.value.__context__ is None
     assert _MARK not in str(exc.value) and _MARK not in repr(exc.value)
     assert all(_MARK not in str(a) for a in exc.value.args)
+
+
+def test_a_caller_already_handling_a_memory_error_gets_the_fixed_ledger_refusal():
+    """Python links the caller's active exception as `__context__` of whatever the operation
+    raises. That link is not the operation's failure, so the resource rule must not read it."""
+    ledger = ReleaseLedger()
+    try:
+        raise MemoryError(_MARK)
+    except MemoryError:
+        with pytest.raises(ValueError) as exc:
+            ledger.charge("x", epsilon=-1)
+    assert type(exc.value) is ValueError
+    assert str(exc.value) == "a ledger charge needs epsilon >= 0 and delta >= 0"
+
+
+def test_a_memory_error_raised_inside_the_operation_is_still_a_fresh_memory_error(monkeypatch):
+    ledger = ReleaseLedger()
+    monkeypatch.setattr(
+        "decoy_engine.quality.dp_ledger._LedgerCharge",
+        lambda *_a: (_ for _ in ()).throw(MemoryError(_MARK)),
+    )
+    try:
+        raise ValueError("caller context")
+    except ValueError:
+        with pytest.raises(MemoryError) as exc:
+            ledger.charge("x", epsilon=1.0)
+    assert type(exc.value) is MemoryError
+    assert _MARK not in str(exc.value) and _MARK not in repr(exc.value)
+
+
+def test_an_explicit_cause_that_is_the_callers_memory_error_still_counts():
+    from decoy_engine._safe_text._resource import fresh_resource_failure
+
+    try:
+        raise MemoryError(_MARK)
+    except MemoryError as held:
+        try:
+            raise ValueError("wrapped") from held
+        except ValueError as outer:
+            assert type(fresh_resource_failure(outer, inherited_id=id(held))) is MemoryError
+            implicit = outer
+    # the same link reached only through `__context__` is ignored
+    implicit.__cause__ = None
+    implicit.__suppress_context__ = False
+    assert fresh_resource_failure(implicit, inherited_id=id(implicit.__context__)) is None

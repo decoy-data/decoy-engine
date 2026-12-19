@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.value_keyed import category_output_type
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
@@ -159,7 +160,7 @@ class TableCategoricalPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CATEGORICAL_COLUMN_MISSING,
                     message=(
-                        f"categorical column {column!r} of table {decision.table!r} is missing "
+                        f"categorical column {name_repr(column)} of table {name_repr(decision.table)} is missing "
                         "from a streamed batch; the run is aborted rather than skipping it."
                     ),
                 )
@@ -167,7 +168,7 @@ class TableCategoricalPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CATEGORICAL_SOURCE_TYPE_DRIFT,
                     message=(
-                        f"categorical column {column!r} of table {decision.table!r} was pinned "
+                        f"categorical column {name_repr(column)} of table {name_repr(decision.table)} was pinned "
                         f"as {decision.pinned_type} but a batch carries "
                         f"{batch.schema.field(idx).type}; the run is aborted rather than "
                         "changing path mid-column."

@@ -11,6 +11,18 @@ Docs: docs/security/file-access-policy.md. Pattern: object capabilities (see `_t
 
 from __future__ import annotations
 
+from decoy_engine._safe_text._resource import (
+    GLIBC_TLS_OOM_MARKER,
+    MEMORY_ERROR_MARKERS,
+    MEMORY_ERROR_PATTERNS,
+    MEMORY_TEXT,
+    ClassifiedFailure,
+    classified_failure,
+    is_conversion_memory_failure,
+    is_memory_failure,
+    passes_by_type,
+    typed_memory_member,
+)
 from decoy_engine.fileaccess._ambient_tree import open_ambient_tree
 from decoy_engine.fileaccess._component import is_valid_component
 from decoy_engine.fileaccess._config_path import config_relative
@@ -32,19 +44,9 @@ from decoy_engine.fileaccess._entry import (
     scope,
 )
 from decoy_engine.fileaccess._errors import (
-    GLIBC_TLS_OOM_MARKER,
-    MEMORY_ERROR_MARKERS,
-    MEMORY_ERROR_PATTERNS,
-    MEMORY_TEXT,
-    ClassifiedFailure,
-    classified_failure,
     encode_field_key,
-    is_conversion_memory_failure,
-    is_memory_failure,
-    passes_by_type,
     redact_locators,
     scrub,
-    typed_memory_member,
 )
 from decoy_engine.fileaccess._fdtree import (
     DESCRIPTOR_NAME,

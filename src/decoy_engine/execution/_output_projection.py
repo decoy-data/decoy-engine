@@ -36,6 +36,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.generation.pool._events import QualityWarning
@@ -138,7 +139,7 @@ def enforce_output_projection(
         raise ExecutionError(
             code=_UNDECLARED_CODE,
             message=(
-                f"table {table!r} would emit column(s) {undeclared} that the plan "
+                f"table {name_repr(table)} would emit column(s) {names_text(undeclared)} that the plan "
                 "does not declare a strategy for (not masked, not generated, not an "
                 "FK-resolved column). Raw values would reach output unmasked. Declare "
                 "each column with a real strategy or `strategy: passthrough`, or set "

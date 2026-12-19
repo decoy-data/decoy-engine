@@ -9,10 +9,37 @@ any future execution export that names a profile type.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Final, NoReturn
+from typing import Any, Final, NoReturn
 
 from decoy_engine import reasons
 from decoy_engine._error_base import DecoyError
+from decoy_engine._safe_text._name import approve_name
+
+# What stands in the text for a table or column name that fails `approve_name`.
+UNSAFE_NAME_TEXT: Final = "<name>"
+
+
+def name_text(value: object) -> str:
+    """A table or column name as plain text: the name when it passes `approve_name`, else the
+    fixed `<name>`. The one rule that turns a name into execution error text; a name is physical
+    data (a file header, a source-map key) and can carry a credential or a locator."""
+    approved = approve_name(value)
+    return UNSAFE_NAME_TEXT if approved is None else approved
+
+
+def name_repr(value: object) -> str:
+    """`name_text`, quoted as `repr` quotes a name. The placeholder stays unquoted."""
+    approved = approve_name(value)
+    return UNSAFE_NAME_TEXT if approved is None else repr(approved)
+
+
+def names_text(values: Any) -> str:
+    """A list, tuple or set of names as `repr` shows it, each name through `name_text`. Any other
+    value is a single name."""
+    if isinstance(values, (list, tuple, set, frozenset)):
+        return repr(type(values)(name_text(v) for v in values))
+    return name_repr(values)
+
 
 # A linked job's capacity refusals are built by `fk_capacity_refusal` alone. It passes this seal;
 # any other construction with one of these codes is refused, whatever name the code arrives under,
@@ -42,8 +69,9 @@ class ExecutionError(DecoyError):
             raise TypeError("capacity refusals are built by fk_capacity_refusal")
         self.code = code
         self.message = message
-        # Set by the source-read callbacks: the column a value-free error names.
-        self.column = column
+        # Set by the source-read callbacks: the column a value-free error names. A name that
+        # fails `approve_name` is dropped here, so no caller can store an unsafe one.
+        self.column = approve_name(column) if column is not None else None
         super().__init__(f"[{code}] {message}" if message else f"[{code}]")
 
 
@@ -55,12 +83,17 @@ def lazy_source_changed(table: str, detail: str) -> ExecutionError:
     """The one constructor of the `lazy_source_changed` refusal, for every lazy source backend."""
     return ExecutionError(
         code=reasons.runtime.LAZY_SOURCE_CHANGED,
-        message=f"the source of table {table!r} changed between routing and the read: {detail}.",
+        message=(
+            f"the source of table {name_repr(table)} changed between routing and the read: "
+            f"{detail}."
+        ),
     )
 
 
 def source_location_text(table: str | None, column: str | None) -> str:
-    """The table and column phrase every source-date and source-read refusal names."""
+    """The table and column phrase every source-date and source-read refusal names. Each name
+    passes `approve_name` first; one that fails is dropped from the phrase."""
+    table, column = approve_name(table), approve_name(column)
     if column is None:
         return f"a column of table {table!r}" if table is not None else "a column"
     return f"table {table!r} column {column!r}" if table is not None else f"column {column!r}"
@@ -69,12 +102,11 @@ def source_location_text(table: str | None, column: str | None) -> str:
 def _unrepresentable_refusal(
     code: str, column: str | None, table: str | None, note: str = ""
 ) -> ExecutionError:
-    """The one builder of the conversion refusals. The column is a physical field name, so it
-    passes `approve_name` first: a name that fails (a credential, a URL, a long or odd string) is
-    dropped from both `column` and the text."""
-    approved = reasons.approve_name(column) if type(column) is str else None
-    text = f"{source_location_text(table, approved)} holds a value pandas cannot represent.{note}"
-    return ExecutionError(code=code, message=text, column=approved)
+    """The one builder of the conversion refusals. The table and the column are physical names:
+    `source_location_text` and `ExecutionError.column` both apply `approve_name`, so a name that
+    fails (a credential, a URL, a long or odd string) is dropped from the text and the field."""
+    text = f"{source_location_text(table, column)} holds a value pandas cannot represent.{note}"
+    return ExecutionError(code=code, message=text, column=column if type(column) is str else None)
 
 
 # The `on_unrepresentable` callbacks of the source-read boundary (`arrow_to_frame`). Each names the

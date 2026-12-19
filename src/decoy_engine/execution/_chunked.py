@@ -167,6 +167,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.config import generate_columns_of
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._guards import (  # re-exported: the core's declaration-gate seam
@@ -567,8 +568,8 @@ def concat_masked_chunks(chunks: list[pa.Table], *, table: str) -> pa.Table:
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
                 message=(
-                    f"masked chunks of table {table!r} disagree on column names "
-                    f"({names} vs {chunk.schema.names}); the auto-chunk "
+                    f"masked chunks of table {name_repr(table)} disagree on column names "
+                    f"({names_text(names)} vs {names_text(chunk.schema.names)}); the auto-chunk "
                     "eligibility gates admitted a chunk-variant job."
                 ),
             )
@@ -583,8 +584,8 @@ def concat_masked_chunks(chunks: list[pa.Table], *, table: str) -> pa.Table:
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
                 message=(
-                    f"masked chunks of table {table!r} disagree on column "
-                    f"{name!r} type ({', '.join(str(t) for t in non_null_types)}); "
+                    f"masked chunks of table {name_repr(table)} disagree on column "
+                    f"{name_repr(name)} type ({', '.join(str(t) for t in non_null_types)}); "
                     "the auto-chunk eligibility gates admitted a chunk-variant "
                     "job. Re-run with auto_chunk=False and report the config."
                 ),

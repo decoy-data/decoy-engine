@@ -298,3 +298,97 @@ def test_chunked_read_passthrough_unrepresentable_value_is_value_free() -> None:
     assert isinstance(exc.__cause__, ExecutionError)
     assert exc.__cause__.code == "source_column_unrepresentable"
     assert "chunk 0: passthrough column 'x' holds a value pandas cannot represent. " in str(exc)
+
+
+# -- a physical name is data: a credential-shaped source key or header never reaches the text ---
+_CRED = "postgres://u:F31PASSWORD@h/db"
+
+
+def _surfaces(exc: BaseException) -> list[str]:
+    return [str(exc), repr(exc), *(str(a) for a in exc.args), str(getattr(exc, "message", ""))]
+
+
+def test_a_credential_shaped_table_key_never_reaches_a_public_run_refusal(tmp_path: Any) -> None:
+    from decoy_engine import run_pipeline
+    from decoy_engine.config import PipelineConfig
+
+    (tmp_path / "t.csv").write_text("tod,name\n")
+    config = PipelineConfig.model_validate(
+        {
+            "version": 2,
+            "global_settings": {"seed": 42},
+            "sources": {
+                _CRED: {
+                    "type": "file",
+                    "format": "csv",
+                    "path": str(tmp_path / "t.csv"),
+                    "has_header": True,
+                }
+            },
+            "tables": [
+                {
+                    "name": _CRED,
+                    "columns": [
+                        {"name": "tod", "strategy": "passthrough"},
+                        {"name": "name", "strategy": "hash", "namespace": "n"},
+                    ],
+                }
+            ],
+            "targets": {_CRED: {"type": "file", "format": "csv", "path": str(tmp_path / "o.csv")}},
+        }
+    ).model_dump()
+    src = pa.table({"tod": pa.array([UNALIGNED_NS], pa.time64("ns")), "name": ["alice"]})
+    with pytest.raises(ExecutionError) as caught:
+        run_pipeline(config, sources={_CRED: src}, engine_version="fkvf", key_provider=_KEYS)
+    exc = caught.value
+    assert exc.code == "full_frame_value_unrepresentable"
+    assert "'tod'" in str(exc)
+    for text in _surfaces(exc):
+        assert "F31PASSWORD" not in text and "postgres://" not in text
+
+
+def _unrepresentable_chunk(column: str) -> pa.Table:
+    return pa.table({column: pa.array([1000, None, 3001], pa.time64("ns")), "n": [1, 2, 3]})
+
+
+def _diagnosed(column: str) -> ExecutionError:
+    from decoy_engine.execution._chunked_carry import CarryPlan
+    from decoy_engine.execution._chunked_profile import walk_one_table
+
+    chunk = _unrepresentable_chunk(column)
+    try:
+        walk_one_table(chunk, table_name="t")
+    except Exception as inner:
+        first = inner
+    else:  # pragma: no cover - the chunk must not convert
+        raise AssertionError("the profile walk accepted an unrepresentable column")
+    plan = CarryPlan(stock=True, carried=frozenset(), read=(column,))
+    with pytest.raises(ExecutionError) as caught:
+        plan.diagnose_profile(first, chunk, table="t")
+    return caught.value
+
+
+def test_chunked_diagnosis_drops_a_credential_shaped_passthrough_column() -> None:
+    exc = _diagnosed(_CRED)
+    assert exc.code == "chunked_passthrough_value_unrepresentable"
+    assert "chunk 0: passthrough column" in str(exc)
+    for text in _surfaces(exc):
+        assert "F31PASSWORD" not in text and "postgres://" not in text
+
+
+def test_chunked_diagnosis_still_names_an_ordinary_passthrough_column() -> None:
+    exc = _diagnosed("tod")
+    assert exc.code == "chunked_passthrough_value_unrepresentable"
+    assert "chunk 0: passthrough column 'tod' holds a value pandas cannot represent. " in str(exc)
+
+
+def test_the_name_helpers_keep_ordinary_names_and_drop_the_rest() -> None:
+    from decoy_engine._execution_error import name_repr, name_text, names_text
+
+    assert name_text("tod") == "tod" and name_repr("tod") == "'tod'"
+    assert names_text(["a", "b"]) == "['a', 'b']" and names_text(("a",)) == "('a',)"
+    for bad in (_CRED, "x" * 500, "a\nb", None, 3):
+        assert name_text(bad) == "<name>" and name_repr(bad) == "<name>"
+    assert names_text(["a", _CRED]) == "['a', '<name>']"
+    assert ExecutionError(code="c", column=_CRED).column is None
+    assert ExecutionError(code="c", column="tod").column == "tod"

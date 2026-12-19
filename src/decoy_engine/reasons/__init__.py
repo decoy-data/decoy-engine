@@ -57,7 +57,6 @@ from decoy_engine.reasons._record import _is_count as is_count
 from decoy_engine.reasons._refusal import (
     CodedRefusal,
     refusal_boundary,
-    register_resource_classifier,
 )
 from decoy_engine.reasons._registry import (
     EVENT_SCHEMA_VERSION,
@@ -143,7 +142,6 @@ __all__ = [
     "quality",
     "reason_ref_payload",
     "refusal_boundary",
-    "register_resource_classifier",
     "require_known",
     "route",
     "runtime",

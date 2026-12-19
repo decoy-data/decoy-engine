@@ -14,6 +14,7 @@ from collections.abc import Iterator
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution._errors import ExecutionError
@@ -121,7 +122,7 @@ def validate_chunk_schema(
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_LEADING_NULL_TYPE,
                 message=(
-                    f"{table!r} chunk {chunk_index}: column {name!r} was null-typed in the "
+                    f"{name_repr(table)} chunk {chunk_index}: column {name_repr(name)} was null-typed in the "
                     f"first chunk and is {actual_type} here. The stream's type is fixed by "
                     "its first chunk, so the source must supply a fixed schema (declare the "
                     "column's type instead of inferring it per chunk)."

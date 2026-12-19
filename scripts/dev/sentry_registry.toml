@@ -198,6 +198,7 @@ id = "swallowed-broad-except"
 baseline = "tests/sentry/baselines/swallowed-broad-except.json"
 approved_growth = [
   { key = "src/decoy_engine/safe_output/_render.py", decision = "owner 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
+  { key = "src/decoy_engine/_safe_text/_resource.py", decision = "F31 resource classifier moved out of fileaccess/_errors.py (max 2, entry removed there); same two sites" },
 ]
 
 [[sentry]]
@@ -426,6 +427,8 @@ approved_growth = [
 id = "engine-exception-text-copies"
 baseline = "tests/sentry/baselines/engine-exception-text-copies.json"
 approved_growth = [
+  { key = "audit::_safe_text/_resource.py::is_memory_failure::str(exc)::assign", decision = "F31 resource classifier moved from fileaccess/_errors.py to _safe_text/_resource.py; same site, max 1" },
+  { key = "audit::_safe_text/_resource.py::resurface_scrubbed::str(exc)::assign", decision = "F31 resource classifier moved from fileaccess/_errors.py to _safe_text/_resource.py; same site, max 1" },
   { key = "audit::fileaccess/_errors.py::is_memory_failure::str(exc)::assign", decision = "owner 2026-11-24 re-home of is_memory_failure after #792 moved it; same site, max 1" },
   { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.context_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
   { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },

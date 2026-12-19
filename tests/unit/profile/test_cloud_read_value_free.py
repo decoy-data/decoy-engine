@@ -16,9 +16,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine._safe_text._resource import resurface_scrubbed
 from decoy_engine.execution._isolated_common import is_memory_failure
 from decoy_engine.fileaccess import FileAccessReadError
-from decoy_engine.fileaccess._errors import resurface_scrubbed
 from decoy_engine.internal.pandas_compat import widened_columns
 from decoy_engine.profile import _cloud_readers as cr
 from decoy_engine.profile._readers import has_row_beyond

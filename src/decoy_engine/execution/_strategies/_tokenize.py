@@ -67,6 +67,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.determinism import derive
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption
@@ -149,7 +150,7 @@ class TokenizeStrategyHandler:
                 code=reasons.runtime.TOKENIZE_REQUIRES_VAULT,
                 strategy="tokenize",
                 message=(
-                    f"column {column!r} uses the tokenize strategy but no vault was "
+                    f"column {name_repr(column)} uses the tokenize strategy but no vault was "
                     "provided by the platform; tokenize requires a vault-backed runner."
                 ),
             )
@@ -159,7 +160,7 @@ class TokenizeStrategyHandler:
                 code=reasons.runtime.TOKENIZE_REQUIRES_NAMESPACE,
                 strategy="tokenize",
                 message=(
-                    f"column {column!r} uses the tokenize strategy but has no namespace; "
+                    f"column {name_repr(column)} uses the tokenize strategy but has no namespace; "
                     "the token is keyed on it (so different namespaces tokenize apart)."
                 ),
             )
@@ -177,7 +178,7 @@ class TokenizeStrategyHandler:
                 code=reasons.runtime.TOKENIZE_REQUIRES_STRING_DTYPE,
                 strategy="tokenize",
                 message=(
-                    f"column {column!r} uses the tokenize strategy but its source dtype "
+                    f"column {name_repr(column)} uses the tokenize strategy but its source dtype "
                     f"is {col.dtype!s}; V0 tokenize supports only string/object source "
                     "columns."
                 ),
@@ -194,7 +195,7 @@ class TokenizeStrategyHandler:
                 code=reasons.runtime.TOKENIZE_VAULT_ERROR,
                 strategy="tokenize",
                 message=(
-                    f"column {column!r}: the token vault raised during {op}; the run "
+                    f"column {name_repr(column)}: the token vault raised during {op}; the run "
                     "is aborted so no partial or unrecorded output is written. The "
                     "underlying vault error is suppressed to avoid leaking the source "
                     "value or token."

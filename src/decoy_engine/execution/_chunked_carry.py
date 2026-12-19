@@ -27,6 +27,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._field_names import repeated_names
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan.column_access import (
@@ -154,7 +155,7 @@ class CarryPlan:
         raise ExecutionError(
             code=PASSTHROUGH_UNREPRESENTABLE_CODE,
             message=(
-                f"{table!r} chunk {chunk_index}: passthrough column {name!r} holds a value "
+                f"{name_repr(table)} chunk {chunk_index}: passthrough column {name_repr(name)} holds a value "
                 "pandas cannot represent. A when: predicate or a sibling-reading strategy reads "
                 "this column, so it must go through pandas; a passthrough column nothing reads "
                 "is returned as the source holds it."

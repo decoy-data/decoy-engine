@@ -19,6 +19,7 @@ from __future__ import annotations
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.execution._adapter import (
@@ -111,7 +112,7 @@ class BucketPerturbStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.BUCKET_PERTURB_REQUIRES_NAMESPACE,
                 strategy="bucket_perturb",
-                message=f"column {column!r} uses bucket_perturb but has no namespace.",
+                message=f"column {name_repr(column)} uses bucket_perturb but has no namespace.",
             )
         namespace = plan.namespace
         shape = ctx.native_date_shape(column)
@@ -122,7 +123,7 @@ class BucketPerturbStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.BUCKET_PERTURB_INVALID_CONFIG,
                 strategy="bucket_perturb",
-                message=f"column {column!r}: bucket_perturb cannot read a {shape.value} column.",
+                message=f"column {name_repr(column)}: bucket_perturb cannot read a {shape.value} column.",
             )
         text_format = require_date_format(date_format) if shape is None else None
 

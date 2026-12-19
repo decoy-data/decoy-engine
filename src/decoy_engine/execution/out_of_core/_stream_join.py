@@ -45,6 +45,7 @@ import pyarrow.parquet as pq
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine._duckdb_read import fetch_scalar
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
@@ -167,7 +168,7 @@ class StreamFkJoiner:
                     if seed is None:
                         raise ExecutionError(
                             code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
-                            message=f"parent key {edge.parent_table}.{parent_col} is not in the plan.",
+                            message=f"parent key {name_text(edge.parent_table)}.{name_text(parent_col)} is not in the plan.",
                         )
             self._edge = edge
             self._relation = parent_relation
@@ -631,7 +632,7 @@ class StreamFkJoiner:
             if schema.get_field_index(child_col) < 0:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CHILD_COLUMN_MISSING,
-                    message=f"child source table has no column {child_col!r}.",
+                    message=f"child source table has no column {name_repr(child_col)}.",
                 )
 
     def _batch_remap_values(self, result: pa.RecordBatch) -> tuple[pa.Array, ...] | None:

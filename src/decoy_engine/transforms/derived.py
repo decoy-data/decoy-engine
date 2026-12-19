@@ -66,6 +66,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import CompiledExpression, column_refs, compile_expr, evaluate
 from decoy_engine.internal.pandas_missing import is_null_cell
@@ -315,9 +316,9 @@ def failure_text(
     """The one per-row failure text: subject, then table, output column, row index and a reason."""
     parts: list[str] = []
     if table is not None:
-        parts.append(f"table {table!r}")
+        parts.append(f"table {name_repr(table)}")
     if column is not None:
-        parts.append(f"column {column!r}")
+        parts.append(f"column {name_repr(column)}")
     if row_index is not None:
         parts.append(f"row {row_index}")
     where = ", ".join(parts) if parts else "unknown column"
