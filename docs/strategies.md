@@ -1667,6 +1667,26 @@ same error code and is never silently dropped. The accepted forms are:
   strings in single or double quotes. A string holds no backslash, no quote
   character and no control character.
 
+A gate that selects some rows leaves the others as they were, so the column holds the retained
+values beside what the rule produced. They must be the same kind: text, integer, float, decimal,
+boolean, temporal or binary. A rule whose output kind differs from the retained values (a
+`faker` `random_int_range` or a `formula` over a text column, a string `faker` over an integer
+column) is refused with `gated_string_output_on_numeric_unsupported` when some row is selected
+and another row keeps a value. The refusal depends on the rows the gate selects, so a gate that
+matches no row, or every row, does not trigger it. A null has no kind: a gate that selects
+every non-null row may change the column's kind. An integer and a float never share a
+column, with one exception: a float column may take integers that a float64 holds exactly,
+that is within `-2**53` to `2**53` inclusive, and a float32 column becomes float64 when it
+must. Whole-number floats may sit beside retained integers when each converts to the integer type
+exactly, because a handler that reads a null reads its input as float64. A negative zero is
+refused beside integers, since an integer has no sign. Any other mix is
+refused, so a value is never rounded to fit. When the two sides
+have different types of the same kind, the column keeps its type if the new values fit, else
+it takes Arrow's common type (for example a wider decimal). A list or struct column must hold
+the same kinds inside. A gated write whose output has an empty or all-null nested child beside a
+typed nested column is refused, with no value in the message, as before. The error names the
+table, column and strategy and the two kinds, never a value. A `categorical` rule keeps its own source-type check at ingest.
+
 Everything else is refused with the error code `when_outside_closed_grammar`. Error messages
 name the position and the construct, never the predicate text, because a predicate can embed
 data values. What is refused: arithmetic, function and method calls, attributes,

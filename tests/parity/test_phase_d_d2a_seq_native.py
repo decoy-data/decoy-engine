@@ -278,8 +278,9 @@ def test_partial_when_on_a_bool_column_still_fails_on_conversion(
 ) -> None:
     install(monkeypatch, MarkingKernel())
     payload = pa.table({"x": pa.array([True, False, True, False], pa.bool_())})
-    with pytest.raises((pa.ArrowInvalid, pa.ArrowTypeError)):
+    with pytest.raises(ExecutionError) as exc:
         run_seq(payload, (("x", with_when("fk == 1")),))
+    assert exc.value.code == "gated_string_output_on_numeric_unsupported"
 
 
 def test_partial_when_on_an_integer_column_is_rejected_before_the_kernel(

@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native._when_admission import when_native_rejection
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
@@ -108,15 +109,21 @@ def test_an_admitted_when_table_auto_chunks_and_runs_native(
     assert auto.outputs[TABLE].schema.field("s").type == pa.string()
 
 
-def test_the_integer_redact_counterexample_stays_full_frame_and_succeeds(tmp_path: Path) -> None:
-    """Codex round 1: an integer column redacted to 0.5 where `x == 1`. Per-chunk and
-    whole-frame evaluation can type that column differently, so it must not auto-chunk."""
+def test_the_integer_redact_counterexample_is_refused_the_same_on_both_routes(
+    tmp_path: Path,
+) -> None:
+    """An integer column redacted to 0.5 where `x == 1` would hold floats beside retained
+    integers. Whole-frame and per-chunk runs both refuse it with the one coded error (this was
+    Codex round 1's counterexample, once a silent promotion to float)."""
     source = pa.table({"x": pa.array([1, 2, 1, 3, 1, 4, 1, 5], pa.int64())})
     cfg = _config([{**redact("x", redact_with=0.5), "when": "x == 1"}], tmp_path, source)
-    auto = _run(cfg, source, auto_chunk_threshold_rows=3, chunk_size_rows=3)
-    assert auto.quality_metrics["auto_chunk"]["mode"] == "full_frame"
-    assert "when_predicate_not_chunk_stable" in auto.quality_metrics["auto_chunk"]["reason"]
-    _equal_outputs(auto, _full(cfg, source))
+    for run in (
+        lambda: _run(cfg, source, auto_chunk_threshold_rows=3, chunk_size_rows=3),
+        lambda: _full(cfg, source),
+    ):
+        with pytest.raises(ExecutionError) as exc:
+            run()
+        assert exc.value.code == "gated_string_output_on_numeric_unsupported"
 
 
 def test_a_numeric_reference_with_unstable_chunks_stays_full_frame(tmp_path: Path) -> None:

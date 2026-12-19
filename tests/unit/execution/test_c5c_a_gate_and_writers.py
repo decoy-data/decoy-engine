@@ -64,7 +64,7 @@ def _check_numeric(
         elif flag == 1:
             assert got == expected[src], i
         else:
-            assert got == float(src), i
+            assert got == src and isinstance(got, int), i
 
 
 @pytest.mark.parametrize(
@@ -108,7 +108,7 @@ def test_nullable_boolean_predicate_with_na_selects_like_loc() -> None:
         elif i in selected:
             assert got == expected[src]
         else:
-            assert got == float(src)
+            assert got == src and isinstance(got, int)
 
 
 # 3b. String output ----------------------------------------------------------------

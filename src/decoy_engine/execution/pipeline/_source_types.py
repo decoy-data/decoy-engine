@@ -6,7 +6,7 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 import pandas as pd
 import pyarrow as pa
@@ -17,7 +17,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.pandas_compat import arrow_to_frame
+from decoy_engine.internal.pandas_compat import arrow_to_frame, raise_if_resource
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
@@ -127,6 +127,50 @@ def _carried_hint_frame(
     return pd.concat([shown, *(part.reset_index(drop=True) for part in idle)], axis=1)
 
 
+_UNCONVERTIBLE = (pa.ArrowException, ValueError, OverflowError)
+
+
+def _masked_output_not_convertible(column: str | None) -> ExecutionError:
+    """Refusal: the masked frame cannot become one Arrow type per column. Names at most the
+    column, never a value."""
+    return ExecutionError(
+        code=reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE,
+        message=reasons.get("runtime", reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE).summary,
+        column=column,
+    )
+
+
+def _first_unconvertible_column(frame: pd.DataFrame) -> str | None:
+    """The first column of `frame` that does not become an Arrow array alone, or None. A
+    recognized conversion failure counts as that column failing and its text is dropped."""
+    for position, name in enumerate(frame.columns):
+        try:
+            pa.Array.from_pandas(frame.iloc[:, position])
+        except _UNCONVERTIBLE as exc:
+            caught = exc
+        else:
+            continue
+        raise_if_resource(caught)
+        return str(name)
+    return None
+
+
+def _converted(frame: pd.DataFrame, convert: Callable[[], pa.Table]) -> pa.Table:
+    """The result of `convert`, the assembler's one pandas-to-Arrow conversion of `frame`.
+
+    The call itself stays in the assembler, where the one-path sentry allows it.
+
+    A column Arrow cannot hold (a string beside an integer) raises the coded refusal after the
+    handler has closed, so the error carries no Arrow text, which quotes the value. A memory or
+    resource failure is raised value-free, as `arrow_to_frame` does."""
+    try:
+        return convert()
+    except _UNCONVERTIBLE as exc:
+        caught = exc
+    raise_if_resource(caught)
+    raise _masked_output_not_convertible(_first_unconvertible_column(frame))
+
+
 def _rows_changed(detail: str) -> ExecutionError:
     """Refusal: the frame is no longer the source's rows. Counts only, never a name or value."""
     summary = reasons.get("runtime", reasons.runtime.OUTPUT_ASSEMBLY_ROWS_CHANGED).summary
@@ -174,9 +218,10 @@ def table_from_pandas_keeping_source_types(
     pandas never gets to change its type (decimal precision, nullable ints, `large_string`,
     nested types). Each `arrow_columns` entry (`ExactOutputs.take_arrow_columns`) is that exact
     array under the source field's type, with no field metadata; an entry whose type carries
-    child field metadata falls back to the frame. Every other column comes
-    from the frame through `from_pandas`, as a masked column always did; `keep_types` names the
-    date columns whose source type is restored after that conversion.
+    child field metadata falls back to the frame. A proved column a node created (a gated nested
+    write with no source field) is taken the same way, at the position the frame holds it. Every
+    other column comes from the frame through `from_pandas`, as a masked column always did;
+    `keep_types` names the date columns whose source type is restored after that conversion.
 
     The frame must still be the source's rows: same count and an index still in source order (no row
     dropped or reordered since the source was read), and its remaining columns in source order. A
@@ -193,7 +238,7 @@ def table_from_pandas_keeping_source_types(
     `python_half` raises the same code. A `python_half` column the source does not hold (a created
     column) goes after every source column, in `python_half` order, where the oracle puts it."""
     if source is None:
-        return pa.Table.from_pandas(frame, preserve_index=False)
+        return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
     given = dict(arrow_columns or {})
     n_rows = source.num_rows
     for entry in given.values():
@@ -251,8 +296,18 @@ def table_from_pandas_keeping_source_types(
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
-    exact = {c for c in names if c in given and c not in python_names}
-    carried = {c for c in names if c in untouched or c in given}
+    # A proved column a node created has no source field. It stays where the frame holds it, so
+    # the one the frame lost is dropped, and no other column is taken from outside the source.
+    proved_created = {
+        c for c in given if c not in source_names and c in frame.columns and c not in python_names
+    }
+    given = {
+        c: entry
+        for c, entry in given.items()
+        if c in source_names or c in proved_created or c in python_names
+    }
+    exact = {c for c in names if c in given and c not in python_names} | proved_created
+    carried = {c for c in names if c in untouched or c in given} | proved_created
     # Source columns keep the source's order. A column the frame holds and the source does not
     # (a created target) sits where the frame put it.
     in_frame = [c for c in names if c in frame.columns]
@@ -271,7 +326,8 @@ def table_from_pandas_keeping_source_types(
         order.insert(0 if previous is None else order.index(previous) + 1, name)
         previous = name
     from_frame = [c for c in frame.columns if c not in carried]
-    built = pa.Table.from_pandas(frame[from_frame], preserve_index=False)
+    part = frame[from_frame]
+    built = _converted(part, lambda: pa.Table.from_pandas(part, preserve_index=False))
     built = _with_source_types(built, source.schema, keep_types)
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []

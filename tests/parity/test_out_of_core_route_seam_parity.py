@@ -45,6 +45,7 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from tests.parity.test_out_of_core_fk_parity import (
     _chain_case,
+    _EdgeCase,
     _fanout_case,
     _gate_admits,
     _single_edge_case,
@@ -256,9 +257,9 @@ def _assert_route_parity(
 )
 @given(_single_edge_case())
 def test_single_edge_sink_route_parity(
-    case: tuple[Any, dict[str, pa.Table], RelationshipGraph, str],
+    case: _EdgeCase,
 ) -> None:
-    plan, sources, graph, label = case
+    plan, sources, graph, label = case.plan, case.sources, case.graph, case.label
     _assert_route_parity(plan, sources, graph, label)
 
 

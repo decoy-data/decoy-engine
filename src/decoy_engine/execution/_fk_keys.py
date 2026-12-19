@@ -328,7 +328,9 @@ class LosslessInts:
     """The columns that must ingest as exact nullable integers, per table.
 
     `exact` columns always do (FK keys, source anchors, `top_code`, `group_key` siblings, declared
-    integers). `when_read` columns are only the ones a `when:` predicate reads: a null-free integer
+    integers). `when_read` columns are the ones a `when:` predicate reads plus the columns a
+    `when:`-gated write targets (secondary outputs included), so the retained rows of a gated
+    write are never rounded before the guard sees them: a null-free integer
     column is already exact in NumPy, so converting it would change how a strategy may write to it
     (an integer redacted to `0.5` fails on a nullable `Int64`). Only a column that holds a null
     needs the exact dtype, and only the table in hand can say which.
@@ -370,11 +372,13 @@ def lossless_int_columns(
     from decoy_engine.declared_casting._boundary import declared_integer_columns
     from decoy_engine.execution._runner import (
         _nodes,
+        _writer_output_columns,
         group_key_group_by_columns,
         source_anchor_columns,
         top_code_columns,
     )
     from decoy_engine.execution.sequential._when_reads import when_read_columns
+    from decoy_engine.plan._types import ColumnSeed
 
     nodes = list(_nodes(plan, registry, work))
     exact: dict[str, set[str]] = {}
@@ -389,11 +393,22 @@ def lossless_int_columns(
     ):
         for table, cols in source.items():
             exact[table] = exact.get(table, set()) | set(cols)
-    return LosslessInts({t: frozenset(c) for t, c in exact.items()}, when_read_columns(plan))
+    when_read = {t: set(c) for t, c in when_read_columns(plan).items()}
+    for node in nodes:
+        seed = node.plan_slice
+        if isinstance(seed, ColumnSeed) and isinstance(seed.when, str):
+            read = when_read.setdefault(node.table, set())
+            read |= set(_writer_output_columns(node))
+    return LosslessInts(
+        {t: frozenset(c) for t, c in exact.items()}, {t: frozenset(c) for t, c in when_read.items()}
+    )
 
 
 def lossless_int_columns_from_config(
-    config: Mapping[str, Any], table: str, source: pa.Table
+    config: Mapping[str, Any],
+    table: str,
+    source: pa.Table,
+    registry: ProviderRegistry | None = None,
 ) -> set[str]:
     """`lossless_int_columns(...).for_table(table, source)` from the validated config, for a
     caller that has no compiled plan (unified admission). It covers what that route admits:
@@ -402,7 +417,8 @@ def lossless_int_columns_from_config(
     from decoy_engine._lexeme import integer_columns_by_table
     from decoy_engine.execution._runner import top_code_exact_columns
     from decoy_engine.execution.sequential._when_reads import when_columns_of
-    from decoy_engine.plan.column_access import group_by_sibling
+    from decoy_engine.plan.column_access import group_by_sibling, handler_written_columns
+    from decoy_engine.providers_v2 import get_default_registry
 
     exact: set[str] = set(integer_columns_by_table(config).get(table, ()))
     entries = next(
@@ -415,8 +431,16 @@ def lossless_int_columns_from_config(
         group_by = group_by_sibling(entry.get("provider_config"))
         if entry.get("strategy") == "group_key" and group_by is not None:
             exact.add(group_by)
-    when_read = when_columns_of(e.get("when") for e in entries)
-    return LosslessInts({table: frozenset(exact)}, {table: when_read}).for_table(table, source)
+    when_read = set(when_columns_of(e.get("when") for e in entries))
+    for entry in entries:
+        if isinstance(entry.get("when"), str) and "name" in entry:
+            written = handler_written_columns([entry], registry or get_default_registry())
+            # An entry whose outputs cannot be named may write any column: guard them all.
+            when_read |= set(source.column_names if written is None else written)
+            when_read.add(entry["name"])
+    return LosslessInts({table: frozenset(exact)}, {table: frozenset(when_read)}).for_table(
+        table, source
+    )
 
 
 _FULL_FRAME_NOTE = (
