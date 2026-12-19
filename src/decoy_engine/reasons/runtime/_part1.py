@@ -517,7 +517,7 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
 MASKED_OUTPUT_NOT_CONVERTIBLE = _d(
     "masked_output_not_convertible",
     "A masked column held values that no single Arrow type can store together.",
-    since=UNRELEASED,
+    since="1.45.0",
 )
 
 # A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised

@@ -21901,6 +21901,23 @@
     },
     {
       "namespace": "runtime",
+      "code": "masked_output_not_convertible",
+      "fields": {
+        "code": "9804420190d22d7ab81f7acf63043a611756a18c42a5880b80fa04b86ec2d04c",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "3045b5c998d76c75f480b2e91388b6adef07205004129c0b8dffee745b4aa77e",
+        "namespace": "2d52cd9073053426a522ce4fb85745902ca2f9482e61774b7c1fa6c44a68931d",
+        "owner": "015788677a00c5d4e08f8bf6783b5694a2f8f137c636d73f369164f9c920d210",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "d3ededae8df45060fc70ab0f63aaf8800489c511d60e550dd7f64c19b81e5cab",
+        "since": "41c80a89e239d217e082c02d60ae142f52f2c375dcf84f6f53d02264cf457ad6",
+        "summary": "f45310e3d50eacb1a57567c3c14cc2bbdf237ebb930488f20bba1fdd10bb7013",
+        "symbol": "e0c8c66d4d26550ebb9dd8700090d8ab6f38d7e3516149f9bd4a8b0e4bee869a"
+      }
+    },
+    {
+      "namespace": "runtime",
       "code": "missing_mask_secret",
       "fields": {
         "code": "442b8892ef570e8de43574de4af3d7fcb3e8c36e29edce4a9bf69c6bc6e3b8f4",
@@ -27845,6 +27862,6 @@
     "1.42.0": 12,
     "1.43.0": 1,
     "1.44.0": 7,
-    "1.45.0": 4
+    "1.45.0": 5
   }
 }

@@ -91,6 +91,44 @@
       "symbol": "FK_SEQUENTIAL_CAPACITY_EXCEEDED"
     },
     {
+      "code": "masked_output_not_convertible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "A masked column held values that no single Arrow type can store together.",
+      "symbol": "MASKED_OUTPUT_NOT_CONVERTIBLE"
+    },
+    {
       "code": "cardinality_not_checked",
       "context": [],
       "deprecated_in": null,

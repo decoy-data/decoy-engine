@@ -32,6 +32,14 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.18", "A `when:`-gated `faker` (`random_int_range`) or `formula` ov"): (
+        "a 0.28.17 job in this case already failed with a raw ArrowInvalid; it now fails with a coded "
+        "refusal that names no value. The gated numeric mixes that used to be written are in the new Breaking bullet"
+    ),
+    ("0.28.18", "New pending reason `runtime/masked_output_not_convertible`. "): (
+        "a new reason code; it replaces a raw ArrowInvalid on a masked column no Arrow type can hold, "
+        "so a job that ran in 0.28.17 still runs"
+    ),
     ("0.28.18", "`decoy_engine.publication.measure_checkpoint(fd, name)` meas"): (
         "a new function; the ValueError applies only to the new call, so no existing call changes"
     ),
