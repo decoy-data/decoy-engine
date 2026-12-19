@@ -570,7 +570,7 @@ def _contains(needle: Any, haystack: Any) -> bool:
     goes through the evaluator's one scalar entry first, so the comparison is exact."""
     if isinstance(haystack, (list, tuple, np.ndarray)):
         return any(item is needle or needle == evaluator_scalar(item) for item in haystack)
-    return needle in haystack  # type: ignore[no-any-return]
+    return needle in haystack
 
 
 def _is_real_float_pair(left: Any, right: Any) -> bool:
