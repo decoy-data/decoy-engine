@@ -11,7 +11,6 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import apply_table_transforms, reasons
-from decoy_engine.execution import _transforms
 from decoy_engine.execution._transforms import TransformError
 from tests.unit.execution._transform_testkit import single_table_config
 
@@ -35,6 +34,7 @@ def _assert_clean(exc: BaseException) -> None:
         for marker in _MARKERS:
             assert marker not in text
     assert exc.__cause__ is None
+    assert exc.__context__ is None
 
 
 def _run(tmp_path, transform):
@@ -63,12 +63,31 @@ def test_failed_derive_withholds_the_literal(tmp_path, literal):
     assert "'d'" in str(exc.value)
 
 
-def test_non_boolean_filter_withholds_the_literal(tmp_path, monkeypatch):
-    monkeypatch.setattr(_transforms, "_eval_clamped", lambda df, expression, *, label: 7)
+def test_non_boolean_filter_withholds_the_literal(tmp_path):
+    # `age + 731942` is a real numeric Series, so the evaluator itself returns a non-boolean.
     with pytest.raises(TransformError) as exc:
-        _run(tmp_path, {"op": "filter", "expression": f"age + 0 > 0 or s == '{_URL}'"})
+        _run(tmp_path, {"op": "filter", "expression": "age + 731942"})
     assert exc.value.code == reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN
     _assert_clean(exc.value)
+    assert "731942" not in str(exc.value)
+
+
+def test_fallback_warning_is_logged_as_a_fixed_diagnostic(caplog):
+    import warnings
+
+    import pandas as pd
+
+    from decoy_engine.execution import _transforms
+
+    class _Fake(pd.DataFrame):
+        def eval(self, expression, **kwargs):
+            warnings.warn(f"fell back on {expression}", RuntimeWarning, stacklevel=1)
+            return 1
+
+    with caplog.at_level("WARNING", logger=_transforms.__name__):
+        _transforms._eval_clamped(_Fake({"a": [1]}), f"a == '{_URL}'", label="filter")
+    rendered = [r.getMessage() for r in caplog.records]
+    assert rendered == ["transform filter: numexpr fell back to the python engine"]
 
 
 @pytest.mark.parametrize(
@@ -83,3 +102,4 @@ def test_the_exception_refuses_to_store_text_for_an_expression_code(code):
     err = TransformError(code, f"expression {_URL!r} failed")
     _assert_clean(err)
     assert err.code == code and err.message == str(err) and err.args == (str(err),)
+    assert err.message == reasons.catalog_summary("runtime", code)

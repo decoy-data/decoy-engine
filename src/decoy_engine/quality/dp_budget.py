@@ -142,9 +142,9 @@ def check_epsilon_supported(epsilon: float) -> None:
         raise DpBudgetError(
             code=reasons.quality.DP_EPSILON_UNSUPPORTED,
             message=(
-                f"requested epsilon {epsilon!r} exceeds the supported ceiling "
-                f"{_DP_EPSILON_CEILING!r}; a budget this large is outside the "
-                "certified DP regime and would overflow PLD composition"
+                f"requested epsilon exceeds the supported ceiling {_DP_EPSILON_CEILING!r}; a "
+                "budget this large is outside the certified DP regime and would overflow PLD "
+                "composition. Lower epsilon."
             ),
         )
 

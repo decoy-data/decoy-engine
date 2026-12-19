@@ -12,7 +12,13 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.quality.carriers import CarrierError, _validate_bound
+from decoy_engine.quality.carriers import (
+    CarrierError,
+    _validate_bound,
+    bounds_order_error,
+    unknown_carrier_error,
+    unknown_kind_error,
+)
 
 # The closed release-kind x carrier table (guide section 3.3). `kind` is
 # OPTIONAL in `column_schema` (the carrier alone drives the codec and the
@@ -82,21 +88,11 @@ def parse_column_schema(
             )
         carrier = spec.get("carrier")
         if not isinstance(carrier, str) or carrier not in ("number", "flag", "text"):
-            raise CarrierError(
-                code=reasons.quality.DP_CARRIER_UNKNOWN,
-                message=(
-                    f"column {name!r}: unknown carrier, expected one of ('number', 'flag', 'text')"
-                ),
-            )
+            raise unknown_carrier_error(name, ("number", "flag", "text"))
         kind = spec.get("kind")
         if kind is not None:
             if not isinstance(kind, str) or kind not in _KIND_TO_CARRIERS:
-                raise CarrierError(
-                    code=reasons.quality.DP_KIND_UNKNOWN,
-                    message=(
-                        f"column {name!r}: unknown kind, expected one of {tuple(_KIND_TO_CARRIERS)}"
-                    ),
-                )
+                raise unknown_kind_error(name, tuple(_KIND_TO_CARRIERS))
             allowed = _KIND_TO_CARRIERS[kind]
             if carrier not in allowed:
                 raise CarrierError(
@@ -116,10 +112,7 @@ def parse_column_schema(
             lower = _validate_bound(name, "lower", bounds[0])
             upper = _validate_bound(name, "upper", bounds[1])
             if not lower < upper:
-                raise CarrierError(
-                    code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-                    message=f"column {name!r}: bounds must satisfy lower < upper, got ({lower}, {upper})",
-                )
+                raise bounds_order_error(name)
             numeric_bounds[name] = (lower, upper)
         else:
             categorical_carriers[name] = carrier

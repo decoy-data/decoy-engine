@@ -103,6 +103,36 @@ class CarrierError(DecoyError):
         super().__init__(f"[{code}] {message}")
 
 
+def _unknown_choice_message(noun: str, column: str, allowed: tuple[str, ...]) -> str:
+    # The submitted operand is attacker- or data-derived text, so the message names the column
+    # (a config name) and the allowed choices only.
+    return f"column {column!r}: unknown {noun}, expected one of {allowed}"
+
+
+def unknown_carrier_error(column: str, allowed: tuple[str, ...]) -> CarrierError:
+    """The one builder for an unknown `carrier` refusal; every path that raises it uses this."""
+    return CarrierError(
+        code=reasons.quality.DP_CARRIER_UNKNOWN,
+        message=_unknown_choice_message("carrier", column, allowed),
+    )
+
+
+def unknown_kind_error(column: str, allowed: tuple[str, ...]) -> CarrierError:
+    """The one builder for an unknown `kind` refusal; every path that raises it uses this."""
+    return CarrierError(
+        code=reasons.quality.DP_KIND_UNKNOWN,
+        message=_unknown_choice_message("kind", column, allowed),
+    )
+
+
+def bounds_order_error(column: str) -> CarrierError:
+    """The refusal for number bounds that are not `lower < upper`. It never quotes the bounds."""
+    return CarrierError(
+        code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
+        message=f"column {column!r}: bounds must satisfy lower < upper",
+    )
+
+
 # --- Boxing-invariant scalar predicates (numpy-only, no pandas) ------------
 
 
@@ -331,7 +361,7 @@ def _validate_bound(name: str, which: str, b: Any) -> float:
     if not math.isfinite(fb):
         raise CarrierError(
             code=reasons.quality.DP_CARRIER_BOUNDS_NONFINITE,
-            message=f"column {name!r}: {which} bound must be finite, got {fb}",
+            message=f"column {name!r}: {which} bound must be finite",
         )
     return fb
 
@@ -370,10 +400,7 @@ def _sanitize_number(name: str, col: Column, spec: dict, row_count: int) -> Numb
     lower = _validate_bound(name, "lower", lower)
     upper = _validate_bound(name, "upper", upper)
     if not lower < upper:
-        raise CarrierError(
-            code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-            message=f"column {name!r}: bounds must satisfy lower < upper, got ({lower}, {upper})",
-        )
+        raise bounds_order_error(name)
     out_values = np.zeros(row_count, dtype=np.float64)
     out_validity = np.zeros(row_count, dtype=np.bool_)
     for i in range(row_count):
@@ -477,10 +504,7 @@ def sanitize_carrier_table(table: CarrierTable, column_schema: dict[str, dict]) 
         elif carrier == "text":
             sanitized[name] = _sanitize_text(name, col, rc)
         else:
-            raise CarrierError(
-                code=reasons.quality.DP_CARRIER_UNKNOWN,
-                message=f"column {name!r}: unknown carrier {carrier!r}, expected one of {_VALID_CARRIERS}",
-            )
+            raise unknown_carrier_error(name, _VALID_CARRIERS)
     return CarrierTable(row_count=rc, columns=sanitized)
 
 

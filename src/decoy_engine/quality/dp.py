@@ -148,24 +148,27 @@ def _validate_fit_params(*, epsilon: float, delta: float, numeric_bins: int) -> 
     landed fit enforced; the per-column carrier/bounds validation lives in
     `dp_fit_schema.parse_column_schema` + `sanitize_carrier_table` / the
     adapter."""
+    # The refusals are raised after the handler, so the float() error (which can quote the
+    # rejected string) is neither `__cause__` nor `__context__`.
+    epsilon_unreadable = False
     try:
         epsilon = float(epsilon)
-    except (TypeError, ValueError) as exc:
-        raise DpError(
-            code=reasons.quality.DP_EPSILON_INVALID,
-            message="epsilon must be a number.",
-        ) from exc
+    except (TypeError, ValueError):
+        epsilon_unreadable = True
+    if epsilon_unreadable:
+        raise DpError(code=reasons.quality.DP_EPSILON_INVALID, message="epsilon must be a number.")
     if not math.isfinite(epsilon) or epsilon <= 0:
         raise DpError(
             code=reasons.quality.DP_EPSILON_INVALID,
             message="epsilon must be a finite float > 0.",
         )
+    delta_unreadable = False
     try:
         delta = float(delta)
-    except (TypeError, ValueError) as exc:
-        raise DpError(
-            code=reasons.quality.DP_DELTA_INVALID, message="delta must be a number."
-        ) from exc
+    except (TypeError, ValueError):
+        delta_unreadable = True
+    if delta_unreadable:
+        raise DpError(code=reasons.quality.DP_DELTA_INVALID, message="delta must be a number.")
     # Settled (guide section 9.10 item 2): delta=0 is rejected even for a
     # numeric-only fit. Uniformity across fits wins over the marginally
     # stronger pure-epsilon claim a numeric-only fit could otherwise carry.
@@ -212,10 +215,9 @@ def _check_derived_edges(name: str, lower: float, upper: float, numeric_bins: in
         raise DpError(
             code=reasons.quality.DP_NUMERIC_DOMAIN_INVALID,
             message=(
-                f"column {name!r}=({lower!r}, {upper!r}) with numeric_bins={numeric_bins} "
-                "derives bin edges that are not finite and strictly increasing (the domain is "
-                "too wide, or too narrow for this many bins). Narrow the domain or reduce "
-                "numeric_bins."
+                f"column {name!r}: its declared domain derives bin edges that are not finite and "
+                "strictly increasing (the domain is too wide, or too narrow for this many bins). "
+                "Narrow the domain or reduce numeric_bins."
             ),
         )
 

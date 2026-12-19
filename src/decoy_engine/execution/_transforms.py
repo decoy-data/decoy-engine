@@ -86,23 +86,38 @@ def _eval_clamped(df: pd.DataFrame, expression: str, *, label: str) -> object:
     for w in caught:
         if issubclass(w.category, RuntimeWarning):
             _log.warning(
-                # Never the expression: it can embed literal data values.
-                "transform %s: numexpr fell back to the python engine (%s)",
+                # Never the expression or the pandas text: either can embed data values.
+                "transform %s: numexpr fell back to the python engine",
                 label,
-                w.message,
             )
     return result
 
 
+class _ExpressionFailedError(Exception):
+    """Marker that an expression failed to evaluate. It carries nothing from the evaluator."""
+
+
+def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
+    """`_eval_clamped`, with any evaluator failure (other than a missing numexpr) turned into
+    the bare marker. The caller records the marker and raises its coded refusal after the
+    handler, so the evaluator's exception, which quotes the expression, is never a context."""
+    try:
+        return _eval_clamped(df, expression, label=label)
+    except ImportError:
+        raise
+    except Exception:
+        raise _ExpressionFailedError from None
+
+
 # Reasons whose raise site holds a customer expression. An expression embeds literal data
-# values, so these codes carry a fixed text from this table and never the caller's message.
-_EXPRESSION_REFUSALS: dict[str, str] = {
-    reasons.runtime.FILTER_EXPRESSION_ERROR: "filter expression failed to evaluate",
-    reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN: (
-        "filter expression did not yield a boolean Series"
-    ),
-    reasons.runtime.DERIVE_EXPRESSION_ERROR: "derive expression failed to evaluate",
-}
+# values, so these codes carry the registry's fixed summary and never a caller's message.
+_EXPRESSION_REFUSALS: frozenset[str] = frozenset(
+    {
+        reasons.runtime.FILTER_EXPRESSION_ERROR,
+        reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN,
+        reasons.runtime.DERIVE_EXPRESSION_ERROR,
+    }
+)
 
 
 class TransformError(DecoyError):
@@ -110,15 +125,18 @@ class TransformError(DecoyError):
     would overwrite an existing one. Carries ``code`` so the platform's
     failed-path classifier can route it to the right manifest section.
 
-    A code in ``_EXPRESSION_REFUSALS`` never stores the supplied message: the text is the fixed
-    one for that reason, plus the derive target column (a config name) when ``column`` is given.
-    A new raise site for an expression failure cannot put the expression into the exception.
+    A code in ``_EXPRESSION_REFUSALS`` never stores a supplied message: the text is the reason
+    registry's fixed summary, plus the derive target column (a config name) when ``column`` is
+    given. A new raise site for an expression failure cannot put the expression into the
+    exception, and an expression raise site passes no message at all.
     """
 
-    def __init__(self, code: str, message: str, *, column: str | None = None) -> None:
-        fixed = _EXPRESSION_REFUSALS.get(code)
-        if fixed is not None:
-            message = fixed if column is None else f"{fixed} for column {column!r}"
+    def __init__(self, code: str, message: str = "", *, column: str | None = None) -> None:
+        if code in _EXPRESSION_REFUSALS:
+            fixed = reasons.catalog_summary(getattr(code, "namespace", "runtime"), code) or str(
+                code
+            )
+            message = fixed if column is None else f"{fixed} Column {column!r}."
         self.code = code
         self.message = message
         super().__init__(message)
@@ -243,22 +261,24 @@ def reject_config_references_stored_index(
 
 
 def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
+    failed = False
     try:
         # Q16 + Dennis C1 fix: pin engine to numexpr AND clamp the eval
         # scope to the DataFrame's columns. The local_dict/global_dict
         # empties block @var-style scope walks that would otherwise reach
         # module-top imports (e.g. `@pd.compat.os.system(...)`).
-        mask = _eval_clamped(df, op.expression, label="filter")
+        mask = _eval_guarded(df, op.expression, label="filter")
     except ImportError as exc:
         raise TransformError(
             code=reasons.runtime.NUMEXPR_REQUIRED,
             message=("transforms require numexpr; install it with: pip install numexpr"),
         ) from exc
-    except Exception as exc:
-        raise TransformError(
-            code=reasons.runtime.FILTER_EXPRESSION_ERROR,
-            message=f"filter expression failed: {type(exc).__name__}",
-        ) from None
+    except _ExpressionFailedError:
+        failed = True
+    if failed:
+        # Raised outside the handler so the evaluator's exception, which quotes the
+        # expression, is neither the cause nor the context.
+        raise TransformError(code=reasons.runtime.FILTER_EXPRESSION_ERROR)
     # QA-10 F8 (2026-06-01): accept pandas nullable BooleanDtype too.
     # The pre-fix equality check `mask.dtype != bool` rejected
     # `pd.BooleanDtype()` which arises naturally from numexpr eval over
@@ -267,10 +287,7 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
     # numpy bool and pandas nullable BooleanDtype. Same fix shape as
     # QA-3 F4 closure on the masking-side `when_gate`.
     if not isinstance(mask, pd.Series) or not pd.api.types.is_bool_dtype(mask.dtype):
-        raise TransformError(
-            code=reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN,
-            message=f"filter expression did not yield a boolean Series (got {type(mask).__name__})",
-        )
+        raise TransformError(code=reasons.runtime.FILTER_EXPRESSION_NOT_BOOLEAN)
     return df[mask]
 
 
@@ -350,20 +367,19 @@ def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
                 "rename it or drop the existing column first."
             ),
         )
+    failed = False
     try:
         # Q16 + Dennis C1 fix: see _apply_filter for the full rationale.
-        result = _eval_clamped(df, op.expression, label=f"derive {op.column!r}")
+        result = _eval_guarded(df, op.expression, label=f"derive {op.column!r}")
     except ImportError as exc:
         raise TransformError(
             code=reasons.runtime.NUMEXPR_REQUIRED,
             message=("transforms require numexpr; install it with: pip install numexpr"),
         ) from exc
-    except Exception as exc:
-        raise TransformError(
-            code=reasons.runtime.DERIVE_EXPRESSION_ERROR,
-            message=f"derive expression failed: {type(exc).__name__}",
-            column=op.column,
-        ) from None
+    except _ExpressionFailedError:
+        failed = True
+    if failed:
+        raise TransformError(code=reasons.runtime.DERIVE_EXPRESSION_ERROR, column=op.column)
     # Q21 fix: df.assign() avoids the df.copy() full materialization; pandas
     # internally shares column references for unmodified columns. At 1M rows
     # x 50 columns this is ~200-400 MB savings per derive op.

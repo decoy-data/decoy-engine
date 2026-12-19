@@ -70,10 +70,13 @@ from decoy_engine.quality.carriers import (
     NumberColumn,
     TextColumn,
     _validate_bound,
+    bounds_order_error,
     decode_flag,
     decode_number,
     decode_text,
     sanitize_carrier_table,
+    unknown_carrier_error,
+    unknown_kind_error,
 )
 
 __all__ = ["dataframe_to_carrier_table"]
@@ -118,17 +121,11 @@ def _validate_column_schema(column_schema: Any) -> dict[str, tuple[float, float]
         # is truthy, an unhashable value) is rejected with a coded error instead of
         # slipping through `in` or raising a raw TypeError.
         if not isinstance(carrier, str) or carrier not in _VALID_CARRIERS:
-            raise CarrierError(
-                code=reasons.quality.DP_CARRIER_UNKNOWN,
-                message=f"column {name!r}: unknown carrier {carrier!r}, expected one of {_VALID_CARRIERS}",
-            )
+            raise unknown_carrier_error(name, _VALID_CARRIERS)
         kind = spec.get("kind")
         if kind is not None:
             if not isinstance(kind, str) or kind not in _KIND_TO_CARRIERS:
-                raise CarrierError(
-                    code=reasons.quality.DP_KIND_UNKNOWN,
-                    message=f"column {name!r}: unknown kind {kind!r}, expected one of {tuple(_KIND_TO_CARRIERS)}",
-                )
+                raise unknown_kind_error(name, tuple(_KIND_TO_CARRIERS))
             allowed = _KIND_TO_CARRIERS[kind]
             if carrier not in allowed:
                 raise CarrierError(
@@ -148,10 +145,7 @@ def _validate_column_schema(column_schema: Any) -> dict[str, tuple[float, float]
             lower = _validate_bound(name, "lower", bounds[0])
             upper = _validate_bound(name, "upper", bounds[1])
             if not lower < upper:
-                raise CarrierError(
-                    code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-                    message=f"column {name!r}: bounds must satisfy lower < upper, got ({lower}, {upper})",
-                )
+                raise bounds_order_error(name)
             number_bounds[name] = (lower, upper)
     return number_bounds
 

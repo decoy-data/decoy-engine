@@ -178,8 +178,7 @@ class OpenDpReleaseSession:
             return DpBudgetError(
                 code=reasons.quality.DP_BUDGET_INFEASIBLE,
                 message=(
-                    f"the requested budget (epsilon={self._epsilon!r}, "
-                    f"delta={self._delta!r}) cannot fund a schedule of "
+                    "the requested budget cannot fund a schedule of "
                     f"{self._schedule.query_count} quer"
                     f"{'y' if self._schedule.query_count == 1 else 'ies'}. Raise epsilon or "
                     "delta, or fit fewer columns."
@@ -425,16 +424,13 @@ class OpenDpReleaseSession:
             raise DpBudgetError(
                 code=reasons.quality.DP_BUDGET_INFEASIBLE,
                 message=(
-                    "the composed mechanism's delta floor exceeds the requested delta "
-                    f"({self._delta!r}); no finite epsilon_total exists at this delta."
+                    "the composed mechanism's delta floor exceeds the requested delta; "
+                    "no finite epsilon_total exists at this delta."
                 ),
             )
         if epsilon_total > self._epsilon:
             raise DpBudgetError(
                 code=reasons.quality.DP_BUDGET_INFEASIBLE,
-                message=(
-                    f"composed epsilon_total={epsilon_total!r} exceeds the requested "
-                    f"epsilon={self._epsilon!r}."
-                ),
+                message=("the composed epsilon_total exceeds the requested epsilon."),
             )
         return epsilon_total, self._delta
