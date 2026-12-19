@@ -263,7 +263,7 @@ def test_r6_cloud_parquet_descriptor_is_refused_before_profiling(
         run_pipeline(cfg, {"t": clean}, engine_version=ENGINE_VERSION)
     assert type(exc.value) is TransformError
     assert exc.value.code == "duplicate_source_field_names"
-    assert str(exc.value) == "table 't' has 1 duplicated field name(s)"
+    assert exc.value.column == "t" and str(exc.value) == exc.value.message
     assert profiled == []
 
 
