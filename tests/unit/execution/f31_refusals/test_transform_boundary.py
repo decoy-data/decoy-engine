@@ -172,3 +172,50 @@ def test_a_resource_failure_keeps_its_class_and_loses_its_text(tmp_path, monkeyp
     with pytest.raises(type(raised)) as exc:
         apply_table_transforms(_cfg(tmp_path, _LIMIT), "t", _table())
     assert _MARK not in str(exc.value) and exc.value.__context__ is None
+
+
+def test_an_fk_conversion_refusal_keeps_its_class_code_and_text(tmp_path, monkeypatch):
+    """The conversion seam beneath `to_transform_frame` raises the ExecutionError the FK route
+    owns; the boundary leaves it as it is, with the config column name and nothing chained."""
+    from decoy_engine.execution import _fk_keys
+    from decoy_engine.execution._errors import ExecutionError
+
+    def seam(*_a, on_unconvertible, **_k):
+        on_unconvertible("k")
+
+    monkeypatch.setattr(_fk_keys, "table_to_pandas_exact_ints", seam)
+    table = pa.table({"k": pa.array([1, None, 3], pa.int64())})
+    cfg = single_table_config(tmp_path, table, transforms=[_LIMIT])
+    with pytest.raises(ExecutionError) as exc:
+        apply_table_transforms(cfg, "t", table)
+    assert exc.value.code == reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+    assert "F31MARKER" not in str(exc.value)
+
+
+def test_a_file_denial_passes_the_transform_boundary(tmp_path, monkeypatch):
+    from decoy_engine.fileaccess import FileAccessDenied
+
+    denied = FileAccessDenied("field")
+
+    def deny(*_a, **_k):
+        raise denied
+
+    monkeypatch.setattr(_transforms_table, "_apply_ops", deny)
+    with pytest.raises(FileAccessDenied) as exc:
+        apply_table_transforms(_cfg(tmp_path, _LIMIT), "t", _table())
+    assert str(exc.value) == str(denied)
+
+
+def test_a_provenance_refusal_is_not_relabelled_by_the_transform_boundary(monkeypatch):
+    from decoy_engine.quality.dp_provenance import ProvenanceError
+
+    err = ProvenanceError(code=reasons.quality.DP_STACK_UNCERTIFIED, message="fixed")
+
+    def raise_it(*_a, **_k):
+        raise err
+
+    monkeypatch.setattr(_transforms, "_apply_limit", raise_it)
+    with pytest.raises(ProvenanceError) as exc:
+        _transforms.apply_transform(pd.DataFrame({"a": [1]}), LimitOp(op="limit", n=1))
+    assert exc.value.code == reasons.quality.DP_STACK_UNCERTIFIED
