@@ -225,11 +225,11 @@ def test_an_unexpected_evaluator_error_reaches_the_boundary_as_the_fallback(monk
     """Only the named expression failures become an expression refusal; any other class is not
     swallowed in `_eval_guarded` and the entry boundary turns it into `transform_failed`."""
 
-    class Odd(Exception):
+    class OddError(Exception):
         pass
 
     def odd(*_a, **_k):
-        raise Odd(_MARK)
+        raise OddError(_MARK)
 
     monkeypatch.setattr(_transforms, "_eval_clamped", odd)
     frame = pd.DataFrame({"a": [1]})
@@ -250,13 +250,13 @@ def test_an_unexpected_evaluator_error_reaches_the_boundary_as_the_fallback(monk
     _clean(exc.value)
 
 
-def test_coded_refusal_is_a_root_export_and_the_base_of_the_four_families():
+def test_coded_refusal_is_exported_by_reasons_and_is_the_base_of_the_four_families():
     from decoy_engine.quality.carriers import CarrierError
     from decoy_engine.quality.dp import DpError
     from decoy_engine.quality.dp_budget import DpBudgetError
 
-    assert decoy_engine.CodedRefusal is reasons.CodedRefusal
+    assert reasons.CodedRefusal.__module__ == "decoy_engine.reasons._refusal"
     assert all(
-        issubclass(c, decoy_engine.CodedRefusal)
+        issubclass(c, reasons.CodedRefusal)
         for c in (TransformError, CarrierError, DpError, DpBudgetError)
     )

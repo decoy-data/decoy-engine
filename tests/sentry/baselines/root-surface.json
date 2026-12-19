@@ -5,7 +5,6 @@
  "CapacityVerdict": {"reason": "cli:src/decoy/cli/preflight.py imported at src/decoy/cli/preflight.py:407"},
  "CheckpointEvent": {"reason": "type-of:ProgressSink field, parameter or raises edge in the type closure"},
  "CheckpointInfo": {"reason": "type-of:PhaseEvent field, parameter or raises edge in the type closure"},
- "CodedRefusal": {"reason": "type-of:decoy_engine.execution._transforms.TransformError field, parameter or raises edge in the type closure"},
  "ColumnProfile": {"reason": "platform:api/storm/helpers.py imported at api/storm/helpers.py:748 (home)"},
  "ColumnSeed": {"reason": "platform:api/nested_preview/router.py imported at api/nested_preview/router.py:23"},
  "CompositeCustom": {"reason": "type-of:composite_custom field, parameter or raises edge in the type closure"},
