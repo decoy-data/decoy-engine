@@ -604,3 +604,15 @@ def test_exact_redesign_composite_member_keeps_its_width(arrow_type: pa.DataType
     assert (
         str(n.dtype) == {"int32": "Int32", "uint32": "UInt32", "uint64": "UInt64"}[str(arrow_type)]
     )
+
+
+def test_exact_redesign_null_free_keyed_column_keeps_its_numpy_dtype() -> None:
+    table = pa.table(
+        {
+            "f": pa.array([0, 0, 0]),
+            "z": pa.array(["x"] * 3),
+            "n": pa.array([_BIG, _BIG + 1, 7], type=pa.int64()),
+        }
+    )
+    _, seen = _rd_run(sup.seed_of("passthrough"), table)
+    assert next(m for m in seen[0] if m.name == "n").dtype == "int64"
