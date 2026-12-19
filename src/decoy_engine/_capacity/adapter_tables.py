@@ -16,6 +16,7 @@ from decoy_engine.reasons import ReasonCode
 # exception guarantees only its defining module is imported, and `_loaded_families` reads
 # ``sys.modules`` without importing. A guard test enforces this for both tables.
 _CODED: tuple[tuple[str, str, str], ...] = (
+    ("decoy_engine.reasons._refusal", "CodedRefusal", "decoy"),
     ("decoy_engine.errors", "PipelineValidationError", "config"),
     ("decoy_engine.errors", "ValidationError", "config"),
     ("decoy_engine.relationships._namespace", "NamespaceConfigError", "config"),
