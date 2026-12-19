@@ -339,7 +339,7 @@ class PandasExecutionAdapter:
                         t,
                     ),
                     [c for (table, c) in ctx.native_date_columns if table == t],
-                    arrow_columns=exact.take_arrow_columns(t, sources[t]),
+                    arrow_columns=exact.take_arrow_columns(t, sources[t], f.columns),
                     kept_index=kept_indexes[t],
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
                 )

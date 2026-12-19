@@ -46,13 +46,10 @@ from decoy_engine.execution._exact_int_sources import (
     selected_positions,
     wrote_integers,
 )
-from decoy_engine.execution._gated_string_guard import (
-    reject_gated_string_on_numeric,
-    require_same_rows,
-    widen_numeric_target_for_strings,
-)
+from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.commits import stitch_rows
+from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
@@ -549,7 +546,6 @@ def run_with_when_gate(
     if selection is not None:
         selection.positions = positions
     finalize = getattr(handler, "finalize_gated", None)
-    keyed = getattr(ctx, "keyed_int_dtypes", {}).get(table, {})
     held = {c: df[c].dtype for c in legacy_columns(ctx, table) if c in df}
     if not positions.size:
         df = df if finalize is None else finalize(df, column, plan)
@@ -578,21 +574,25 @@ def run_with_when_gate(
     # whole `columns` config). An output the handler did not return is skipped. A returned column
     # the frame lacks (a creator such as group_key) is created, with a missing value on every
     # row the gate did not select, as `df.loc[mask, col] = ...` always did.
+    proven: dict[str, Any] = {}
     for out_col in dict.fromkeys((column, *outputs)):
         if out_col not in sub_df.columns:
             continue
         produced = sub_df[out_col]
         if given.unchanged(sub_df, out_col):
             continue  # a projected column the handler left alone: the exact one stays
-        if out_col in df.columns:
-            reject_gated_string_on_numeric(
-                df[out_col], produced, mask, table=table, column=out_col, strategy=plan.strategy
-            )
-            widen_numeric_target_for_strings(df, out_col, produced)
-        stitch_rows(df, out_col, produced, positions, exact=out_col in keyed)
+        proof = stitch_rows(df, out_col, produced, positions, table=table, strategy=plan.strategy)
+        if proof is not None:
+            proven[out_col] = proof
         if out_col in legacy_columns(ctx, table) and wrote_integers(produced):
             given.retire(out_col)  # an integer write: the column's own dtype is now the truth
     if finalize is not None:
+        # The finalizer may rewrite the frame, so no stitched column proves what it leaves.
         df = finalize(df, column, plan)
         retire_on_dtype_change(ctx, table, df, held)
+        return df, warnings
+    # A stitched nested column is published as the merge proved it. Only a full-column call
+    # records: `record_proven_column` skips a gated copy and a nested child.
+    for out_col, proof in proven.items():
+        record_proven_column(ctx, out_col, proof)
     return df, warnings

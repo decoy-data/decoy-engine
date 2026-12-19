@@ -77,7 +77,7 @@ def test_a_zero_match_creator_leaves_the_column_absent_as_main_does(route: str) 
 @pytest.mark.parametrize(
     ("expression", "arrow_type", "values"),
     [
-        ("n + 1", pa.float64(), [2.0, None, 4.0, None]),
+        ("n + 1", pa.int64(), [2, None, 4, None]),
         ("f * 2", pa.float64(), [3.0, None, 7.0, None]),
         ("n > 2", pa.bool_(), [False, None, True, None]),
     ],
@@ -86,7 +86,8 @@ def test_a_zero_match_creator_leaves_the_column_absent_as_main_does(route: str) 
 def test_a_partial_gated_creator_keeps_mains_dtype_and_values(
     route: str, expression: str, arrow_type: pa.DataType, values: list[Any]
 ) -> None:
-    """Main's output at `8ee461e0f`: ints widen to float64 with NaN for the unmatched rows."""
+    """Main's values at `8ee461e0f`. An integer creator keeps its integer type with a null for each
+    unmatched row (GATED-TYPE-LEAK); main widened it to float64 with NaN."""
     out = _run_wide(route, ws.plan([("tgt", ws.derived(expression, when="flag == 'y'"))]))
     assert out.column_names == ["flag", "g", "n", "f", "tgt"]
     assert out.schema.field("tgt").type == arrow_type
@@ -179,6 +180,9 @@ def test_returned_new_column_and_unreturned_declared_output_match_main(new: list
     sub["col"] = ["X"] * len(sub)
     sub["new"] = new[: len(sub)]
     want = _main_stitch(frame.copy(), mask, sub, ("col", "new", "declared"))
+    if new == [1, 2, 3, 4]:
+        # Main widened the created integers to float64; they stay integers with nulls now.
+        want["new"] = want["new"].astype("Int64")
     pd.testing.assert_frame_equal(got, want)
     assert list(got.columns) == ["flag", "col", "new"]  # `declared` is skipped, never created
     assert np.array_equal(got["col"].to_numpy(), ["X", "b", "X", "d"])

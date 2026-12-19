@@ -21,7 +21,7 @@ from decoy_engine.execution._adapter import (
     provider_config_to_dict,
 )
 from decoy_engine.execution._exact_int_sources import exact_cells
-from decoy_engine.execution.work_order.exact_outputs import writes_whole_column
+from decoy_engine.execution.work_order.exact_outputs import is_nested_child
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel import redact_array
@@ -94,7 +94,7 @@ class RedactHandler:
                 col = col.astype(object)
             df[column] = col.where(col.isna(), redact_with)
         else:
-            if redact_keeps_type(redact_with) and writes_whole_column(ctx):
+            if redact_keeps_type(redact_with) and not is_nested_child(ctx):
                 # A Python list loses the integer type when the column holds a null, and every
                 # later reader of the frame reads this column. `.array` keeps the write by position.
                 typed = masked.cast(redact_output_type(redact_with))

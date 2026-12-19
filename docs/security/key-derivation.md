@@ -45,12 +45,14 @@ namespace gets `kind/<provider>/<locale>/<pool_size>/<config digest>`
 (`default_namespace` in `value_keyed.py`). An explicit `namespaces:` block or
 relationship binding outranks that default (`build_namespace_registry`).
 
-Position-keyed draws still use the job seed. These are `deterministic: false`, the
-`unique`, `match_source_cardinality` and `scale_source_cardinality` modes, `faker`
-columns in a `coherent_with` group, `nested` children, and all generation. A `faker`
-rule with `deterministic: false` needs no secret, unless it also sets
-`allow_collisions: true` or `vault: true`. `allow_collisions: true` draws by value, so it
-needs the mask secret. `vault: true` needs the mask secret on its own.
+Position-keyed draws still use the job seed. These are `faker` columns in a
+`coherent_with` group, other `nested` children, and all generation. The `unique`,
+`match_source_cardinality` and `scale_source_cardinality` modes are value-keyed and need
+the mask secret. A `faker` rule outside a composite group with `deterministic: false` is
+refused with `faker_requires_value_key`. A composite member with `deterministic: false`
+needs no secret, unless it also sets `allow_collisions: true` or `vault: true`.
+`allow_collisions: true` draws by value, so it needs the mask secret. `vault: true` needs
+the mask secret on its own.
 
 ### The seed note
 

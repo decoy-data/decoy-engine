@@ -45,6 +45,7 @@ from tests.parity.test_out_of_core_fk_parity import (
     _build_fanout,
     _build_single_edge,
     _chain_case,
+    _EdgeCase,
     _fanout_case,
     _gate_admits,
     _run_oracle,
@@ -125,9 +126,9 @@ def _warning_key(warning: Any) -> tuple[object, ...]:
 )
 @given(_single_edge_case())
 def test_reorder_matches_batch_join_single_edge(
-    case: tuple[Any, dict[str, pa.Table], RelationshipGraph, str],
+    case: _EdgeCase,
 ) -> None:
-    plan, sources, graph, label = case
+    plan, sources, graph, label = case.plan, case.sources, case.graph, case.label
     if not _gate_admits(plan, graph):
         return
     try:

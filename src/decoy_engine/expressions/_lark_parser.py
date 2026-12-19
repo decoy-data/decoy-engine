@@ -41,6 +41,7 @@ from typing import Any
 import lark
 
 from decoy_engine.errors import ValidationError
+from decoy_engine.internal.exact_values import contains, divide, result_text
 
 _GRAMMAR_PATH = Path(__file__).parent / "grammar.lark"
 
@@ -436,7 +437,7 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
             elif op == ">=":
                 cmp = left >= right
             else:  # "in"
-                cmp = left in right
+                cmp = contains(left, right)
             result = result and cmp
             left = right
         return result
@@ -450,7 +451,11 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
             op = str(items[i])
             right = items[i + 1]
             i += 2
-            result = result + right if op == "+" else result - right
+            if op == "+":
+                total = result + right
+            else:
+                total = result - right
+            result = result_text(total, result, right)
         return result
 
     def mul_expr(self, items: list[Any]) -> Any:
@@ -461,15 +466,13 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
             right = items[i + 1]
             i += 2
             if op == "*":
-                result = result * right
-            elif op == "/":
-                result = result / right
-            else:  # "//"
-                result = result // right
+                result = result_text(result * right, result, right)
+            else:
+                result = divide(result, right, floor=op != "/")
         return result
 
     def neg_op(self, items: list[Any]) -> Any:
-        return -items[0]
+        return result_text(-items[0], items[0], None)
 
     # ---- built-in functions (closed set only) ----------------------------
 

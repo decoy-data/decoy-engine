@@ -46,6 +46,7 @@ __all__ = [
     "INVALID_NATIVE_THREADS",
     "LAZY_SOURCE_CHANGED",
     "LAZY_SOURCE_ROW_COUNT_MISMATCH",
+    "MASKED_OUTPUT_NOT_CONVERTIBLE",
     "MASK_FORMULA_EVALUATION_FAILED",
     "MASK_FORMULA_INVALID",
     "MASK_FORMULA_MISSING",
@@ -510,6 +511,15 @@ TEXT_SPLICE_OUTPUT_INVALID = _d(
     since="1.40.0",
 )
 
+# GATED-TYPE-LEAK. The assembler backstop: a masked column that no single Arrow type holds. The
+# primary check is the gated write (`gated_string_output_on_numeric_unsupported`); this one names
+# at most the column, never a value, for whatever slips past it.
+MASKED_OUTPUT_NOT_CONVERTIBLE = _d(
+    "masked_output_not_convertible",
+    "A masked column held values that no single Arrow type can store together.",
+    since="1.45.0",
+)
+
 # A linked job on the sequential route whose strict memory floor passes the kill ceiling. Raised
 # only by `fk_capacity_refusal`, before the first mask phase. Its record reports `resolve` and
 # carries the three byte counts the message names.
@@ -518,7 +528,7 @@ FK_SEQUENTIAL_CAPACITY_EXCEEDED = _d(
     "A linked job would hold more memory than this machine can give it on the sequential route.",
     phases=(Phase.MASK, Phase.GENERATE, Phase.FINALIZE, Phase.UNKNOWN, Phase.RESOLVE),
     retry=RetryClass.ENVIRONMENT_REPAIR,
-    since=UNRELEASED,
+    since="1.45.0",
 )
 
 _d = _catalog.runtime("GenerationError")

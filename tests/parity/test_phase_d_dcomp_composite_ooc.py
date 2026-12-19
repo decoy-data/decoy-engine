@@ -35,6 +35,8 @@ from tests.parity._d1a_hash_data import PythonReferenceKernel, install_companion
 from tests.parity._kernel_witness import force_companion_unavailable
 from tests.parity.test_out_of_core_fk_parity import _build_single_edge, _run_ooc, _run_oracle
 
+MASKED_OUTPUT_CODE = "masked_output_not_convertible"
+
 P, R, W, F = OrphanPolicy.PRESERVE, OrphanPolicy.REMAP, OrphanPolicy.WARN, OrphanPolicy.FAIL
 POLICIES = [P, R, W]
 COMPOSITE_FAIL_MSG = (
@@ -512,20 +514,13 @@ def test_g8_bool_key_with_an_orphan_fails_closed_out_of_core(
     assert o.raised(lambda: o.run_ooc(shape))[:2] == (ExecutionError, o.FK_DTYPE_CODE)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pa.ArrowInvalid,
-    reason="G8: the oracle crashes uncoded on a preserved orphan bool key, scalar or composite "
-    "(fk_key_value's bool-to-int fold); an owner decision item. Fixing the oracle turns this "
-    "XPASS and the test is then deleted with the SEMANTIC_DIFFERENCES row.",
-)
 @pytest.mark.parametrize("kind", sorted(_G8_ORPHAN_SHAPES))
 @pytest.mark.parametrize("policy", [P])
 def test_g8_the_oracle_raises_a_coded_error_on_a_bool_key_with_an_orphan(
     policy: OrphanPolicy, kind: str
 ) -> None:
-    with pytest.raises(ExecutionError):
-        s.run_full(_G8_ORPHAN_SHAPES[kind](policy))
+    shape = _G8_ORPHAN_SHAPES[kind](policy)
+    assert o.raised(lambda: s.run_full(shape))[:2] == (ExecutionError, MASKED_OUTPUT_CODE)
 
 
 @pytest.mark.parametrize("kind", sorted(_G8_ORPHAN_SHAPES))

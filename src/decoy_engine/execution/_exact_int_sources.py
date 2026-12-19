@@ -25,6 +25,7 @@ from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.work_order.cells import fits_integer_dtype, is_exact_int, is_missing
 from decoy_engine.execution.work_order.rows import positional_frame
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan._types import ColumnSeed
 
 if TYPE_CHECKING:
@@ -145,7 +146,8 @@ def exact_cells(ctx: StrategyContext, column: str, values: list[Any]) -> Any:
     """`values` ready to assign to `column` for a gated write, integers exact when ingest typed it.
 
     Plain list assignment infers float64 beside a null and rounds an integer above 2**53; the
-    integers go in as an array of the column's own nullable dtype. Anything else (a non-integer
+    integers go in through `produced_array` (the one exact-values entry) at the column's own
+    width. Anything else (a non-integer
     cell, an integer that does not fit, a column ingest did not type) is returned as it came."""
     if getattr(ctx, "gate_positions", None) is None:
         return values  # a whole-column write takes the dtype its values give it
@@ -158,7 +160,10 @@ def exact_cells(ctx: StrategyContext, column: str, values: list[Any]) -> Any:
             return values
     if all(is_missing(v) for v in values):
         return values  # nothing to keep exact: an all-null write keeps the writer's own type
-    return pd.array([None if is_missing(v) else v for v in values], dtype=dtype)
+    cells = CellColumn()
+    for v in values:
+        cells.append(None if is_missing(v) else v)
+    return produced_array(cells, width=dtype.numpy_dtype)
 
 
 def legacy_columns(ctx: StrategyContext, table: str) -> set[str]:

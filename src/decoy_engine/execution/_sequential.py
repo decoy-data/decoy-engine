@@ -515,7 +515,7 @@ def run_sequential(
                             table,
                         ),
                         [c for (t, c) in ctx.native_date_columns if t == table],
-                        arrow_columns=exact.take_arrow_columns(table, src),
+                        arrow_columns=exact.take_arrow_columns(table, src, frames[table].columns),
                         kept_index=kept_index,
                         legacy_columns=ctx.legacy_int_columns.get(table, ()),
                     ),

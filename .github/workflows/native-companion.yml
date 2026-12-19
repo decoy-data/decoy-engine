@@ -330,6 +330,10 @@ jobs:
     runs-on: ubuntu-latest
     # Passing runs take about 45 minutes (#904: 44m38s), so 45 left no room.
     timeout-minutes: 60
+    env:
+      # A hung test fails by name at the pyproject timeout. The method must be thread: the signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
@@ -470,13 +474,17 @@ jobs:
   core-companion-native-dir:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # A hung test fails by name at the pyproject timeout. The method must be thread: the signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
       - name: Whole tests/native directory (companion-present case)
         run: |
           pytest tests/native -m "not serial" -n 4 --dist loadfile -q --tb=short
-          pytest tests/native -m "serial" -q --tb=short || [ $? -eq 5 ]
+          pytest tests/native -m "serial" -v --tb=short || [ $? -eq 5 ]
 
   # core-companion-wide: the companion-gated tests outside tests/native, in a job of their own so a
   # slow run cannot push core-companion-present over its timeout. A test there that no step in that
@@ -488,13 +496,17 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # A hung test fails by name at the pyproject timeout. The method must be thread: the signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
       - name: Whole tests/parity and tests/unit/execution directories (companion-present case)
         run: |
           pytest tests/parity tests/unit/execution -m "not benchmark and not packaging and not codspeed and not determinism_harness and not faker_output_lock and not serial" -n 4 --dist loadfile -q --tb=short
-          pytest tests/parity tests/unit/execution -m "not benchmark and not packaging and not codspeed and not determinism_harness and not faker_output_lock and serial" -q --tb=short || [ $? -eq 5 ]
+          pytest tests/parity tests/unit/execution -m "not benchmark and not packaging and not codspeed and not determinism_harness and not faker_output_lock and serial" -v --tb=short || [ $? -eq 5 ]
 
   # companion-fuzz-sanitizer: the KeyedDerivationKernel is the one security-sensitive native
   # unit, so it gets fuzz + sanitizer evidence beyond the KAT/proptest/clippy gates above. A
@@ -573,6 +585,10 @@ jobs:
   core-companion-absent:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # A hung test fails by name at the pyproject timeout. The method must be thread: the signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/lock-env

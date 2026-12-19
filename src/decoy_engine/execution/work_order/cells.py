@@ -1,7 +1,7 @@
 """The one reading of a single cell as null, exact integer or integer that fits a column's dtype.
 
-A leaf of the work-order package (it imports no sibling), so the write-back in `commits` and the
-exact-integer sources above it share one definition instead of each keeping a copy.
+A leaf of the work-order package (it imports no sibling). The exact-integer sources read cells
+through it; building a column from produced cells is `internal.exact_values.produced_array`.
 """
 
 from __future__ import annotations

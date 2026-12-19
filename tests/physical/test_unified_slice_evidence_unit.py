@@ -318,3 +318,18 @@ def test_assembler_covers_exactly_the_admission_map() -> None:
             [rec("x", "c", 1.0)],
         )
         assert out["n"]["planned_backend"] == planned
+
+
+def test_the_resident_native_when_write_keeps_a_retained_string_a_string() -> None:
+    """The native reconstruction's own gated write, on a non-null string fixture."""
+    import numpy as np
+    import pandas as pd
+    import pyarrow as pa
+
+    from decoy_engine.execution._unified_slice_evidence import _write_back_when
+
+    frame = pd.DataFrame({"c": ["a", "keep"]})
+    selected = np.array([True, False])
+    _write_back_when(frame, "c", pa.chunked_array([["X", "keep"]]), selected)
+    assert frame["c"].tolist() == ["X", "keep"]
+    assert pa.Table.from_pandas(frame, preserve_index=False).schema.field("c").type == pa.string()

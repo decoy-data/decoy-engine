@@ -58,6 +58,11 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import full_frame_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.exact_values import (
+    IntRangeError,
+    NotRepresentableError,
+    exact_int_array,
+)
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
     _decimal_join_token,
@@ -106,15 +111,6 @@ _EXACT_FLOAT_INT_BOUND: Final = 2**53
 def _is_exactly_float_representable(value: int) -> bool:
     return -_EXACT_FLOAT_INT_BOUND <= value <= _EXACT_FLOAT_INT_BOUND
 
-
-# Bounds for the two nullable dtypes `fk_nullable_int_array` chooses between at
-# FK write-back (see that function). Matches numpy's fixed-width int64/uint64
-# range exactly -- these are not precision bounds like `_EXACT_FLOAT_INT_BOUND`
-# above, they are storage bounds for the dtype pandas' `Int64`/`UInt64`
-# extension arrays are backed by.
-_INT64_MIN: Final = -(2**63)
-_INT64_MAX: Final = 2**63 - 1
-_UINT64_MAX: Final = 2**64 - 1
 
 # The per-Arrow-integer-type nullable dtype map lives in `internal.pandas_compat` (generation
 # needs the same conversion). Kept under this name so the route's patch point stays here.
@@ -263,23 +259,24 @@ def fk_nullable_int_array(
     exactness and never crashing uncoded, matching `to_pandas_fk_safe`'s
     ingestion-side crash fix for the same unsigned-past-`Int64` shape.
     """
-    needs_uint64 = False
-    for value in values:
-        if value is None:
-            continue
-        if value > _UINT64_MAX:
-            _raise_fk_range(table, column, "exceeds the UInt64 range")
-        if value < _INT64_MIN:
-            _raise_fk_range(table, column, "is below the Int64 range")
-        needs_uint64 = needs_uint64 or value > _INT64_MAX
-    dtype_name = "UInt64" if needs_uint64 else "Int64"
-    # pandas' and Arrow's construction errors quote the offending key, so the
-    # coded error is raised outside the handler with neither cause nor context.
+    # The range rule is `internal.exact_values.exact_int_array`, the one source of it. Its errors
+    # carry a reason token and never a key, so the coded error is raised outside the handler with
+    # neither cause nor context.
+    reason = _FK_RANGE_REASONS["no_shared_domain"]
     try:
-        return pd.array(values, dtype=dtype_name)
-    except (pa.lib.ArrowInvalid, OverflowError, TypeError, ValueError):
+        return exact_int_array(values)
+    except IntRangeError as exc:
+        reason = _FK_RANGE_REASONS[exc.reason]
+    except NotRepresentableError:
         pass
-    _raise_fk_range(table, column, f"cannot share one lossless nullable {dtype_name} array")
+    _raise_fk_range(table, column, reason)
+
+
+_FK_RANGE_REASONS: Final = {
+    "above_uint64": "exceeds the UInt64 range",
+    "below_int64": "is below the Int64 range",
+    "no_shared_domain": "cannot share one lossless nullable UInt64 array",
+}
 
 
 def _raise_fk_range(table: str | None, column: str | None, reason: str) -> NoReturn:
@@ -328,7 +325,9 @@ class LosslessInts:
     """The columns that must ingest as exact nullable integers, per table.
 
     `exact` columns always do (FK keys, source anchors, `top_code`, `group_key` siblings, declared
-    integers). `when_read` columns are only the ones a `when:` predicate reads: a null-free integer
+    integers). `when_read` columns are the ones a `when:` predicate reads plus the columns a
+    `when:`-gated write targets (secondary outputs included), so the retained rows of a gated
+    write are never rounded before the guard sees them: a null-free integer
     column is already exact in NumPy, so converting it would change how a strategy may write to it
     (an integer redacted to `0.5` fails on a nullable `Int64`). Only a column that holds a null
     needs the exact dtype, and only the table in hand can say which.
@@ -375,6 +374,20 @@ class LosslessInts:
         return self._selected(self.value_keyed.get(table, frozenset()), source) - protected
 
 
+def derived_expression_refs(expression: Any) -> frozenset[str]:
+    """The columns a `derived` expression reads, or none when it does not compile (the strategy
+    refuses it later with its own error)."""
+    from decoy_engine.errors import ValidationError
+    from decoy_engine.expressions import column_refs, compile_expr
+
+    if not expression:
+        return frozenset()
+    try:
+        return column_refs(compile_expr(str(expression)))
+    except (ValidationError, ValueError):
+        return frozenset()
+
+
 def lossless_int_columns(
     plan: Plan,
     registry: ProviderRegistry,
@@ -393,11 +406,13 @@ def lossless_int_columns(
     from decoy_engine.execution._exact_int_sources import keys_on_source_value
     from decoy_engine.execution._runner import (
         _nodes,
+        _writer_output_columns,
         group_key_group_by_columns,
         source_anchor_columns,
         top_code_columns,
     )
     from decoy_engine.execution.sequential._when_reads import when_read_columns
+    from decoy_engine.plan._types import ColumnSeed
 
     nodes = list(_nodes(plan, registry, work))
     exact: dict[str, set[str]] = {}
@@ -412,19 +427,31 @@ def lossless_int_columns(
     ):
         for table, cols in source.items():
             exact[table] = exact.get(table, set()) | set(cols)
+    when_read = {t: set(c) for t, c in when_read_columns(plan).items()}
     keyed: dict[str, set[str]] = {}
     for node in nodes:
+        seed = node.plan_slice
+        if isinstance(seed, ColumnSeed) and seed.strategy == "derived":
+            # An integer a `derived` expression reads must reach it exact: float64 rounds past 2**53.
+            refs = derived_expression_refs(dict(seed.provider_config).get("expression"))
+            exact[node.table] = exact.get(node.table, set()) | refs
+        if isinstance(seed, ColumnSeed) and isinstance(seed.when, str):
+            read = when_read.setdefault(node.table, set())
+            read |= set(_writer_output_columns(node))
         if keys_on_source_value(node):
             keyed[node.table] = keyed.get(node.table, set()) | set(node.columns)
     return LosslessInts(
         {t: frozenset(c) for t, c in exact.items()},
-        when_read_columns(plan),
+        {t: frozenset(c) for t, c in when_read.items()},
         {t: frozenset(c) for t, c in keyed.items()},
     )
 
 
 def lossless_int_columns_from_config(
-    config: Mapping[str, Any], table: str, source: pa.Table
+    config: Mapping[str, Any],
+    table: str,
+    source: pa.Table,
+    registry: ProviderRegistry | None = None,
 ) -> set[str]:
     """`lossless_int_columns(...).for_table(table, source)` from the validated config, for a
     caller that has no compiled plan (unified admission). It covers what that route admits:
@@ -433,7 +460,8 @@ def lossless_int_columns_from_config(
     from decoy_engine._lexeme import integer_columns_by_table
     from decoy_engine.execution._runner import top_code_exact_columns
     from decoy_engine.execution.sequential._when_reads import when_columns_of
-    from decoy_engine.plan.column_access import group_by_sibling
+    from decoy_engine.plan.column_access import group_by_sibling, handler_written_columns
+    from decoy_engine.providers_v2 import get_default_registry
 
     exact: set[str] = set(integer_columns_by_table(config).get(table, ()))
     entries = next(
@@ -446,8 +474,19 @@ def lossless_int_columns_from_config(
         group_by = group_by_sibling(entry.get("provider_config"))
         if entry.get("strategy") == "group_key" and group_by is not None:
             exact.add(group_by)
-    when_read = when_columns_of(e.get("when") for e in entries)
-    return LosslessInts({table: frozenset(exact)}, {table: when_read}).for_table(table, source)
+    for entry in entries:
+        if entry.get("strategy") == "derived":
+            exact |= derived_expression_refs((entry.get("provider_config") or {}).get("expression"))
+    when_read = set(when_columns_of(e.get("when") for e in entries))
+    for entry in entries:
+        if isinstance(entry.get("when"), str) and "name" in entry:
+            written = handler_written_columns([entry], registry or get_default_registry())
+            # An entry whose outputs cannot be named may write any column: guard them all.
+            when_read |= set(source.column_names if written is None else written)
+            when_read.add(entry["name"])
+    return LosslessInts({table: frozenset(exact)}, {table: frozenset(when_read)}).for_table(
+        table, source
+    )
 
 
 _FULL_FRAME_NOTE = (

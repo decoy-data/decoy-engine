@@ -1,0 +1,167 @@
+{
+  "entries": [
+    {
+      "code": "faker_requires_value_key",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "config",
+      "owner": "PipelineValidationError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "configuration",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "A masking faker rule draws by source value and mask key. Remove `deterministic: false` from it.",
+      "symbol": "FAKER_REQUIRES_VALUE_KEY"
+    },
+    {
+      "code": "fk_sequential_fit_unverified",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "decision",
+      "namespace": "route",
+      "owner": "decoy_engine.execution.pipeline._resident_fit",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "success",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "info"
+        },
+        {
+          "outcome": "success",
+          "phase": "compile",
+          "retry": "never",
+          "severity": "info"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "The sequential route's memory fit could not be proven; the job runs.",
+      "symbol": "FK_SEQUENTIAL_FIT_UNVERIFIED"
+    },
+    {
+      "code": "fk_sequential_capacity_exceeded",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "environment_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "environment_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "environment_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "environment_repair",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "resolve",
+          "retry": "environment_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "A linked job would hold more memory than this machine can give it on the sequential route.",
+      "symbol": "FK_SEQUENTIAL_CAPACITY_EXCEEDED"
+    },
+    {
+      "code": "masked_output_not_convertible",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "ExecutionError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "mask",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "generate",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "finalize",
+          "retry": "unknown",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "unknown",
+          "severity": "error"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "A masked column held values that no single Arrow type can store together.",
+      "symbol": "MASKED_OUTPUT_NOT_CONVERTIBLE"
+    },
+    {
+      "code": "cardinality_not_checked",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.45.0",
+      "summary": "A unique or match_source_cardinality column was not checked after the run, so the check says nothing about it.",
+      "symbol": "CARDINALITY_NOT_CHECKED"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.45.0"
+}

@@ -2,7 +2,9 @@
 
 The frame a handler writes is pandas, which cannot hold every Arrow type. A handler whose output
 is a rearrangement of its input (`shuffle`) records the rearrangement here, and the assembler
-takes the output column from the source Arrow column instead of the frame copy.
+takes the output column from the source Arrow column instead of the frame copy. A gated write of a
+nested column records the complete column it proved (`record_column`), because pandas cannot keep
+every child of such a column exact.
 
 An output is trusted only while no later node rewrites or reads the column, so `begin_node` (run
 for every node by `WorkOrderRun.dispatch`, the one choke point) drops it by the next node's write
@@ -21,6 +23,8 @@ import numpy as np
 import pyarrow as pa
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from decoy_engine.execution.work_order.operations import ResolvedOperation
 
 
@@ -91,7 +95,7 @@ class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
     def __init__(self) -> None:
-        self._outputs: dict[tuple[str, str], Gather] = {}
+        self._outputs: dict[tuple[str, str], Gather | ExactColumn] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()
         self._open: _Open | None = None
@@ -133,12 +137,40 @@ class ExactOutputs:
             return
         self._outputs[(table, column)] = Gather(indices)
 
-    def take_arrow_columns(self, table: str, source: pa.Table) -> dict[str, ExactColumn]:
-        """Resolve and release the table's outputs against its source Arrow table."""
+    def record_column(self, table: str, column: str, array: pa.ChunkedArray) -> None:
+        """Record the complete proven `array` for `column`, unless this is not a write of it by
+        the node being dispatched, over all of its rows.
+
+        A fresh full merge proves the rows the frame holds now, so a column an earlier node wrote
+        is no bar, unlike a gather, which indexes the source."""
+        node = self._open
+        if (
+            node is None
+            or table != node.table
+            or column not in node.writes
+            or len(array) != node.n_rows
+        ):
+            return
+        self._outputs[(table, column)] = ExactColumn(pa.field(column, array.type), array)
+
+    def take_arrow_columns(
+        self, table: str, source: pa.Table, frame_columns: Iterable[Any]
+    ) -> dict[str, ExactColumn]:
+        """Resolve and release the table's outputs against its source Arrow table and the final
+        frame's column names.
+
+        A recorded column is handed over as it is, whether the source holds it or the node created
+        it, but only while the frame still holds that column: a proof for a column the frame lost
+        would put it back. A gather needs its source column."""
+        in_frame = set(frame_columns)
         resolved: dict[str, ExactColumn] = {}
         for key in [k for k in self._outputs if k[0] == table]:
             output = self._outputs.pop(key)
             column = key[1]
+            if isinstance(output, ExactColumn):
+                if column in in_frame:
+                    resolved[column] = output
+                continue
             if column not in source.schema.names:
                 continue
             data = source.column(column)
@@ -154,12 +186,15 @@ class ExactOutputs:
             del self._outputs[key]
 
 
+def is_nested_child(ctx: object) -> bool:
+    """Whether `ctx` is a nested child call: it writes JSON leaves, not the outer column."""
+    return bool(getattr(ctx, "nested_outer_column", ""))
+
+
 def writes_whole_column(ctx: object) -> bool:
     """Whether `ctx` is a plain whole-column call. A gated copy covers only the selected rows,
     and a nested child is not the outer column. A hand-built context with neither field is whole."""
-    return getattr(ctx, "gate_positions", None) is None and not getattr(
-        ctx, "nested_outer_column", ""
-    )
+    return getattr(ctx, "gate_positions", None) is None and not is_nested_child(ctx)
 
 
 def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> None:
@@ -173,4 +208,22 @@ def record_gather(ctx: object, column: str, indices: np.ndarray[Any, Any]) -> No
     store.gather(getattr(ctx, "current_table", ""), column, indices)
 
 
-__all__ = ["ExactColumn", "ExactOutputs", "Gather", "record_gather", "writes_whole_column"]
+def record_proven_column(ctx: object, column: str, array: pa.ChunkedArray) -> None:
+    """Record a gated write's proven column for the node being dispatched, when `ctx` is a plain
+    whole-column call. A nested child is not the outer column, and a hand-built context with no
+    store does nothing."""
+    store = getattr(ctx, "exact_outputs", None)
+    if store is None or not writes_whole_column(ctx):
+        return
+    store.record_column(getattr(ctx, "current_table", ""), column, array)
+
+
+__all__ = [
+    "ExactColumn",
+    "ExactOutputs",
+    "Gather",
+    "is_nested_child",
+    "record_gather",
+    "record_proven_column",
+    "writes_whole_column",
+]
