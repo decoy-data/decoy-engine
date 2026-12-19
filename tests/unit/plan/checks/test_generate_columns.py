@@ -877,7 +877,7 @@ def test_h4_repro_is_refused_before_generation_starts(
 
 # What the run raises on its own for each repro when the plan check is bypassed.
 RUN_FAILURE = {
-    "mixed_categories": (("ArrowInvalid", "ArrowTypeError"), None),
+    "mixed_categories": (("ExecutionError",), "generation_value_type_mismatch"),
     "group_by_equals_order_by": (("PlanCompileError",), "grouped_series_group_by_equals_order_by"),
     "derived_forward_reference": (("ValueError",), None),
 }

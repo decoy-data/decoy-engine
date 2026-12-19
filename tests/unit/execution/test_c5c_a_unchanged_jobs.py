@@ -6,6 +6,10 @@ The `predicate_reads_faker_column` entry was re-pinned for FREEZE-O1: `n` is rea
 holds a null, so it is `int64` (not `double`) in the output.
 The `zero_row_gate` and `derived_reads_faker_column` entries were re-pinned for GATED-TYPE-LEAK: a
 gate that selects no row leaves the source `int64` column as `int64`, not `double`.
+The `derived_reads_faker_column` entry was re-pinned again for EXACT-PRODUCED-INTS E1: `d` is a
+`derived` column that yields an integer on some rows and a missing value on others, so it is now a
+nullable `int64` column (rows `2`, `None`, `4`, `3`), not `float64` (`2.0`, `None`, ...). This is the
+contract change recorded in changelog.d/exact-produced-ints-e1.md.
 Regenerate only on purpose: `C5C_A_WRITE_GOLDENS=1 pytest <this file>`.
 
 The row values of the four faker/hash scenarios were re-pinned under F13 because job_seed keying
