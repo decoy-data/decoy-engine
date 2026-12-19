@@ -22,6 +22,8 @@ from decoy_engine.execution._operator_registry import (
 from decoy_engine.execution.work_order.compile import WorkOrder
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool import QualityWarning
@@ -94,14 +96,34 @@ class WorkOrderRun:
         node: WorkNode,
         frames: dict[str, pd.DataFrame],
         *args: Any,
+        exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] | None = None,
         **kwargs: Any,
     ) -> list[QualityWarning]:
-        """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection."""
+        """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection.
+
+        `exact_int_sources` is the context's saved exact integers; the columns the node wrote are
+        dropped from it here, the one commit point of every route, so no later node keys from a
+        source the frame no longer holds."""
         self.selection = Selection()
         with kernel_witness() as witness:
             warnings = self._call(call, node, frames, *args, **kwargs)
         self._note_backend(node, frames, witness.compiled)
+        if exact_int_sources:
+            self._release_written(node, exact_int_sources)
         return warnings
+
+    def _release_written(
+        self, node: WorkNode, exact_int_sources: dict[tuple[str, str], pa.ChunkedArray]
+    ) -> None:
+        """Forget the saved exact ints of every column the node changed.
+
+        A gate that selected no row changed nothing, so its columns keep their source. Any other
+        write, whole or partial, leaves the frame holding values the source no longer matches."""
+        positions = self.selection.positions
+        if node.strategy == "passthrough" or (positions is not None and not positions.size):
+            return
+        for column in self.order.ops[node.key].writes:
+            exact_int_sources.pop((node.table, column), None)
 
     def _call(
         self,

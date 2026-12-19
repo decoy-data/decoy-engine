@@ -21,18 +21,13 @@ bundle; a null member of a populated row keeps its own null. Members read throug
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._exact_int_sources import (
-    exact_int_arrow,
-    release_written_output,
-    sampling_source,
-)
+from decoy_engine.execution._exact_int_sources import sampling_source
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.generation.composite import COMPOSITES, frame_members
 from decoy_engine.generation.pool._events import QualityWarning
@@ -51,19 +46,6 @@ def _member_order(node: WorkNode, bundle_columns: Sequence[str]) -> list[str]:
     declared = node.plan_slice.coherent_with if isinstance(node.plan_slice, ColumnSeed) else ()
     rest = [c for c in (*declared, *node.columns) if c in group and c not in ordered]
     return [*ordered, *dict.fromkeys(rest)] if bundle_columns else list(node.columns)
-
-
-def _member_source(
-    ctx: StrategyContext, table: str, column: str, frame_column: pd.Series[Any]
-) -> pd.Series[Any]:
-    """A member's keyed values: its exact source ints only while the frame still holds the source.
-
-    An earlier node may have overwritten the column; then the frame is what the group keys from,
-    exactly as it is for a job with no nulls, so a null-bearing column never keys differently.
-    """
-    if exact_int_arrow(ctx, table, column, frame_column) is None:
-        return frame_column
-    return sampling_source(ctx, column, frame_column, deterministic=True)
 
 
 class CompositeHandler:
@@ -132,7 +114,7 @@ class CompositeHandler:
                 ),
             )
         order = _member_order(node, bundle_columns)
-        members = [_member_source(ctx, node.table, c, df[c]) for c in order]
+        members = [sampling_source(ctx, c, df[c], deterministic=True) for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
         frames = frame_members(members)
 
@@ -166,6 +148,4 @@ class CompositeHandler:
                 # A member keeps its own null: the bundle was drawn from the rest of the tuple.
                 written = [pd.NA if own_nulls[i] else v for i, v in enumerate(written)]
             df[out_col] = written
-            # The column no longer holds the source, so a later node must not key from its exact ints.
-            release_written_output(ctx, out_col)
         return df, []

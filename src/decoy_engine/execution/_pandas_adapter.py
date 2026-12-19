@@ -303,6 +303,7 @@ class PandasExecutionAdapter:
                         key_error_rows=key_error_rows,
                         errored_keys_cache=errored_keys_cache,
                         run=run_state,
+                        exact_int_sources=ctx.exact_int_sources,
                     )
                 )
                 # Sprint 2 honesty pack (D7): drain the shared row_errors sink

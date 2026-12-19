@@ -443,6 +443,7 @@ def run_sequential(
                                 key_error_rows=key_error_rows,
                                 errored_keys_cache=errored_keys_cache,
                                 run=run_state,
+                                exact_int_sources=ctx.exact_int_sources,
                             )
                         )
                     # S2 self-ref FK (round 3): drain + fold per node, BEFORE the

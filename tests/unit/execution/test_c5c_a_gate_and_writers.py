@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._strategies import _composite as _composite_handler
+from decoy_engine.generation.composite import frame_members
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
 from tests.unit.execution import _c5c_a_support as sup
 
@@ -231,6 +235,9 @@ def test_a_column_written_by_an_earlier_composite_is_not_keyed_from_the_source_i
         )
     )
     assert got != exact_keyed
+    # The group keys on its whole tuple: a populated row is a name, the null member stays null.
+    assert isinstance(got[0], str) and isinstance(got[2], str)
+    assert got[1] is None
 
 
 def test_a_node_that_runs_before_the_composite_is_exact_and_the_composite_wins() -> None:
@@ -241,6 +248,36 @@ def test_a_node_that_runs_before_the_composite_is_exact_and_the_composite_wins()
         got, want = sup.column(nullable, column), sup.column(clean, column)
         assert [got[0], got[2]] == [want[0], want[2]]
     assert sup.column(nullable)[1] is None
+    assert sup.column(nullable, "z")[1] is not None  # the populated peer survives the null member
+
+
+def _frames_entering_the_composite(writer: Any, values: list[int | None]) -> list[bytes | None]:
+    """The framed keys the composite generator receives when `writer` runs on `n` before it."""
+    with (
+        patch.object(sup, "faker_seed", return_value=writer),
+        patch.object(_composite_handler, "frame_members", wraps=frame_members) as seen,
+    ):
+        faker_before_composite_job(values)
+    (members,) = seen.call_args.args
+    return frame_members(members)
+
+
+def test_a_writer_that_sets_equal_values_gives_equal_tuples_the_same_key() -> None:
+    """A source never matches the frame through float64: ids 2**53 and 2**53+1 collapse there."""
+    big = 2**53
+    writer = replace(
+        sup.faker_seed(provider="random_int_range"),
+        provider_config=(("min", big), ("max", big)),
+    )
+    frames = _frames_entering_the_composite(writer, [big, big + 1, None])
+    assert frames[0] == frames[1]
+
+
+def test_a_gate_that_selects_no_row_keeps_the_exact_source_ints() -> None:
+    big = 2**53
+    gated = sup.faker_seed(provider="person_last_name", when="n < 0")
+    frames = _frames_entering_the_composite(gated, [big, big + 1, None])
+    assert frames[0] != frames[1]
 
 
 def test_float_source_under_an_earlier_writer_keys_by_value() -> None:

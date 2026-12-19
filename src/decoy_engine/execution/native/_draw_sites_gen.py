@@ -281,11 +281,13 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         provider_version=_V6,
         notes=(
             "Bundle path (sample_bundle, _sampler.py:355) and the pool adapter "
-            "(_pool_adapter.py:156) use the same per-row derive_index."
+            "(_pool_adapter.py:156) use the same per-row derive_index. The city/state/ZIP "
+            "composite selects its locality row by derive_index over the framed source tuple."
         ),
         mirror_call_sites=(
             "generation/pool/_sampler.py::PoolSampler._match_source_cardinality",
             "generation/pool/_pool_adapter.py::PoolAdapter.generate",
+            "generation/composite/_city_state_zip.py::CompositeCityStateZip._sample_framed",
         ),
     ),
     DrawSite(
@@ -329,16 +331,13 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         notes=(
             "Build-side draw that fills the value pool before sampling. Mirrors: "
             "_name_email.py:134, _custom.py:206, _address.py:96. Output rows are then "
-            "drawn by the pool sampler entries above. The _city_state_zip.py mirror is not a "
-            "build: it is the keyed derive_index over a framed source tuple, a deterministic "
-            "selection with no RNG stream, listed so its file stays in the catalogue."
+            "drawn by the pool sampler entries above."
         ),
         mirror_call_sites=(
             "generation/composite/_name_email.py::CompositeNameEmail.build_pool",
             "generation/composite/_custom.py::CompositeCustom.build_pool",
             "generation/composite/_address.py::CompositeAddress.build_pool",
             "generation/composite/_person.py::CompositePerson.build_pool",
-            "generation/composite/_city_state_zip.py::CompositeCityStateZip._sample_framed",
         ),
     ),
     DrawSite(
