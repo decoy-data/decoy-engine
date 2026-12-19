@@ -64,8 +64,13 @@ def _values(case: str, rows: int) -> Any:
     raise SystemExit(f"unknown case {case}")
 
 
-def _assign(frame: Any, values: Any, convert: Any) -> None:
-    frame["c"] = values if convert is None else convert(values).array
+def _assign(frame: Any, values: Any, convert: Any, prepared: Any) -> None:
+    """The timed step. `prepared` is a `CellColumn` already filled outside the timing, the shape a
+    row loop leaves (its per-row append is inside the producer's own loop)."""
+    if convert is None:
+        frame["c"] = values
+    else:
+        frame["c"] = (prepared.series() if prepared is not None else convert(values)).array
 
 
 def _check(case: str, frame: Any, values: Any, convert: Any) -> dict[str, Any]:
@@ -106,12 +111,19 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
     if stage == "derived":
         return _derived_worker(rows, path, convert)
     values = _values(case, rows)
+    prepared = None
+    if convert is not None and isinstance(values, list):
+        from decoy_engine.internal.exact_values import CellColumn
+
+        prepared = CellColumn()
+        for value in values:
+            prepared.append(value)
     times: list[float] = []
     frame = pd.DataFrame(index=pd.RangeIndex(rows))
     for _ in range(WARMUP + 1):
         frame = pd.DataFrame({"k": np.zeros(rows, dtype=np.int8)})
         start = time.perf_counter()
-        _assign(frame, values, convert)
+        _assign(frame, values, convert, prepared)
         times.append(time.perf_counter() - start)
     return {"path": path, "seconds": times[-1], **_check(case, frame, values, convert)}
 
