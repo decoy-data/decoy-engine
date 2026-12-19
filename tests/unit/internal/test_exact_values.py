@@ -15,9 +15,9 @@ import pytest
 from decoy_engine.internal import exact_values
 from decoy_engine.internal.exact_values import (
     CellColumn,
-    column_array,
     IntRangeError,
     NotRepresentableError,
+    column_array,
     exact_int_array,
     frame_values,
     inexact_object_cells,

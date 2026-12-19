@@ -134,7 +134,6 @@ def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
     """The real derived handler through the adapter, one table of `rows` rows."""
     from types import SimpleNamespace
 
-    import pandas as pd
     import pyarrow as pa
 
     from decoy_engine.execution import PandasExecutionAdapter
