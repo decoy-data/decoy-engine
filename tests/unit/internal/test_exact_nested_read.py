@@ -301,6 +301,40 @@ class TestKindOwner:
         assert _py(list(_cells(view))) == [[1], [None, BIG], None, [BIG]]
         assert _py(list(_cells(view.slice(1, 3)))) == [[None, BIG], None, [BIG]]
 
+    def test_a_sliced_list_view_keeps_its_rows(self) -> None:
+        if not hasattr(pa, "list_view"):
+            pytest.skip("list views arrive in pyarrow 16")
+        values = pa.array([1, None, BIG, 4], pa.int64())
+        # Row 0 is [1], row 1 is [BIG], row 2 is null.
+        view = pa.ListViewArray.from_arrays(
+            pa.array([0, 2, 0], pa.int32()),
+            pa.array([1, 1, 0], pa.int32()),
+            values=values,
+            mask=pa.array([False, False, True]),
+        )
+        assert _py(list(_cells(view.slice(1, 2)))) == [[BIG], None]
+
+    def test_a_sliced_null_free_list_view_reads_its_rows_by_default(self) -> None:
+        if not hasattr(pa, "list_view"):
+            pytest.skip("list views arrive in pyarrow 16")
+        view = pa.array([[1], [2, 3], None, [4]], pa.list_view(pa.int64())).slice(1, 3)
+        assert not _selected(view)  # the null-free path: no exact reread
+        assert _py(_read(pa.table({"c": view}))["c"].tolist()) == [[2, 3], None, [4]]
+        series = arrow_to_series(view, on_unrepresentable=_refuse)
+        assert _py(series.tolist()) == [[2, 3], None, [4]]
+
+    def test_a_sliced_list_view_under_a_struct_and_a_list_keeps_its_rows(self) -> None:
+        if not hasattr(pa, "list_view"):
+            pytest.skip("list views arrive in pyarrow 16")
+        inner = pa.list_view(pa.int64())
+        struct = pa.array(
+            [{"v": [1]}, {"v": [2, 3]}, None, {"v": [4]}], pa.struct([("v", inner)])
+        ).slice(1, 2)
+        nested = pa.array([[[1]], [[2, 3], [4]], None], pa.list_(inner)).slice(1, 2)
+        frame = _read(pa.table({"s": struct, "n": nested}))
+        assert _py(frame["s"].tolist()) == [{"v": [2, 3]}, None]
+        assert _py(frame["n"].tolist()) == [[[2, 3], [4]], None]
+
     @pytest.mark.parametrize("kind", ["list_view", "large_list_view"])
     def test_a_list_view_column_reads_exact_through_the_frame(self, kind: str) -> None:
         if not hasattr(pa, kind):

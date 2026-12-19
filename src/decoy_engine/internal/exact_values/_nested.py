@@ -17,6 +17,7 @@ from typing import Any, NoReturn, Protocol
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._arrow_types import type_kind
 from decoy_engine.internal.arrow_widening import list_values, needs_exact_nested
 
 _Cells = np.ndarray[Any, np.dtype[np.object_]]
@@ -80,9 +81,9 @@ class _Rebuild:
             cells = np.empty(len(array), dtype=object)
             cells[:] = array.to_pylist()
             return cells
-        if pa.types.is_map(array.type):
+        if type_kind(array.type) == "map":
             return self._map(array)
-        if pa.types.is_struct(array.type):
+        if type_kind(array.type) == "struct":
             return self._struct(array, in_list=in_list)
         return self._list(array)
 

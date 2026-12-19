@@ -28,6 +28,7 @@ from decoy_engine.internal.arrow_widening import (
     exact_int_targets,
     exact_nested_int_targets,
     is_widenable,
+    plain_views,
     widen_array,
     widen_columns,
     widens_exactly,
@@ -181,8 +182,10 @@ def _signed_dictionary_indices(
     them; one signed index gives both stacks the same path. A column whose `types_mapper` claim is
     a `pd.ArrowDtype` for the source type is left as it is; any other claim raises `TypeError`.
     Values and nulls are untouched, and a dictionary nested in a list or struct already converts on
-    both, so there is no recursion. Data with no such column is returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast is
-    classified like any conversion failure."""
+    both, so there is no recursion. Data with no such column is returned as is. Call this inside the
+    handler that wraps `to_pandas`, so a failed cast is classified like any conversion failure.
+    Every list view is rebuilt as a list first (`plain_views`): pyarrow 24 reads a sliced one wrong."""
+    data = plain_views(data)
     if isinstance(data, pa.Table):
         for position, field in enumerate(data.schema):
             if _needs_recast(field.type, types_mapper):

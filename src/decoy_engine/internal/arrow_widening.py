@@ -14,7 +14,7 @@ from typing import Any, Final, Literal, get_args
 import numpy as np
 import pyarrow as pa
 
-from decoy_engine._arrow_types import type_kind
+from decoy_engine._arrow_types import type_kind, type_nodes
 
 # Typed as Any: the compute kernels are registered at runtime, so stubs miss them.
 pc: Any = importlib.import_module("pyarrow.compute")
@@ -135,6 +135,47 @@ def _view_values(array: pa.Array) -> tuple[pa.Array, np.ndarray[Any, np.dtype[np
     starts = np.asarray(array.offsets, dtype=np.int64)
     positions = np.repeat(starts - offsets[:-1], sizes) + np.arange(offsets[-1], dtype=np.int64)
     return array.values.take(pa.array(positions, pa.int64())), offsets
+
+
+def plain_views(data: Any) -> Any:
+    """`data` with each list view, at any depth, rebuilt as a list; data with none is returned as is.
+
+    pyarrow 24 reads a sliced list view (a nonzero offset) with its real rows as None, so no list
+    view reaches `to_pandas`. The rows and their values are the same, taken through `list_values`."""
+    if isinstance(data, pa.Table):
+        for position, field in enumerate(data.schema):
+            column = plain_views(data.column(position))
+            if column is not data.column(position):
+                data = data.set_column(position, field.with_type(column.type), column)
+        return data
+    if not any(type_kind(t) in _VIEW_KINDS for t in type_nodes(data.type)):
+        return data
+    if isinstance(data, pa.ChunkedArray):
+        chunks = [_plain_array(c) for c in data.chunks]
+        return pa.chunked_array(chunks, type=chunks[0].type if chunks else data.type)
+    return _plain_array(data)
+
+
+def _plain_array(array: pa.Array) -> pa.Array:
+    kind = type_kind(array.type)
+    valid = np.asarray(array.is_valid())
+    if kind == "struct":
+        children = [plain_views(array.field(i)) for i in range(array.type.num_fields)]
+        fields = [f.with_type(c.type) for f, c in zip(array.type, children, strict=True)]
+        return pa.StructArray.from_arrays(children, fields=fields, mask=pa.array(~valid))
+    if kind not in _LIST_KINDS:
+        return array
+    values, offsets = list_values(array)
+    inner = plain_views(values)
+    if kind == "fixed_size_list":
+        return pa.FixedSizeListArray.from_arrays(inner, array.type.list_size, mask=pa.array(~valid))
+    # A null offset marks a null row; the last offset must be valid.
+    wide = kind in {"large_list", "large_list_view"} or offsets[-1] > np.iinfo(np.int32).max
+    marked = pa.array(offsets, pa.int64() if wide else pa.int32(), mask=np.append(~valid, False))
+    if kind == "map":
+        first = int(np.asarray(array.offsets)[0])
+        return pa.MapArray.from_arrays(marked, array.keys.slice(first, len(inner)), inner)
+    return (pa.LargeListArray if wide else pa.ListArray).from_arrays(marked, inner)
 
 
 def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
