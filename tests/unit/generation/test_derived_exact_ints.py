@@ -105,3 +105,19 @@ def test_float_and_text_and_empty_derived_columns_keep_arrow_inference(tmp_path:
         assert got.schema.field("f").type == pa.float64(), route
         assert got.schema.field("s").type == pa.string(), route
         assert got.column("z").null_count == 6, route
+
+
+MARKER = "PRIVATE-CELL-7f3a9c"
+
+
+@pytest.mark.parametrize("route", ["oracle", "streamed"])
+def test_a_text_and_integer_mix_is_refused_without_quoting_the_cell(
+    tmp_path: Path, route: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = _build(("m", f'"{MARKER}" if n != "2" else 5'))
+    with caplog.at_level("DEBUG"):
+        err = refused(config, tmp_path, route)
+    assert err.code == reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH
+    assert MARKER not in str(err) and MARKER not in repr(err)
+    assert MARKER not in caplog.text
+    assert err.__cause__ is None and err.__context__ is None

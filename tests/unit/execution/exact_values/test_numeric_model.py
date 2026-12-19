@@ -630,3 +630,16 @@ def test_property_a_float_clipped_by_an_int_lands_on_the_adjacent_float_inside(
         assert Fraction(math.nextafter(got, math.inf)) > endpoint
     else:
         assert got == value
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_null_bearing_int64_read_only_by_derived_stays_exact(route: str) -> None:
+    from tests.unit.execution.strategies import _shuffle_exact_support as sup
+
+    big = 2**53 + 1
+    table = pa.table({"c": pa.array([big, None], pa.int64()), "d": pa.array([0, 0], pa.int64())})
+    assert table.schema.pandas_metadata is None
+    shape = sup.job({"T": table}, {}, extra={"T": {"d": ws.derived("c - 9007199254740992")}})
+    out = sup.run(shape, route).outputs["T"].column("d")
+    assert out.type == pa.int64()
+    assert out.to_pylist() == [1, None]

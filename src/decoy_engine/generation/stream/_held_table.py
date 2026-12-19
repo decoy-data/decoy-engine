@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine import reasons
 from decoy_engine.generation._admission import admitted_types
 from decoy_engine.generation._numeric_typing import (
     numeric_plan,
@@ -137,9 +136,8 @@ def _typed_held(
 ) -> pa.Table:
     """The held values as an Arrow table, typed as the whole-table route types a declined column.
 
-    PyArrow puts the offending cell in the text of its own error. The conversion runs inside one
-    `try`, only a flag leaves it, and the registered refusal is raised after the block closes, so
-    the refusal holds no value and no exception context.
+    PyArrow puts the offending cell in the text of its own error, so `arrow_table` converts inside
+    one handler and raises the registered refusal after it closes (no value, no context).
     """
     # A declined column is absent from `admitted_types`, so this holds only what the whole-table
     # route would give the table's other columns; the held values keep Arrow's inference.
@@ -150,26 +148,16 @@ def _typed_held(
         numeric=numeric,
         statistical_specs=ctx.inputs.statistical_specs,
     )
-    mismatch = False
-    try:
-        table = arrow_table(
-            {c["name"]: values[c["name"]] for c in plan.held},
-            table_name=name,
-            statistical_specs=ctx.inputs.statistical_specs,
-            declared_types=declared.get(name, {}),
-            columns=plan.held,
-            parent_types={},
-            text_columns=provider_text_columns(ctx.config).get(name, ()),
-        )
-    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
-        mismatch = True
-    if mismatch:
-        from decoy_engine._execution_error import ExecutionError
-
-        raise ExecutionError(
-            code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
-            message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
-        )
+    # `arrow_table` owns the value-free GENERATION_VALUE_TYPE_MISMATCH refusal on every route.
+    table = arrow_table(
+        {c["name"]: values[c["name"]] for c in plan.held},
+        table_name=name,
+        statistical_specs=ctx.inputs.statistical_specs,
+        declared_types=declared.get(name, {}),
+        columns=plan.held,
+        parent_types={},
+        text_columns=provider_text_columns(ctx.config).get(name, ()),
+    )
     for c in plan.held:
         width = checked_width(c, ctx.bounds.get((name, c["name"])), ctx.enforce_widths)
         if width is not None:
