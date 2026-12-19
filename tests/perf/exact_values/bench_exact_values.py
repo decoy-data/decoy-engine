@@ -65,18 +65,24 @@ def _values(case: str, rows: int) -> Any:
     raise SystemExit(f"unknown case {case}")
 
 
-def _assign(frame: Any, values: Any, convert: Any, prepared: Any) -> None:
-    """The timed step. `prepared` is a `CellColumn` filled outside the timing (the `collected`
-    stage), the shape a row loop leaves; its per-row append is inside the producer's own loop."""
-    if convert is None:
+def _assign(frame: Any, values: Any, checked: Any, raw: Any, prepared: Any) -> None:
+    """The timed step. `checked` is `produced_array`, the producers' entry (None on the parent,
+    which assigns the values as they are). `prepared` is a `CellColumn` filled outside the timing
+    (the `collected` stage), the shape a row loop leaves. A raw list is not a producer path any
+    more, so it goes through `raw` (`frame_values`) and its timing is report-only."""
+    if checked is None:
         frame["c"] = values
-    else:
+    elif prepared is not None:
+        frame["c"] = checked(prepared)
+    elif isinstance(values, list):
         from decoy_engine.internal.exact_values import column_array
 
-        frame["c"] = column_array(prepared.series() if prepared is not None else convert(values))
+        frame["c"] = column_array(raw(values))
+    else:
+        frame["c"] = checked(values)
 
 
-def _check(case: str, frame: Any, values: Any, convert: Any) -> dict[str, Any]:
+def _check(case: str, frame: Any, values: Any, checked: Any) -> dict[str, Any]:
     """Output facts, taken outside the timed region."""
     import numpy as np
     import pandas as pd
@@ -91,9 +97,9 @@ def _check(case: str, frame: Any, values: Any, convert: Any) -> dict[str, Any]:
     if case in {"int", "uint", "int_none", "uint_none"}:
         want = BIG if case.startswith("int") else U_BIG
         facts["last_exact"] = (not pd.isna(last)) and int(last) == want
-    if case == "typed_int" and convert is not None:
-        # The leaf must hand back the very buffer it was given (pandas copies on assignment).
-        facts["no_copy"] = bool(np.shares_memory(convert(values).to_numpy(), values))
+    if case == "typed_int" and checked is not None:
+        # The checked entry must hand back the very buffer it was given (pandas copies on assignment).
+        facts["no_copy"] = bool(np.shares_memory(checked(values), values))
     return facts
 
 
@@ -106,16 +112,18 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
     path = str(Path(decoy_engine.__file__).resolve())
     if not path.startswith(str(Path(checkout).resolve())):
         raise SystemExit("worker imported decoy_engine from outside its checkout")
-    convert: Any = None
+    checked: Any = None
+    raw: Any = None
     try:
-        from decoy_engine.internal.exact_values import frame_values as convert
+        from decoy_engine.internal.exact_values import frame_values as raw
+        from decoy_engine.internal.exact_values import produced_array as checked
     except ImportError:
         pass
     if stage == "derived":
-        return _derived_worker(rows, path, convert)
+        return _derived_worker(rows, path, checked)
     values = _values(case, rows)
     prepared = None
-    if stage == "collected" and convert is not None and isinstance(values, list):
+    if stage == "collected" and checked is not None and isinstance(values, list):
         from decoy_engine.internal.exact_values import CellColumn
 
         prepared = CellColumn()
@@ -126,12 +134,12 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
     for _ in range(WARMUP + 1):
         frame = pd.DataFrame({"k": np.zeros(rows, dtype=np.int8)})
         start = time.perf_counter()
-        _assign(frame, values, convert, prepared)
+        _assign(frame, values, checked, raw, prepared)
         times.append(time.perf_counter() - start)
-    return {"path": path, "seconds": times[-1], **_check(case, frame, values, convert)}
+    return {"path": path, "seconds": times[-1], **_check(case, frame, values, checked)}
 
 
-def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
+def _derived_worker(rows: int, path: str, checked: Any) -> dict[str, Any]:
     """The real derived handler through the adapter, one table of `rows` rows."""
     from types import SimpleNamespace
 
@@ -266,9 +274,9 @@ def _controller(args: argparse.Namespace) -> int:
             failures.append(f"{case}: control output differs from the baseline")
         if cand_o.get("no_copy") is False:
             failures.append(f"{case}: a typed buffer was copied")
-        if args.stage == "primitive":
+        if args.stage == "primitive" and case != "typed_int":
             # A raw list is not a producer path any more (`produced_array` refuses it), so its
-            # timing is reported and the budgets stay on `collected` and `derived`.
+            # timing is reported; the typed buffer, `collected` and `derived` keep their budgets.
             print(f"[{case}] raw-list timing is report-only")
         elif budget is not None and median > budget:
             failures.append(f"{case}: median ratio {median:.3f} is over {budget}")

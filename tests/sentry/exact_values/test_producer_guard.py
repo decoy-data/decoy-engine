@@ -17,7 +17,7 @@ import pytest
 
 from decoy_engine.internal.exact_values import CellColumn, produced_array
 
-SRC = Path(__file__).resolve().parents[2] / "src" / "decoy_engine"
+SRC = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
 LEAF = SRC / "internal" / "exact_values"
 RAW_ENTRY = {"frame_values", "_frame"}
 

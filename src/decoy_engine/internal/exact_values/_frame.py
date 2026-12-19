@@ -188,10 +188,19 @@ def keep_width(series: pd.Series, dtype: Any) -> pd.Series:
     """`series` (integers built from Python ints) narrowed to the integer `dtype` of its source column.
 
     The width comes from the column's declared type, never from a scalar's type. A null-free
-    result is the NumPy dtype, a result with missing cells the nullable array. A series that is
-    not integer, or holds a value outside `dtype`, comes back unchanged."""
+    result is the NumPy dtype, a result with missing cells the nullable array. A nonempty
+    all-missing series becomes a nullable array of that width. Any other series that is not
+    integer, or holds a value outside `dtype`, comes back unchanged."""
     target = np.dtype(dtype)
-    if target.kind not in "iu" or not pd.api.types.is_integer_dtype(series.dtype):
+    if target.kind not in "iu":
+        return series
+    if len(series) and series.isna().all() and not pd.api.types.is_integer_dtype(series.dtype):
+        # Only missing cells carry no type of their own; the source column still has one.
+        empty = pd.arrays.IntegerArray(
+            np.zeros(len(series), dtype=target), np.ones(len(series), bool)
+        )
+        return pd.Series(empty, index=series.index, name=series.name)
+    if not pd.api.types.is_integer_dtype(series.dtype):
         return series
     mask = series.isna().to_numpy()
     kept = series[~mask]

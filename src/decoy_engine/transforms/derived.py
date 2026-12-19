@@ -99,7 +99,7 @@ class DerivedConfig:
 
     expression: str
     compiled: CompiledExpression
-    bounds: dict[str, float] | None
+    bounds: dict[str, int | float] | None
     null_propagation: str
 
     @classmethod
@@ -138,7 +138,7 @@ class DerivedConfig:
         compiled = compile_expr(str(expr))
 
         bounds_raw = cfg.get("bounds")
-        bounds: dict[str, float] | None = None
+        bounds: dict[str, int | float] | None = None
         if bounds_raw is not None:
             if not isinstance(bounds_raw, dict):
                 raise PlanCompileError(
@@ -153,7 +153,8 @@ class DerivedConfig:
             for key in ("min", "max"):
                 val = bounds_raw.get(key)
                 if val is not None:
-                    bounds[key] = float(val)
+                    # An integer bound stays a Python int: float() would round it above 2**53.
+                    bounds[key] = val if type(val) is int else float(val)
             if "min" in bounds and "max" in bounds and bounds["min"] > bounds["max"]:
                 raise PlanCompileError(
                     code=reasons.plan.DERIVED_BOUNDS_INVERTED,
@@ -215,7 +216,7 @@ def _coerce_context(
     return coerced
 
 
-def _apply_bounds(value: Any, bounds: dict[str, float] | None) -> Any:
+def _apply_bounds(value: Any, bounds: dict[str, int | float] | None) -> Any:
     """Clip *value* to [min, max] when bounds are configured.
 
     Only applies to int or float values that are not bool (booleans are a
@@ -235,6 +236,9 @@ def _apply_bounds(value: Any, bounds: dict[str, float] | None) -> Any:
     # Preserve int type when the original was int and result is still whole.
     if isinstance(value, int) and isinstance(result, float) and result == int(result):
         return int(result)
+    # A float stays a float when an integer bound clips it.
+    if isinstance(value, float) and isinstance(result, int):
+        return float(result)
     return result
 
 

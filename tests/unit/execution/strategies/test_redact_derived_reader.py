@@ -165,3 +165,45 @@ def test_no_numpy_scalar_leaves_the_row_reader() -> None:
     )
     for row in _derived._row_cells(frame, ["u", "i", "n"]):
         assert not any(isinstance(v, np.generic) for v in row)
+
+
+def test_an_integer_bound_above_2_pow_53_is_not_rounded_down() -> None:
+    big = 2**63 + 1
+    frame = pd.DataFrame({"c": pd.array([big], dtype="UInt64")})
+    assert _cells(_run_expression(frame, "c", {"max": big}), "d") == [big]
+
+
+def test_an_integer_bound_above_2_pow_53_is_not_rounded_up() -> None:
+    frame = pd.DataFrame({"c": pd.array([2**53 + 4], dtype="Int64")})
+    assert _cells(_run_expression(frame, "c", {"max": 2**53 + 3}), "d") == [2**53 + 3]
+
+
+def test_a_float_clipped_by_an_integer_bound_stays_a_float() -> None:
+    frame = pd.DataFrame({"c": [5.5]})
+    out = _run_expression(frame, "c", {"max": 3})
+    assert out["d"].tolist() == [3.0]
+    assert type(out["d"].tolist()[0]) is float
+
+
+@pytest.mark.parametrize(
+    ("dtype", "want"),
+    [("UInt32", "uint32"), ("Int8", "int8"), ("UInt64", "uint64"), ("Int64", "int64")],
+)
+def test_an_all_missing_bare_reference_keeps_the_source_integer_width(
+    dtype: str, want: str
+) -> None:
+    frame = pd.DataFrame({"c": pd.array([None, None], dtype=dtype)})
+    out = _run_expression(frame, "c")
+    assert pa.Array.from_pandas(out["d"]).type == pa.from_numpy_dtype(np.dtype(want))
+    assert out["d"].isna().tolist() == [True, True]
+
+
+def test_a_float32_cell_keeps_its_text_rendering_in_concat() -> None:
+    frame = pd.DataFrame({"c": pd.array([0.1], dtype="Float32")})
+    assert _run_expression(frame, 'concat(c, "")')["d"].iloc[0] == "0.1"
+
+
+def test_a_numpy_float_cell_is_left_alone_by_the_row_reader() -> None:
+    frame = pd.DataFrame({"f": pd.array([0.1], dtype="Float32")})
+    (row,) = _derived._row_cells(frame, ["f"])
+    assert isinstance(row[0], np.float32)

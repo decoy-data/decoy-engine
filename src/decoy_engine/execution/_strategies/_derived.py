@@ -58,12 +58,13 @@ def _row_cells(df: pd.DataFrame, refs: list[str]) -> Iterator[tuple[Any, ...]]:
     """One tuple of the referenced cells per row, as plain Python values.
 
     The expression evaluator, the bounds and the functions are written for Python scalars, and
-    a NumPy integer would wrap or round where a Python one does not. So every NumPy scalar
-    (the cells of a nullable integer or boolean column) becomes its Python value here, once.
+    a NumPy integer would wrap or round where a Python one does not. So every NumPy integer or
+    boolean scalar (the cells of a nullable integer or boolean column) becomes its Python value
+    here, once. Float scalars stay as they are, so a float32 cell keeps its text rendering.
     Missing cells pass through unchanged."""
     frame = df[refs]
     for row in frame.itertuples(index=False, name=None):
-        yield tuple(v.item() if isinstance(v, np.generic) else v for v in row)
+        yield tuple(v.item() if isinstance(v, (np.integer, np.bool_)) else v for v in row)
 
 
 def _source_width(df: pd.DataFrame, refs: list[str], expression: str) -> Any:
