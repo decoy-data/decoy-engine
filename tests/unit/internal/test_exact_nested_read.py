@@ -33,7 +33,7 @@ def _read(table: pa.Table) -> Any:
 
 
 def _cells(column: pa.Array | pa.ChunkedArray) -> Any:
-    return exact_nested_cells(column, arrow_to_series, _refuse)
+    return exact_nested_cells(column, arrow_to_series, _refuse, "c")
 
 
 def _selected(column: pa.Array) -> list[str]:
@@ -91,6 +91,32 @@ NESTED_WITH_NULL_LEAF: list[tuple[str, pa.Array, list[Any]]] = [
         [[("k", [BIG, None])], [("j", [2])]],
     ),
 ]
+
+
+def _list_views() -> list[tuple[str, pa.Array, list[Any]]]:
+    """List views arrive in pyarrow 16; older builds have neither the type nor the kinds."""
+    if not hasattr(pa, "list_view"):
+        return []
+    return [
+        (
+            "list_view",
+            pa.array([[1, None], [BIG], None], pa.list_view(pa.int64())),
+            [[1, None], [BIG], None],
+        ),
+        (
+            "large_list_view",
+            pa.array([[1, None], [BIG], None], pa.large_list_view(pa.int64())),
+            [[1, None], [BIG], None],
+        ),
+        (
+            "list_view_of_list_view",
+            pa.array([[[1, None]], [[BIG]]], pa.list_view(pa.list_view(pa.int64()))),
+            [[[1, None]], [[BIG]]],
+        ),
+    ]
+
+
+NESTED_WITH_NULL_LEAF += _list_views()
 
 
 class TestSelector:
@@ -248,3 +274,61 @@ class TestRead:
         frame = _read(table)
         assert _py(frame["c"].tolist()) == [[1, None], [BIG]]
         assert list(frame.index) == [0, 1]
+
+
+class TestKindOwner:
+    """`type_kind` owns the nested kinds; the selector reads or leaves each one on purpose."""
+
+    def test_every_kind_type_kind_knows_is_read_or_left_to_pyarrow(self) -> None:
+        from decoy_engine._arrow_types import TYPE_KINDS
+        from decoy_engine.internal.arrow_widening import EXACT_NESTED_KINDS, LEFT_TO_PYARROW_KINDS
+
+        known = set(EXACT_NESTED_KINDS) | set(LEFT_TO_PYARROW_KINDS)
+        assert set(TYPE_KINDS) - known - {"other"} == set()
+        assert set(EXACT_NESTED_KINDS) & set(LEFT_TO_PYARROW_KINDS) == set()
+
+    def test_list_view_rows_that_overlap_or_leave_gaps_are_exact(self) -> None:
+        if not hasattr(pa, "list_view"):
+            pytest.skip("list views arrive in pyarrow 16")
+        values = pa.array([1, None, BIG, 4], pa.int64())
+        # Row 0 is [1], row 1 is [None, BIG], row 2 is null, row 3 overlaps row 1 as [BIG].
+        view = pa.ListViewArray.from_arrays(
+            pa.array([0, 1, 0, 2], pa.int32()),
+            pa.array([1, 2, 0, 1], pa.int32()),
+            values=values,
+            mask=pa.array([False, False, True, False]),
+        )
+        assert _py(list(_cells(view))) == [[1], [None, BIG], None, [BIG]]
+        assert _py(list(_cells(view.slice(1, 3)))) == [[None, BIG], None, [BIG]]
+
+    @pytest.mark.parametrize("kind", ["list_view", "large_list_view"])
+    def test_a_list_view_column_reads_exact_through_the_frame(self, kind: str) -> None:
+        if not hasattr(pa, kind):
+            pytest.skip("list views arrive in pyarrow 16")
+        column = pa.array([[1, None], [BIG]], getattr(pa, kind)(pa.int64()))
+        assert _py(_read(pa.table({"c": column}))["c"].tolist()) == [[1, None], [BIG]]
+
+    def test_a_sample_exists_for_every_exact_kind(self) -> None:
+        from decoy_engine._arrow_types import type_kind
+        from decoy_engine.internal.arrow_widening import EXACT_NESTED_KINDS
+
+        sampled = {type_kind(col.type) for _, col, _ in NESTED_WITH_NULL_LEAF}
+        wanted = set(EXACT_NESTED_KINDS)
+        if not hasattr(pa, "list_view"):
+            wanted -= {"list_view", "large_list_view"}
+        assert wanted <= sampled
+
+    def test_a_refusal_names_the_real_column_and_no_value(self) -> None:
+        seen: list[Any] = []
+
+        def refuse(column: str | None) -> Any:
+            seen.append(column)
+            raise RuntimeError("refused")
+
+        def read(array: Any, *, on_unrepresentable: Any, name: str = "") -> Any:
+            on_unrepresentable(name)
+
+        column = pa.array([[{"a": 1}, {"a": None}]])
+        with pytest.raises(RuntimeError):
+            exact_nested_cells(column, read, refuse, "real_col")
+        assert seen == ["real_col"]

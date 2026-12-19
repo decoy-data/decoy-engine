@@ -14,6 +14,8 @@ from typing import Any, Final, Literal, get_args
 import numpy as np
 import pyarrow as pa
 
+from decoy_engine._arrow_types import type_kind
+
 # Typed as Any: the compute kernels are registered at runtime, so stubs miss them.
 pc: Any = importlib.import_module("pyarrow.compute")
 
@@ -97,27 +99,42 @@ def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> l
     return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
 
 
+# `type_kind` is the one owner of nested kinds. Each kind is read exactly here, or listed as left to
+# pyarrow; `tests/unit/internal/test_exact_nested_read.py` fails on a kind that is in neither.
+_LIST_KINDS: Final = frozenset(
+    {"list", "large_list", "fixed_size_list", "map", "list_view", "large_list_view"}
+)
+_VIEW_KINDS: Final = frozenset({"list_view", "large_list_view"})
+EXACT_NESTED_KINDS: Final = _LIST_KINDS | {"struct"}
+LEFT_TO_PYARROW_KINDS: Final = frozenset({"dictionary", "union", "run_end_encoded", "extension"})
+
+
 def list_values(array: pa.Array) -> tuple[pa.Array, np.ndarray[Any, np.dtype[np.int64]]]:
     """A list-like array's leaf values and each row's offsets into them, both for this slice only.
 
     A map gives its items, since the keys are read from pyarrow's own cell. The values under a null
-    row are kept, so every row's range is `offsets[i]:offsets[i + 1]` whatever its validity."""
-    if pa.types.is_fixed_size_list(array.type):
+    row are kept, so every row's range is `offsets[i]:offsets[i + 1]` whatever its validity, except
+    in a list view, whose null rows hold nothing. A list view's rows may overlap or leave gaps, so
+    its values are taken row by row into one run (a cast to a list is not used: pyarrow 24 builds
+    a short offsets buffer for it)."""
+    kind = type_kind(array.type)
+    if kind in _VIEW_KINDS:
+        return _view_values(array)
+    if kind == "fixed_size_list":
         size = array.type.list_size
         values = array.values.slice(array.offset * size, len(array) * size)
         return values, np.arange(len(array) + 1, dtype=np.int64) * size
     offsets = np.asarray(array.offsets, dtype=np.int64)
-    child = array.items if pa.types.is_map(array.type) else array.values
+    child = array.items if kind == "map" else array.values
     return child.slice(int(offsets[0]), int(offsets[-1] - offsets[0])), offsets - offsets[0]
 
 
-def _list_like(arrow_type: pa.DataType) -> bool:
-    return (
-        pa.types.is_list(arrow_type)
-        or pa.types.is_large_list(arrow_type)
-        or pa.types.is_fixed_size_list(arrow_type)
-        or pa.types.is_map(arrow_type)
-    )
+def _view_values(array: pa.Array) -> tuple[pa.Array, np.ndarray[Any, np.dtype[np.int64]]]:
+    sizes = np.where(np.asarray(array.is_valid()), np.asarray(array.sizes, dtype=np.int64), 0)
+    offsets = np.concatenate(([0], np.cumsum(sizes))).astype(np.int64)
+    starts = np.asarray(array.offsets, dtype=np.int64)
+    positions = np.repeat(starts - offsets[:-1], sizes) + np.arange(offsets[-1], dtype=np.int64)
+    return array.values.take(pa.array(positions, pa.int64())), offsets
 
 
 def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
@@ -128,9 +145,10 @@ def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
     arrow_type = array.type
     if pa.types.is_integer(arrow_type):
         return in_list and array.null_count > 0
-    if _list_like(arrow_type):
+    kind = type_kind(arrow_type)
+    if kind in _LIST_KINDS:
         return needs_exact_nested(list_values(array)[0], in_list=True)
-    if pa.types.is_struct(arrow_type):
+    if kind == "struct":
         return any(needs_exact_nested(child, in_list=in_list) for child in array.flatten())
     return False
 

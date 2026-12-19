@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
 from itertools import pairwise
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 import pyarrow as pa
@@ -115,6 +115,22 @@ def type_children(t: pa.DataType) -> list[pa.DataType]:
     return [t.field(i).type for i in range(getattr(t, "num_fields", 0))]  # any other layout
 
 
+_KIND_PREDICATES: Final = (
+    ("dictionary", "is_dictionary"),
+    ("map", "is_map"),
+    ("list_view", "is_list_view"),
+    ("large_list_view", "is_large_list_view"),
+    ("list", "is_list"),
+    ("large_list", "is_large_list"),
+    ("fixed_size_list", "is_fixed_size_list"),
+    ("struct", "is_struct"),
+    ("union", "is_union"),
+    ("run_end_encoded", "is_run_end_encoded"),
+)
+# Every kind `type_kind` can answer: guard tests iterate it so a new kind cannot go unhandled.
+TYPE_KINDS: Final = ("extension", *(kind for kind, _ in _KIND_PREDICATES), "other")
+
+
 def type_kind(t: pa.DataType) -> str:
     """The kind of `t`'s outermost type, from a closed set the source-date refusal reports.
 
@@ -123,18 +139,7 @@ def type_kind(t: pa.DataType) -> str:
     types: Any = pa.types
     if isinstance(t, pa.BaseExtensionType):
         return "extension"
-    for kind, name in (
-        ("dictionary", "is_dictionary"),
-        ("map", "is_map"),
-        ("list_view", "is_list_view"),
-        ("large_list_view", "is_large_list_view"),
-        ("list", "is_list"),
-        ("large_list", "is_large_list"),
-        ("fixed_size_list", "is_fixed_size_list"),
-        ("struct", "is_struct"),
-        ("union", "is_union"),
-        ("run_end_encoded", "is_run_end_encoded"),
-    ):
+    for kind, name in _KIND_PREDICATES:
         predicate = getattr(types, name, None)
         if predicate is not None and predicate(t):
             return kind

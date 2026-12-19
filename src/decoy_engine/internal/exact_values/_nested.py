@@ -12,7 +12,7 @@ through the converter the caller passes in, so this leaf has no pandas read of i
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -20,6 +20,18 @@ import pyarrow as pa
 from decoy_engine.internal.arrow_widening import list_values, needs_exact_nested
 
 _Cells = np.ndarray[Any, np.dtype[np.object_]]
+
+
+class _Read(Protocol):
+    """The caller's Arrow-to-pandas converter, as `pandas_compat.arrow_to_series` has it."""
+
+    def __call__(
+        self,
+        array: pa.Array | pa.ChunkedArray,
+        *,
+        on_unrepresentable: Callable[[str], NoReturn],
+        name: str = "",
+    ) -> Any: ...
 
 
 def _integer_cells(
@@ -46,14 +58,18 @@ class _Rebuild:
 
     def __init__(
         self,
-        read: Callable[..., Any],
+        read: _Read,
         on_unrepresentable: Callable[[str], NoReturn],
+        name: str,
     ) -> None:
         self._read = read
         self._refuse = on_unrepresentable
+        self._name = name
 
     def _default(self, array: pa.Array) -> _Cells:
-        return np.array(self._read(array, on_unrepresentable=self._refuse, name=""), dtype=object)
+        return np.array(
+            self._read(array, on_unrepresentable=self._refuse, name=self._name), dtype=object
+        )
 
     def cells(self, array: pa.Array, *, in_list: bool = False) -> _Cells:
         """`in_list` is True below a list, where pyarrow reads a null integer as a float."""
@@ -104,14 +120,16 @@ class _Rebuild:
 
 def exact_nested_cells(
     column: pa.Array | pa.ChunkedArray,
-    read: Callable[..., Any],
+    read: _Read,
     on_unrepresentable: Callable[[str], NoReturn],
+    name: str,
 ) -> _Cells:
     """The cells of a nested column whose integer leaves keep every value, one per row.
 
     `read(array, on_unrepresentable=..., name=...)` is the caller's one Arrow-to-pandas converter,
-    used for every part pyarrow already reads exactly."""
+    used for every part pyarrow already reads exactly. `name` is the column's own name, which the
+    refusal callback is told, as `table_to_pandas_exact_ints` tells it for an exact-int column."""
     array = column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
     if isinstance(array, pa.ChunkedArray):  # a column with no chunk
         array = pa.array([], type=column.type)
-    return _Rebuild(read, on_unrepresentable).cells(array)
+    return _Rebuild(read, on_unrepresentable, name).cells(array)
