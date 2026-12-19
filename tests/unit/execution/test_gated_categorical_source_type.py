@@ -74,6 +74,13 @@ def _run(tmp_path: Path, typ: pa.DataType, values: list[Any], labels: list[Any],
     return _run_two(tmp_path, table, cols)
 
 
+def _singleton(name: str) -> dict[str, Any]:
+    """The chunked-entry categorical column with the one label `X`, so every selected row is `X`."""
+    from tests.native._chunked_entry_support import categorical
+
+    return {**categorical(name), "provider_config": {"categories": ["X"]}}
+
+
 def _same(a: Any, b: Any) -> bool:
     if a is None or (isinstance(a, float) and math.isnan(a)):
         return b is None or (isinstance(b, float) and math.isnan(b))
@@ -140,17 +147,16 @@ def test_large_string_is_admitted_chunked_and_matches_the_string_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tests.native._c8_i_support import run_oracle_leg
-    from tests.native._chunked_entry_support import categorical, make_config, passthrough
+    from tests.native._chunked_entry_support import make_config, passthrough
 
-    config = make_config([{**categorical("s"), "when": "p == 'x'"}, passthrough("p")])
+    config = make_config([{**_singleton("s"), "when": "p == 'x'"}, passthrough("p")])
     outs = {}
     for name, typ in (("string", pa.string()), ("large_string", pa.large_string())):
         table = pa.table({"s": pa.array(["a", "b"], typ), "p": pa.array(["x", "y"])})
         result, _ = run_oracle_leg(config, [table.slice(0, 1), table.slice(1)], monkeypatch)
         assert {t.schema.field("s").type for t in result} == {pa.string()}
         outs[name] = pa.concat_tables(result).column("s").to_pylist()
-    assert outs["large_string"] == outs["string"]
-    assert outs["string"][1] == "b"  # the row the gate leaves keeps its value
+    assert outs["large_string"] == outs["string"] == ["X", "b"]
 
 
 @NEEDS_COMPANION
@@ -159,9 +165,9 @@ def test_large_string_gate_matching_part_then_all_of_the_chunks_keeps_one_schema
     monkeypatch: pytest.MonkeyPatch, below_gate: bool
 ) -> None:
     from tests.native._c8_i_support import run_oracle_leg
-    from tests.native._chunked_entry_support import categorical, make_config, passthrough
+    from tests.native._chunked_entry_support import make_config, passthrough
 
-    config = make_config([{**categorical("s"), "when": "p == 'x'"}, passthrough("p")])
+    config = make_config([{**_singleton("s"), "when": "p == 'x'"}, passthrough("p")])
     # Chunk 1: the gate matches one of two rows. Chunk 2: it matches every row.
     table = pa.table(
         {
@@ -173,8 +179,7 @@ def test_large_string_gate_matching_part_then_all_of_the_chunks_keeps_one_schema
         config, [table.slice(0, 2), table.slice(2)], monkeypatch, below_gate=below_gate
     )
     assert {t.schema.field("s").type for t in result} == {pa.string()}
-    out = pa.concat_tables(result).column("s").to_pylist()
-    assert out[1] == "b"  # the row the gate leaves keeps its value
+    assert pa.concat_tables(result).column("s").to_pylist() == ["X", "b", "X", "X"]
 
 
 def test_decimal_source_with_string_labels_is_refused(tmp_path: Path) -> None:
@@ -273,18 +278,398 @@ def test_a_null_source_under_an_int_label_gives_null_int64_on_every_gate(
     assert out.to_pylist() == [None, None]
 
 
-@pytest.mark.parametrize("when", ["g > 100", "g == 1", "g >= 0"], ids=["zero", "partial", "all"])
-def test_the_gate_gives_one_type_over_a_large_string_frame_column(when: str) -> None:
-    # The handler path itself, before any egress narrowing: a frame column that is Arrow
-    # `large_string` must leave the gate as the label type whatever the gate matched.
+# ---------------------------------------------------------------------------
+# Output width (ENGINE-REPIN--GATED-LARGE-STRING): a gated text categorical emits `string`
+# whatever the gate matched, the pandas storage, the route or the chunk boundaries.
+# ---------------------------------------------------------------------------
+
+_EXPECTED = {
+    "g > 100": ["picked", "kept"],  # zero match
+    "g == 1": ["X", "kept"],  # partial
+    "g >= 0": ["X", "X"],  # all
+}
+_STORAGES: dict[str, Any] = {
+    "arrow_large": lambda v: pd.array(v, dtype=pd.ArrowDtype(pa.large_string())),
+    "string_pyarrow": lambda v: pd.array(v, dtype=pd.StringDtype(storage="pyarrow")),
+    "arrow_string": lambda v: pd.array(v, dtype=pd.ArrowDtype(pa.string())),
+    "string_python": lambda v: pd.array(v, dtype=pd.StringDtype(storage="python")),
+    "object": lambda v: pd.array(v, dtype=object),
+}
+_WIDE_STORAGES = {"arrow_large", "string_pyarrow"}
+
+
+def _gate_frame(values: list[Any], storage: str) -> pd.DataFrame:
+    return pd.DataFrame(
+        {"c": _STORAGES[storage](values), "g": list(range(1, len(values) + 1))},
+    )
+
+
+def _gate(df: pd.DataFrame, when: str, labels: list[str] | None = None) -> pd.DataFrame:
     from decoy_engine.execution._strategies._categorical import CategoricalStrategyHandler
     from decoy_engine.execution._when_gate import run_with_when_gate
     from tests.unit.execution.test_categorical_seeded_nondet import _Ctx, _seed
 
-    df = pd.DataFrame(
-        {"c": pd.array(["picked", "kept"], dtype=pd.ArrowDtype(pa.large_string())), "g": [1, 2]}
-    )
-    plan = _seed({"categories": ["X"]}, deterministic=True, when=when)
+    plan = _seed({"categories": labels or ["X"]}, deterministic=True, when=when)
     out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "c", plan, _Ctx())
-    assert pa.Array.from_pandas(out["c"]).type == category_output_type(["X"])
-    assert out["c"].tolist()[1] in {"X", "kept"}
+    return out
+
+
+def _arrow_of(series: pd.Series) -> Any:
+    return pa.Array.from_pandas(series)
+
+
+@pytest.mark.parametrize("when", list(_EXPECTED), ids=["zero", "partial", "all"])
+@pytest.mark.parametrize("storage", list(_STORAGES))
+def test_the_gate_gives_one_string_field_over_every_pandas_text_storage(
+    storage: str, when: str
+) -> None:
+    df = _gate_frame(["picked", "kept"], storage)
+    if storage in _WIDE_STORAGES:
+        assert _arrow_of(df["c"]).type == pa.large_string()
+    out = _gate(df, when)
+    got = _arrow_of(out["c"])
+    assert got.type == pa.string()
+    assert got.to_pylist() == _EXPECTED[when]
+    assert list(out.index) == [0, 1]
+
+
+@pytest.mark.parametrize("when", list(_EXPECTED), ids=["zero", "partial", "all"])
+def test_the_gate_keeps_the_frame_index_and_typed_nulls(when: str) -> None:
+    df = _gate_frame(["picked", None, "kept"], "string_pyarrow")
+    df.index = pd.Index([10, 20, 30])
+    out = _gate(df, when.replace("1", "2") if "== 1" in when else when)
+    assert list(out.index) == [10, 20, 30]
+    assert _arrow_of(out["c"]).type == pa.string()
+    assert _arrow_of(out["c"]).to_pylist()[1] is None
+
+
+@pytest.mark.parametrize("when", list(_EXPECTED), ids=["zero", "partial", "all"])
+def test_a_pandas_origin_arrow_table_gives_string_on_every_gate(tmp_path: Path, when: str) -> None:
+    # A plain Arrow fixture hides the defect: a pandas-origin table carries `large_string`
+    # and pandas metadata, and the option must be scoped over construction and the run.
+    with pd.option_context("mode.string_storage", "pyarrow"):
+        frame = pd.DataFrame(
+            {"c": pd.array(["picked", "kept"], dtype="string[pyarrow]"), "g": [1, 2]}
+        )
+        source = pa.Table.from_pandas(frame, preserve_index=False)
+        assert source.field("c").type == pa.large_string()
+        assert source.schema.pandas_metadata is not None
+        cols = [_col(["X"], when), {"name": "g", "strategy": "passthrough"}]
+        out = _run_two(tmp_path, source, cols)
+    assert out.field("c").type == pa.string()
+    assert out.column("c").to_pylist() == _EXPECTED[when]
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize(
+    "when", ["p == 'zzz'", "p == 'x'", "p != 'zzz'"], ids=["zero", "partial", "all"]
+)
+@pytest.mark.parametrize("typ", [pa.string(), pa.large_string()], ids=["string", "large_string"])
+def test_the_whole_frame_and_the_chunked_oracle_agree_on_rows_and_schema(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str, typ: pa.DataType
+) -> None:
+    from tests.native._c8_i_support import run_oracle_leg
+    from tests.native._chunked_entry_support import make_config, passthrough
+    from tests.native.test_chunked_entry_values_schema import _full_frame
+
+    config = make_config([{**_singleton("s"), "when": when}, passthrough("p")])
+    table = pa.table({"s": pa.array(["a", "b"], typ), "p": pa.array(["x", "y"])})
+    result, _ = run_oracle_leg(config, [table.slice(0, 1), table.slice(1)], monkeypatch)
+    whole = _full_frame(config, table, tmp_path)
+    expected = {"p == 'zzz'": ["a", "b"], "p == 'x'": ["X", "b"], "p != 'zzz'": ["X", "X"]}[when]
+    assert {t.schema.field("s").type for t in result} == {pa.string()}
+    merged = pa.concat_tables(result)
+    assert merged.column("s").to_pylist() == whole.column("s").to_pylist() == expected
+    assert [(f.name, f.type) for f in merged.schema] == [(f.name, f.type) for f in whole.schema]
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize(
+    "when", ["p == 'zzz'", "p == 'x'", "p != 'zzz'"], ids=["zero", "partial", "all"]
+)
+def test_a_narrow_string_control_runs_native_and_matches_the_oracle(
+    monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    from tests.native._c8_i_support import run_native, run_oracle_leg
+    from tests.native._chunked_entry_support import make_config, passthrough
+
+    config = make_config([{**_singleton("s"), "when": when}, passthrough("p")])
+    table = pa.table({"s": pa.array(["a", "b"], pa.string()), "p": pa.array(["x", "y"])})
+    chunks = [table.slice(0, 1), table.slice(1)]
+    native, evidence = run_native(config, chunks)
+    oracle, _ = run_oracle_leg(config, chunks, monkeypatch)
+    assert evidence.native_admitted is True, evidence
+    assert {t.schema.field("s").type for t in native} == {pa.string()}
+    assert pa.concat_tables(native).to_pylist() == pa.concat_tables(oracle).to_pylist()
+
+
+# --- The width guard: the one offset limit, lowered so a few bytes stand for 2 GiB. ---
+
+
+@pytest.fixture
+def four_byte_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from decoy_engine import _arrow_types
+
+    monkeypatch.setattr(_arrow_types, "_OFFSET_LIMIT", 4)
+
+
+def _span(chunk: pa.Array) -> int:
+    from decoy_engine._arrow_types import _span_bytes
+
+    return _span_bytes(chunk)
+
+
+def _legal_string_chunks(column: Any) -> list[Any]:
+    chunks = column.chunks if isinstance(column, pa.ChunkedArray) else [column]
+    assert all(c.type == pa.string() for c in chunks)
+    assert all(_span(c) <= 4 for c in chunks)
+    return list(chunks)
+
+
+WIDE_VALUES = ["éé", None, "abcd"]  # 4 + 0 + 4 bytes: over the limit as one array, each row legal
+FIVE = "abcde"  # one value over the limit by itself
+
+
+@pytest.mark.parametrize("storage", ["arrow_large", "string_pyarrow", "object"])
+def test_the_gate_splits_wide_output_into_legal_string_chunks(
+    four_byte_limit: None, storage: str
+) -> None:
+    df = _gate_frame(WIDE_VALUES, storage)
+    out = _gate(df, "g > 100")
+    column = _arrow_of(out["c"])
+    assert column.type == pa.string()
+    assert column.to_pylist() == WIDE_VALUES
+    chunks = _legal_string_chunks(column)
+    assert len(chunks) >= 2
+
+
+def _refusal_is_value_free(exc: Any) -> None:
+    assert exc.value.code == "chunked_schema_mismatch"
+    assert FIVE not in str(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+
+
+@pytest.mark.parametrize("storage", ["arrow_large", "string_pyarrow"])
+@pytest.mark.parametrize("when", ["g > 100", "g == 2"], ids=["zero", "partial_keeps_it"])
+def test_a_retained_value_over_the_limit_is_refused_value_free(
+    four_byte_limit: None, storage: str, when: str
+) -> None:
+    df = _gate_frame([FIVE, "kept"], storage)
+    with pytest.raises(ExecutionError) as exc:
+        _gate(df, when)
+    _refusal_is_value_free(exc)
+
+
+def test_replacing_the_over_limit_row_is_no_reason_to_refuse(four_byte_limit: None) -> None:
+    out = _gate(_gate_frame([FIVE, "kept"], "arrow_large"), "g == 1")
+    column = _arrow_of(out["c"])
+    assert column.to_pylist() == ["X", "kept"]
+    _legal_string_chunks(column)
+
+
+def _rule_for(first: pa.Table) -> Any:
+    from decoy_engine.execution.native._chunked_schema_rule import build_schema_rule
+    from decoy_engine.providers_v2 import get_default_registry
+    from tests.native._chunked_entry_support import TABLE, make_config, passthrough
+
+    config = make_config([{**_singleton("s"), "when": "p == 'x'"}, passthrough("p")])
+    return build_schema_rule(config, table=TABLE, first=first, registry=get_default_registry())
+
+
+def _chunk(values: list[Any], typ: pa.DataType | None = None) -> pa.Table:
+    typ = typ or pa.large_string()
+    return pa.table({"s": pa.array(values, typ), "p": pa.array(["x"] * len(values), pa.string())})
+
+
+@pytest.mark.parametrize("typ", [pa.string(), pa.large_string(), pa.null()])
+def test_the_chunk_rule_pins_every_admitted_source_width(typ: pa.DataType) -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import (
+        gated_text_categorical_pinned_columns,
+    )
+
+    first = pa.table(
+        {
+            "s": pa.nulls(2) if typ == pa.null() else pa.array(["a", "b"], typ),
+            "p": pa.array(["x", "y"]),
+        }
+    )
+    rule = _rule_for(first)
+    assert "s" in rule.string_columns
+    configured = {"s": {**_singleton("s"), "when": "p == 'x'"}}
+    assert gated_text_categorical_pinned_columns(configured, first.schema) == {"s"}
+
+
+def test_the_chunk_rule_pins_nothing_it_should_not() -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import (
+        gated_text_categorical_pinned_columns,
+    )
+
+    gated = {**_singleton("s"), "when": "p == 'x'"}
+    ungated = _singleton("s")
+    numeric = {**gated, "provider_config": {"categories": [7]}}
+    large = pa.schema([("s", pa.large_string())])
+    assert gated_text_categorical_pinned_columns({"s": ungated}, large) == frozenset()
+    assert gated_text_categorical_pinned_columns({"s": numeric}, large) == frozenset()
+    assert (
+        gated_text_categorical_pinned_columns({"s": gated}, pa.schema([("s", pa.int64())]))
+        == frozenset()
+    )
+
+
+def test_the_chunk_rule_splits_wide_output_and_keeps_every_value(four_byte_limit: None) -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import normalize_chunk
+
+    produced = _chunk(WIDE_VALUES)
+    rule = _rule_for(produced)
+    out = normalize_chunk(rule, produced, produced, table="t", chunk_index=0)
+    assert out.schema.field("s").type == pa.string()
+    assert out.column("s").to_pylist() == WIDE_VALUES
+    assert len(_legal_string_chunks(out.column("s"))) >= 2
+
+
+def test_the_chunk_rule_refuses_a_value_over_the_limit_and_names_no_value(
+    four_byte_limit: None,
+) -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import normalize_chunk
+
+    first = _chunk(["ab", "cd"])
+    rule = _rule_for(first)
+    ok = normalize_chunk(rule, first, first, table="t", chunk_index=0)
+    assert ok.column("s").to_pylist() == ["ab", "cd"]
+    later = _chunk([FIVE, "x"])
+    with pytest.raises(ExecutionError) as exc:
+        normalize_chunk(rule, later, later, table="t", chunk_index=1)
+    _refusal_is_value_free(exc)
+
+
+def test_the_chunk_rule_does_not_refuse_a_short_label_over_a_large_source(
+    four_byte_limit: None,
+) -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import normalize_chunk
+
+    source = _chunk([FIVE, "kept"])
+    produced = _chunk(["X", "kept"])
+    rule = _rule_for(source)
+    out = normalize_chunk(rule, produced, source, table="t", chunk_index=0)
+    assert out.column("s").to_pylist() == ["X", "kept"]
+
+
+def test_the_chunk_rule_gives_an_empty_or_all_null_chunk_the_string_field(
+    four_byte_limit: None,
+) -> None:
+    from decoy_engine.execution.native._chunked_schema_rule import normalize_chunk
+
+    first = _chunk(["a"])
+    rule = _rule_for(first)
+    for produced in (_chunk([]), _chunk([None, None]), _chunk([None], pa.null())):
+        out = normalize_chunk(rule, produced, produced, table="t", chunk_index=0)
+        assert out.schema.field("s").type == pa.string()
+        assert out.column("s").to_pylist() == produced.column("s").to_pylist()
+
+
+# --- Selected labels: a narrow source does not bound the size of the labels it selects. ---
+
+
+def _masked(
+    labels: tuple[str, ...], source: list[str], mask: list[bool], *, positional: bool
+) -> Any:
+    from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
+    from decoy_engine.execution.native._operator_params import CategoricalParams
+    from decoy_engine.execution.native._operator_step import run_kernel_step_masked
+    from tests.native._r1b_support import INDEX_KERNEL, MASK_KEY
+
+    return run_kernel_step_masked(
+        CategoricalParams(PreparedCategorical(labels, None, positional=positional), "ns"),
+        pa.array(source, pa.string()),
+        pa.array(mask),
+        mask_key=MASK_KEY,
+        native_threads=1,
+        index_kernel=INDEX_KERNEL,
+        row_offset=3,
+        table="t",
+        column="c",
+    )
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("positional", [False, True], ids=["keyed", "positional"])
+def test_native_selected_labels_span_legal_pieces_when_all_rows_are_selected(
+    four_byte_limit: None, positional: bool
+) -> None:
+    result = _masked(("abcd",), ["a", "b", "c"], [True, True, True], positional=positional)
+    assert result.out.to_pylist() == ["abcd"] * 3
+    assert len(_legal_string_chunks(result.out)) == 3
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("positional", [False, True], ids=["keyed", "positional"])
+def test_native_selected_labels_scatter_into_legal_pieces(
+    four_byte_limit: None, positional: bool
+) -> None:
+    result = _masked(("abcd",), ["a", "b", "c"], [True, False, True], positional=positional)
+    assert result.out.to_pylist() == ["abcd", "b", "abcd"]
+    _legal_string_chunks(result.out)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("positional", [False, True], ids=["keyed", "positional"])
+def test_native_selected_label_over_the_limit_is_refused_like_a_retained_value(
+    four_byte_limit: None, positional: bool
+) -> None:
+    with pytest.raises(ExecutionError) as exc:
+        _masked((FIVE,), ["a", "b"], [True, False], positional=positional)
+    _refusal_is_value_free(exc)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("positional", [False, True], ids=["keyed", "positional"])
+def test_native_zero_match_never_builds_an_unused_oversized_label(
+    four_byte_limit: None, positional: bool
+) -> None:
+    result = _masked((FIVE,), ["a", "b"], [False, False], positional=positional)
+    assert result.out.to_pylist() == ["a", "b"]
+
+
+@NEEDS_COMPANION
+def test_native_selected_labels_reach_every_chunk_of_a_chunked_source(
+    four_byte_limit: None,
+) -> None:
+    from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
+    from decoy_engine.execution.native._operator_params import CategoricalParams
+    from decoy_engine.execution.native._operator_step import run_kernel_step_masked
+    from tests.native._r1b_support import INDEX_KERNEL, MASK_KEY
+
+    source = pa.chunked_array([pa.array(["a", "b"]), pa.array(["c", "d"])], pa.string())
+    result = run_kernel_step_masked(
+        CategoricalParams(PreparedCategorical(("abcd",), None), "ns"),
+        source,
+        pa.array([True, False, False, True]),
+        mask_key=MASK_KEY,
+        native_threads=1,
+        index_kernel=INDEX_KERNEL,
+    )
+    assert result.out.to_pylist() == ["abcd", "b", "c", "abcd"]
+    _legal_string_chunks(result.out)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("when", ["g == 1", "g >= 0"], ids=["partial", "all"])
+def test_the_whole_frame_adapter_keeps_four_byte_labels_whole(
+    tmp_path: Path, four_byte_limit: None, when: str
+) -> None:
+    out = _run(tmp_path, pa.string(), ["a", "b"], ["abcd"], when).column("c")
+    assert out.to_pylist() == {"g == 1": ["abcd", "b"], "g >= 0": ["abcd", "abcd"]}[when]
+    _legal_string_chunks(out)
+
+
+@NEEDS_COMPANION
+def test_the_whole_frame_adapter_refuses_a_selected_label_over_the_limit(
+    tmp_path: Path, four_byte_limit: None
+) -> None:
+    with pytest.raises(ExecutionError) as exc:
+        _run(tmp_path, pa.string(), ["a", "b"], [FIVE], "g == 1")
+    _refusal_is_value_free(exc)
+    # An unmatched gate never builds the label.
+    out = _run(tmp_path, pa.string(), ["a", "b"], [FIVE], "g > 100").column("c")
+    assert out.to_pylist() == ["a", "b"]

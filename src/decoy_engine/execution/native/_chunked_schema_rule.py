@@ -71,6 +71,11 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
+from decoy_engine.contracts.value_keyed import (
+    category_label_kind,
+    gated_source_admitted,
+    gated_text_column,
+)
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._strategies._redact import redact_with_is_string
 from decoy_engine.plan.column_access import handler_written_columns
@@ -171,23 +176,24 @@ def when_pinned_columns(
 def gated_text_categorical_pinned_columns(
     configured: dict[str, dict[str, Any]], first_schema: pa.Schema
 ) -> frozenset[str]:
-    """The `when:`-gated categorical columns with text labels over a `large_string` source.
+    """The `when:`-gated categorical columns with text labels over an admitted source.
 
-    Their output type is `category_output_type` (`string`) whatever the gate matches, so every
-    chunk is pinned to it: a chunk the gate matches in part must not differ from one it matches
-    in full. The whole-frame route reaches the same type in `finalize_gated`."""
-    from decoy_engine.contracts.value_keyed import category_label_kind
-
+    Their output is `category_output_type` (`string`) whatever the gate matches and whatever
+    width the source or the pandas storage had, so every chunk is pinned to it and materialized
+    by `gated_text_column`. The verdict is the schema's alone (`gated_source_admitted`, which also
+    admits an all-null `null` source): the first chunk's width, a gate that matches nothing and
+    the route never choose it. A malformed config, or a source the guard refuses, pins nothing."""
     pinned: set[str] = set()
     for name, col in configured.items():
         if col.get("strategy") != "categorical" or not _has_when(col):
             continue
-        if name not in first_schema.names or not pa.types.is_large_string(
-            first_schema.field(name).type
-        ):
-            continue
         categories = (col.get("provider_config") or {}).get("categories")
-        if isinstance(categories, list) and category_label_kind(categories) == "str":
+        if (
+            isinstance(categories, list)
+            and category_label_kind(categories) == "str"
+            and name in first_schema.names
+            and gated_source_admitted(first_schema.field(name).type, categories)
+        ):
             pinned.add(name)
     return frozenset(pinned)
 
@@ -289,6 +295,10 @@ class SchemaRule:
     # a chunk whose values fit 32-bit offsets leaves as `string`; a value that cannot fit
     # promotes the column to `large_string` from then on.
     text_widths: dict[str, TextWidthState] = dataclasses.field(default_factory=dict)
+    # The gated text categorical columns (a subset of `string_columns`): each chunk of one is
+    # materialized as `string` by `gated_text_column`, which splits wide output and refuses a
+    # value no split can narrow, rather than by the generic cast.
+    gated_text_columns: frozenset[str] = frozenset()
 
 
 def build_schema_rule(
@@ -340,7 +350,8 @@ def build_schema_rule(
     strings |= date_shift_pinned_columns(configured, first.schema, table=table)
     strings |= when_pinned_columns(config, first.schema, table=table, registry=registry)
     strings |= group_key_pinned_columns(configured)
-    strings |= gated_text_categorical_pinned_columns(configured, first.schema)
+    gated_text = gated_text_categorical_pinned_columns(configured, first.schema)
+    strings |= gated_text
     passthrough: dict[str, pa.DataType] = {}
     passthrough_fields: dict[str, pa.Field] = {}
     for field in first.schema:
@@ -351,7 +362,10 @@ def build_schema_rule(
             passthrough[field.name] = field.type
             passthrough_fields[field.name] = field
     return SchemaRule(
-        string_columns=strings, passthrough_types=passthrough, passthrough_fields=passthrough_fields
+        string_columns=strings,
+        passthrough_types=passthrough,
+        passthrough_fields=passthrough_fields,
+        gated_text_columns=gated_text,
     )
 
 
@@ -399,6 +413,13 @@ def normalize_chunk(
             field = rule.passthrough_fields[name]
             if pa.types.is_large_string(declared):
                 column, field = _narrow_passthrough(rule, name, column, field)
+        elif name in rule.gated_text_columns:
+            column = gated_text_column(column)
+            if column.type != pa.string():
+                column = _safe_cast(
+                    column, pa.string(), table=table, name=name, chunk_index=chunk_index
+                )
+            field = pa.field(name, pa.string(), nullable=field.nullable)
         elif name in rule.string_columns and column.type != pa.string():
             column = _safe_cast(
                 column, pa.string(), table=table, name=name, chunk_index=chunk_index

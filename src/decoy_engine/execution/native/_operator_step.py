@@ -18,7 +18,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine._arrow_types import combine_text, scatter_text
+from decoy_engine._arrow_types import array_chunks, combine_text, join_text_parts, scatter_text
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._operator_registry import (
     RUST_COMPANION,
@@ -109,8 +109,12 @@ def run_kernel_step(
     table: str = "",
     column: str = "",
     nan_labels: SparseLabels | None = None,
+    fixed_text: bool = False,
 ) -> StepResult:
     """Run one operator's compiled kernel over `source` and name the backend that ran.
+
+    `fixed_text` is set only by the masked step for a gated categorical: its labels come back as
+    `string` pieces that each fit 32-bit offsets (a `ChunkedArray` when they do not fit one).
 
     `table` and `column` name the source for a date refusal (date_shift, bucket_perturb).
     `sibling` is group_key's input (the single-column slice of its group_by column) and
@@ -261,6 +265,7 @@ def run_kernel_step(
                     namespace=params.namespace or "",
                     index_kernel=kernel,
                     native_threads=native_threads,
+                    fixed_text=fixed_text,
                 )
                 return StepResult(out, RUST_COMPANION)
             if len(source) == 0:
@@ -275,6 +280,7 @@ def run_kernel_step(
                 index_kernel=kernel,
                 native_threads=native_threads,
                 gate_positions=gate_positions,
+                fixed_text=fixed_text,
             )
             return StepResult(out, RUST_COMPANION)
         derive_calls: list[int] = []
@@ -362,38 +368,61 @@ def run_kernel_step_masked(
     kernel sees the selected rows' missingness.
     """
     try:
-        # text_redact keeps the source chunks: combining them could pass the 32-bit offset limit
-        # that the scatter below respects.
-        text = isinstance(params, TextRedactParams)
+        # text_redact and a categorical keep the source chunks: combining them could pass the
+        # 32-bit offset limit that the scatter below respects.
+        categorical = isinstance(params, CategoricalParams)
+        text = isinstance(params, TextRedactParams) or categorical
         plain = source if text else _single_array(source)
         if not (pc.sum(mask).as_py() or 0):  # type: ignore[attr-defined, unused-ignore]
             # One array when the text fits, so the output layout is what it was.
             return StepResult(
                 combine_text(plain) if text else plain, None, selected=False, idle=True
             )
-        selected = np.flatnonzero(mask.to_numpy(zero_copy_only=False))
-        result = run_kernel_step(
-            params,
-            pc.filter(plain, mask),  # type: ignore[attr-defined, unused-ignore]
-            mask_key=mask_key,
-            native_threads=native_threads,
-            index_kernel=index_kernel,
-            pool=pool,
-            row_offset=row_offset,
-            job_seed=job_seed,
-            missing_mask=pc.filter(missing_mask, mask) if missing_mask is not None else None,  # type: ignore[attr-defined, unused-ignore]
-            gate_positions=selected,
-            table=table,
-            column=column,
-        )
-        positions = result.format_error_positions
-        if positions:
+        # One kernel call over the whole column, or for a categorical one per source chunk that
+        # holds a selected row: the index kernel takes a single array, and a chunk boundary is
+        # where a narrow source stops being one array. `first` is the chunk's row in the column,
+        # so a positional draw keeps its full-table number.
+        spans: list[tuple[pa.Array | pa.ChunkedArray, pa.Array, int]] = [(plain, mask, 0)]
+        if categorical:
+            spans = []
+            first = 0
+            for chunk in array_chunks(plain):
+                part_mask = mask.slice(first, len(chunk))
+                if pc.sum(part_mask).as_py():  # type: ignore[attr-defined, unused-ignore]
+                    spans.append((chunk, part_mask, first))
+                first += len(chunk)
+        results: list[StepResult] = []
+        positions: tuple[int, ...] = ()
+        for part, part_mask, first in spans:
+            selected = np.flatnonzero(part_mask.to_numpy(zero_copy_only=False)) + first
+            result = run_kernel_step(
+                params,
+                pc.filter(part, part_mask),  # type: ignore[attr-defined, unused-ignore]
+                mask_key=mask_key,
+                native_threads=native_threads,
+                index_kernel=index_kernel,
+                pool=pool,
+                row_offset=row_offset,
+                job_seed=job_seed,
+                missing_mask=(
+                    pc.filter(missing_mask.slice(first, len(part_mask)), part_mask)  # type: ignore[attr-defined, unused-ignore]
+                    if missing_mask is not None
+                    else None
+                ),
+                gate_positions=selected,
+                table=table,
+                column=column,
+                fixed_text=categorical,
+            )
             # The kernel numbered its errors within the selected subset; callers need chunk positions.
-            positions = tuple(int(selected[p]) for p in positions)
+            positions += tuple(int(selected[p]) for p in result.format_error_positions)
+            results.append(result)
+        result = results[0]
+        replacement = join_text_parts([r.out for r in results]) if len(results) > 1 else result.out
         merged = (
-            scatter_text(plain, mask, result.out)
+            scatter_text(plain, mask, replacement)
             if text
-            else pc.replace_with_mask(plain, mask, result.out)  # type: ignore[attr-defined, unused-ignore]
+            else pc.replace_with_mask(plain, mask, replacement)  # type: ignore[attr-defined, unused-ignore]
         )
         return StepResult(
             merged,

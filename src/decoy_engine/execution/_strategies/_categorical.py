@@ -55,8 +55,12 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import TextWidthState
-from decoy_engine.contracts.value_keyed import category_label_kind, category_output_type
+from decoy_engine._arrow_types import is_text
+from decoy_engine.contracts.value_keyed import (
+    category_label_kind,
+    category_output_type,
+    gated_text_column,
+)
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -242,6 +246,25 @@ def _categorical_config(cfg: dict[str, Any]) -> tuple[list[Any], list[Any] | Non
     return categories, weights
 
 
+def _wide_text(series: pd.Series) -> pa.Array | pa.ChunkedArray | None:
+    """A finished text column as Arrow with wide offsets, or None when it holds no text.
+
+    The type is read from the values' own storage, never from a pandas dtype name: an Arrow-backed
+    column keeps its chunks through Arrow interchange, and Python-backed or object text is built
+    as `large_string` with pandas null semantics, so no narrow inference can reject an aggregate
+    or a row that the width owner has not yet judged."""
+    dtype = series.dtype
+    if isinstance(dtype, pd.ArrowDtype):
+        return pa.Array.from_pandas(series) if is_text(dtype.pyarrow_dtype) else None
+    if isinstance(dtype, pd.StringDtype):
+        if dtype.storage in ("pyarrow", "pyarrow_numpy"):
+            return pa.Array.from_pandas(series)
+        return pa.array(series, type=pa.large_string(), from_pandas=True)
+    if pd.api.types.is_object_dtype(dtype):
+        return pa.array(series, type=pa.large_string(), from_pandas=True)
+    return None
+
+
 def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
     """`picks` as a column value for the frame, typed from the label kind, never inferred.
 
@@ -345,22 +368,22 @@ class CategoricalStrategyHandler:
         `category_output_type` names and not the source's, whatever the gate matched.
 
         When no row holds a value (the gate matched none of the non-null rows, or the source is
-        all null) the column is built in the label type. Text labels over a `large_string`
-        source go through `TextWidthState`, the one owner of offset width: the column is
-        `string` while every value fits 32-bit offsets, so zero, partial and all-row gates agree."""
+        all null) the column is built in the label type. Text labels go through
+        `gated_text_column`, the one materializer both routes share: the finished column is
+        `string` (as one array or several legal ones) whatever pandas storage holds it and
+        whether the gate matched zero, some or all rows."""
         categories, _ = _categorical_config(provider_config_to_dict(plan.provider_config))
         if df[column].isna().all():
             df[column] = labels_column([None] * len(df), categories)
             return df
-        dtype = df[column].dtype
-        if (
-            category_label_kind(categories) == "str"
-            and isinstance(dtype, pd.ArrowDtype)
-            and pa.types.is_large_string(dtype.pyarrow_dtype)
-        ):
-            narrowed = TextWidthState().observe_column(pa.Array.from_pandas(df[column]))
+        if category_label_kind(categories) != "str":
+            return df
+        wide = _wide_text(df[column])
+        if wide is not None:
             df[column] = pd.Series(
-                pd.arrays.ArrowExtensionArray(narrowed), index=df.index, name=column
+                pd.arrays.ArrowExtensionArray(gated_text_column(wide)),
+                index=df.index,
+                name=column,
             )
         return df
 
