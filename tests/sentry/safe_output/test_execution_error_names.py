@@ -42,10 +42,13 @@ NAME_IDENTIFIERS = frozenset(
         "missing",
         "out_col",
         "ptable",
+        "group_by",
+        "key_by",
+        "anchor",
         "pcol",
     }
 )
-NAME_SUFFIXES = ("_table", "_col", "_column", "_columns", "_key_column")
+NAME_SUFFIXES = ("_by", "_table", "_col", "_column", "_columns", "_key_column")
 
 
 def _last_identifier(node: ast.AST) -> str | None:
@@ -64,6 +67,8 @@ def _last_identifier(node: ast.AST) -> str | None:
 def _is_name_expr(node: ast.AST) -> bool:
     if isinstance(node, ast.BoolOp):
         return any(_is_name_expr(v) for v in node.values)
+    if isinstance(node, ast.Attribute) and node.attr == "target":
+        return True  # a nested rule's target path names fields
     ident = _last_identifier(node)
     return ident is not None and (ident in NAME_IDENTIFIERS or ident.endswith(NAME_SUFFIXES))
 
@@ -132,6 +137,18 @@ def test_a_raw_name_in_a_message_is_a_finding() -> None:
         "node.columns",
         "batch['table']",
         "x.parent_col",
+    ]
+
+
+def test_a_by_field_and_a_rule_target_are_findings() -> None:
+    source = (
+        "def f(group_by, rule, key_by):\n"
+        "    raise ExecutionError(code='c', message=f'{group_by!r} {rule.target!r} {key_by}')\n"
+    )
+    assert [s.split(" ", 1)[1] for s in raw_name_sites(source)] == [
+        "group_by",
+        "rule.target",
+        "key_by",
     ]
 
 

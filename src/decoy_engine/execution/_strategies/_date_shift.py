@@ -216,7 +216,7 @@ class DateShiftStrategyHandler:
                     code=reasons.runtime.DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING,
                     strategy="date_shift",
                     message=(
-                        f"column {name_repr(column)} uses date_shift group_by {group_by!r} "
+                        f"column {name_repr(column)} uses date_shift group_by {name_repr(group_by)} "
                         "but no pre-mask anchor snapshot was provided for it; the "
                         "run cannot anchor the shift deterministically. This is an "
                         "adapter wiring error, not a config error."

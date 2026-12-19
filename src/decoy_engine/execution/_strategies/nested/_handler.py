@@ -476,7 +476,7 @@ class NestedStrategyHandler:
                     code=reasons.runtime.NESTED_TARGET_MATCHED_NOTHING,
                     strategy="nested",
                     message=(
-                        f"nested target {rule.target!r} matched no value in any "
+                        f"nested target {name_repr(rule.target)} matched no value in any "
                         f"non-null cell of column {name_repr(column)}. A target that matches "
                         "nothing across the whole column is treated as a "
                         "misconfiguration (a typoed or wrong path) rather than a "
