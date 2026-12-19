@@ -25,6 +25,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution.native._companion_status import native_companion_status
 from tests.unit.execution import _c5c_a_support as sup
 from tests.unit.execution.test_c5c_a_gate_and_writers import composite_before_faker_job
 
@@ -193,8 +194,32 @@ def test_write_goldens() -> None:
     )
 
 
+# The goldens were captured without the companion. With it, a faker column that draws values runs
+# the compiled index kernel and the route evidence names that kernel (#1102), so its backend moves
+# from the oracle to `rust_pool_select`. Only these (scenario, column) pairs move; the rest stay.
+_POOL_DRAWN_WITH_COMPANION = {
+    "earlier_composite_writer": {"n"},
+    "null_free_int": {"n"},
+    "group_by_sibling": {"n"},
+    "int64_metadata_source": {"n"},
+}
+
+
+def _golden_for_this_install(name: str, golden: str) -> str:
+    columns = _POOL_DRAWN_WITH_COMPANION.get(name)
+    if not columns or not native_companion_status().ok:
+        return golden
+    doc = json.loads(golden)
+    for entry in doc["quality_metrics"]["full_frame_backends"]["columns"]:
+        if entry["column"] in columns:
+            assert entry["executed_backend"] == "pandas_oracle"
+            entry["executed_backend"] = "rust_pool_select"
+    return json.dumps(doc, sort_keys=True)
+
+
 @pytest.mark.parametrize("name", sorted(_SCENARIOS))
 def test_job_output_is_unchanged(name: str) -> None:
     golden = _load()
     assert name in golden, "golden missing; regenerate from the pre-fix tree"
-    assert _version_free(_snapshot(_SCENARIOS[name]())) == _version_free(golden[name])
+    want = _golden_for_this_install(name, golden[name])
+    assert _version_free(_snapshot(_SCENARIOS[name]())) == _version_free(want)
