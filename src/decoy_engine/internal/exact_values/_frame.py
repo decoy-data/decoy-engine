@@ -99,13 +99,15 @@ def _floats_hold_every_int(cells: Sequence[Any] | np.ndarray) -> bool:
 
 
 def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) -> pd.Series:
-    # One compiled build per signedness. A missing value or an integer outside the width raises
-    # and falls through to the exact build below.
-    for width in (np.int64, np.uint64):
-        try:
-            return pd.Series(np.asarray(cells, dtype=width), index=index, name=name)
-        except (TypeError, ValueError, OverflowError):
-            continue
+    # One compiled build, keeping the width of NumPy scalars (an int32 column stays int32). A
+    # missing value, an integer outside int64 and uint64, or signed beside unsigned gives an
+    # object or float array and falls through to the exact build below.
+    try:
+        built = np.asarray(cells)
+    except (TypeError, ValueError, OverflowError):
+        built = None
+    if built is not None and built.dtype.kind in "iu":
+        return pd.Series(built, index=index, name=name)
     arr = object_cells(cells)
     mask = missing_mask(arr)
     kept = arr[~mask]

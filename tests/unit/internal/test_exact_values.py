@@ -38,6 +38,11 @@ class TestIntegers:
         assert out.dtype == np.int64
         assert _cells(out) == [1, BIG, I64_MIN]
 
+    @pytest.mark.parametrize("scalar", [np.int8, np.int32, np.uint16, np.uint32])
+    def test_numpy_scalar_width_is_kept_when_null_free(self, scalar: Any) -> None:
+        out = frame_values([scalar(1), scalar(2)])
+        assert out.dtype == np.dtype(scalar)
+
     def test_null_free_unsigned_beyond_int64_is_uint64(self) -> None:
         out = frame_values([2**63 + 5, 3])
         assert out.dtype == np.uint64
