@@ -1,0 +1,5 @@
+### Fixed (a `derived` column keeps large integers beside a missing value, EXACT-PRODUCED-INTS, 2026-12-19)
+
+A `derived` expression that gave an integer on one row and a missing value on another produced a `float64` column, so an integer above 2**53 was rounded and one at or above 2**63 changed type. The handler now builds the column from the original integers: `int64`, or `uint64` past the signed range, and a nullable integer array when a row is missing. The value and the missing rows reach the output exactly, and a later `derived` reader of that column sees the exact integer, including an unsigned one.
+
+The final conversion to Arrow now checks object columns first. Integers that no single Arrow type holds exactly (an integer a float cannot represent beside a float, or integers that fit neither `int64` nor `uint64` together) are refused with `masked_output_not_convertible`, naming the column and no value. FK key arrays use the same integer range rule as the new shared helper; their errors and messages are unchanged.

@@ -58,6 +58,11 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import full_frame_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.exact_values import (
+    IntRangeError,
+    NotRepresentableError,
+    exact_int_array,
+)
 from decoy_engine.internal.fk_tokens import (  # noqa: F401  re-exported for every FK route
     NULL_FK_KEY,
     _decimal_join_token,
@@ -106,15 +111,6 @@ _EXACT_FLOAT_INT_BOUND: Final = 2**53
 def _is_exactly_float_representable(value: int) -> bool:
     return -_EXACT_FLOAT_INT_BOUND <= value <= _EXACT_FLOAT_INT_BOUND
 
-
-# Bounds for the two nullable dtypes `fk_nullable_int_array` chooses between at
-# FK write-back (see that function). Matches numpy's fixed-width int64/uint64
-# range exactly -- these are not precision bounds like `_EXACT_FLOAT_INT_BOUND`
-# above, they are storage bounds for the dtype pandas' `Int64`/`UInt64`
-# extension arrays are backed by.
-_INT64_MIN: Final = -(2**63)
-_INT64_MAX: Final = 2**63 - 1
-_UINT64_MAX: Final = 2**64 - 1
 
 # The per-Arrow-integer-type nullable dtype map lives in `internal.pandas_compat` (generation
 # needs the same conversion). Kept under this name so the route's patch point stays here.
@@ -263,23 +259,24 @@ def fk_nullable_int_array(
     exactness and never crashing uncoded, matching `to_pandas_fk_safe`'s
     ingestion-side crash fix for the same unsigned-past-`Int64` shape.
     """
-    needs_uint64 = False
-    for value in values:
-        if value is None:
-            continue
-        if value > _UINT64_MAX:
-            _raise_fk_range(table, column, "exceeds the UInt64 range")
-        if value < _INT64_MIN:
-            _raise_fk_range(table, column, "is below the Int64 range")
-        needs_uint64 = needs_uint64 or value > _INT64_MAX
-    dtype_name = "UInt64" if needs_uint64 else "Int64"
-    # pandas' and Arrow's construction errors quote the offending key, so the
-    # coded error is raised outside the handler with neither cause nor context.
+    # The range rule is `internal.exact_values.exact_int_array`, the one source of it. Its errors
+    # carry a reason token and never a key, so the coded error is raised outside the handler with
+    # neither cause nor context.
+    reason = _FK_RANGE_REASONS["no_shared_domain"]
     try:
-        return pd.array(values, dtype=dtype_name)
-    except (pa.lib.ArrowInvalid, OverflowError, TypeError, ValueError):
+        return exact_int_array(values)
+    except IntRangeError as exc:
+        reason = _FK_RANGE_REASONS[exc.reason]
+    except NotRepresentableError:
         pass
-    _raise_fk_range(table, column, f"cannot share one lossless nullable {dtype_name} array")
+    _raise_fk_range(table, column, reason)
+
+
+_FK_RANGE_REASONS: Final = {
+    "above_uint64": "exceeds the UInt64 range",
+    "below_int64": "is below the Int64 range",
+    "no_shared_domain": "cannot share one lossless nullable UInt64 array",
+}
 
 
 def _raise_fk_range(table: str | None, column: str | None, reason: str) -> NoReturn:

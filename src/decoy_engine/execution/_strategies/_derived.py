@@ -48,17 +48,30 @@ from decoy_engine.execution._adapter import StrategyContext, StrategyOption, pro
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.expressions import column_refs
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.exact_values import frame_values
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
-_PYTHON_SCALAR_DTYPES = (pd.Int64Dtype(), pd.BooleanDtype())
+# pandas' masked dtypes give NumPy scalars; every width and signedness of the integers the engine
+# writes (`frame_values` picks Int64 or UInt64) and boolean.
+_PYTHON_SCALAR_DTYPES = (
+    pd.Int8Dtype(),
+    pd.Int16Dtype(),
+    pd.Int32Dtype(),
+    pd.Int64Dtype(),
+    pd.UInt8Dtype(),
+    pd.UInt16Dtype(),
+    pd.UInt32Dtype(),
+    pd.UInt64Dtype(),
+    pd.BooleanDtype(),
+)
 
 
 def _row_cells(df: pd.DataFrame, refs: list[str]) -> Iterator[tuple[Any, ...]]:
-    """One tuple of the referenced cells per row. An Int64 or boolean column (the dtypes the
-    engine writes for an integer or boolean literal) gives NumPy scalars, and the expression
-    evaluator is written for Python ones, so only those columns convert. Every other dtype keeps
-    its cells, and with them its output type. Missing cells pass through unchanged."""
+    """One tuple of the referenced cells per row. A nullable integer or boolean column (the
+    dtypes the engine writes for an integer or boolean value) gives NumPy scalars, and the
+    expression evaluator is written for Python ones, so only those columns convert. Every other
+    dtype keeps its cells, and with them its output type. Missing cells pass through unchanged."""
     frame = df[refs]
     convert = [dt in _PYTHON_SCALAR_DTYPES for dt in frame.dtypes]
     for row in frame.itertuples(index=False, name=None):
@@ -130,5 +143,7 @@ class DerivedStrategyHandler:
         if failure is not None:
             raise ExecutionError(code=reasons.runtime.DERIVED_EVALUATION_FAILED, message=failure)
 
-        df[column] = out
+        # The first step from original cells to a frame column: pandas would infer a float for
+        # an integer beside a missing value. The array assigns by position, whatever the labels.
+        df[column] = frame_values(out).array
         return df, []

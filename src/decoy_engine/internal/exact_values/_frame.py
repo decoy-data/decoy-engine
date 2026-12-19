@@ -1,0 +1,125 @@
+"""`frame_values`: original cells to one positional frame column, exact for every integer.
+
+The conversion happens at the first step from original cells to a frame column, because a
+wrapper around a column pandas already inferred cannot get the lost bits back. Cells are
+classified before any numeric conversion, with one compiled pass (`infer_dtype`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+from pandas.api.types import infer_dtype, is_object_dtype
+
+from decoy_engine.internal.exact_values._ints import (
+    IntRangeError,
+    NotRepresentableError,
+    float_exact,
+    int_domain,
+    missing_mask,
+    nullable_int_array,
+    nullable_name,
+    object_cells,
+)
+
+
+def frame_values(
+    values: Sequence[Any] | np.ndarray | pd.Series, *, declared: Any = None
+) -> pd.Series:
+    """One frame column from `values`, with one entry per row and no float round trip for ints.
+
+    - An already typed array or Series (any dtype but object) passes through with no scan and no
+      copy. An object array or Series is a sequence of original cells, not proof of a type.
+    - Integers (Python or NumPy, with None, NaN or `pd.NA` for missing) become numpy `int64`
+      (or `uint64` past int64) when null-free and the nullable `Int64` or `UInt64` when a value
+      is missing. Ints that fit no single 64-bit domain stay original object cells, so the
+      assembler's checked conversion can refuse them.
+    - Integers beside floats become `float64` only when every integer is exact as a float;
+      otherwise the original object cells stay.
+    - Every other kind (bool, text, nested, temporal, all-null) takes pandas' own inference.
+    - A Series input keeps its index and name. `declared` is an Arrow integer type that binds the
+      width and signedness; cells that do not fit it raise `NotRepresentableError`.
+    """
+    index, name = (values.index, values.name) if isinstance(values, pd.Series) else (None, None)
+    if declared is None and not _is_cells(values):
+        return values if isinstance(values, pd.Series) else pd.Series(values, copy=False)
+    cells: Sequence[Any] | np.ndarray = (
+        np.asarray(values, dtype=object) if isinstance(values, pd.Series) else values
+    )
+    exact = _exact_series(cells, declared, index, name)
+    if exact is not None:
+        return exact
+    return pd.Series(cells, index=index, name=name)
+
+
+def _is_cells(values: Sequence[Any] | np.ndarray | pd.Series) -> bool:
+    """True for a plain sequence or an object-dtype array or Series (original cells)."""
+    dtype = getattr(values, "dtype", None)
+    return dtype is None or is_object_dtype(dtype)
+
+
+def _exact_series(
+    cells: Sequence[Any] | np.ndarray, declared: Any, index: Any, name: Any
+) -> pd.Series | None:
+    kind = infer_dtype(cells, skipna=True)
+    if declared is not None:
+        return _declared_series(cells, kind, declared, index, name)
+    if kind == "integer":
+        return _integer_series(cells, index, name)
+    if kind == "mixed-integer-float" and not _floats_hold_every_int(cells):
+        return pd.Series(object_cells(cells), index=index, name=name)
+    return None
+
+
+def _floats_hold_every_int(cells: Sequence[Any] | np.ndarray) -> bool:
+    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    return all(
+        float_exact(int(v))
+        for v in arr[~missing_mask(arr)]
+        if isinstance(v, (int, np.integer)) and not isinstance(v, bool)
+    )
+
+
+def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) -> pd.Series:
+    # One compiled build per signedness. A missing value or an integer outside the width raises
+    # and falls through to the exact build below.
+    for width in (np.int64, np.uint64):
+        try:
+            return pd.Series(np.asarray(cells, dtype=width), index=index, name=name)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    mask = missing_mask(arr)
+    kept = arr[~mask]
+    if not len(kept):
+        return pd.Series(arr, index=index, name=name)
+    try:
+        domain = int_domain(int(min(kept)), int(max(kept)))
+    except IntRangeError:
+        return pd.Series(arr, index=index, name=name)
+    if mask.any():
+        return pd.Series(nullable_int_array(arr, mask, domain), index=index, name=name)
+    return pd.Series(arr.astype(np.dtype(domain)), index=index, name=name)
+
+
+def _declared_series(
+    cells: Sequence[Any] | np.ndarray, kind: str, declared: Any, index: Any, name: Any
+) -> pd.Series:
+    bound = isinstance(declared, pa.DataType) and nullable_name(str(declared)) is not None
+    if not bound:
+        # Only integer declarations bind a build here; any other type takes inference.
+        exact = _exact_series(cells, None, index, name)
+        return exact if exact is not None else pd.Series(cells, index=index, name=name)
+    if kind not in {"integer", "empty"}:
+        raise NotRepresentableError("cells are not integers for the declared type") from None
+    arr = cells if isinstance(cells, np.ndarray) else object_cells(cells)
+    mask = missing_mask(arr)
+    kept = arr[~mask]
+    info = np.iinfo(np.dtype(str(declared)))
+    if len(kept) and (int(min(kept)) < info.min or int(max(kept)) > info.max):
+        raise NotRepresentableError("integer outside the declared range") from None
+    return pd.Series(nullable_int_array(arr, mask, str(declared)), index=index, name=name)
