@@ -333,14 +333,22 @@ def test_the_gate_gives_one_string_field_over_every_pandas_text_storage(
     assert list(out.index) == [0, 1]
 
 
-@pytest.mark.parametrize("when", list(_EXPECTED), ids=["zero", "partial", "all"])
-def test_the_gate_keeps_the_frame_index_and_typed_nulls(when: str) -> None:
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        ("g > 100", ["picked", None, "kept"]),
+        ("g == 3", ["picked", None, "X"]),
+        ("g >= 0", ["X", None, "X"]),
+    ],
+    ids=["zero", "partial", "all"],
+)
+def test_the_gate_keeps_the_frame_index_and_typed_nulls(when: str, expected: list[Any]) -> None:
     df = _gate_frame(["picked", None, "kept"], "string_pyarrow")
     df.index = pd.Index([10, 20, 30])
-    out = _gate(df, when.replace("1", "2") if "== 1" in when else when)
+    out = _gate(df, when)
     assert list(out.index) == [10, 20, 30]
     assert _arrow_of(out["c"]).type == pa.string()
-    assert _arrow_of(out["c"]).to_pylist()[1] is None
+    assert _arrow_of(out["c"]).to_pylist() == expected
 
 
 @pytest.mark.parametrize("when", list(_EXPECTED), ids=["zero", "partial", "all"])

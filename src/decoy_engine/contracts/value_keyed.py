@@ -457,8 +457,10 @@ def gated_text_column(column: pa.Array | pa.ChunkedArray) -> pa.ChunkedArray | p
 # Rows the gate leaves keep their source values, so the source type must be the label type, and an all-null `null` source holds no value at all.
 # Text is both widths: Parquet from Polars and pandas Arrow strings arrive as `large_string`, and the
 # chunked route reads the same text as `string`. The masked column is `category_output_type`
-# (`string`) for either source and whatever the gate matches; offsets widen only through
-# `TextWidthState`. `string_view` is not text for this engine (`is_text`), so it stays off.
+# (`string`) for either source and whatever the gate matches, the pandas storage, the route or the
+# chunk boundaries: `gated_text_column` writes it, as one array or several legal ones, and refuses
+# only a single value that no row split can narrow. `string_view` is not text for this engine
+# (`is_text`), so it stays off.
 _GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
     "str": (pa.string(), pa.large_string()),
     "int": (pa.int64(),),
