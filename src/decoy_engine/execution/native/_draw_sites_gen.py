@@ -329,13 +329,16 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         notes=(
             "Build-side draw that fills the value pool before sampling. Mirrors: "
             "_name_email.py:134, _custom.py:206, _address.py:96. Output rows are then "
-            "drawn by the pool sampler entries above."
+            "drawn by the pool sampler entries above. The _city_state_zip.py mirror is not a "
+            "build: it is the keyed derive_index over a framed source tuple, a deterministic "
+            "selection with no RNG stream, listed so its file stays in the catalogue."
         ),
         mirror_call_sites=(
             "generation/composite/_name_email.py::CompositeNameEmail.build_pool",
             "generation/composite/_custom.py::CompositeCustom.build_pool",
             "generation/composite/_address.py::CompositeAddress.build_pool",
             "generation/composite/_person.py::CompositePerson.build_pool",
+            "generation/composite/_city_state_zip.py::CompositeCityStateZip._sample_framed",
         ),
     ),
     DrawSite(

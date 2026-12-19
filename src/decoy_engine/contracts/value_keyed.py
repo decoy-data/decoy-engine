@@ -286,6 +286,9 @@ def _drop_written_defaults(provider: str, config: dict[str, Any]) -> dict[str, A
     out = dict(config)
     if provider not in _EMAIL_COMPOSITES:
         return out
+    if out.get("domain_pool", 0) is None:
+        # Both generators read an explicit null domain pool as the default one.
+        del out["domain_pool"]
     for key, default in _EMAIL_DEFAULTS.items():
         value = out.get(key)
         if value is None:

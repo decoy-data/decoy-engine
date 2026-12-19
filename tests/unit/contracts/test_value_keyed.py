@@ -382,6 +382,7 @@ class TestCompositeDefaultNamespace:
             {"email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT},
             {"domain_pool": list(COMPOSITE_DOMAIN_POOL_DEFAULT)},
             {"domain_pool": COMPOSITE_DOMAIN_POOL_DEFAULT},
+            {"domain_pool": None},
         ):
             assert composite_default_namespace(_group(provider, **written)) == plain
         assert (

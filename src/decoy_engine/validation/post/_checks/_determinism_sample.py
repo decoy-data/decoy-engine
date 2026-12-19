@@ -26,7 +26,7 @@ import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.generation.composite import frame_members
-from decoy_engine.internal.pandas_compat import arrow_to_series
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome
 
 _NAME = "determinism_sample"
@@ -45,6 +45,7 @@ def _frames(
         arrow_to_series(
             table.column(c).slice(0, sample_size),
             on_unrepresentable=source_column_unrepresentable(table_name),
+            types_mapper=exact_int_types_mapper,
         )
         for c in group
     ]

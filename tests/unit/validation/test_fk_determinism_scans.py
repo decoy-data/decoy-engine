@@ -199,3 +199,13 @@ class TestDeterminismSampleWithStructuredMembers:
         )
         assert run_determinism_sample(replace(ctx, sample_size=2)).failed is False
         assert run_determinism_sample(ctx).failed is True
+
+
+class TestDeterminismSampleKeepsLargeIntegersExact:
+    def test_adjacent_ids_past_two_to_the_53_with_a_null_are_distinct_keys(self) -> None:
+        ids = pa.array([2**53, 2**53 + 1, None], type=pa.int64())
+        ctx = _group_ctx(
+            {"id": ids, "peer": ["x", "x", "x"]},
+            {"id": ["A", "B", None], "peer": ["P", "Q", "R"]},
+        )
+        assert run_determinism_sample(ctx).failed is False

@@ -24,6 +24,7 @@ from tests.acceptance.mask_value_keyed._cases import CASES, MEMBERS, Target
 from tests.acceptance.mask_value_keyed._delivery import Peer, run_case
 
 _WRITTEN = [
+    {"domain_pool": None},
     {"email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT},
     {"domain_pool": list(COMPOSITE_DOMAIN_POOL_DEFAULT)},
     {
