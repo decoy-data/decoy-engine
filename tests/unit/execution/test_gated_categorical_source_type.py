@@ -94,7 +94,8 @@ def test_the_allowlist_decides_the_cell_whatever_the_gate(
         assert MARKER not in str(exc.value)
         return
     out = _run(tmp_path, typ, values, labels, GATES[gate]).column("c")
-    assert out.type == category_output_type(labels)
+    # Text keeps its source width beside the labels; every other kind gets the label type.
+    assert out.type in {category_output_type(labels), typ}
     got = out.to_pylist()
     selected = {"zero_match": [], "partial": [0], "all_rows": [0, 1]}[gate]
     for row in range(2):
@@ -108,19 +109,44 @@ def test_the_matrix_has_admitted_and_refused_cells_for_every_kind() -> None:
         assert verdicts == {True, False}
 
 
-def test_float64_with_nan_stays_on_the_list_and_large_string_is_off_it() -> None:
+def test_both_text_widths_are_on_the_list_and_numeric_kinds_are_not_crossed() -> None:
     assert gated_source_admitted(pa.float64(), [2.5])
-    assert not gated_source_admitted(pa.large_string(), ["X"])
+    assert gated_source_admitted(pa.string(), ["X"])
+    assert gated_source_admitted(pa.large_string(), ["X"])
+    # string_view is not text for this engine, so it stays refused.
+    assert not gated_source_admitted(pa.string_view(), ["X"])
+    # A numeric source under string labels, and text under numeric labels, stay refused.
+    assert not gated_source_admitted(pa.int64(), ["X"])
+    assert not gated_source_admitted(pa.large_string(), [7])
+    assert not gated_source_admitted(pa.large_string(), [2.5])
 
 
-@pytest.mark.parametrize("when", ["g > 100", "g == 1"], ids=["zero_match", "partial"])
-def test_a_large_string_source_is_refused_not_kept_as_large_string(
+@pytest.mark.parametrize("when", ["g > 100", "g == 1", "g >= 0"], ids=["zero", "partial", "all"])
+def test_a_large_string_source_runs_whole_frame_like_a_string_source(
     tmp_path: Path, when: str
 ) -> None:
-    with pytest.raises(ExecutionError) as exc:
-        _run(tmp_path, pa.large_string(), ["picked", MARKER], ["X"], when)
-    assert exc.value.code == _CODE
-    assert MARKER not in str(exc.value)
+    labels = ["X", "Y", "Z"]
+    narrow = _run(tmp_path / "s", pa.string(), ["picked", MARKER], labels, when)
+    wide = _run(tmp_path / "l", pa.large_string(), ["picked", MARKER], labels, when)
+    assert wide.column("c").cast(pa.string()).to_pylist() == narrow.column("c").to_pylist()
+    assert wide.column("c").cast(pa.string()).equals(narrow.column("c"))
+
+
+@NEEDS_COMPANION
+def test_large_string_is_admitted_chunked_and_matches_the_string_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.native._c8_i_support import run_oracle_leg
+    from tests.native._chunked_entry_support import categorical, make_config, passthrough
+
+    config = make_config([{**categorical("s"), "when": "p == 'x'"}, passthrough("p")])
+    outs = {}
+    for name, typ in (("string", pa.string()), ("large_string", pa.large_string())):
+        table = pa.table({"s": pa.array(["a", "b"], typ), "p": pa.array(["x", "y"])})
+        result, _ = run_oracle_leg(config, [table.slice(0, 1), table.slice(1)], monkeypatch)
+        outs[name] = pa.concat_tables(result).column("s").cast(pa.string()).to_pylist()
+    assert outs["large_string"] == outs["string"]
+    assert outs["string"][1] == "b"  # the row the gate leaves keeps its value
 
 
 def test_decimal_source_with_string_labels_is_refused(tmp_path: Path) -> None:

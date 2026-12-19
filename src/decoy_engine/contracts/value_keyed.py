@@ -410,8 +410,11 @@ def category_output_type(categories: Iterable[Any]) -> pa.DataType:
 
 # The source Arrow types a `when`-gated categorical may keep beside its labels, by label kind.
 # Rows the gate leaves keep their source values, so the source type must be the label type, and an all-null `null` source holds no value at all.
+# Text is both widths: Parquet from Polars and pandas Arrow strings arrive as `large_string`, and the
+# chunked route reads the same text as `string`, so the two routes must agree. `string_view` is not
+# text for this engine (`is_text`), so it stays off the table.
 _GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
-    "str": (pa.string(),),
+    "str": (pa.string(), pa.large_string()),
     "int": (pa.int64(),),
     "float": (pa.float64(),),
 }

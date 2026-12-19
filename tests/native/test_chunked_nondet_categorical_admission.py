@@ -401,15 +401,12 @@ def test_a_blank_when_does_not_trigger_the_when_rejection() -> None:
 
 
 # MASK-VALUE-KEYED S2: a `when:`-gated categorical keeps the source value on the rows the gate
-# leaves, so its source Arrow type must match the label kind. A parquet `large_string` source is
-# refused (it used to run chunked under DUP-DEFECTS A15 AT-E3-2); a `string` source still runs.
+# leaves, so its source Arrow type must match the label kind. Both text widths do: a parquet
+# `large_string` source runs like a `string` source and gives the same values (ENGINE-REPIN--GATED-LARGE-STRING).
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
-def test_e3_large_string_when_is_refused_value_free_and_the_string_source_runs(
-    entry: str, tmp_path: Any
-) -> None:
+def test_e3_large_string_when_runs_and_matches_the_string_source(entry: str, tmp_path: Any) -> None:
     from decoy_engine import run_mask_chunked as _mc
     from decoy_engine import run_mask_pipeline_chunked as _mpc
-    from decoy_engine.execution._errors import ExecutionError
     from tests.native.test_chunked_entry_values_schema import _full_frame
 
     run = _mc if entry == "run_mask_chunked" else _mpc
@@ -437,13 +434,10 @@ def test_e3_large_string_when_is_refused_value_free_and_the_string_source_runs(
             )
         )
 
-    with pytest.raises(ExecutionError) as caught:
-        go(pa.large_string())
-    assert caught.value.code == "gated_string_output_on_numeric_unsupported"
-    message = str(caught.value)
-    assert "large_string" in message
-    for value in ("'a'", "'b'", "'c'", "'A'", "'B'"):
-        assert value not in message.replace("'categorical'", "")
+    wide = pa.concat_tables(go(pa.large_string()))
+    narrow = pa.concat_tables(go(pa.string()))
+    for name in ("c", "keep"):
+        assert wide.column(name).cast(pa.string()).to_pylist() == narrow.column(name).to_pylist()
     got = go(pa.string())
     whole = _full_frame(cfg, pa.concat_tables(split(_src(pa.string()), 2)), tmp_path)
     merged = pa.concat_tables(got)
