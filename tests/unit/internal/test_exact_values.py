@@ -286,13 +286,27 @@ def test_column_array_keeps_the_numpy_buffer_and_the_extension_array() -> None:
 
 def test_public_surface() -> None:
     assert set(exact_values.__all__) == {
+        "BoundSyntaxError",
         "CellColumn",
+        "Float32Text",
+        "Float64Text",
         "IntRangeError",
         "NotRepresentableError",
+        "bounds_inverted",
+        "clip_exact",
         "column_array",
+        "contains",
+        "divide",
+        "evaluator_scalar",
+        "exact_bound",
         "exact_int_array",
+        "float_edge",
         "frame_values",
+        "generated_column",
         "inexact_object_cells",
         "keep_width",
+        "parse_bound",
         "produced_array",
+        "result_text",
+        "strip_text",
     }

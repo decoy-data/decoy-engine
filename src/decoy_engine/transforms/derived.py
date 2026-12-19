@@ -151,32 +151,24 @@ class DerivedConfig:
         bounds_raw = cfg.get("bounds")
         bounds: dict[str, int | float | Decimal] | None = None
         if bounds_raw is not None:
-            if not isinstance(bounds_raw, dict):
-                raise PlanCompileError(
-                    code=reasons.plan.DERIVED_BOUNDS_INVALID,
-                    path="provider_config.bounds",
-                    message=(
-                        f"'bounds' must be a dict with 'min' and/or 'max' keys, "
-                        f"got {type(bounds_raw).__name__!r}."
-                    ),
-                )
             bounds = {}
-            invalid_key: str | None = None
-            for key in ("min", "max"):
+            # A non-dict and a non-number bound are one refusal, raised outside the handler so
+            # the bound never reaches the text or a chained error.
+            invalid = not isinstance(bounds_raw, dict)
+            for key in () if invalid else ("min", "max"):
                 val = bounds_raw.get(key)
                 if val is None:
                     continue
                 try:
                     bounds[key] = parse_bound(val)
                 except BoundSyntaxError:
-                    invalid_key = key
+                    invalid = True
                     break
-            # Raised outside the handler: the bound never reaches the text or a chained error.
-            if invalid_key is not None:
+            if invalid:
                 raise PlanCompileError(
                     code=reasons.plan.DERIVED_BOUNDS_INVALID,
                     path="provider_config.bounds",
-                    message=f"'bounds.{invalid_key}' must be a number.",
+                    message="'bounds' must be a dict whose 'min' and 'max' values are numbers.",
                 )
             if bounds_inverted(bounds.get("min"), bounds.get("max")):
                 raise PlanCompileError(

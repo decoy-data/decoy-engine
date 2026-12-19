@@ -4,7 +4,7 @@ A `derived` expression that gave an integer on one row and a missing value on an
 
 The final conversion to Arrow now checks object columns first. Integers that no single Arrow type holds exactly (an integer a float cannot represent beside a float, or integers that fit neither `int64` nor `uint64` together) are refused with `masked_output_not_convertible`, naming the column and no value. FK key arrays use the same integer range rule as the new shared helper; their errors and messages are unchanged.
 
-### Changed (one numeric model for `derived`, EXACT-PRODUCED-INTS E1, 2026-12-19)
+#### Changed (one numeric model for `derived`, EXACT-PRODUCED-INTS E1, 2026-12-19)
 
 The `derived` evaluator, its comparisons, functions and bounds now see only Python numbers. A NumPy scalar used to round a Python integer to its own width, so one mixed comparison could pick the wrong branch. Four results change, and the first three reach a masked `Float32` column (a pandas-written parquet file with `Float32` reads back as one):
 

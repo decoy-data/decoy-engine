@@ -109,10 +109,46 @@ def strip_text(value: Any, *, nested: bool = False) -> Any:
     return value
 
 
-def may_hold_text(value: Any) -> bool:
-    """True for a render wrapper, or a list or tuple (which can hold one)."""
-    kind = type(value)
-    return kind in _TEXT_TYPES or kind is list or kind is tuple
+def contains(needle: Any, haystack: Any) -> bool:
+    """`needle in haystack`; a list, tuple or array is searched by Python equality on its cells.
+
+    NumPy would compare a Python int with a float element at the element's width. Each element
+    goes through the evaluator's one scalar entry first, so the comparison is exact."""
+    if isinstance(haystack, (list, tuple, np.ndarray)):
+        return any(item is needle or needle == evaluator_scalar(item) for item in haystack)
+    return needle in haystack
+
+
+def _is_real_float_pair(left: Any, right: Any) -> bool:
+    """True for two real numbers (int, float, bool) with at least one float."""
+    return (
+        isinstance(left, (int, float))
+        and isinstance(right, (int, float))
+        and (isinstance(left, float) or isinstance(right, float))
+    )
+
+
+def divide(left: Any, right: Any, *, floor: bool) -> Any:
+    """`left / right` or `left // right`.
+
+    Two real numbers with at least one float divide at binary64 with the IEEE result NumPy gives,
+    including a signed infinity or NaN for a zero divisor, whatever the operand order and whether
+    a side is a literal or an intermediate result. Integers only keep Python's correctly rounded
+    true division and its zero-divisor error. Anything else (Decimal, text, dates) uses the
+    operator it always did and raises what it always raised.
+    """
+    if not _is_real_float_pair(left, right):
+        return left // right if floor else left / right
+    if right == 0:
+        # The numerator's sign is read before any binary64 conversion: a 400-digit integer over
+        # 0.0 is still a signed infinity.
+        top = left if isinstance(left, float) else float((left > 0) - (left < 0))
+        with np.errstate(all="ignore"):
+            op = np.floor_divide if floor else np.true_divide
+            quotient = float(op(np.float64(top), np.float64(right)))
+    else:
+        quotient = left // right if floor else left / right
+    return result_text(quotient, left, right)
 
 
 # ---- bounds ----------------------------------------------------------------------------------
@@ -122,7 +158,7 @@ Bound = int | float | Decimal
 _INT_SYNTAX = re.compile(r"\s*[+-]?\d+(?:_\d+)*\s*")
 
 
-class BoundSyntaxError(ValueError):
+class BoundSyntaxError(NotRepresentableError):
     """A bound is not a number. The message is fixed text: the bound never reaches it."""
 
 
@@ -145,7 +181,7 @@ def parse_bound(value: Any) -> Bound:
     except (ValueError, TypeError, OverflowError):
         failed = True
     if failed:
-        raise BoundSyntaxError("a bound must be a number") from None
+        raise BoundSyntaxError(SafeText.const("a bound must be a number")) from None
     return parsed
 
 
@@ -155,7 +191,8 @@ def _parse(value: Any) -> Bound:
     if isinstance(value, Decimal):
         if value.is_nan():
             return math.nan
-        if value.is_infinite():
+        if value.is_infinite() or value.adjusted() > _EXP_CLAMP:
+            # Past every float, and `int()` of it would build a huge integer.
             return -math.inf if value.is_signed() else math.inf
         return value
     if isinstance(value, np.integer):
@@ -255,11 +292,17 @@ def _clipped(value: int | float, bound: Bound, other: Bound | None, *, is_max: b
         return _int_result(bound, other, is_max=is_max)
     kind = type(value)
     ftype = np.float32 if kind is Float32Text else np.float64
-    if isinstance(bound, float) and (ftype is np.float64 or math.isinf(bound)):
+    if isinstance(bound, float) and _exact_at(bound, ftype):
         edge = bound  # exact at this width; keeps a signed zero
     else:
         edge = _inward(bound, ftype, other, is_max=is_max)
     return kind(edge) if kind in _TEXT_TYPES else edge
+
+
+def _exact_at(bound: float, ftype: type[np.floating[Any]]) -> bool:
+    """True when `bound` is a value of `ftype` (infinity counts)."""
+    with np.errstate(over="ignore"):
+        return math.isinf(bound) or float(ftype(bound)) == bound
 
 
 def _int_result(bound: Bound, other: Bound | None, *, is_max: bool) -> int | float:

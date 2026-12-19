@@ -315,9 +315,7 @@ class TestProducedColumn:
 
     def test_a_list_result_keeps_its_shape_and_arrow_type(self) -> None:
         out = run(masked([0.1, None, 1.5], "Float32"), "[c]")["d"]
-        assert pa.Array.from_pandas(out).type == pa.list_(pa.float32()) or (
-            pa.Array.from_pandas(out).type == pa.list_(pa.float64())
-        )
+        assert pa.Array.from_pandas(out).type == pa.list_(pa.float32())
         assert out.tolist()[0] == [float(F32(0.1))]
 
 
@@ -368,9 +366,9 @@ class TestParseBound:
         assert apply_derived(cfg, {"c": 9}) == 5
         assert apply_derived(cfg, {"c": -9}) == -9
 
-    @pytest.mark.parametrize("bound", ["abc", "", "1.2.3", [1], {"a": 1}], ids=repr)
-    def test_an_invalid_bound_is_refused_without_the_value(self, bound: Any) -> None:
-        err = config_error({"max": bound})
+    @pytest.mark.parametrize("endpoint", ["abc", "", "1.2.3", [1], {"a": 1}], ids=repr)
+    def test_an_invalid_bound_is_refused_without_the_value(self, endpoint: Any) -> None:
+        err = config_error({"max": endpoint})
         assert err.code == reasons.plan.DERIVED_BOUNDS_INVALID
         assert "abc" not in str(err) and "1.2.3" not in str(err)
         assert err.__cause__ is None and err.__context__ is None
@@ -452,11 +450,20 @@ class TestClip:
         got = bounded(-1.0, min=-0.0)
         assert got == 0.0 and math.copysign(1.0, got) == -1.0
 
+    def test_a_float32_keeps_the_sign_of_a_negative_zero_bound(self) -> None:
+        got = bounded(Float32Text(-1.0), min=-0.0)
+        assert got == 0.0 and math.copysign(1.0, got) == -1.0 and type(got) is Float32Text
+
+    def test_a_decimal_bound_past_every_float_is_infinity_not_a_huge_int(self) -> None:
+        assert parse_bound(Decimal("1E+999999999")) == math.inf
+        assert parse_bound(Decimal("-1E+999999999")) == -math.inf
+        assert bounded(5, max=Decimal("1E+999999999")) == 5
+
     def test_a_decimal_endpoint_gives_the_float_inside(self) -> None:
-        bound = Decimal("0.1")
-        up = bounded(0.0, min=bound)
-        down = bounded(5.0, max=bound)
-        assert Fraction_ge(up, bound) and Fraction_le(down, bound)
+        endpoint = Decimal("0.1")
+        up = bounded(0.0, min=endpoint)
+        down = bounded(5.0, max=endpoint)
+        assert Fraction_ge(up, endpoint) and Fraction_le(down, endpoint)
         assert up != down
         assert up == math.nextafter(down, math.inf)
 
@@ -495,31 +502,31 @@ class TestClip:
         assert float(F32(low)) == low
 
     def test_float32_and_float64_endpoints_differ_at_the_same_decimal(self) -> None:
-        bound = Decimal("0.1")
-        f32 = bounded(Float32Text(0.0), min=bound)
-        f64 = bounded(0.0, min=bound)
+        endpoint = Decimal("0.1")
+        f32 = bounded(Float32Text(0.0), min=endpoint)
+        f64 = bounded(0.0, min=endpoint)
         assert f32 != f64
-        assert float(F32(f32)) == f32 and Fraction_ge(f32, bound)
+        assert float(F32(f32)) == f32 and Fraction_ge(f32, endpoint)
 
     @pytest.mark.parametrize("ftype", [np.float32, np.float64])
     def test_the_float_edge_rounds_toward_the_asked_side(self, ftype: type) -> None:
         from fractions import Fraction
 
-        bound = Fraction(1, 10)
-        lo = float_edge(bound, ftype, down=True)
-        hi = float_edge(bound, ftype, down=False)
-        assert Fraction(lo) < bound < Fraction(hi)
+        endpoint = Fraction(1, 10)
+        lo = float_edge(endpoint, ftype, down=True)
+        hi = float_edge(endpoint, ftype, down=False)
+        assert Fraction(lo) < endpoint < Fraction(hi)
         assert hi == float(np.nextafter(ftype(lo), ftype(1)))
         assert float_edge(Fraction(10**400), ftype, down=True) == float(np.finfo(ftype).max)
         assert float_edge(Fraction(10**400), ftype, down=False) == math.inf
 
 
-def Fraction_ge(value: float, bound: Decimal) -> bool:
-    return value >= bound
+def Fraction_ge(value: float, endpoint: Decimal) -> bool:
+    return value >= endpoint
 
 
-def Fraction_le(value: float, bound: Decimal) -> bool:
-    return value <= bound
+def Fraction_le(value: float, endpoint: Decimal) -> bool:
+    return value <= endpoint
 
 
 # ---- delivered columns on both mask routes ---------------------------------------------------
@@ -604,22 +611,22 @@ def test_property_unsigned_float_comparison_matches_the_fraction_oracle(
 
 
 @settings(max_examples=200, derandomize=True, deadline=None)
-@given(value=_exact_ints, bound=_exact_ints, as_text=st.booleans())
-def test_property_integer_bounds_clip_exactly(value: int, bound: int, as_text: bool) -> None:
+@given(value=_exact_ints, endpoint=_exact_ints, as_text=st.booleans())
+def test_property_integer_bounds_clip_exactly(value: int, endpoint: int, as_text: bool) -> None:
     frame = pd.DataFrame({"c": pd.array([value], dtype="UInt64")})
-    given_bound: Any = str(bound) if as_text else bound
-    assert cells(frame, "c", {"max": given_bound}) == [min(value, bound)]
-    assert cells(frame, "c", {"min": given_bound}) == [max(value, bound)]
+    given_bound: Any = str(endpoint) if as_text else endpoint
+    assert cells(frame, "c", {"max": given_bound}) == [min(value, endpoint)]
+    assert cells(frame, "c", {"min": given_bound}) == [max(value, endpoint)]
 
 
 @settings(max_examples=200, derandomize=True, deadline=None)
-@given(value=_floats, bound=_exact_ints)
+@given(value=_floats, endpoint=_exact_ints)
 def test_property_a_float_clipped_by_an_int_lands_on_the_adjacent_float_inside(
-    value: float, bound: int
+    value: float, endpoint: int
 ) -> None:
-    got = clip_exact(value, None, bound)
-    assert Fraction(got) <= bound
-    if Fraction(value) > bound:
-        assert Fraction(math.nextafter(got, math.inf)) > bound
+    got = clip_exact(value, None, endpoint)
+    assert Fraction(got) <= endpoint
+    if Fraction(value) > endpoint:
+        assert Fraction(math.nextafter(got, math.inf)) > endpoint
     else:
         assert got == value

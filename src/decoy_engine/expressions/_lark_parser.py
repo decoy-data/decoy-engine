@@ -39,10 +39,9 @@ from pathlib import Path
 from typing import Any
 
 import lark
-import numpy as np
 
 from decoy_engine.errors import ValidationError
-from decoy_engine.internal.exact_values import evaluator_scalar, result_text
+from decoy_engine.internal.exact_values import contains, divide, result_text
 
 _GRAMMAR_PATH = Path(__file__).parent / "grammar.lark"
 
@@ -438,7 +437,7 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
             elif op == ">=":
                 cmp = left >= right
             else:  # "in"
-                cmp = _contains(left, right)
+                cmp = contains(left, right)
             result = result and cmp
             left = right
         return result
@@ -469,7 +468,7 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
             if op == "*":
                 result = result_text(result * right, result, right)
             else:
-                result = _divide(result, right, floor=op == "//")
+                result = divide(result, right, floor=op != "/")
         return result
 
     def neg_op(self, items: list[Any]) -> Any:
@@ -561,48 +560,6 @@ class _ExprTransformer(lark.Transformer):  # type: ignore[type-arg]
                 f"allowed as a column reference. Use a plain column name."
             )
         return self._ctx[name]
-
-
-def _contains(needle: Any, haystack: Any) -> bool:
-    """`needle in haystack`; a list, tuple or array is searched by Python equality on its cells.
-
-    NumPy would compare a Python int with a float element at the element's width. Each element
-    goes through the evaluator's one scalar entry first, so the comparison is exact."""
-    if isinstance(haystack, (list, tuple, np.ndarray)):
-        return any(item is needle or needle == evaluator_scalar(item) for item in haystack)
-    return needle in haystack
-
-
-def _is_real_float_pair(left: Any, right: Any) -> bool:
-    """True for two real numbers (int, float, bool) with at least one float."""
-    return (
-        isinstance(left, (int, float))
-        and isinstance(right, (int, float))
-        and (isinstance(left, float) or isinstance(right, float))
-    )
-
-
-def _divide(left: Any, right: Any, *, floor: bool) -> Any:
-    """`left / right` or `left // right`.
-
-    Two real numbers with at least one float divide at binary64 with the IEEE result NumPy gives,
-    including a signed infinity or NaN for a zero divisor, whatever the operand order and whether
-    a side is a literal or an intermediate result. Integers only keep Python's correctly rounded
-    true division and its zero-divisor error. Anything else (Decimal, text, dates) uses the
-    operator it always did and raises what it always raised.
-    """
-    if not _is_real_float_pair(left, right):
-        return left // right if floor else left / right
-    if right == 0:
-        # The numerator's sign is read before any binary64 conversion: a 400-digit integer over
-        # 0.0 is still a signed infinity.
-        top = left if isinstance(left, float) else float((left > 0) - (left < 0))
-        with np.errstate(all="ignore"):
-            op = np.floor_divide if floor else np.true_divide
-            quotient = float(op(np.float64(top), np.float64(right)))
-    else:
-        quotient = left // right if floor else left / right
-    return result_text(quotient, left, right)
 
 
 def _parse_date(value: Any) -> datetime.date:
