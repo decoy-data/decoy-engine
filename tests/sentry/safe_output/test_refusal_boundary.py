@@ -66,7 +66,6 @@ TOTAL: dict[tuple[str, str], str] = {
     ("decoy_engine.quality.carriers", "decode_flag"): "total cell codec, never raises on a cell",
     ("decoy_engine.quality.carriers", "decode_text"): "total cell codec, never raises on a cell",
     ("decoy_engine.quality.carriers", "decode_number_in_bounds"): "total cell codec",
-    ("decoy_engine.quality.carriers", "resource_failure"): "boundary helper, takes an exception",
     ("decoy_engine.quality.carriers", "dp_input_boundary"): "the decorator itself",
     (
         "decoy_engine.quality.dp_session",

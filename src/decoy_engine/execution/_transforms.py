@@ -124,16 +124,12 @@ def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
         return _EVAL_FAILED
 
 
-def _resource_refusal(exc: BaseException) -> BaseException | None:
-    """A fresh value-free copy of a memory, capacity or storage failure, else `None`."""
+def _arrow_capacity_refusal(exc: BaseException) -> BaseException | None:
+    """The transform-only resource case: a fresh Arrow capacity error. Memory and storage failures
+    are handled by the shared rule in `refusal_boundary`."""
     if isinstance(exc, pa.ArrowCapacityError):
         return pa.ArrowCapacityError("transform exceeded an Arrow capacity limit")
-    from decoy_engine.fileaccess import classified_failure
-
-    found = classified_failure(exc)
-    if found is None:
-        return None
-    return found.fresh if found.fresh is not None else MemoryError()
+    return None
 
 
 class TransformError(CodedRefusal):
@@ -181,7 +177,7 @@ def transform_failed() -> TransformError:
 
 def transform_boundary(entry: str) -> Callable[[_F], _F]:
     """The boundary of a public transform entry: a foreign failure becomes `transform_failed`."""
-    return reasons.refusal_boundary(transform_failed, entry=entry, resource=_resource_refusal)
+    return reasons.refusal_boundary(transform_failed, entry=entry, resource=_arrow_capacity_refusal)
 
 
 def _structured_references(table_config: Mapping[str, Any], config: Mapping[str, Any]) -> set[str]:

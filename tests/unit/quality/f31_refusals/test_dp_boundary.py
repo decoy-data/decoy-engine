@@ -329,3 +329,20 @@ def test_ledger_charge_uses_fixed_text_and_keeps_state():
     assert str(exc.value) == "a ledger charge needs epsilon >= 0 and delta >= 0"
     assert ledger.total_epsilon() == 0.5
     ledger.charge("z", epsilon=0.0)
+
+
+def test_fit_preflight_keeps_a_memory_error_from_the_distribution_scan(monkeypatch):
+    """An inner boundary (`installed_distribution_set`) must not turn memory exhaustion into the
+    uncertified-stack refusal: every boundary applies the resource rule before its fallback."""
+    import importlib.metadata
+
+    def oom(*_a, **_k):
+        raise MemoryError(_MARK)
+
+    monkeypatch.setattr(importlib.metadata, "distributions", oom)
+    with pytest.raises(MemoryError) as exc:
+        fit_dp_snapshot(_table(), _SCHEMA, epsilon=1.0, delta=1e-6)
+    assert type(exc.value) is MemoryError
+    assert exc.value.__cause__ is None and exc.value.__context__ is None
+    assert _MARK not in str(exc.value) and _MARK not in repr(exc.value)
+    assert all(_MARK not in str(a) for a in exc.value.args)

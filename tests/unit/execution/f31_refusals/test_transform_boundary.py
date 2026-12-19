@@ -260,3 +260,46 @@ def test_coded_refusal_is_exported_by_reasons_and_is_the_base_of_the_four_famili
         issubclass(c, reasons.CodedRefusal)
         for c in (TransformError, CarrierError, DpError, DpBudgetError)
     )
+
+
+_UNALIGNED_NS = 45_296_123_456_789  # 12:34:56.123456789 as time64[ns]: pandas cannot represent it
+_HEADER = "postgres://u:F31PASSWORD@h/db"
+
+
+def _physical_name_texts(exc: BaseException) -> list[str]:
+    import pickle
+
+    texts = [
+        str(exc),
+        repr(exc),
+        *(str(a) for a in exc.args),
+        *(str(v) for v in vars(exc).values()),
+    ]
+    texts.append(pickle.dumps(exc).decode("latin-1"))
+    return texts
+
+
+def test_an_unrepresentable_value_never_names_a_credential_shaped_physical_column(tmp_path):
+    from decoy_engine.execution._errors import ExecutionError
+
+    table = pa.table({_HEADER: pa.array([_UNALIGNED_NS], pa.time64("ns")), "age": [1]})
+    cfg = single_table_config(tmp_path, table, transforms=[_LIMIT])
+    with pytest.raises(ExecutionError) as exc:
+        apply_table_transforms(cfg, "t", table)
+    assert exc.value.code == reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
+    assert exc.value.column is None
+    assert all(
+        "F31PASSWORD" not in t and "postgres://" not in t for t in _physical_name_texts(exc.value)
+    )
+
+
+def test_an_unrepresentable_value_still_names_an_ordinary_column(tmp_path):
+    from decoy_engine.execution._errors import ExecutionError
+
+    table = pa.table({"tod": pa.array([_UNALIGNED_NS], pa.time64("ns")), "age": [1]})
+    cfg = single_table_config(tmp_path, table, transforms=[_LIMIT])
+    with pytest.raises(ExecutionError) as exc:
+        apply_table_transforms(cfg, "t", table)
+    assert exc.value.code == reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
+    assert exc.value.column == "tod"
+    assert "'tod'" in str(exc.value)

@@ -72,7 +72,6 @@ from decoy_engine.quality.carriers import (
     CarrierTable,
     dp_input_boundary,
     released_values,
-    resource_failure,
     sanitize_carrier_table,
 )
 from decoy_engine.quality.dp_budget import (
@@ -299,7 +298,7 @@ def _flag_token(value: object) -> str:
     return "true" if value else "false"
 
 
-@reasons.refusal_boundary(_fit_failed, entry="fit_dp_snapshot", resource=resource_failure)
+@reasons.refusal_boundary(_fit_failed, entry="fit_dp_snapshot")
 def fit_dp_snapshot(
     source: pd.DataFrame | CarrierTable,
     column_schema: dict[str, dict],

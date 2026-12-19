@@ -31,7 +31,7 @@ from decoy_engine.reasons import decoy as _decoy
 from decoy_engine.reasons._registry import catalog_summary
 from decoy_engine.reasons._types import ReasonCode
 
-__all__ = ["CodedRefusal", "refusal_boundary"]
+__all__ = ["CodedRefusal", "refusal_boundary", "register_resource_classifier"]
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 _log = logging.getLogger(__name__)
@@ -133,6 +133,20 @@ def _rebuild(
 
 Resource = Callable[[BaseException], BaseException | None]
 
+# The one memory and storage rule every boundary applies before its domain fallback. The
+# classifier lives in `fileaccess` (above this layer), which registers it once when the package
+# imports; the engine root imports `fileaccess`, so every boundary sees it.
+_shared_resource: Resource | None = None
+
+
+def register_resource_classifier(classifier: Resource) -> None:
+    """Install the shared resource rule. One classifier per process; a second, different one is a
+    wiring error."""
+    global _shared_resource
+    if _shared_resource is not None and _shared_resource is not classifier:
+        raise TypeError("a resource classifier is already registered")
+    _shared_resource = classifier
+
 
 def _checked_copy(exc: CodedRefusal) -> BaseException | None:
     """A fresh refusal of the same family built from the stored code and column only."""
@@ -155,10 +169,11 @@ def _outgoing(
             return rebuilt
     elif isinstance(exc, DecoyError):
         return exc  # an engine domain refusal from its own checked producer
-    elif resource is not None:
-        fresh = resource(exc)
-        if fresh is not None:
-            return fresh
+    else:
+        for rule in (resource, _shared_resource):
+            fresh = rule(exc) if rule is not None else None
+            if fresh is not None:
+                return fresh
     _log.debug("refusal boundary replaced a foreign failure (entry=%s)", entry)
     return fallback()
 
@@ -169,8 +184,10 @@ def refusal_boundary(
     """Decorate a synchronous public entry so no foreign exception text leaves it.
 
     ``fallback`` builds the entry's fixed refusal and is called only on a failure. ``resource``
-    (supplied from above the reasons layer) returns a fresh value-free exception for a memory or
-    storage failure the caller must still classify, or ``None``. ``entry`` is the fixed name the
+    is an optional domain hook (for example an Arrow capacity limit) tried first; then the shared
+    memory and storage rule registered by `fileaccess` runs on every boundary, so an inner boundary
+    can never turn a resource failure into its domain refusal. Both return a fresh value-free
+    exception or ``None``. ``entry`` is the fixed name the
     one DEBUG record carries. Arguments travel in an `OpaqueBox` so the wrapper frame holds no
     value; the result is returned unchanged and nothing is logged on success.
     """

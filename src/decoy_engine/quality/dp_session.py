@@ -22,7 +22,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from decoy_engine import reasons
-from decoy_engine.quality.carriers import resource_failure
 from decoy_engine.quality.dp_budget import (
     _ALLOCATION_CACHE,
     _EPS_Q_FLOOR,
@@ -60,7 +59,7 @@ def _fit_failed() -> Exception:
 
 
 def _release_boundary(entry: str) -> Callable[[_F], _F]:
-    return reasons.refusal_boundary(_fit_failed, entry=entry, resource=resource_failure)
+    return reasons.refusal_boundary(_fit_failed, entry=entry)
 
 
 class OpenDpReleaseSession:

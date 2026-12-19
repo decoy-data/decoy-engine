@@ -280,6 +280,18 @@ def classified_failure(exc: BaseException) -> ClassifiedFailure | None:
     return None
 
 
+def fresh_resource_failure(exc: BaseException) -> BaseException | None:
+    """A fresh, value-free copy of a memory or storage failure, else None. The one rule every
+    `reasons.refusal_boundary` applies before its domain fallback (registered below)."""
+    found = classified_failure(exc)
+    if found is None:
+        return None
+    return found.fresh if found.fresh is not None else MemoryError()
+
+
+reasons.register_resource_classifier(fresh_resource_failure)
+
+
 def _resurface(exc: Exception) -> Exception | None:
     """The exception to raise for a failure the caller must still classify, or None when it
     is an ordinary library failure (a read error).

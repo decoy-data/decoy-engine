@@ -66,8 +66,15 @@ def source_location_text(table: str | None, column: str | None) -> str:
     return f"table {table!r} column {column!r}" if table is not None else f"column {column!r}"
 
 
-def _unrepresentable_text(column: str | None, table: str | None, note: str = "") -> str:
-    return f"{source_location_text(table, column)} holds a value pandas cannot represent.{note}"
+def _unrepresentable_refusal(
+    code: str, column: str | None, table: str | None, note: str = ""
+) -> ExecutionError:
+    """The one builder of the conversion refusals. The column is a physical field name, so it
+    passes `approve_name` first: a name that fails (a credential, a URL, a long or odd string) is
+    dropped from both `column` and the text."""
+    approved = reasons.approve_name(column) if type(column) is str else None
+    text = f"{source_location_text(table, approved)} holds a value pandas cannot represent.{note}"
+    return ExecutionError(code=code, message=text, column=approved)
 
 
 # The `on_unrepresentable` callbacks of the source-read boundary (`arrow_to_frame`). Each names the
@@ -77,10 +84,8 @@ def source_column_unrepresentable(table: str | None = None) -> Callable[[str | N
     """The callback for a read with no stricter code of its own (profile, fidelity, kernels)."""
 
     def raise_coded(column: str | None) -> NoReturn:
-        raise ExecutionError(
-            code=reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE,
-            message=_unrepresentable_text(column, table),
-            column=column,
+        raise _unrepresentable_refusal(
+            reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE, column, table
         ) from None
 
     return raise_coded
@@ -90,10 +95,8 @@ def full_frame_unrepresentable(table: str | None, note: str) -> Callable[[str | 
     """The callback of the pandas execution routes, which convert every source column."""
 
     def raise_coded(column: str | None) -> NoReturn:
-        raise ExecutionError(
-            code=reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE,
-            message=_unrepresentable_text(column, table, note),
-            column=column,
+        raise _unrepresentable_refusal(
+            reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE, column, table, note
         ) from None
 
     return raise_coded
@@ -103,10 +106,8 @@ def post_scan_not_inspectable(table: str) -> Callable[[str | None], NoReturn]:
     """The post-scan callback: the check fails closed on a column it cannot read."""
 
     def raise_coded(column: str | None) -> NoReturn:
-        raise ExecutionError(
-            code=reasons.runtime.POST_SCAN_COLUMN_NOT_INSPECTABLE,
-            message=_unrepresentable_text(column, table),
-            column=column,
+        raise _unrepresentable_refusal(
+            reasons.runtime.POST_SCAN_COLUMN_NOT_INSPECTABLE, column, table
         ) from None
 
     return raise_coded
@@ -114,8 +115,6 @@ def post_scan_not_inspectable(table: str) -> Callable[[str | None], NoReturn]:
 
 def postmask_not_inspectable(column: str | None) -> NoReturn:
     """The post-mask callback; `column_facts` records the error on that column's tally."""
-    raise ExecutionError(
-        code=reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE,
-        message=_unrepresentable_text(column, None),
-        column=column,
+    raise _unrepresentable_refusal(
+        reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE, column, None
     ) from None

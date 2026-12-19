@@ -144,22 +144,9 @@ def _unreadable_bound() -> CarrierError:
     return CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE)
 
 
-def resource_failure(exc: BaseException) -> BaseException | None:
-    """A fresh, value-free copy of a memory or storage failure, else `None`.
-
-    The import is local so the pandas-free carrier path loads no file-access layer.
-    """
-    from decoy_engine.fileaccess import classified_failure
-
-    found = classified_failure(exc)
-    if found is None:
-        return None
-    return found.fresh if found.fresh is not None else MemoryError()
-
-
 def dp_input_boundary(entry: str) -> Callable[[_F], _F]:
     """The boundary of a public DP input entry: a foreign failure becomes `dp_input_malformed`."""
-    return reasons.refusal_boundary(_malformed, entry=entry, resource=resource_failure)
+    return reasons.refusal_boundary(_malformed, entry=entry)
 
 
 @reasons.refusal_boundary(_unreadable_bound, entry="bound_as_float")
