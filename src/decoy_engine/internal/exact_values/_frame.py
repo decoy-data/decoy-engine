@@ -172,3 +172,11 @@ class CellColumn:
         if seen == _FLOAT:
             return pd.Series(np.asarray(cells, dtype=np.float64), copy=False)
         return frame_values(cells)
+
+
+def column_array(series: pd.Series) -> np.ndarray | pd.api.extensions.ExtensionArray:
+    """The array to assign positionally to a frame column: the NumPy buffer itself for a NumPy
+    dtype, the extension array otherwise (`to_numpy` on `Int64` would turn it into objects)."""
+    if isinstance(series.dtype, np.dtype):
+        return series.to_numpy()
+    return series.array

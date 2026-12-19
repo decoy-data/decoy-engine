@@ -15,6 +15,7 @@ import pytest
 from decoy_engine.internal import exact_values
 from decoy_engine.internal.exact_values import (
     CellColumn,
+    column_array,
     IntRangeError,
     NotRepresentableError,
     exact_int_array,
@@ -271,11 +272,19 @@ class TestCellColumn:
         assert _collected([BIG, 0.5]).tolist() == [BIG, 0.5]
 
 
+def test_column_array_keeps_the_numpy_buffer_and_the_extension_array() -> None:
+    raw = np.arange(4, dtype=np.int64)
+    assert np.shares_memory(column_array(frame_values(raw)), raw)
+    nullable = column_array(frame_values([BIG, None]))
+    assert nullable.dtype == pd.Int64Dtype() and nullable[0] == BIG
+
+
 def test_public_surface() -> None:
     assert set(exact_values.__all__) == {
         "CellColumn",
         "IntRangeError",
         "NotRepresentableError",
+        "column_array",
         "exact_int_array",
         "frame_values",
         "inexact_object_cells",

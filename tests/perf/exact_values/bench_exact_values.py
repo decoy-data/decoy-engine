@@ -70,7 +70,9 @@ def _assign(frame: Any, values: Any, convert: Any, prepared: Any) -> None:
     if convert is None:
         frame["c"] = values
     else:
-        frame["c"] = (prepared.series() if prepared is not None else convert(values)).array
+        from decoy_engine.internal.exact_values import column_array
+
+        frame["c"] = column_array(prepared.series() if prepared is not None else convert(values))
 
 
 def _check(case: str, frame: Any, values: Any, convert: Any) -> dict[str, Any]:
@@ -149,14 +151,14 @@ def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
         backend_version="v",
         cardinality_mode="reuse",
         deterministic=False,
-        provider_config=(("expression", f"a * 0 + {BIG}"),),
+        provider_config=(("expression", f"None if a == 7 else {BIG}"),),
         coherent_with=(),
     )
     table_seed = TableSeed(per_column=(("c", seed),), per_group=())
     plan: Any = SimpleNamespace(
         seed_envelope=SeedEnvelope(job_seed=b"\xca\xfe" * 4, per_table=(("t", table_seed),))
     )
-    a = [None if i % 1000 == 999 else i for i in range(rows)]
+    a = list(range(rows))
     table = pa.table({"a": pa.array(a, pa.int64()), "c": pa.array([0] * rows, pa.int64())})
     times: list[float] = []
     out = table
@@ -181,7 +183,7 @@ def _derived_worker(rows: int, path: str, convert: Any) -> dict[str, Any]:
         "dtype": str(col.type),
         "digest": hash(tuple(col.slice(0, 5).to_pylist())),
         "last_exact": col.to_pylist()[0] == BIG,
-        "nulls": [i for i, v in enumerate(pd.Series(a).isna()) if v][:3],
+        "nulls": [i for i, v in enumerate(col.is_null().to_pylist()) if v][:3],
     }
 
 
