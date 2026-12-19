@@ -487,7 +487,7 @@ def test_a_numeric_reference_masked_earlier_is_admitted_and_reads_the_original(
 def test_a_non_string_target_is_declined(tmp_path: Path) -> None:
     refs = {
         "f": _col([0.5 * (i % 4) for i in range(N)], pa.float64()),
-        "t": _col(list(range(N)), pa.int64()),
+        "t": _col([0.25 * i for i in range(N)], pa.float64()),
     }
     columns = [{**redact("t", redact_with=0.5), "when": "f > 0.5"}, passthrough("f")]
     cfg, source, oracle = _setup(tmp_path, columns, _table(refs), "resident")

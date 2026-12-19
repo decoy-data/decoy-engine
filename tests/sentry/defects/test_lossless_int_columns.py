@@ -338,3 +338,45 @@ def test_a_seeded_unlisted_caller_fails_the_real_check(tmp_path: Path) -> None:
         assert_only_allowlisted("to_pandas_fk_safe", root=tmp_path, allowed=set())
     assert f"'unlisted': [{site!r}]" in str(exc.value)
     assert_only_allowlisted("to_pandas_fk_safe", root=tmp_path, allowed={site})
+
+
+def test_a_gated_joint_mask_secondary_output_is_when_read_on_both_routes(tmp_path: Path) -> None:
+    """`population` is written by the gated `joint_mask` on `city` and no `when:` reads it, so
+    only the shared write declaration puts it in the when-read set. Both routes must agree."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from decoy_engine.execution._fk_keys import (
+        lossless_int_columns,
+        lossless_int_columns_from_config,
+    )
+    from decoy_engine.relationships import RelationshipGraph
+    from tests.unit.execution import _auto_chunk_support as support
+    from tests.unit.execution.test_sequential_run_kills import compile_job
+
+    big = 2**53 + 1
+    source = pa.table(
+        {
+            "id": pa.array([f"P{i}" for i in range(4)]),
+            "city": pa.array(["x"] * 4),
+            "population": pa.array([1, None, big, 5], pa.int64()),
+        }
+    )
+    path = tmp_path / "t.parquet"
+    pq.write_table(source, path)
+    joint = {
+        "name": "city",
+        "strategy": "joint_mask",
+        "when": "id == 'never'",
+        "provider_config": {
+            "columns": ["city", "population"],
+            "reference": "us_zip5_city_state",
+            "mode": "gen",
+        },
+    }
+    cfg = support.make_cfg([{"name": "id", "strategy": "passthrough"}, joint], path=str(path))
+    plan, _graph, _ns, registry = compile_job(cfg)
+    empty = RelationshipGraph(edges=(), ordering=())
+    want = lossless_int_columns(plan, registry, empty).for_table(support.TABLE, source)
+    assert "population" in want
+    assert lossless_int_columns_from_config(cfg, support.TABLE, source) == want

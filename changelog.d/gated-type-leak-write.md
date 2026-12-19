@@ -1,0 +1,5 @@
+### Fixed (a `when`-gated write over a different kind no longer quotes a source value, GATED-TYPE-LEAK, 2026-12-17)
+
+A `when:`-gated `faker` (`random_int_range`) or `formula` over a text column, or the reverse, raised a raw `ArrowInvalid` that quoted a retained source value. The gated write now compares the produced values with the values the gate left and raises `gated_string_output_on_numeric_unsupported` with the two kind names and no value. It also refuses a bool beside an integer and an integer beside a float, so an integer is never rounded. Retained nulls stay in place, and a null-bearing integer column stays integer. A gate that selects every non-null row still replaces the whole column.
+
+A `when:`-gated `redact` with an integer, float or bool literal now writes the literal's type, so a gated integer redact stays integer. A nested redact keeps its earlier JSON text. Two types of the same kind share a gated column through Arrow's common type, and a list or struct never changes the kind inside.

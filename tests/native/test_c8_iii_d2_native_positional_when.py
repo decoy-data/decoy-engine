@@ -398,3 +398,45 @@ def test_e3_guard_still_refuses_an_int64_reference_with_the_same_code_and_text()
     assert info.value.code == CAT_WHEN_CODE
     assert "chunk 2 has 'keep' typed int64" in str(info.value)
     assert "is a string; chunk" in str(info.value)
+
+
+# ---------------------------------------------------------------------------
+# GATED-TYPE-LEAK: the chunked native write keeps the retained text as a string
+# ---------------------------------------------------------------------------
+
+
+@NEEDS_COMPANION
+def test_a_gated_redact_keeps_the_retained_string_on_native_and_the_oracle() -> None:
+    from tests.native._chunked_entry_support import redact
+
+    source = pa.table({"c": ["a", "keep"], "ref": ["sel", "no"]})
+    columns = [
+        {**redact("c", redact_with="X"), "when": "ref == 'sel'"},
+        passthrough("ref"),
+    ]
+    native, forced = run_pair(columns, [source])
+    assert native.ev[0].native_admitted is True, native.ev[0]
+    assert forced.ev[0].native_admitted is False, forced.ev[0]
+    for run in (native, forced):
+        out = pa.concat_tables(run.out)
+        assert out.column("c").to_pylist() == ["X", "keep"]
+        assert out.schema.field("c").type == pa.string()
+
+
+def test_a_gated_formula_is_declined_by_the_native_when_admission() -> None:
+    """A formula can return any kind, so its gated write stays on the checked pandas path."""
+    from decoy_engine.execution.native._when_admission import (
+        ADMITTED_WHEN_STRATEGIES,
+        when_native_rejection,
+    )
+
+    assert "formula" not in ADMITTED_WHEN_STRATEGIES
+    entry = {
+        "name": "c",
+        "strategy": "formula",
+        "provider_config": {"formula": "1"},
+        "when": "ref == 'sel'",
+    }
+    schema = pa.schema([("c", pa.string()), ("ref", pa.string())])
+    verdict = when_native_rejection("c", [entry], _REG, table="t", schema=schema)
+    assert verdict is not None
