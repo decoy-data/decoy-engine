@@ -330,6 +330,10 @@ jobs:
     runs-on: ubuntu-latest
     # Passing runs take about 45 minutes (#904: 44m38s), so 45 left no room.
     timeout-minutes: 60
+    env:
+      # A hung test fails by name after 300 s. The method must be thread: the default signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout=300 --timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
@@ -470,6 +474,10 @@ jobs:
   core-companion-native-dir:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # A hung test fails by name after 300 s. The method must be thread: the default signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout=300 --timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
@@ -488,6 +496,10 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # A hung test fails by name after 300 s. The method must be thread: the default signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout=300 --timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/companion-env
@@ -573,6 +585,10 @@ jobs:
   core-companion-absent:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # A hung test fails by name after 300 s. The method must be thread: the default signal
+      # method cannot interrupt a test stuck in native code, so the job ran to its limit.
+      PYTEST_ADDOPTS: "--timeout=300 --timeout-method=thread"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/lock-env
