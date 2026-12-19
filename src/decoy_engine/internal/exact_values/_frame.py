@@ -50,10 +50,24 @@ def frame_values(
     cells: Sequence[Any] | np.ndarray = (
         np.asarray(values, dtype=object) if isinstance(values, pd.Series) else values
     )
+    if declared is None and not _may_hold_numbers(cells):
+        return pd.Series(cells, index=index, name=name)
     exact = _exact_series(cells, declared, index, name)
     if exact is not None:
         return exact
     return pd.Series(cells, index=index, name=name)
+
+
+def _may_hold_numbers(cells: Sequence[Any] | np.ndarray) -> bool:
+    """False when the first cell proves pandas cannot infer a numeric column.
+
+    pandas infers a numeric array only when every cell is a number or missing, so a first cell of
+    any other kind (text, a list, a date) makes the result object or temporal with the original
+    cells kept, and the classifying pass is skipped."""
+    if len(cells) == 0:
+        return False
+    first = cells[0]
+    return first is None or first is pd.NA or isinstance(first, (int, float, np.number))
 
 
 def _is_cells(values: Sequence[Any] | np.ndarray | pd.Series) -> bool:

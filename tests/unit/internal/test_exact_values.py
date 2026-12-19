@@ -140,6 +140,19 @@ class TestTypedInput:
         frame_values(np.arange(3, dtype=np.int64))
         frame_values(pd.Series([1, None], dtype="Int64"))
 
+    def test_text_led_cells_skip_the_classifying_pass(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*_a: Any, **_k: Any) -> str:
+            raise AssertionError("text cells were classified")
+
+        monkeypatch.setattr(pd.api.types, "infer_dtype", boom)
+        from decoy_engine.internal.exact_values import _frame
+
+        monkeypatch.setattr(_frame, "infer_dtype", boom)
+        out = frame_values(["a", BIG, None, 2**64])
+        assert out.dtype == object and out.tolist() == ["a", BIG, None, 2**64]
+
     def test_object_series_is_a_sequence_of_original_cells(self) -> None:
         src = pd.Series([BIG, None], dtype=object, index=[7, 7])
         out = frame_values(src)
