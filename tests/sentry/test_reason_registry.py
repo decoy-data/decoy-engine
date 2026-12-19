@@ -566,8 +566,6 @@ UNCLASSIFIED: dict[str, str] = {
     "DiscoverySqlError": "data-discovery SQL failures carry fixed per-class text; no stable code",
     "NameHintLoaderError": "a reference-data load error; no stable code",
     "ModelPackLoadError": "a model-pack load error; no stable code",
-    "NotRepresentableError": "an exact-values build refusal; the checked conversion maps it to MASKED_OUTPUT_NOT_CONVERTIBLE",
-    "IntRangeError": "an exact-values build refusal (subclass of NotRepresentableError); fixed reason token, no cell text",
     "Ff1Error": "an FF1 primitive error; surfaces as FpeUnencryptable/Checksum where it matters",
     "FieldMissing": "an internal memwatch parse signal, never surfaced",
     "PoolBuildFailed": "an internal shadow-plan signal, never surfaced",
