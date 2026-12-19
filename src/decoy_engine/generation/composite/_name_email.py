@@ -32,6 +32,10 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import (
+    COMPOSITE_DOMAIN_POOL_DEFAULT,
+    COMPOSITE_EMAIL_FORMAT_DEFAULT,
+)
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
     derive,
@@ -47,14 +51,8 @@ from decoy_engine.providers_v2._adapter import ProviderSpec
 if TYPE_CHECKING:
     from decoy_engine.providers_v2 import ProviderRegistry
 
-_DEFAULT_DOMAINS: tuple[str, ...] = (
-    "example.com",
-    "example.org",
-    "example.net",
-    "mail.example.com",
-    "corp.example.com",
-)
-_DEFAULT_EMAIL_FORMAT = "{first}.{last}@{domain}"
+_DEFAULT_DOMAINS = COMPOSITE_DOMAIN_POOL_DEFAULT
+_DEFAULT_EMAIL_FORMAT = COMPOSITE_EMAIL_FORMAT_DEFAULT
 _POOL_SIZE_MAX = 2**56  # match derive_index's pool_size_overflow ceiling (R3 bias bound)
 
 

@@ -9,6 +9,8 @@ from pydantic import ValidationError
 
 from decoy_engine.config import ColumnConfig, PipelineConfig
 from decoy_engine.contracts.value_keyed import (
+    COMPOSITE_DOMAIN_POOL_DEFAULT,
+    COMPOSITE_EMAIL_FORMAT_DEFAULT,
     composite_default_namespace,
     composite_member_names,
     default_namespace,
@@ -371,6 +373,20 @@ class TestCompositeDefaultNamespace:
     def test_pool_overrides_the_handler_ignores_do_not_move_the_scope(self) -> None:
         plain = composite_default_namespace(_group())
         assert composite_default_namespace(_group(pool_size=50, locale="en_GB")) == plain
+
+    @pytest.mark.parametrize("provider", ["composite_name_email", "composite_person"])
+    def test_a_written_default_is_the_omitted_scope(self, provider: str) -> None:
+        plain = composite_default_namespace(_group(provider))
+        assert plain == f"kind/{provider}/default/10000/default"
+        for written in (
+            {"email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT},
+            {"domain_pool": list(COMPOSITE_DOMAIN_POOL_DEFAULT)},
+            {"domain_pool": COMPOSITE_DOMAIN_POOL_DEFAULT},
+        ):
+            assert composite_default_namespace(_group(provider, **written)) == plain
+        assert (
+            composite_default_namespace(_group(provider, email_format="{last}@{domain}")) != plain
+        )
 
     def test_a_setting_the_draw_reads_moves_the_scope(self) -> None:
         plain = composite_default_namespace(_group())

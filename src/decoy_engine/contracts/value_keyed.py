@@ -34,6 +34,8 @@ from decoy_engine._canonical import canonical_json_bytes
 
 __all__ = [
     "CATEGORICAL_DEFAULT_NAMESPACE",
+    "COMPOSITE_DOMAIN_POOL_DEFAULT",
+    "COMPOSITE_EMAIL_FORMAT_DEFAULT",
     "DEFAULT_POOL_SIZE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
@@ -62,6 +64,18 @@ POOL_BUILD_KNOBS = frozenset({"pool_size", "locale"})
 # One default for every runtime pool build; the compile-time and runtime fallbacks stay on this
 # number so a config that omits pool_size sizes the same pool on every route.
 DEFAULT_POOL_SIZE = 10_000
+
+# The settings `composite_name_email` and `composite_person` fall back to when a config omits them.
+# The generators and the default namespace below both read these, so a written default and an
+# omitted one name the same scope.
+COMPOSITE_EMAIL_FORMAT_DEFAULT = "{first}.{last}@{domain}"
+COMPOSITE_DOMAIN_POOL_DEFAULT: tuple[str, ...] = (
+    "example.com",
+    "example.org",
+    "example.net",
+    "mail.example.com",
+    "corp.example.com",
+)
 
 # The scope of a categorical rule that writes no namespace and has no binding.
 CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
@@ -254,6 +268,32 @@ def default_namespace(table: str, column: str | Mapping[str, Any]) -> str:
 # the scope.
 _COMPOSITE_IGNORED_CONFIG = POOL_BUILD_KNOBS
 _UNENCODABLE = "unencodable"
+# The composite kinds whose generators default these settings, and each default.
+_EMAIL_COMPOSITES = frozenset({"composite_name_email", "composite_person"})
+_EMAIL_DEFAULTS: dict[str, Any] = {
+    "email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT,
+    "domain_pool": COMPOSITE_DOMAIN_POOL_DEFAULT,
+}
+
+
+def _drop_written_defaults(provider: str, config: dict[str, Any]) -> dict[str, Any]:
+    """`config` without a defaulted setting whose written value equals the generator default.
+
+    A config that omits `email_format` and one that writes its default draw the same bundle, so
+    both must hash the same scope. Dropping the equal setting keeps the omitted form's digest. The
+    generators read `str(email_format)` and `tuple(domain_pool)`, so the comparison does too.
+    """
+    out = dict(config)
+    if provider not in _EMAIL_COMPOSITES:
+        return out
+    for key, default in _EMAIL_DEFAULTS.items():
+        value = out.get(key)
+        if value is None:
+            continue
+        effective = tuple(value) if isinstance(value, (list, tuple)) else str(value)
+        if effective == default:
+            del out[key]
+    return out
 
 
 def _custom_bundle_roles(bundle: Any) -> list[Any]:
@@ -296,7 +336,8 @@ def composite_default_namespace(head: Mapping[str, Any]) -> str | None:
     if provider == "composite_custom":
         build_config: dict[str, Any] = {"bundle": _custom_bundle_roles(config.get("bundle"))}
     else:
-        build_config = {k: v for k, v in config.items() if k not in _COMPOSITE_IGNORED_CONFIG}
+        kept = {k: v for k, v in config.items() if k not in _COMPOSITE_IGNORED_CONFIG}
+        build_config = _drop_written_defaults(provider, kept)
     try:
         return _kind_scope(PoolScope(provider, None, build_config, DEFAULT_POOL_SIZE))
     except (TypeError, ValueError):

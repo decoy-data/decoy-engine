@@ -34,6 +34,10 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import (
+    COMPOSITE_DOMAIN_POOL_DEFAULT,
+    COMPOSITE_EMAIL_FORMAT_DEFAULT,
+)
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
     derive,
@@ -51,14 +55,8 @@ if TYPE_CHECKING:
     from decoy_engine.providers_v2 import ProviderRegistry
 
 
-_DEFAULT_DOMAINS: tuple[str, ...] = (
-    "example.com",
-    "example.org",
-    "example.net",
-    "mail.example.com",
-    "corp.example.com",
-)
-_DEFAULT_EMAIL_FORMAT = "{first}.{last}@{domain}"
+_DEFAULT_DOMAINS = COMPOSITE_DOMAIN_POOL_DEFAULT
+_DEFAULT_EMAIL_FORMAT = COMPOSITE_EMAIL_FORMAT_DEFAULT
 _POOL_SIZE_MAX = 2**56
 # Sex code -> the registry provider its first names come from.
 _SEX_PROVIDERS: dict[str, str] = {"F": "person_first_name_female", "M": "person_first_name_male"}
