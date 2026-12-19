@@ -532,7 +532,9 @@ def test_registration_follows_the_real_order_for_a_multi_column_writer() -> None
     frame = table.to_pandas()
     faker = _node("n", sup.faker_seed())
     writer = _node("a", sup.seed_of("composite"), kind="composite", columns=("a", "n"))
-    assert exact_int_faker_sources("t", table, frame, [writer, faker]) == {}
+    # A composite group keys on each member it reads, so it registers its widened member; the
+    # composite handler releases the column once written, so a later scalar never keys from it.
+    assert list(exact_int_faker_sources("t", table, frame, [writer, faker])) == [("t", "n")]
     assert list(exact_int_faker_sources("t", table, frame, [faker, writer])) == [("t", "n")]
 
 

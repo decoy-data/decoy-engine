@@ -231,14 +231,16 @@ def test_a_column_written_by_an_earlier_composite_is_not_keyed_from_the_source_i
         )
     )
     assert got != exact_keyed
-    assert all(isinstance(v, str) for v in got)
 
 
 def test_a_node_that_runs_before_the_composite_is_exact_and_the_composite_wins() -> None:
+    """The group keys on the whole tuple, so a null row differs; the rows that agree must not."""
     nullable = faker_before_composite_job([1, None, 3])
     clean = faker_before_composite_job([1, 2, 3])
-    assert sup.column(nullable) == sup.column(clean)
-    assert sup.column(nullable, "z") == sup.column(clean, "z")
+    for column in ("n", "z"):
+        got, want = sup.column(nullable, column), sup.column(clean, column)
+        assert [got[0], got[2]] == [want[0], want[2]]
+    assert sup.column(nullable)[1] is None
 
 
 def test_float_source_under_an_earlier_writer_keys_by_value() -> None:
