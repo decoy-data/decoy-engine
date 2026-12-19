@@ -28,7 +28,7 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 - the `explain_plan=True` block no longer has the `mode` and `reason` keys; read `route`, `route_reason` and `chunk_class` (the old `mode` held the chunk classifier answer). The `lane` of the `route` progress event is now `chunked` or empty, never a chunk class such as `pandas_fallback`
 - the strict run-result writer accepts `native.state` values `native`, `arrow`, `python` and `mixed` only; writing `pandas` or `unified_slice` is refused. The reader still accepts documents that hold the old values
 - an automatic linked job on the sequential route is now refused with `runtime/fk_sequential_capacity_exceeded` (exit 5) before any output opens when the lowest memory it can need is above the host or cgroup limit; 0.28.17 started such a job and let the host kill it. A forced `execution_mode="sequential"` is not checked. Give the job more memory, or split it
-- a `when`-gated `redact` with an integer, float or bool literal now writes the literal's type, so the gated column stays `int64` beside retained integers where 0.28.17 gave `double`; a reader that expects `double` there must accept `int64`. A gated write that puts a float beside retained integers, a bool beside an integer, or an integer that `float64` cannot hold exactly beside retained floats is refused with `gated_string_output_on_numeric_unsupported`; make the produced values match the kind of the retained values
+- a `when`-gated `redact` with an integer, float or bool literal now writes the literal's type into the selected rows, so a gated column of retained integers stays an integer column (for example `int64`, or the narrower or unsigned integer type the source had) where 0.28.17 gave `double`; a reader that expects `double` there must accept the integer type. A gated write that puts a float beside retained integers is accepted only when the float converts exactly to the retained integer type (`7.0` is stored as `7`); `7.5`, `-0.0` or a value outside that type's range is refused, as are a bool beside an integer or an integer that `float64` cannot hold exactly beside retained floats is refused with `gated_string_output_on_numeric_unsupported`; make the produced values match the kind of the retained values
 
 ### Erratum for 0.28.17
 
@@ -36,13 +36,13 @@ The default faker namespace (the kind scope `kind/<provider>/<locale>/<pool_size
 
 ### Fixed (a `when`-gated write over a different kind no longer quotes a source value, GATED-TYPE-LEAK, 2026-12-17)
 
-A `when:`-gated `faker` (`random_int_range`) or `formula` over a text column, or the reverse, raised a raw `ArrowInvalid` that quoted a retained source value. The gated write now compares the produced values with the values the gate left and raises `gated_string_output_on_numeric_unsupported` with the two kind names and no value. It also refuses a bool beside an integer and an integer beside a float, so an integer is never rounded. Retained nulls stay in place, and a null-bearing integer column stays integer. A gate that selects every non-null row still replaces the whole column.
+A `when:`-gated `faker` (`random_int_range`) or `formula` over a text column, or the reverse, raised a raw `ArrowInvalid` that quoted a retained source value. The gated write now compares the produced values with the values the gate left and raises `gated_string_output_on_numeric_unsupported` with the two kind names and no value. It also refuses a bool beside an integer, a float that does not convert exactly to the retained integer type, and an integer that `float64` cannot hold exactly beside retained floats, so no value is rounded. Retained nulls stay in place, and a null-bearing integer column stays integer. A gate that selects every non-null row still replaces the whole column.
 
 A `when:`-gated `redact` with an integer, float or bool literal now writes the literal's type, so a gated integer redact stays integer. A nested redact keeps its earlier JSON text. Two types of the same kind share a gated column through Arrow's common type, and a list or struct never changes the kind inside.
 
 ### Added (assembler refusal for an unstorable masked column, GATED-TYPE-LEAK, 2026-12-17)
 
-New pending reason `runtime/masked_output_not_convertible`. The output assembler raises it when a masked column holds values that no single Arrow type can store together, in place of a raw `ArrowInvalid` that quoted a source value. The message names at most the column.
+New reason `runtime/masked_output_not_convertible` (registry 1.45.0). The output assembler raises it when a masked column holds values that no single Arrow type can store together, in place of a raw `ArrowInvalid` that quoted a source value. The message names at most the column.
 
 ### Added (checkpoint measurement, 1.1b RE1, 2026-12-10)
 
