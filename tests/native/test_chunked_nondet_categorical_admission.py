@@ -436,8 +436,12 @@ def test_e3_large_string_when_runs_and_matches_the_string_source(entry: str, tmp
 
     wide = pa.concat_tables(go(pa.large_string()))
     narrow = pa.concat_tables(go(pa.string()))
-    for name in ("c", "keep"):
-        assert wide.column(name).cast(pa.string()).to_pylist() == narrow.column(name).to_pylist()
+    assert wide.column("c").type == narrow.column("c").type == pa.string()
+    assert wide.column("c").to_pylist() == narrow.column("c").to_pylist()
+    # `keep` is a passthrough: it keeps the source text width (a separate rule from the gate).
+    assert wide.column("keep").to_pylist() == narrow.column("keep").to_pylist()
+    # Every chunk of the large_string run has the one schema, and the gate splits the rows.
+    assert len({o.schema for o in go(pa.large_string())}) == 1
     got = go(pa.string())
     whole = _full_frame(cfg, pa.concat_tables(split(_src(pa.string()), 2)), tmp_path)
     merged = pa.concat_tables(got)

@@ -52,8 +52,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import TextWidthState
 from decoy_engine.contracts.value_keyed import category_label_kind, category_output_type
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import (
@@ -339,12 +341,27 @@ class CategoricalStrategyHandler:
     offer_in_wizard: bool = True
 
     def finalize_gated(self, df: pd.DataFrame, column: str, plan: ColumnSeed) -> pd.DataFrame:
-        """The gate's last word on the column: when no row holds a value (the gate matched
-        none of the non-null rows, or the source is all null), build it in the label type, so
-        the output type is the one `category_output_type` names and not the source's."""
+        """The gate's last word on the column, so the output type is the one
+        `category_output_type` names and not the source's, whatever the gate matched.
+
+        When no row holds a value (the gate matched none of the non-null rows, or the source is
+        all null) the column is built in the label type. Text labels over a `large_string`
+        source go through `TextWidthState`, the one owner of offset width: the column is
+        `string` while every value fits 32-bit offsets, so zero, partial and all-row gates agree."""
+        categories, _ = _categorical_config(provider_config_to_dict(plan.provider_config))
         if df[column].isna().all():
-            categories, _ = _categorical_config(provider_config_to_dict(plan.provider_config))
             df[column] = labels_column([None] * len(df), categories)
+            return df
+        dtype = df[column].dtype
+        if (
+            category_label_kind(categories) == "str"
+            and isinstance(dtype, pd.ArrowDtype)
+            and pa.types.is_large_string(dtype.pyarrow_dtype)
+        ):
+            narrowed = TextWidthState().observe_column(pa.Array.from_pandas(df[column]))
+            df[column] = pd.Series(
+                pd.arrays.ArrowExtensionArray(narrowed), index=df.index, name=column
+            )
         return df
 
     def run(

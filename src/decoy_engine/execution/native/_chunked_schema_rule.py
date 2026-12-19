@@ -168,6 +168,30 @@ def when_pinned_columns(
     return admitted_when_columns(config, registry, table=table, schema=first_schema)
 
 
+def gated_text_categorical_pinned_columns(
+    configured: dict[str, dict[str, Any]], first_schema: pa.Schema
+) -> frozenset[str]:
+    """The `when:`-gated categorical columns with text labels over a `large_string` source.
+
+    Their output type is `category_output_type` (`string`) whatever the gate matches, so every
+    chunk is pinned to it: a chunk the gate matches in part must not differ from one it matches
+    in full. The whole-frame route reaches the same type in `finalize_gated`."""
+    from decoy_engine.contracts.value_keyed import category_label_kind
+
+    pinned: set[str] = set()
+    for name, col in configured.items():
+        if col.get("strategy") != "categorical" or not _has_when(col):
+            continue
+        if name not in first_schema.names or not pa.types.is_large_string(
+            first_schema.field(name).type
+        ):
+            continue
+        categories = (col.get("provider_config") or {}).get("categories")
+        if isinstance(categories, list) and category_label_kind(categories) == "str":
+            pinned.add(name)
+    return frozenset(pinned)
+
+
 def reject_unsafe_chunk_schema(
     raw_schema: pa.Schema,
     bucket_perturb_columns: Any,
@@ -316,6 +340,7 @@ def build_schema_rule(
     strings |= date_shift_pinned_columns(configured, first.schema, table=table)
     strings |= when_pinned_columns(config, first.schema, table=table, registry=registry)
     strings |= group_key_pinned_columns(configured)
+    strings |= gated_text_categorical_pinned_columns(configured, first.schema)
     passthrough: dict[str, pa.DataType] = {}
     passthrough_fields: dict[str, pa.Field] = {}
     for field in first.schema:

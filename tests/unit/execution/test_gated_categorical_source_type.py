@@ -94,8 +94,8 @@ def test_the_allowlist_decides_the_cell_whatever_the_gate(
         assert MARKER not in str(exc.value)
         return
     out = _run(tmp_path, typ, values, labels, GATES[gate]).column("c")
-    # Text keeps its source width beside the labels; every other kind gets the label type.
-    assert out.type in {category_output_type(labels), typ}
+    # One type from the schema alone: the label type, for every source width and every gate.
+    assert out.type == category_output_type(labels)
     got = out.to_pylist()
     selected = {"zero_match": [], "partial": [0], "all_rows": [0, 1]}[gate]
     for row in range(2):
@@ -130,8 +130,9 @@ def test_a_large_string_source_runs_whole_frame_like_a_string_source(
     (tmp_path / "l").mkdir()
     narrow = _run(tmp_path / "s", pa.string(), ["picked", MARKER], labels, when)
     wide = _run(tmp_path / "l", pa.large_string(), ["picked", MARKER], labels, when)
-    assert wide.column("c").cast(pa.string()).to_pylist() == narrow.column("c").to_pylist()
-    assert wide.column("c").cast(pa.string()).equals(narrow.column("c"))
+    assert wide.column("c").type == narrow.column("c").type == pa.string()
+    assert wide.column("c").to_pylist() == narrow.column("c").to_pylist()
+    assert wide.column("c").equals(narrow.column("c"))
 
 
 @NEEDS_COMPANION
@@ -146,9 +147,34 @@ def test_large_string_is_admitted_chunked_and_matches_the_string_run(
     for name, typ in (("string", pa.string()), ("large_string", pa.large_string())):
         table = pa.table({"s": pa.array(["a", "b"], typ), "p": pa.array(["x", "y"])})
         result, _ = run_oracle_leg(config, [table.slice(0, 1), table.slice(1)], monkeypatch)
-        outs[name] = pa.concat_tables(result).column("s").cast(pa.string()).to_pylist()
+        assert {t.schema.field("s").type for t in result} == {pa.string()}
+        outs[name] = pa.concat_tables(result).column("s").to_pylist()
     assert outs["large_string"] == outs["string"]
     assert outs["string"][1] == "b"  # the row the gate leaves keeps its value
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("below_gate", [True, False], ids=["oracle_below", "oracle"])
+def test_large_string_gate_matching_part_then_all_of_the_chunks_keeps_one_schema(
+    monkeypatch: pytest.MonkeyPatch, below_gate: bool
+) -> None:
+    from tests.native._c8_i_support import run_oracle_leg
+    from tests.native._chunked_entry_support import categorical, make_config, passthrough
+
+    config = make_config([{**categorical("s"), "when": "p == 'x'"}, passthrough("p")])
+    # Chunk 1: the gate matches one of two rows. Chunk 2: it matches every row.
+    table = pa.table(
+        {
+            "s": pa.array(["a", "b", "c", "d"], pa.large_string()),
+            "p": pa.array(["x", "y", "x", "x"]),
+        }
+    )
+    result, _ = run_oracle_leg(
+        config, [table.slice(0, 2), table.slice(2)], monkeypatch, below_gate=below_gate
+    )
+    assert {t.schema.field("s").type for t in result} == {pa.string()}
+    out = pa.concat_tables(result).column("s").to_pylist()
+    assert out[1] == "b"  # the row the gate leaves keeps its value
 
 
 def test_decimal_source_with_string_labels_is_refused(tmp_path: Path) -> None:
@@ -245,3 +271,20 @@ def test_a_null_source_under_an_int_label_gives_null_int64_on_every_gate(
     out = _run(tmp_path, pa.null(), [None, None], [7], GATES[gate]).column("c")
     assert out.type == pa.int64()
     assert out.to_pylist() == [None, None]
+
+
+@pytest.mark.parametrize("when", ["g > 100", "g == 1", "g >= 0"], ids=["zero", "partial", "all"])
+def test_the_gate_gives_one_type_over_a_large_string_frame_column(when: str) -> None:
+    # The handler path itself, before any egress narrowing: a frame column that is Arrow
+    # `large_string` must leave the gate as the label type whatever the gate matched.
+    from decoy_engine.execution._strategies._categorical import CategoricalStrategyHandler
+    from decoy_engine.execution._when_gate import run_with_when_gate
+    from tests.unit.execution.test_categorical_seeded_nondet import _Ctx, _seed
+
+    df = pd.DataFrame(
+        {"c": pd.array(["picked", "kept"], dtype=pd.ArrowDtype(pa.large_string())), "g": [1, 2]}
+    )
+    plan = _seed({"categories": ["X"]}, deterministic=True, when=when)
+    out, _ = run_with_when_gate(CategoricalStrategyHandler(), df, "c", plan, _Ctx())
+    assert pa.Array.from_pandas(out["c"]).type == category_output_type(["X"])
+    assert out["c"].tolist()[1] in {"X", "kept"}
