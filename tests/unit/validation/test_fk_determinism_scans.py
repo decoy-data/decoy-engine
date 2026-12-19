@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pyarrow as pa
 
@@ -132,7 +133,7 @@ class TestDeterminismSample:
         assert run_determinism_sample(ctx).failed is False
 
 
-def _group_ctx(source: dict[str, list[str]], output: dict[str, list[str]]) -> ScanContext:
+def _group_ctx(source: dict[str, list[Any]], output: dict[str, list[Any]]) -> ScanContext:
     """A two-member composite group: every member lists its peer, as the compile does."""
     seeds = tuple(
         (name, replace(_det_seed(deterministic=True), coherent_with=tuple(set(source) - {name})))
@@ -168,4 +169,33 @@ class TestDeterminismSampleOfAGroup:
         ctx = _group_ctx(
             {"a": ["x", "x"], "b": ["p", "p"]}, {"a": ["MA1", "MA1"], "b": ["MB1", "MB2"]}
         )
+        assert run_determinism_sample(ctx).failed is True
+
+
+class TestDeterminismSampleWithStructuredMembers:
+    """A struct or list member has no Python hash; the audit compares its canonical frame."""
+
+    _META = [{"k": 1, "tags": ["a"]}, {"k": 2, "tags": []}, {"k": 1, "tags": ["a"]}]
+
+    def test_repeated_bundles_pass(self) -> None:
+        ctx = _group_ctx(
+            {"a": ["x", "y", "x"], "meta": self._META},
+            {"a": ["MX", "MY", "MX"], "meta": self._META},
+        )
+        assert run_determinism_sample(ctx).failed is False
+
+    def test_one_changed_delivered_member_fails(self) -> None:
+        changed = [self._META[0], self._META[1], {"k": 9, "tags": ["z"]}]
+        ctx = _group_ctx(
+            {"a": ["x", "y", "x"], "meta": self._META},
+            {"a": ["MX", "MY", "MX"], "meta": changed},
+        )
+        assert run_determinism_sample(ctx).failed is True
+
+    def test_only_the_sampled_rows_are_audited(self) -> None:
+        ctx = _group_ctx(
+            {"a": ["x", "y", "x"], "meta": self._META},
+            {"a": ["MX", "MY", "MZ"], "meta": self._META},
+        )
+        assert run_determinism_sample(replace(ctx, sample_size=2)).failed is False
         assert run_determinism_sample(ctx).failed is True

@@ -20,9 +20,7 @@ bundle; a null member of a populated row keeps its own null. Members read throug
 
 from __future__ import annotations
 
-import struct
 from collections.abc import Sequence
-from typing import Any
 
 import pandas as pd
 
@@ -31,31 +29,10 @@ from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import sampling_source
 from decoy_engine.execution._runner import WorkNode
-from decoy_engine.generation.composite import COMPOSITES
-from decoy_engine.generation.pool._canonicalize import faker_key_bytes
+from decoy_engine.generation.composite import COMPOSITES, frame_members
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2._adapter import ProviderSpec
-
-_ABSENT = b"\x00"
-_PRESENT = b"\x01"
-
-
-def frame_members(members: Sequence[pd.Series[Any]]) -> list[bytes | None]:
-    """One framed key per row from the source members, in role order; `None` for an all-null row."""
-    nulls = [m.isna().to_numpy() for m in members]
-    values = [m.tolist() for m in members]
-    framed: list[bytes | None] = []
-    for row in range(len(members[0]) if members else 0):
-        parts: list[bytes] = []
-        for member_nulls, member_values in zip(nulls, values, strict=True):
-            if member_nulls[row]:
-                parts.append(_ABSENT)
-                continue
-            body = faker_key_bytes(member_values[row])
-            parts += [_PRESENT, struct.pack(">I", len(body)), body]
-        framed.append(None if all(n[row] for n in nulls) else b"".join(parts))
-    return framed
 
 
 def _member_order(node: WorkNode, bundle_columns: Sequence[str]) -> list[str]:
