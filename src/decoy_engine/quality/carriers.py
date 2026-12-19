@@ -140,6 +140,10 @@ def _malformed() -> CarrierError:
     return CarrierError(reasons.quality.DP_INPUT_MALFORMED)
 
 
+def _unreadable_bound() -> CarrierError:
+    return CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE)
+
+
 def resource_failure(exc: BaseException) -> BaseException | None:
     """A fresh, value-free copy of a memory or storage failure, else `None`.
 
@@ -156,6 +160,11 @@ def resource_failure(exc: BaseException) -> BaseException | None:
 def dp_input_boundary(entry: str) -> Callable[[_F], _F]:
     """The boundary of a public DP input entry: a foreign failure becomes `dp_input_malformed`."""
     return reasons.refusal_boundary(_malformed, entry=entry, resource=resource_failure)
+
+
+@reasons.refusal_boundary(_unreadable_bound, entry="bound_as_float")
+def _bound_as_float(value: Any) -> float:
+    return float(value)
 
 
 # --- Boxing-invariant scalar predicates (numpy-only, no pandas) ------------
@@ -374,16 +383,15 @@ def _validate_bound(name: str | None, b: Any) -> float:
     cell is processed so a malformed schema fails data-independently."""
     if isinstance(b, bool) or not isinstance(b, numbers.Real):
         raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE, column=name)
-    fb: float | None = None
+    # float() on a Real can fail with any class (an int too large to convert, a hostile
+    # __float__); the boundary of the helper turns every one into a coded refusal with no chain.
+    unreadable = False
+    fb = 0.0
     try:
-        fb = float(b)
-    except (ArithmeticError, TypeError, ValueError):
-        # A Real whose float() cannot convert (an int too large to convert, a __float__ that
-        # fails) is still a malformed bound. Its error text can carry the value, so the coded
-        # refusal is raised below, outside the handler, with nothing chained. Any other class
-        # reaches the entry boundary.
-        fb = None
-    if fb is None:
+        fb = _bound_as_float(b)
+    except CarrierError:
+        unreadable = True
+    if unreadable:
         raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_TYPE, column=name)
     if not math.isfinite(fb):
         raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_NONFINITE, column=name)
