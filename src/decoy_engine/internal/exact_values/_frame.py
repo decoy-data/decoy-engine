@@ -22,7 +22,6 @@ from decoy_engine.internal.exact_values._ints import (
     int_domain,
     missing_mask,
     nullable_int_array,
-    nullable_name,
     object_cells,
 )
 
@@ -50,6 +49,9 @@ def frame_values(
     cells: Sequence[Any] | np.ndarray = (
         np.asarray(values, dtype=object) if isinstance(values, pd.Series) else values
     )
+    if declared is None and len(cells) == 0:
+        # What `df[column] = []` has always made: an empty float64 column (Arrow double).
+        return pd.Series(np.empty(0, dtype=np.float64), index=index, name=name)
     if declared is None and not _may_hold_numbers(cells):
         return pd.Series(cells, index=index, name=name)
     exact = _exact_series(cells, declared, index, name)
@@ -108,6 +110,11 @@ def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) ->
         built = None
     if built is not None and built.dtype.kind in "iu":
         return pd.Series(built, index=index, name=name)
+    if built is not None and built.dtype == object:
+        # Cells in an object buffer keep one NumPy scalar width the way a list of them does.
+        kinds = set(map(type, built))
+        if len(kinds) == 1 and issubclass(next(iter(kinds)), np.integer):
+            return pd.Series(built.astype(np.dtype(next(iter(kinds)))), index=index, name=name)
     arr = object_cells(cells)
     mask = missing_mask(arr)
     kept = arr[~mask]
@@ -125,7 +132,7 @@ def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) ->
 def _declared_series(
     cells: Sequence[Any] | np.ndarray, kind: str, declared: Any, index: Any, name: Any
 ) -> pd.Series:
-    bound = isinstance(declared, pa.DataType) and nullable_name(str(declared)) is not None
+    bound = isinstance(declared, pa.DataType) and pa.types.is_integer(declared)
     if not bound:
         # Only integer declarations bind a build here; any other type takes inference.
         exact = _exact_series(cells, None, index, name)

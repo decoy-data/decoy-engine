@@ -11,8 +11,9 @@ missed budget.
     "$PY" tests/perf/exact_values/bench_exact_values.py --baseline "$BASE" --candidate "$CAND" \\
         --stage primitive --rows 1000000 --repeats 7
 
-Stages: `primitive` (the assignment of one column) and `derived` (the real derived handler through
-the adapter). Run it on one idle test-node runner, never on the devbox. Nullable cases are
+Stages: `primitive` (a raw list through `column_array(frame_values(values))` against the raw
+assignment), `collected` (the same column after `CellColumn` classified it while a row loop
+produced it, as the derived handler does) and `derived` (the real handler through the adapter). Run it on one idle test-node runner, never on the devbox. Nullable cases are
 reported and never gate the exit code.
 """
 
@@ -65,8 +66,8 @@ def _values(case: str, rows: int) -> Any:
 
 
 def _assign(frame: Any, values: Any, convert: Any, prepared: Any) -> None:
-    """The timed step. `prepared` is a `CellColumn` already filled outside the timing, the shape a
-    row loop leaves (its per-row append is inside the producer's own loop)."""
+    """The timed step. `prepared` is a `CellColumn` filled outside the timing (the `collected`
+    stage), the shape a row loop leaves; its per-row append is inside the producer's own loop."""
     if convert is None:
         frame["c"] = values
     else:
@@ -114,7 +115,7 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
         return _derived_worker(rows, path, convert)
     values = _values(case, rows)
     prepared = None
-    if convert is not None and isinstance(values, list):
+    if stage == "collected" and convert is not None and isinstance(values, list):
         from decoy_engine.internal.exact_values import CellColumn
 
         prepared = CellColumn()
@@ -277,7 +278,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else "")
     parser.add_argument("--baseline", help="checkout holding the parent revision")
     parser.add_argument("--candidate", help="checkout holding the candidate revision")
-    parser.add_argument("--stage", choices=["primitive", "derived"], default="primitive")
+    parser.add_argument(
+        "--stage", choices=["primitive", "collected", "derived"], default="primitive"
+    )
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument(

@@ -65,6 +65,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import CompiledExpression, column_refs, compile_expr, evaluate
@@ -224,16 +226,19 @@ def _apply_bounds(value: Any, bounds: dict[str, float] | None) -> Any:
     """
     if bounds is None:
         return value
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    # NumPy scalars (the cells a nullable `UInt64` or `Int32` column gives) are numbers too.
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
         return value
     # Compare in the value's own type: an int above 2**53 must not round through float.
-    result: int | float = value
+    result: Any = value
     if "min" in bounds and result < bounds["min"]:
         result = bounds["min"]
     if "max" in bounds and result > bounds["max"]:
         result = bounds["max"]
     # Preserve int type when the original was int and result is still whole.
-    if isinstance(value, int) and isinstance(result, float) and result == int(result):
+    if isinstance(value, (int, np.integer)) and isinstance(result, float) and result == int(result):
         return int(result)
     return result
 

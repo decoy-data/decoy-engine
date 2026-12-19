@@ -83,6 +83,24 @@ class TestDerivedKeepsExactIntegers:
         out = _run(tmp_path, cols)
         assert out.column("d").to_pylist() == [5, None, 5]
 
+    def test_a_downstream_bound_clips_an_unsigned_value(self, tmp_path: Path) -> None:
+        d = _derived("d", "c")
+        d["provider_config"]["bounds"] = {"max": 42}
+        out = _run(tmp_path, [_derived("c", _big_or_missing(U64_BIG)), d])
+        assert out.column("d").to_pylist() == [42, None, 42]
+
+    def test_an_empty_table_keeps_the_double_column(self, tmp_path: Path) -> None:
+        empty = pa.table(
+            {
+                "c": pa.array([], pa.int64()),
+                "g": pa.array([], pa.int64()),
+                "d": pa.array([], pa.int64()),
+            }
+        )
+        out = _run_two(tmp_path, empty, [_derived("c", f"{BIG}"), _PASS])
+        assert out.schema.field("c").type == pa.float64()
+        assert out.num_rows == 0
+
     def test_float_results_keep_their_type(self, tmp_path: Path) -> None:
         out = _run(tmp_path, [_derived("c", "g * 0.5")])
         assert out.column("c").to_pylist() == [0.5, 1.0, 1.5]

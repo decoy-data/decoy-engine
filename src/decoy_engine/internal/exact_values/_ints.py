@@ -19,18 +19,6 @@ INT64_MIN: Final = -(2**63)
 INT64_MAX: Final = 2**63 - 1
 UINT64_MAX: Final = 2**64 - 1
 
-# Each Arrow integer width has its own same-signedness nullable pandas dtype name.
-_NULLABLE_NAME: Final[dict[str, str]] = {
-    "int8": "Int8",
-    "int16": "Int16",
-    "int32": "Int32",
-    "int64": "Int64",
-    "uint8": "UInt8",
-    "uint16": "UInt16",
-    "uint32": "UInt32",
-    "uint64": "UInt64",
-}
-
 
 class NotRepresentableError(ValueError):
     """The cells cannot be built as the asked type. The message is fixed text, never a cell."""
@@ -102,11 +90,6 @@ def exact_int_array(values: Sequence[int | None]) -> pd.api.extensions.Extension
     else:
         domain = "int64"
     return nullable_int_array(cells, mask, domain)
-
-
-def nullable_name(arrow_type_name: str) -> str | None:
-    """The pandas nullable dtype name for an Arrow integer type name, else None."""
-    return _NULLABLE_NAME.get(arrow_type_name)
 
 
 def float_exact(value: int) -> bool:

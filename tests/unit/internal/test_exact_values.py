@@ -17,6 +17,7 @@ from decoy_engine.internal.exact_values import (
     CellColumn,
     IntRangeError,
     NotRepresentableError,
+    _frame,
     column_array,
     exact_int_array,
     frame_values,
@@ -39,10 +40,20 @@ class TestIntegers:
         assert out.dtype == np.int64
         assert _cells(out) == [1, BIG, I64_MIN]
 
-    @pytest.mark.parametrize("scalar", [np.int8, np.int32, np.uint16, np.uint32])
-    def test_numpy_scalar_width_is_kept_when_null_free(self, scalar: Any) -> None:
-        out = frame_values([scalar(1), scalar(2)])
+    @pytest.mark.parametrize(
+        "scalar", [np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32, np.uint64]
+    )
+    @pytest.mark.parametrize("container", ["list", "object_array", "object_series"])
+    def test_numpy_scalar_width_is_kept_when_null_free(self, scalar: Any, container: str) -> None:
+        cells = [scalar(1), scalar(2)]
+        source: Any = cells
+        if container != "list":
+            buffer = np.empty(2, dtype=object)
+            buffer[:] = cells
+            source = buffer if container == "object_array" else pd.Series(buffer, dtype=object)
+        out = frame_values(source)
         assert out.dtype == np.dtype(scalar)
+        assert out.tolist() == [1, 2]
 
     def test_null_free_unsigned_beyond_int64_is_uint64(self) -> None:
         out = frame_values([2**63 + 5, 3])
@@ -81,7 +92,8 @@ class TestIntegers:
 
     def test_all_null_and_empty_keep_pandas_shape(self) -> None:
         assert frame_values([None, None]).dtype == object
-        assert len(frame_values([])) == 0
+        empty = frame_values([])
+        assert len(empty) == 0 and empty.dtype == np.float64
 
 
 class TestMixedNumbers:
@@ -143,7 +155,7 @@ class TestTypedInput:
         def boom(*_a: Any, **_k: Any) -> str:
             raise AssertionError("typed data was scanned")
 
-        monkeypatch.setattr(pd.api.types, "infer_dtype", boom)
+        monkeypatch.setattr(_frame, "infer_dtype", boom)
         frame_values(np.arange(3, dtype=np.int64))
         frame_values(pd.Series([1, None], dtype="Int64"))
 
@@ -154,8 +166,6 @@ class TestTypedInput:
             raise AssertionError("text cells were classified")
 
         monkeypatch.setattr(pd.api.types, "infer_dtype", boom)
-        from decoy_engine.internal.exact_values import _frame
-
         monkeypatch.setattr(_frame, "infer_dtype", boom)
         out = frame_values(["a", BIG, None, 2**64])
         assert out.dtype == object and out.tolist() == ["a", BIG, None, 2**64]
@@ -245,10 +255,7 @@ class TestCellColumn:
     )
     def test_same_column_as_frame_values(self, values: list[Any]) -> None:
         got, want = _collected(values), frame_values(values)
-        assert got.dtype == want.dtype
-        assert got.astype(object).tolist() == want.astype(object).tolist() or got.isna().equals(
-            want.isna()
-        )
+        pd.testing.assert_series_equal(got, want, check_exact=True)
         assert [type(v) for v in got.astype(object)] == [type(v) for v in want.astype(object)]
 
     @pytest.mark.parametrize("values", [[1, BIG], ["a", "b"], [1.5, 2.5]])
@@ -257,8 +264,6 @@ class TestCellColumn:
     ) -> None:
         def boom(*_a: Any, **_k: Any) -> str:
             raise AssertionError("cells were classified a second time")
-
-        from decoy_engine.internal.exact_values import _frame
 
         monkeypatch.setattr(_frame, "infer_dtype", boom)
         monkeypatch.setattr(_frame, "frame_values", boom)
