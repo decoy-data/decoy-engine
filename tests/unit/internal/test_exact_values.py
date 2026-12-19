@@ -255,6 +255,7 @@ class TestCellColumn:
         from decoy_engine.internal.exact_values import _frame
 
         monkeypatch.setattr(_frame, "infer_dtype", boom)
+        monkeypatch.setattr(_frame, "frame_values", boom)
         assert len(_collected(values)) == 2
 
     def test_out_of_domain_ints_keep_their_cells(self) -> None:
