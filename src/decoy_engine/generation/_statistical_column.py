@@ -33,6 +33,7 @@ from decoy_engine.generation.statistical import (
     fallback_counts,
 )
 from decoy_engine.generators.derivation import GenDeriveContext
+from decoy_engine.internal.exact_values import NotRepresentableError, generated_column
 
 _log = logging.getLogger(__name__)
 
@@ -134,7 +135,9 @@ def arrow_table(
 
     declared = output_types(columns)
     data = cast_output_columns(dict(data), declared, table_name=table_name)
+    derived = {str(c.get("name")) for c in columns or () if c.get("type") == "derived"}
     arrays: dict[str, Any] = {}
+    mismatch = False
     for name, values in data.items():
         spec = statistical_specs.get((table_name, name))
         if name in declared:
@@ -147,8 +150,21 @@ def arrow_table(
             arrays[name] = pa.array(values, type=pa.string())
         elif spec is not None and spec.cell_format is not None:
             arrays[name] = pa.array(values, type=cell_format_arrow_type(spec))
+        elif name in derived:
+            # Original cells in, an exact integer type out: Arrow never infers it from a rounded mix.
+            try:
+                arrays[name] = generated_column(values)
+            except NotRepresentableError:
+                mismatch = True
         else:
             arrays[name] = values
+    if mismatch:
+        from decoy_engine._execution_error import ExecutionError
+
+        raise ExecutionError(
+            code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
+            message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
+        )
     return pa.table(arrays)
 
 

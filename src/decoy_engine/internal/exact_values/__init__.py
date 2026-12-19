@@ -1,5 +1,8 @@
 """Exact integer values for produced columns (EXACT-PRODUCED-INTS).
 
+The numeric model for derived values is in `_scalars`: `evaluator_scalar` (the one scalar entry),
+`parse_bound` and `clip_exact` (bounds), `float_edge` (the rounding-direction helper).
+
 Public surface: `CellColumn` collects cells a row loop produces and classifies them as they arrive, `produced_array` is the checked entry a producer assigns from, `column_array` is the positional assignment form of a column, `frame_values` builds one frame column from original cells without a float
 round trip, `exact_int_array` builds a nullable integer array from ints and None, and
 `inexact_object_cells` says whether an object column holds numbers no single Arrow type keeps.
@@ -11,6 +14,7 @@ from decoy_engine.internal.exact_values._frame import (
     CellColumn,
     column_array,
     frame_values,
+    generated_column,
     keep_width,
     produced_array,
 )
@@ -20,15 +24,40 @@ from decoy_engine.internal.exact_values._ints import (
     exact_int_array,
     inexact_object_cells,
 )
+from decoy_engine.internal.exact_values._scalars import (
+    BoundSyntaxError,
+    Float32Text,
+    Float64Text,
+    bounds_inverted,
+    clip_exact,
+    evaluator_scalar,
+    exact_bound,
+    float_edge,
+    parse_bound,
+    result_text,
+    strip_text,
+)
 
 __all__ = [
+    "BoundSyntaxError",
     "CellColumn",
+    "Float32Text",
+    "Float64Text",
     "IntRangeError",
     "NotRepresentableError",
+    "bounds_inverted",
+    "clip_exact",
     "column_array",
+    "evaluator_scalar",
+    "exact_bound",
     "exact_int_array",
+    "float_edge",
     "frame_values",
+    "generated_column",
     "inexact_object_cells",
     "keep_width",
+    "parse_bound",
     "produced_array",
+    "result_text",
+    "strip_text",
 ]

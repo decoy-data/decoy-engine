@@ -60,23 +60,6 @@ def test_at30_adding_a_redacted_bool_gives_an_integer(route: str) -> None:
     assert run_derived(c, True, derived("c + c"), route) == [2, None, 2]
 
 
-def test_at30_row_cells_gives_python_scalars_and_leaves_missing_cells_alone() -> None:
-    frame = pd.DataFrame(
-        {
-            "i": pd.array([5, None], dtype="Int64"),
-            "b": pd.array([True, None], dtype="boolean"),
-            "f": [1.5, float("nan")],
-        }
-    )
-    rows = list(_derived._row_cells(frame, ["i", "b", "f"]))
-    first, second = rows
-    assert type(first[0]) is int
-    assert type(first[1]) is bool
-    assert type(first[2]) is float
-    assert second[0] is pd.NA
-    assert second[1] is pd.NA
-
-
 # A job with no redaction must keep its exact ids and its column type
 
 
@@ -114,7 +97,7 @@ def test_at30_another_nullable_integer_dtype_keeps_its_type_through_an_identity(
     assert out["d"].tolist() == [7, 8]
 
 
-# NumPy scalars never reach the evaluator, the bounds or the functions: one conversion, in the row reader
+# NumPy scalars never reach the evaluator, the bounds or the functions: one conversion, `evaluator_scalar`
 
 
 def _cells(frame: pd.DataFrame, column: str) -> list[Any]:
@@ -155,18 +138,6 @@ def test_slice_takes_a_nullable_unsigned_index() -> None:
     assert out["d"].tolist() == ["bc", None, "c"]
 
 
-def test_no_numpy_scalar_leaves_the_row_reader() -> None:
-    frame = pd.DataFrame(
-        {
-            "u": pd.array([1, None], dtype="UInt64"),
-            "i": pd.array([1, None], dtype="Int32"),
-            "n": pd.Series([1, 2], dtype="int16"),
-        }
-    )
-    for row in _derived._row_cells(frame, ["u", "i", "n"]):
-        assert not any(isinstance(v, np.generic) for v in row)
-
-
 def test_an_integer_bound_above_2_pow_53_is_not_rounded_down() -> None:
     big = 2**63 + 1
     frame = pd.DataFrame({"c": pd.array([big], dtype="UInt64")})
@@ -201,9 +172,3 @@ def test_an_all_missing_bare_reference_keeps_the_source_integer_width(
 def test_a_float32_cell_keeps_its_text_rendering_in_concat() -> None:
     frame = pd.DataFrame({"c": pd.array([0.1], dtype="Float32")})
     assert _run_expression(frame, 'concat(c, "")')["d"].iloc[0] == "0.1"
-
-
-def test_a_numpy_float_cell_is_left_alone_by_the_row_reader() -> None:
-    frame = pd.DataFrame({"f": pd.array([0.1], dtype="Float32")})
-    (row,) = _derived._row_cells(frame, ["f"])
-    assert isinstance(row[0], np.float32)

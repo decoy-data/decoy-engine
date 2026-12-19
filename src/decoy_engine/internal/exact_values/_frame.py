@@ -20,10 +20,16 @@ from decoy_engine.internal.exact_values._ints import (
     IntRangeError,
     NotRepresentableError,
     float_exact,
+    inexact_object_cells,
     int_domain,
     missing_mask,
     nullable_int_array,
     object_cells,
+)
+from decoy_engine.internal.exact_values._scalars import (
+    Float32Text,
+    Float64Text,
+    strip_text,
 )
 
 
@@ -151,8 +157,18 @@ def _declared_series(
     return pd.Series(nullable_int_array(arr, mask, str(declared)), index=index, name=name)
 
 
-_INT, _FLOAT, _STR, _NONE, _OTHER = 1, 2, 4, 8, 16
-_KIND: dict[type, int] = {int: _INT, float: _FLOAT, str: _STR, type(None): _NONE}
+_INT, _FLOAT, _STR, _NONE, _OTHER, _F32, _WRAPPED = 1, 2, 4, 8, 16, 32, 64
+_KIND: dict[type, int] = {
+    int: _INT,
+    float: _FLOAT,
+    str: _STR,
+    type(None): _NONE,
+    # A render wrapper (or a container that can hold one) is stripped before any build.
+    Float32Text: _F32 | _WRAPPED,
+    Float64Text: _FLOAT | _WRAPPED,
+    list: _OTHER | _WRAPPED,
+    tuple: _OTHER | _WRAPPED,
+}
 
 
 class CellColumn:
@@ -163,6 +179,11 @@ class CellColumn:
     exact Python types `int`, `float`, `str` and `None` are classified (a bool or a NumPy scalar
     counts as other); `series()` then builds directly for an all-int, all-float or all-text
     column and hands every other mix to `frame_values`, which owns every range and exactness rule.
+
+    A `Float32Text` cell is a binary32 value widened to a double. A column whose cells are all
+    `Float32Text` is built at binary32 (exact, the width a null-free float32 column always had); a
+    column that also holds a missing or other cell is built from plain floats, as before. No
+    render wrapper reaches a built column.
     """
 
     def __init__(self) -> None:
@@ -175,6 +196,13 @@ class CellColumn:
 
     def series(self) -> pd.Series:
         cells, seen = self._cells, self._seen
+        if seen & _WRAPPED:
+            if seen & ~_WRAPPED == _F32:
+                return pd.Series(np.asarray(cells, dtype=np.float32), copy=False)
+            cells = [strip_text(c) for c in cells]
+            seen &= ~_WRAPPED
+            if seen & _F32:
+                seen = (seen & ~_F32) | _FLOAT
         if seen == _INT:
             return _integer_series(cells, None, None)
         if seen == _STR:
@@ -182,6 +210,30 @@ class CellColumn:
         if seen == _FLOAT:
             return pd.Series(np.asarray(cells, dtype=np.float64), copy=False)
         return frame_values(cells)
+
+
+def generated_column(cells: list[Any]) -> list[Any] | pa.Array:
+    """The generated cells of one derived column, ready for an Arrow table.
+
+    Integers become an exact `int64` array, or `uint64` past int64 (a nullable one when a cell is
+    missing), so the Arrow table never infers a type from them. Every other shape comes back
+    unchanged and keeps Arrow's own inference.
+
+    Raises:
+        NotRepresentableError: the integers fit neither `int64` nor `uint64` together, or an
+            integer beside a float is not exact as a float. Fixed text, no value.
+    """
+    kind = infer_dtype(cells, skipna=True)
+    if kind == "mixed-integer-float" and inexact_object_cells(cells):
+        raise NotRepresentableError(SafeText.const("integers and floats do not share one type"))
+    if kind != "integer":
+        return cells
+    arr = object_cells(cells)
+    mask = missing_mask(arr)
+    kept = arr[~mask]
+    domain = int_domain(int(min(kept)), int(max(kept)))
+    arrow_type = pa.uint64() if domain == "uint64" else pa.int64()
+    return pa.array([None if m else int(v) for v, m in zip(arr, mask, strict=True)], arrow_type)
 
 
 def keep_width(series: pd.Series, dtype: Any) -> pd.Series:

@@ -28,8 +28,10 @@ Null propagation modes:
                  runs.
 
 Bounds:
-  {min: float, max: float} clips numeric output after evaluation.
-  Non-numeric results (strings, booleans, None) are passed through unchanged;
+  {min, max} clips numeric output after evaluation. A bound is an int, a float, a Decimal or a
+  string holding one; `parse_bound` reads it once, at config time, and an integer bound stays
+  an exact int. `clip_exact` clips without rounding (see `internal/exact_values/_scalars.py`).
+  Non-numeric results (strings, booleans, None, Decimal) are passed through unchanged;
   bounds apply only when the expression evaluates to a real number (int or float
   that is not bool).
 
@@ -63,11 +65,20 @@ Error handling:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import CompiledExpression, column_refs, compile_expr, evaluate
+from decoy_engine.internal.exact_values import (
+    BoundSyntaxError,
+    NotRepresentableError,
+    bounds_inverted,
+    clip_exact,
+    evaluator_scalar,
+    parse_bound,
+)
 from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.plan._errors import PlanCompileError
 
@@ -99,7 +110,7 @@ class DerivedConfig:
 
     expression: str
     compiled: CompiledExpression
-    bounds: dict[str, int | float] | None
+    bounds: dict[str, int | float | Decimal] | None
     null_propagation: str
 
     @classmethod
@@ -138,7 +149,7 @@ class DerivedConfig:
         compiled = compile_expr(str(expr))
 
         bounds_raw = cfg.get("bounds")
-        bounds: dict[str, int | float] | None = None
+        bounds: dict[str, int | float | Decimal] | None = None
         if bounds_raw is not None:
             if not isinstance(bounds_raw, dict):
                 raise PlanCompileError(
@@ -150,19 +161,30 @@ class DerivedConfig:
                     ),
                 )
             bounds = {}
+            invalid_key: str | None = None
             for key in ("min", "max"):
                 val = bounds_raw.get(key)
-                if val is not None:
-                    # An integer bound stays a Python int: float() would round it above 2**53.
-                    bounds[key] = val if type(val) is int else float(val)
-            if "min" in bounds and "max" in bounds and bounds["min"] > bounds["max"]:
+                if val is None:
+                    continue
+                try:
+                    bounds[key] = parse_bound(val)
+                except BoundSyntaxError:
+                    invalid_key = key
+                    break
+            # Raised outside the handler: the bound never reaches the text or a chained error.
+            if invalid_key is not None:
+                raise PlanCompileError(
+                    code=reasons.plan.DERIVED_BOUNDS_INVALID,
+                    path="provider_config.bounds",
+                    message=f"'bounds.{invalid_key}' must be a number.",
+                )
+            if bounds_inverted(bounds.get("min"), bounds.get("max")):
                 raise PlanCompileError(
                     code=reasons.plan.DERIVED_BOUNDS_INVERTED,
                     path="provider_config.bounds",
                     message=(
-                        f"'bounds.min' ({bounds['min']}) must not exceed "
-                        f"'bounds.max' ({bounds['max']}). "
-                        f"Swap the values or remove one of them."
+                        "'bounds.min' must not exceed 'bounds.max'. "
+                        "Swap the values or remove one of them."
                     ),
                 )
 
@@ -216,32 +238,6 @@ def _coerce_context(
     return coerced
 
 
-def _apply_bounds(value: Any, bounds: dict[str, int | float] | None) -> Any:
-    """Clip *value* to [min, max] when bounds are configured.
-
-    Only applies to int or float values that are not bool (booleans are a
-    subtype of int in Python but are not numeric in the masking sense).
-    Non-numeric results pass through unchanged.
-    """
-    if bounds is None:
-        return value
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return value
-    # Compare in the value's own type: an int above 2**53 must not round through float.
-    result: int | float = value
-    if "min" in bounds and result < bounds["min"]:
-        result = bounds["min"]
-    if "max" in bounds and result > bounds["max"]:
-        result = bounds["max"]
-    # Preserve int type when the original was int and result is still whole.
-    if isinstance(value, int) and isinstance(result, float) and result == int(result):
-        return int(result)
-    # A float stays a float when an integer bound clips it.
-    if isinstance(value, float) and isinstance(result, int):
-        return float(result)
-    return result
-
-
 def apply_derived(
     config: DerivedConfig,
     row_context: dict[str, Any],
@@ -275,19 +271,21 @@ def apply_derived(
     col_refs = column_refs(config.compiled)
     reason: str | None = None
     try:
-        visible = {ref: row_context[ref] for ref in col_refs}
+        visible = {ref: evaluator_scalar(row_context[ref]) for ref in col_refs}
         ctx = _coerce_context(visible, col_refs, config.null_propagation)
         if ctx is None:
             # explicit_null mode: a referenced column was missing.
             return None
         result = evaluate(config.compiled, ctx)
+        if config.bounds is not None:
+            result = clip_exact(result, config.bounds.get("min"), config.bounds.get("max"))
     except Exception as exc:
         reason = failure_reason(exc)
     if reason is not None:
         raise ValueError(
             failure_text("derived expression", column=column, row_index=row_index, reason=reason)
         )
-    return _apply_bounds(result, config.bounds)
+    return result
 
 
 # Exact-type table: a subclass or an unlisted type gets the default word, and the
@@ -300,6 +298,7 @@ _FAILURE_REASONS: dict[type[BaseException], str] = {
     OverflowError: "an operand value is invalid",
     KeyError: "a referenced column is missing",
     ValidationError: "an argument is not supported",
+    NotRepresentableError: "no value of the result type lies in the bounds",
 }
 
 

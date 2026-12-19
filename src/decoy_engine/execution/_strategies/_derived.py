@@ -14,8 +14,8 @@ Config keys accepted via ``plan.provider_config``:
                            numeric output.
 
 Mask mode: derived evaluates the expression against exactly its compiled column
-references, read from the live per-table frame by real column name (plain tuples from
-`df[refs]`, never `itertuples()._asdict()`, whose namedtuple renames a non-identifier or
+references, read from the live per-table frame by real column name (tuples from
+`df[refs]`, converted to Python scalars by `apply_derived`; never `itertuples()._asdict()`, whose namedtuple renames a non-identifier or
 underscore-led column to `_<position>` and so let an expression read an undeclared column
 through a positional alias). A frame with duplicate column labels is refused with the
 shared `duplicate_source_field_names` refusal, a reference absent from the frame with
@@ -37,10 +37,8 @@ Validation timing:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -52,19 +50,6 @@ from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
-
-
-def _row_cells(df: pd.DataFrame, refs: list[str]) -> Iterator[tuple[Any, ...]]:
-    """One tuple of the referenced cells per row, as plain Python values.
-
-    The expression evaluator, the bounds and the functions are written for Python scalars, and
-    a NumPy integer would wrap or round where a Python one does not. So every NumPy integer or
-    boolean scalar (the cells of a nullable integer or boolean column) becomes its Python value
-    here, once. Float scalars stay as they are, so a float32 cell keeps its text rendering.
-    Missing cells pass through unchanged."""
-    frame = df[refs]
-    for row in frame.itertuples(index=False, name=None):
-        yield tuple(v.item() if isinstance(v, (np.integer, np.bool_)) else v for v in row)
 
 
 def _source_width(df: pd.DataFrame, refs: list[str], expression: str) -> Any:
@@ -122,7 +107,8 @@ class DerivedStrategyHandler:
         failure: str | None = None
         # A frame projected to zero columns iterates zero rows, so a constant expression
         # gets one empty tuple per row instead.
-        rows = _row_cells(df, refs) if refs else (() for _ in range(len(df)))
+        # The cells reach `apply_derived` as the frame holds them; it converts each to Python.
+        rows = df[refs].itertuples(index=False, name=None) if refs else (() for _ in range(len(df)))
         for row_idx, values in enumerate(rows):
             try:
                 out.append(
