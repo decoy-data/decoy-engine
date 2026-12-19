@@ -510,25 +510,21 @@ def table_to_pandas_exact_ints(
     types_mapper: _Mapper = exact_int_types_mapper,
     on_unconvertible: Callable[[str], NoReturn] | None = None,
 ) -> pd.DataFrame:
-    """`arrow_to_frame` with the named integer columns kept exact as nullable integer dtypes.
+    """`arrow_to_frame` with the named integers, and nested ones beside a null, kept exact.
 
-    Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
-    beyond 2**53. Other columns keep pyarrow's default (`exact_int_targets`). A column that does
-    not fit its dtype calls `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
+    Plain `to_pandas()` reads an integer column, or a list leaf, holding a null as float64, which
+    rounds values beyond 2**53. A column that does not fit its dtype calls
+    `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
+    refuse = on_unconvertible or on_unrepresentable
     for col in exact_int_targets(table, columns):
         series = arrow_to_series(
-            table.column(col),
-            on_unrepresentable=on_unconvertible or on_unrepresentable,
-            types_mapper=types_mapper,
-            name=col,
+            table.column(col), on_unrepresentable=refuse, types_mapper=types_mapper, name=col
         )
-        # `.array` carries no index, so the assignment is positional even when `df` has a
-        # non-default index.
-        df[col] = series.array
+        df[col] = series.array  # `.array` has no index: the assignment is positional
     for col in exact_nested_int_targets(table):
-        df[col] = exact_nested_cells(table.column(col))
+        df[col] = exact_nested_cells(table.column(col), arrow_to_series, refuse)
     return df
 
 

@@ -16,7 +16,7 @@ import pytest
 from decoy_engine.internal import pandas_compat
 from decoy_engine.internal.arrow_widening import exact_nested_int_targets
 from decoy_engine.internal.exact_values import exact_nested_cells
-from decoy_engine.internal.pandas_compat import table_to_pandas_exact_ints
+from decoy_engine.internal.pandas_compat import arrow_to_series, table_to_pandas_exact_ints
 
 BIG = 2**53 + 1
 U64_MAX = 2**64 - 1
@@ -30,6 +30,10 @@ def _refuse(_column: str | None) -> Any:
 
 def _read(table: pa.Table) -> Any:
     return table_to_pandas_exact_ints(table, [], on_unrepresentable=_refuse)
+
+
+def _cells(column: pa.Array | pa.ChunkedArray) -> Any:
+    return exact_nested_cells(column, arrow_to_series, _refuse)
 
 
 def _selected(column: pa.Array) -> list[str]:
@@ -137,39 +141,39 @@ class TestCells:
     def test_cells_keep_every_integer_exact(
         self, name: str, column: pa.Array, want: list[Any]
     ) -> None:
-        cells = exact_nested_cells(column)
+        cells = _cells(column)
         assert _py(list(cells)) == want, name
 
     def test_a_cell_with_a_null_leaf_is_an_object_array_of_python_ints(self) -> None:
-        cell = exact_nested_cells(pa.array([[1, None], [BIG]], LIST))[0]
+        cell = _cells(pa.array([[1, None], [BIG]], LIST))[0]
         assert cell.dtype == object
         assert [type(v) for v in cell] == [int, type(None)]
 
     def test_a_cell_with_no_null_keeps_the_integer_dtype(self) -> None:
-        cells = exact_nested_cells(pa.array([[1, None], [BIG]], LIST))
+        cells = _cells(pa.array([[1, None], [BIG]], LIST))
         assert cells[1].dtype == np.int64
         assert cells[1].tolist() == [BIG]
 
     def test_an_unsigned_cell_keeps_uint64(self) -> None:
-        cells = exact_nested_cells(pa.array([[U64_MAX, None], [U64_MAX]], pa.list_(pa.uint64())))
+        cells = _cells(pa.array([[U64_MAX, None], [U64_MAX]], pa.list_(pa.uint64())))
         assert cells[0].tolist() == [U64_MAX, None]
         assert cells[1].dtype == np.uint64
         assert cells[1].tolist() == [U64_MAX]
 
     def test_a_null_cell_is_none(self) -> None:
-        assert exact_nested_cells(pa.array([None, [1, None]], LIST))[0] is None
+        assert _cells(pa.array([None, [1, None]], LIST))[0] is None
 
     def test_a_sliced_array_reads_its_own_rows(self) -> None:
         whole = pa.array([[7, None], [1, None], [BIG]], LIST)
-        assert _py(list(exact_nested_cells(whole.slice(1)))) == [[1, None], [BIG]]
+        assert _py(list(_cells(whole.slice(1)))) == [[1, None], [BIG]]
 
     def test_a_chunked_array_reads_every_chunk(self) -> None:
         chunked = pa.chunked_array([pa.array([[1, None]], LIST), pa.array([[BIG]], LIST)])
-        assert _py(list(exact_nested_cells(chunked))) == [[1, None], [BIG]]
+        assert _py(list(_cells(chunked))) == [[1, None], [BIG]]
 
     def test_a_null_free_column_equals_the_pyarrow_default_cell_for_cell(self) -> None:
         column = pa.array([[1, 2], None, [BIG], []], LIST)
-        mine = exact_nested_cells(column)
+        mine = _cells(column)
         default = np.asarray(column.to_pandas(), dtype=object)
         assert len(mine) == len(default)
         for got, want in zip(mine, default, strict=True):
@@ -180,7 +184,7 @@ class TestCells:
             assert got.tolist() == want.tolist()
 
     def test_cells_are_writable_and_independent(self) -> None:
-        cells = exact_nested_cells(pa.array([[1, 2, None], [3, 4]], LIST))
+        cells = _cells(pa.array([[1, 2, None], [3, 4]], LIST))
         cells[1][0] = 99
         assert _py(list(cells)) == [[1, 2, None], [99, 4]]
 
@@ -212,7 +216,7 @@ class TestRead:
     def test_a_null_free_column_is_never_reread(self, monkeypatch: pytest.MonkeyPatch) -> None:
         calls: list[Any] = []
         monkeypatch.setattr(
-            pandas_compat, "exact_nested_cells", lambda col: calls.append(col) or None
+            pandas_compat, "exact_nested_cells", lambda col, *_a: calls.append(col) or None
         )
         _read(pa.table({"c": pa.array([[1, 2], [BIG]], LIST)}))
         assert calls == []
@@ -222,7 +226,7 @@ class TestRead:
     ) -> None:
         calls: list[Any] = []
         monkeypatch.setattr(
-            pandas_compat, "exact_nested_cells", lambda col: calls.append(col) or None
+            pandas_compat, "exact_nested_cells", lambda col, *_a: calls.append(col) or None
         )
         _read(pa.table({"c": pa.array([[1], None, [BIG]], LIST)}))
         assert calls == []
@@ -231,9 +235,9 @@ class TestRead:
         calls: list[Any] = []
         real = pandas_compat.exact_nested_cells
 
-        def spy(col: Any) -> Any:
+        def spy(col: Any, *rest: Any) -> Any:
             calls.append(col)
-            return real(col)
+            return real(col, *rest)
 
         monkeypatch.setattr(pandas_compat, "exact_nested_cells", spy)
         _read(pa.table({"c": pa.array([[1, None]], LIST), "d": pa.array([[1]], LIST)}))
