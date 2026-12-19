@@ -293,7 +293,6 @@ def run_sequential(
     order = compile_work_order(build_work_list(plan, registry), graph)
     ordered = list(order.ordered)
     exact = ExactOutputs()
-    run_state = WorkOrderRun(order, exact)
     node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
     nodes_by_table: dict[str, list[WorkNode]] = {}
     for node in ordered:
@@ -330,6 +329,7 @@ def run_sequential(
         source_snapshot_columns=group_anchor_cols,
         exact_outputs=exact,
     )
+    run_state = WorkOrderRun(order, exact, ctx.exact_int_sources)
 
     parent_map_cache: dict[_NodeKey, dict[_KeyTuple, _KeyTuple]] = {}
     # S2 (quarantine-aware FK resolution): errored_keys_cache mirrors
@@ -443,7 +443,6 @@ def run_sequential(
                                 key_error_rows=key_error_rows,
                                 errored_keys_cache=errored_keys_cache,
                                 run=run_state,
-                                exact_int_sources=ctx.exact_int_sources,
                             )
                         )
                     # S2 self-ref FK (round 3): drain + fold per node, BEFORE the

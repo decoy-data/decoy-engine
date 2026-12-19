@@ -54,8 +54,15 @@ class Selection:
 class WorkOrderRun:
     """Per-run state for one `WorkOrder`; created before the first dispatch."""
 
-    def __init__(self, order: WorkOrder, exact_outputs: ExactOutputs | None = None) -> None:
+    def __init__(
+        self,
+        order: WorkOrder,
+        exact_outputs: ExactOutputs | None = None,
+        exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] | None = None,
+    ) -> None:
         self.order = order
+        # The context's saved exact integers; `dispatch` drops what a node wrote from it.
+        self.exact_int_sources = exact_int_sources
         self.selection = Selection()
         self.exact_outputs = exact_outputs
         # (table, column) -> the backend that ran its node, from `dispatch` alone.
@@ -96,20 +103,18 @@ class WorkOrderRun:
         node: WorkNode,
         frames: dict[str, pd.DataFrame],
         *args: Any,
-        exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] | None = None,
         **kwargs: Any,
     ) -> list[QualityWarning]:
         """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection.
 
-        `exact_int_sources` is the context's saved exact integers; the columns the node wrote are
-        dropped from it here, the one commit point of every route, so no later node keys from a
-        source the frame no longer holds."""
+        The columns the node wrote are dropped from the saved exact integers here, the one commit
+        point of every route, so no later node keys from a source the frame no longer holds."""
         self.selection = Selection()
         with kernel_witness() as witness:
             warnings = self._call(call, node, frames, *args, **kwargs)
         self._note_backend(node, frames, witness.compiled)
-        if exact_int_sources:
-            self._release_written(node, exact_int_sources)
+        if self.exact_int_sources:
+            self._release_written(node, self.exact_int_sources)
         return warnings
 
     def _release_written(

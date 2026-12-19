@@ -100,8 +100,9 @@ def test_gated_partial_email_matches_main(run: Callable[..., pa.Table]) -> None:
 def test_bundle_key_follows_main_queue_order(run: Callable[..., pa.Table], tmp_path: Path) -> None:
     """F3 (characterization). A bundle keyed on `last_name` and a joint writer that sets every
     surname to `JOINT`. Main runs the bundle where the queue puts it, and the output below is what
-    main gives at `8ee461e0f` (captured with the same fixture on main). S2b row
-    `WRS-S2B-BUNDLE-KEY-EDGE` adds the edge that would change it."""
+    main gives at `8ee461e0f` (captured with the same fixture on main), except `first_name`: the
+    bundle now keys on its whole source tuple (MASK-VALUE-KEYED S3), so those draws were re-recorded.
+    S2b row `WRS-S2B-BUNDLE-KEY-EDGE` adds the edge that would change the queue order."""
     ref = ws.reference(tmp_path / "j.parquet", last_name=["JOINT"])
     seed_plan = ws.plan(
         [
@@ -123,7 +124,7 @@ def test_bundle_key_follows_main_queue_order(run: Callable[..., pa.Table], tmp_p
     assert out.column("last_name").to_pylist() == ["JOINT"] * N
     assert out.column("summary").to_pylist() == ["JOINT!"] * N
     assert out.column("email").to_pylist() == ["JOINT!@x.test"] * N
-    assert out.column("first_name").to_pylist() == ["Todd", "Stephen", "William", "James"]
+    assert out.column("first_name").to_pylist() == ["Bryce", "Timothy", "Sharon", "Jerry"]
 
 
 @pytest.mark.parametrize("entry", ["classify_job", "run_single", "run_sequential"], ids=lambda e: e)

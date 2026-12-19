@@ -252,7 +252,7 @@ class PandasExecutionAdapter:
             source_schemas={t: x.schema for t, x in sources.items()},
         )
 
-        run_state = WorkOrderRun(order, exact)
+        run_state = WorkOrderRun(order, exact, ctx.exact_int_sources)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
         for t, frame in frames.items():
             register_exact_int_sources(ctx, t, sources[t], frame, order)
@@ -303,7 +303,6 @@ class PandasExecutionAdapter:
                         key_error_rows=key_error_rows,
                         errored_keys_cache=errored_keys_cache,
                         run=run_state,
-                        exact_int_sources=ctx.exact_int_sources,
                     )
                 )
                 # Sprint 2 honesty pack (D7): drain the shared row_errors sink
