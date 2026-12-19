@@ -93,20 +93,20 @@ def _eval_clamped(df: pd.DataFrame, expression: str, *, label: str) -> object:
     return result
 
 
-class _ExpressionFailedError(Exception):
-    """Marker that an expression failed to evaluate. It carries nothing from the evaluator."""
+# Returned by `_eval_guarded` when the expression failed. A value, not an exception, so the
+# caller raises its coded refusal outside any handler and nothing from the evaluator follows it.
+_EVAL_FAILED = object()
 
 
 def _eval_guarded(df: pd.DataFrame, expression: str, *, label: str) -> object:
     """`_eval_clamped`, with any evaluator failure (other than a missing numexpr) turned into
-    the bare marker. The caller records the marker and raises its coded refusal after the
-    handler, so the evaluator's exception, which quotes the expression, is never a context."""
+    `_EVAL_FAILED`. The evaluator's exception quotes the expression, so it is dropped here."""
     try:
         return _eval_clamped(df, expression, label=label)
     except ImportError:
         raise
     except Exception:
-        raise _ExpressionFailedError from None
+        return _EVAL_FAILED
 
 
 # Reasons whose raise site holds a customer expression. An expression embeds literal data
@@ -261,7 +261,6 @@ def reject_config_references_stored_index(
 
 
 def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
-    failed = False
     try:
         # Q16 + Dennis C1 fix: pin engine to numexpr AND clamp the eval
         # scope to the DataFrame's columns. The local_dict/global_dict
@@ -273,11 +272,7 @@ def _apply_filter(df: pd.DataFrame, op: FilterOp) -> pd.DataFrame:
             code=reasons.runtime.NUMEXPR_REQUIRED,
             message=("transforms require numexpr; install it with: pip install numexpr"),
         ) from exc
-    except _ExpressionFailedError:
-        failed = True
-    if failed:
-        # Raised outside the handler so the evaluator's exception, which quotes the
-        # expression, is neither the cause nor the context.
+    if mask is _EVAL_FAILED:
         raise TransformError(code=reasons.runtime.FILTER_EXPRESSION_ERROR)
     # QA-10 F8 (2026-06-01): accept pandas nullable BooleanDtype too.
     # The pre-fix equality check `mask.dtype != bool` rejected
@@ -367,7 +362,6 @@ def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
                 "rename it or drop the existing column first."
             ),
         )
-    failed = False
     try:
         # Q16 + Dennis C1 fix: see _apply_filter for the full rationale.
         result = _eval_guarded(df, op.expression, label=f"derive {op.column!r}")
@@ -376,9 +370,7 @@ def _apply_derive(df: pd.DataFrame, op: DeriveOp) -> pd.DataFrame:
             code=reasons.runtime.NUMEXPR_REQUIRED,
             message=("transforms require numexpr; install it with: pip install numexpr"),
         ) from exc
-    except _ExpressionFailedError:
-        failed = True
-    if failed:
+    if result is _EVAL_FAILED:
         raise TransformError(code=reasons.runtime.DERIVE_EXPRESSION_ERROR, column=op.column)
     # Q21 fix: df.assign() avoids the df.copy() full materialization; pandas
     # internally shares column references for unmodified columns. At 1M rows
