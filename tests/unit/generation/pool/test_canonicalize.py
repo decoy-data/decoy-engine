@@ -181,7 +181,10 @@ class TestTextFastPath:
         class Text(str):
             pass
 
-        for text in ("", "7", "hello", "é", "é", "日本語"):
+        for text in ("", "7", "hello", "\u00e9", "e\u0301", "日本語"):
             assert (
                 faker_key_bytes(text) == _canonicalize_source(text) == faker_key_bytes(Text(text))
             )
+
+    def test_the_fast_path_normalizes_a_decomposed_accent(self) -> None:
+        assert faker_key_bytes("e\u0301") == faker_key_bytes("\u00e9") == b"\xc3\xa9"
