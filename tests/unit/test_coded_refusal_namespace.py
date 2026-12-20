@@ -52,7 +52,9 @@ def test_the_isolated_worker_result_file_carries_the_same_pair(
     monkeypatch.setattr(_isolated_worker, "run_pipeline", boom)
     payload = tmp_path / "payload.json"
     payload.write_text(
-        json.dumps({"config": {}, "sources": {}, "staging_output_dir": str(tmp_path), "kwargs": {}}),
+        json.dumps(
+            {"config": {}, "sources": {}, "staging_output_dir": str(tmp_path), "kwargs": {}}
+        ),
         encoding="utf-8",
     )
     assert _isolated_worker.main(["worker", str(payload)]) == 0
