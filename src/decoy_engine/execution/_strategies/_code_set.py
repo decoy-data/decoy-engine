@@ -76,6 +76,7 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
@@ -113,8 +114,8 @@ class CodeSetHandler:
     ``provider_config`` raises ``PlanCompileError`` (via ``CodeSetConfig.from_dict``)
     before any row is processed.
 
-    Gen mode uses per-row variation (row_index threaded into the RNG seed) so
-    the output column is not constant for a fixed job_seed.
+    Gen mode keys each value on its own bytes and the full mask key, so a value gets the
+    same code in every row, order, subset and table that shares the key, namespace and corpus.
     """
 
     name: str = "code_set"
@@ -215,31 +216,40 @@ class CodeSetHandler:
         na_mask = source.isna().to_numpy()
         out: list[object] = []
         masked_any = False
-        # Mask mode is a pure function of str(value), so repeats reuse the first
-        # answer. Gen mode depends on row_index and keeps one call per row.
-        use_memo = mode == "mask"
-        done: dict[str, str] = {}
-        failed: dict[str, str] = {}
+        # Both modes are pure functions of the value, so repeats reuse the first answer. The memo
+        # key is (text, value bytes): mask reads the text, gen the bytes, chapter_preserve both,
+        # and int 7 and the string "7" share a text but not their bytes. An exact str's bytes are
+        # a function of its text, so it keys on the text alone and a repeat costs one lookup.
+        done: dict[str | tuple[str, bytes], str] = {}
+        failed: dict[str | tuple[str, bytes], str] = {}
         memo_bytes = 0
-        memo_open = use_memo
+        memo_open = True
         for i, value in enumerate(source):
             if na_mask[i]:
                 out.append(None)
                 continue
-            key = str(value)
-            if use_memo and key in done:
+            key = (
+                value
+                if type(value) is str
+                else (str(value), faker_key_bytes(value, surrogatepass=True))
+            )
+            if key in done:
                 out.append(done[key])
                 masked_any = True
                 continue
-            reason = failed.get(key) if use_memo else None
+            reason = failed.get(key)
             if reason is None:
+                if isinstance(key, tuple):
+                    text, value_bytes = key
+                else:
+                    text, value_bytes = key, faker_key_bytes(key, surrogatepass=True)
                 try:
                     result = apply_code_set(
-                        key,
+                        text,
                         code_cfg,
                         mode=mode,
                         job_seed=ctx.mask_key,
-                        row_index=i,
+                        value_bytes=value_bytes,
                         namespace=plan.namespace,
                         corpus_record=corpus_record,
                     )
@@ -251,7 +261,7 @@ class CodeSetHandler:
                 # Check and insert share one `size`; once a cap is hit the memo
                 # stays closed so a later short key cannot sneak in.
                 if memo_open:
-                    size = sys.getsizeof(key)
+                    size = sys.getsizeof(text) + sys.getsizeof(value_bytes)
                     if (
                         len(done) + len(failed) < _MEMO_MAX_ENTRIES
                         and memo_bytes + size <= _MEMO_MAX_KEY_BYTES
@@ -263,12 +273,12 @@ class CodeSetHandler:
                         memo_bytes += size
                     else:
                         memo_open = False
-                # Drop the local name before the next str(value) is built. On a
-                # miss that frees the string unless the memo stored it. On a hit
-                # for a failed value the name is not deleted here; that string
-                # equals one `failed` already holds (and counted against the byte
-                # cap), so the transient copy adds at most one stored-size key.
-                del key
+                # Drop the local names before the next str(value) is built. On a miss
+                # that frees the text and bytes unless the memo stored them. On a hit
+                # for a failed value they are not deleted here; they equal a key `failed`
+                # already holds (and counted against the byte cap), so the transient copy
+                # adds at most one stored-size key.
+                del key, text, value_bytes
             if reason is not None:
                 # Sprint 2 honesty pack (D7): a per-value defect. Record it
                 # and keep the ORIGINAL value in the frame (trap T4); the

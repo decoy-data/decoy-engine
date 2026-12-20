@@ -154,3 +154,43 @@ def test_unsupported_mode_is_value_free(
     assert _CANARY not in str(exc)
     assert all(_CANARY not in repr(a) for a in exc.args)
     assert all(_CANARY not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("mode", ["mask", "gen"])
+def test_repeated_chapter_failures_are_value_free(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, mode: str
+) -> None:
+    """A canary that fails on an absent chapter, repeated so memo hits run: the row reasons, the
+    original value kept in the frame and the log records carry the code but never the value."""
+    cfg = {
+        "code_set": "ab",
+        "mode": mode,
+        "chapter_preserve": True,
+        "corpus_source": customer_corpus(tmp_path, ["A01", "A02"], ["A", "A"]),
+    }
+    ctx = _ctx()
+    df = pd.DataFrame({"c": pd.Series(["A01", _CANARY, _CANARY, "A02", _CANARY], dtype=object)})
+    with caplog.at_level(logging.DEBUG):
+        CodeSetHandler().run(df, "c", _plan(cfg), ctx)
+    assert [e.row_index for e in ctx.row_errors] == [1, 2, 4]
+    assert all(e.reason.endswith("(code_set_chapter_absent)") for e in ctx.row_errors)
+    assert all(_CANARY not in e.reason for e in ctx.row_errors)
+    assert all(_CANARY not in r.getMessage() for r in caplog.records)
+
+
+def test_gen_fatal_refusal_is_value_free(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Gen with no namespace is job-fatal before any value is read."""
+    import dataclasses
+
+    cfg = {
+        "code_set": "ab",
+        "mode": "gen",
+        "corpus_source": customer_corpus(tmp_path, ["A01", "A02"], ["A", "A"]),
+    }
+    plan = dataclasses.replace(_plan(cfg), namespace=None)
+    df = pd.DataFrame({"c": pd.Series([_CANARY], dtype=object)})
+    with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as info:
+        CodeSetHandler().run(df, "c", plan, _ctx())
+    _assert_value_free(info.value, caplog, "code_set_gen_requires_namespace")

@@ -21,6 +21,7 @@ import pytest
 
 from decoy_engine.execution._strategies import _code_set as csm
 from decoy_engine.execution._strategies._code_set import CodeSetHandler
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
@@ -177,16 +178,28 @@ class TestAt1Parity:
 
 
 @pytest.fixture
-def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def call_bytes() -> list[bytes | None]:
+    """The value_bytes of each scalar call, filled by the `calls` spy."""
+    return []
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch, call_bytes: list[bytes | None]) -> list[str]:
     seen: list[str] = []
     real = csm.apply_code_set
 
     def spy(value: str, *a: Any, **kw: Any) -> Any:
         seen.append(value)
+        call_bytes.append(kw.get("value_bytes"))
         return real(value, *a, **kw)
 
     monkeypatch.setattr(csm, "apply_code_set", spy)
     return seen
+
+
+def _size(text: str) -> int:
+    """The memo's charge for one text key: the text plus its source bytes."""
+    return sys.getsizeof(text) + sys.getsizeof(faker_key_bytes(text))
 
 
 class TestAt2CallCounts:
@@ -196,7 +209,8 @@ class TestAt2CallCounts:
         CodeSetHandler().run(
             pd.DataFrame({"c": pd.Series(vals, dtype=object)}), "c", plan, make_ctx()
         )
-        assert calls == ["I10", "E11.9", "1", "1.0"]
+        # int 1 and the string "1" share a text but not a key, so each makes its own call.
+        assert calls == ["I10", "E11.9", "1", "1", "1.0"]
 
     def test_zero_rows_and_all_missing_make_no_calls(self, calls: list[str]) -> None:
         plan = make_seed({"code_set": "icd10", "mode": "mask"})
@@ -206,15 +220,41 @@ class TestAt2CallCounts:
             )
         assert calls == []
 
-    def test_gen_mode_keeps_one_call_per_row(self, calls: list[str]) -> None:
+    def test_gen_mode_calls_once_per_distinct_value(self, calls: list[str]) -> None:
         plan = make_seed({"code_set": "icd10", "mode": "gen"})
         CodeSetHandler().run(
-            pd.DataFrame({"c": pd.Series(["I10", "I10", None, "I10"], dtype=object)}),
+            pd.DataFrame({"c": pd.Series(["I10", "I10", None, "E11.9", "I10"], dtype=object)}),
             "c",
             plan,
             make_ctx(),
         )
-        assert len(calls) == 3
+        assert calls == ["I10", "E11.9"]
+
+    @pytest.mark.parametrize("mode", ["mask", "gen"])
+    def test_memo_keys_on_text_and_bytes(
+        self, calls: list[str], call_bytes: list[bytes | None], mode: str
+    ) -> None:
+        plan = make_seed({"code_set": "icd10", "mode": mode})
+        vals = [7, "7", 7, "7", 7]
+        out_df, _ = CodeSetHandler().run(
+            pd.DataFrame({"c": pd.Series(vals, dtype=object)}), "c", plan, make_ctx()
+        )
+        assert calls == ["7", "7"]
+        assert call_bytes == [faker_key_bytes(7), faker_key_bytes("7")]
+        out = list(out_df["c"])
+        assert out[0] == out[2] == out[4]
+        assert out[1] == out[3]
+
+    @pytest.mark.parametrize("mode", ["mask", "gen"])
+    def test_lone_surrogate_object_delivers(self, mode: str) -> None:
+        from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
+
+        plan, ctx, value = make_seed({"code_set": "icd10", "mode": mode}), make_ctx(), "ab\ud800cd"
+        frame = pd.DataFrame({"c": pd.Series([value, "I10", value], dtype=object)})
+        out = list(CodeSetHandler().run(frame, "c", plan, ctx)[0]["c"])
+        cfg = CodeSetConfig.from_dict({"code_set": "icd10", "mode": mode})
+        direct = apply_code_set(value, cfg, mode=mode, job_seed=ctx.mask_key, namespace="cs")
+        assert ctx.row_errors == [] and out[0] == out[2] == direct != value
 
     def test_lone_surrogate_namespace_all_missing_succeeds(self, calls: list[str]) -> None:
         plan = make_seed({"code_set": "icd10", "mode": "mask"}, "\ud800")
@@ -353,7 +393,7 @@ class TestAt6Caps:
         self, plan: ColumnSeed, calls: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         a, b, c, d = self.A, self.B, self.C, self.D
-        monkeypatch.setattr(csm, "_MEMO_MAX_KEY_BYTES", sys.getsizeof(a) + sys.getsizeof(b))
+        monkeypatch.setattr(csm, "_MEMO_MAX_KEY_BYTES", _size(a) + _size(b))
         self._check(plan, [a, b, c, a, b, c, d, d], [a, b, c, c, d, d], calls)
 
     def test_both_caps_zero(
@@ -373,7 +413,7 @@ class TestAt6Caps:
         monkeypatch.setattr(
             csm,
             "_MEMO_MAX_KEY_BYTES",
-            sys.getsizeof(a) + sys.getsizeof(b) + sys.getsizeof(d),
+            _size(a) + _size(b) + _size(d),
         )
         self._check(plan, [a, b, big, d, d], [a, b, big, d, d], calls)
 
