@@ -245,8 +245,8 @@ def sampling_source(
             raise GenerationError(
                 code=reasons.runtime.EXACT_INT_NULL_MASK_MISMATCH,
                 message=(
-                    f"exact integer column {column!r} of table {table!r} does not line up with "
-                    "its source (dtype, row count or null positions differ); refusing to key "
-                    "from it."
+                    "an exact integer column does not line up with its source (dtype, row "
+                    "count or null positions differ); refusing to key from it. No table or "
+                    "column name is given."
                 ),
             )

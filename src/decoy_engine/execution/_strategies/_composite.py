@@ -106,13 +106,7 @@ class CompositeHandler:
         # member cannot change the key of the rows after it.
         missing = [c for c in node.columns if c not in df.columns]
         if missing:
-            raise ExecutionError(
-                code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
-                message=(
-                    f"composite {node.provider!r} group {node.columns} has member columns "
-                    f"{missing} that are not in the frame."
-                ),
-            )
+            raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
         order = _member_order(node, bundle_columns)
         members = [df[c] for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}

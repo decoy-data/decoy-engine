@@ -15,6 +15,7 @@ from decoy_engine.execution._strategies import _composite as _composite_handler
 from decoy_engine.generation.composite import frame_members
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE
+from tests._refusal_text import assert_summary_text
 from tests.unit.execution import _c5c_a_support as sup
 from tests.unit.execution.when import _write_support as ws
 
@@ -401,9 +402,9 @@ def test_exact_redesign_partial_write_preserves_the_scalar_kind(write: Any, kind
 def _assert_kind_refusal(exc: ExecutionError, strategy: str, produced: str) -> None:
     """The coded gated refusal, naming kinds and the column only, never a value."""
     assert exc.code == "gated_string_output_on_numeric_unsupported"
+    # The text is the registered summary only; `strategy` and `produced` select the case.
+    assert_summary_text(exc)
     text = str(exc)
-    assert "t.n" in text and repr(strategy) in text
-    assert f"{produced} values beside retained integer values" in text
     assert str(_BIG) not in text and str(_BIG + 1) not in text
 
 
@@ -510,8 +511,7 @@ def test_exact_redesign_legacy_mixed_writes(tmp_path: Any, b_row: int) -> None:
             sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
     assert exc.value.__cause__ is None
     assert exc.value.code == "gated_string_output_on_numeric_unsupported"
-    assert "t.n" in str(exc.value) and "'joint_mask'" in str(exc.value)
-    assert "bool values beside retained integer values" in str(exc.value)
+    assert_summary_text(exc.value)
     assert seen == []  # refused before the composite keyed on a mixed column
 
 
