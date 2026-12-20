@@ -67,6 +67,7 @@ from decoy_engine._error_base import raise_bare
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.determinism import derive, seed_bytes_to_int
 from decoy_engine.fileaccess import FileAccess, entry_point
+from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan import refusal_error
 from decoy_engine.reference_tables import ReferenceTable, load_table
 from decoy_engine.reference_tables._registry import JOINT_MASK_TABLES
@@ -338,7 +339,10 @@ def apply_joint_mask(
             raise ValueError("joint_mask: unsupported mode. Use 'mask' or 'gen'.")
 
         for col in config.columns:
-            result[col] = [r.get(col) for r in rows]
+            cells = CellColumn()
+            for r in rows:
+                cells.append(r.get(col))
+            result[col] = produced_array(cells)
 
         return result
     except BaseException:

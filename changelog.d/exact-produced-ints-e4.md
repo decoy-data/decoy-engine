@@ -1,0 +1,3 @@
+### Fixed (redact and joint_mask keep large integers beside a missing value, EXACT-PRODUCED-INTS E4, 2026-12-19)
+
+`redact` (a nested child, or the fallback for a column Arrow cannot read) and `joint_mask` wrote their results through a Python list, so pandas read an integer beside a missing value as `float64` and rounded anything above 2**53. Both now build the column from the original values: an integer column with a missing cell is `Int64` (or `UInt64` past the signed range), and a null-free one is `int64` or `uint64`. A `redact_with` integer outside int64 is still refused by the Arrow kernel before this step.
