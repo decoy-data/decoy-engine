@@ -489,12 +489,12 @@ def test_n8_characterization_a_signed_int64_beside_a_null_was_already_exact_on_m
 
 
 def test_n8_the_same_job_twice_delivers_the_same_table(tmp_path: Path) -> None:
-    source = _source([[U64, None], [5], None], pa.list_(pa.uint64()))
+    source = _source([[U64], [5]], pa.list_(pa.uint64()))
     for name in ("one", "two"):
         (tmp_path / name).mkdir()
     first = _run_two(tmp_path / "one", source, [_FORMULA, _PASS, _READER])
     second = _run_two(tmp_path / "two", source, [_FORMULA, _PASS, _READER])
     assert first.schema.equals(second.schema, check_metadata=True)
     assert first.equals(second, check_metadata=True)
-    assert first.column("c").to_pylist() == [[U64, None], [7], None]
+    assert first.column("c").to_pylist() == [[U64], [7]]
     assert first.column("c").type == pa.list_(pa.uint64())

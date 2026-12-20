@@ -105,7 +105,7 @@ def _items(value: object, arrow_type: pa.DataType) -> list[Any]:
             low, high = _bounds(leaf)
             if int(value.min()) < low or int(value.max()) > high:
                 raise _refusal("range")
-            return value.tolist()  # type: ignore[no-any-return]
+            return value.tolist()
         return list(value)
     if isinstance(value, (list, tuple)):
         return list(value)
