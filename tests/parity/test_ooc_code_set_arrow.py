@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _mask_group_c
 from decoy_engine.plan._errors import PlanCompileError
@@ -261,8 +262,10 @@ def test_the_kernel_refuses_a_source_the_gate_would_have_declined(name: str) -> 
             column="pay",
         )
     assert caught.value.code == "out_of_core_code_set_source_not_text"
-    assert "code_set column pay in table t is " in caught.value.message
-    assert "refused before any output is written" in caught.value.message
+    assert (
+        caught.value.message
+        == reasons.get("runtime", "out_of_core_code_set_source_not_text").summary
+    )
     assert "94310417" not in caught.value.message  # AT-12: the refuse text carries no cell value
     assert "(" not in caught.value.message.split(";")[0].replace("dictionary<", "")  # no tuple repr
 
