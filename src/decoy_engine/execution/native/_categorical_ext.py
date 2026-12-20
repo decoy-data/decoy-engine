@@ -25,12 +25,13 @@ fails HERE, coded and fail-closed, never as an uncoded exception.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
 import pyarrow as pa
 
-from decoy_engine import reasons
+from decoy_engine import _arrow_types, reasons
+from decoy_engine.contracts.value_keyed import gated_text_column
 from decoy_engine.execution._positional_keys import row_positions
 from decoy_engine.execution._strategies._categorical import _WEIGHTED_CDF_RES
 from decoy_engine.generation.pool import GenerationError
@@ -39,6 +40,34 @@ _POSITIONAL_SITE = "mask.categorical_nondeterministic"
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
+
+
+@overload
+def native_categorical(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+    mask_key: bytes | None,
+    namespace: str,
+    index_kernel: IndexDerivationKernel,
+    native_threads: int | None = None,
+    fixed_text: Literal[False] = False,
+) -> pa.Array: ...
+
+
+@overload
+def native_categorical(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+    mask_key: bytes | None,
+    namespace: str,
+    index_kernel: IndexDerivationKernel,
+    native_threads: int | None = None,
+    fixed_text: bool,
+) -> pa.Array | pa.ChunkedArray: ...
 
 
 def native_categorical(
@@ -50,7 +79,8 @@ def native_categorical(
     namespace: str,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None = None,
-) -> pa.Array:
+    fixed_text: bool = False,
+) -> pa.Array | pa.ChunkedArray:
     """Remap `array` onto `categories` via the compiled index kernel.
 
     `cdf is None` selects the uniform path (`pool_size = len(categories)`); a
@@ -63,6 +93,9 @@ def native_categorical(
     reconciles the whole column's null shape to the oracle's data-dependent type at
     final assembly (`_shadow_assembly.assemble_column`); the chunked route keeps
     `string` on every chunk (`_chunked_schema_rule`).
+
+    `fixed_text` is the gated call's width contract (`_select`); an ungated call keeps the
+    single array.
     """
     try:
         if mask_key is None:  # pragma: no cover - require_mask_key never returns None
@@ -79,7 +112,9 @@ def native_categorical(
             pool_size=pool_size,
             native_threads=native_threads,
         )
-        return _select(idx, col.is_valid(), col.is_valid(), categories, cdf, pool_size)
+        return _select(
+            idx, col.is_valid(), col.is_valid(), categories, cdf, pool_size, fixed_text=fixed_text
+        )
     except BaseException:
         del mask_key
         raise
@@ -92,7 +127,9 @@ def _select(
     categories: Sequence[str],
     cdf: Sequence[int] | None,
     pool_size: int,
-) -> pa.Array:
+    *,
+    fixed_text: bool = False,
+) -> pa.Array | pa.ChunkedArray:
     """Validate the kernel's indices and gather the categories.
 
     `input_valid` is the validity of what the kernel was handed (its null positions must
@@ -148,7 +185,57 @@ def _select(
     out = np.empty(n, dtype=object)
     out[keep] = categories_arr[cat_idx[keep]]
     out[~keep] = None
+    if fixed_text:
+        return _gathered_text(out, categories, cat_idx, keep)
     return pa.array(out, type=pa.string())
+
+
+def _gathered_text(
+    out: np.ndarray, categories: Sequence[str], cat_idx: np.ndarray, keep: np.ndarray
+) -> pa.Array | pa.ChunkedArray:
+    """The gathered labels of a gated call as `string`: one array when they fit 32-bit offsets,
+    else legal pieces cut at row boundaries.
+
+    The selected labels are not bounded by the narrow source they replace, so the gather is
+    judged here by its own size. A label past the limit by itself gets the same coded refusal as
+    a retained value (`gated_text_column`)."""
+    sizes = np.fromiter((len(c.encode("utf-8")) for c in categories), dtype=np.int64)
+    if int(sizes[cat_idx[keep]].sum()) <= _arrow_types._OFFSET_LIMIT:
+        return pa.array(out, type=pa.string())
+    pieces = gated_text_column(pa.array(out, type=pa.large_string()))
+    return pieces.chunk(0) if pieces.num_chunks == 1 else pieces
+
+
+@overload
+def native_categorical_positional(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    row_offset: int,
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+    mask_key: bytes | None,
+    namespace: str,
+    index_kernel: IndexDerivationKernel,
+    native_threads: int | None = None,
+    gate_positions: np.ndarray | None = None,
+    fixed_text: Literal[False] = False,
+) -> pa.Array: ...
+
+
+@overload
+def native_categorical_positional(
+    array: pa.Array | pa.ChunkedArray,
+    *,
+    row_offset: int,
+    categories: Sequence[str],
+    cdf: Sequence[int] | None,
+    mask_key: bytes | None,
+    namespace: str,
+    index_kernel: IndexDerivationKernel,
+    native_threads: int | None = None,
+    gate_positions: np.ndarray | None = None,
+    fixed_text: bool,
+) -> pa.Array | pa.ChunkedArray: ...
 
 
 def native_categorical_positional(
@@ -162,7 +249,8 @@ def native_categorical_positional(
     index_kernel: IndexDerivationKernel,
     native_threads: int | None = None,
     gate_positions: np.ndarray | None = None,
-) -> pa.Array:
+    fixed_text: bool = False,
+) -> pa.Array | pa.ChunkedArray:
     """Seeded non-deterministic selection, keyed by global row position.
 
     The draw for local row `i` is the kernel's positional PRF of `row_offset + i`, so it ignores
@@ -194,7 +282,13 @@ def native_categorical_positional(
         )
         # The position array has no nulls, so every index is valid; nulls return from the source.
         return _select(
-            idx, pa.array(np.ones(len(col), dtype=bool)), col.is_valid(), categories, cdf, pool_size
+            idx,
+            pa.array(np.ones(len(col), dtype=bool)),
+            col.is_valid(),
+            categories,
+            cdf,
+            pool_size,
+            fixed_text=fixed_text,
         )
     except BaseException:
         del mask_key
