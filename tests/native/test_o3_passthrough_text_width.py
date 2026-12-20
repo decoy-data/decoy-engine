@@ -24,7 +24,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import _arrow_types, reasons, run_mask_chunked, run_mask_pipeline_chunked
-from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
+from decoy_engine.execution import ParquetTransactionalSink, _pipeline_auto_chunk, run_pipeline
 from decoy_engine.execution import _chunked_output_sink as sink_mod
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_auto_chunk import join_dispatcher_chunks
@@ -38,6 +38,7 @@ from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._declared_schema import chunked_entry_kwargs, declare_rest
+from tests._refusal_text import assert_summary_only, record_calls
 from tests._routing_overrides import override_routing
 from tests.native._chunked_categorical_support import cat_col, make_config, passthrough
 from tests.native._chunked_entry_support import (
@@ -610,17 +611,24 @@ def test_o3f_auto_chunk_lazy_source_without_a_sink_narrows_when_nothing_promotes
     assert run.outputs["t"].column("p").to_pylist() == source.column("p").to_pylist()
 
 
-def test_o3f_join_widens_only_the_named_text_columns() -> None:
+def test_o3f_join_widens_only_the_named_text_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    mismatches = record_calls(monkeypatch, _pipeline_auto_chunk, "_mismatch")
     a = pa.table({"keep": pa.array(["x"], pa.string()), "other": pa.array(["x"], pa.string())})
     b = pa.table(
         {"keep": pa.array(["y"], pa.large_string()), "other": pa.array(["y"], pa.large_string())}
     )
     with pytest.raises(ExecutionError) as err:
         join_dispatcher_chunks([a, b], table=TABLE, text_columns=frozenset({"keep"}))
-    assert err.value.code == reasons.runtime.CHUNKED_SCHEMA_MISMATCH
-    assert "other" in str(err.value)
-    with pytest.raises(ExecutionError):
+    assert_summary_only(err.value, reasons.runtime.CHUNKED_SCHEMA_MISMATCH)
+    # The public text is the summary alone; the column that did not widen is the detail the join
+    # handed to the real refusal builder. `keep` was named, so it widened and is not blamed.
+    (refusal,) = mismatches
+    assert refusal["table"] == TABLE
+    assert "'other'" in refusal["detail"] and "'keep'" not in refusal["detail"]
+    with pytest.raises(ExecutionError) as unnamed:
         join_dispatcher_chunks([a, b], table=TABLE)
+    assert_summary_only(unnamed.value, reasons.runtime.CHUNKED_SCHEMA_MISMATCH)
+    assert "'keep'" in mismatches[-1]["detail"]
 
 
 # AT-O3a/O3f: the out-of-core mask narrows a `large_string` column no strategy touches.

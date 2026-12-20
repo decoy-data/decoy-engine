@@ -14,12 +14,13 @@ import pandas
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_mask_chunked
+from decoy_engine import _execution_error, reasons, run_mask_chunked
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, _pandas_adapter
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.profile import _walk
+from tests._refusal_text import assert_summary_only, record_calls
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -110,10 +111,13 @@ def test_both_routes_yield_equal_tables(
 @pytest.mark.parametrize("configured", [True, False], ids=["configured", "unconfigured"])
 @pytest.mark.parametrize("pos", [0, 2])
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
-def test_public_oracle_behavior_is_unchanged(shape: Shape, pos: int, configured: bool) -> None:
+def test_public_oracle_behavior_is_unchanged(
+    shape: Shape, pos: int, configured: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The documented exception: what the public oracle still refuses or alters. A refused shape
     raises a coded error, which names the table and column and carries no value or
     pandas text (it was the raw conversion error named by `shape.public`)."""
+    built = record_calls(monkeypatch, _execution_error, "_unrepresentable_refusal")
     config = config_for(configured=configured)
     chunks = stream(shape, pos)
     public = run_public if configured else run_public_below_gate
@@ -128,11 +132,11 @@ def test_public_oracle_behavior_is_unchanged(shape: Shape, pos: int, configured:
             if pos == 0
             else reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE
         )
-        assert err.code == expected, PINNED_UNDER
+        assert_summary_only(err, expected)
         assert err.column == "x", PINNED_UNDER
-        assert err.message.startswith(f"table {TABLE!r} column 'x' holds a value pandas cannot"), (
-            PINNED_UNDER
-        )
+        # The text is the code's summary; the refusal was built for this table and column.
+        site = built[-1]
+        assert (site["code"], site["table"], site["column"]) == (expected, TABLE, "x"), PINNED_UNDER
         # No cell, offset or Arrow/pandas wording: a message with a digit would quote a value.
         assert not any(ch.isdigit() for ch in err.message), PINNED_UNDER
         assert not any(w in str(err) for w in ("out of bounds", "Wrapping", "Invalid", "Casting"))

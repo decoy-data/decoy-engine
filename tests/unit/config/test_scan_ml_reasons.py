@@ -139,5 +139,10 @@ def test_a_code_registered_in_both_namespaces_keeps_the_family_record(
     from decoy_engine.execution._transforms import TransformError
     from decoy_engine.reason_adapter import reason_from_exception
 
-    record = reason_from_exception(TransformError(symbol))
+    # The code is registered in `plan` and `runtime`; each exact `ReasonCode` is an explicit tag
+    # and is kept, so the family's own (runtime) tag gives the family record.
+    own = reasons.ReasonCode(str.__str__(symbol), "runtime")
+    record = reason_from_exception(TransformError(own))
     assert (record.namespace, record.code) == ("runtime", str(symbol))
+    tagged = reason_from_exception(TransformError(symbol))
+    assert (tagged.namespace, tagged.code) == ("plan", str(symbol))

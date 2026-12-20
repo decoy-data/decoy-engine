@@ -24,11 +24,12 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import chunked_entry_kwargs
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     FORCE,
     FORCE_REASON,
@@ -391,13 +392,25 @@ def test_e3_guard_accepts_large_string_targets_and_references(typ: pa.DataType) 
     _guard("c", "keep").check_schema(schema, table=TABLE)
 
 
-def test_e3_guard_still_refuses_an_int64_reference_with_the_same_code_and_text() -> None:
+def test_e3_guard_still_refuses_an_int64_reference_with_the_same_code_and_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution._chunked_when_guard import WhenViolation
+
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     schema = pa.schema([("c", pa.string()), ("keep", pa.int64())])
+    guard = _guard("c", "keep")
+    # The guard names the column, the reference and its type as a structured finding.
+    assert guard.violation(schema) == WhenViolation("c", CAT_WHEN_CODE, "keep", pa.int64())
     with pytest.raises(PlanCompileError) as info:
-        _guard("c", "keep").check_schema(schema, table=TABLE, chunk_index=2)
-    assert info.value.code == CAT_WHEN_CODE
-    assert "chunk 2 has 'keep' typed int64" in str(info.value)
-    assert "is a string; chunk" in str(info.value)
+        guard.check_schema(schema, table=TABLE, chunk_index=2)
+    assert_summary_only(
+        info.value, reasons.plan.CHUNKED_CATEGORICAL_NONDETERMINISTIC_WHEN_NOT_SUPPORTED
+    )
+    assert info.value.path == f"tables.{TABLE}.columns"
+    # The chunk is only in the text the raise site gave the constructor; the public text is the
+    # summary alone.
+    assert "chunk 2 has 'keep' typed int64" in ctor_args_of(built, info.value)["message"]
 
 
 # ---------------------------------------------------------------------------

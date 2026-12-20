@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from tests._declared_schema import declare_rest
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.acceptance._f06_support import (
     INT64,
     ISO_DATE,
@@ -283,18 +284,21 @@ def test_parse_quarantine_on_a_parent_key_matches_across_fk_routes_under_fail(
 
 @pytest.mark.parametrize("orphan_policy", ["remap", "preserve", "warn"])
 def test_parse_quarantine_on_a_parent_key_is_refused_unless_orphans_fail(
-    tmp_path: Path, orphan_policy: str
+    tmp_path: Path, orphan_policy: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from decoy_engine import reasons
     from decoy_engine.execution._errors import DeclaredCastRouteError
 
+    built = record_calls(monkeypatch, DeclaredCastRouteError, "__init__")
     with pytest.raises(DeclaredCastRouteError) as exc:
         run(
             _fk_parent_quarantine_cfg(tmp_path, orphan_policy),
             _fk_sources(),
             quarantine_runtime=_runtime(tmp_path / "q"),
         )
-    assert str(exc.value.code) == "declared_cast_route_unsupported"
-    assert "pre_mask_parent_row_quarantine" in str(exc.value)
+    assert_summary_only(exc.value, reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED)
+    # The capability is the raise site's argument; the public text is the summary alone.
+    assert "pre_mask_parent_row_quarantine" in ctor_args_of(built, exc.value)["message"]
 
 
 def test_sequential_child_keys_join_the_parent_after_both_are_typed(tmp_path: Path) -> None:
