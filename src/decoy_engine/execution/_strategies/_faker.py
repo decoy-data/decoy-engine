@@ -90,6 +90,17 @@ def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
 
 
+def _gathered_integers(pool: ValuePool, idx: np.ndarray[Any, Any]) -> Any | None:
+    """The picks at `idx` as one exact integer array, or None when the pool is not all integers.
+
+    The pool is classified once (it is small next to the column), so the gather is a typed take
+    and no per-row classification runs: a column of a million picks costs one fancy index."""
+    typed = frame_values(pool.values.tolist())
+    if typed.dtype.kind not in "iu":
+        return None
+    return typed.to_numpy()[idx]
+
+
 def _pool_column(cells: Any, na_mask: np.ndarray[Any, Any] | None = None) -> Any:
     """The array to assign for picked pool values, with None where the source was missing.
 
@@ -238,8 +249,13 @@ class FakerStrategyHandler:
                 site="mask.faker_nondeterministic",
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
-            chosen = pool.values[idx]
-            df[column] = _pool_column(chosen, na_mask)
+            gathered = _gathered_integers(pool, idx)
+            if gathered is None:
+                df[column] = _pool_column(pool.values[idx], na_mask)
+            elif na_mask.any():
+                df[column] = pd.arrays.IntegerArray(gathered, na_mask)
+            else:
+                df[column] = gathered
             return df, []
 
         # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
