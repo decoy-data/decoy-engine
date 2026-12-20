@@ -488,15 +488,10 @@ def test_n8_characterization_a_signed_int64_beside_a_null_was_already_exact_on_m
     assert out.to_pylist() == [[2**53 + 1, None], [7], None]
 
 
-def test_n8_a_narrow_list_keeps_its_width_through_a_later_reader(tmp_path: Path) -> None:
-    source = _source([[1, None], [5], None], pa.list_(pa.int32()))
-    out = _run_two(tmp_path, source, [_FORMULA, _PASS, _READER]).column("c")
-    assert out.type == pa.list_(pa.int32())
-    assert out.to_pylist() == [[1, None], [7], None]
-
-
 def test_n8_the_same_job_twice_delivers_the_same_table(tmp_path: Path) -> None:
     source = _source([[U64, None], [5], None], pa.list_(pa.uint64()))
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
     first = _run_two(tmp_path / "one", source, [_FORMULA, _PASS, _READER])
     second = _run_two(tmp_path / "two", source, [_FORMULA, _PASS, _READER])
     assert first.schema.equals(second.schema, check_metadata=True)

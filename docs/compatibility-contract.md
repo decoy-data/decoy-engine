@@ -2129,6 +2129,17 @@ entries for shuffle over a nullable nested integer column are removed, because t
 matches the source. Pre-GA, this is the dated entry for these output-type changes. No golden
 baseline or artifact shape changes.
 
+**A read keeps the proven type of a gated nested write (EXACT-PRODUCED-INTS E3, 2026-12-20).** A
+gated write of a list, struct-in-list, `large_list`, `fixed_size_list` or list-of-lists integer column
+proves the column's Arrow type. A later node that only reads the column used to drop the proof, so the
+job refused with `masked_output_not_convertible` (an unsigned value above the signed range beside a
+null) or delivered the wider inferred type (`list<int32>` came out as `list<int64>`). The output now
+keeps the proven type and takes every value from the final frame. A cell that is a float, a bool, an
+integer outside the proven width, of the wrong fixed length, or a struct with a key the type does not
+name is refused with the same reason, naming the column and no value. Maps, list views, dictionaries
+and structs with a non-integer field are unchanged. Pre-GA, this is the dated entry for this
+output-type change. No golden baseline, artifact shape, plan hash or reason code changes.
+
 **Refusal record names its counts (MEMLIMIT-REFUSE M5e, 2026-12-18).** The reason record of
 `runtime/fk_sequential_capacity_exceeded` now carries the three counts `lower_bound_bytes`,
 `budget_bytes` and `host_limit_bytes` and reports phase `resolve` (it reported `unknown`), so a
