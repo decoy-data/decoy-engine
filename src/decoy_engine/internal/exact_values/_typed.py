@@ -36,10 +36,21 @@ from decoy_engine.internal.exact_values._ints import NotRepresentableError, miss
 _BUILD_FAILURES: Final = (pa.ArrowException, TypeError, ValueError, OverflowError)
 
 
+# One literal text per reason, so no text is built at run time (F31 literal-only rule).
+_REFUSALS: Final = {
+    "kind": SafeText.const("cells do not fit the proven integer type (kind)"),
+    "range": SafeText.const("cells do not fit the proven integer type (range)"),
+    "null": SafeText.const("cells do not fit the proven integer type (null)"),
+    "shape": SafeText.const("cells do not fit the proven integer type (shape)"),
+    "field": SafeText.const("cells do not fit the proven integer type (field)"),
+    "length": SafeText.const("cells do not fit the proven integer type (length)"),
+    "type": SafeText.const("cells do not fit the proven integer type (type)"),
+    "build": SafeText.const("cells do not fit the proven integer type (build)"),
+}
+
+
 def _refusal(what: str) -> NotRepresentableError:
-    return NotRepresentableError(
-        SafeText.const(f"cells do not fit the proven integer type ({what})")
-    )
+    return NotRepresentableError(_REFUSALS[what])
 
 
 def keeps_proven_type(arrow_type: pa.DataType) -> bool:
