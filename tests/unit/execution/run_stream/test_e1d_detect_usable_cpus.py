@@ -52,10 +52,12 @@ def _cores(root: Path, affinity: int = 8) -> int:
     return detect_usable_cpus(fs_root=root, affinity=affinity)
 
 
-def _refused(tmp_path: Path, match: str = "cpu_limit_unreadable") -> None:
-    with pytest.raises(ExecutionError, match=match) as raised:
+def _refused(tmp_path: Path) -> None:
+    with pytest.raises(ExecutionError) as raised:
         _cores(tmp_path)
     assert raised.value.code == reasons.runtime.CPU_DETECTION_FAILED
+    assert raised.value.code.namespace == "runtime"
+    assert str(raised.value) == reasons.catalog_summary("runtime", "cpu_detection_failed")
     assert raised.value.__cause__ is None
 
 
@@ -143,7 +145,7 @@ def test_v2_other_malformed_forms_are_a_coded_error(tmp_path: Path, content: str
 def test_v2_present_but_unreadable_file_is_a_coded_error(tmp_path: Path) -> None:
     _v2(tmp_path, "/a/b", {"sys/fs/cgroup/a/b/cpu.max": "max 100000\n"})
     (tmp_path / "sys/fs/cgroup/a/cpu.max").mkdir(parents=True)  # present, not readable as text
-    _refused(tmp_path, r"cpu_limit_unreadable \(path=")
+    _refused(tmp_path)
 
 
 def test_v2_level_without_the_file_is_skipped(tmp_path: Path) -> None:
