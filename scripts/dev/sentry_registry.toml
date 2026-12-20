@@ -12,9 +12,9 @@
 # Its keys are guards: dropping one needs an `approved_growth` row, and retiring the id needs a
 # `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
 # An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
-# same key twice fails, and rewording a row that is on the base is not fresh. To approve a later
-# raise of the same key, first merge a PR that removes the spent row, then add the new row in the
-# PR that changes the bound.
+# same key twice fails. A row on the base with its decision text unchanged is not fresh; to
+# approve a later raise of the same key, replace the row's decision with the new owner decision
+# in the PR that changes the bound (decided 2026-12-20).
 
 [[sentry]]
 id = "f29-reason-baseline"
@@ -444,7 +444,7 @@ approved_growth = [
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-25 standing rule (ratchet change from a planned fix is tech), applied by tech 2026-12-19: floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls; earlier owner 2026-12-05 144 to 142 for G7-2" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier owner 2026-12-05 144 to 142 for G7-2" },
 ]
 
 [[sentry]]
