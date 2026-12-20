@@ -324,8 +324,9 @@ def test_failed_cpu_detection_surfaces_without_a_thread_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(_duckdb, "detect_usable_cpus", _detection_fails)
-    with pytest.raises(ExecutionError, match="cpu_limit_unreadable"):
+    with pytest.raises(ExecutionError) as info:
         _duckdb._threads_for_memory_limit("4096MB")
+    assert info.value.code == "cpu_detection_failed"
 
 
 def test_cgroup_membership_parsing_has_one_owner() -> None:

@@ -153,13 +153,14 @@ class TestPassthroughCases:
         # unmasked. Pre-fix this returned the column unchanged with no error.
         df = pd.DataFrame({"data": [json.dumps({"x": 1, "y": 2})]})
         handler = NestedStrategyHandler()
-        with pytest.raises(StrategyError, match="nested_target_matched_nothing"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(),
                 "data",
                 _seed({"target": "$.nonexistent", "strategy": "redact"}),
                 _FakeCtx(),
             )
+        assert info.value.code == "nested_target_matched_nothing"
 
     def test_nested_sparse_path_some_cells_match_is_valid(self):
         # A genuine sparse path (SOME cells carry the target, some do not) stays
@@ -630,10 +631,11 @@ class TestArraySelectorOnObjectFailsClosed:
         )
         df = pd.DataFrame({"data": [cell]})
         handler = NestedStrategyHandler()
-        with pytest.raises(StrategyError, match="nested_target_unwritable_container"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(), "data", _seed({"target": target, "strategy": "redact"}), _FakeCtx()
             )
+        assert info.value.code == "nested_target_unwritable_container"
         # The raw SSN must not have been emitted anywhere (fail closed before write).
         assert "123-45-6789" in cell  # sanity: the source did contain it
 

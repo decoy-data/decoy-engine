@@ -339,7 +339,7 @@ class TestBucketPerturbIntegration:
             provider_config=(("bucket", "month"), ("date_format", "%Y-%m-%d")),
         )
         plan = _plan("d", seed)
-        with pytest.raises(StrategyError, match="namespace") as exc:
+        with pytest.raises(StrategyError) as exc:
             PandasExecutionAdapter().run_single(
                 plan,
                 src,

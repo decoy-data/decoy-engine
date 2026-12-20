@@ -84,12 +84,14 @@ class TestCdfBuilder:
         assert cdf[2] == _WEIGHTED_CDF_RES
 
     def test_negative_weight_raises(self):
-        with pytest.raises(StrategyError, match="negative"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([1.0, -0.5, 1.0])
+        assert info.value.code == "categorical_weights_negative"
 
     def test_all_zero_weights_raises(self):
-        with pytest.raises(StrategyError, match="nonpositive"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([0.0, 0.0, 0.0])
+        assert info.value.code == "categorical_weights_nonpositive"
 
     def test_weight_below_resolution_raises(self):
         """QA-3 F9 (2026-05-31): a weight that does not move the CDF
@@ -151,7 +153,7 @@ class TestWeightedDeterministic:
     def test_weights_must_match_length(self):
         df = pd.DataFrame({"col": ["a"]})
         handler = CategoricalStrategyHandler()
-        with pytest.raises(StrategyError, match="weights_shape"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(),
                 "col",
@@ -161,6 +163,7 @@ class TestWeightedDeterministic:
                 ),
                 _Ctx(),
             )
+        assert info.value.code == "categorical_weights_shape"
 
     def test_deterministic_weighted_round_trip(self):
         """Same value + same weights => same category."""
@@ -256,7 +259,7 @@ class TestWeightedRandom:
     def test_non_deterministic_weights_nonpositive_raises(self):
         df = pd.DataFrame({"col": ["a"]})
         handler = CategoricalStrategyHandler()
-        with pytest.raises(StrategyError, match="nonpositive"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(),
                 "col",
@@ -266,6 +269,7 @@ class TestWeightedRandom:
                 ),
                 _Ctx(),
             )
+        assert info.value.code == "categorical_weights_nonpositive"
 
 
 # ── Nulls ─────────────────────────────────────────────────────────
