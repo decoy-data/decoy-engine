@@ -23,6 +23,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError, _chunked
 from tests.unit.execution import _auto_chunk_matrix as matrix
 from tests.unit.execution import _auto_chunk_strategies as strategies
@@ -359,7 +360,9 @@ def test_join_rejects_an_empty_chunk_list_without_an_index_error() -> None:
     with pytest.raises(ExecutionError) as empty:
         _join()([], table="accounts")
     assert empty.value.code == "chunked_schema_mismatch"
-    assert "accounts" in str(empty.value)
+    assert str(empty.value) == str(
+        reasons.safe_reason_summary(empty.value.code.namespace, empty.value.code)
+    )
 
 
 def test_join_differs_from_concat_masked_chunks_on_a_nonnullable_field() -> None:

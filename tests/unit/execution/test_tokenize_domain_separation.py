@@ -175,9 +175,9 @@ def test_refusal_text_is_the_registered_message_and_names_nothing(vault: Any, co
         _run(pd.DataFrame({"pan": [secret_value]}), namespace="pan_ns_canary", vault=vault())
     text = str(exc.value)
     assert exc.value.code == code
-    assert text == f"[{code}] strategy='tokenize': {_registered(code)}"
+    assert text == _registered(code)
     for leaked in (secret_value, "pan_ns_canary", "tiny", "pan"):
-        assert leaked not in text.split(": ", 1)[1]
+        assert leaked not in text
     assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 

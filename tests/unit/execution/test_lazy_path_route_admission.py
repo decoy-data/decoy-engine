@@ -35,6 +35,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest, file_schemas
@@ -263,9 +264,9 @@ def test_lazy_parquet_ineligible_rejects_before_loader_is_called(tmp_path: Path)
             full_frame_reject_rows=10,  # 40-row fixture stands in for a huge FK job
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-    assert f"{_N:,}" in exc.value.message
-    assert "(exact count)" in exc.value.message
-    assert "sequential: generate_plus_mask" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
     loader.assert_not_called()
 
 
@@ -312,9 +313,9 @@ def test_lazy_csv_ineligible_rejects_with_estimated_code(tmp_path: Path) -> None
             full_frame_reject_rows=5,  # CSV byte-estimate (~40) lands above this
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected_estimated"
-    assert "(estimated count)" in exc.value.message
-    assert "Parquet" in exc.value.message
-    assert "execution_mode" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
     loader.assert_not_called()
 
 
@@ -421,8 +422,10 @@ def test_h1_mixed_residency_large_lazy_child_not_hidden_by_small_resident_parent
             full_frame_reject_rows=50,  # 40 (parent) < 50 <= 100 (child)
         )
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-    # Rejected on the CHILD's 100 rows, not the resident parent's 40.
-    assert f"{_CHILD_BIG:,}" in exc.value.message
+    # The row count that decided it is not in the text; the pre-read reject is the check.
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
     loader.assert_not_called()
 
 

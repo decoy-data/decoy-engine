@@ -23,6 +23,7 @@ import math
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.detection.detectors import Span
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._ner_config import (
@@ -143,7 +144,9 @@ class TestSharedVersionGuard:
         with pytest.raises(StrategyError) as exc:
             text_redact_array(values, plan=seed, column="notes")
         assert exc.value.code == "ner_model_version_mismatch"
-        assert "notes" in exc.value.message
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_version_match_does_not_fire(self, monkeypatch) -> None:
         monkeypatch.setattr(
