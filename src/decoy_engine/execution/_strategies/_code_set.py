@@ -218,24 +218,31 @@ class CodeSetHandler:
         masked_any = False
         # Both modes are pure functions of the value, so repeats reuse the first answer. The memo
         # key is (text, value bytes): mask reads the text, gen the bytes, chapter_preserve both,
-        # and int 7 and the string "7" share a text but not their bytes.
-        done: dict[tuple[str, bytes], str] = {}
-        failed: dict[tuple[str, bytes], str] = {}
+        # and int 7 and the string "7" share a text but not their bytes. An exact str's bytes are
+        # a function of its text, so it keys on the text alone and a repeat costs one lookup.
+        done: dict[str | tuple[str, bytes], str] = {}
+        failed: dict[str | tuple[str, bytes], str] = {}
         memo_bytes = 0
         memo_open = True
         for i, value in enumerate(source):
             if na_mask[i]:
                 out.append(None)
                 continue
-            text = str(value)
-            value_bytes = faker_key_bytes(value, surrogatepass=True)
-            key = (text, value_bytes)
+            key = (
+                value
+                if type(value) is str
+                else (str(value), faker_key_bytes(value, surrogatepass=True))
+            )
             if key in done:
                 out.append(done[key])
                 masked_any = True
                 continue
             reason = failed.get(key)
             if reason is None:
+                if isinstance(key, tuple):
+                    text, value_bytes = key
+                else:
+                    text, value_bytes = key, faker_key_bytes(key, surrogatepass=True)
                 try:
                     result = apply_code_set(
                         text,
