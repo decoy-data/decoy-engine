@@ -254,6 +254,8 @@ class _FunctionScan:
     def scan(
         self, fn: ast.FunctionDef | ast.AsyncFunctionDef, qual: str, outer: dict[str, str]
     ) -> None:
+        if _is_overload_stub(fn):
+            return
         tracked: dict[str, str] = {}
         args = fn.args
         for arg in [
@@ -358,6 +360,15 @@ def _unpack(target: ast.expr, value: ast.expr) -> Iterator[tuple[ast.Name, ast.e
         for i, elt in enumerate(target.elts):
             inner = values[i] if values is not None and i < len(values) else value
             yield from _unpack(elt.value if isinstance(elt, ast.Starred) else elt, inner)
+
+
+def _is_overload_stub(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """A typing @overload declares a signature with no body, so it binds no material."""
+    return any(
+        (isinstance(d, ast.Name) and d.id == "overload")
+        or (isinstance(d, ast.Attribute) and d.attr == "overload")
+        for d in fn.decorator_list
+    )
 
 
 def _child_functions(fn: ast.AST) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:

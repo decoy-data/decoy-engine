@@ -17,6 +17,7 @@ from secret_material_census import (
     _call_name,
     _dotted,
     _is_env_read,
+    _is_overload_stub,
     _own_nodes,
     _passes_secret_role,
 )
@@ -255,6 +256,8 @@ def _scope_children(node: ast.AST) -> Iterator[ast.AST]:
     stack = list(ast.iter_child_nodes(node))
     while stack:
         child = stack.pop(0)
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_overload_stub(child):
+            continue
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             yield child
         else:

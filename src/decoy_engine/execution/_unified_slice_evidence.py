@@ -27,6 +27,7 @@ from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution import _unified_slice_admission as _admission
 from decoy_engine.execution._operator_registry import OPERATORS, is_label_typed, record_observed
+from decoy_engine.execution._strategies import finalize_gated_text
 from decoy_engine.execution._unified_slice import UnifiedSliceInvariantError
 from decoy_engine.execution.native._operator_params import FakerParams
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
@@ -229,6 +230,9 @@ def reconstruct_source_shaped_output(
             _write_back_when(frame, column, masked_col, _when_mask_of(node, when_selected))
             if column in label_typed and frame[column].isna().all():
                 frame[column] = _label_typed_nulls(len(frame), label_typed[column])
+            elif column in label_typed and pa.types.is_string(label_typed[column]):
+                # The gate's last word on text labels, from the one owner the oracle also calls.
+                finalize_gated_text(frame, column)
             continue
         if column in label_typed and masked_col.null_count == len(masked_col):
             frame[column] = _label_typed_nulls(len(frame), label_typed[column])
