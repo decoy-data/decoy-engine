@@ -327,13 +327,37 @@ class TestKindOwner:
         if not hasattr(pa, "list_view"):
             pytest.skip("list views arrive in pyarrow 16")
         inner = pa.list_view(pa.int64())
-        struct = pa.array(
-            [{"v": [1]}, {"v": [2, 3]}, None, {"v": [4]}], pa.struct([("v", inner)])
+        # The inner views are sliced too (nonzero offset), so the depth test needs the rebuild.
+        struct = pa.StructArray.from_arrays(
+            [pa.array([[0], [1], [2, 3], None, [4]], inner).slice(1, 4)], ["v"]
         ).slice(1, 2)
-        nested = pa.array([[[1]], [[2, 3], [4]], None], pa.list_(inner)).slice(1, 2)
+        nested = pa.ListArray.from_arrays(
+            pa.array([0, 1, 3, 3], pa.int32()),
+            pa.array([[0], [1], [2, 3], [4]], inner).slice(1, 3),
+        ).slice(1, 2)
         frame = _read(pa.table({"s": struct, "n": nested}))
-        assert _py(frame["s"].tolist()) == [{"v": [2, 3]}, None]
-        assert _py(frame["n"].tolist()) == [[[2, 3], [4]], None]
+        assert _py(frame["s"].tolist()) == [{"v": [2, 3]}, {"v": None}]
+        assert _py(frame["n"].tolist()) == [[[2, 3], [4]], []]
+
+    def test_a_null_row_over_hidden_values_leaves_its_neighbours_exact(self) -> None:
+        if not hasattr(pa, "list_view"):
+            pytest.skip("list views arrive in pyarrow 16")
+        inner = pa.list_view(pa.int64())
+        leaf = pa.array([[1], [2], [3], [4]], inner)
+        offsets = pa.array([0, 1, 3, 4], pa.int32())
+        mask = pa.array([False, True, False])
+        lists = pa.ListArray.from_arrays(offsets, leaf, mask=mask)
+        large = pa.LargeListArray.from_arrays(offsets.cast(pa.int64()), leaf, mask=mask)
+        entries = pa.array(["a", "b", "c", "d"])
+        maps = pa.MapArray.from_arrays(offsets, entries, leaf, mask=mask)
+        frame = _read(pa.table({"l": lists, "g": large, "m": maps}))
+        assert _py(frame["l"].tolist()) == [[[1]], None, [[4]]]
+        assert _py(frame["g"].tolist()) == [[[1]], None, [[4]]]
+        assert [None if c is None else [(k, _py(list(v))) for k, v in c] for c in frame["m"]] == [
+            [("a", [1])],
+            None,
+            [("d", [4])],
+        ]
 
     @pytest.mark.parametrize("kind", ["list_view", "large_list_view"])
     def test_a_list_view_column_reads_exact_through_the_frame(self, kind: str) -> None:

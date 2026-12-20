@@ -173,13 +173,19 @@ def _plain_array(array: pa.Array) -> pa.Array:
     inner = plain_views(values)
     if kind == "fixed_size_list":
         return pa.FixedSizeListArray.from_arrays(inner, array.type.list_size, mask=pa.array(~valid))
-    # A null offset marks a null row; the last offset must be valid.
-    wide = kind in {"large_list", "large_list_view"} or offsets[-1] > np.iinfo(np.int32).max
-    marked = pa.array(offsets, pa.int64() if wide else pa.int32(), mask=np.append(~valid, False))
+    # Row validity is a mask, never a null offset: Arrow fills a null offset with the next valid one,
+    # which would hand the values under a null row to the row before it. A view always becomes a
+    # large list, so every chunk of a column gets the same type.
+    wide = kind in {"large_list", "list_view", "large_list_view"}
+    offsets_array = pa.array(offsets, pa.int64() if wide else pa.int32())
+    mask = pa.array(~valid)
     if kind == "map":
         first = int(np.asarray(array.offsets)[0])
-        return pa.MapArray.from_arrays(marked, array.keys.slice(first, len(inner)), inner)
-    return (pa.LargeListArray if wide else pa.ListArray).from_arrays(marked, inner)
+        keys = array.keys.slice(first, len(inner))
+        return pa.MapArray.from_arrays(offsets_array, keys, inner, mask=mask)
+    return (pa.LargeListArray if wide else pa.ListArray).from_arrays(
+        offsets_array, inner, mask=mask
+    )
 
 
 def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
