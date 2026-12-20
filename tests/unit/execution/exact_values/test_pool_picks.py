@@ -43,7 +43,7 @@ def test_a_signed_pool_without_a_null_is_a_numpy_int64() -> None:
 
 @pytest.mark.parametrize("narrow", [np.int8, np.int16, np.int32, np.uint8, np.uint16, np.uint32])
 def test_a_narrow_numpy_pool_widens_to_int64(narrow: type[np.integer[Any]]) -> None:
-    pool = _pool([narrow(7), narrow(9)])
+    pool = np.array([7, 9], dtype=narrow)
     plain = pool_picks(pool, _take([1, 0]))
     assert isinstance(plain, np.ndarray) and plain.dtype == np.int64
     assert plain.tolist() == [9, 7]
