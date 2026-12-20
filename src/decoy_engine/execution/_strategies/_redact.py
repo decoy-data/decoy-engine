@@ -22,6 +22,7 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution.work_order.exact_outputs import is_nested_child
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.internal.pandas_compat import arrow_to_series
 from decoy_engine.kernel import redact_array
 from decoy_engine.plan._types import ColumnSeed
@@ -89,9 +90,10 @@ class RedactHandler:
         try:
             masked = redact_array(pa.array(col, from_pandas=True), redact_with=redact_with)
         except pa.ArrowException:
-            if pd.api.types.is_extension_array_dtype(col.dtype):
-                col = col.astype(object)
-            df[column] = col.where(col.isna(), redact_with)
+            cells = CellColumn()
+            for missing in col.isna():
+                cells.append(None if missing else redact_with)
+            df[column] = produced_array(cells)
         else:
             if redact_keeps_type(redact_with) and not is_nested_child(ctx):
                 # A Python list loses the integer type when the column holds a null, and every
@@ -104,5 +106,8 @@ class RedactHandler:
                     name=column,
                 ).array
             else:
-                df[column] = masked.to_pylist()
+                cells = CellColumn()
+                for cell in masked.to_pylist():
+                    cells.append(cell)
+                df[column] = produced_array(cells)
         return df, []

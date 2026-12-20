@@ -2113,6 +2113,16 @@ native-admissible categorical columns. A column with more than 2 GiB of text is 
 `string` arrays. A single surviving value over 2 GiB raises `chunked_schema_mismatch`. Masked values
 do not change, and no determinism golden baseline changed.
 
+**Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a
+nested child, or the fallback for a column Arrow cannot read) and `joint_mask` now build their
+output column from the original values. An integer column with a missing cell is `Int64` (or
+`UInt64` past the signed range), and a null-free one is `int64` or `uint64`. Before, the result
+went through a Python list and pandas read it as `float64`, which rounded integers above 2**53.
+This supersedes the TYPE-ROUNDTRIP S2 (2026-12-03/04) and GATED-TYPE-LEAK (2026-12-17) wording that
+nested calls keep their earlier behavior: a nested `redact` with `redact_with: 7` on `$.x` now
+writes `{"x": 7}` where it wrote `{"x": 7.0}`. Pre-GA, this is the dated entry for these
+output-type changes. No golden baseline or artifact shape changes.
+
 **Derived integers stay exact (EXACT-PRODUCED-INTS E1, 2026-12-19).** A `derived` column that
 mixes integers with missing values is now `int64` (or `uint64` past the signed range) with nulls.
 Before, it was `float64` and rounded integers above 2**53. `derived` reads, comparisons and bounds
