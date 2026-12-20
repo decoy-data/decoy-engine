@@ -76,7 +76,7 @@ def _encode_int(n: int) -> bytes:
     return len(body).to_bytes(4, "big") + body
 
 
-def _canonicalize_source(value: Any) -> bytes:
+def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:
     """Canonicalize a per-row source value to bytes for derive_index input.
 
     The dispatch is type-based (not dtype-based) so the helper works
@@ -155,7 +155,7 @@ _TAG_NAIVE_TIMESTAMP = b"\xff\x02"
 _QUIET_NAN = bytes.fromhex("7ff8000000000000")
 
 
-def faker_key_bytes(value: Any) -> bytes:
+def faker_key_bytes(value: Any, *, surrogatepass: bool = False) -> bytes:
     """The derivation input of one non-null source value for every value-keyed faker draw.
 
     The only function that decides faker key bytes. Every domain the hash strategies accept keeps

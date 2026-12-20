@@ -13,6 +13,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._errors import GenerationError
 
@@ -149,3 +150,25 @@ class TestNullDefensiveGuard:
         with pytest.raises(GenerationError) as excinfo:
             _canonicalize_source(None)
         assert excinfo.value.code == "null_canonicalization_unreachable"
+
+
+class TestLoneSurrogatePolicy:
+    """A lone surrogate is a legal Python str that strict UTF-8 cannot encode.
+
+    The default stays strict for every existing caller. code_set alone opts in to
+    surrogatepass so a text cell it could mask before it keyed on bytes still delivers."""
+
+    def test_default_is_strict(self) -> None:
+        with pytest.raises(UnicodeEncodeError):
+            _canonicalize_source("ab\ud800cd")
+        with pytest.raises(UnicodeEncodeError):
+            faker_key_bytes("ab\ud800cd")
+
+    def test_opt_in_encodes_the_surrogate_as_three_bytes(self) -> None:
+        assert faker_key_bytes("ab\ud800cd", surrogatepass=True) == b"ab\xed\xa0\x80cd"
+        assert _canonicalize_source("ab\ud800cd", surrogatepass=True) == b"ab\xed\xa0\x80cd"
+
+    def test_opt_in_leaves_valid_vectors_unchanged(self) -> None:
+        for value in ("hello", "é", "é", 7, -1, True, Decimal("1.20"), date(2026, 5, 27)):
+            assert faker_key_bytes(value, surrogatepass=True) == faker_key_bytes(value)
+        assert faker_key_bytes(2.5, surrogatepass=True) == faker_key_bytes(2.5)

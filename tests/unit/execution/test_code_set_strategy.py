@@ -144,8 +144,53 @@ class TestCodeSetAdapterIntegration:
         distinct = len(set(out))
         assert distinct > 1, (
             f"gen mode produced a constant column: all {n} rows are {out[0]!r}. "
-            "gen mode must vary per row (distinct count must be > 1)."
+            "gen mode must vary across distinct values (distinct count must be > 1)."
         )
+        repeated = _run(
+            "diag",
+            ["src_1", "src_2", "src_1", None, "src_2", "src_1"],
+            (("code_set", "icd10"), ("mode", "gen")),
+            namespace="test.diag",
+        )
+        assert repeated[0] == repeated[2] == repeated[5] == out[1]
+        assert repeated[1] == repeated[4] == out[2]
+
+    def test_gen_handler_uses_typed_integer_bytes(self) -> None:
+        """The real handler keys an int64 value on its integer bytes, not its text.
+
+        Both references come from the pinned corpus the handler draws from; they must differ,
+        so a handler that keyed on str(value).encode() would deliver the second."""
+        import pandas as pd
+
+        from decoy_engine.determinism import derive_index
+        from decoy_engine.execution._adapter import StrategyContext
+        from decoy_engine.execution._strategies._code_set import CodeSetHandler
+        from decoy_engine.generation.pool import faker_key_bytes
+        from decoy_engine.generation.pool._cache import PoolCache
+        from decoy_engine.transforms.code_set import load_corpus
+
+        key = bytes(range(32))
+        ns = "test.typed"
+        rows = load_corpus("icd10")
+        by_int = rows[derive_index(key, ns, faker_key_bytes(7), pool_size=len(rows))]["code"]
+        by_text = rows[derive_index(key, ns, b"7", pool_size=len(rows))]["code"]
+        assert by_int != by_text
+        ctx = StrategyContext(
+            registry=_REG,
+            pool_cache=PoolCache(),
+            relationship_graph=_GRAPH,
+            namespace_registry=_NS,
+            job_seed=_SEED,
+            mask_key=key,
+        )
+        plan = _col(
+            "code_set",
+            provider_config=(("code_set", "icd10"), ("mode", "gen")),
+            namespace=ns,
+        )
+        frame = pd.DataFrame({"x": pd.Series([7], dtype="int64")})
+        out, _ = CodeSetHandler().run(frame, "x", plan, ctx)
+        assert out["x"].iloc[0] == by_int
 
     def test_code_set_null_passthrough(self) -> None:
         """Null values in the input column pass through as null."""

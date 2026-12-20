@@ -276,6 +276,7 @@ def apply_code_set(
     mode: str = "mask",
     job_seed: bytes,
     row_index: int = 0,
+    value_bytes: bytes | None = None,
     namespace: str | None = None,
     corpus_record: _CorpusRecord | None = None,
 ) -> str:

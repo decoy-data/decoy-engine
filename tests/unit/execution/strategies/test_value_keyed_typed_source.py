@@ -76,6 +76,16 @@ def _group(columns: tuple[str, ...]) -> WorkNode:
     return WorkNode("t", columns, "composite", "<composite>", "composite_custom", plan)
 
 
+def _code_set_node(mode: str) -> WorkNode:
+    plan = _seed(
+        "code_set",
+        provider=None,
+        deterministic=False,
+        config=(("code_set", "icd10"), ("mode", mode)),
+    )
+    return WorkNode("t", ("x",), "scalar", "code_set", None, plan)
+
+
 class TestPredicate:
     @pytest.mark.parametrize(
         ("node", "expected"),
@@ -87,6 +97,8 @@ class TestPredicate:
             (_scalar("x", strategy="hash", provider=None, when="x > 1"), False),
             (_scalar("x", strategy="categorical", provider=None), False),
             (_scalar("x", strategy="redact", provider=None), False),
+            (_code_set_node("gen"), True),
+            (_code_set_node("mask"), True),
             (_group(("a", "b", "c")), True),
         ],
         ids=[
@@ -97,6 +109,8 @@ class TestPredicate:
             "hash-gated",
             "categorical",
             "redact",
+            "code_set-gen",
+            "code_set-mask",
             "composite",
         ],
     )
@@ -231,3 +245,48 @@ def test_a_null_beside_a_large_integer_keeps_its_exact_key(monkeypatch: pytest.M
     # The null member of the second row stays null, and its populated siblings still draw.
     assert pd.isna(beside["b"].iloc[1])
     assert not pd.isna(beside["a"].iloc[1])
+
+
+def _code_set_run(mode: str, values: list[int | None]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """An Arrow int64 column through ingest and the when-gate dispatch under a code_set node.
+
+    The lossless set comes from the node itself, so a predicate that misses code_set leaves the
+    column widened for the handler. Returns the ingested frame and the handler's output."""
+    from decoy_engine.execution._exact_int_sources import ingest_table
+    from decoy_engine.execution._fk_keys import LosslessInts
+    from decoy_engine.execution._strategies._code_set import CodeSetHandler
+    from decoy_engine.execution._when_gate import run_with_when_gate
+
+    node = _code_set_node(mode)
+    assert isinstance(node.plan_slice, ColumnSeed)
+    keyed = frozenset(node.columns) if keys_on_source_value(node) else frozenset()
+    lossless = LosslessInts({}, {}, {"t": keyed})
+    source = pa.table({"x": pa.array(values, type=pa.int64())})
+    ctx = _handler_ctx(("x",))
+    frame, _ = ingest_table(source, "t", lossless, ctx.legacy_int_columns, to_pandas_fk_safe)
+    out, _ = run_with_when_gate(CodeSetHandler(), frame.copy(), "x", node.plan_slice, ctx)
+    return frame, out
+
+
+def test_code_set_gen_column_ingests_exact() -> None:
+    frame, out = _code_set_run("gen", [7, None])
+    assert str(frame["x"].dtype) == "Int64"
+    _, alone = _code_set_run("gen", [7])
+    assert out["x"].iloc[0] == alone["x"].iloc[0]
+    assert pd.isna(out["x"].iloc[1])
+
+
+def test_code_set_mask_neighbor_null() -> None:
+    """A mask over `7` beside a null keys on "7", not the widened "7.0"."""
+    from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
+
+    cfg = CodeSetConfig.from_dict({"code_set": "icd10", "mode": "mask"})
+
+    def reference(text: str) -> str:
+        return apply_code_set(text, cfg, mode="mask", job_seed=_KEY, namespace="ns")
+
+    assert reference("7") != reference("7.0")  # guard: the widened text is distinguishable
+    _, with_null = _code_set_run("mask", [7, None])
+    _, alone = _code_set_run("mask", [7])
+    assert with_null["x"].iloc[0] == alone["x"].iloc[0] == reference("7")
+    assert pd.isna(with_null["x"].iloc[1])

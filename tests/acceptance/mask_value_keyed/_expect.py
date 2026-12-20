@@ -13,26 +13,17 @@ import pytest
 
 # (test name, case id) -> the slice that removes the mark
 XFAIL: dict[tuple[str, str], str] = {
-    ("AT-1", "CG"): "S4",
-    ("AT-1", "CG-preserve"): "S4",
     ("AT-1", "FD"): "S5",
     ("AT-1", "NC-code_set"): "S6",
     ("AT-1", "NC-formula"): "S6",
-    ("AT-2", "CG"): "S4",
-    ("AT-2", "CG-preserve"): "S4",
     ("AT-2", "FD"): "S5",
     ("AT-2", "NC-code_set"): "S6",
     ("AT-2", "NC-formula"): "S6",
-    ("AT-3", "CG"): "S4",
-    ("AT-3", "CG-preserve"): "S4",
     ("AT-3", "FD"): "S5",
     ("AT-3", "NC-code_set"): "S6",
     ("AT-3", "NC-formula"): "S6",
     ("AT-3-neighbor", "FD-len"): "S5",
-    ("AT-3-neighbor", "CG-int"): "S4",
     ("AT-3-typed", "FD-integer"): "S5",
-    ("AT-6", "CG"): "S4",
-    ("AT-6", "CG-preserve"): "S4",
     ("AT-6", "FD"): "S5",
     ("AT-6", "NC-code_set"): "S6",
     ("AT-6", "NC-formula"): "S6",
@@ -58,6 +49,5 @@ def expect(request: pytest.FixtureRequest, test: str, case_id: str) -> None:
 
 
 # Cases whose null-bearing delivery the base refuses with a row-error failure: case id -> the row
-# error trigger. A masked integer next to a null is widened to float and the mask cannot take it.
-# S4 fixes the widening and removes the row.
-BASE_NEIGHBOR_REFUSALS: dict[str, str] = {"CG-int": "mask_error"}
+# error trigger. Empty since S4 fixed the widening for code_set; S5 reuses the table.
+BASE_NEIGHBOR_REFUSALS: dict[str, str] = {}
