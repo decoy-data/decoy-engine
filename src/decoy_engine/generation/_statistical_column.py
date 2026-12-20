@@ -166,10 +166,7 @@ def arrow_table(
     if mismatch:
         from decoy_engine._execution_error import ExecutionError
 
-        raise ExecutionError(
-            code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH,
-            message=reasons.get("runtime", reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH).summary,
-        )
+        raise ExecutionError(code=reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH)
     return table
 
 
