@@ -178,7 +178,8 @@ def test_a_nested_redact_keeps_the_earlier_json(tmp_path: Path) -> None:
     }
     out = _run_two(tmp_path, pa.table({"c": pa.array(['{"x":"s"}', '{"x":null}'])}), [col])
     rows = out.column("c").to_pylist()
-    assert rows[0] == '{"x": 7.0}'
+    # An integer redact_with stays an integer in the nested JSON (EXACT-PRODUCED-INTS E4).
+    assert rows[0] == '{"x": 7}'
     assert '"x": null' in rows[1]
 
 
