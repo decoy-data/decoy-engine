@@ -179,3 +179,24 @@ def coded_namespace(cls: type) -> str | None:
         if namespace is not None:
             return namespace
     return None
+
+
+def resolve_coded_identity(family_namespace: str | None, code: object) -> tuple[str, str] | None:
+    """The registered (namespace, wire) of ``code`` for a family whose table namespace is given.
+
+    The one resolution rule of the checked families, read by the exception constructor and by the
+    reason adapter alike, so a live exception, its pickle copy and a worker's result record agree.
+    An exact ``ReasonCode`` registered in its own namespace is an explicit tag and is kept. A plain
+    string (or a symbol that misses its own namespace) is looked up in the family's namespace.
+    ``None`` when neither registers it."""
+    if (
+        type(code) is ReasonCode
+        and type(code.namespace) is str
+        and reasons.find(code.namespace, str.__str__(code)) is not None
+    ):
+        return code.namespace, str.__str__(code)
+    if isinstance(code, str) and family_namespace is not None:
+        wire = str.__str__(code)
+        if reasons.find(family_namespace, wire) is not None:
+            return family_namespace, wire
+    return None

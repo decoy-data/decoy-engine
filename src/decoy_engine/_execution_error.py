@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Any, Final, NoReturn, cast
 
 from decoy_engine import reasons
-from decoy_engine._capacity.adapter_tables import coded_namespace
+from decoy_engine._capacity.adapter_tables import coded_namespace, resolve_coded_identity
 from decoy_engine._error_base import DecoyError, safe_text_of
 from decoy_engine._safe_text import SafeText
 from decoy_engine._safe_text._name import approve_name
@@ -72,21 +72,12 @@ _GUARDED_NAMES: Final = frozenset({"__str__", "__repr__", "__reduce__", "__reduc
 def resolve_code(family: type, code: object) -> ReasonCode:
     """The registered identity of ``code`` for an error of class ``family``.
 
-    An exact ``ReasonCode`` registered in its own namespace is kept, whatever family raises it. A
-    plain string (or a symbol that misses its own namespace) is looked up in the family's namespace
-    from the adapter's coded table, the same map and precedence `reason_adapter` reads. A miss gives
-    the registered fallback `decoy.unregistered_reason`; the supplied token is not kept."""
-    if (
-        type(code) is ReasonCode
-        and type(code.namespace) is str
-        and reasons.find(code.namespace, str.__str__(code)) is not None
-    ):
-        return code
+    The rule is `resolve_coded_identity`, the one the reason adapter reads too. A miss gives the
+    registered fallback `decoy.unregistered_reason`; the supplied token is not kept."""
     if type(code) in _CODE_TYPES:
-        wire = str.__str__(cast(str, code))
-        namespace = coded_namespace(family)
-        if namespace is not None and reasons.find(namespace, wire) is not None:
-            return ReasonCode(wire, namespace)
+        found = resolve_coded_identity(coded_namespace(family), code)
+        if found is not None:
+            return ReasonCode(found[1], found[0])
     return reasons.decoy.UNREGISTERED_REASON
 
 
