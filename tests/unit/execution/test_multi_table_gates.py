@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import RowErrorsFailedError, ValidatorFailedError
@@ -333,7 +334,7 @@ def test_bad_split_knob_values_fail_before_profiling(
     with pytest.raises(ExecutionError) as raised:
         run_pipeline(cfg, sources=sources, **mt.kw(multi_table_dispatch_enabled=value))
     assert raised.value.code == "invalid_execution_knob"
-    assert "multi_table_dispatch_enabled" in str(raised.value)
+    assert str(raised.value) == reasons.catalog_summary("runtime", "invalid_execution_knob")
     assert profiled == []
 
 

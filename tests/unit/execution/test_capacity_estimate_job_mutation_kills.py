@@ -32,6 +32,17 @@ from decoy_engine.execution._errors import (
 from decoy_engine.execution.capacity import _resolved_config_copy, estimate_job_capacity
 from decoy_engine.execution.out_of_core._capacity_eval import CapacityEstimate, CapacityVerdict
 
+
+def _reject_message(code: str) -> str:
+    """The rendered reject-before-read text: the code, then its catalog summary (never detail)."""
+    return (
+        "this job would be rejected before read by the engine's routing guard "
+        f"({code}): {reasons.catalog_summary('runtime', code)} "
+        "The out-of-core-FK capacity check only applies to a job that actually "
+        "reaches that route."
+    )
+
+
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
 
@@ -435,16 +446,7 @@ class TestRejectBeforeReadLabel:
         # route label is the fixed sentinel (mut_131 None, mut_135/136 case/wrap).
         assert est.route == "rejected_before_read"
         # Exact rendered contract message (reject code + reason interpolated).
-        assert est.message == (
-            "this job would be rejected before read by the engine's routing guard "
-            "(fk_full_frame_oom_risk_rejected): FK full frame OOM risk rejected. "
-            "The memory estimate does not confirm a full-frame fit, and no bounded route "
-            "applies (out-of-core: not_admitted; sequential: post_scan_models_resident). Reduce the job "
-            "size, make it out-of-core-eligible, or force execution_mode='full_frame' to "
-            "override at your own memory risk. "
-            "The out-of-core-FK capacity check only applies to a job that actually "
-            "reaches that route."
-        )
+        assert est.message == _reject_message("fk_full_frame_oom_risk_rejected")
 
     def test_byte_probe_reject_is_swallowed_not_propagated(
         self, tmp_path: Path, monkeypatch
@@ -570,17 +572,10 @@ class TestCorruptSourceMessage:
         with pytest.raises(ExecutionError) as ei:
             estimate_job_capacity(config, tmp_path)
         assert ei.value.code == "capacity_source_unprofilable"
-        # The message wraps the raw reader error in a fixed, operator-facing
-        # explanation. Its static head/tail are contract text (the middle
-        # interpolates the reader exception), so pin them exactly: a nulled,
-        # dropped, XX-wrapped, or case-flipped head/tail all change what a
-        # `decoy preflight` caller renders for a bad source file.
+        # The text is the code's catalog summary: the reader error and its class never reach it.
         assert ei.value.message is not None
-        assert ei.value.message.startswith(
-            "a declared source could not be read or parsed while estimating capacity ("
-        )
-        assert ei.value.message.endswith(
-            "); the file may be truncated, corrupt, or not the declared format."
+        assert ei.value.message == reasons.catalog_summary(
+            "runtime", "capacity_source_unprofilable"
         )
 
 
@@ -793,18 +788,7 @@ class TestRouteKwargFullStructKills:
             needed_bytes=None,
             available_bytes=None,
             route="rejected_before_read",
-            message=(
-                "this job would be rejected before read by the engine's routing "
-                "guard (fk_full_frame_oom_risk_rejected): FK full frame OOM risk "
-                "rejected. The largest reported mask-table row count is 40 (exact count). The "
-                "full-frame reject threshold is 10 rows. No bounded route applies "
-                "(out-of-core: out_of_core_faker_pool_unsupported; sequential: "
-                "post_scan_models_resident). Reduce the job size, make it "
-                "out-of-core-eligible, or force execution_mode='full_frame' to "
-                "override at your own memory risk. "
-                "The out-of-core-FK capacity check only applies to a job that "
-                "actually reaches that route."
-            ),
+            message=_reject_message("fk_full_frame_oom_risk_rejected"),
             warned=False,
             binding_table=None,
             floor_bytes=0,
@@ -1051,7 +1035,7 @@ class TestCsvEstimatedRejectCode:
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
         assert est.verdict is CapacityVerdict.NOT_APPLICABLE
         assert est.route == "rejected_before_read"
-        assert "(estimated count)" in est.message
+        assert est.message == _reject_message("fk_full_frame_oom_risk_rejected_estimated")
 
 
 # --------------------------------------------------------------------------
@@ -1066,9 +1050,12 @@ class TestCorruptSourceTypeName:
         with pytest.raises(ExecutionError) as ei:
             estimate_job_capacity(config, tmp_path)
         assert ei.value.code == "capacity_source_unprofilable"
-        # The message carries the closed label of the exact pyarrow class, never the reader's
-        # text; mut_33 (`type(None).__name__`) would report "NoneType".
-        assert "(ArrowInvalid)" in ei.value.message
+        # The text is the catalog summary, so it carries no reader class name (not even the
+        # closed label) and none of the reader's text.
+        assert ei.value.message == reasons.catalog_summary(
+            "runtime", "capacity_source_unprofilable"
+        )
+        assert "ArrowInvalid" not in ei.value.message
         assert "NoneType" not in ei.value.message
         assert "NOT_A_PARQUET_FILE_corrupt" not in ei.value.message
         assert "child.parquet" not in ei.value.message
