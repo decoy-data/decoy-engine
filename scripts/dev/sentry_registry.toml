@@ -12,9 +12,9 @@
 # Its keys are guards: dropping one needs an `approved_growth` row, and retiring the id needs a
 # `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
 # An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
-# same key twice fails, and rewording a row that is on the base is not fresh. To approve a later
-# raise of the same key, first merge a PR that removes the spent row, then add the new row in the
-# PR that changes the bound.
+# same key twice fails. A row on the base with its decision text unchanged is not fresh; to
+# approve a later raise of the same key, replace the row's decision with the new owner decision
+# in the PR that changes the bound (decided 2026-12-20).
 
 [[sentry]]
 id = "f29-reason-baseline"
