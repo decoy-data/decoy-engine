@@ -187,6 +187,21 @@ def test_a_pool_null_and_a_source_null_are_both_kept_with_every_pick_exact(
 
 
 @pytest.mark.parametrize("kind", ["signed", "unsigned"])
+def test_a_pool_null_over_a_source_without_nulls_is_exact_on_the_keyed_route(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    # No source null: the sampler's own list of picks holds an integer beside None, which pandas
+    # reads as float64 and rounds.
+    pool, dtype = _NULL_POOLS[kind]
+    source = pd.Series(pd.array(list(range(1, 25)), dtype="Int64"))
+    got = _faker(monkeypatch, pool, source, deterministic=True)
+    assert str(got.dtype) == dtype
+    cells = _cells(got)
+    assert all(c in pool for c in cells if c is not None)
+    assert any(c is None for c in cells) and any(c is not None for c in cells)
+
+
+@pytest.mark.parametrize("kind", ["signed", "unsigned"])
 def test_a_pool_null_beside_a_source_null_is_exact_on_the_unique_route(
     monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
