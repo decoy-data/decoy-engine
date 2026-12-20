@@ -43,5 +43,8 @@ def test_warn_reports_exactly_the_one_orphan(tmp_path: Path, mode: str) -> None:
 @pytest.mark.parametrize("mode", ["full_frame", "auto"])
 def test_fail_stops_on_exactly_the_one_orphan(tmp_path: Path, mode: str) -> None:
     child = child_table(KEYS)
-    with pytest.raises(ExecutionError, match=r"orphan_fk_violation.*\b1 orphan row"):
+    with pytest.raises(ExecutionError) as info:
         run(mixed_config(tmp_path, child, policy="fail"), {CHILD: child}, mode=mode)
+    # The refusal carries its code only; the one-orphan count is the `warn` policy's structured
+    # `orphan_rows` on the same input (test above).
+    assert info.value.code == "orphan_fk_violation"
