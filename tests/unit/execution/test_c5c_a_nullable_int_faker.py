@@ -248,6 +248,51 @@ def test_numeric_output_does_not_drift_between_chunks_beside_a_null(
     joined = concat_masked_chunks(out, table="t")
     assert joined.schema.field("n").type == pa.int64()
     assert joined.column("n").null_count == 1
+    whole = run_pipeline(
+        cfg, sources={"t": table}, engine_version="c5c-a", registry=sup.int_registry()
+    ).outputs["t"]
+    assert joined.column("n").to_pylist() == whole.column("n").to_pylist()
+    assert joined.column("n").to_pylist()[3] is None
+
+
+def test_a_mixed_sign_pool_gives_one_uint64_column_whole_and_chunked(tmp_path: Path) -> None:
+    # Pool entries 7 and 2**63 + 5: a chunk that picks only 7 used to infer int64 and a chunk that
+    # picks the large entry uint64, so the concatenation refused. The dtype is the pool's.
+    registry = sup.list_registry([7, 2**63 + 5])
+    keys = list(range(1, 41))
+    table = pa.table({"n": pa.array(keys, type=pa.int64())})
+    pq.write_table(table, tmp_path / "in.parquet")
+    column = {**_faker_cfg(), "provider": "address_zip"}
+    cfg = _config(str(tmp_path / "in.parquet"), [column])
+    whole = run_pipeline(cfg, sources={"t": table}, engine_version="c5c-a", registry=registry)
+    whole_col = whole.outputs["t"].column("n")
+    assert whole.outputs["t"].schema.field("n").type == pa.uint64()
+    picked = whole_col.to_pylist()
+    assert {7, 2**63 + 5} <= set(picked)
+    # Real keys: one chunk holds only the keys that pick 7, the other only those that pick the
+    # large entry.
+    order = [k for k, v in zip(keys, picked, strict=True) if v == 7]
+    order += [k for k, v in zip(keys, picked, strict=True) if v != 7]
+    reordered = pa.table({"n": pa.array(order, type=pa.int64())})
+    split = sum(1 for v in picked if v == 7)
+    chunks = [reordered.slice(0, split), reordered.slice(split)]
+    out = list(
+        run_mask_pipeline_chunked(
+            cfg,
+            chunks,
+            table="t",
+            source_schema=declared_schema(cfg, "t"),
+            engine_version="c5c-a",
+            registry=registry,
+        )
+    )
+    assert [o.schema.field("n").type for o in out] == [pa.uint64(), pa.uint64()]
+    from decoy_engine.execution._chunked import concat_masked_chunks
+
+    joined = concat_masked_chunks(out, table="t")
+    assert joined.schema.field("n").type == pa.uint64()
+    by_key = dict(zip(keys, picked, strict=True))
+    assert joined.column("n").to_pylist() == [by_key[k] for k in order]
 
 
 # 1. Works on the sequential route -------------------------------------------------

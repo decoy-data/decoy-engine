@@ -122,6 +122,30 @@ class IntAdapter:
         return REG.get_capabilities(self._provider)
 
 
+class ListAdapter:
+    """A poolable adapter whose pool cycles through `values` (which may hold None)."""
+
+    backend_type = "test_list"
+    backend_version = "1"
+
+    def __init__(self, provider: str, values: list[Any]) -> None:
+        self._provider = provider
+        self._values = values
+
+    def generate(self, provider: str, *, spec: Any, source_value: bytes | None = None) -> Any:
+        return self._values[0]
+
+    def generate_batch(self, provider: str, *, spec: Any, count: int) -> list[Any]:
+        return [self._values[i % len(self._values)] for i in range(count)]
+
+    def capability_matrix(self, provider: str) -> Any:
+        return REG.get_capabilities(self._provider)
+
+
+def list_registry(values: list[Any], provider: str = "address_zip") -> Any:
+    return REG.override(provider, ListAdapter(provider, values), REG.get_capabilities(provider))
+
+
 def int_registry(provider: str = "address_zip") -> Any:
     return REG.override(provider, IntAdapter(provider), REG.get_capabilities(provider))
 

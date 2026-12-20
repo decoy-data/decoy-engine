@@ -153,6 +153,73 @@ def test_a_null_free_numeric_pool_keeps_its_numpy_dtype(
     assert all(c in pool for c in _cells(got))
 
 
+def _big_source(n: int) -> pd.Series:
+    return pd.Series(pd.array([None if i % 4 == 0 else i for i in range(n)], dtype="Int64"))
+
+
+# A pool null beside a source null: the keyed and positional pools are mostly null so a pick of
+# the pool null is certain; the unique route needs distinct values for every non-null row.
+_NULL_POOLS = {
+    "signed": ([BIG, None, None, None, BIG + 2], "Int64"),
+    "unsigned": ([U_BIG, None, None, None, U_BIG + 2], "UInt64"),
+}
+_UNIQUE_POOLS = {
+    "signed": ([BIG + 2 * i for i in range(7)] + [None], "Int64"),
+    "unsigned": ([U_BIG + 2 * i for i in range(7)] + [None], "UInt64"),
+}
+
+
+@pytest.mark.parametrize("kind", ["signed", "unsigned"])
+@pytest.mark.parametrize(("label", "deterministic"), [("keyed", True), ("positional", False)])
+def test_a_pool_null_and_a_source_null_are_both_kept_with_every_pick_exact(
+    monkeypatch: pytest.MonkeyPatch, kind: str, label: str, deterministic: bool
+) -> None:
+    pool, dtype = _NULL_POOLS[kind]
+    source = _big_source(24)
+    got = _faker(monkeypatch, pool, source, deterministic=deterministic)
+    assert str(got.dtype) == dtype
+    cells = _cells(got)
+    assert all(c is None for c, s in zip(cells, source, strict=True) if pd.isna(s))
+    assert all(c in pool for c in cells if c is not None)
+    # The pool null reaches rows whose source is present, so it is not the source mask alone.
+    assert any(c is None for c, s in zip(cells, source, strict=True) if not pd.isna(s))
+    assert any(c is not None for c in cells)
+
+
+@pytest.mark.parametrize("kind", ["signed", "unsigned"])
+def test_a_pool_null_beside_a_source_null_is_exact_on_the_unique_route(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    pool, dtype = _UNIQUE_POOLS[kind]
+    source = pd.Series(pd.array([1, None, 3, 4, 5, 6], dtype="Int64"))
+    got = _faker(monkeypatch, pool, source, deterministic=False, mode="unique")
+    assert str(got.dtype) == dtype
+    cells = _cells(got)
+    assert cells[1] is None
+    assert all(c in pool for c in cells if c is not None)
+
+
+@pytest.mark.parametrize("deterministic", [True, False])
+def test_every_chunk_of_a_mixed_sign_pool_has_the_dtype_of_the_whole_pool(
+    monkeypatch: pytest.MonkeyPatch, deterministic: bool
+) -> None:
+    pool = [7, U_BIG]
+    source = pd.Series(pd.array(list(range(1, 41)), dtype="Int64"))
+    whole = _faker(monkeypatch, pool, source, deterministic=deterministic)
+    assert str(whole.dtype) == "uint64"
+    small = [i for i, v in enumerate(_cells(whole)) if v == 7]
+    large = [i for i, v in enumerate(_cells(whole)) if v == U_BIG]
+    assert small and large
+    for rows in (small, large):
+        chunk = _faker(
+            monkeypatch, pool, source.iloc[rows].reset_index(drop=True), deterministic=deterministic
+        )
+        # A positional chunk draws from its own row numbers, so only the dtype is compared there.
+        assert str(chunk.dtype) == "uint64"
+        if deterministic:
+            assert _cells(chunk) == [_cells(whole)[i] for i in rows]
+
+
 def test_a_subset_frame_with_a_gate_keeps_its_positions_and_exact_integers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
