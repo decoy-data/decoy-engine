@@ -76,12 +76,21 @@ def _encode_int(n: int) -> bytes:
     return len(body).to_bytes(4, "big") + body
 
 
-def _canonicalize_source(value: Any) -> bytes:
+def _text_bytes(text: str, surrogatepass: bool) -> bytes:
+    """The NFC UTF-8 bytes of a text key; the one place a text key is encoded."""
+    normalized: str = unicodedata2.normalize("NFC", text)
+    return normalized.encode("utf-8", "surrogatepass" if surrogatepass else "strict")
+
+
+def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:
     """Canonicalize a per-row source value to bytes for derive_index input.
 
     The dispatch is type-based (not dtype-based) so the helper works
     against pd.Series.iloc[i] outputs (which return Python scalars) and
     against bare Python values used in tests.
+
+    `surrogatepass` is a narrow opt-in for code_set: a text cell holding a lone surrogate
+    encodes as its three surrogatepass bytes instead of raising. Strict UTF-8 stays the default.
 
     Raises:
         GenerationError on float, timezone-naive datetime, or null. The message never
@@ -134,8 +143,7 @@ def _canonicalize_source(value: Any) -> bytes:
         return value.isoformat().encode("utf-8")
     # Default: string / object dtype. NFC normalization for cross-client
     # input stability.
-    normalized: str = unicodedata2.normalize("NFC", str(value))
-    return normalized.encode("utf-8")
+    return _text_bytes(str(value), surrogatepass)
 
 
 def canonicalize_date_days(days: Any) -> pa.Array:
@@ -155,7 +163,7 @@ _TAG_NAIVE_TIMESTAMP = b"\xff\x02"
 _QUIET_NAN = bytes.fromhex("7ff8000000000000")
 
 
-def faker_key_bytes(value: Any) -> bytes:
+def faker_key_bytes(value: Any, *, surrogatepass: bool = False) -> bytes:
     """The derivation input of one non-null source value for every value-keyed faker draw.
 
     The only function that decides faker key bytes. Every domain the hash strategies accept keeps
@@ -166,7 +174,12 @@ def faker_key_bytes(value: Any) -> bytes:
     - any other float as `FF 01` plus its big-endian binary64 bytes, every NaN as one quiet NaN;
     - a timezone-naive datetime as `FF 02` plus the integer key of its epoch nanoseconds, so one
       instant at second, microsecond or nanosecond precision is one key.
+
+    `surrogatepass=True` is code_set's opt-in to encode a lone surrogate in text; every other
+    caller keeps strict UTF-8.
     """
+    if type(value) is str:  # the common cell: the text domain's bytes without the type checks
+        return _text_bytes(value, surrogatepass)
     domain = key_domain(value)
     if domain is KeyDomain.FLOAT:
         number = float(value)
@@ -177,4 +190,4 @@ def faker_key_bytes(value: Any) -> bytes:
         return _TAG_FLOAT + struct.pack(">d", number)
     if domain is KeyDomain.TS_NAIVE:
         return _TAG_NAIVE_TIMESTAMP + _encode_int(epoch_nanoseconds(value))
-    return _canonicalize_source(value)
+    return _canonicalize_source(value, surrogatepass=surrogatepass)
