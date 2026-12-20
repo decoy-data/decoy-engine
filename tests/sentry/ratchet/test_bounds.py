@@ -25,7 +25,7 @@ from tests.sentry.test_baseline_registry import UPPER, module_int_constants, ref
 from tests.sentry.test_ratchet_check import REG, ROOT, A, _assert_red, _run, _write
 
 D1 = "owner 2026-11-24 the cap rises because a reviewed module grew"
-D2 = "owner 2026-11-24 reworded text that must not re-arm an old approval"
+D2 = "owner 2026-11-25 a new decision on the same key re-arms its approval"
 GUARD = "sentry-limits"
 LIM = f"tests/sentry/baselines/{GUARD}.json"
 GOAL = "test_module_size.py::GOAL"
@@ -98,11 +98,44 @@ def test_max_raise_with_approval_already_on_base_fails(repo: Path) -> None:  # p
     _assert_red(repo, "max raised or dropped for key(s): m::f")
 
 
-def test_reworded_base_approval_does_not_exempt_a_raise(repo: Path) -> None:  # pin
+def test_a_new_decision_on_a_base_approval_exempts_a_raise(repo: Path) -> None:  # pin
+    """Decided 2026-12-20: a row whose decision text changed is a new owner decision."""
     _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", D1)], sid="a")
     _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
     _write(repo, REG, _reg({"a": (A, [("m::f", D2)])}))
-    _assert_red(repo, "max raised or dropped for key(s): m::f")
+    res = _run(repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"approved raise m::f ({D2})" in res.stdout
+
+
+def test_a_second_floor_lowering_under_the_same_decision_fails(repo: Path) -> None:  # pin
+    _limits_repo(repo, {FLOOR: {"min": 142}}, [(FLOOR, D1)])
+    _set(repo, {FLOOR: {"min": 140}}, [(FLOOR, D1)])
+    _assert_red(repo, f"min lowered or dropped for key(s): {FLOOR}")
+
+
+def test_a_second_floor_lowering_under_a_new_decision_passes(repo: Path) -> None:  # red-before
+    _limits_repo(repo, {FLOOR: {"min": 142}}, [(FLOOR, D1)])
+    _set(repo, {FLOOR: {"min": 140}}, [(FLOOR, D2)])
+    res = _run(repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"approved raise {FLOOR} ({D2})" in res.stdout
+    assert f"ratchet: decision approved_growth sentry-limits {FLOOR}: {D2}" in res.stdout
+
+
+@pytest.mark.parametrize(
+    ("rows", "base", "expected"),
+    [
+        ({"k": D1}, {"k": D1}, {}),
+        ({"k": D2}, {"k": D1}, {"k": D2}),
+        ({"n": D1}, {"k": D1}, {"n": D1}),
+    ],
+    ids=["same_key_same_text", "same_key_new_text", "new_key"],
+)
+def test_fresh_compares_key_and_decision_text(
+    rows: dict[str, str], base: dict[str, str], expected: dict[str, str]
+) -> None:  # red-before
+    assert _ratchet._bounds().fresh(rows, base) == expected
 
 
 # The bound of each case comes from the registered source (``SOURCES``), read over a seeded live
@@ -344,13 +377,13 @@ def test_guard_sentry_renamed_with_a_dropped_key_fails(repo: Path) -> None:  # r
 def test_a_second_pr_cannot_move_a_base_approval_into_retired_growth(
     repo: Path,
 ) -> None:  # red-before
-    """An approval on base under ``approved_growth`` is not fresh when it reappears under
-    ``retired_growth``: freshness compares (id, key) across both locations."""
+    """An approval on base under ``approved_growth`` is not fresh when it reappears unchanged
+    under ``retired_growth``: freshness compares (id, key, text) across both locations."""
     _limits_repo(repo, BASE, [(FLOOR, D1)])
     (repo / LIM).unlink()
     _write(repo, A, _bl("a", {"m::f": {"max": 5}}))
     tables = f'[retired]\n"sentry-limits" = "{D1}"\n\n' + _retired_growth(
-        "sentry-limits", [(GOAL, D1), (FLOOR, D2)]
+        "sentry-limits", [(GOAL, D1), (FLOOR, D1)]
     )
     _write(repo, REG, _reg({"a": (A, [])}, tables))
     _assert_red(repo, f"guard key {FLOOR} was dropped with its retired id without")

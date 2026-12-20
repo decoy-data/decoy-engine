@@ -10,6 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 
 import pandas as pd
 import pyarrow as pa
+from pandas.api.types import is_object_dtype
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
@@ -17,6 +18,7 @@ from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
+from decoy_engine.internal.exact_values import inexact_object_cells
 from decoy_engine.internal.pandas_compat import arrow_to_frame, raise_if_resource
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
@@ -155,14 +157,31 @@ def _first_unconvertible_column(frame: pd.DataFrame) -> str | None:
     return None
 
 
+def _first_inexact_object_column(frame: pd.DataFrame) -> str | None:
+    """The first object column whose numbers no one Arrow type keeps exactly, or None.
+
+    The decision is the exact-values leaf's, made on the original cells before Arrow infers a type,
+    so a refusal never depends on which release of Arrow rejects the mixture."""
+    for position, name in enumerate(frame.columns):
+        column = frame.iloc[:, position]
+        if is_object_dtype(column.dtype) and inexact_object_cells(column.to_numpy(dtype=object)):
+            return str(name)
+    return None
+
+
 def _converted(frame: pd.DataFrame, convert: Callable[[], pa.Table]) -> pa.Table:
     """The result of `convert`, the assembler's one pandas-to-Arrow conversion of `frame`.
 
-    The call itself stays in the assembler, where the one-path sentry allows it.
+    The call itself stays in the assembler, where the one-path sentry allows it. An object column
+    that holds integers no single Arrow type keeps exactly (an integer a float cannot hold beside
+    a float, or integers outside both int64 and uint64 together) is refused before `convert`.
 
     A column Arrow cannot hold (a string beside an integer) raises the coded refusal after the
     handler has closed, so the error carries no Arrow text, which quotes the value. A memory or
     resource failure is raised value-free, as `arrow_to_frame` does."""
+    inexact = _first_inexact_object_column(frame)
+    if inexact is not None:
+        raise _masked_output_not_convertible(inexact)
     try:
         return convert()
     except _UNCONVERTIBLE as exc:

@@ -12,9 +12,9 @@
 # Its keys are guards: dropping one needs an `approved_growth` row, and retiring the id needs a
 # `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
 # An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
-# same key twice fails, and rewording a row that is on the base is not fresh. To approve a later
-# raise of the same key, first merge a PR that removes the spent row, then add the new row in the
-# PR that changes the bound.
+# same key twice fails. A row on the base with its decision text unchanged is not fresh; to
+# approve a later raise of the same key, replace the row's decision with the new owner decision
+# in the PR that changes the bound (decided 2026-12-20).
 
 [[sentry]]
 id = "f29-reason-baseline"
@@ -417,6 +417,8 @@ baseline = "tests/sentry/baselines/cell-text-names.json"
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
 approved_growth = [
+  { key = "transforms/derived.py::DerivedConfig.from_dict::28f53c7834", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
+  { key = "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
   { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "owner 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },
   { key = "plan/_checks.py::_check_ner_available_for_strategy::33453d686b", decision = "owner 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
   { key = "plan/_checks.py::check_non_poolable_provider_with_pool_backend::68e6b4a008", decision = "owner 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },

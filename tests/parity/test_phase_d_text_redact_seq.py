@@ -455,4 +455,10 @@ def test_a_sequential_text_redact_that_fell_back_to_python_reports_arrow_python(
     entry = tr_entry(result, "t")
     assert entry["native_calls"] >= 1
     assert entry["executed_backend"] == "arrow_python"
-    assert route_summary(result.quality_metrics).compiled_kernel_ran is False
+    # The shape's hash column runs the compiled kernel when the companion is present; the summary
+    # must credit that column and nothing the Python-redacted one did.
+    hash_ran_compiled = any(
+        e.get("executed_backend") == "rust_companion"
+        for e in result.quality_metrics.get("sequential_hash", [])
+    )
+    assert route_summary(result.quality_metrics).compiled_kernel_ran is hash_ran_compiled

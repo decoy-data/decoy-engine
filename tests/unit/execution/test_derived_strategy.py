@@ -140,13 +140,20 @@ class TestDerivedAdapterIntegration:
         monkeypatch.setattr(_derived, "apply_derived", recording_apply)
 
         # error at row 3 (index-distinctive); expression has no "3" so the row
-        # index can only appear if it is forwarded (not None).
+        # index can only appear if it is forwarded (not None). The divisor is an
+        # integer literal: a float zero divisor gives the IEEE result, integer division by zero fails.
         with pytest.raises(ExecutionError) as exc:
             _run(
                 {"z": [5.0, 5.0, 5.0, 0.0], "c": [0.0, 0.0, 0.0, 0.0]},
                 [
                     ("z", _col("passthrough")),
-                    ("c", _col("derived", provider_config=(("expression", "9 / z"),))),
+                    (
+                        "c",
+                        _col(
+                            "derived",
+                            provider_config=(("expression", "9 / (0 if z == 0.0 else 1)"),),
+                        ),
+                    ),
                 ],
             )
         # The column name and row index are not public text: the code and the catalog summary

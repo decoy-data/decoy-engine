@@ -651,7 +651,7 @@ class TestDerivedGeneratePath:
 
 
 class TestDerivedNullAndBoundsInternals:
-    """Direct oracles for the `_is_null` predicate and `_apply_bounds` int/float
+    """Direct oracles for the `_is_null` predicate and `clip_exact` int/float
     type preservation (the branches a value-level integration test does not
     isolate)."""
 
@@ -666,18 +666,18 @@ class TestDerivedNullAndBoundsInternals:
 
     def test_apply_bounds_preserves_int_type(self) -> None:
         # An int value whose clipped result is whole must stay int.
-        from decoy_engine.transforms.derived import _apply_bounds
+        from decoy_engine.internal.exact_values import clip_exact
 
-        out = _apply_bounds(5, {"min": 0})
+        out = clip_exact(5, 0, None)
         assert out == 5
         assert isinstance(out, int)
 
     def test_apply_bounds_keeps_float_value_as_float(self) -> None:
         # A float value must stay float even when its result is a whole number
         # (int-preservation is gated on the ORIGINAL value being int).
-        from decoy_engine.transforms.derived import _apply_bounds
+        from decoy_engine.internal.exact_values import clip_exact
 
-        out = _apply_bounds(5.0, {"min": 0})
+        out = clip_exact(5.0, 0, None)
         assert out == 5.0
         assert isinstance(out, float)
 

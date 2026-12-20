@@ -327,26 +327,14 @@ def fresh(
     return {name for name, text in head.items() if name not in base and problem(text) is None}
 
 
-def new_decisions(
-    head: dict[str, dict[str, str]],
-    base: dict[str, set[str]],
-    approvals: dict[str, dict[str, str]],
-    base_approvals: dict[str, dict[str, str]],
-) -> list[str]:
-    """Report lines for every decision row at head whose name is not at base."""
-    out = [
+def new_decisions(head: dict[str, dict[str, str]], base: dict[str, set[str]]) -> list[str]:
+    """Report lines for every decision-table row at head whose name is not at base."""
+    return [
         f"decision {table} {name}: {text}"
         for table in DECISION_TABLES
         for name, text in sorted(head[table].items())
         if name not in base[table]
     ]
-    out += [
-        f"decision approved_growth {sid} {key}: {text}"
-        for sid, rows in sorted(approvals.items())
-        for key, text in sorted(rows.items())
-        if key not in base_approvals.get(sid, {})
-    ]
-    return out
 
 
 def new_baseline_findings(tree: BaseTree, created_in: dict[str, str]) -> list[str]:

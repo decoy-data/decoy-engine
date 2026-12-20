@@ -1020,3 +1020,5 @@ The owner took the recommended answer on all seven questions.
   R1 row.
 - Q7. `created_in` is required for new baselines only, no back-fill. It is the baseline-file
   field the CLI already requires.
+
+Note (2026-12-20): the owner replaced the rule that a reworded base decision cannot re-arm an approval. A row whose decision text differs from the base text now counts as a new decision, and it is printed as a `ratchet: decision` line for gate review.

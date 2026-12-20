@@ -481,12 +481,15 @@ def _check(
         t: helper.fresh(head_reg.decisions[t], base_reg_loaded.names[t], decision_problem)
         for t in head_reg.decisions
     }
-    report: list[str] = helper.new_decisions(
-        head_reg.decisions, base_reg_loaded.names, approvals, base_all
-    )
+    report: list[str] = helper.new_decisions(head_reg.decisions, base_reg_loaded.names)
+    # One freshness rule for both growth tables, so every re-armed row reaches the gate report.
     report += [
-        f"decision retired_growth {sid} {key}: {text}"
-        for sid, rows in sorted(head_reg.retired_growth.items())
+        f"decision {table} {sid} {key}: {text}"
+        for table, side in (
+            ("approved_growth", approvals),
+            ("retired_growth", head_reg.retired_growth),
+        )
+        for sid, rows in sorted(side.items())
         for key, text in sorted(bounds.fresh(rows, base_all.get(sid, {})).items())
     ]
     report += head_reg.report
