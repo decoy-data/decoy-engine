@@ -43,6 +43,17 @@ def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[
         raise
 
 
+# The scope of a formula rule that writes no namespace and has no binding.
+FORMULA_DEFAULT_NAMESPACE = "mask.formula"
+
+
+def value_seeds(
+    draw_key: bytes, namespace: str, canonical_sources: Sequence[bytes]
+) -> Iterator[int]:
+    """Stub for the red run."""
+    return iter([0] * len(canonical_sources))
+
+
 def _digest_ints(context: DeriveContext, namespace: str, rows: Sequence[int]) -> Iterator[int]:
     sources = (int(r).to_bytes(8, "big") for r in rows)
     for digest in context.derive_sources(namespace, sources):

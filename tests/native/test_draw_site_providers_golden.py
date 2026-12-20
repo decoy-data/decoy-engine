@@ -24,6 +24,7 @@ from decoy_engine.execution.native._determinism_protocol import (
     provider_for,
     unit_float_from_bits53,
 )
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
 _MK = bytes.fromhex("0102030405060708")
@@ -185,8 +186,8 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.derive_context").row_int(_ctx(), "py", 4),
     ),
     "mask.formula": lambda: (
-        provider_for("mask.formula").row_seed(_MK * 4, "1:t/1:c", 5),
-        provider_for("mask.formula").partitioned_draw(_MK * 4, "1:t/1:c", 5),
+        provider_for("mask.formula").value_seed(_MK * 4, "mask.formula", faker_key_bytes(5)),
+        provider_for("mask.formula").partitioned_draw(_MK * 4, "mask.formula", faker_key_bytes(5)),
     ),
     "gen.faker_pool_build": lambda: provider_for("gen.faker_pool_build").build_seed(_ctx()).hex(),
     "gen.faker_pool_selection": lambda: _np(

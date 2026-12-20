@@ -40,7 +40,6 @@ import pyarrow as pa
 
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import StrategyContext
-from decoy_engine.execution._positional_keys import column_draw_identity
 from decoy_engine.execution._strategies._categorical import (
     _WEIGHTED_CDF_RES,
     CategoricalStrategyHandler,
@@ -52,7 +51,7 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._shuffle import ShuffleStrategyHandler
 from decoy_engine.execution.native._determinism_protocol import provider_for
 from decoy_engine.generation import _faker_pool
-from decoy_engine.generation.pool import ValuePool
+from decoy_engine.generation.pool import ValuePool, faker_key_bytes
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._cardinality import CardinalityMode
@@ -297,8 +296,9 @@ class TestWindowedDateGolden:
 class TestMaskFormulaGolden:
     def test_provider_reproduces_the_shipped_formula_handler(self) -> None:
         key = bytes(range(32))
-        identity = column_draw_identity("t", "c")
+        namespace = "mask.formula"
         p = provider_for("mask.formula")
+        cells = [3, 1, 4, 1, 5, 9]
         for row_offset in (0, 1_000):
             ctx = dataclasses.replace(_full_ctx(), mask_key=key, current_table="t")
             object.__setattr__(ctx, "row_offset", row_offset)
@@ -312,12 +312,14 @@ class TestMaskFormulaGolden:
                 deterministic=False,
                 provider_config=(("formula", "value + randint(0, 10**6)"),),
             )
-            df = pd.DataFrame({"c": [0] * 6})
+            df = pd.DataFrame({"c": cells})
             out, _ = FormulaStrategyHandler().run(df, "c", seed, ctx)
-            reproduced = [p.rng(key, identity, row_offset + i).randint(0, 10**6) for i in range(6)]
+            reproduced = [
+                v + p.rng(key, namespace, faker_key_bytes(v)).randint(0, 10**6) for v in cells
+            ]
             assert out["c"].tolist() == reproduced
-            first = [p.partitioned_draw(key, identity, row_offset + i) for i in range(6)]
-            assert first == [p.rng(key, identity, row_offset + i).random() for i in range(6)]
+            first = [p.partitioned_draw(key, namespace, faker_key_bytes(v)) for v in cells]
+            assert first == [p.rng(key, namespace, faker_key_bytes(v)).random() for v in cells]
         _record("mask.formula")
 
 

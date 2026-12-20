@@ -86,6 +86,13 @@ def _code_set_node(mode: str) -> WorkNode:
     return WorkNode("t", ("x",), "scalar", "code_set", None, plan)
 
 
+def _formula_node(formula: str, *, when: str | None = None) -> WorkNode:
+    plan = _seed(
+        "formula", provider=None, deterministic=False, config=(("formula", formula),), when=when
+    )
+    return WorkNode("t", ("x",), "scalar", "formula", None, plan)
+
+
 class TestPredicate:
     @pytest.mark.parametrize(
         ("node", "expected"),
@@ -99,6 +106,10 @@ class TestPredicate:
             (_scalar("x", strategy="redact", provider=None), False),
             (_code_set_node("gen"), True),
             (_code_set_node("mask"), True),
+            (_formula_node("value + randint(0, 9)"), True),
+            (_formula_node("value + randint(0, 9)", when="x > 1"), True),
+            (_formula_node("len(str(value))"), False),
+            (_formula_node("value +"), False),
             (_group(("a", "b", "c")), True),
         ],
         ids=[
@@ -111,6 +122,10 @@ class TestPredicate:
             "redact",
             "code_set-gen",
             "code_set-mask",
+            "formula-draws",
+            "formula-draws-gated",
+            "formula-no-draw",
+            "formula-unparseable",
             "composite",
         ],
     )
@@ -289,4 +304,40 @@ def test_code_set_mask_neighbor_null() -> None:
     _, with_null = _code_set_run("mask", [7, None])
     _, alone = _code_set_run("mask", [7])
     assert with_null["x"].iloc[0] == alone["x"].iloc[0] == reference("7")
+    assert pd.isna(with_null["x"].iloc[1])
+
+
+def _formula_run(formula: str, values: list[int | None]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """An Arrow int64 column through ingest and the when-gate dispatch under a formula node."""
+    from decoy_engine.execution._exact_int_sources import ingest_table
+    from decoy_engine.execution._fk_keys import LosslessInts
+    from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
+    from decoy_engine.execution._when_gate import run_with_when_gate
+
+    node = _formula_node(formula)
+    assert isinstance(node.plan_slice, ColumnSeed)
+    keyed = frozenset(node.columns) if keys_on_source_value(node) else frozenset()
+    lossless = LosslessInts({}, {}, {"t": keyed})
+    source = pa.table({"x": pa.array(values, type=pa.int64())})
+    ctx = _handler_ctx(("x",))
+    frame, _ = ingest_table(source, "t", lossless, ctx.legacy_int_columns, to_pandas_fk_safe)
+    out, _ = run_with_when_gate(FormulaStrategyHandler(), frame.copy(), "x", node.plan_slice, ctx)
+    return frame, out
+
+
+def test_a_drawing_formula_column_ingests_exact() -> None:
+    frame, _ = _formula_run("value + randint(0, 9)", [7, None])
+    assert str(frame["x"].dtype) == "Int64"
+    frame, _ = _formula_run("len(str(value))", [7, None])
+    assert frame["x"].dtype == "float64"  # a formula that draws nothing keeps the float read
+
+
+def test_a_drawing_formula_neighbor_null_keeps_the_text_of_the_value() -> None:
+    """`len(str(value))` is 1 for the integer 7 and 3 for the widened `7.0`: a null elsewhere in the
+    column must not change the draw or the evaluated value."""
+    formula = "len(str(value)) * 1000 + randint(0, 999)"
+    _, with_null = _formula_run(formula, [7, None])
+    _, alone = _formula_run(formula, [7])
+    assert with_null["x"].iloc[0] == alone["x"].iloc[0]
+    assert 1000 <= int(alone["x"].iloc[0]) <= 1999  # the text of the integer, not "7.0"
     assert pd.isna(with_null["x"].iloc[1])

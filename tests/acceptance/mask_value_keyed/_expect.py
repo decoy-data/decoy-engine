@@ -13,15 +13,9 @@ import pytest
 
 # (test name, case id) -> the slice that removes the mark
 XFAIL: dict[tuple[str, str], str] = {
-    ("AT-1", "FD"): "S5",
     ("AT-1", "NC-formula"): "S6",
-    ("AT-2", "FD"): "S5",
     ("AT-2", "NC-formula"): "S6",
-    ("AT-3", "FD"): "S5",
     ("AT-3", "NC-formula"): "S6",
-    ("AT-3-neighbor", "FD-len"): "S5",
-    ("AT-3-typed", "FD-integer"): "S5",
-    ("AT-6", "FD"): "S5",
     ("AT-6", "NC-formula"): "S6",
 }
 

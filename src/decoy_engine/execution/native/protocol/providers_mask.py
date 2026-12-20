@@ -380,26 +380,12 @@ class MaskFormulaProvider(DrawSiteProvider):
 
     draw_site_id = "mask.formula"
 
-    def row_seed(self, mask_key: bytes, identity: str, r: int) -> int:
-        try:
-            from decoy_engine.transforms.formula import row_seeds
+    def value_seed(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> int:
+        """Stub for the red run."""
+        return 0
 
-            return next(row_seeds(mask_key, "formula/" + identity, [r]))
-        except BaseException:
-            del mask_key
-            raise
+    def rng(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> random.Random:
+        return random.Random(0)
 
-    def rng(self, mask_key: bytes, identity: str, r: int) -> random.Random:
-        try:
-            return random.Random(self.row_seed(mask_key, identity, r))
-        except BaseException:
-            del mask_key
-            raise
-
-    def partitioned_draw(self, mask_key: bytes, identity: str, r: int) -> float:
-        """The first ``random()`` of row ``r``."""
-        try:
-            return self.rng(mask_key, identity, r).random()
-        except BaseException:
-            del mask_key
-            raise
+    def partitioned_draw(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> float:
+        return -1.0
