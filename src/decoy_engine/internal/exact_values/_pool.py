@@ -39,9 +39,9 @@ def pool_picks(
     if not is_integer_dtype(typed.dtype):
         return _plain_picks(sample(pool_values), na_mask)
     if isinstance(typed.dtype, np.dtype):
-        domain, view, nullable = typed.dtype, typed.to_numpy(), False
+        domain, view, nullable = _wide(typed.dtype), typed.to_numpy(), False
     else:
-        domain, nullable = np.dtype(typed.dtype.numpy_dtype), True
+        domain, nullable = _wide(np.dtype(typed.dtype.numpy_dtype)), True
         view = np.asarray(pool_values, dtype=object).copy()
         view[missing_mask(view)] = pd.NA
     picks = sample(view)
@@ -59,6 +59,12 @@ def pool_picks(
     if nullable or mask.any():
         return pd.arrays.IntegerArray(data, mask)
     return data
+
+
+def _wide(dtype: np.dtype[Any]) -> np.dtype[Any]:
+    """The 64-bit domain of a pool's integers: a narrow NumPy width (a provider's `int16` cell)
+    widens, so the column is `int64` unless the pool needs `uint64`."""
+    return np.dtype(np.uint64) if dtype == np.uint64 else np.dtype(np.int64)
 
 
 def _plain_picks(

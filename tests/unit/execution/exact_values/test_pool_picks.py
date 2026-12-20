@@ -41,6 +41,16 @@ def test_a_signed_pool_without_a_null_is_a_numpy_int64() -> None:
     assert got.tolist() == [BIG + 2, BIG, BIG + 2]
 
 
+@pytest.mark.parametrize("narrow", [np.int8, np.int16, np.int32, np.uint8, np.uint16, np.uint32])
+def test_a_narrow_numpy_pool_widens_to_int64(narrow: type[np.integer[Any]]) -> None:
+    pool = _pool([narrow(7), narrow(9)])
+    plain = pool_picks(pool, _take([1, 0]))
+    assert isinstance(plain, np.ndarray) and plain.dtype == np.int64
+    assert plain.tolist() == [9, 7]
+    beside_null = pool_picks(pool, _take([1, 0]), np.array([False, True]))
+    assert beside_null.dtype == pd.Int64Dtype() and _cells(beside_null) == [9, None]
+
+
 def test_the_domain_comes_from_the_whole_pool_not_from_the_picks() -> None:
     pool = _pool([7, U_BIG])
     only_small = pool_picks(pool, _take([0, 0]))
