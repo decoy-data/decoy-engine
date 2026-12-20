@@ -27,46 +27,28 @@ from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
 from decoy_engine.reasons import CleanupState, Phase, ReasonCode, ReasonContext
 
-# The strategy names a `StrategyError` may carry as a field: the mask strategies (`StrategyKind`)
-# and the handler names the runtime raises under. Any other value is stored as None.
-STRATEGY_NAMES: frozenset[str] = frozenset(
-    {
-        "bucket_perturb",
-        "bucketize",
-        "categorical",
-        "code_set",
-        "constant",
-        "date_shift",
-        "derived",
-        "faker",
-        "formula",
-        "fpe",
-        "from_parent",
-        "geo_generalize",
-        "hash",
-        "joint_mask",
-        "lookup",
-        "nested",
-        "passthrough",
-        "redact",
-        "shuffle",
-        "text_mask",
-        "text_redact",
-        "tokenize",
-        "top_code",
-        "truncate",
-    }
-)
+# Strategy names a `StrategyError` may carry that have no scalar handler: the generate-column
+# names the runtime raises under. Every handler name comes from the handler registry itself.
+_NON_HANDLER_STRATEGIES: frozenset[str] = frozenset({"constant", "from_parent", "lookup"})
+
+
+def strategy_names() -> frozenset[str]:
+    """The strategy names a `StrategyError` may carry as a field: every registered handler name
+    plus `_NON_HANDLER_STRATEGIES`. Read from the registry on each call (a lazy import: the
+    handlers import this module), so a new handler is allowed without a second list."""
+    from decoy_engine.execution._strategies import SCALAR_HANDLERS
+
+    return frozenset(SCALAR_HANDLERS) | _NON_HANDLER_STRATEGIES
 
 
 class StrategyError(ExecutionError):
     """A strategy-internal failure, attributed to a named strategy. ``.strategy`` is kept only
-    when it is one of `STRATEGY_NAMES`; the text is the code's summary."""
+    when it is one of `strategy_names()`; the text is the code's summary."""
 
     _FIELDS = ("strategy",)
 
     def __init__(self, *, code: str, strategy: str, message: str = "", text: object = None) -> None:
-        self.strategy = strategy if type(strategy) is str and strategy in STRATEGY_NAMES else None
+        self.strategy = strategy if type(strategy) is str and strategy in strategy_names() else None
         super().__init__(code=code, message=message, text=text)
 
 
