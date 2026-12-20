@@ -12,6 +12,8 @@ from decoy_engine._error_base import DecoyError
 from decoy_engine.reasons import CodedRefusal, ReasonCode, _refusal, refusal_boundary
 
 _URL = "https://u:F31PASSWORD@example.invalid/x"
+# The package logger keeps whatever level an earlier `_create_logger` set, so pin this one.
+_REFUSAL_LOG = _refusal.__name__
 _CODE = reasons.quality.DP_CARRIER_UNKNOWN
 
 
@@ -122,7 +124,7 @@ def test_success_returns_the_result_unchanged(caplog):
     def ok(a, *, b=1):
         return (a, b)
 
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG, logger=_REFUSAL_LOG):
         assert ok(1, b=2) == (1, 2)
     assert caplog.records == []
     assert ok.__name__ == "ok" and ok.__decoy_refusal_boundary__ is True
@@ -133,7 +135,7 @@ def test_a_foreign_failure_becomes_the_fallback_with_no_chain(caplog):
     def bad(value):
         raise ValueError(f"cannot use {value}")
 
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG, logger=_REFUSAL_LOG):
         try:
             raise RuntimeError("caller is handling this")
         except RuntimeError:
@@ -142,7 +144,7 @@ def test_a_foreign_failure_becomes_the_fallback_with_no_chain(caplog):
     assert exc.value.code == reasons.quality.DP_CARRIER_TYPE_MISMATCH
     assert exc.value.__cause__ is None and exc.value.__context__ is None
     assert exc.value.__suppress_context__ is True
-    logged = [r for r in caplog.records if r.name == "decoy_engine.reasons._refusal"]
+    logged = [r for r in caplog.records if r.name == _REFUSAL_LOG]
     assert len(logged) == 1 and logged[0].exc_info is None
     assert _URL not in logged[0].getMessage() and "entry_x" in logged[0].getMessage()
     assert all(_URL not in str(a) for a in (logged[0].args or ()))
