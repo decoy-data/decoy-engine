@@ -46,6 +46,10 @@ FAKER_CASES: dict[str, tuple[float | None, bool]] = {
     "faker_int": (1.02, True),
     "faker_uint": (1.02, True),
     "faker_str": (1.05, True),
+    # The keyed (deterministic reuse) pool branch: the sampler's picks go through the same store.
+    "faker_keyed_int": (1.02, True),
+    "faker_keyed_uint": (1.02, True),
+    "faker_keyed_str": (1.05, True),
     "faker_int_none": (None, False),
     "faker_uint_none": (None, False),
 }
@@ -209,7 +213,8 @@ def _derived_worker(rows: int, path: str, checked: Any) -> dict[str, Any]:
 
 
 def _faker_worker(case: str, rows: int, path: str) -> dict[str, Any]:
-    """`FakerStrategyHandler.run` on the positional (non-deterministic reuse) pool branch.
+    """`FakerStrategyHandler.run` on the positional (non-deterministic reuse) pool branch, or the
+    keyed (deterministic reuse) one for a `faker_keyed_*` case.
 
     The pool is built by hand and `PoolBuilder.build` returns it, so the run measures the store
     of the picked values, not the provider. The handler is the one the plan names; an untimed
@@ -227,7 +232,8 @@ def _faker_worker(case: str, rows: int, path: str) -> dict[str, Any]:
     from decoy_engine.relationships._graph import RelationshipGraph
     from decoy_engine.relationships._namespace import NamespaceRegistry
 
-    kind = case.removeprefix("faker_").removesuffix("_none")
+    keyed = case.startswith("faker_keyed_")
+    kind = case.removeprefix("faker_keyed_").removeprefix("faker_").removesuffix("_none")
     if kind == "int":
         pool_values: list[Any] = [*range(999), BIG]
     elif kind == "uint":
@@ -252,7 +258,7 @@ def _faker_worker(case: str, rows: int, path: str) -> dict[str, Any]:
     PoolBuilder.build = build  # type: ignore[method-assign,assignment]
     plan = ColumnSeed(
         namespace="ns", strategy="faker", provider="person_first_name", backend_type="faker",
-        backend_version="v", cardinality_mode="reuse", deterministic=False,
+        backend_version="v", cardinality_mode="reuse", deterministic=keyed,
         provider_config=(("pool_size", len(arr)),), coherent_with=(),
     )  # fmt: skip
     ctx = StrategyContext(
