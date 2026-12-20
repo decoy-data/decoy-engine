@@ -30,6 +30,9 @@ def assert_summary_only(exc: BaseException, code: ReasonCode | str) -> None:
     if isinstance(code, ReasonCode):
         assert got.namespace == code.namespace, (got.namespace, code.namespace)
     assert str(exc) == summary_text(got), str(exc)
+    # `.message` is read apart from `str(exc)`, so a leak through it alone must fail here too.
+    if hasattr(exc, "message"):
+        assert exc.message == str(exc), exc.message
 
 
 def assert_summary_text(exc: BaseException) -> None:

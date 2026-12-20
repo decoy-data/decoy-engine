@@ -126,9 +126,8 @@ class TestDerivedAdapterIntegration:
     def test_eval_error_names_the_column_and_row_index(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # apply_derived's error message names the column + row index for the
-        # operator; the handler must forward the real column= and row_index=, not
-        # None. A divide-by-zero on the second row (index 1) must surface both.
+        # The handler must forward the real column= and row_index= to apply_derived
+        # for every row, up to the divide-by-zero on the fourth row (index 3).
         from decoy_engine.execution._strategies import _derived
 
         forwarded: list[tuple[Any, Any]] = []
