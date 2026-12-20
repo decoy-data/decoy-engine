@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,16 @@ def _refused(exc: Exception, case: Case, source: pa.Table) -> Refused:
     return Refused(exc)
 
 
+@dataclass(frozen=True)
+class Peer:
+    """A second masked table of one job (AT-16h): its mask columns after `rid`, source and targets."""
+
+    name: str
+    columns: list[dict[str, Any]]
+    table: pa.Table
+    targets: tuple[Target, ...]
+
+
 @dataclass
 class Delivered:
     case: Case
@@ -99,6 +109,7 @@ class Delivered:
     rows: dict[str, dict[str, Any]]  # rid -> target label -> value (a list for a nested leaf)
     result: Any = None
     records: list[dict[str, Any]] = field(default_factory=list)
+    peer_rows: dict[str, dict[str, Any]] = field(default_factory=dict)  # the peer table's rows
 
     def values(self, target: Target | None = None) -> list[Any]:
         """One delivered value per row in source order; a nested leaf gives its first match."""
@@ -130,6 +141,8 @@ def _raw_config(
     name: str,
     mutate: Callable[[list[dict[str, Any]]], None] | None,
     with_fk: bool = False,
+    peer: Peer | None = None,
+    extra_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     columns = [{"name": "rid", "strategy": "passthrough"}, *case.build(tmp)]
     if mutate is not None:
@@ -146,6 +159,25 @@ def _raw_config(
         },
     }
     pq.write_table(table, tmp / "t.parquet")
+    if peer is not None:
+        pq.write_table(peer.table, tmp / f"{peer.name}.parquet")
+        raw["sources"][peer.name] = {
+            "type": "file",
+            "format": "parquet",
+            "path": str(tmp / f"{peer.name}.parquet"),
+        }
+        raw["targets"][peer.name] = {
+            "type": "file",
+            "format": "parquet",
+            "path": str(tmp / f"{peer.name}.out.parquet"),
+        }
+        raw["tables"].append(
+            {
+                "name": peer.name,
+                "columns": [{"name": "rid", "strategy": "passthrough"}, *peer.columns],
+            }
+        )
+    raw.update(extra_config or {})
     if with_fk:
         # The sequential and out-of-core routes run only a job with a relationship (a string key on
         # both ends, the pair the out-of-core route admits). `dim` is that parent; the masked column under test is unrelated to it.
@@ -323,9 +355,15 @@ def attempt_case(
     table: pa.Table | None = None,
     table_name: str = TABLE,
     mutate: Callable[[list[dict[str, Any]]], None] | None = None,
+    peer: Peer | None = None,
+    extra_config: dict[str, Any] | None = None,
     **run_kwargs: Any,
 ) -> Delivered | Refused:
-    """Run one case on one route: the checked delivery, or the scanned product refusal."""
+    """Run one case on one route: the checked delivery, or the scanned product refusal.
+
+    A `peer` adds a second masked table to the job, and `extra_config` adds top-level config
+    (`namespaces`, `relationships`); the peer's rows are checked against the same job-wide canaries.
+    """
     tmp.mkdir(parents=True, exist_ok=True)
     key_list = list(keys) if keys is not None else _default_keys(case)
     source = table if table is not None else case.source_table(key_list, key_type)
@@ -334,9 +372,22 @@ def attempt_case(
         source = source.append_column(
             "fk", pa.array([str(1 + i % 4) for i in range(source.num_rows)])
         )
-    raw = _raw_config(case, tmp, source, seed=seed, name=table_name, mutate=mutate, with_fk=with_fk)
+    raw = _raw_config(
+        case,
+        tmp,
+        source,
+        seed=seed,
+        name=table_name,
+        mutate=mutate,
+        with_fk=with_fk,
+        peer=peer,
+        extra_config=extra_config,
+    )
     kwargs: dict[str, Any] = {**ROUTES[route], **run_kwargs}
     sources: dict[str, Any] = {table_name: source}
+    if peer is not None:
+        assert not with_fk, "a peer table runs on the whole-frame route only"
+        sources[peer.name] = peer.table
     if with_fk:
         sources["dim"] = pq.read_table(tmp / "dim.parquet")
     if route == "out_of_core":
@@ -352,6 +403,8 @@ def attempt_case(
             ("dim", pq.read_table(tmp / "dim.parquet"), Target("k")),
         ]
     masked = [(source, t) for t in case.targets] + [(tb, t) for _, tb, t in companions]
+    if peer is not None:
+        masked += [(peer.table, t) for t in peer.targets]
     cleartext = job_cleartext(masked)
     scope = _route_ledger.capture(tmp / "ledger") if ledger else nullcontext([])
     try:
@@ -368,12 +421,25 @@ def attempt_case(
     except PRODUCT_REFUSALS as exc:
         return _refused(exc, case, source)
     rows = _check(case, source, _read_output(result, tmp, route, table_name), cleartext)
+    peer_rows: dict[str, dict[str, Any]] = {}
+    if peer is not None:
+        peer_case = replace(case, targets=peer.targets)
+        peer_rows = _check(
+            peer_case, peer.table, _read_output(result, tmp, route, peer.name), cleartext
+        )
     for name, table, target in companions:
         _check_companion(name, target, table, _read_output(result, tmp, route, name), cleartext)
     if post_validation:
         distinct = {k for k in key_list if k is not None}
         _product_validation(case, result, len(distinct), table_name)
-    return Delivered(case=case, keys=key_list, rows=rows, result=result, records=records)
+    return Delivered(
+        case=case,
+        keys=key_list,
+        rows=rows,
+        result=result,
+        records=records,
+        peer_rows=peer_rows,
+    )
 
 
 def run_case(*args: Any, **kwargs: Any) -> Delivered:
@@ -386,6 +452,4 @@ def run_case(*args: Any, **kwargs: Any) -> Delivered:
 
 def _default_keys(case: Case) -> list[Any]:
     base, _ = case.keys("text", 4)
-    keys: list[Any] = [base[0], base[1], base[0], None, base[2], base[1]]
-    # E3 overwrites a null composite member, so S1 delivers composite groups on populated tuples.
-    return [k for k in keys if k is not None] if case.extra.get("no_null") else keys
+    return [base[0], base[1], base[0], None, base[2], base[1]]

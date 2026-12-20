@@ -48,7 +48,7 @@ from decoy_engine.execution._adapter import (
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._exact_int_sources import register_exact_int_sources
+from decoy_engine.execution._exact_int_sources import ingest_tables
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
@@ -80,7 +80,7 @@ from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
-from decoy_engine.execution.work_order.rows import positional_frame, take_source_snapshots
+from decoy_engine.execution.work_order.rows import take_source_snapshots
 from decoy_engine.expressions._when_parser import validate_plan_when
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
@@ -212,10 +212,7 @@ class PandasExecutionAdapter:
             if lossless_plan is None
             else lossless_int_columns(lossless_plan, registry, relationship_graph)
         )
-        converted = {
-            t: positional_frame(to_pandas_fk_safe(tbl, lossless.for_table(t, tbl), table_name=t))
-            for t, tbl in sources.items()
-        }
+        converted, legacy = ingest_tables(sources, lossless, to_pandas_fk_safe)
         frames: dict[str, pd.DataFrame] = {t: frame for t, (frame, _kept) in converted.items()}
         kept_indexes = {t: kept for t, (_frame, kept) in converted.items()}
         conversion_ms = (time.perf_counter() - t0) * 1000.0
@@ -250,12 +247,11 @@ class PandasExecutionAdapter:
             column_shapes=plan_column_shapes(plan),
             exact_outputs=exact,
             source_schemas={t: x.schema for t, x in sources.items()},
+            legacy_int_columns=legacy,
         )
 
         run_state = WorkOrderRun(order, exact)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
-        for t, frame in frames.items():
-            register_exact_int_sources(ctx, t, sources[t], frame, order)
 
         # FK-parent columns are snapshotted pre-mask so an FK child can rebuild
         # the parent source->masked key map. Parents always mask before children
@@ -344,6 +340,7 @@ class PandasExecutionAdapter:
                     [c for (table, c) in ctx.native_date_columns if table == t],
                     arrow_columns=exact.take_arrow_columns(t, sources[t], f.columns),
                     kept_index=kept_indexes[t],
+                    legacy_columns=ctx.legacy_int_columns.get(t, ()),
                 )
                 for t, f in frames.items()
             },

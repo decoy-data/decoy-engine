@@ -9,6 +9,9 @@ from pydantic import ValidationError
 
 from decoy_engine.config import ColumnConfig, PipelineConfig
 from decoy_engine.contracts.value_keyed import (
+    COMPOSITE_DOMAIN_POOL_DEFAULT,
+    COMPOSITE_EMAIL_FORMAT_DEFAULT,
+    composite_default_namespace,
     composite_member_names,
     default_namespace,
     own_scope_namespace,
@@ -59,9 +62,11 @@ def test_a_faker_outside_a_group_and_a_categorical_are_value_keyed_in_every_mode
     assert resolve_deterministic(column) is True
 
 
-def test_a_composite_member_keeps_the_position_default() -> None:
+def test_a_composite_member_is_value_keyed_like_any_faker() -> None:
+    """The group keys on its whole source tuple, so omission reads true for a member too. The
+    `composite` argument stays in the signature and no longer changes the answer."""
     column = {"name": "first_name", "strategy": "faker"}
-    assert resolve_deterministic(column, {"first_name", "last_name"}) is False
+    assert resolve_deterministic(column, {"first_name", "last_name"}) is True
     assert resolve_deterministic(column, {"last_name"}) is True
 
 
@@ -70,8 +75,9 @@ def test_a_written_false_beats_the_default_only_where_a_position_draw_is_left() 
     # Validation refuses the faker spelling and a categorical reads it as true.
     assert resolve_deterministic({"strategy": "faker", "deterministic": False}) is True
     assert resolve_deterministic({"strategy": "categorical", "deterministic": False}) is True
+    # A member written false still reads true here; validation refuses it separately.
     column = {"name": "a", "strategy": "faker", "deterministic": False}
-    assert resolve_deterministic(column, {"a", "b"}) is False
+    assert resolve_deterministic(column, {"a", "b"}) is True
 
 
 def test_composite_members_include_a_column_only_a_peer_names() -> None:
@@ -333,3 +339,84 @@ def test_a_non_numeric_pool_size_is_refused_without_the_submitted_text(bad: Any)
     shown = str(info.value) + repr(info.value)
     assert _CANARY not in shown
     assert "pool_size" in shown
+
+
+def _group(provider: str = "composite_name_email", **config: Any) -> dict[str, Any]:
+    return {
+        "name": "first_name",
+        "strategy": "faker",
+        "provider": provider,
+        "provider_config": config,
+    }
+
+
+def _bundle(
+    *roles: tuple[str, dict[str, Any] | None], names: tuple[str, ...] = ("a", "b", "c")
+) -> dict[str, Any]:
+    items = [
+        {"column": name, "provider": provider, **({"config": cfg} if cfg is not None else {})}
+        for name, (provider, cfg) in zip(names, roles, strict=False)
+    ]
+    return _group("composite_custom", bundle=items)
+
+
+class TestCompositeDefaultNamespace:
+    def test_a_fixed_provider_has_its_kind_scope(self) -> None:
+        assert (
+            composite_default_namespace(_group())
+            == "kind/composite_name_email/default/10000/default"
+        )
+
+    def test_no_provider_has_no_default(self) -> None:
+        assert composite_default_namespace({"name": "a", "strategy": "faker"}) is None
+
+    def test_pool_overrides_the_handler_ignores_do_not_move_the_scope(self) -> None:
+        plain = composite_default_namespace(_group())
+        assert composite_default_namespace(_group(pool_size=50, locale="en_GB")) == plain
+
+    @pytest.mark.parametrize("provider", ["composite_name_email", "composite_person"])
+    def test_a_written_default_is_the_omitted_scope(self, provider: str) -> None:
+        plain = composite_default_namespace(_group(provider))
+        assert plain == f"kind/{provider}/default/10000/default"
+        for written in (
+            {"email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT},
+            {"domain_pool": list(COMPOSITE_DOMAIN_POOL_DEFAULT)},
+            {"domain_pool": COMPOSITE_DOMAIN_POOL_DEFAULT},
+            {"domain_pool": None},
+        ):
+            assert composite_default_namespace(_group(provider, **written)) == plain
+        assert (
+            composite_default_namespace(_group(provider, email_format="{last}@{domain}")) != plain
+        )
+
+    def test_a_setting_the_draw_reads_moves_the_scope(self) -> None:
+        plain = composite_default_namespace(_group())
+        assert composite_default_namespace(_group(domain_pool=["a.test"])) != plain
+        assert composite_default_namespace(_group("composite_person")) != plain
+
+    def test_a_custom_bundle_is_its_ordered_roles_without_column_names(self) -> None:
+        roles = (("person_first_name", None), ("person_last_name", {"x": 1}))
+        one = composite_default_namespace(_bundle(*roles, names=("a", "b")))
+        two = composite_default_namespace(_bundle(*roles, names=("zip", "city")))
+        assert one == two
+        assert one is not None and one.startswith("kind/composite_custom/default/10000/")
+        assert "zip" not in one and "city" not in one
+
+    def test_a_changed_role_provider_config_or_order_moves_the_scope(self) -> None:
+        base = (("person_first_name", None), ("person_last_name", None))
+        scope = composite_default_namespace(_bundle(*base))
+        other_provider = (("person_first_name", None), ("person_email", None))
+        other_config = (("person_first_name", None), ("person_last_name", {"x": 1}))
+        swapped = (base[1], base[0])
+        for roles in (other_provider, other_config, swapped):
+            assert composite_default_namespace(_bundle(*roles)) != scope
+
+    def test_a_malformed_bundle_projects_without_its_value(self) -> None:
+        canary = "Zq-secret-canary-91"
+        scope = composite_default_namespace(_group("composite_custom", bundle=[canary, 7]))
+        assert scope is not None and canary not in scope
+        assert composite_default_namespace(_group("composite_custom", bundle=canary)) is not None
+
+    def test_an_unencodable_config_projects_without_its_value(self) -> None:
+        scope = composite_default_namespace(_group(domain_pool={object()}))
+        assert scope is not None and "object" not in scope

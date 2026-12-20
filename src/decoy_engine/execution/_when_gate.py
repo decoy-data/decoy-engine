@@ -39,8 +39,8 @@ from decoy_engine import reasons
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
+    LegacyInput,
     gated_context,
-    release_written_output,
     selected_positions,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
@@ -524,9 +524,10 @@ def run_with_when_gate(
     table = getattr(ctx, "current_table", "")  # test doubles may omit it
     if plan.when is None:
         rows = df.index
-        out, warnings = handler.run(df, column, plan, ctx)
+        given = LegacyInput(ctx, table, df, plan)
+        out, warnings = handler.run(given.view, column, plan, ctx)
         require_same_rows(rows, out, column=column, strategy=plan.strategy, table=table)
-        return out, warnings
+        return given.commit_whole(df, out, (column, *outputs)), warnings
 
     # A handler's fail-closed preflight (e.g. CodeSetHandler validating its corpus) would be
     # skipped by the zero-match short-circuit below, so a missing corpus passed silently when the
@@ -551,8 +552,13 @@ def run_with_when_gate(
     sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
+    # A gated write's targets ingest exact (`when_read`) and are never projected, so the merge
+    # below always reads what the handler wrote beside the exact retained values.
     sub_df, warnings = handler.run(
-        sub_df, column, plan, gated_context(ctx, column, positions, len(df))
+        LegacyInput(ctx, table, sub_df, plan, keep_exact=(column, *outputs)).view,
+        column,
+        plan,
+        gated_context(ctx, column, positions, len(df)),
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
@@ -575,8 +581,6 @@ def run_with_when_gate(
         )
         if proof is not None:
             proven[out_col] = proof
-        if out_col != column:
-            release_written_output(ctx, out_col)
     if finalize is not None:
         # The finalizer may rewrite the frame, so no stitched column proves what it leaves.
         return finalize(df, column, plan), warnings

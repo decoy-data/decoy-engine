@@ -86,9 +86,9 @@ class ColumnConfig(BaseModel):
     cardinality_mode: CardinalityModeLiteral | None = None
     # R6 (S5): deterministic-vs-random is a first-class field, orthogonal to
     # cardinality_mode (the 2x4 matrix in S5 spec §6). Omitted, it is False, except for a
-    # top-level `faker` rule outside a composite group whose cardinality mode is omitted or
-    # `reuse`: `PipelineConfig` writes True there (`contracts.value_keyed`), so the dump always
-    # holds the answer and the engine reads it from the dump.
+    # `faker` rule (a composite member too) and a `categorical` rule: `PipelineConfig` writes True
+    # there (`contracts.value_keyed`), so the dump always holds the answer and the engine reads
+    # it from the dump.
     deterministic: bool = False
     # Read by pool/_validate.py (`float(col_entry.get("scale", 2.0))`) under
     # cardinality_mode == "scale_source_cardinality"; the planner owns the

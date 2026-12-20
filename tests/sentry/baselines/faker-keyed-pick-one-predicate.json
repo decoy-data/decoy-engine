@@ -20,9 +20,6 @@
   "_strategies/_categorical.py": {
    "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },
-  "_strategies/_composite.py": {
-   "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
-  },
   "_strategies/_shuffle.py": {
    "reason": "owner 2026-12-16 MVK-S2-GROWTH: initial inventory of ALLOWED in defects/routing/test_faker_keyed_pick_one_predicate.py; each module is a reviewed reader of the faker deterministic flag, may only shrink"
   },

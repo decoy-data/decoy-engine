@@ -281,11 +281,13 @@ GEN_DRAW_SITES: tuple[DrawSite, ...] = (
         provider_version=_V6,
         notes=(
             "Bundle path (sample_bundle, _sampler.py:355) and the pool adapter "
-            "(_pool_adapter.py:156) use the same per-row derive_index."
+            "(_pool_adapter.py:156) use the same per-row derive_index. The city/state/ZIP "
+            "composite selects its locality row by derive_index over the framed source tuple."
         ),
         mirror_call_sites=(
             "generation/pool/_sampler.py::PoolSampler._match_source_cardinality",
             "generation/pool/_pool_adapter.py::PoolAdapter.generate",
+            "generation/composite/_city_state_zip.py::CompositeCityStateZip._sample_framed",
         ),
     ),
     DrawSite(

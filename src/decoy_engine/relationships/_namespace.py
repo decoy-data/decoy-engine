@@ -37,6 +37,7 @@ from decoy_engine._config_text import Name, Problem, config_refusal, config_root
 from decoy_engine._error_base import raise_bare
 from decoy_engine.config import classify_table_kinds
 from decoy_engine.contracts.value_keyed import (
+    composite_default_namespace,
     composite_member_names,
     declared_namespace_bindings,
     is_own_scope_default,
@@ -272,14 +273,14 @@ def build_namespace_registry(
             if child_key not in namespace_to_columns[rel.namespace]:
                 namespace_to_columns[rel.namespace].append(child_key)
 
-    # Step 2.5 (S8): composite auto-binding. A column declaring `coherent_with`
-    # forms a composite group; bind the WHOLE (table, sorted(group)) tuple to one
-    # namespace (explicit `namespace:` on any group member, else a derived one).
-    # This is the whole-tuple binding the composite's coherent_namespace and the
-    # row-8 wiring check resolve against (R7). Additive: it does not change the
-    # exact-match for_column contract or the FK auto-binding above. Composite
-    # columns are tracked so step 3 does not demand a per-column namespace for
-    # them (their namespace is the group binding).
+    # Step 2.5 (S8): composite auto-binding. A column declaring `coherent_with` forms a composite
+    # group; bind the WHOLE (table, sorted(group)) tuple to one namespace. Every explicit claim on
+    # the group must agree: a namespace written on any member, and a declared, relationship or
+    # profile binding of the same columns in any order (those keep their written order for FK
+    # lookup; the group is matched by membership and published under its sorted key). One agreed
+    # claim wins over the generated default, so a binding never conflicts with the default. With no
+    # claim the group takes the contract's kind scope. Composite columns are tracked so step 3 does
+    # not demand a per-column namespace for them (their namespace is the group binding).
     tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     # A namespace written on a column is refused when empty or blank, on every path: before
     # composite resolution and whatever the column's flags.
@@ -293,11 +294,20 @@ def build_namespace_registry(
                     table_entry.get("name", "?"),
                     (col_entry.get("name", "?"),),
                 )
-    composite_group_ns, composite_columns = composite_bindings(config)
-    for (tbl, grp), ns in composite_group_ns.items():
-        existing = column_owner.get((tbl, grp))
-        if existing is not None and existing != ns:
-            _raise_ambiguity(tbl, grp, sorted({existing, ns}))
+    groups, composite_columns = _composite_groups(config)
+    for (tbl, grp), group in groups.items():
+        claims = {
+            *group.explicit,
+            *(
+                ns
+                for (t, cols), ns in column_owner.items()
+                if t == tbl and _same_members(cols, grp)
+            ),
+        }
+        if len(claims) > 1:
+            _raise_ambiguity(tbl, grp, sorted(claims))
+        ns = next(iter(claims)) if claims else _group_default(tbl, grp, group.head)
+        _check_namespace_name(ns, tbl, grp)
         column_owner[(tbl, grp)] = ns
         if (tbl, grp) not in namespace_to_columns[ns]:
             namespace_to_columns[ns].append((tbl, grp))
@@ -396,46 +406,74 @@ def _generate_only_namespace(relationship: Relationship) -> str:
     return f"generated/{relationship.parent_table}/{'__'.join(relationship.parent_columns)}"
 
 
+@dataclass(frozen=True)
+class _CompositeGroup:
+    """One `coherent_with` group of a table: the namespaces its members write and its head column.
+
+    The head is the first group column in config order that lists the group, the column whose seed
+    the runner executes, so its provider and settings decide the group's default scope.
+    """
+
+    explicit: tuple[str, ...]
+    head: Mapping[str, Any]
+
+
+def _same_members(columns: tuple[str, ...], group: tuple[str, ...]) -> bool:
+    return tuple(sorted(columns)) == group
+
+
+def _composite_groups(
+    config: dict[str, Any],
+) -> tuple[dict[tuple[str, tuple[str, ...]], _CompositeGroup], set[tuple[str, str]]]:
+    """Each `coherent_with` group by `(table, sorted columns)`, and the columns that belong to one."""
+    tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
+    composite_columns: set[tuple[str, str]] = set()
+    groups: dict[tuple[str, tuple[str, ...]], _CompositeGroup] = {}
+    for table_entry in tables_block:
+        if not isinstance(table_entry, dict):
+            continue
+        table_name = table_entry.get("name", "?")
+        columns = [c for c in (table_entry.get("columns", []) or []) if isinstance(c, dict)]
+        composite_columns |= {(table_name, m) for m in composite_member_names(columns)}
+        heads: dict[tuple[str, ...], dict[str, Any]] = {}
+        for col_entry in columns:
+            coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
+            if coherent:
+                group = tuple(sorted({col_entry.get("name", "?"), *coherent}))
+                heads.setdefault(group, col_entry)
+        for group, head in heads.items():
+            written = {
+                c["namespace"] for c in columns if c.get("name") in group and c.get("namespace")
+            }
+            groups[(table_name, group)] = _CompositeGroup(tuple(sorted(written)), head)
+    return groups, composite_columns
+
+
+def _group_default(table: str, group: tuple[str, ...], head: Mapping[str, Any]) -> str:
+    """The namespace of a group nothing else binds: the contract's kind scope of its composite
+    provider. A structural group with no provider (a config-only check) keeps the legacy text."""
+    return composite_default_namespace(head) or f"composite/{table}/{'__'.join(group)}"
+
+
 def composite_bindings(
     config: dict[str, Any],
 ) -> tuple[dict[tuple[str, tuple[str, ...]], str], set[tuple[str, str]]]:
     """The namespace of each ``coherent_with`` group, and the columns that belong to one.
 
-    A group takes the explicit ``namespace`` of any member, else the derived
-    ``composite/<table>/<members>``; two different explicit names raise ``namespace_ambiguity``.
-    This is the one owner of that rule: the registry binds from it and the required-setting check
-    asks it whether a column's namespace is derived.
+    A group takes the explicit ``namespace`` written on any member, else the contract's kind
+    default (``composite_default_namespace``); two different explicit names raise
+    ``namespace_ambiguity``. A declared or relationship binding of the whole tuple is not read
+    here: the registry folds those in. The required-setting check asks this whether a column's
+    namespace is derived.
     """
-    tables_block = config.get("tables", []) if isinstance(config.get("tables"), list) else []
-    composite_columns: set[tuple[str, str]] = set()
-    composite_group_ns: dict[tuple[str, tuple[str, ...]], str | None] = {}
-    for table_entry in tables_block:
-        if not isinstance(table_entry, dict):
-            continue
-        table_name = table_entry.get("name", "?")
-        columns = table_entry.get("columns", []) or []
-        composite_columns |= {(table_name, m) for m in composite_member_names(columns)}
-        for col_entry in columns:
-            if not isinstance(col_entry, dict):
-                continue
-            coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
-            if not coherent:
-                continue
-            col_name = col_entry.get("name", "?")
-            group = tuple(sorted({col_name, *coherent}))
-            group_key = (table_name, group)
-            explicit_ns = col_entry.get("namespace")
-            if explicit_ns:
-                prev = composite_group_ns.get(group_key)
-                if prev is not None and prev != explicit_ns:
-                    _raise_ambiguity(table_name, group, sorted({prev, explicit_ns}))
-                composite_group_ns[group_key] = explicit_ns
-            elif group_key not in composite_group_ns:
-                composite_group_ns[group_key] = None
-    bound = {
-        key: explicit if explicit is not None else f"composite/{key[0]}/{'__'.join(key[1])}"
-        for key, explicit in composite_group_ns.items()
-    }
+    groups, composite_columns = _composite_groups(config)
+    bound: dict[tuple[str, tuple[str, ...]], str] = {}
+    for (table, group), info in groups.items():
+        if len(info.explicit) > 1:
+            _raise_ambiguity(table, group, list(info.explicit))
+        bound[(table, group)] = (
+            info.explicit[0] if info.explicit else _group_default(table, group, info.head)
+        )
     return bound, composite_columns
 
 

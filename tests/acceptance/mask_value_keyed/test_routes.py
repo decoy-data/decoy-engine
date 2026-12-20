@@ -85,9 +85,23 @@ def test_at5_route_equals_whole_frame(
 
 
 @pytest.mark.parametrize("route", ["chunked", "sequential", "out_of_core"])
-@pytest.mark.parametrize("case", case_params("CG", "FD", "CP", "NC"))
+@pytest.mark.parametrize("case", case_params("CP"))
+def test_at5_composite_equals_whole_frame_on_every_successful_route(
+    case: Case, route: str, tmp_path: Path
+):
+    """Every delivered member matches the whole-frame run, and a forced decline stays listed."""
+    keys = [k for k in _keys(case) if k is not None]
+    whole = run_case(case, "whole", tmp_path / "w", keys=keys)
+    other = _run(case, route, tmp_path / "r", keys=keys)
+    if other is None:
+        return  # the documented decline of this route, checked by `_run`
+    assert _by_key(whole) == _by_key(other)
+
+
+@pytest.mark.parametrize("route", ["chunked", "sequential", "out_of_core"])
+@pytest.mark.parametrize("case", case_params("CG", "FD", "NC"))
 def test_at5_other_strategies_deliver_on_the_route(case: Case, route: str, tmp_path: Path):
-    """Position-drawn strategies are not compared with the whole frame yet (S3 to S6 make them
+    """Position-drawn strategies are not compared with the whole frame yet (S4 to S6 make them
     value-keyed); each must still deliver on the route, or the route must decline the job."""
     keys = [k for k in _keys(case) if k is not None]
     _run(case, route, tmp_path, keys=keys)
@@ -102,6 +116,15 @@ def test_at7_job_seed_does_not_move_the_output(
     a = _supported(case, route, tmp_path / "a", keys=keys, seed=1)
     b = _supported(case, route, tmp_path / "b", keys=keys, seed=2)
     expect(request, f"AT-7-seed-{route}", case.id)
+    assert _by_key(a) == _by_key(b)
+
+
+@pytest.mark.parametrize("case", case_params("CP"))
+def test_at7_job_seed_does_not_move_a_composite_output(case: Case, tmp_path: Path):
+    """The mask key alone keys the group: only `global_settings.seed` changes between the runs."""
+    keys = [k for k in _keys(case) if k is not None]
+    a = run_case(case, "whole", tmp_path / "a", keys=keys, seed=1)
+    b = run_case(case, "whole", tmp_path / "b", keys=keys, seed=2)
     assert _by_key(a) == _by_key(b)
 
 

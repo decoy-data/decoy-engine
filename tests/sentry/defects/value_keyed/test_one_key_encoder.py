@@ -30,11 +30,9 @@ SCANNED = (
     "validation/post/_checks/_cardinality.py",
 )
 
-# Module -> the slice that converts it. Each slice deletes only its own entries.
-PENDING: dict[str, str] = {
-    f"generation/composite/{name}.py": "S3"
-    for name in ("_address", "_custom", "_name_email", "_person", "_provider")
-}
+# Module -> the slice that converts it. Each slice deletes only its own entries; S3 emptied it, and
+# S6 asserts it stays empty.
+PENDING: dict[str, str] = {}
 
 # A position-keyed lane the value-keyed rules can no longer reach (plan section 15 keeps the code).
 UNREACHABLE_POSITION_LANE: dict[str, str] = {

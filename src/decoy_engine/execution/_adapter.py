@@ -283,9 +283,8 @@ class StrategyContext:
     # handlers read it to refuse a column the plan does not list as typed when it has no
     # declaration or format. Empty for a caller that skipped compile, which refuses.
     column_shapes: Mapping[tuple[str, str], ColumnShape] = field(default_factory=dict)
-    # Integer Faker sources that pandas widened to float64, as their original Arrow
-    # columns keyed (table, column), so deterministic keying sees exact integers. The
-    # adapter fills it per table or chunk and releases it with that frame.
+    # Deprecated and ignored: the frame now holds exact integers itself. Kept in this position so
+    # a positional or keyword caller of the old signature binds every later field unchanged.
     exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] = field(default_factory=dict)
     # Exact Arrow outputs the handlers record for the assembler (`shuffle`). None on a hand-built
     # context and on every route that builds no store, which keeps the frame path.
@@ -310,6 +309,10 @@ class StrategyContext:
     # table -> the schema it is joined under (after any declared cast); REMAP judges its key
     # pairs from it (`remap_pairing_of`). Keyword-only so no positional caller shifts.
     source_schemas: dict[str, pa.Schema] = field(default_factory=dict, kw_only=True)
+    # table -> the integer columns the frame holds as exact nullable integers only so value keying
+    # can read them. Every other handler, and the output assembler, still read them as float64
+    # (`_exact_int_sources.legacy_view`) until a write makes the column's own dtype the truth.
+    legacy_int_columns: dict[str, set[str]] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
         # A frozen dataclass forbids attribute assignment; object.__setattr__ is

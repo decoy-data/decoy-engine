@@ -65,7 +65,11 @@ class Selection:
 class WorkOrderRun:
     """Per-run state for one `WorkOrder`; created before the first dispatch."""
 
-    def __init__(self, order: WorkOrder, exact_outputs: ExactOutputs | None = None) -> None:
+    def __init__(
+        self,
+        order: WorkOrder,
+        exact_outputs: ExactOutputs | None = None,
+    ) -> None:
         self.order = order
         self.selection = Selection()
         self.exact_outputs = exact_outputs
@@ -109,7 +113,9 @@ class WorkOrderRun:
         *args: Any,
         **kwargs: Any,
     ) -> list[QualityWarning]:
-        """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection."""
+        """Run `call(node, frames, ...)` (the adapter's node dispatch) with a fresh selection.
+
+        This is the one commit point of every route."""
         self.selection = Selection()
         with kernel_witness() as witness:
             warnings = self._call(call, node, frames, *args, **kwargs)

@@ -289,13 +289,13 @@ def _composite_group(entry: Mapping[str, Any]) -> tuple[str, ...]:
 def _composite(outputs: Callable[[Mapping[str, Any]], frozenset[str] | None]) -> Declaration:
     def declare(entry: Mapping[str, Any]) -> ColumnAccess:
         written = outputs(entry)
-        group = _composite_group(entry)
-        if written is None:
-            return ColumnAccess(reads=frozenset(group[:1]), writes_unknown=True)
-        # The deterministic key is the first sorted group column's source values.
+        # The deterministic key is the whole source tuple of the group, so every member is read.
         # A `coherent_with` member the provider does not output is read as part of the group
         # identity but never written.
-        return ColumnAccess(reads=frozenset(group[:1]), writes=written)
+        reads = frozenset(_composite_group(entry))
+        if written is None:
+            return ColumnAccess(reads=reads, writes_unknown=True)
+        return ColumnAccess(reads=reads, writes=written)
 
     return declare
 

@@ -13,21 +13,16 @@ import pytest
 
 # (test name, case id) -> the slice that removes the mark
 XFAIL: dict[tuple[str, str], str] = {
-    ("AT-1", "CP"): "S3",
     ("AT-1", "CG"): "S4",
     ("AT-1", "CG-preserve"): "S4",
     ("AT-1", "FD"): "S5",
     ("AT-1", "NC-code_set"): "S6",
     ("AT-1", "NC-formula"): "S6",
-    ("AT-13", "CP"): "S3",
-    ("AT-14", "CP"): "S3",
-    ("AT-2", "CP"): "S3",
     ("AT-2", "CG"): "S4",
     ("AT-2", "CG-preserve"): "S4",
     ("AT-2", "FD"): "S5",
     ("AT-2", "NC-code_set"): "S6",
     ("AT-2", "NC-formula"): "S6",
-    ("AT-3", "CP"): "S3",
     ("AT-3", "CG"): "S4",
     ("AT-3", "CG-preserve"): "S4",
     ("AT-3", "FD"): "S5",
@@ -36,13 +31,11 @@ XFAIL: dict[tuple[str, str], str] = {
     ("AT-3-neighbor", "FD-len"): "S5",
     ("AT-3-neighbor", "CG-int"): "S4",
     ("AT-3-typed", "FD-integer"): "S5",
-    ("AT-6", "CP"): "S3",
     ("AT-6", "CG"): "S4",
     ("AT-6", "CG-preserve"): "S4",
     ("AT-6", "FD"): "S5",
     ("AT-6", "NC-code_set"): "S6",
     ("AT-6", "NC-formula"): "S6",
-    ("AT-7-key", "CP"): "S3",
 }
 
 

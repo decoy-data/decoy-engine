@@ -324,6 +324,37 @@ def test_a_referenced_member_is_bound_by_the_group_and_passes() -> None:
     build_namespace_registry(config, _EMPTY)
 
 
+def test_a_real_faker_group_takes_the_kind_default_and_needs_no_namespace() -> None:
+    """MASK-VALUE-KEYED S3: a group with a composite provider gets the contract's kind scope, with
+    no table or column name in it. The provider-less structural group above keeps its legacy text."""
+    from decoy_engine.relationships import build_namespace_registry, composite_bindings
+
+    names = ("first_name", "last_name", "email")
+    config = {
+        "tables": [
+            {
+                "name": "members",
+                "columns": [
+                    {
+                        "name": n,
+                        "strategy": "faker",
+                        "provider": "composite_name_email",
+                        "deterministic": True,
+                        "coherent_with": [m for m in names if m != n],
+                    }
+                    for n in names
+                ],
+            }
+        ]
+    }
+    check_required_strategy_settings(config, sources=NO_SOURCES)
+    bound, members = composite_bindings(config)
+    expected = "kind/composite_name_email/default/10000/default"
+    assert bound == {("members", ("email", "first_name", "last_name")): expected}
+    assert members == {("members", n) for n in names}
+    build_namespace_registry(config, _EMPTY)
+
+
 def test_conflicting_group_namespaces_raise_ambiguity_at_registry_and_validate() -> None:
     from decoy_engine.relationships import build_namespace_registry
 

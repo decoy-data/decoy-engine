@@ -297,15 +297,11 @@ class SeqNativeRun:
         namespace: str,
         mask_key: bytes,
         truncate: int | None,
-        exact: pa.ChunkedArray | None = None,
     ) -> list[Any] | None:
-        """The tokens for `df[column]`, positionally, or None when the Python handler runs.
-
-        `exact` is the column's recorded typed Arrow values, used in place of the frame column
-        when the frame widened an integer column with nulls to float."""
+        """The tokens for `df[column]`, positionally, or None when the Python handler runs."""
         try:
             call = HashCall(namespace, mask_key, truncate)
-            return self.key_column(ctx, df, column, HASH, call, exact)
+            return self.key_column(ctx, df, column, HASH, call)
         except BaseException:
             del mask_key
             raise
@@ -317,7 +313,6 @@ class SeqNativeRun:
         column: str,
         strategy: str,
         call: Any,
-        exact: pa.ChunkedArray | None = None,
     ) -> list[Any] | None:
         """A key-strategy column's output: orphan REMAP minting inside `remap_scope`, else the
         ordinary native derivation. None when the Python handler runs."""
@@ -327,7 +322,7 @@ class SeqNativeRun:
             # `ctx.current_table` and `column` are the PARENT's here (make_remap_fn), and `call`
             # was built from the parent column's seed, so the tweak is the parent's.
             return self._remap_tokens(ctx.current_table, column, df[column], strategy, call)
-        return self.native_column(ctx, df, column, strategy, call, exact)
+        return self.native_column(ctx, df, column, strategy, call)
 
     def categorical_column(
         self,
@@ -551,7 +546,6 @@ class SeqNativeRun:
         column: str,
         strategy: str,
         call: Any,
-        exact: pa.ChunkedArray | None = None,
     ) -> list[Any] | None:
         """The native output for `df[column]`, positionally, or None when the Python handler runs.
 
@@ -570,11 +564,7 @@ class SeqNativeRun:
                     "frame column is no longer integer; the run is aborted."
                 ),
             )
-        values = (
-            exact.combine_chunks()
-            if exact is not None and exact.type == decision.pinned_type
-            else self._pinned_array(df[column], decision)
-        )
+        values = self._pinned_array(df[column], decision)
         result = op.apply(bound, values, call)
         if result.errors:
             if op.fail_closed is None:  # pragma: no cover - only a descriptor with errors sets them
