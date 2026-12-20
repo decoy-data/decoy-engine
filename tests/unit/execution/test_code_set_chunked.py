@@ -42,7 +42,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked, run_pipeline
+from decoy_engine import reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import check_chunked_compatibility, concat_masked_chunks
@@ -61,6 +61,13 @@ from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
 
 _ENGINE_VERSION = "p4-slice4-code-set-test"
+
+
+def _is_catalog_summary(err: PlanCompileError) -> bool:
+    """The refusal text is the registered summary of its code, with no column detail added."""
+    return err.message == reasons.get(err.code.namespace, err.code).summary
+
+
 _LOW_THRESHOLD = 10
 _SEED = 424242
 
@@ -701,7 +708,7 @@ class TestColumnStrategyScoping:
         with pytest.raises(PlanCompileError) as exc:
             reject_code_set_fk_keys(cfg, table="parent")
         assert exc.value.code == "chunked_code_set_fk_key_unsupported"
-        assert "id" in exc.value.message
+        assert _is_catalog_summary(exc.value)
         assert exc.value.path == "tables.parent.columns"
 
 
@@ -727,9 +734,9 @@ class TestRejectionFieldPinning:
             reject_code_set_when(table_cfg, table="recs")
         assert exc.value.code == "chunked_code_set_when_not_supported"
         assert exc.value.path == "tables.recs.columns"
-        # Pins the get("name", "?") extraction, the "?" placeholder, the
-        # ", " join separator, and that message is not None.
-        assert "?, diagnosiscol" in exc.value.message
+        # The offending column names rode in the old prose; the path field carries the table and
+        # the text is now the catalog summary alone.
+        assert _is_catalog_summary(exc.value)
 
     def test_reject_code_set_fk_keys_parent_guard_is_and_not_or(self) -> None:
         # `table` owns a code_set column whose NAME collides with a DIFFERENT
@@ -888,7 +895,7 @@ class TestAdmissionBoundary:
                 )
             )
         assert exc.value.code == "chunked_code_set_source_dtype_unsupported"
-        assert "amount" in exc.value.message
+        assert _is_catalog_summary(exc.value)
 
     def test_non_string_source_later_chunk_drift_raises(self, tmp_path) -> None:
         columns = [_code_set_col("amount", "icd10")]
@@ -965,7 +972,7 @@ class TestAdmissionBoundary:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="parent", registry=get_default_registry())
         assert exc.value.code == "chunked_code_set_fk_key_unsupported"
-        assert "id" in exc.value.message
+        assert _is_catalog_summary(exc.value)
 
     def test_fk_key_child_orientation_rejected(self, tmp_path) -> None:
         # child declares code_set matching the parent's code_set strategy: the

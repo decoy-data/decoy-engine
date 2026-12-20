@@ -22,6 +22,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter
 from decoy_engine.execution.out_of_core import _join as join_mod
 from decoy_engine.execution.out_of_core import (
@@ -427,7 +428,9 @@ def test_cross_batch_orphans_fail_with_total_count(tmp_path, monkeypatch) -> Non
         )
 
     assert exc.value.code == "orphan_fk_violation"
-    assert "3 orphan row(s) in" in str(exc.value)  # the oracle's message, one producer
+    # The orphan count and the edge names rode in the old prose; no field carries them, so the
+    # text is the catalog summary alone, as it is on the oracle routes (one producer).
+    assert str(exc.value) == reasons.get("runtime", exc.value.code).summary
 
 
 def _redact_to_null_plan() -> Any:

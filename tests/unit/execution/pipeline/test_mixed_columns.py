@@ -81,7 +81,8 @@ def test_a_short_half_names_itself_and_holds_no_value(half: str) -> None:
     with pytest.raises(ExecutionError) as err:
         _build(untouched={"c"}, native=native, python=python)
     assert err.value.code == reasons.runtime.HANDLER_ROW_COUNT_CHANGED
-    assert half in str(err.value)
+    # The half's name rode in the old prose; the text is now the catalog summary alone.
+    assert str(err.value) == reasons.get("runtime", err.value.code).summary
     assert "'A'" not in str(err.value)
 
 

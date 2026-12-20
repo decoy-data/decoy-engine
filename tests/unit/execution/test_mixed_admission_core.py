@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import _chunked_input
 from decoy_engine.execution import _mixed_admission as core
 from decoy_engine.execution._chunked_preresolved import PreResolvedColumn
@@ -203,7 +204,8 @@ def test_a_short_payload_stream_raises_at_the_end() -> None:
     with pytest.raises(ExecutionError) as excinfo:
         list(_carrier().wrap(_chunks([3, 3])))
     assert excinfo.value.code == "mixed_key_payload_misaligned"
-    assert "ended at 6 rows but 7" in str(excinfo.value)
+    # The row counts rode in the old prose; the text is now the registered summary alone.
+    assert str(excinfo.value) == reasons.get("runtime", excinfo.value.code).summary
 
 
 def test_a_long_payload_stream_raises() -> None:

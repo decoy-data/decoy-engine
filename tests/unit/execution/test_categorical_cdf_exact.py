@@ -12,7 +12,6 @@ CPython 3.10, 3.11 and 3.12.
 from __future__ import annotations
 
 import itertools
-import re
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -20,6 +19,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import _WEIGHTED_CDF_RES, _build_cdf
 from tests.unit.execution._cdf_oracle import (
@@ -37,15 +37,23 @@ from tests.unit.execution._cdf_oracle import (
 # sha256 of the oracle's outcomes over `corpus()`; identical on 3.10, 3.11 and 3.12.
 CORPUS_DIGEST = "d04e9f0a132605efaf7c6ef2935bc0d62ef483909b131ab037f14886803699a3"
 
-_INDEX = re.compile(r"index (\d+)")
-
 
 def _built(weights: list[Any]) -> Outcome:
+    """The builder's outcome as ("ok", thresholds) or ("err", code). The refused index rode in the
+    old prose; the text is now the catalog summary alone, so the index is no longer observable."""
     try:
         return ("ok", tuple(_build_cdf(weights)))
     except StrategyError as exc:
-        match = _INDEX.search(exc.message)
-        return ("err", str(exc.code), int(match.group(1)) if match else None)
+        return ("err", str(exc.code))
+
+
+def _coded(outcome: Outcome) -> Outcome:
+    """An oracle outcome without its refused index, to compare with `_built`."""
+    return outcome[:2]
+
+
+def _is_catalog_summary(exc: StrategyError) -> bool:
+    return exc.message == reasons.get("runtime", exc.code).summary and exc.strategy == "categorical"
 
 
 def _refusal(weights: list[Any]) -> StrategyError:
@@ -86,38 +94,33 @@ def test_overflowing_total_is_refused_as_nonpositive() -> None:
     the exact total exceeds the largest double and is refused before thresholds."""
     exc = _refusal([1e308, 1e308])
     assert exc.code == NONPOSITIVE
-    assert exc.message == (
-        "strategy='categorical': categorical weights sum above the largest finite double; "
-        "cannot normalize."
-    )
+    assert _is_catalog_summary(exc)
 
 
 def test_tiny_weight_is_refused_at_its_index() -> None:
     exc = _refusal([1.0, 1e-20, 1.0])
     assert exc.code == BELOW_RESOLUTION
-    assert exc.message == (
-        "strategy='categorical': categorical weight at index 1 is below the CDF "
-        "resolution (1 / 1000000 of total). The category would never be selected; "
-        "remove the category or raise its weight."
-    )
+    assert _is_catalog_summary(exc)
+    assert _built([1.0, 1e-20, 1.0]) == ("err", BELOW_RESOLUTION)
+    assert oracle([1.0, 1e-20, 1.0]) == ("err", BELOW_RESOLUTION, 1)
 
 
 @pytest.mark.parametrize(
-    ("bad", "code", "text"),
+    ("bad", "code"),
     [
-        (float("nan"), NONPOSITIVE, "is NaN or infinite"),
-        (float("inf"), NONPOSITIVE, "is NaN or infinite"),
-        (float("-inf"), NONPOSITIVE, "is NaN or infinite"),
-        (np.float32("nan"), NONPOSITIVE, "is NaN or infinite"),
-        (True, NONPOSITIVE, "is not a number"),
-        (np.bool_(True), NONPOSITIVE, "is not a number"),
-        ("x", NONPOSITIVE, "is not a number"),
-        (None, NONPOSITIVE, "is not a number"),
-        (Decimal("1"), NONPOSITIVE, "is not a number"),
-        (Fraction(1, 3), NONPOSITIVE, "is not a number"),
-        (np.longdouble(1), NONPOSITIVE, "is not a number"),
-        (-0.5, NEGATIVE, "is negative"),
-        (np.int64(-1), NEGATIVE, "is negative"),
+        (float("nan"), NONPOSITIVE),
+        (float("inf"), NONPOSITIVE),
+        (float("-inf"), NONPOSITIVE),
+        (np.float32("nan"), NONPOSITIVE),
+        (True, NONPOSITIVE),
+        (np.bool_(True), NONPOSITIVE),
+        ("x", NONPOSITIVE),
+        (None, NONPOSITIVE),
+        (Decimal("1"), NONPOSITIVE),
+        (Fraction(1, 3), NONPOSITIVE),
+        (np.longdouble(1), NONPOSITIVE),
+        (-0.5, NEGATIVE),
+        (np.int64(-1), NEGATIVE),
     ],
     ids=[
         "nan",
@@ -135,17 +138,17 @@ def test_tiny_weight_is_refused_at_its_index() -> None:
         "neg-int64",
     ],
 )
-def test_refusals_report_the_index_only(bad: Any, code: str, text: str) -> None:
+def test_refusals_report_the_index_only(bad: Any, code: str) -> None:
     exc = _refusal([bad, 1.0])
     assert exc.code == code
-    assert exc.message.startswith(f"strategy='categorical': categorical weight at index 0 {text}")
+    assert _is_catalog_summary(exc)
     assert oracle([bad, 1.0]) == ("err", code, 0)
 
 
 def test_all_zero_is_nonpositive() -> None:
     exc = _refusal([0.0, -0.0, 0])
     assert exc.code == NONPOSITIVE
-    assert exc.message == "strategy='categorical': categorical weights sum to 0; cannot normalize."
+    assert _is_catalog_summary(exc)
 
 
 @pytest.mark.parametrize(
@@ -163,7 +166,7 @@ def test_all_zero_is_nonpositive() -> None:
     ],
 )
 def test_pass_order(weights: list[Any], expected: Outcome) -> None:
-    assert _built(weights) == expected
+    assert _built(weights) == _coded(expected)
     assert oracle(weights) == expected
 
 
@@ -188,7 +191,7 @@ def _small_vectors() -> list[list[Any]]:
 def test_exhaustive_small_integer_vectors_match_the_oracle() -> None:
     vectors = _small_vectors()
     assert len(vectors) == 2 * (7 + 49 + 343 + 2401)
-    mismatches = [v for v in vectors if _built(v) != oracle(v)]
+    mismatches = [v for v in vectors if _built(v) != _coded(oracle(v))]
     assert mismatches == []
 
 
@@ -203,7 +206,7 @@ def test_corpus_matches_the_oracle(
 ) -> None:
     vectors, expected = corpus_outcomes
     assert len(vectors) == 20_000
-    mismatches = [i for i, v in enumerate(vectors) if _built(v) != expected[i]]
+    mismatches = [i for i, v in enumerate(vectors) if _built(v) != _coded(expected[i])]
     assert mismatches == []
 
 
@@ -212,7 +215,7 @@ def test_error_corpus_matches_the_oracle_code_and_index() -> None:
     outcomes = [oracle(v) for v in vectors]
     assert sum(1 for o in outcomes if o[0] == "err") > 2_500  # the corpus is mostly refusals
     assert {o[1] for o in outcomes if o[0] == "err"} == {NONPOSITIVE, NEGATIVE, BELOW_RESOLUTION}
-    mismatches = [i for i, v in enumerate(vectors) if _built(v) != outcomes[i]]
+    mismatches = [i for i, v in enumerate(vectors) if _built(v) != _coded(outcomes[i])]
     assert mismatches == []
 
 
@@ -225,7 +228,7 @@ def test_mixed_numeric_types_match_the_oracle() -> None:
         vec = [makers[int(rng.integers(0, len(makers)))](rng.integers(0, 50)) for _ in range(size)]
         if k % 3 == 0:
             vec[0] = 2**53 + 1
-        if _built(vec) != oracle(vec):
+        if _built(vec) != _coded(oracle(vec)):
             mismatches.append(vec)
     assert mismatches == []
 
@@ -239,7 +242,7 @@ def test_corpus_digest_is_pinned(
     """Run on 3.10, 3.11 and 3.12: the same constant must pass on each."""
     vectors, expected = corpus_outcomes
     assert outcome_digest(expected) == CORPUS_DIGEST
-    assert outcome_digest([_built(v) for v in vectors]) == CORPUS_DIGEST
+    assert [_built(v) for v in vectors] == [_coded(o) for o in expected]
 
 
 # ── T6 value-free refusals ───────────────────────────────────────
