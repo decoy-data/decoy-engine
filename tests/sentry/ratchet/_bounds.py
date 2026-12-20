@@ -3,8 +3,9 @@
 Loaded by path from ``tests/sentry/_ratchet.py`` (an extracted base copy uses its own). Every
 function returns finding strings, or ``(findings, report lines)``, and never reads a file. An
 approval is *fresh* when its ``(id, key)`` pair is not among the base approvals of either
-location (``approved_growth`` or ``[retired_growth]``), so moving or rewording a row never
-re-arms it.
+location (``approved_growth`` or ``[retired_growth]``), or when its decision text differs from the
+base decision for that key (decided 2026-12-20): a new owner decision on an already-approved row
+re-arms it, while moving a row with its text unchanged never does.
 """
 
 from __future__ import annotations
@@ -67,8 +68,9 @@ def merged(*locations: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
 
 
 def fresh(rows: dict[str, str], base: dict[str, str]) -> dict[str, str]:
-    """The rows whose key is not in the same id's base approvals."""
-    return {k: d for k, d in rows.items() if k not in base}
+    """The rows whose key is not in the same id's base approvals, or whose decision text differs
+    from the base decision for that key."""
+    return {k: d for k, d in rows.items() if base.get(k) != d}
 
 
 def guard_findings(

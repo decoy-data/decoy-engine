@@ -5,7 +5,8 @@ pattern of Delphix Secure Lookup, which hashes the input with a key to pick from
 a random pick an explicit setting. The engine has no second rule for it: config validation (which
 stamps the answer into the dump) and the pre-validation secret walk both call
 `resolve_deterministic`, so a raw config and its validated form cannot disagree about keyed-ness.
-This module imports pydantic, pyarrow and the canonical-JSON encoder only.
+This module imports pydantic, pyarrow, the canonical-JSON encoder and the lower Arrow-width and
+error leaves only.
 
 The default of the flag: a top-level `faker` rule outside a composite group is value-keyed in
 every cardinality mode (`reuse`, `unique`, `match_source_cardinality`,
@@ -27,7 +28,10 @@ from typing import Any, NamedTuple
 import pyarrow as pa
 from pydantic import TypeAdapter, ValidationError
 
+from decoy_engine import reasons
+from decoy_engine._arrow_types import array_chunks, is_text, split_narrow_text
 from decoy_engine._canonical import canonical_json_bytes
+from decoy_engine._execution_error import ExecutionError
 
 __all__ = [
     "CATEGORICAL_DEFAULT_NAMESPACE",
@@ -408,10 +412,57 @@ def category_output_type(categories: Iterable[Any]) -> pa.DataType:
     ]
 
 
+_GATED_TEXT_TOO_LARGE = (
+    "a categorical text value is larger than one string value can hold, so the column cannot be "
+    "written as string"
+)
+
+
+def gated_text_column(column: pa.Array | pa.ChunkedArray) -> pa.ChunkedArray | pa.Array:
+    """A gated text categorical's finished column as the `string` type `category_output_type`
+    names, whatever width it arrived in, or a coded refusal.
+
+    The one materializer both routes call, so the pandas and the chunked route cannot disagree on
+    the field. A `large_string` chunk is cut at row boundaries into `string` pieces that each fit
+    32-bit offsets (`split_narrow_text` owns the arithmetic and the limit), so the output may
+    be several legal arrays and is never combined. A `string` chunk, a typed empty and a null are
+    kept as they are, and a `null`-typed column becomes an all-null `string` column. Only a value
+    that is larger than the limit by itself cannot be written, and it is refused with
+    `CHUNKED_SCHEMA_MISMATCH` and a message that holds no value. Any other type comes back as it
+    arrived, for the caller's own cast. Selecting a short label over a large source value is
+    no reason to refuse: only the surviving values reach this call."""
+    if pa.types.is_null(column.type):
+        return pa.chunked_array(
+            [pa.nulls(len(chunk), pa.string()) for chunk in array_chunks(column)], pa.string()
+        )
+    if not is_text(column.type):
+        return column
+    pieces: list[pa.Array] = []
+    for chunk in array_chunks(column):
+        if pa.types.is_large_string(chunk.type):
+            parts = split_narrow_text(chunk)
+            if parts is None:
+                # Raised here, outside any handler, so no chained exception quotes a value.
+                raise ExecutionError(
+                    code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
+                    message=_GATED_TEXT_TOO_LARGE,
+                )
+            pieces.extend(parts)
+        else:
+            pieces.append(chunk)
+    return pa.chunked_array(pieces, type=pa.string())
+
+
 # The source Arrow types a `when`-gated categorical may keep beside its labels, by label kind.
 # Rows the gate leaves keep their source values, so the source type must be the label type, and an all-null `null` source holds no value at all.
+# Text is both widths: Parquet from Polars and pandas Arrow strings arrive as `large_string`, and the
+# chunked route reads the same text as `string`. The masked column is `category_output_type`
+# (`string`) for either source and whatever the gate matches, the pandas storage, the route or the
+# chunk boundaries: `gated_text_column` writes it, as one array or several legal ones, and refuses
+# only a single value that no row split can narrow. `string_view` is not text for this engine
+# (`is_text`), so it stays off.
 _GATED_SOURCE_TYPES: dict[str, tuple[pa.DataType, ...]] = {
-    "str": (pa.string(),),
+    "str": (pa.string(), pa.large_string()),
     "int": (pa.int64(),),
     "float": (pa.float64(),),
 }
