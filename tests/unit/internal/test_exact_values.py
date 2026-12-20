@@ -307,6 +307,7 @@ def test_public_surface() -> None:
         "inexact_object_cells",
         "keep_width",
         "parse_bound",
+        "pool_picks",
         "produced_array",
         "result_text",
         "strip_text",
