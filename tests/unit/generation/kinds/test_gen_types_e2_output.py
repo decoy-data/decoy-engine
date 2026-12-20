@@ -18,6 +18,8 @@ import pyarrow.csv as pacsv
 import pytest
 
 from decoy_engine import declared_casting as dc
+from decoy_engine import reasons
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.generation import kinds
 from decoy_engine.generation.pinned import compile_pinned_plan, execute_pinned
 from tests.parity._fr0_support import run_resident, run_streamed
@@ -308,9 +310,11 @@ def test_the_resident_cast_site_is_load_bearing(monkeypatch: pytest.MonkeyPatch)
     col = _col("x", "constant", "decimal(2)", value=12.3)
     assert generate(_legacy([], col))["t"].schema.field("x").type == pa.decimal128(38, 2)
     monkeypatch.setattr(site, "cast_output_columns", lambda data, *a, **k: data)
-    # Arrow refuses to build a decimal column from the raw float the generator made.
-    with pytest.raises((pa.ArrowInvalid, pa.ArrowTypeError, TypeError)):
+    # Arrow refuses to build a decimal column from the raw float the generator made; the table
+    # builder turns that into the value-free type-mismatch refusal.
+    with pytest.raises(ExecutionError) as exc:
         generate(_legacy([], col))
+    assert exc.value.code == reasons.runtime.GENERATION_VALUE_TYPE_MISMATCH
 
 
 def test_the_streamed_cast_site_is_load_bearing(

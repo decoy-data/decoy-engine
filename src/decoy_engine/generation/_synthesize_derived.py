@@ -46,6 +46,7 @@ def _derived_generate(
     declared-order constraint mirrors the ``statistical / condition_on`` pattern.
     Deterministic by construction: same generated snapshot -> same output, no RNG.
     """
+    from decoy_engine.internal.exact_values import strip_text
     from decoy_engine.transforms.derived import DerivedConfig, apply_derived
 
     config = DerivedConfig.from_dict(
@@ -59,7 +60,8 @@ def _derived_generate(
     out: list[Any] = []
     for i in range(n):
         row_ctx = {k: vals[i] for k, vals in generated.items() if i < len(vals)}
-        out.append(apply_derived(config, row_ctx, column=col_name, row_index=i))
+        # A render wrapper from a NumPy-origin sibling never becomes a generated cell.
+        out.append(strip_text(apply_derived(config, row_ctx, column=col_name, row_index=i)))
     return out
 
 

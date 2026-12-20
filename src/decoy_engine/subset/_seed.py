@@ -40,6 +40,7 @@ from decoy_engine import reasons
 from decoy_engine.determinism._derive import DeriveContext
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.exact_values import exact_bound, float_edge
 from decoy_engine.subset._errors import SubsetConfigError
 from decoy_engine.subset._keys import RI
 from decoy_engine.subset._types import Predicate, SeedSpec, dtype_family
@@ -145,26 +146,6 @@ def _naive_temporal_range(
     return None
 
 
-# |exponent| past every dtype's reach: Float64 tops out near 1e308 and its
-# smallest subnormal is near 5e-324; polars Decimal holds 38 digits at scale <= 38.
-_EXP_CLAMP = 400
-
-
-def _exact_bound(value: float | Decimal) -> Fraction:
-    """`value` as an exact rational; a Decimal exponent is clamped first.
-
-    Fraction(Decimal("1E+999999999")) builds a billion-digit integer. Any
-    exponent beyond `_EXP_CLAMP` orders the same against every dtype value as
-    10**±_EXP_CLAMP of the same sign, so the clamp changes no comparison.
-    """
-    if isinstance(value, Decimal) and value and abs(value.adjusted()) > _EXP_CLAMP:
-        sign = -1 if value.is_signed() else 1
-        if value.adjusted() > 0:
-            return Fraction(sign * 10**_EXP_CLAMP)
-        return Fraction(sign, 10**_EXP_CLAMP)
-    return Fraction(value)
-
-
 def _grid(target: pl.DataType) -> tuple[int, int, int]:
     """(scale, lowest k, highest k): an int or Decimal dtype holds exactly k / 10**scale."""
     base = target.base_type()
@@ -205,9 +186,9 @@ def _range_expr(c: pl.Expr, op: str, value: float | Decimal, target: pl.DataType
     if isinstance(value, float) and math.isinf(value):
         below_all = value < 0
         return c.is_not_null() if upper != below_all else pl.lit(False)
-    bound = _exact_bound(value)
+    bound = exact_bound(value)
     if base in _FLOAT_NP:
-        edge_f = _float_edge(bound, _FLOAT_NP[base], down=upper)
+        edge_f = float_edge(bound, _FLOAT_NP[base], down=upper)
         if math.isfinite(edge_f) and Fraction(edge_f) == bound:
             return _OPS[op](c, pl.lit(edge_f, dtype=target))
         # The bound is not a dtype value, so lt == le and gt == ge.
@@ -223,30 +204,6 @@ def _range_expr(c: pl.Expr, op: str, value: float | Decimal, target: pl.DataType
     if edge > hi:
         return pl.lit(False)
     return c.is_not_null() if edge <= lo else c >= _grid_lit(edge, scale, target)
-
-
-def _float_edge(bound: Fraction, ftype: type[np.floating[Any]], *, down: bool) -> float:
-    """The largest dtype float <= `bound` (`down`), else the smallest >= it.
-
-    Infinity is a dtype value, so a bound beyond the finite range lands on
-    the largest finite value or on an infinity, which keeps the comparison
-    exact for infinite column values too.
-    """
-    with np.errstate(over="ignore"):
-        try:
-            f = ftype(float(bound))
-        except OverflowError:
-            f = ftype(math.inf if bound > 0 else -math.inf)
-
-    def ok(x: np.floating[Any]) -> bool:
-        if math.isinf(x):
-            return bool(x < 0) if down else bool(x > 0)
-        return Fraction(float(x)) <= bound if down else Fraction(float(x)) >= bound
-
-    step = ftype(-math.inf if down else math.inf)
-    while not ok(f):
-        f = np.nextafter(f, step)
-    return float(f)
 
 
 # The reason is chosen by code, never by the exception text, so the message stays a closed set.
