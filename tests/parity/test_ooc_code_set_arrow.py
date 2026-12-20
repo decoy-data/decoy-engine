@@ -190,8 +190,9 @@ def test_gen_and_chapter_preserve_stay_declined(
     overrides: dict[str, Any], tmp_path: pathlib.Path
 ) -> None:
     cfg = _cfg(_customer_corpus(tmp_path, [f"C{i:03d}" for i in range(8)]), **overrides)
-    with pytest.raises(ExecutionError, match="out_of_core_code_set_shape_unsupported"):
+    with pytest.raises(ExecutionError) as info:
         _run(["a", "b"], cfg)
+    assert info.value.code == "out_of_core_code_set_shape_unsupported"
 
 
 # --- fail closed through the dedup path, never a partial publish ------------------------------

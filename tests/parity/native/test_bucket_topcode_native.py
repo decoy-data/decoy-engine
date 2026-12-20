@@ -339,7 +339,7 @@ def test_at_a5_5_a_when_column_is_refused_at_plan_compile() -> None:
     column = {**top("v"), "when": "p == 'x'"}
     source = pa.table({"v": pa.array([5, 120, None], pa.int64()), "p": pa.array(["x", "y", "x"])})
     config = make_config([column, {"name": "p", "strategy": "passthrough"}], global_settings=GS)
-    with pytest.raises(PlanCompileError, match="top_code_with_when_unsupported"):
+    with pytest.raises(PlanCompileError) as info:
         list(
             run_mask_chunked_below_gate(
                 config,
@@ -349,6 +349,7 @@ def test_at_a5_5_a_when_column_is_refused_at_plan_compile() -> None:
                 key_provider=key_provider(),
             )
         )
+    assert info.value.code == "top_code_with_when_unsupported"
 
 
 def test_at_a5_5_an_fk_child_key_is_refused_at_plan_compile() -> None:
@@ -367,7 +368,7 @@ def test_at_a5_5_an_fk_child_key_is_refused_at_plan_compile() -> None:
         [top("v")], extra_tables=[parent], relationships=relationships, global_settings=GS
     )
     source = pa.table({"v": pa.array([5, 120, None], pa.int64())})
-    with pytest.raises(PlanCompileError, match="chunked_fk_parent_strategy_not_self_mask_safe"):
+    with pytest.raises(PlanCompileError) as info:
         list(
             run_mask_chunked_below_gate(
                 config,
@@ -377,6 +378,7 @@ def test_at_a5_5_an_fk_child_key_is_refused_at_plan_compile() -> None:
                 key_provider=key_provider(),
             )
         )
+    assert info.value.code == "chunked_fk_parent_strategy_not_self_mask_safe"
 
 
 # ---------------------------------------------------------------------------
