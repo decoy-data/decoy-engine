@@ -201,10 +201,10 @@ class TestCodeEchoThroughProducers:
 
     def test_worker_envelope_keeps_a_registered_code(self, tmp_path, monkeypatch):
         source = _ENVELOPE_WORKER.format(
-            raised="__import__('decoy_engine.execution._errors', fromlist=['x']).ExecutionError(code='graph.cycle')"
+            raised="__import__('decoy_engine.execution._errors', fromlist=['x']).ExecutionError(code='invalid_execution_knob')"
         )
         result = _spawn(tmp_path, monkeypatch, source)
-        assert result.error == "ExecutionError [graph.cycle]"
+        assert result.error == "ExecutionError [invalid_execution_knob]"
 
     def test_in_process_drops_an_untrusted_code_and_keeps_a_registered_one(self, monkeypatch):
         from decoy_engine.execution._errors import ExecutionError
@@ -213,7 +213,10 @@ class TestCodeEchoThroughProducers:
         secret.code = "customer_secret_123"  # type: ignore[attr-defined]
         for raised, expected in (
             (secret, "ValueError"),
-            (ExecutionError(code="graph.cycle"), "ExecutionError [graph.cycle]"),
+            (
+                ExecutionError(code="invalid_execution_knob"),
+                "ExecutionError [invalid_execution_knob]",
+            ),
         ):
 
             def boom(*_a: Any, _r: BaseException = raised, **_k: Any) -> Any:

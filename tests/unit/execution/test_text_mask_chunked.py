@@ -53,7 +53,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked, run_pipeline
+from decoy_engine import reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.detection.detectors import Span
@@ -74,6 +74,13 @@ from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
 
 _ENGINE_VERSION = "p4-slice3-text-mask-test"
+
+
+def _is_catalog_summary(err: PlanCompileError) -> bool:
+    """The refusal text is the registered summary of its code, with no column detail added."""
+    return err.message == reasons.get(err.code.namespace, err.code).summary
+
+
 _LOW_THRESHOLD = 10
 _SEED = 100200300
 
@@ -842,21 +849,9 @@ class TestWhenRejection:
             check_chunked_compatibility(cfg, table="records", registry=get_default_registry())
         assert exc.value.code == "chunked_text_mask_when_not_supported"
         assert exc.value.path == "tables.records.columns"
-        assert "column(s) target_col combine" in exc.value.message  # the offending column, by NAME
-        # Pin each trailing "why" fragment's exact casing: kills a mutant that
-        # UPPERCASES a whole fragment. A mutant that only pads a fragment with
-        # an "XX" marker (leaving the inner text intact) survives this style of
-        # check -- killable only via brittle full-message equality -- and is
-        # accepted as a documented non-contract survivor, the same policy
-        # `_chunked_dgrn.py`'s mutation ledger established for the sibling
-        # `reject_windowed_date_when`.
-        assert (
-            "with a 'when:' predicate, which is not supported on the chunked" in exc.value.message
-        )
-        assert "route: the handler str()-converts every non-null cell" in exc.value.message
-        assert "when-gated column leaves non-matching rows at their original" in exc.value.message
-        assert "(possibly numeric) dtype while matching rows become masked" in exc.value.message
-        assert "chunk-boundary-dependent output dtype" in exc.value.message
+        # The offending column and the "why" fragments rode in the old prose; the path field
+        # carries the table and the text is now the catalog summary alone.
+        assert _is_catalog_summary(exc.value)
 
     def test_two_offending_columns_both_named_and_comma_joined(self, tmp_path) -> None:
         """Pins the exact `', '.join(...)` separator and that BOTH offending
@@ -880,7 +875,10 @@ class TestWhenRejection:
         cfg["tables"][0]["columns"][1]["when"] = "col_b != ''"
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="records", registry=get_default_registry())
-        assert "col_a, col_b" in exc.value.message
+        assert exc.value.code == "chunked_text_mask_when_not_supported"
+        assert exc.value.path == "tables.records.columns"
+        # Both column names rode in the old prose; the text is now the summary alone.
+        assert _is_catalog_summary(exc.value)
 
     def test_column_missing_name_key_falls_back_to_placeholder(self, tmp_path) -> None:
         """A malformed column entry with no `name` key must not crash the
@@ -899,7 +897,10 @@ class TestWhenRejection:
         )
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="records", registry=get_default_registry())
-        assert "column(s) ? combine" in exc.value.message
+        assert exc.value.code == "chunked_text_mask_when_not_supported"
+        assert exc.value.path == "tables.records.columns"
+        # The "?" placeholder rode in the old prose; the text is now the summary alone.
+        assert _is_catalog_summary(exc.value)
 
     def test_reject_text_mask_when_direct_unit_raises_on_when(self, tmp_path) -> None:
         cfg = _when_bearing_text_mask_cfg(tmp_path)
@@ -965,7 +966,7 @@ class TestSourceDtypeGate:
                 )
             )
         assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
-        assert "amount" in exc.value.message
+        assert _is_catalog_summary(exc.value)
 
     def test_manual_entry_raises_on_later_chunk_dtype_drift(self, tmp_path) -> None:
         # A caller feeding a STRING first chunk (passes admission) then a
@@ -1091,7 +1092,7 @@ class TestSourceDtypeGate:
             )
         assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
         assert exc.value.path == "tables.records.columns"  # pins the coded path field
-        assert "amount" in exc.value.message
+        assert _is_catalog_summary(exc.value)
 
     def test_reject_wrapper_two_offending_columns_comma_joined(self, tmp_path) -> None:
         # Two non-string text_mask columns -> both named, comma-joined (pins the
@@ -1113,7 +1114,9 @@ class TestSourceDtypeGate:
             reject_unsafe_text_mask_source_dtype(
                 plan, table.schema, table="records", registry=reg, relationship_graph=graph
             )
-        assert "aaa, bbb" in exc.value.message
+        assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
+        assert exc.value.path == "tables.records.columns"
+        assert _is_catalog_summary(exc.value)
 
     def test_registry_is_load_bearing_with_a_provider_backed_sibling(self, tmp_path) -> None:
         # A text_mask column beside a provider-backed faker column: build_work_list

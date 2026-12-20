@@ -97,6 +97,11 @@ def _refusal(
     return caught.value
 
 
+def _is_catalog_summary(error: ExecutionError) -> bool:
+    """The refusal text is the registered summary of its code, with no route detail added."""
+    return error.message == reasons.get("runtime", error.code).summary
+
+
 class _Reads:
     """Counts every way the given lazy sources hand out data rows.
 
@@ -128,7 +133,7 @@ def test_refusal_precedes_any_data_row_and_names_no_value(
     sink, target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, {support.TABLE: lazy})
     error = _refusal(cfg, {support.TABLE: lazy}, sink)
-    assert "strategy_not_chunk_safe" in error.message
+    assert _is_catalog_summary(error)
     assert reads.calls == []
     assert rs.CANARY not in str(error)
     assert sink.calls == [] and not target.exists()
@@ -204,7 +209,7 @@ def test_multi_table_job_with_a_table_that_cannot_stream_is_refused(tmp_path: Pa
     cfg["tables"][1]["columns"][0] = {"name": "h", "strategy": "shuffle", "namespace": "ns_b"}
     sink, _ = rs.real_sink(tmp_path)
     error = _refusal(cfg, srcs["lazy"], sink)
-    assert "'b'" in error.message
+    assert _is_catalog_summary(error)
 
 
 # -- FK jobs ------------------------------------------------------------------------------------
@@ -273,7 +278,7 @@ def test_out_of_core_force_is_refused_on_a_dtype_hazard(
     sink, target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
     error = _refusal(cfg, lazy, sink)
-    assert "fk_out_of_core_dtype_hazard" in error.message
+    assert _is_catalog_summary(error)
     assert reads.calls == [] and not target.exists()
 
 
@@ -291,7 +296,7 @@ def test_fk_gate_failure_that_out_of_core_cannot_take_is_refused(
     sink, _target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
     error = _refusal(cfg, lazy, sink)
-    assert "chunked_fk" in error.message and "unsupported_recipe" in error.message
+    assert _is_catalog_summary(error)
     assert reads.calls == []
 
 
@@ -382,8 +387,7 @@ def test_declared_cast_route_decline_is_a_streaming_refusal(
     reads = _Reads(monkeypatch, lazy)
     error = _refusal(cfg, lazy, sink)
     assert evaluated == [True]
-    assert reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED in error.message
-    assert "unsupported_recipe" in error.message
+    assert _is_catalog_summary(error)
     assert rs.CANARY not in str(error)
     assert error.__context__ is None and error.__cause__ is None
     assert reads.calls == []

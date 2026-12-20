@@ -243,15 +243,19 @@ def test_a_kernel_failure_on_the_second_dispatched_table_stops_everything_after_
     def failing(*args: Any, **kwargs: Any) -> Any:
         current = [e["table"] for e in events if e["event"] == "enter"][-1]
         if current == "t2":
-            raise ExecutionError(code="test_kernel_failure", message="injected on t2")
+            raise ExecutionError(code="invalid_execution_knob", message="injected on t2")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(_chunked_entry, "_mask_chunk_native", failing)
     with pytest.raises(ExecutionError) as raised:
         run_pipeline(cfg, sources=sources, **mt.kw())
-    assert raised.value.code == "test_kernel_failure"
+    assert raised.value.code == "invalid_execution_knob"
     assert _entered(events) == ["t1", "t2"]
     assert adapter_calls == []
+
+
+# One registered runtime code per column, so the code still says which table failed.
+_BOOM_CODES = {"zcol": "cyclic_work_ordering", "acol": "invalid_execution_knob"}
 
 
 def _failing_text_mask(monkeypatch: pytest.MonkeyPatch, columns: set[str]) -> None:
@@ -266,7 +270,7 @@ def _failing_text_mask(monkeypatch: pytest.MonkeyPatch, columns: set[str]) -> No
 
     def run(df: Any, column: str, plan: Any, ctx: Any) -> Any:
         if column in columns:
-            raise ExecutionError(code=f"boom_{column}", message=f"injected on {column}")
+            raise ExecutionError(code=_BOOM_CODES[column], message=f"injected on {column}")
         return real(df, column, plan, ctx)
 
     monkeypatch.setattr(handler, "run", run)
@@ -275,7 +279,7 @@ def _failing_text_mask(monkeypatch: pytest.MonkeyPatch, columns: set[str]) -> No
 
     def native(array: Any, *, column: str, **kw: Any) -> Any:
         if column in columns:
-            raise ExecutionError(code=f"boom_{column}", message=f"injected on {column}")
+            raise ExecutionError(code=_BOOM_CODES[column], message=f"injected on {column}")
         return real_native(array, column=column, **kw)
 
     monkeypatch.setattr(_operator_step, "native_text_mask", native)
@@ -299,8 +303,8 @@ def test_first_reported_failure_among_independent_tables_follows_config_order(
         run_pipeline(cfg, sources=sources, **mt.kw())
     with pytest.raises(ExecutionError) as off:
         run_pipeline(cfg, sources=sources, **mt.kw(**mt.off_kw()))
-    assert split.value.code == "boom_zcol"
-    assert off.value.code == "boom_acol"
+    assert split.value.code == _BOOM_CODES["zcol"]
+    assert off.value.code == _BOOM_CODES["acol"]
 
 
 def test_a_failing_dispatched_table_wins_over_a_failing_group_table(
@@ -313,7 +317,7 @@ def test_a_failing_dispatched_table_wins_over_a_failing_group_table(
     adapter_calls = mt.spy_adapter_run(monkeypatch)
     with pytest.raises(ExecutionError) as split:
         run_pipeline(cfg, sources=sources, **mt.kw())
-    assert split.value.code == "boom_zcol"
+    assert split.value.code == _BOOM_CODES["zcol"]
     # B1's oracle route also calls the adapter, per chunk, for the dispatched table; only a
     # call that carries the group table "a" would be the group starting.
     group_calls = [c for c in adapter_calls if "a" in c[0][1]]

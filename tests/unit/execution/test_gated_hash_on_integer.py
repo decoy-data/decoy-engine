@@ -15,7 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution import PandasExecutionAdapter, _pandas_adapter, _sequential
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._guards import reject_gated_hash_on_integer
@@ -36,6 +36,13 @@ from tests.native._chunked_entry_support import (
 from tests.parity._d1a_hash_data import JOB_SEED, column_seed
 
 _CODE = "gated_hash_on_integer_unsupported"
+
+
+def _is_catalog_summary(err: ExecutionError) -> bool:
+    """The refusal text is the registered summary of its code; no table or column rides in it."""
+    return str(err) == reasons.get("runtime", err.code).summary
+
+
 _REGISTRY = get_default_registry()
 _GRAPH = RelationshipGraph(edges=(), ordering=())
 _PLAIN = column_seed()
@@ -151,7 +158,9 @@ def test_a_later_table_is_rejected_at_its_own_admission_and_does_no_work(
     with pytest.raises(ExecutionError) as exc:
         _run_seq(plan, sources, sink)
     assert exc.value.code == _CODE
-    assert "B.n" in str(exc.value)
+    # The table and column rode in the old prose; no field carries them. B is still the table
+    # refused: A never reaches a handler's output and B writes nothing (asserted below).
+    assert _is_catalog_summary(exc.value)
     # Table A (supported) may mask first, as with the null guard; B does nothing.
     assert set(spies.handler_tables) <= {"A"}
     assert "B" not in sink.written
@@ -167,8 +176,7 @@ def test_a_same_named_column_of_another_type_is_not_confused() -> None:
             plan, {**ok, "b": pa.schema([("n", pa.int64())])}, _REGISTRY, _GRAPH
         )
     assert exc.value.code == _CODE
-    assert "b.n" in str(exc.value)
-    assert "a.n" not in str(exc.value)
+    assert _is_catalog_summary(exc.value)
 
 
 def test_same_name_different_type_runs_the_string_table_and_rejects_only_the_integer_one(
@@ -182,7 +190,7 @@ def test_same_name_different_type_runs_the_string_table_and_rejects_only_the_int
     }
     with pytest.raises(ExecutionError) as exc:
         _run_seq(plan, sources, _RecordingSink())
-    assert exc.value.code == _CODE and "b.n" in str(exc.value)
+    assert exc.value.code == _CODE and _is_catalog_summary(exc.value)
     assert "b" not in spies.handler_tables
 
 

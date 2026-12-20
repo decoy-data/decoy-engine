@@ -298,8 +298,10 @@ class TestModeClassification:
         cfg, sources = _shuffle_job(tmp_path)
         block = _explain(cfg, sources, monkeypatch=monkeypatch)
         assert block["chunk_class"] == "pandas_fallback"
-        assert "shuffle" in block["rejections"]["chunked"]
+        # The strategy name rode in the old prose; the rejection now names its code and the
+        # catalog summary only.
         assert "strategy_not_chunk_safe" in block["rejections"]["chunked"]
+        assert "shuffle" not in block["rejections"]["chunked"]
 
     def test_composite_bundle_rejects_chunked_with_composite_reason(self, tmp_path, monkeypatch):
         cfg, sources = _composite_job(tmp_path)
