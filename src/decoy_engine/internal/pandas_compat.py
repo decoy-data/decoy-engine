@@ -26,11 +26,14 @@ from decoy_engine.internal.arrow_widening import (
     WIDENABLE,
     WidenedTypeName,
     exact_int_targets,
+    exact_nested_int_targets,
     is_widenable,
+    plain_views,
     widen_array,
     widen_columns,
     widens_exactly,
 )
+from decoy_engine.internal.exact_values import exact_nested_cells
 
 if TYPE_CHECKING:
     from decoy_engine.fileaccess import ClassifiedFailure
@@ -179,8 +182,10 @@ def _signed_dictionary_indices(
     them; one signed index gives both stacks the same path. A column whose `types_mapper` claim is
     a `pd.ArrowDtype` for the source type is left as it is; any other claim raises `TypeError`.
     Values and nulls are untouched, and a dictionary nested in a list or struct already converts on
-    both, so there is no recursion. Data with no such column is returned as is. Call this inside the handler that wraps `to_pandas`, so a failed cast is
-    classified like any conversion failure."""
+    both, so there is no recursion. Data with no such column is returned as is. Call this inside the
+    handler that wraps `to_pandas`, so a failed cast is classified like any conversion failure.
+    Every list view is rebuilt as a list first (`plain_views`): pyarrow 24 reads a sliced one wrong."""
+    data = plain_views(data)
     if isinstance(data, pa.Table):
         for position, field in enumerate(data.schema):
             if _needs_recast(field.type, types_mapper):
@@ -508,23 +513,21 @@ def table_to_pandas_exact_ints(
     types_mapper: _Mapper = exact_int_types_mapper,
     on_unconvertible: Callable[[str], NoReturn] | None = None,
 ) -> pd.DataFrame:
-    """`arrow_to_frame` with the named integer columns kept exact as nullable integer dtypes.
+    """`arrow_to_frame` with the named integers, and nested ones beside a null, kept exact.
 
-    Plain `to_pandas()` widens an integer column holding any null to float64, which rounds values
-    beyond 2**53. Other columns keep pyarrow's default (`exact_int_targets`). A column that does
-    not fit its dtype calls `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
+    Plain `to_pandas()` reads an integer column, or a list leaf, holding a null as float64, which
+    rounds values beyond 2**53. A column that does not fit its dtype calls
+    `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
     """
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
+    refuse = on_unconvertible or on_unrepresentable
     for col in exact_int_targets(table, columns):
         series = arrow_to_series(
-            table.column(col),
-            on_unrepresentable=on_unconvertible or on_unrepresentable,
-            types_mapper=types_mapper,
-            name=col,
+            table.column(col), on_unrepresentable=refuse, types_mapper=types_mapper, name=col
         )
-        # `.array` carries no index, so the assignment is positional even when `df` has a
-        # non-default index.
-        df[col] = series.array
+        df[col] = series.array  # `.array` has no index: the assignment is positional
+    for col in exact_nested_int_targets(table):
+        df[col] = exact_nested_cells(table.column(col), arrow_to_series, refuse, col)
     return df
 
 
