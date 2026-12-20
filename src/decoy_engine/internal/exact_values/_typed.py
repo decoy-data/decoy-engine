@@ -64,10 +64,8 @@ def keeps_proven_type(arrow_type: pa.DataType) -> bool:
 
 
 def _bounds(arrow_type: pa.DataType) -> tuple[int, int]:
-    bits = arrow_type.bit_width
-    if pa.types.is_signed_integer(arrow_type):
-        return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
-    return 0, 2**bits - 1
+    info = np.iinfo(arrow_type.to_pandas_dtype())
+    return int(info.min), int(info.max)
 
 
 def _is_missing(value: object) -> bool:
