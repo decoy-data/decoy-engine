@@ -293,7 +293,7 @@ class _Traps:
     def __init__(self) -> None:
         self.compiles = 0
         self.armed = False
-        self.registered: list[dict[tuple[str, str], Any]] = []
+        self.registered: list[set[tuple[str, str]]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from decoy_engine.execution import _exact_int_sources as exact
@@ -319,11 +319,9 @@ class _Traps:
         )
         real_ingest = exact.ingest_table
 
-        def spy(
-            source: Any, table: str, lossless: Any, legacy: Any, dtypes: Any, *rest: Any
-        ) -> Any:
-            result = real_ingest(source, table, lossless, legacy, dtypes, *rest)
-            self.registered.append({(table, c): d for c, d in dtypes[table].items()})
+        def spy(source: Any, table: str, lossless: Any, legacy: Any, *rest: Any) -> Any:
+            result = real_ingest(source, table, lossless, legacy, *rest)
+            self.registered.append({(table, c) for c in legacy[table]})
             return result
 
         for module in modules:

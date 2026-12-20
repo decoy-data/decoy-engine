@@ -444,7 +444,7 @@ approved_growth = [
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "tech 2026-12-19 under owner 2026-11-25 standing rule (ratchet change from a planned fix is tech): floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls; earlier owner 2026-12-05 144 to 142 for G7-2" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-11-25 standing rule (ratchet change from a planned fix is tech), applied by tech 2026-12-19: floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls; earlier owner 2026-12-05 144 to 142 for G7-2" },
 ]
 
 [[sentry]]
