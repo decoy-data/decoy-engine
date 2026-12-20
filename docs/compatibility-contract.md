@@ -2129,6 +2129,16 @@ Float division by zero follows IEEE on every route. Integers no single Arrow typ
 refused with `masked_output_not_convertible` or `generation_value_type_mismatch`, naming no value.
 Pre-GA, this is the dated entry for these output-type changes. No golden baseline changes.
 
+**Nested integers stay exact (EXACT-PRODUCED-INTS E2, 2026-12-20).** A source list, struct-in-list,
+`large_list`, `fixed_size_list` or list-of-lists column whose integer leaf holds a null is now read
+with Python integers and `None` in the affected cells. Before, every cell of such a column was
+`float64` and integers above 2**53 were rounded. Nested formula output on those cells follows the
+source integer type, not `double`. `list_view` and `large_list_view` columns are rebuilt as lists
+before conversion, because pyarrow 24 read a sliced view as `None`. The two type-roundtrip drift
+entries for shuffle over a nullable nested integer column are removed, because the output now
+matches the source. Pre-GA, this is the dated entry for these output-type changes. No golden
+baseline or artifact shape changes.
+
 **Refusal record names its counts (MEMLIMIT-REFUSE M5e, 2026-12-18).** The reason record of
 `runtime/fk_sequential_capacity_exceeded` now carries the three counts `lower_bound_bytes`,
 `budget_bytes` and `host_limit_bytes` and reports phase `resolve` (it reported `unknown`), so a
