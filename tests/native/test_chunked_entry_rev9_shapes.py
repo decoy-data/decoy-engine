@@ -20,7 +20,7 @@ from decoy_engine.execution import ExecutionError, _pandas_adapter
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.profile import _walk
-from tests._refusal_text import assert_summary_only, record_calls
+from tests._refusal_text import args_of_outcome, assert_summary_only, record_outcomes
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -117,7 +117,7 @@ def test_public_oracle_behavior_is_unchanged(
     """The documented exception: what the public oracle still refuses or alters. A refused shape
     raises a coded error, which names the table and column and carries no value or
     pandas text (it was the raw conversion error named by `shape.public`)."""
-    built = record_calls(monkeypatch, _execution_error, "_unrepresentable_refusal")
+    built = record_outcomes(monkeypatch, _execution_error, "_unrepresentable_refusal")
     config = config_for(configured=configured)
     chunks = stream(shape, pos)
     public = run_public if configured else run_public_below_gate
@@ -135,7 +135,7 @@ def test_public_oracle_behavior_is_unchanged(
         assert_summary_only(err, expected)
         assert err.column == "x", PINNED_UNDER
         # The text is the code's summary; the refusal was built for this table and column.
-        site = built[-1]
+        site = args_of_outcome(built, err)
         assert (site["code"], site["table"], site["column"]) == (expected, TABLE, "x"), PINNED_UNDER
         # No cell, offset or Arrow/pandas wording: a message with a digit would quote a value.
         assert not any(ch.isdigit() for ch in err.message), PINNED_UNDER

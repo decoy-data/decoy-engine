@@ -15,7 +15,6 @@ import pytest
 
 from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.execution import _pandas_adapter
-from decoy_engine.execution._chunked_carry import CarryPlan
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution._strategies._redact import RedactHandler
@@ -23,18 +22,19 @@ from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
-from tests._refusal_text import assert_summary_only, record_calls
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     FORCE_ORACLE_VALUE,
     TABLE,
+    assert_carry_diagnosis,
     force_oracle,
     force_whole_oracle,
     hash_col,
     key_provider,
     make_config,
     passthrough,
+    record_carry_diagnosis,
     redact,
     truncate,
 )
@@ -74,25 +74,6 @@ def _chunk(**cols: Any) -> pa.Table:
 
 def _read_lists(sink: list[Any]) -> list[Any]:
     return [r.quality_metrics["chunked_route"]["pandas_read_passthrough"] for r in sink]
-
-
-def _record_diagnosis(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """The arguments of each `CarryPlan._raise_if_read` call, the one place that names the table,
-    the column and the chunk of a read passthrough refusal (its text is the code's summary)."""
-    return record_calls(monkeypatch, CarryPlan, "_raise_if_read")
-
-
-def _expect_coded(
-    info: Any, column: str, chunk_index: int, diagnosed: list[dict[str, Any]]
-) -> None:
-    exc = info.value
-    assert isinstance(exc, ExecutionError), repr(exc)
-    assert_summary_only(exc, reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE)
-    assert exc.column == column
-    assert exc.__cause__ is not None
-    # The raising call is the last one: the table, the column and the chunk it was handed.
-    raised = diagnosed[-1]
-    assert (raised["table"], raised["name"], raised["chunk_index"]) == (TABLE, column, chunk_index)
 
 
 def _entries(configured: bool) -> tuple[Any, Any]:
@@ -286,7 +267,7 @@ def _read_cfg(*read: str, configured: bool) -> dict[str, Any]:
 def test_refused_value_in_chunk_two_is_coded(
     configured: bool, forced: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    diagnosed = _record_diagnosis(monkeypatch)
+    diagnosed = record_carry_diagnosis(monkeypatch)
     config = _read_cfg("x", configured=configured)
     chunks = [_chunk(x=_T64.good), _chunk(x=_T64.good), _chunk(x=_T64.bad)]
     oracle_exc = _public_error(config, chunks, below_gate=not configured)
@@ -311,13 +292,13 @@ def test_refused_value_in_chunk_two_is_coded(
     assert first.num_rows == second.num_rows == 3
     with pytest.raises(ExecutionError) as info:
         next(gen)
-    _expect_coded(info, "x", 2, diagnosed)
+    assert_carry_diagnosis(diagnosed, info.value, "x", 2)
     _same_refusal(info.value.__cause__, oracle_exc)
     assert len(sink) == 2
 
 
 def test_refused_value_in_chunk_zero_is_coded_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    diagnosed = _record_diagnosis(monkeypatch)
+    diagnosed = record_carry_diagnosis(monkeypatch)
     config = _read_cfg("x", configured=True)
     chunks = [_chunk(x=_T64.bad), _chunk(x=_T64.good)]
     oracle_exc = _public_error(config, chunks)
@@ -325,14 +306,14 @@ def test_refused_value_in_chunk_zero_is_coded_at_call_time(monkeypatch: pytest.M
         run_mask_chunked(
             config, chunks, table=TABLE, engine_version=ENGINE_VERSION, key_provider=key_provider()
         )
-    _expect_coded(info, "x", 0, diagnosed)
+    assert_carry_diagnosis(diagnosed, info.value, "x", 0)
     _same_exc(info.value.__cause__, oracle_exc)
 
 
 def test_two_read_columns_the_error_names_the_one_that_holds_the_value(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    diagnosed = _record_diagnosis(monkeypatch)
+    diagnosed = record_carry_diagnosis(monkeypatch)
     config = _read_cfg("a", "b", configured=False)
     chunks = [
         _chunk(a=_T64.good, b=_T64.good),
@@ -346,7 +327,7 @@ def test_two_read_columns_the_error_names_the_one_that_holds_the_value(
     next(gen)
     with pytest.raises(ExecutionError) as info:
         next(gen)
-    _expect_coded(info, "b", 2, diagnosed)
+    assert_carry_diagnosis(diagnosed, info.value, "b", 2)
 
 
 # ---------------------------------------------------------------------------

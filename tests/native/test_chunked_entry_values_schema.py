@@ -17,6 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter, run_pipeline
 from decoy_engine.execution.native._chunked_schema_rule import _safe_cast
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
@@ -724,7 +725,7 @@ def test_e9_safe_cast_message_holds_no_value_and_no_exception_context(
     # the raise site handed to the real constructor, and that text holds no value either.
     site = ctor_args_of(built, exc)["message"]
     assert marker not in site
-    assert TABLE in site and "chunk 3" in site and "'c'" in site
+    assert site.startswith(f"{name_repr(TABLE)} chunk 3: column {name_repr('c')} ")
     assert "string" in site and "int64" in site
     assert exc.__cause__ is None and exc.__context__ is None
 

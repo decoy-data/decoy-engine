@@ -38,7 +38,7 @@ from decoy_engine.verification.postmask import run_post_mask_tables
 from decoy_engine.verification.postmask._blocked import PostScanBlockedError, post_scan_verdict
 from decoy_engine.verification.postmask._column_facts import column_facts
 from decoy_engine.verification.postmask._stream_input import from_table
-from tests._refusal_text import assert_summary_only, record_calls
+from tests._refusal_text import args_of_outcome, assert_summary_only, record_outcomes
 
 _TABLE = pa.table(
     {"id": [1, 2, 3], "d": pa.array([2932897, 19000, 19001], pa.int32()).cast(pa.date32())}
@@ -165,13 +165,13 @@ def test_a_widened_time_infers_mixed() -> None:
 
 
 def test_execution_conversion_names_the_table_and_column(monkeypatch: pytest.MonkeyPatch) -> None:
-    built = record_calls(monkeypatch, _execution_error, "_unrepresentable_refusal")
-    _coded(
+    built = record_outcomes(monkeypatch, _execution_error, "_unrepresentable_refusal")
+    exc = _coded(
         lambda: to_pandas_fk_safe(_TABLE, set(), table_name="t"),
         reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE,
     )
     # The text is the code's summary; the table and the column are what the refusal was built for.
-    (site,) = built
+    site = args_of_outcome(built, exc)
     assert (site["table"], site["column"]) == ("t", "d")
 
 

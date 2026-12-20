@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _chunked_dgrn
 from decoy_engine.execution._chunked import check_chunked_compatibility
@@ -697,7 +698,7 @@ def test_unconvertible_column_maps_to_chunked_schema_mismatch(
     # The public text is the summary alone; the table, column, chunk and the two types are what
     # the raise site handed to the real constructor.
     site = ctor_args_of(built, info.value)["message"]
-    assert TABLE in site and "'s'" in site and "chunk 0" in site
+    assert site.startswith(f"{name_repr(TABLE)} chunk 0: column {name_repr('s')} ")
     assert "string" in site and "list" in site
 
 

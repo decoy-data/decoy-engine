@@ -15,8 +15,12 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.config._pipeline import PipelineConfig
+from decoy_engine.execution._chunked_carry import CarryPlan
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.keyprovider import SecretKeyProvider
+from tests._refusal_text import Outcome, args_of_outcome, assert_summary_only, record_outcomes
 
 COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
 NEEDS_COMPANION = pytest.mark.skipif(
@@ -210,3 +214,22 @@ def poisoned_chunked_oracle() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(_chunked_entry, "_oracle_route", boom)
         yield
+
+
+def record_carry_diagnosis(monkeypatch: pytest.MonkeyPatch) -> list[Outcome]:
+    """Each `CarryPlan._raise_if_read` call with the exception it raised. That method is the one
+    place that names the table, the column and the chunk of a read passthrough refusal."""
+    return record_outcomes(monkeypatch, CarryPlan, "_raise_if_read")
+
+
+def assert_carry_diagnosis(
+    diagnosed: list[Outcome], exc: BaseException, column: str, chunk_index: int
+) -> None:
+    """``exc`` is the coded read passthrough refusal that `_raise_if_read` raised for ``TABLE``,
+    ``column`` and ``chunk_index``, chained to the conversion error that caused it."""
+    assert isinstance(exc, ExecutionError), repr(exc)
+    assert_summary_only(exc, reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE)
+    assert exc.column == column
+    assert exc.__cause__ is not None
+    site = args_of_outcome(diagnosed, exc)
+    assert (site["table"], site["name"], site["chunk_index"]) == (TABLE, column, chunk_index)

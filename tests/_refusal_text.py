@@ -6,6 +6,7 @@ test pins the code and this text instead of matching prose that named a table, c
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import importlib
 import inspect
@@ -15,7 +16,11 @@ from typing import Any
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reasons import ReasonCode
+
+_CODED_FAMILIES = (ExecutionError, PlanCompileError)
 
 
 def summary_text(code: ReasonCode) -> str:
@@ -40,7 +45,12 @@ def assert_summary_text(exc: BaseException) -> None:
     code = getattr(exc, "code", None)
     assert isinstance(code, ReasonCode), (type(code), code)
     assert str(exc) == summary_text(code), str(exc)
-    assert getattr(exc, "message", str(exc)) == str(exc)
+    if isinstance(exc, _CODED_FAMILIES):
+        # A direct read: a family member that lost `.message` must fail here, not compare `str`
+        # with itself.
+        assert exc.message == str(exc), exc.message
+    else:
+        assert getattr(exc, "message", str(exc)) == str(exc)
 
 
 def summary_match(code: ReasonCode) -> str:
@@ -104,3 +114,53 @@ def ctor_args_of(calls: list[dict[str, Any]], exc: BaseException) -> dict[str, A
     mine = [c for c in calls if c.get("self") is exc]
     assert len(mine) == 1, len(mine)
     return mine[0]
+
+
+@dataclasses.dataclass(frozen=True)
+class Outcome:
+    """One call seen by `record_outcomes`: its bound arguments and the exception it ended with.
+
+    ``exc`` is the exception the call raised, or the exception a factory returned, else ``None``.
+    """
+
+    args: dict[str, Any]
+    exc: BaseException | None
+
+
+def record_outcomes(monkeypatch: Any, owner: Any, name: str) -> list[Outcome]:
+    """Wrap ``owner.name`` so each call appends an `Outcome`, then returns or raises as the real
+    callable does.
+
+    `record_calls` appends on entry, so the last entry may belong to another refusal. Use this
+    for a raising helper or an exception factory, then read the arguments with `args_of_outcome`,
+    which requires the exception the test caught.
+    """
+    real = getattr(owner, name)
+    signature = inspect.signature(real)
+    seen: list[Outcome] = []
+
+    @functools.wraps(real)
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        arguments = dict(bound.arguments)
+        try:
+            result = real(*args, **kwargs)
+        except BaseException as raised:
+            seen.append(Outcome(arguments, raised))
+            raise
+        seen.append(Outcome(arguments, result if isinstance(result, BaseException) else None))
+        return result
+
+    monkeypatch.setattr(owner, name, spy)
+    return seen
+
+
+def args_of_outcome(outcomes: list[Outcome], exc: BaseException) -> dict[str, Any]:
+    """The arguments of the one recorded call whose raised or returned exception is ``exc``.
+
+    Zero matches (the caught exception came from elsewhere), a replacement of the same code, and
+    two matches all fail."""
+    mine = [o for o in outcomes if o.exc is exc]
+    assert len(mine) == 1, len(mine)
+    return mine[0].args
