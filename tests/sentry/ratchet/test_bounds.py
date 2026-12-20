@@ -120,6 +120,7 @@ def test_a_second_floor_lowering_under_a_new_decision_passes(repo: Path) -> None
     res = _run(repo)
     assert res.returncode == 0, res.stdout + res.stderr
     assert f"approved raise {FLOOR} ({D2})" in res.stdout
+    assert f"ratchet: decision approved_growth sentry-limits {FLOOR}: {D2}" in res.stdout
 
 
 @pytest.mark.parametrize(
