@@ -15,9 +15,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine import reasons
-from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine import ExecutionError, PlanCompileError, reasons
 from decoy_engine.reasons import ReasonCode
 
 _CODED_FAMILIES = (ExecutionError, PlanCompileError)
@@ -86,34 +84,47 @@ def record_orphan_errors(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, int
     return calls
 
 
-def record_calls(monkeypatch: Any, owner: Any, name: str) -> list[dict[str, Any]]:
-    """Wrap ``owner.name`` so each call appends its bound arguments (``self`` included for a
-    method) to the returned list, then runs the real callable.
-
-    A coded refusal drops its free text, so a test that must prove which table, column, chunk or
-    capability a raise site named reads the arguments the site handed to the real factory or
-    constructor instead of the public text.
-    """
+def _install_spy(monkeypatch: Any, owner: Any, name: str, record: Any) -> None:
+    """Replace ``owner.name`` with a wrapper that binds each call's arguments (``self`` included
+    for a method) and hands them, with the real callable's call thunk, to ``record``."""
     real = getattr(owner, name)
     signature = inspect.signature(real)
-    calls: list[dict[str, Any]] = []
 
     @functools.wraps(real)
     def spy(*args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(*args, **kwargs)
         bound.apply_defaults()
-        calls.append(dict(bound.arguments))
-        return real(*args, **kwargs)
+        return record(dict(bound.arguments), lambda: real(*args, **kwargs))
 
     monkeypatch.setattr(owner, name, spy)
+
+
+def _only(matches: list[Any]) -> Any:
+    assert len(matches) == 1, len(matches)
+    return matches[0]
+
+
+def record_calls(monkeypatch: Any, owner: Any, name: str) -> list[dict[str, Any]]:
+    """Wrap ``owner.name`` so each call appends its bound arguments to the returned list, then
+    runs the real callable.
+
+    A coded refusal drops its free text, so a test that must prove which table, column, chunk or
+    capability a raise site named reads the arguments the site handed to the real factory or
+    constructor instead of the public text.
+    """
+    calls: list[dict[str, Any]] = []
+
+    def record(arguments: dict[str, Any], call: Any) -> Any:
+        calls.append(arguments)
+        return call()
+
+    _install_spy(monkeypatch, owner, name, record)
     return calls
 
 
 def ctor_args_of(calls: list[dict[str, Any]], exc: BaseException) -> dict[str, Any]:
     """The constructor arguments recorded by `record_calls` for exactly the instance ``exc``."""
-    mine = [c for c in calls if c.get("self") is exc]
-    assert len(mine) == 1, len(mine)
-    return mine[0]
+    return _only([c for c in calls if c.get("self") is exc])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,24 +146,18 @@ def record_outcomes(monkeypatch: Any, owner: Any, name: str) -> list[Outcome]:
     for a raising helper or an exception factory, then read the arguments with `args_of_outcome`,
     which requires the exception the test caught.
     """
-    real = getattr(owner, name)
-    signature = inspect.signature(real)
     seen: list[Outcome] = []
 
-    @functools.wraps(real)
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        bound = signature.bind(*args, **kwargs)
-        bound.apply_defaults()
-        arguments = dict(bound.arguments)
+    def record(arguments: dict[str, Any], call: Any) -> Any:
         try:
-            result = real(*args, **kwargs)
+            result = call()
         except BaseException as raised:
             seen.append(Outcome(arguments, raised))
             raise
         seen.append(Outcome(arguments, result if isinstance(result, BaseException) else None))
         return result
 
-    monkeypatch.setattr(owner, name, spy)
+    _install_spy(monkeypatch, owner, name, record)
     return seen
 
 
@@ -161,6 +166,4 @@ def args_of_outcome(outcomes: list[Outcome], exc: BaseException) -> dict[str, An
 
     Zero matches (the caught exception came from elsewhere), a replacement of the same code, and
     two matches all fail."""
-    mine = [o for o in outcomes if o.exc is exc]
-    assert len(mine) == 1, len(mine)
-    return mine[0].args
+    return _only([o for o in outcomes if o.exc is exc]).args

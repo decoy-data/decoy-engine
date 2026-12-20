@@ -244,12 +244,14 @@ def test_a_conversion_error_in_a_referenced_column_matches_the_oracle_leg(
     chunks = _t64_stream()
     diagnosed = record_carry_diagnosis(monkeypatch)
     native_out, native_exc = _leg_error(config, chunks, forced=False, mp=monkeypatch)
+    assert native_exc is not None
+    assert_carry_diagnosis(diagnosed, native_exc, "t", 1)
+    # The oracle leg is checked only against diagnoses it made itself, so a re-raise of the
+    # native refusal cannot stand in for its own.
+    native_seen = len(diagnosed)
     oracle_out, oracle_exc = _leg_error(config, chunks, forced=True, mp=monkeypatch)
-    for exc in (native_exc, oracle_exc):
-        assert exc is not None
-        # Each leg raised its own refusal, and the raising call named the table, column and chunk.
-        assert_carry_diagnosis(diagnosed, exc, "t", 1)
-    assert native_exc is not None and oracle_exc is not None
+    assert oracle_exc is not None and oracle_exc is not native_exc
+    assert_carry_diagnosis(diagnosed[native_seen:], oracle_exc, "t", 1)
     assert native_exc.message == oracle_exc.message
     assert type(native_exc.__cause__) is type(oracle_exc.__cause__)
     assert str(native_exc.__cause__) == str(oracle_exc.__cause__)

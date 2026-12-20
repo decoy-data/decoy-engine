@@ -15,10 +15,9 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import ExecutionError, reasons
 from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.execution._chunked_carry import CarryPlan
-from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests._refusal_text import Outcome, args_of_outcome, assert_summary_only, record_outcomes
 
