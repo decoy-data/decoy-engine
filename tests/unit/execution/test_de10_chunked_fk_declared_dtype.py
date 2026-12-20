@@ -29,7 +29,7 @@ import decimal
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_pipeline_chunked
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._chunked_fk_dtype import (
     fk_declared_dtypes_for_table,
@@ -110,7 +110,9 @@ def test_declared_int_but_real_string_fk_fails_closed() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert "orders.customer_id" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
 
 
 def test_declared_int_but_real_float_fk_fails_closed() -> None:
@@ -179,7 +181,9 @@ def test_parent_side_declared_dtype_also_validated() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert "customers.id" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +308,9 @@ def test_declared_date32_but_real_timestamp_fk_fails_closed() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert "orders.customer_id" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
 
 
 def test_declared_bare_date_gate_kill() -> None:
@@ -518,7 +524,9 @@ def test_declared_bare_decimal_gate_kill() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_key_dtype_not_cross_adapter_safe"
-    assert "orders.customer_id" in exc.value.message
+    assert exc.value.message == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
 
 
 def test_declared_scaled_decimal_matching_real_admitted() -> None:

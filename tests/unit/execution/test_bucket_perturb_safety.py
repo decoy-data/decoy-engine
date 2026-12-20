@@ -61,7 +61,9 @@ def test_transform_refuses_when_format_resolves_to_none() -> None:
         )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_REQUIRES_DATE_FORMAT
     _no_marker(str(caught.value))
-    assert "date_format" in caught.value.message
+    assert caught.value.message == str(
+        reasons.safe_reason_summary(caught.value.code.namespace, caught.value.code)
+    )
 
 
 def test_null_stays_null() -> None:
@@ -99,7 +101,9 @@ def test_transform_without_a_row_channel_refuses_instead_of_passing_through() ->
         )
     assert caught.value.code == reasons.runtime.BUCKET_PERTURB_UNPARSEABLE_NO_ROW_CHANNEL
     _no_marker(str(caught.value))
-    assert "2 non-null" in caught.value.message
+    assert caught.value.message == str(
+        reasons.safe_reason_summary(caught.value.code.namespace, caught.value.code)
+    )
 
 
 # -- the handler, pandas backend ----------------------------------------------------------

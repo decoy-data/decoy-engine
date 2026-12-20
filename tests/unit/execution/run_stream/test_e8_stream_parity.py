@@ -223,7 +223,7 @@ def test_a_data_dependent_source_gate_still_refuses_a_stream(tmp_path: Path) -> 
     kind, error = _run(cfg, {support.TABLE: lazy}, sink)
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "bucketize_source_not_null_free_numeric" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert sink.calls == [] and not target.exists()
 
 
@@ -287,7 +287,7 @@ def test_declared_casting_is_refused_before_the_source_is_profiled_or_read(
     kind, error = _run(cfg, {support.TABLE: lazy}, sink)
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert reasons.route.DECLARED_CASTING in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert profiled == [] and reads == []
     assert sink.calls == [] and not target.exists()
 
@@ -378,7 +378,7 @@ def test_admission_uses_the_full_config_so_an_unlisted_table_can_still_refuse(
     kind, error = _run(cfg, {"a": srcs["lazy"]["a"]}, sink, stream_tables=frozenset({"a"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "'b'" in error.message and "strategy_not_chunk_safe" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert sink.calls == [] and not target.exists()
 
 
@@ -388,7 +388,7 @@ def test_a_listed_table_without_a_source_is_still_refused(tmp_path: Path) -> Non
     kind, error = _run(cfg, {"a": srcs["lazy"]["a"]}, sink, stream_tables=frozenset({"a", "b"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "'b'" in error.message and "no loaded source frame" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert sink.calls == [] and not target.exists()
 
 
@@ -445,7 +445,7 @@ def test_a_narrowed_run_does_not_take_the_out_of_core_route(tmp_path: Path) -> N
     kind, error = _run(cfg, {"orders": lazy["orders"]}, sink, stream_tables=frozenset({"orders"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "stream_tables" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
     assert sink.calls == [] and not target.exists()
 
 

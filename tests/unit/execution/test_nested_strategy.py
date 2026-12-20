@@ -21,6 +21,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine._nested_json import TargetRefusal, parse_target
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import StrategyError
@@ -368,7 +369,9 @@ class TestRecursiveTargetsAreRefused:
         with pytest.raises(PlanCompileError) as exc:
             run_config_only_checks(config)
         assert exc.value.code == "nested_target_unsupported"
-        assert "descendant segment" in exc.value.message
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_wildcard_then_field_masks_every_sibling(self):
         df = pd.DataFrame(
