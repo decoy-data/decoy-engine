@@ -27,6 +27,7 @@ LIMITS: dict[tuple[str, str], str] = {
     ("_ratchet.py", "MIN_REASON"): "min",  # a reason under it fails
     ("release/test_public_census.py", "MIN_PACKAGES"): "min",  # `>=` floor on packages walked
     ("release/test_public_census.py", "MIN_NAMES"): "min",  # `>=` floor on public names walked
+    ("safe_output/test_legacy_refusal_messages.py", "LEGACY_CALLS"): "max",  # live count must equal
 }
 
 DIRECTIONS = ("max", "min")
@@ -55,9 +56,6 @@ NOT_A_BOUND: dict[tuple[str, str], str] = {
     ): "default search depth of a helper, not compared to a measure",
     ("safe_output/test_exception_text_copy.py", "AUDIT_PARITY"): (
         "exact-equality pin of the audit bucket; any change fails, so it cannot loosen quietly"
-    ),
-    ("safe_output/test_legacy_refusal_messages.py", "LEGACY_CALLS"): (
-        "exact-equality pin of the legacy message calls; any change fails, so it cannot loosen"
     ),
 }
 
