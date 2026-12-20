@@ -15,13 +15,13 @@ the pandas execution adapter. Two modes:
     indices (``_codeset_index``) locate the input's "hole" in O(1).
 
   Gen mode (mode="gen")
-    Picks one row per-row via ``derive_index`` keyed on the column namespace
-    and the row index. Routing through the HKDF+HMAC primitive
-    (``determinism._derive``) makes gen-mode columns namespace-bound:
-    two columns with different namespaces sharing the same job_seed produce
-    decorrelated output sequences. Same namespace + seed + row_index -> same
-    code on rerun. Different row indices -> different codes (intra-column
-    variation). Covered by SEED_PROTOCOL_VERSION (SP-09c MEDIUM fix).
+    Picks one row via ``derive_index`` keyed on the full mask key, the column
+    namespace and the source value's bytes (``faker_key_bytes``), never the row
+    position. The HKDF+HMAC primitive (``determinism._derive``) makes gen-mode
+    columns namespace-bound: two namespaces sharing a key draw decorrelated
+    codes. One value gives one code in any row, order, subset or table that
+    shares key, namespace and corpus; distinct values vary. Few distinct values
+    give few distinct codes. Covered by SEED_PROTOCOL_VERSION (SP-09c).
 
 chapter_preserve (code_set.2)
   When True, restricts the candidate set to corpus rows whose ``chapter``
@@ -111,6 +111,7 @@ from decoy_engine import fileaccess, reasons
 from decoy_engine._config_text import Problem, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
 from decoy_engine.determinism import derive, derive_index
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.internal.crypto import hmac_hex
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.transforms._codeset_config import CodeSetConfig as CodeSetConfig
@@ -275,7 +276,7 @@ def apply_code_set(
     *,
     mode: str = "mask",
     job_seed: bytes,
-    row_index: int = 0,
+    value_bytes: bytes | None = None,
     namespace: str | None = None,
     corpus_record: _CorpusRecord | None = None,
 ) -> str:
@@ -292,10 +293,10 @@ def apply_code_set(
         value: The input code to mask (mask mode) or an ignored hint (gen mode).
         config: Parsed :class:`CodeSetConfig`.
         mode: "mask" (keyed HMAC, output != input) or "gen" (derive_index-keyed).
-        job_seed: Entropy input. First 8 bytes are used by gen mode. Same
-            seed + same namespace + same row_index -> same output.
-        row_index: Zero-based row position. Used by gen mode to vary selection
-            per row (intra-column variation). Ignored in mask mode.
+        job_seed: The full mask key. Same key + namespace + value -> same output.
+        value_bytes: Gen mode only (ignored in mask mode): the source value's
+            ``faker_key_bytes``. A typed caller must pass the bytes of the
+            original scalar. Omitted, a direct text call keys on that text.
         namespace: Column namespace string. Required for gen mode (raises
             PlanCompileError if None); not used by mask mode.
         corpus_record: Codex round-6 P2 remediation -- when given, this exact
@@ -336,6 +337,10 @@ def apply_code_set(
                 corpus_name, override_path, record, config.corpus_source_version
             )
         rows = record.rows
+        if value_bytes is None:
+            gen_bytes = faker_key_bytes(value, surrogatepass=True) if mode == "gen" else b""
+        else:
+            gen_bytes = value_bytes
 
         if config.chapter_preserve:
             return _apply_chapter_preserve(
@@ -343,8 +348,8 @@ def apply_code_set(
                 record,
                 mode=mode,
                 job_seed=job_seed,
+                value_bytes=gen_bytes,
                 namespace=namespace,
-                row_index=row_index,
             )
 
         if mode == "mask":
@@ -359,7 +364,7 @@ def apply_code_set(
                         "Set namespace on the ColumnSeed or pass namespace= to apply_code_set."
                     ),
                 )
-            return _pick_gen(rows, job_seed=job_seed, namespace=namespace, row_index=row_index)
+            return _pick_gen(rows, job_seed=job_seed, namespace=namespace, value_bytes=gen_bytes)
         raise ValueError("code_set: unsupported mode. Use 'mask' or 'gen'.")
     except BaseException:
         del job_seed
@@ -372,8 +377,8 @@ def _apply_chapter_preserve(
     *,
     mode: str,
     job_seed: bytes,
+    value_bytes: bytes,
     namespace: str | None = None,
-    row_index: int = 0,
 ) -> str:
     """Apply code_set with chapter_preserve=True.
 
@@ -467,7 +472,7 @@ def _apply_chapter_preserve(
             bucket,
             job_seed=job_seed,
             namespace=namespace,
-            row_index=row_index,
+            value_bytes=value_bytes,
             position=position,
             candidate_count=candidate_count,
         )
@@ -547,15 +552,15 @@ def _pick_gen(
     *,
     job_seed: bytes,
     namespace: str,
-    row_index: int = 0,
+    value_bytes: bytes,
     position: int | None = None,
     candidate_count: int | None = None,
 ) -> str:
-    """Pick one row via ``derive_index`` keyed on namespace and row_index.
+    """Pick one row via ``derive_index`` keyed on the full key, namespace and value bytes.
 
     Callers validate namespace first (validate-then-call keeps the hot path
     free of repeated None checks). Deterministic: same job_seed + namespace +
-    row_index + corpus -> same code. Decorrelated: different namespaces sharing
+    value_bytes + corpus -> same code. Decorrelated: different namespaces sharing
     a job_seed produce independent sequences (HKDF binds namespace into the key
     material, SP-09c). ``position``/``candidate_count``, when given, exclude the
     row at ``position`` (chapter_preserve gen exclusion, same hole_resolve math
@@ -563,12 +568,7 @@ def _pick_gen(
     """
     try:
         pool_size = len(rows) if candidate_count is None else candidate_count
-        idx = derive_index(
-            job_seed[:8],
-            namespace,
-            row_index.to_bytes(8, "big"),
-            pool_size=pool_size,
-        )
+        idx = derive_index(job_seed, namespace, value_bytes, pool_size=pool_size)
         return str(rows[hole_resolve(idx, position)]["code"])
     except BaseException:
         del job_seed

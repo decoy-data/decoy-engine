@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies import _code_set as csm
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import RelationshipGraph
@@ -74,7 +75,7 @@ def make_seed(cfg: dict[str, Any], namespace: str | None = "cs") -> ColumnSeed:
 
 
 def base_run(df: pd.DataFrame, column: str, plan: ColumnSeed, ctx: StrategyContext) -> Any:
-    """The handler loop as it was before the memo (one scalar call per row)."""
+    """The handler loop as it was before the memo (one scalar call per row), keyed by value."""
     cfg = csm.provider_config_to_dict(plan.provider_config)
     mode = str(cfg.get("mode", "mask"))
     code_cfg = csm.CodeSetConfig.from_dict(cfg)
@@ -108,7 +109,7 @@ def base_run(df: pd.DataFrame, column: str, plan: ColumnSeed, ctx: StrategyConte
                 code_cfg,
                 mode=mode,
                 job_seed=ctx.mask_key,
-                row_index=i,
+                value_bytes=faker_key_bytes(value, surrogatepass=True),
                 namespace=plan.namespace,
                 corpus_record=record,
             )

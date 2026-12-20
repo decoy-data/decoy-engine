@@ -101,9 +101,10 @@ def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> l
 
 # `type_kind` is the one owner of nested kinds. Each kind is read exactly here, or listed as left to
 # pyarrow; `tests/unit/internal/test_exact_nested_read.py` fails on a kind that is in neither.
-_LIST_KINDS: Final = frozenset(
-    {"list", "large_list", "fixed_size_list", "map", "list_view", "large_list_view"}
-)
+# The plain list family: one value child, no view or key. A proven nested type is kept only through
+# these (`exact_values.keeps_proven_type`); the wider set below adds what the source read walks.
+PLAIN_LIST_KINDS: Final = frozenset({"list", "large_list", "fixed_size_list"})
+_LIST_KINDS: Final = PLAIN_LIST_KINDS | {"map", "list_view", "large_list_view"}
 _VIEW_KINDS: Final = frozenset({"list_view", "large_list_view"})
 EXACT_NESTED_KINDS: Final = _LIST_KINDS | {"struct"}
 LEFT_TO_PYARROW_KINDS: Final = frozenset({"dictionary", "union", "run_end_encoded", "extension"})

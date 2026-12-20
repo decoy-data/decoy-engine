@@ -344,6 +344,24 @@ class TestCodeSetInRules:
         assert getattr(exc.value, "code", "") == "code_set_corpus_path_not_found"
 
 
+class TestCodeSetGenKeysTheExactLeaf:
+    """A float leaf elsewhere in the batch must not round an integer leaf before gen keys on it."""
+
+    def test_a_float_neighbor_leaves_the_draw_unchanged(self, tmp_path: pathlib.Path) -> None:
+        corpus = tmp_path / "icd.parquet"
+        _write_corpus(corpus, [f"C{i:03d}" for i in range(64)])
+        rule = _code_rule(corpus, "$.c")
+        rule["strategy_config"]["mode"] = "gen"
+        big = 9007199254740993
+        alone, _, _ = _run([json.dumps({"c": big})], [rule])
+        mixed, _, _ = _run([json.dumps({"c": big}), json.dumps({"c": 0.5})], [rule])
+        rounded, _, _ = _run([json.dumps({"c": big - 1})], [rule])
+        first = json.loads(mixed["payload"].iloc[0])["c"]
+        assert first == json.loads(alone["payload"].iloc[0])["c"]
+        # The guard can go red: the rounded integer draws a different code from the exact one.
+        assert first != json.loads(rounded["payload"].iloc[0])["c"]
+
+
 class TestSingleFormKeepsMainsLeafOrder:
     """The single form orders leaves by the dotted path text, as main does: a key that holds a
     dot sorts as a deeper path, so it is leaf 0. Only the rules form uses path components."""

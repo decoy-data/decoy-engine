@@ -33,6 +33,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.determinism import derive_index
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY, CodeSetProvenance
 from decoy_engine.transforms.code_set import (
@@ -111,48 +113,19 @@ class TestMaskMode:
 
 
 class TestGenMode:
-    def test_gen_mode_determinism_with_seed(self):
-        """Same seed + namespace -> same sequence of output codes."""
-        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
-        seed = b"\x01" * 8
-        ns = "test.gen"
-        outputs1 = [
-            apply_code_set(str(i), cfg, mode="gen", job_seed=seed, namespace=ns) for i in range(10)
-        ]
-        outputs2 = [
-            apply_code_set(str(i), cfg, mode="gen", job_seed=seed, namespace=ns) for i in range(10)
-        ]
-        assert outputs1 == outputs2, "Gen mode must be seed-deterministic."
-
     def test_gen_different_seeds_differ(self):
-        """Different seeds + row_index variation should produce different sequences.
-
-        Note: the comparison needs row_index variation so each call draws from a
-        different derive_index position; without row_index the outputs are constant
-        and two constant sequences may coincide by chance (hash collision mod corpus).
-        """
+        """Different seeds over distinct values give different sequences of codes."""
         cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
         ns = "test.gen"
         out1 = [
-            apply_code_set(str(i), cfg, mode="gen", job_seed=b"\x01" * 8, row_index=i, namespace=ns)
+            apply_code_set(str(i), cfg, mode="gen", job_seed=b"\x01" * 8, namespace=ns)
             for i in range(20)
         ]
         out2 = [
-            apply_code_set(str(i), cfg, mode="gen", job_seed=b"\x02" * 8, row_index=i, namespace=ns)
+            apply_code_set(str(i), cfg, mode="gen", job_seed=b"\x02" * 8, namespace=ns)
             for i in range(20)
         ]
         assert out1 != out2, "Different seeds should differ."
-
-    def test_gen_output_is_real_corpus_code(self):
-        """Every gen-mode output must be a real corpus code."""
-        from decoy_engine.transforms.code_set import load_corpus
-
-        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
-        corpus_codes = {row["code"] for row in load_corpus("icd10")}
-        ns = "test.gen"
-        for i in range(20):
-            out = apply_code_set(str(i), cfg, mode="gen", job_seed=b"\xca\xfe" * 4, namespace=ns)
-            assert out in corpus_codes, f"Gen output {out!r} not in ICD-10 corpus."
 
 
 # ── CS.3: chapter_preserve: I21.9 -> another I-chapter code ──────────────────
@@ -591,38 +564,104 @@ class TestShippedCorpora:
         )
 
 
-# ── H1: gen mode must vary per row (intra-column variation) ───────────────────
+# ── H1: gen mode is keyed by the source value ────────────────────────────────
 
 
-class TestGenModePerRowVariation:
-    def test_gen_mode_varies_across_row_indices(self):
-        """H1: gen mode must produce >1 distinct code across a column of 10 rows.
-        The original defect: np.random.default_rng(same_seed) always picks the
-        same index, so a 10-row column is a constant. Per-row variation requires
-        row_index to be threaded into the derive_index source.
-        """
+class TestGenModeValueKeyed:
+    def test_different_values_give_varied_codes(self):
+        """Gen mode must produce >1 distinct code across 10 distinct values.
+        The original defect was one constant code for the whole column; the draw now
+        keys on the value, so distinct values spread over the corpus."""
         cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
         seed = b"\xca\xfe" * 4  # 8 bytes
         ns = "test.variation"
         outputs = [
-            apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace=ns)
-            for i in range(10)
+            apply_code_set(str(i), cfg, mode="gen", job_seed=seed, namespace=ns) for i in range(10)
         ]
-        distinct = len(set(outputs))
-        assert distinct > 1, (
-            f"gen mode produced a constant column: all 10 rows are {outputs[0]!r}. "
-            "gen mode must vary per row_index (same seed + different row -> different code)."
-        )
+        assert len(set(outputs)) > 1, "gen mode gave one code for ten distinct values."
 
-    def test_gen_mode_determinism_per_row_index(self):
-        """Same seed + same namespace + same row_index -> same code."""
+    def test_same_value_same_code_any_call_order(self):
+        """One value draws one code, whatever was drawn before it."""
         cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
-        seed = b"\x11" * 8
-        ns = "test.determinism"
-        for i in range(5):
-            out1 = apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace=ns)
-            out2 = apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace=ns)
-            assert out1 == out2, f"row_index={i}: same seed + same row_index must give same code."
+        values = [str(i) for i in range(12)]
+        forward = {
+            v: apply_code_set(v, cfg, mode="gen", job_seed=_JOB_SEED, namespace="ns.order")
+            for v in values
+        }
+        backward = {
+            v: apply_code_set(v, cfg, mode="gen", job_seed=_JOB_SEED, namespace="ns.order")
+            for v in reversed(values)
+        }
+        assert forward == backward
+
+    def test_typed_integer_keys_as_integer_not_text(self):
+        """The supplied bytes key the draw, not the text."""
+        from decoy_engine.transforms.code_set import load_corpus
+
+        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
+        rows = load_corpus("icd10")
+        ns = "ns.typed"
+        want_int = str(
+            rows[derive_index(_JOB_SEED, ns, faker_key_bytes(7), pool_size=len(rows))]["code"]
+        )
+        want_text = str(rows[derive_index(_JOB_SEED, ns, b"7", pool_size=len(rows))]["code"])
+        assert want_int != want_text  # guard: the two keys are distinguishable on this corpus
+        got = apply_code_set(
+            "7", cfg, mode="gen", job_seed=_JOB_SEED, value_bytes=faker_key_bytes(7), namespace=ns
+        )
+        assert got == want_int
+
+    def test_omitted_bytes_on_a_direct_text_call_equal_explicit_text_bytes(self):
+        """A direct text caller may omit value_bytes: the draw keys on that text."""
+        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
+        for value in ("I21.9", "7", "", "caf\u00e9", "ab\ud800cd"):  # lone surrogate too
+            default = apply_code_set(value, cfg, mode="gen", job_seed=_JOB_SEED, namespace="ns.d")
+            explicit = apply_code_set(
+                value,
+                cfg,
+                mode="gen",
+                job_seed=_JOB_SEED,
+                value_bytes=faker_key_bytes(value, surrogatepass=True),
+                namespace="ns.d",
+            )
+            assert default == explicit
+
+
+class TestGenDrawSpy:
+    """The gen pick calls derive_index with the full key and the value bytes."""
+
+    @pytest.mark.parametrize("chapter_preserve", [False, True])
+    def test_pick_gen_passes_value_bytes_to_derive_index(
+        self, chapter_preserve: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        import decoy_engine.transforms.code_set as module
+
+        path = tmp_path / "spy.parquet"
+        codes = ["A01", "A02", "A03", "A04", "B01", "B02"]
+        _write_corpus(path, codes, chapters=["A", "A", "A", "A", "B", "B"])
+        cfg = CodeSetConfig.from_dict(
+            {
+                "code_set": "spy",
+                "chapter_preserve": chapter_preserve,
+                "corpus_source": f"customer:{path}",
+            }
+        )
+        calls: list[tuple[bytes, str, bytes, int]] = []
+        real = module.derive_index
+
+        def spy(seed: bytes, namespace: str, source: bytes, *, pool_size: int) -> int:
+            calls.append((seed, namespace, source, pool_size))
+            return real(seed, namespace, source, pool_size=pool_size)
+
+        monkeypatch.setattr(module, "derive_index", spy)
+        key = bytes(range(32))
+        source = faker_key_bytes(7)
+        assert source != (0).to_bytes(8, "big")
+        out = apply_code_set(
+            "A01", cfg, mode="gen", job_seed=key, value_bytes=source, namespace="ns.spy"
+        )
+        assert out in codes
+        assert calls == [(key, "ns.spy", source, 3 if chapter_preserve else 6)]
 
 
 # ── MEDIUM: gen mode cross-column decorrelation (namespace-blind defect) ──────
@@ -633,7 +672,7 @@ class TestGenModeDecorrelation:
 
     The original defect: two gen columns sharing the same job_seed produced
     byte-identical output row-for-row because the RNG seed was computed from
-    job_seed + row_index with no namespace component. Two columns with
+    job_seed + position with no namespace component. Two columns with
     different namespaces must produce different sequences (decorrelation).
     """
 
@@ -648,32 +687,17 @@ class TestGenModeDecorrelation:
         seed = b"\xca\xfe" * 4  # 8 bytes (canonical StrategyContext length)
         n = 20
         col_a = [
-            apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace="ns.col_a")
+            apply_code_set(str(i), cfg, mode="gen", job_seed=seed, namespace="ns.col_a")
             for i in range(n)
         ]
         col_b = [
-            apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace="ns.col_b")
+            apply_code_set(str(i), cfg, mode="gen", job_seed=seed, namespace="ns.col_b")
             for i in range(n)
         ]
         assert col_a != col_b, (
             "Different namespaces must produce different gen sequences. "
             "Both columns produced identical output, indicating gen selection is namespace-blind."
         )
-
-    def test_gen_determinism_with_namespace(self):
-        """Same namespace + seed -> identical column on two independent runs."""
-        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
-        seed = b"\xca\xfe" * 4
-        ns = "ns.determinism"
-        run1 = [
-            apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace=ns)
-            for i in range(10)
-        ]
-        run2 = [
-            apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=i, namespace=ns)
-            for i in range(10)
-        ]
-        assert run1 == run2, "Same namespace + seed must produce identical column on rerun."
 
     def test_chapter_preserve_gen_draws_from_candidates(self, tmp_path):
         """LOW: chapter_preserve gen mode must draw from candidates (bucket minus
@@ -703,13 +727,18 @@ class TestGenModeDecorrelation:
         # A chapter has only A01 and A02; input is A01 so candidates = [A02].
         for i in range(5):
             out = apply_code_set(
-                "A01", cfg, mode="gen", job_seed=seed, row_index=i, namespace="ns.test"
+                "A01",
+                cfg,
+                mode="gen",
+                job_seed=seed,
+                value_bytes=b"key-%d" % i,
+                namespace="ns.test",
             )
             assert out != "A01", (
-                f"row {i}: chapter_preserve gen mode returned the input code A01. "
+                f"key {i}: chapter_preserve gen mode returned the input code A01. "
                 "gen must draw from candidates (bucket minus input), not from bucket."
             )
-            assert out.startswith("A"), f"row {i}: chapter_preserve violated, got {out!r}."
+            assert out.startswith("A"), f"key {i}: chapter_preserve violated, got {out!r}."
 
 
 # ── H2: chapter_preserve with unknown chapter must fail closed ────────────────
@@ -1849,7 +1878,7 @@ def _naive_apply_chapter_preserve(
     mode: str,
     job_seed: bytes,
     namespace: str | None,
-    row_index: int,
+    value_bytes: bytes,
 ) -> str:
     """Reference: the pre-HC-1-slice-2 `_apply_chapter_preserve` body,
     verbatim -- filters the bucket and the candidate set with list
@@ -1890,9 +1919,7 @@ def _naive_apply_chapter_preserve(
         return _naive_pick_from_candidates(
             value, candidates, mask_key=job_seed, namespace=namespace
         )
-    idx = derive_index(
-        job_seed[:8], namespace, row_index.to_bytes(8, "big"), pool_size=len(candidates)
-    )
+    idx = derive_index(job_seed, namespace, value_bytes, pool_size=len(candidates))
     return str(candidates[idx]["code"])
 
 
@@ -1987,29 +2014,29 @@ class TestHoleSelectionParity:
         assert checked == len(self._sweep_inputs())
 
     def test_gen_mode_no_chapter_preserve_matches_naive_reference(self, corpus_path: pathlib.Path):
-        """Non-chapter-preserve gen mode draws from the full pool (unchanged
-        by HC-1 slice 2), but the shared derive_index/hole_resolve plumbing
-        is re-verified here too since _pick_gen's signature changed."""
+        """Non-chapter-preserve gen mode draws from the full pool with the full key and
+        the value bytes. Swept over every input, with the direct text default and with
+        caller-supplied bytes."""
         cfg = CodeSetConfig.from_dict(
             {"code_set": "parity", "corpus_source": f"customer:{corpus_path}"}
         )
-        from decoy_engine.determinism import derive_index
         from decoy_engine.transforms.code_set import load_corpus
 
         rows = load_corpus("parity", corpus_path)
         ns = "parity.gen"
-        for row_index in range(30):
-            new_result = apply_code_set(
-                "unused-gen-hint",
-                cfg,
-                mode="gen",
-                job_seed=_JOB_SEED,
-                namespace=ns,
-                row_index=row_index,
-            )
-            idx = derive_index(_JOB_SEED[:8], ns, row_index.to_bytes(8, "big"), pool_size=len(rows))
-            naive_result = str(rows[idx]["code"])
-            assert new_result == naive_result, f"gen mode mismatch at row_index {row_index}"
+        for value in self._sweep_inputs():
+            for supplied in (None, b"typed-" + value.encode()):
+                new_result = apply_code_set(
+                    value,
+                    cfg,
+                    mode="gen",
+                    job_seed=_JOB_SEED,
+                    namespace=ns,
+                    value_bytes=supplied,
+                )
+                key = faker_key_bytes(value) if supplied is None else supplied
+                idx = derive_index(_JOB_SEED, ns, key, pool_size=len(rows))
+                assert new_result == str(rows[idx]["code"]), f"gen mode mismatch for {value!r}"
 
     def test_chapter_preserve_mask_matches_naive_reference(self, corpus_path: pathlib.Path):
         """chapter_preserve mask mode: sweep every input, asserting
@@ -2035,13 +2062,13 @@ class TestHoleSelectionParity:
                 mode="mask",
                 job_seed=_JOB_SEED,
                 namespace=None,
-                row_index=0,
+                value_bytes=b"",
             )
             assert new_result == naive_result, f"chapter_preserve mask mismatch for {value!r}"
 
     def test_chapter_preserve_gen_matches_naive_reference(self, corpus_path: pathlib.Path):
-        """chapter_preserve gen mode: sweep every input across several
-        row_index values, asserting byte-identical output (or identical
+        """chapter_preserve gen mode: sweep every input with two byte keys each,
+        asserting byte-identical output (or identical
         raised error code) against the naive bucket-filter reference. This is
         the path with the most subtle hole math (derive_index-selected index
         remapped through the bucket's hole), so it gets the widest sweep."""
@@ -2058,7 +2085,7 @@ class TestHoleSelectionParity:
         ns = "parity.chapter.gen"
         checked = 0
         for value in self._sweep_inputs():
-            for row_index in range(8):
+            for supplied in (None, b"typed-" + value.encode()):
                 new_result = _run_or_error(
                     apply_code_set,
                     value,
@@ -2066,7 +2093,7 @@ class TestHoleSelectionParity:
                     mode="gen",
                     job_seed=_JOB_SEED,
                     namespace=ns,
-                    row_index=row_index,
+                    value_bytes=supplied,
                 )
                 naive_result = _run_or_error(
                     _naive_apply_chapter_preserve,
@@ -2076,13 +2103,13 @@ class TestHoleSelectionParity:
                     mode="gen",
                     job_seed=_JOB_SEED,
                     namespace=ns,
-                    row_index=row_index,
+                    value_bytes=faker_key_bytes(value) if supplied is None else supplied,
                 )
                 assert new_result == naive_result, (
-                    f"chapter_preserve gen mismatch for {value!r} at row_index {row_index}"
+                    f"chapter_preserve gen mismatch for {value!r} with bytes {supplied!r}"
                 )
                 checked += 1
-        assert checked == len(self._sweep_inputs()) * 8
+        assert checked == len(self._sweep_inputs()) * 2
 
     def test_single_row_corpus_raises_matching_error(self, tmp_path: pathlib.Path):
         """The candidate_count == 0 fail-closed path (single-row corpus,
@@ -2130,7 +2157,7 @@ class TestHoleSelectionParity:
                 mode="mask",
                 job_seed=_JOB_SEED,
                 namespace=None,
-                row_index=0,
+                value_bytes=b"",
             )
         assert naive_exc.value.code == "code_set_sole_member_bucket"
 
@@ -2192,19 +2219,6 @@ class TestApplyDefaultsAndDispatch:
         assert out != "I21.9"
         with_explicit = apply_code_set("I21.9", cfg, mode="mask", job_seed=_JOB_SEED)
         assert out == with_explicit
-
-    def test_row_index_defaults_to_zero(self):
-        """Omitting row_index in gen mode must equal row_index=0. Kills the
-        row_index-default mutant (0 -> 1)."""
-        cfg = CodeSetConfig.from_dict({"code_set": "icd10"})
-        seed = b"\x07" * 8
-        ns = "col.ns"
-        default = apply_code_set("", cfg, mode="gen", job_seed=seed, namespace=ns)
-        explicit0 = apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=0, namespace=ns)
-        explicit1 = apply_code_set("", cfg, mode="gen", job_seed=seed, row_index=1, namespace=ns)
-        assert default == explicit0
-        # Guard: row_index 0 and 1 genuinely differ, so the check above discriminates.
-        assert explicit0 != explicit1
 
     def test_mask_namespace_is_threaded_into_key_derivation(self):
         """The namespace binds the mask key (derive(..., namespace, ...)): a
@@ -2440,46 +2454,28 @@ class TestCorpusResolution:
         assert exc.value.code == "code_set_corpus_version_mismatch"
 
 
-class TestPrivateRowIndexDefaults:
-    """Private-helper row_index defaults (reached only by direct call: the public
-    path always threads row_index explicitly)."""
+class TestPrivatePicksRequireValueBytes:
+    """The private gen picks have no default for the source bytes."""
 
-    def test_pick_gen_row_index_defaults_to_zero(self):
-        """_pick_gen's row_index defaults to 0. Kills its default mutant."""
+    def test_pick_gen_requires_value_bytes(self):
         from decoy_engine.transforms._codeset_loader import _get_corpus_record
         from decoy_engine.transforms.code_set import _pick_gen
 
         rows = _get_corpus_record("icd10", None, is_shipped=True).rows
-        # \x09 collided (row_index 0 and 1 picked the same row) under protocol v7;
-        # \x01 is confirmed non-colliding for this fixed corpus + namespace.
-        seed = b"\x01" * 8
-        default = _pick_gen(rows, job_seed=seed, namespace="ns")
-        explicit0 = _pick_gen(rows, job_seed=seed, namespace="ns", row_index=0)
-        explicit1 = _pick_gen(rows, job_seed=seed, namespace="ns", row_index=1)
-        assert default == explicit0
-        assert explicit0 != explicit1
+        with pytest.raises(TypeError):
+            _pick_gen(rows, job_seed=_JOB_SEED, namespace="ns")  # type: ignore[call-arg]
 
-    def test_apply_chapter_preserve_row_index_defaults_to_zero(self, tmp_path: pathlib.Path):
-        """_apply_chapter_preserve's row_index defaults to 0. Kills its default
-        mutant (a chapter with >=3 candidates makes row_index observable)."""
+    def test_apply_chapter_preserve_requires_value_bytes(self, tmp_path: pathlib.Path):
         from decoy_engine.transforms._codeset_loader import _get_corpus_record
         from decoy_engine.transforms.code_set import _apply_chapter_preserve
 
         path = tmp_path / "big_chapter.parquet"
         _write_corpus(path, ["A01", "A02", "A03", "A04"], chapters=["A"] * 4)
         record = _get_corpus_record("bc", path, is_shipped=False)
-        # \x0a collided (row_index 0 and 1 picked the same row) under protocol v7;
-        # \x01 is confirmed non-colliding for this fixed corpus + namespace.
-        seed = b"\x01" * 8
-        default = _apply_chapter_preserve("A01", record, mode="gen", job_seed=seed, namespace="ns")
-        explicit0 = _apply_chapter_preserve(
-            "A01", record, mode="gen", job_seed=seed, namespace="ns", row_index=0
-        )
-        explicit1 = _apply_chapter_preserve(
-            "A01", record, mode="gen", job_seed=seed, namespace="ns", row_index=1
-        )
-        assert default == explicit0
-        assert explicit0 != explicit1
+        with pytest.raises(TypeError):
+            _apply_chapter_preserve(  # type: ignore[call-arg]
+                "A01", record, mode="gen", job_seed=_JOB_SEED, namespace="ns"
+            )
 
 
 class TestCodeSetCatalog:

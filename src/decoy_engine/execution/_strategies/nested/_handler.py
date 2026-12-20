@@ -83,6 +83,7 @@ from decoy_engine.contracts.value_keyed import (
 )
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._exact_int_sources import scalar_reads_live
 from decoy_engine.execution._strategies.nested._apply import (
     LEAF_COLUMN,
     RuleOutput,
@@ -128,9 +129,9 @@ def run_rule_child(
     saved: nested dispatch can itself run inside another node). Row errors the child records at a
     leaf position are remapped to the outer row, or the job fails when one cannot be placed.
     """
-    temp_df = leaf_frame(
-        LEAF_COLUMN, leaf_values, value_keyed=is_always_value_keyed({"strategy": seed.strategy})
-    )
+    # The child keys on the exact value it is given when the top-level rule would (one predicate).
+    keyed = is_always_value_keyed({"strategy": seed.strategy}) or scalar_reads_live(seed)
+    temp_df = leaf_frame(LEAF_COLUMN, leaf_values, value_keyed=keyed)
     prior_outer_column = getattr(ctx, "nested_outer_column", "")
     prior_rule_index = getattr(ctx, "nested_rule_index", None)
     object.__setattr__(ctx, "nested_outer_column", column)

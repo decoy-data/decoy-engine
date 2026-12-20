@@ -70,6 +70,7 @@ where noted, until the named slice lands.
 - `code_set` spells a non-string source with Python `str()`: integer `7` gives `"7"`,
   float `1.0` gives `"1.0"`, and boolean `True` gives `"True"`. This is the spelling the
   current build uses (`src/decoy_engine/kernel/_code_set.py:31`).
+  Mask mode on an integer column that holds a null now spells `7` as `"7"` too, not `"7.0"`.
 
 ## Mask strategies
 
@@ -1072,11 +1073,16 @@ Two modes:
   (domain-exclusion idiom, RFC 2104 keying, same primitive as `fpe` and
   `joint_mask`). Same input, same mask key, same corpus version always produce
   the same output.
-- **GEN mode**: picks a code for each source row via `derive_index` keyed on
-  the column namespace and the row index (HKDF+HMAC, covered by
-  `SEED_PROTOCOL_VERSION`). Two columns with different namespaces sharing the
-  same mask key produce decorrelated output sequences. Same namespace, mask key,
-  and row index always produce the same code. Needs a namespace on the column.
+- **GEN mode**: picks a code for each distinct source value via `derive_index`
+  keyed on the full mask key, the column namespace and the value's bytes
+  (HKDF+HMAC, covered by `SEED_PROTOCOL_VERSION`). The row position plays no
+  part: a value gets the same code in every row, order, subset and table that
+  shares the key, namespace and corpus. A column with few distinct values gives
+  few distinct codes, so code frequencies in the source carry into the output.
+  An integer is keyed as an integer (`7`, not `7.0`), also in a column that
+  holds a null (tested through 2**53). Two columns with different namespaces
+  sharing the same mask key produce decorrelated codes. Needs a namespace on
+  the column.
 
 `chapter_preserve` fail-closed cases (both raise `PlanCompileError`,
 execution-time, pre-mutation):
