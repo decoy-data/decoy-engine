@@ -12,11 +12,14 @@ The default of the flag: a top-level `faker` rule outside a composite group is v
 every cardinality mode (`reuse`, `unique`, `match_source_cardinality`,
 `scale_source_cardinality`), and so is a `categorical` rule, whatever flag it writes. Config
 validation refuses `deterministic: false` on such a `faker` rule, so no position draw is left for
-either. A composite member and every other strategy keep their own default. A value-keyed rule that names no namespace gets the kind scope of its provider in the
+either. A composite member is value-keyed too: the group draws by the whole source tuple. Every other
+strategy keeps its own default. A value-keyed rule that names no namespace gets the kind scope of its provider in the
 dump, `kind/<provider>/<locale>/<pool_size>/<config digest>`, so every column of one provider with the
-same pool settings maps a source value to one fake. That text is a default and decides nothing:
-`build_namespace_registry` is the one resolver of the column's namespace, and it lets any explicit
-binding outrank the default.
+same pool settings maps a source value to one fake. A composite group gets its kind scope from
+`composite_default_namespace` (the composite provider, the settings its masking draw reads and the
+ordered roles of a custom bundle, never a physical table or column name). That text is a default
+and decides nothing: `build_namespace_registry` is the one resolver of the column's namespace, and
+it lets any explicit binding outrank the default.
 """
 
 from __future__ import annotations
@@ -35,6 +38,8 @@ from decoy_engine._execution_error import ExecutionError
 
 __all__ = [
     "CATEGORICAL_DEFAULT_NAMESPACE",
+    "COMPOSITE_DOMAIN_POOL_DEFAULT",
+    "COMPOSITE_EMAIL_FORMAT_DEFAULT",
     "DEFAULT_POOL_SIZE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
@@ -63,6 +68,18 @@ POOL_BUILD_KNOBS = frozenset({"pool_size", "locale"})
 # One default for every runtime pool build; the compile-time and runtime fallbacks stay on this
 # number so a config that omits pool_size sizes the same pool on every route.
 DEFAULT_POOL_SIZE = 10_000
+
+# The settings `composite_name_email` and `composite_person` fall back to when a config omits them.
+# The generators and the default namespace below both read these, so a written default and an
+# omitted one name the same scope.
+COMPOSITE_EMAIL_FORMAT_DEFAULT = "{first}.{last}@{domain}"
+COMPOSITE_DOMAIN_POOL_DEFAULT: tuple[str, ...] = (
+    "example.com",
+    "example.org",
+    "example.net",
+    "mail.example.com",
+    "corp.example.com",
+)
 
 # The scope of a categorical rule that writes no namespace and has no binding.
 CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
@@ -105,17 +122,15 @@ def composite_member_names(columns: Iterable[Any]) -> frozenset[str]:
 
 
 def is_always_value_keyed(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
-    """Whether the rule draws by source value whatever flag it writes: a `faker` rule outside every
-    composite group (`composite` names the group members of the column's table), or `categorical`.
+    """Whether the rule draws by source value whatever flag it writes: a `faker` rule (a composite
+    member too, because its group keys on the whole source tuple) or `categorical`.
 
-    A written `deterministic: false` on such a faker rule is refused at validation, and on a
+    A written `deterministic: false` on a faker rule is refused at validation, and on a
     categorical rule it reads as true, so a raw config is never classified as less keyed than its
-    validated form.
+    validated form. `composite` is kept so the public signature stays; no member is excluded now.
     """
-    strategy = column.get("strategy")
-    return strategy == "categorical" or (
-        strategy == "faker" and column.get("name") not in composite
-    )
+    del composite
+    return column.get("strategy") in ("categorical", "faker")
 
 
 def resolve_deterministic(column: Mapping[str, Any], composite: Collection[str] = ()) -> bool:
@@ -124,7 +139,7 @@ def resolve_deterministic(column: Mapping[str, Any], composite: Collection[str] 
     A rule `is_always_value_keyed` reads true. Any other written flag reads with the config
     model's bool rule; a value the schema would refuse reads as its truthiness, so a malformed
     config is never classified as less keyed than it looks. An omitted or null flag on any other
-    rule (a composite member, another strategy) is position-keyed. `allow_collisions` is a
+    rule (another strategy) is position-keyed. `allow_collisions` is a
     separate override and is not folded in here.
     """
     if is_always_value_keyed(column, composite):
@@ -221,6 +236,18 @@ def _config_digest(build_config: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json_bytes(dict(build_config))).hexdigest()[:16]
 
 
+def _kind_scope(scope: PoolScope) -> str:
+    return "/".join(
+        [
+            "kind",
+            _escape_part(scope.provider),
+            _escape_part(str(scope.locale or _DEFAULT_LOCALE)),
+            str(scope.pool_size),
+            _config_digest(scope.build_config),
+        ]
+    )
+
+
 def default_namespace(table: str, column: str | Mapping[str, Any]) -> str:
     """The namespace of a value-keyed `faker` rule that names none: plain text a user can write too.
 
@@ -237,15 +264,92 @@ def default_namespace(table: str, column: str | Mapping[str, Any]) -> str:
     scope = pool_scope_fields(column)
     if scope is None:
         return own_scope_namespace(table, str(column.get("name")))
-    return "/".join(
-        [
-            "kind",
-            _escape_part(scope.provider),
-            _escape_part(str(scope.locale or _DEFAULT_LOCALE)),
-            str(scope.pool_size),
-            _config_digest(scope.build_config),
-        ]
-    )
+    return _kind_scope(scope)
+
+
+# Keys of a composite's `provider_config` that its masking draw does not read: the handler builds
+# every group with the factory defaults, so a pool override changes nothing and must not change
+# the scope.
+_COMPOSITE_IGNORED_CONFIG = POOL_BUILD_KNOBS
+_UNENCODABLE = "unencodable"
+# The composite kinds whose generators default these settings, and each default.
+_EMAIL_COMPOSITES = frozenset({"composite_name_email", "composite_person"})
+_EMAIL_DEFAULTS: dict[str, Any] = {
+    "email_format": COMPOSITE_EMAIL_FORMAT_DEFAULT,
+    "domain_pool": COMPOSITE_DOMAIN_POOL_DEFAULT,
+}
+
+
+def _drop_written_defaults(provider: str, config: dict[str, Any]) -> dict[str, Any]:
+    """`config` without a defaulted setting whose written value equals the generator default.
+
+    A config that omits `email_format` and one that writes its default draw the same bundle, so
+    both must hash the same scope. Dropping the equal setting keeps the omitted form's digest. The
+    generators read `str(email_format)` and `tuple(domain_pool)`, so the comparison does too.
+    """
+    out = dict(config)
+    if provider not in _EMAIL_COMPOSITES:
+        return out
+    if out.get("domain_pool", 0) is None:
+        # Both generators read an explicit null domain pool as the default one.
+        del out["domain_pool"]
+    for key, default in _EMAIL_DEFAULTS.items():
+        value = out.get(key)
+        if value is None:
+            continue
+        effective = tuple(value) if isinstance(value, (list, tuple)) else str(value)
+        if effective == default:
+            del out[key]
+    return out
+
+
+def _custom_bundle_roles(bundle: Any) -> list[Any]:
+    """The ordered roles of a `composite_custom` bundle: each slot's provider and effective config.
+
+    The physical column of a slot is left out, so two tables with equivalent bundles share a scope
+    however their columns are named. A slot that is not a mapping reads as `None`; the generator
+    refuses it later with a coded, value-free error.
+    """
+    roles: list[Any] = []
+    for item in bundle if isinstance(bundle, list) else []:
+        if not isinstance(item, Mapping):
+            roles.append(None)
+            continue
+        config = item.get("config")
+        roles.append(
+            {
+                "provider": item.get("provider") if isinstance(item.get("provider"), str) else None,
+                "config": dict(config) if isinstance(config, Mapping) else {},
+            }
+        )
+    return roles
+
+
+def composite_default_namespace(head: Mapping[str, Any]) -> str | None:
+    """The kind scope of one `coherent_with` group, read from its head column, or None without a provider.
+
+    `head` is the first configured member of the group, the column whose seed the runner uses.
+    The scope is `kind/<composite provider>/default/<pool size>/<digest>` over the settings the
+    masking draw reads, so it never holds a physical table or column name. A `composite_custom`
+    group hashes its bundle as ordered `(provider, config)` roles; any other composite hashes its
+    `provider_config` without the pool knobs, which the handler does not read. Locale and size are
+    the factory defaults. The registry decides which text wins: a binding outranks this default.
+    """
+    provider = head.get("provider")
+    if not isinstance(provider, str) or not provider:
+        return None
+    config = head.get("provider_config")
+    config = config if isinstance(config, Mapping) else {}
+    if provider == "composite_custom":
+        build_config: dict[str, Any] = {"bundle": _custom_bundle_roles(config.get("bundle"))}
+    else:
+        kept = {k: v for k, v in config.items() if k not in _COMPOSITE_IGNORED_CONFIG}
+        build_config = _drop_written_defaults(provider, kept)
+    try:
+        return _kind_scope(PoolScope(provider, None, build_config, DEFAULT_POOL_SIZE))
+    except (TypeError, ValueError):
+        # A config the canonical encoder refuses never reaches a draw; its error would quote it.
+        return _kind_scope(PoolScope(provider, None, {_UNENCODABLE: True}, DEFAULT_POOL_SIZE))
 
 
 def is_value_keyed_faker(column: Mapping[str, Any]) -> bool:
@@ -322,20 +426,16 @@ def resolve_allow_collisions(column: Mapping[str, Any]) -> bool:
 
 
 def written_false_faker_locations(tables: Iterable[Any]) -> list[tuple[str | int, ...]]:
-    """Where a masking `faker` outside a composite group writes `deterministic: false`.
+    """Where a masking `faker` rule, a composite member included, writes `deterministic: false`.
 
     Every such rule draws by source value, so the flag has no position draw left to select.
     Read before the stamp, which cannot tell a written false from a default.
     """
     found: list[tuple[str | int, ...]] = []
     for t_index, table in enumerate(tables):
-        composite = composite_member_names(
-            [{"name": c.name, "coherent_with": c.coherent_with} for c in table.columns]
-        )
         for c_index, col in enumerate(table.columns):
             if (
                 col.strategy == "faker"
-                and col.name not in composite
                 and "deterministic" in col.model_fields_set
                 and col.deterministic is False
             ):

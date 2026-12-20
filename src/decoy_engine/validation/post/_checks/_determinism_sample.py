@@ -12,13 +12,44 @@ each strategy and couple the validator to S9). The within-run "same source -> sa
 masked" invariant is the strongest single-run-auditable form and is what S9's
 deterministic path guarantees; cross-run reproducibility is already S9-tested and
 S13-gated. If Dennis wants a true re-derive replay, that is a follow-up.
+
+A composite group (`coherent_with`) draws by its whole source tuple, so one member value
+can map to different outputs in rows whose other members differ. The unit audited is the
+group: the same source tuple must give the same output tuple. Tuples compare as the canonical
+framed bytes masking keys on (`frame_members`), so a struct or list member, unhashable as a Python
+value, is compared like any other.
 """
 
 from __future__ import annotations
 
-from decoy_engine.validation.post._scan import ScanContext, ScanOutcome, column_values
+import pyarrow as pa
+
+from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine.generation.composite import frame_members
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
+from decoy_engine.validation.post._scan import ScanContext, ScanOutcome
 
 _NAME = "determinism_sample"
+
+
+def _audited_group(col_name: str, coherent_with: tuple[str, ...]) -> tuple[str, ...]:
+    """The columns that are keyed together: the group of a composite member, else the column."""
+    return tuple(sorted({col_name, *coherent_with}))
+
+
+def _frames(
+    table: pa.Table, table_name: str, group: tuple[str, ...], sample_size: int
+) -> list[bytes | None]:
+    """The first `sample_size` rows of `group` as one framed key per row."""
+    members = [
+        arrow_to_series(
+            table.column(c).slice(0, sample_size),
+            on_unrepresentable=source_column_unrepresentable(table_name),
+            types_mapper=exact_int_types_mapper,
+        )
+        for c in group
+    ]
+    return frame_members(members)
 
 
 def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
@@ -28,17 +59,24 @@ def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
         src_table = ctx.sources.get(table_name)
         if out_table is None or src_table is None:
             continue
+        audited: set[tuple[str, ...]] = set()
         for col_name, seed in table_seed.per_column:
             if not seed.deterministic:
                 continue
-            if col_name not in out_table.column_names or col_name not in src_table.column_names:
+            group = _audited_group(col_name, seed.coherent_with)
+            if group in audited:
                 continue
-            src_vals = column_values(src_table, col_name)
-            out_vals = column_values(out_table, col_name)
-            if len(src_vals) != len(out_vals):
+            audited.add(group)
+            if any(
+                c not in out_table.column_names or c not in src_table.column_names for c in group
+            ):
                 continue
-            mapping: dict[object, object] = {}
-            for source, masked in list(zip(src_vals, out_vals, strict=True))[: ctx.sample_size]:
+            if src_table.num_rows != out_table.num_rows:
+                continue
+            mapping: dict[bytes | None, bytes | None] = {}
+            sources = _frames(src_table, table_name, group, ctx.sample_size)
+            masked_rows = _frames(out_table, table_name, group, ctx.sample_size)
+            for source, masked in zip(sources, masked_rows, strict=True):
                 if source is None:
                     continue
                 if source in mapping and mapping[source] != masked:

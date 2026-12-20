@@ -184,6 +184,15 @@ ORACLE = [
         (),
     ),
     (
+        "every member of a composite group is keyed, one that only a peer names included",
+        _cfg(
+            _col("a", "faker", provider="composite_name_email", coherent_with=["b"]),
+            _col("b", "faker", provider="composite_name_email"),
+            _col("c", "redact"),
+        ),
+        (K("t", "a", "faker"), K("t", "b", "faker")),
+    ),
+    (
         "missing table and column names are kept",
         {"tables": [{"columns": [{"strategy": "hash"}]}]},
         (K(None, None, "hash"),),

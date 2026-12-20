@@ -35,7 +35,6 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
-from decoy_engine.execution._exact_int_sources import sampling_source
 from decoy_engine.execution._strategies._faker_positional import (
     computed_mask_draw,
     positional_pool_indices,
@@ -133,7 +132,7 @@ class FakerStrategyHandler:
                 df[column] = picked
                 return df
         drawn = computed_mask_draw(
-            sampling_source(ctx, column, df[column], deterministic=plan.deterministic),
+            df[column],
             spec=spec,
             mode="deterministic" if plan.deterministic else "positional",
             seed=ctx.mask_key if plan.deterministic else ctx.job_seed,
@@ -240,7 +239,7 @@ class FakerStrategyHandler:
             n,
             mode=mode,
             seed=select_seed,
-            source=sampling_source(ctx, column, source, deterministic=plan.deterministic),
+            source=source,
             namespace=plan.namespace,
             deterministic=plan.deterministic,
             scale=scale,

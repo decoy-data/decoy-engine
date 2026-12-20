@@ -20,6 +20,7 @@ Methodology: identical pattern to composite_city_state_zip
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -36,7 +37,7 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.composite._frames import row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -123,7 +124,7 @@ class CompositeAddress:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, source: pd.Series
+        self, spec: ProviderSpec, frames: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         streets = self._street_pool(spec)
@@ -134,16 +135,14 @@ class CompositeAddress:
         city_vals: list[Any] = []
         state_vals: list[Any] = []
         zip_vals: list[Any] = []
-        is_null = source.isna()
-        for i in range(len(source)):
-            if is_null.iloc[i]:
+        for frame in frames:
+            if frame is None:
                 street_vals.append(pd.NA)
                 city_vals.append(pd.NA)
                 state_vals.append(pd.NA)
                 zip_vals.append(pd.NA)
                 continue
-            canonical = _canonicalize_source(source.iloc[i])
-            latent = derive(spec.seed, self.coherent_namespace, canonical)
+            latent = derive(spec.seed, self.coherent_namespace, frame)
             street_idx = int.from_bytes(latent[0:8], "big") % len(streets)
             locality_idx = int.from_bytes(latent[8:16], "big") % len(self._locality)
             street_vals.append(streets[street_idx])
@@ -165,22 +164,24 @@ class CompositeAddress:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
+        frames: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and (source is None or spec.seed is None):
+        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_address requires source + seed.",
+                message="Deterministic composite_address requires exactly one of source or frames, and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            assert source is not None  # noqa: S101 -- checked above
-            if len(source) != count:
+            given = source if source is not None else frames
+            assert given is not None  # noqa: S101 -- checked above
+            if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
-                    message=f"source length {len(source)} != count {count}.",
+                    message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, source)
+            return self._generate_deterministic(spec, row_frames(source, frames))
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

@@ -27,12 +27,17 @@ requested the bundle is byte-identical to the four-slot bundle.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import (
+    COMPOSITE_DOMAIN_POOL_DEFAULT,
+    COMPOSITE_EMAIL_FORMAT_DEFAULT,
+)
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
     derive,
@@ -43,21 +48,15 @@ from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.pool._canonicalize import _canonicalize_source
+from decoy_engine.generation.composite._frames import row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
     from decoy_engine.providers_v2 import ProviderRegistry
 
 
-_DEFAULT_DOMAINS: tuple[str, ...] = (
-    "example.com",
-    "example.org",
-    "example.net",
-    "mail.example.com",
-    "corp.example.com",
-)
-_DEFAULT_EMAIL_FORMAT = "{first}.{last}@{domain}"
+_DEFAULT_DOMAINS = COMPOSITE_DOMAIN_POOL_DEFAULT
+_DEFAULT_EMAIL_FORMAT = COMPOSITE_EMAIL_FORMAT_DEFAULT
 _POOL_SIZE_MAX = 2**56
 # Sex code -> the registry provider its first names come from.
 _SEX_PROVIDERS: dict[str, str] = {"F": "person_first_name_female", "M": "person_first_name_male"}
@@ -207,7 +206,7 @@ class CompositePerson:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, source: pd.Series
+        self, spec: ProviderSpec, frames: list[bytes | None]
     ) -> dict[str, pd.Series]:
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         first_arr, last_arr, dob_arr = self._pools(spec)
@@ -225,9 +224,8 @@ class CompositePerson:
         want_sex = "sex" in self._optional
         want_age = "age" in self._optional
         sex_pools = self._sex_first_pools(spec) if want_sex else {}
-        is_null = source.isna()
-        for i in range(len(source)):
-            if is_null.iloc[i]:
+        for frame in frames:
+            if frame is None:
                 first_vals.append(pd.NA)
                 last_vals.append(pd.NA)
                 email_vals.append(pd.NA)
@@ -235,15 +233,14 @@ class CompositePerson:
                 sex_vals.append(pd.NA)
                 age_vals.append(pd.NA)
                 continue
-            canonical = _canonicalize_source(source.iloc[i])
-            latent = derive(spec.seed, self.coherent_namespace, canonical)
+            latent = derive(spec.seed, self.coherent_namespace, frame)
             # 32 bytes / 4 outputs = 8 bytes per slot.
             first_idx = int.from_bytes(latent[0:8], "big") % len(first_arr)
             last_idx = int.from_bytes(latent[8:16], "big") % len(last_arr)
             domain_idx = int.from_bytes(latent[16:24], "big") % len(domains)
             dob_idx = int.from_bytes(latent[24:32], "big") % len(dob_arr)
             if want_sex:
-                ext = derive(spec.seed, self.coherent_namespace + "/ext", canonical)
+                ext = derive(spec.seed, self.coherent_namespace + "/ext", frame)
                 sex = "F" if ext[0] & 1 == 0 else "M"
                 sex_pool = sex_pools[sex]
                 first = sex_pool[int.from_bytes(latent[0:8], "big") % len(sex_pool)]
@@ -278,24 +275,26 @@ class CompositePerson:
         *,
         source: pd.Series | None = None,
         deterministic: bool = False,
+        frames: Sequence[bytes | None] | None = None,
     ) -> dict[str, pd.Series]:
         if not deterministic:
             self._refuse_optional_without_source()
-        if deterministic and (source is None or spec.seed is None):
+        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_person requires source + seed.",
+                message="Deterministic composite_person requires exactly one of source or frames, and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic:
-            assert source is not None  # noqa: S101 -- checked above
-            if len(source) != count:
+            given = source if source is not None else frames
+            assert given is not None  # noqa: S101 -- checked above
+            if len(given) != count:
                 raise CompositeError(
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
-                    message=f"source length {len(source)} != count {count}.",
+                    message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, source)
+            return self._generate_deterministic(spec, row_frames(source, frames))
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

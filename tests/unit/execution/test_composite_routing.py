@@ -477,3 +477,159 @@ class TestCompositeProviderConfigFlow:
             first = str(out["first_name"][i]).lower()
             last = str(out["last_name"][i]).lower()
             assert str(out["email"][i]).startswith(f"{first}_{last}@")
+
+
+def _custom_node(columns: tuple[str, ...], bundle_columns: tuple[str, ...]) -> WorkNode:
+    """A composite_custom node (head = the first name given) whose bundle writes `bundle_columns`."""
+    providers = ("person_first_name", "person_last_name", "person_email")
+    bundle = [{"column": c, "provider": p} for c, p in zip(bundle_columns, providers, strict=False)]
+    return WorkNode(
+        table="t",
+        columns=tuple(sorted(columns)),
+        kind="composite",
+        strategy="<composite>",
+        provider="composite_custom",
+        plan_slice=_col("composite_custom", columns[1:], (("bundle", bundle),)),
+    )
+
+
+def _run_frames(
+    node: WorkNode, df: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> tuple[pd.DataFrame, list[Any]]:
+    """Run the handler and capture the framed keys it passes to the generator."""
+    from decoy_engine.generation.composite import CompositeCustom
+
+    seen: list[Any] = []
+    real = CompositeCustom.generate_bundle
+
+    def spy(self: Any, spec: Any, count: int, **kw: Any) -> Any:
+        seen.extend(kw["frames"])
+        return real(self, spec, count, **kw)
+
+    ctx = StrategyContext(
+        registry=_REG,
+        pool_cache=PoolCache(),
+        relationship_graph=_GRAPH,
+        namespace_registry=_ns_registry("t", node.columns, "ns"),
+        job_seed=_SEED,
+        mask_key=bytes(range(32)),
+    )
+    with monkeypatch.context() as scope:
+        scope.setattr(CompositeCustom, "generate_bundle", spy)
+        out, _ = CompositeHandler().run(df, node, ctx)
+    return out, seen
+
+
+def _frame(*values: str | None) -> bytes:
+    out = b""
+    for value in values:
+        if value is None:
+            out += b"\x00"
+        else:
+            body = value.encode()
+            out += b"\x01" + len(body).to_bytes(4, "big") + body
+    return out
+
+
+class TestTupleKey:
+    """The group keys on the whole source tuple, framed in provider-role order."""
+
+    def test_the_draw_seed_is_the_mask_key_never_the_job_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from decoy_engine.generation.composite import CompositeCustom
+
+        seeds: list[bytes] = []
+        real = CompositeCustom.generate_bundle
+
+        def spy(self: Any, spec: Any, count: int, **kw: Any) -> Any:
+            seeds.append(spec.seed)
+            return real(self, spec, count, **kw)
+
+        node = _custom_node(("a", "b"), ("a", "b"))
+        ctx = StrategyContext(
+            registry=_REG,
+            pool_cache=PoolCache(),
+            relationship_graph=_GRAPH,
+            namespace_registry=_ns_registry("t", node.columns, "ns"),
+            job_seed=_SEED,
+            mask_key=bytes(range(32)),
+        )
+        with monkeypatch.context() as scope:
+            scope.setattr(CompositeCustom, "generate_bundle", spy)
+            CompositeHandler().run(pd.DataFrame({"a": ["x"], "b": ["y"]}), node, ctx)
+        assert seeds == [bytes(range(32))]
+        assert seeds[0] != _SEED
+
+    def test_the_frame_is_pinned(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        node = _custom_node(("a", "b", "c"), ("a", "b", "c"))
+        df = pd.DataFrame({"a": ["x", None], "b": ["", "q"], "c": ["zz", None]})
+        _, keys = _run_frames(node, df, monkeypatch)
+        # A null is one byte; a present empty string is the presence byte and a zero length.
+        assert keys == [_frame("x", "", "zz"), _frame(None, "q", None)]
+        assert keys[0][:6] == b"\x01\x00\x00\x00\x01x"
+
+    def test_the_length_prefix_keeps_split_points_apart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        node = _custom_node(("a", "b"), ("a", "b"))
+        df = pd.DataFrame({"a": ["ab", "a"], "b": ["c", "bc"]})
+        out, keys = _run_frames(node, df, monkeypatch)
+        assert keys[0] != keys[1]
+        assert tuple(out.loc[0]) != tuple(out.loc[1])
+
+    def test_a_null_member_is_not_an_empty_member(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        node = _custom_node(("a", "b"), ("a", "b"))
+        df = pd.DataFrame({"a": ["x", "x"], "b": [None, ""]})
+        _, keys = _run_frames(node, df, monkeypatch)
+        assert keys[0] != keys[1]
+
+    def test_role_order_is_independent_of_column_names(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Equivalent bundles under names whose lexical order flips key and draw alike."""
+        left = _custom_node(("a", "b", "c"), ("a", "b", "c"))
+        right = _custom_node(("z", "y", "x"), ("z", "y", "x"))
+        rows = [("one", "two", "three"), ("four", None, "six")]
+        out_l, keys_l = _run_frames(left, pd.DataFrame(rows, columns=["a", "b", "c"]), monkeypatch)
+        out_r, keys_r = _run_frames(right, pd.DataFrame(rows, columns=["z", "y", "x"]), monkeypatch)
+        assert keys_l == keys_r
+        assert (
+            out_l[["a", "b", "c"]].to_numpy().tolist() == out_r[["z", "y", "x"]].to_numpy().tolist()
+        )
+
+    def test_an_all_null_row_delivers_a_null_bundle(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        node = _custom_node(("a", "b"), ("a", "b"))
+        out, keys = _run_frames(
+            node, pd.DataFrame({"a": [None, "x"], "b": [None, "y"]}), monkeypatch
+        )
+        assert keys[0] is None
+        assert pd.isna(out["a"].iloc[0]) and pd.isna(out["b"].iloc[0])
+        assert not pd.isna(out["a"].iloc[1])
+
+    def test_a_member_outside_the_bundle_joins_the_key_after_the_slots(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An identity-only member is in the key but never written."""
+        node = _custom_node(("a", "b", "id"), ("a", "b"))
+        df = pd.DataFrame({"a": ["x"], "b": ["y"], "id": ["7"]})
+        out, keys = _run_frames(node, df, monkeypatch)
+        assert keys == [_frame("x", "y", "7")]
+        assert out["id"].iloc[0] == "7"
+
+    def test_a_repeated_index_does_not_move_the_masks(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        node = _custom_node(("a", "b"), ("a", "b"))
+        df = pd.DataFrame({"a": ["x", None, "z"], "b": ["y", "w", None]}, index=[5, 5, 2])
+        out, _ = _run_frames(node, df, monkeypatch)
+        assert out["a"].isna().tolist() == [False, True, False]
+        assert out["b"].isna().tolist() == [False, False, True]
+
+    def test_a_member_missing_from_the_frame_is_refused_before_any_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        node = _custom_node(("a", "b"), ("a", "b"))
+        with pytest.raises(ExecutionError) as exc:
+            _run_frames(node, pd.DataFrame({"a": ["x"]}), monkeypatch)
+        assert exc.value.code == "composite_output_column_missing"

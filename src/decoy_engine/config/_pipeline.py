@@ -227,7 +227,7 @@ class PipelineConfig(BaseModel):
 
     @model_validator(mode="after")
     def _faker_cannot_opt_out_of_the_value_key(self) -> PipelineConfig:
-        """Refuse a written `deterministic: false` on a masking `faker` rule outside a composite group.
+        """Refuse a written `deterministic: false` on a masking `faker` rule, a composite member included.
 
         Every such rule draws by source value, so the flag has no position draw left to select.
         Runs before the stamp, which cannot tell a written false from a default. Names only.
