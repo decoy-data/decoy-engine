@@ -22,6 +22,7 @@ build). Source nulls are preserved in all of them.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -56,7 +57,7 @@ from decoy_engine.generation.pool._identity import (
     pool_namespace,
     resolve_faker_pool_identity,
 )
-from decoy_engine.internal.exact_values import column_array, frame_values
+from decoy_engine.internal.exact_values import pool_picks, produced_array
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -82,35 +83,21 @@ def _computed_spec(
     return variant.spec
 
 
-def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
-    """The drawn Arrow values as a column array that keeps their type: ints with nulls stay
-    objects (a numpy int column cannot hold None) and every one is the exact original int."""
+def _arrow_to_column(drawn: pa.Array) -> Any:
+    """The drawn Arrow values as a column array that keeps their type.
+
+    An integer draw keeps its declared width: a NumPy array without a null, the nullable array of
+    that width with one (an all-null draw is still an integer column). Another type with a null
+    stays objects (a numpy column cannot hold None)."""
+    if pa.types.is_integer(drawn.type):
+        if not drawn.null_count:
+            return produced_array(np.asarray(drawn.to_numpy(zero_copy_only=False)))
+        data = np.asarray(drawn.fill_null(0).to_numpy(zero_copy_only=False))
+        mask = np.asarray(drawn.is_null().to_numpy(zero_copy_only=False), dtype=bool)
+        return produced_array(pd.Series(pd.arrays.IntegerArray(data, mask)))
     if drawn.null_count and not (pa.types.is_string(drawn.type)):
         return np.array(drawn.to_pylist(), dtype=object)
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
-
-
-def _gathered_integers(pool: ValuePool, idx: np.ndarray[Any, Any]) -> Any | None:
-    """The picks at `idx` as one exact integer array, or None when the pool is not all integers.
-
-    The pool is classified once (it is small next to the column), so the gather is a typed take
-    and no per-row classification runs: a column of a million picks costs one fancy index."""
-    typed = frame_values(pool.values.tolist())
-    if typed.dtype.kind not in "iu":
-        return None
-    return typed.to_numpy()[idx]
-
-
-def _pool_column(cells: Any, na_mask: np.ndarray[Any, Any] | None = None) -> Any:
-    """The array to assign for picked pool values, with None where the source was missing.
-
-    The cells go to `frame_values` as the original Python values, so an integer pool beside a
-    missing source cell is `Int64` or `UInt64` and never a rounded float."""
-    out = cells.tolist() if hasattr(cells, "tolist") else list(cells)
-    if na_mask is not None:
-        for i in np.flatnonzero(na_mask).tolist():
-            out[i] = None
-    return column_array(frame_values(out))
 
 
 class FakerStrategyHandler:
@@ -153,7 +140,7 @@ class FakerStrategyHandler:
 
             picked = computed_faker_column(seq, ctx, df, column, plan, spec)
             if picked is not None:
-                df[column] = _pool_column(picked)
+                df[column] = picked
                 return df
         drawn = computed_mask_draw(
             df[column],
@@ -234,7 +221,7 @@ class FakerStrategyHandler:
         if seq is not None:
             picked = seq.faker_column(ctx, df, column, plan, pool)
             if picked is not None:
-                df[column] = _pool_column(picked)
+                df[column] = picked
                 return df, []
         na_mask = source.isna().to_numpy()
         if positional:
@@ -249,13 +236,7 @@ class FakerStrategyHandler:
                 site="mask.faker_nondeterministic",
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
-            gathered = _gathered_integers(pool, idx)
-            if gathered is None:
-                df[column] = _pool_column(pool.values[idx], na_mask)
-            elif na_mask.any():
-                df[column] = pd.arrays.IntegerArray(gathered, na_mask)
-            else:
-                df[column] = gathered
+            df[column] = pool_picks(pool.values, lambda values: values[idx], na_mask)
             return df, []
 
         # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
@@ -263,18 +244,23 @@ class FakerStrategyHandler:
         # for the draw and generate off job_seed (generation, not a re-identification
         # surface).
         select_seed = ctx.mask_key if plan.deterministic else ctx.job_seed
-        sampled = PoolSampler().sample(
-            pool,
-            n,
-            mode=mode,
-            seed=select_seed,
-            source=source,
-            namespace=plan.namespace,
-            deterministic=plan.deterministic,
-            scale=scale,
-            table=getattr(ctx, "current_table", None) or None,
-            column=column,
-        )
 
-        df[column] = _pool_column(sampled, na_mask)
+        def draw(values: np.ndarray[Any, Any]) -> pd.Series:
+            # An integer pool is sampled in the form its picks stay exact in (see `pool_picks`);
+            # the Arrow form is dropped so no gather reads the original cells instead.
+            view = pool if values is pool.values else replace(pool, values=values, arrow=None)
+            return PoolSampler().sample(
+                view,
+                n,
+                mode=mode,
+                seed=select_seed,
+                source=source,
+                namespace=plan.namespace,
+                deterministic=plan.deterministic,
+                scale=scale,
+                table=getattr(ctx, "current_table", None) or None,
+                column=column,
+            )
+
+        df[column] = pool_picks(pool.values, draw, na_mask)
         return df, []
