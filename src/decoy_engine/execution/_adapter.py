@@ -283,6 +283,9 @@ class StrategyContext:
     # handlers read it to refuse a column the plan does not list as typed when it has no
     # declaration or format. Empty for a caller that skipped compile, which refuses.
     column_shapes: Mapping[tuple[str, str], ColumnShape] = field(default_factory=dict)
+    # Deprecated and ignored: the frame now holds exact integers itself. Kept in this position so
+    # a positional or keyword caller of the old signature binds every later field unchanged.
+    exact_int_sources: dict[tuple[str, str], pa.ChunkedArray] = field(default_factory=dict)
     # Exact Arrow outputs the handlers record for the assembler (`shuffle`). None on a hand-built
     # context and on every route that builds no store, which keeps the frame path.
     exact_outputs: ExactOutputs | None = None

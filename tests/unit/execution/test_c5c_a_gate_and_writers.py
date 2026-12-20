@@ -275,6 +275,16 @@ def test_a_writer_that_sets_equal_values_gives_equal_tuples_the_same_key() -> No
     assert frames[0] == frames[1]
 
 
+def test_a_redaction_to_the_projected_float_gives_equal_tuples_the_same_key() -> None:
+    """The redacted float equals the legacy projection of 2**53; it is still the handler's write,
+    so the source ids 2**53 and 2**53+1 are never restored under it."""
+    big = 2**53
+    writer = sup.seed_of("redact", redact_with=float(big))
+    frames = _frames_entering_the_composite(writer, [big, big + 1, None])
+    assert frames[0] is not None and frames[0] == frames[1]
+    assert frames[2] != frames[0]
+
+
 def test_a_gate_that_selects_no_row_keeps_the_exact_source_ints() -> None:
     big = 2**53
     gated = sup.faker_seed(provider="person_last_name", when="n < 0")
@@ -596,6 +606,31 @@ def test_exact_redesign_ingest_check_refuses_a_dropped_keyed_selection(entry: st
             run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert getattr(exc.value, "code", None) == "exact_int_null_mask_mismatch"
     run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
+
+
+_SECRET_IDS = [_BIG + 7, None, _BIG + 9]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pd.Series([_BIG + 7, None], dtype="Int64", name="n"),
+        pd.Series([_BIG + 7, _BIG + 9, None], dtype="Int64", name="n"),
+    ],
+    ids=["short_frame", "null_moved"],
+)
+def test_exact_redesign_ingest_check_refuses_a_misaligned_exact_column(held: pd.Series) -> None:
+    """Each alignment check on its own: the dtype is right, only the length or a null differs."""
+    from decoy_engine.execution._exact_int_sources import sampling_source
+
+    source = pa.table({"n": pa.array(_SECRET_IDS, type=pa.int64())})
+    with pytest.raises(Exception) as exc:
+        sampling_source("t", source, held.to_frame(), ["n"])
+    assert getattr(exc.value, "code", None) == "exact_int_null_mask_mismatch"
+    assert "'n'" in str(exc.value) and "'t'" in str(exc.value)
+    assert all(str(v) not in str(exc.value) for v in _SECRET_IDS if v is not None)
+    aligned = pd.Series(_SECRET_IDS, dtype="Int64", name="n").to_frame()
+    sampling_source("t", source, aligned, ["n"])
 
 
 @pytest.mark.parametrize("arrow_type", [pa.int32(), pa.uint32(), pa.uint64()], ids=str)

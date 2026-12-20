@@ -136,8 +136,8 @@ def legacy_columns(ctx: StrategyContext, table: str) -> set[str]:
 class LegacyInput:
     """One non-keyed handler call's input: `df` with the legacy-view columns read as float64.
 
-    Only what the handler wrote is committed back (`unchanged` tells a projected sibling the
-    handler left alone from one it wrote), so a projected cell never replaces an exact one.
+    Every resolved output is committed as written; for a projected sibling, `unchanged` tells
+    one the handler left alone from one it wrote, so a projected cell never replaces an exact one.
     """
 
     def __init__(
@@ -173,14 +173,15 @@ class LegacyInput:
     def commit_whole(
         self, df: pd.DataFrame, out: pd.DataFrame, written: Iterable[str]
     ) -> pd.DataFrame:
-        """`out` from a whole-column call, with every projected column the handler did not
-        write put back to `df`'s exact one. A written one takes the handler's own dtype, and so
-        does each legacy column a keyed handler rewrote (`written` names its outputs)."""
-        if self._writes and self._live_reader:
-            for column in written:
-                self.retire(column)
+        """`out` from a whole-column call. Each resolved output (`written`) is the handler's
+        write and keeps its own dtype, even when it equals the projection: a redaction to the
+        projected float must not bring back the distinct source integers under it. Only a
+        projected sibling the handler left unwritten is put back to `df`'s exact column."""
+        outputs = set(written) if self._writes else set()
+        for column in outputs:
+            self.retire(column)
         for column in self.columns:
-            if column not in out.columns:
+            if column in outputs or column not in out.columns:
                 continue
             if self.unchanged(out, column):
                 out[column] = df[column].array

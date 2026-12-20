@@ -33,6 +33,7 @@ POSITIONAL = [
     "row_offset",
     "declared_date_columns",
     "column_shapes",
+    "exact_int_sources",
     "exact_outputs",
     "gate_positions",
     "source_row_count",
@@ -64,3 +65,20 @@ def test_source_schemas_cannot_be_passed_positionally() -> None:
         get_default_registry(), {}, _GRAPH, _NS, b"s", b"", source_schemas=schemas
     )
     assert replace(ctx, current_table="x").source_schemas == schemas
+
+
+def test_an_old_style_call_with_exact_int_sources_binds_every_later_field() -> None:
+    """Main's callers pass the deprecated slot by position or by keyword; nothing after it shifts."""
+    old = {("t", "n"): pa.chunked_array([pa.array([1, None], type=pa.int64())])}
+    marker = object()
+    head = [get_default_registry(), {}, _GRAPH, _NS, b"seed", b"", [], {}, "orders"]
+    head += [None, None, {}, {}, None, None, 0, frozenset(), {}]
+    assert len(head) == POSITIONAL.index("exact_int_sources")
+    ctx = StrategyContext(*head, old, marker)  # type: ignore[arg-type]
+    assert ctx.exact_int_sources == old
+    assert ctx.exact_outputs is marker
+    assert ctx.current_table == "orders"
+    by_keyword = StrategyContext(
+        get_default_registry(), {}, _GRAPH, _NS, b"s", b"", exact_int_sources=old
+    )
+    assert by_keyword.exact_int_sources == old and by_keyword.exact_outputs is None
