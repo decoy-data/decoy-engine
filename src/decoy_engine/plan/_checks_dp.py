@@ -292,7 +292,7 @@ def verify_dp_snapshots(
                 or dp_block.get("schema") != DP_SNAPSHOT_SCHEMA_VERSION
             ):
                 _raise(
-                    "dp_snapshot_not_dp_fit",
+                    reasons.plan.DP_SNAPSHOT_NOT_DP_FIT,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -316,7 +316,7 @@ def verify_dp_snapshots(
                 validate_recorded_provenance(dp_block.get("provenance"))
             except ProvenanceError:
                 _raise(
-                    "dp_snapshot_provenance_uncertified",
+                    reasons.plan.DP_SNAPSHOT_PROVENANCE_UNCERTIFIED,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -334,7 +334,7 @@ def verify_dp_snapshots(
             numeric_domains = dp_block.get("numeric_domains")
             if not isinstance(categorical_cols, list) or not isinstance(numeric_domains, dict):
                 _raise(
-                    "dp_snapshot_not_dp_fit",
+                    reasons.plan.DP_SNAPSHOT_NOT_DP_FIT,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -352,7 +352,7 @@ def verify_dp_snapshots(
             carrier_aware = carrier_aware_query_count(dp_block)
             if carrier_aware is None or carrier_aware != expected_query_count:
                 _raise(
-                    "dp_snapshot_query_count_mismatch",
+                    reasons.plan.DP_SNAPSHOT_QUERY_COUNT_MISMATCH,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -361,7 +361,7 @@ def verify_dp_snapshots(
                 )
             if dp_block.get("query_count") != expected_query_count:
                 _raise(
-                    "dp_snapshot_query_count_mismatch",
+                    reasons.plan.DP_SNAPSHOT_QUERY_COUNT_MISMATCH,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -387,7 +387,7 @@ def verify_dp_snapshots(
             )
             if not schema_consistent:
                 _raise(
-                    "dp_snapshot_column_schema_mismatch",
+                    reasons.plan.DP_SNAPSHOT_COLUMN_SCHEMA_MISMATCH,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -405,7 +405,7 @@ def verify_dp_snapshots(
             )
             if not carrier_ok:
                 _raise(
-                    "dp_snapshot_carrier_invalid",
+                    reasons.plan.DP_SNAPSHOT_CARRIER_INVALID,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -421,7 +421,7 @@ def verify_dp_snapshots(
             # declares `flag`, reaching the sampler with the wrong carrier.
             if not column_block_matches_schema(col_snap, column_schema, source_column):
                 _raise(
-                    "dp_snapshot_column_block_schema_mismatch",
+                    reasons.plan.DP_SNAPSHOT_COLUMN_BLOCK_SCHEMA_MISMATCH,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -435,7 +435,7 @@ def verify_dp_snapshots(
             )
             if not eligible:
                 _raise(
-                    "dp_snapshot_kind_not_dp_eligible",
+                    reasons.plan.DP_SNAPSHOT_KIND_NOT_DP_ELIGIBLE,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -470,7 +470,7 @@ def verify_dp_snapshots(
             release_id = dp_block.get("release_id")
             if not isinstance(release_id, str) or not release_id:
                 _raise(
-                    "dp_snapshot_missing_release_id",
+                    reasons.plan.DP_SNAPSHOT_MISSING_RELEASE_ID,
                     config_refusal(
                         position, Problem.NOT_ALLOWED, hint="The DP block must declare a release_id"
                     ),
@@ -499,7 +499,7 @@ def verify_dp_snapshots(
             )
             if not (eps_ok and delta_ok):
                 _raise(
-                    "dp_snapshot_budget_malformed",
+                    reasons.plan.DP_SNAPSHOT_BUDGET_MALFORMED,
                     config_refusal(
                         position,
                         Problem.NOT_ALLOWED,
@@ -510,7 +510,7 @@ def verify_dp_snapshots(
             if release_id in release_id_to_digest:
                 if release_id_to_digest[release_id] != read.sha256:
                     _raise(
-                        "dp_release_id_conflict",
+                        reasons.plan.DP_RELEASE_ID_CONFLICT,
                         config_refusal(
                             position,
                             Problem.NOT_ALLOWED,

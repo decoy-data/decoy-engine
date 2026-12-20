@@ -81,13 +81,13 @@ _SUPPORTED_WORK_STRATEGIES = (
 # chunk. See docs/plans/2026-07-07-next-up-roadmap.md (SC3) + `_mask_group_b.py`.
 _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
     "bucketize": (
-        "out_of_core_row_error_strategy_unsupported",
+        reasons.runtime.OUT_OF_CORE_ROW_ERROR_STRATEGY_UNSUPPORTED,
         "bucketize records per-value format errors that full-frame quarantines "
         "(D8) but the out-of-core route has no row-error/quarantine channel; "
         "falls back to sequential/full-frame.",
     ),
     "date_shift": (
-        "out_of_core_row_error_strategy_unsupported",
+        reasons.runtime.OUT_OF_CORE_ROW_ERROR_STRATEGY_UNSUPPORTED,
         "date_shift records per-value format errors (D8-quarantined full-frame) "
         "and needs whole-column format detection that does not chunk; the "
         "out-of-core route has neither, so it falls back to sequential/full-frame.",
@@ -107,25 +107,25 @@ _DEFERRED_GROUP_B: dict[str, tuple[str, str]] = {
 # SC3's faker). See docs/plans/2026-07-07-next-up-roadmap.md (SC4) + `_mask_group_c.py`.
 _DEFERRED_GROUP_C: dict[str, tuple[str, str]] = {
     "geo_generalize": (
-        "out_of_core_whole_column_aggregation_unsupported",
+        reasons.runtime.OUT_OF_CORE_WHOLE_COLUMN_AGGREGATION_UNSUPPORTED,
         "geo_generalize thresholds each row's cascade level on whole-dataset "
         "k-anonymity counts (ZIP5/ZIP3/state or H3 resolutions), which a chunk "
         "cannot see; not batch-local. Falls back to sequential/full-frame.",
     ),
     "formula": (
-        "out_of_core_dynamic_output_type_unsupported",
+        reasons.runtime.OUT_OF_CORE_DYNAMIC_OUTPUT_TYPE_UNSUPPORTED,
         "formula emits a value whose Arrow type is not determinable from the plan "
         "(the expression can change the column type), which does not fit the "
         "fixed-schema streaming route. Falls back to sequential/full-frame.",
     ),
     "derived": (
-        "out_of_core_dynamic_output_type_unsupported",
+        reasons.runtime.OUT_OF_CORE_DYNAMIC_OUTPUT_TYPE_UNSUPPORTED,
         "derived emits a value whose Arrow type is not determinable from the plan "
         "and needs same-row sibling-column context the per-column out-of-core mask "
         "kernel does not receive. Falls back to sequential/full-frame.",
     ),
     "nested": (
-        "out_of_core_child_dispatch_unsupported",
+        reasons.runtime.OUT_OF_CORE_CHILD_DISPATCH_UNSUPPORTED,
         "nested reuses the full pandas child-strategy dispatch (SCALAR_HANDLERS) "
         "plus a per-cell JSON round-trip; porting needs the pandas handler stack "
         "per batch with the child strategy statically bounded to the batch-local "
@@ -219,7 +219,7 @@ def check_out_of_core_compatibility(
             accepted=False,
             rejections=(
                 OutOfCoreRejection(
-                    "out_of_core_no_relationships",
+                    reasons.runtime.OUT_OF_CORE_NO_RELATIONSHIPS,
                     "out-of-core FK route requires at least one relationship edge.",
                 ),
             ),
@@ -246,7 +246,7 @@ def check_out_of_core_compatibility(
         # falls back to full-frame, which handles it natively.
         rejections.append(
             OutOfCoreRejection(
-                "out_of_core_relationship_cycle_unsupported",
+                reasons.runtime.OUT_OF_CORE_RELATIONSHIP_CYCLE_UNSUPPORTED,
                 "out-of-core route requires an acyclic table-level FK graph; a "
                 "multi-table FK cycle cannot be expressed by table-level dependency "
                 "ordering (even when column-level ordering is acyclic). Falls back "
@@ -260,7 +260,7 @@ def check_out_of_core_compatibility(
         if getattr(node.plan_slice, "when", None) is not None:
             rejections.append(
                 OutOfCoreRejection(
-                    "out_of_core_when_predicate_unsupported",
+                    reasons.runtime.OUT_OF_CORE_WHEN_PREDICATE_UNSUPPORTED,
                     f"{node.table}.{node.columns} carries a `when` predicate; the "
                     "out-of-core route masks every non-null row unconditionally and "
                     "has no row-gating, so admitting it would silently over-mask.",
@@ -271,7 +271,7 @@ def check_out_of_core_compatibility(
             if not _composite_group_join_covered(node, relationship_graph):
                 rejections.append(
                     OutOfCoreRejection(
-                        "out_of_core_composite_group_uncovered",
+                        reasons.runtime.OUT_OF_CORE_COMPOSITE_GROUP_UNCOVERED,
                         f"composite_fk_group {node.table}.{node.columns} has a column "
                         "not covered as a child FK column by any relationship edge; "
                         "join coverage can't be proven safe out-of-core.",
@@ -281,7 +281,7 @@ def check_out_of_core_compatibility(
         if node.kind != "scalar":
             rejections.append(
                 OutOfCoreRejection(
-                    "out_of_core_non_scalar_work_unsupported",
+                    reasons.runtime.OUT_OF_CORE_NON_SCALAR_WORK_UNSUPPORTED,
                     f"out-of-core route does not yet support {node.kind} work nodes.",
                 )
             )
@@ -304,7 +304,7 @@ def check_out_of_core_compatibility(
             # tests/parity/SEMANTIC_DIFFERENCES.md.
             rejections.append(
                 OutOfCoreRejection(
-                    "out_of_core_composite_fk_scalar_child_unsupported",
+                    reasons.runtime.OUT_OF_CORE_COMPOSITE_FK_SCALAR_CHILD_UNSUPPORTED,
                     f"{node.table}.{node.columns} is a child column of a composite "
                     "FK edge but is masked as an independent scalar strategy; the "
                     "out-of-core route preserves the RAW source value for orphans "
@@ -317,7 +317,7 @@ def check_out_of_core_compatibility(
         if node.strategy in _CROSS_ROW_STRATEGIES:
             rejections.append(
                 OutOfCoreRejection(
-                    "out_of_core_cross_row_strategy_unsupported",
+                    reasons.runtime.OUT_OF_CORE_CROSS_ROW_STRATEGY_UNSUPPORTED,
                     f"{node.table}.{node.columns}: strategy {node.strategy!r} depends on "
                     "state the per-column streaming kernel has no channel for (other "
                     "columns of the same row for group_key, a durable global row ordinal "
@@ -505,7 +505,7 @@ def _check_edge(
     if len(edge.parent_columns) != len(edge.child_columns):
         rejections.append(
             OutOfCoreRejection(
-                "out_of_core_fk_arity_mismatch",
+                reasons.runtime.OUT_OF_CORE_FK_ARITY_MISMATCH,
                 "parent and child FK column counts must match.",
             )
         )
@@ -520,7 +520,7 @@ def _check_edge(
         # this shape natively.
         rejections.append(
             OutOfCoreRejection(
-                "out_of_core_self_referential_fk_unsupported",
+                reasons.runtime.OUT_OF_CORE_SELF_REFERENTIAL_FK_UNSUPPORTED,
                 f"{edge.parent_table}: self-referential FK edges are not supported "
                 "out-of-core (table-level dependency ordering cannot express a "
                 "table depending on itself); falls back to full-frame.",
@@ -539,7 +539,7 @@ def _check_edge(
         # chains would let the orphan policy pick the route. Sequential runs them natively.
         rejections.append(
             OutOfCoreRejection(
-                "out_of_core_composite_fk_chain_unsupported",
+                reasons.runtime.OUT_OF_CORE_COMPOSITE_FK_CHAIN_UNSUPPORTED,
                 f"parent key {edge.parent_table}.{edge.parent_columns} is a composite FK "
                 "group (a composite child used as a parent key); the out-of-core route has "
                 "no per-member seed to resolve a composite chain from. Falls back to sequential.",
@@ -567,7 +567,7 @@ def _check_edge(
         elif parent_seed.strategy == "hash" and parent_seed.namespace is None:
             rejections.append(
                 OutOfCoreRejection(
-                    "out_of_core_parent_namespace_missing",
+                    reasons.runtime.OUT_OF_CORE_PARENT_NAMESPACE_MISSING,
                     "hash parent FK key must carry a namespace.",
                 )
             )

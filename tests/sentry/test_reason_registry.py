@@ -217,7 +217,6 @@ HELPER_IDENTITIES = frozenset(key for key, why in ADAPTERS.items() if why == _HE
 # entry is a DESIGN follow-up (route its callers through registry symbols, then delete it).
 UNCHECKED_HELPERS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("plan/_checks_dp.py", "_raise"),
         ("declared_casting/_quarantine_local.py", "_qerror"),
         ("execution/native/_crypto_reference.py", "_row_error"),
         ("plan/_checks_declared_casting.py", "_fail"),
