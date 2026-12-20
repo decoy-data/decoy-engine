@@ -17,9 +17,9 @@ from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
-from decoy_engine.execution.work_order.exact_outputs import ExactColumn
+from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ProvenType
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.exact_values import inexact_object_cells
+from decoy_engine.internal.exact_values import inexact_object_cells, typed_cells
 from decoy_engine.internal.pandas_compat import arrow_to_frame, raise_if_resource
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
@@ -191,6 +191,34 @@ def _converted(frame: pd.DataFrame, convert: Callable[[], pa.Table]) -> pa.Table
     raise _masked_output_not_convertible(_first_unconvertible_column(frame))
 
 
+def _proven_column(frame: pd.DataFrame, name: str, proven: ProvenType) -> ExactColumn:
+    """The final frame's cells of `name`, built at the type a gated write proved.
+
+    The frame holds the values (a later node may have changed any cell); the proof holds only the
+    type, under the assembler's own `output_schema` policy so no child field metadata rides along.
+    A current Arrow column of exactly that type is taken as it is, with no scan. Any other Arrow
+    column is read from its Arrow scalars and an object column from its own cells, and every cell
+    is checked against the type before Arrow builds it. A cell the type cannot hold raises the
+    coded refusal after the handler has closed, so it carries no cell, cause or context."""
+    field = output_schema(pa.schema([proven.field])).field(0)
+    column = frame[name]
+    if not isinstance(column, pd.Series):
+        raise _masked_output_not_convertible(name)
+    try:
+        if isinstance(column.dtype, pd.ArrowDtype):
+            current = column.array.__arrow_array__()
+            if current.type.equals(field.type, check_metadata=True):
+                return ExactColumn(field, current)
+            cells = current.to_pylist()
+        else:
+            cells = column.to_numpy(dtype=object)
+        return ExactColumn(field, typed_cells(cells, field.type, nullable=field.nullable))
+    except _UNCONVERTIBLE as exc:
+        caught = exc
+    raise_if_resource(caught)
+    raise _masked_output_not_convertible(name)
+
+
 def _rows_changed(detail: str) -> ExecutionError:
     """Refusal: the frame is no longer the source's rows. Counts only, never a name or value."""
     summary = reasons.get("runtime", reasons.runtime.OUTPUT_ASSEMBLY_ROWS_CHANGED).summary
@@ -227,7 +255,7 @@ def table_from_pandas_keeping_source_types(
     source: pa.Table | None,
     untouched: Collection[str],
     keep_types: Collection[str] = (),
-    arrow_columns: Mapping[str, ExactColumn] | None = None,
+    arrow_columns: Mapping[str, ExactColumn | ProvenType] | None = None,
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
     legacy_columns: Collection[str] = (),
@@ -240,7 +268,9 @@ def table_from_pandas_keeping_source_types(
     nested types). Each `arrow_columns` entry (`ExactOutputs.take_arrow_columns`) is that exact
     array under the source field's type, with no field metadata; an entry whose type carries
     child field metadata falls back to the frame. A proved column a node created (a gated nested
-    write with no source field) is taken the same way, at the position the frame holds it. Every
+    write with no source field) is taken the same way, at the position the frame holds it. A
+    `ProvenType` entry (a later node read the proven column) holds the type alone: the column is
+    rebuilt from the final frame's cells under that type (`_proven_column`). Every
     other column comes from the frame through `from_pandas`, as a masked column always did;
     `keep_types` names the date columns whose source type is restored after that conversion.
 
@@ -260,35 +290,41 @@ def table_from_pandas_keeping_source_types(
     column) goes after every source column, in `python_half` order, where the oracle puts it."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
-    given = dict(arrow_columns or {})
+    # A kept type for a column the frame no longer holds is dropped, as a proof for one is.
+    live: dict[str, ExactColumn | ProvenType] = {
+        name: entry
+        for name, entry in (arrow_columns or {}).items()
+        if isinstance(entry, ExactColumn) or name in frame.columns
+    }
     n_rows = source.num_rows
-    for entry in given.values():
-        if len(entry.array) != n_rows:
+    for entry in live.values():
+        rows = len(entry.array) if isinstance(entry, ExactColumn) else frame.shape[0]
+        if rows != n_rows:
             if python_half is not None:
-                raise _half_rows("native", len(entry.array), n_rows)
-            raise _rows_changed(
-                f"An exact column has {len(entry.array)} rows and the source has {n_rows}."
-            )
+                raise _half_rows("native", rows, n_rows)
+            raise _rows_changed(f"An exact column has {rows} rows and the source has {n_rows}.")
     # `from_arrays` keeps child field metadata of an array whose type equals the schema type, and
     # a cast to the scrubbed type corrupts some nested types, so such a column takes the frame path.
-    given = {
+    # A kept type has no array: it is built under the scrubbed field below.
+    live = {
         name: entry
-        for name, entry in given.items()
-        if output_schema(pa.schema([entry.field]))
+        for name, entry in live.items()
+        if isinstance(entry, ProvenType)
+        or output_schema(pa.schema([entry.field]))
         .field(0)
         .type.equals(entry.array.type, check_metadata=True)
     }
     created: list[str] = []
     python_names = set(python_half.column_names) if python_half is not None else set()
     if python_half is not None:
-        both = [c for c in python_half.column_names if c in given]
+        both = [c for c in python_half.column_names if c in live]
         if both:
             raise _columns_mismatch(f"{len(both)} column(s) came from both halves.")
         if python_half.num_rows != n_rows:
             raise _half_rows("python", python_half.num_rows, n_rows)
         for name in python_half.column_names:
             # The oracle's result type, not the source type: a hash of a binary column is a string.
-            given[name] = ExactColumn(
+            live[name] = ExactColumn(
                 pa.field(name, python_half.schema.field(name).type), python_half.column(name)
             )
             if name not in source.schema.names:
@@ -315,17 +351,17 @@ def table_from_pandas_keeping_source_types(
             f"The frame index no longer matches the source row order ({n_rows} rows).",
         )
     frame = project_legacy(frame, legacy_columns)
-    dropped = {c for c in stored_index if c not in untouched and c not in given}
+    dropped = {c for c in stored_index if c not in untouched and c not in live}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)
     # A proved column a node created has no source field. It stays where the frame holds it, so
     # the one the frame lost is dropped, and no other column is taken from outside the source.
     proved_created = {
-        c for c in given if c not in source_names and c in frame.columns and c not in python_names
+        c for c in live if c not in source_names and c in frame.columns and c not in python_names
     }
     given = {
-        c: entry
-        for c, entry in given.items()
+        c: _proven_column(frame, c, entry) if isinstance(entry, ProvenType) else entry
+        for c, entry in live.items()
         if c in source_names or c in proved_created or c in python_names
     }
     exact = {c for c in names if c in given and c not in python_names} | proved_created
