@@ -83,6 +83,9 @@ def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:
     against pd.Series.iloc[i] outputs (which return Python scalars) and
     against bare Python values used in tests.
 
+    `surrogatepass` is a narrow opt-in for code_set: a text cell holding a lone surrogate
+    encodes as its three surrogatepass bytes instead of raising. Strict UTF-8 stays the default.
+
     Raises:
         GenerationError on float, timezone-naive datetime, or null. The message never
         names the value: it reaches job logs through every wrapper that forwards it.
@@ -135,7 +138,7 @@ def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:
     # Default: string / object dtype. NFC normalization for cross-client
     # input stability.
     normalized: str = unicodedata2.normalize("NFC", str(value))
-    return normalized.encode("utf-8")
+    return normalized.encode("utf-8", "surrogatepass" if surrogatepass else "strict")
 
 
 def canonicalize_date_days(days: Any) -> pa.Array:
@@ -166,6 +169,9 @@ def faker_key_bytes(value: Any, *, surrogatepass: bool = False) -> bytes:
     - any other float as `FF 01` plus its big-endian binary64 bytes, every NaN as one quiet NaN;
     - a timezone-naive datetime as `FF 02` plus the integer key of its epoch nanoseconds, so one
       instant at second, microsecond or nanosecond precision is one key.
+
+    `surrogatepass=True` is code_set's opt-in to encode a lone surrogate in text; every other
+    caller keeps strict UTF-8.
     """
     domain = key_domain(value)
     if domain is KeyDomain.FLOAT:
@@ -177,4 +183,4 @@ def faker_key_bytes(value: Any, *, surrogatepass: bool = False) -> bytes:
         return _TAG_FLOAT + struct.pack(">d", number)
     if domain is KeyDomain.TS_NAIVE:
         return _TAG_NAIVE_TIMESTAMP + _encode_int(epoch_nanoseconds(value))
-    return _canonicalize_source(value)
+    return _canonicalize_source(value, surrogatepass=surrogatepass)
