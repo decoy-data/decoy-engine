@@ -168,7 +168,7 @@ class LegacyInput:
 
     def retire(self, column: str) -> None:
         """The column's value is now what a handler wrote: it reads as its own dtype."""
-        self._ctx.legacy_int_columns.get(self._table, set()).discard(column)
+        legacy_columns(self._ctx, self._table).discard(column)
 
     def commit_whole(
         self, df: pd.DataFrame, out: pd.DataFrame, written: Iterable[str]
