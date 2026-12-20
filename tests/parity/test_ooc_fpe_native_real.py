@@ -260,8 +260,13 @@ def test_the_kernel_error_message_carries_no_cell_value(monkeypatch: pytest.Monk
     secret_cell = "SECRET-CELL-xyz"
     with pytest.raises(StrategyError) as caught:
         run_chain(_payload(["123456", secret_cell]), _SEEDS)
-    assert secret_cell not in str(caught.value)
-    assert "'a'" in str(caught.value)
+    shown = str(caught.value)
+    # The public text is the fixed reason sentence: no cell value and no offending character.
+    assert secret_cell not in shown and "'a'" not in shown
+    assert shown == (
+        "A value cannot be format-preserving-encrypted without leaking cleartext or losing "
+        "round-trip."
+    )
 
 
 def test_the_loader_self_test_is_not_a_masking_call(monkeypatch: pytest.MonkeyPatch) -> None:
