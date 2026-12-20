@@ -13,7 +13,8 @@ missed budget.
 
 Stages: `primitive` (a raw list through `column_array(frame_values(values))` against the raw
 assignment), `collected` (the same column after `CellColumn` classified it while a row loop
-produced it, as the derived handler does) and `derived` (the real handler through the adapter). Run it on one idle test-node runner, never on the devbox. Nullable cases are
+produced it, as the derived handler does) and `derived` (the real handler through the adapter) and `faker` (the faker handler on its Python pool
+branch, an int pool, an unsigned pool and a string pool; the nullable ones are report-only). Run it on one idle test-node runner, never on the devbox. Nullable cases are
 reported and never gate the exit code.
 """
 
@@ -39,6 +40,16 @@ CASES: dict[str, tuple[float | None, bool]] = {
     "int_none": (None, False),
     "uint_none": (None, False),
 }
+# The `faker` stage: the real handler on its Python pool branch (E5). Null-free cases carry the
+# budget; the nullable ones are reported, because the parent rounds them to float.
+FAKER_CASES: dict[str, tuple[float | None, bool]] = {
+    "faker_int": (1.02, True),
+    "faker_uint": (1.02, True),
+    "faker_str": (1.05, True),
+    "faker_int_none": (None, False),
+    "faker_uint_none": (None, False),
+}
+CASES.update(FAKER_CASES)
 BIG = 2**53 + 1
 U_BIG = 2**63 + 5
 WARMUP = 1
@@ -121,6 +132,8 @@ def _worker(stage: str, case: str, rows: int, checkout: str) -> dict[str, Any]:
         pass
     if stage == "derived":
         return _derived_worker(rows, path, checked)
+    if stage == "faker":
+        return _faker_worker(case, rows, path)
     values = _values(case, rows)
     prepared = None
     if stage == "collected" and checked is not None and isinstance(values, list):
@@ -195,6 +208,84 @@ def _derived_worker(rows: int, path: str, checked: Any) -> dict[str, Any]:
     }
 
 
+def _faker_worker(case: str, rows: int, path: str) -> dict[str, Any]:
+    """`FakerStrategyHandler.run` on the positional (non-deterministic reuse) pool branch.
+
+    The pool is built by hand and `PoolBuilder.build` returns it, so the run measures the store
+    of the picked values, not the provider. The handler is the one the plan names; an untimed
+    check afterwards proves the output holds pool values and counts the selection calls."""
+    import zlib
+
+    import numpy as np
+    import pandas as pd
+
+    from decoy_engine.execution._adapter import StrategyContext
+    from decoy_engine.execution._strategies._faker import FakerStrategyHandler
+    from decoy_engine.generation.pool import PoolBuilder, PoolCache, ValuePool
+    from decoy_engine.plan._types import ColumnSeed
+    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.relationships._graph import RelationshipGraph
+    from decoy_engine.relationships._namespace import NamespaceRegistry
+
+    kind = case.removeprefix("faker_").removesuffix("_none")
+    if kind == "int":
+        pool_values: list[Any] = [*range(999), BIG]
+    elif kind == "uint":
+        pool_values = [*range(999), U_BIG]
+    else:
+        pool_values = [f"v{i}" for i in range(1000)]
+    arr = np.empty(len(pool_values), dtype=object)
+    arr[:] = pool_values
+    arr.setflags(write=False)
+    seed = b"\x01" * 8
+    pool = ValuePool(
+        values=arr, provider="person_first_name", locale="en_US", config_hash="bench",
+        seed=seed, size=len(arr), build_time_ms=0.0, backend_type="faker", backend_version="v",
+        distinct_count=len(arr),
+    )  # fmt: skip
+    calls = {"n": 0}
+
+    def build(self: Any, **_: Any) -> Any:
+        calls["n"] += 1
+        return pool
+
+    PoolBuilder.build = build  # type: ignore[method-assign,assignment]
+    plan = ColumnSeed(
+        namespace="ns", strategy="faker", provider="person_first_name", backend_type="faker",
+        backend_version="v", cardinality_mode="reuse", deterministic=False,
+        provider_config=(("pool_size", len(arr)),), coherent_with=(),
+    )  # fmt: skip
+    ctx = StrategyContext(
+        registry=get_default_registry(), pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=NamespaceRegistry(bindings=()), job_seed=seed, mask_key=seed,
+    )  # fmt: skip
+    source = pd.Series(np.arange(rows, dtype=np.int64))
+    if case.endswith("_none"):
+        source = pd.Series(pd.array(source, dtype="Int64"))
+        source.iloc[[1, 3]] = pd.NA
+    times: list[float] = []
+    out = source
+    for _ in range(WARMUP + 1):
+        frame = pd.DataFrame({"c": source})
+        start = time.perf_counter()
+        out, _w = FakerStrategyHandler().run(frame, "c", plan, ctx)
+        times.append(time.perf_counter() - start)
+    col = out["c"]
+    members = set(pool_values)
+    cells = [None if pd.isna(v) else (v if kind == "str" else int(v)) for v in col.iloc[:50_000]]
+    return {
+        "path": path,
+        "seconds": times[-1],
+        "dtype": str(col.dtype),
+        "digest": zlib.crc32(repr(cells[:200]).encode()),
+        "last_exact": all(c in members for c in cells if c is not None)
+        and (kind == "str" or any(c in (BIG, U_BIG) for c in cells)),
+        "nulls": [i for i, v in enumerate(col.isna().tolist()) if v][:3],
+        "route_calls": calls["n"],
+    }
+
+
 def _git_sha(checkout: str) -> str:
     argv = ["git", "-C", checkout, "rev-parse", "HEAD"]
     return subprocess.run(argv, capture_output=True, text=True, check=True).stdout.strip()  # noqa: S603
@@ -226,7 +317,12 @@ def _controller(args: argparse.Namespace) -> int:
     me = str(Path(__file__).resolve())
     py_base = args.python_baseline or sys.executable
     py_cand = args.python_candidate or sys.executable
-    cases = ["derived"] if args.stage == "derived" else list(CASES)
+    if args.stage == "derived":
+        cases = ["derived"]
+    elif args.stage == "faker":
+        cases = list(FAKER_CASES)
+    else:
+        cases = [c for c in CASES if c not in FAKER_CASES]
     print(f"stage={args.stage} rows={args.rows} repeats={args.repeats} warmup={WARMUP}")
     print(f"threads={os.cpu_count()} backend=pandas-object-list")
     for label, checkout, python in (
@@ -265,6 +361,8 @@ def _controller(args: argparse.Namespace) -> int:
         )
         if not cand_o.get("last_exact", True):
             failures.append(f"{case}: candidate sentinel is not exact")
+        if args.stage == "faker" and not (cand_o.get("route_calls", 0) > 0):
+            failures.append(f"{case}: the changed pool branch was not reached")
         if cand_o.get("nulls") != base_o.get("nulls"):
             failures.append(f"{case}: null positions differ")
         if must_match and (base_o["dtype"], base_o["digest"]) != (
@@ -291,7 +389,7 @@ def main() -> int:
     parser.add_argument("--baseline", help="checkout holding the parent revision")
     parser.add_argument("--candidate", help="checkout holding the candidate revision")
     parser.add_argument(
-        "--stage", choices=["primitive", "collected", "derived"], default="primitive"
+        "--stage", choices=["primitive", "collected", "derived", "faker"], default="primitive"
     )
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--repeats", type=int, default=7)

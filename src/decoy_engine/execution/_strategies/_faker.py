@@ -56,6 +56,7 @@ from decoy_engine.generation.pool._identity import (
     pool_namespace,
     resolve_faker_pool_identity,
 )
+from decoy_engine.internal.exact_values import column_array, frame_values
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -83,10 +84,22 @@ def _computed_spec(
 
 def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
     """The drawn Arrow values as a column array that keeps their type: ints with nulls stay
-    objects (a numpy int column cannot hold None)."""
+    objects (a numpy int column cannot hold None) and every one is the exact original int."""
     if drawn.null_count and not (pa.types.is_string(drawn.type)):
         return np.array(drawn.to_pylist(), dtype=object)
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
+
+
+def _pool_column(cells: Any, na_mask: np.ndarray[Any, Any] | None = None) -> Any:
+    """The array to assign for picked pool values, with None where the source was missing.
+
+    The cells go to `frame_values` as the original Python values, so an integer pool beside a
+    missing source cell is `Int64` or `UInt64` and never a rounded float."""
+    out = cells.tolist() if hasattr(cells, "tolist") else list(cells)
+    if na_mask is not None:
+        for i in np.flatnonzero(na_mask).tolist():
+            out[i] = None
+    return column_array(frame_values(out))
 
 
 class FakerStrategyHandler:
@@ -129,7 +142,7 @@ class FakerStrategyHandler:
 
             picked = computed_faker_column(seq, ctx, df, column, plan, spec)
             if picked is not None:
-                df[column] = picked
+                df[column] = _pool_column(picked)
                 return df
         drawn = computed_mask_draw(
             df[column],
@@ -210,7 +223,7 @@ class FakerStrategyHandler:
         if seq is not None:
             picked = seq.faker_column(ctx, df, column, plan, pool)
             if picked is not None:
-                df[column] = picked
+                df[column] = _pool_column(picked)
                 return df, []
         na_mask = source.isna().to_numpy()
         if positional:
@@ -226,7 +239,7 @@ class FakerStrategyHandler:
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
             chosen = pool.values[idx]
-            df[column] = [None if na_mask[i] else chosen[i] for i in range(n)]
+            df[column] = _pool_column(chosen, na_mask)
             return df, []
 
         # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
@@ -247,6 +260,5 @@ class FakerStrategyHandler:
             column=column,
         )
 
-        values = list(sampled)
-        df[column] = [None if na_mask[i] else values[i] for i in range(n)]
+        df[column] = _pool_column(sampled, na_mask)
         return df, []

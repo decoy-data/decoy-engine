@@ -292,6 +292,10 @@ def labels_column(picks: list[object], categories: Sequence[Any]) -> Any:
         return pd.array(picks, dtype=pd.ArrowDtype(category_output_type(categories)))
     if category_label_kind(categories) == "int":
         return pd.array(picks, dtype="Int64")
+    if category_label_kind(categories) == "float":
+        # Typed from the label kind like the all-null build above; a null is NaN.
+        built = pa.array(picks, type=category_output_type(categories))
+        return built.to_numpy(zero_copy_only=False)
     return picks
 
 

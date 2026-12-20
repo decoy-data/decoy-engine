@@ -104,8 +104,8 @@ def _cells(series: pd.Series) -> list[Any]:
     return [None if pd.isna(v) else int(v) for v in series]
 
 
-_SIGNED = [BIG, BIG + 2, BIG + 4]
-_UNSIGNED = [U_BIG, U_BIG + 2, U_BIG + 4]
+_SIGNED = [BIG, BIG + 2, BIG + 4, BIG + 6, BIG + 8]
+_UNSIGNED = [U_BIG, U_BIG + 2, U_BIG + 4, U_BIG + 6, U_BIG + 8]
 _WITH_NULL = pd.Series(pd.array([1, None, 3, None, 5], dtype="Int64"))
 _NO_NULL = pd.Series(pd.array([1, 2, 3, 4, 5], dtype="Int64"))
 

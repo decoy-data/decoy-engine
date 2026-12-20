@@ -1,0 +1,3 @@
+### Fixed (faker pools keep large integers beside a missing value, EXACT-PRODUCED-INTS E5, 2026-12-20)
+
+`faker` wrote the picked pool values through a Python list beside the source's missing cells, so pandas read an integer pool with a null as `float64` and rounded anything above 2**53. The picks now go through the shared exact-value boundary: a signed pool with a null is `Int64`, an unsigned one past int64 is `UInt64`, and a null-free pool stays `int64` or `uint64`. Text and float pools are unchanged. A numeric faker column with a null in one chunk no longer comes out as `double` next to an `int64` chunk. Float `categorical` labels are now built with the Arrow type the label kind names.
