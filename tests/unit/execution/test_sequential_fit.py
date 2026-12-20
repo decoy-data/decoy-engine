@@ -44,6 +44,7 @@ from decoy_engine.profile import _lazy_identity
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import CallbackSink, PhaseEvent, RouteEvent, WarningEvent, event_to_dict
+from decoy_engine.reason_adapter import reason_from_exception
 from tests.unit.execution import _sample_run_support as sr
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -176,8 +177,11 @@ def test_at_4_a_bound_over_the_ceiling_refuses_before_any_table_is_masked(
     err = caught.value
     assert err.code == REFUSED
     assert err.code in errors.CAPACITY_REASON_CODES
-    assert "36" in err.message
-    assert "35" in err.message
+    # The figures ride on the refusal record, not in the text.
+    counts = dict(reason_from_exception(err).context.counts)
+    assert counts["lower_bound_bytes"] == 36
+    assert counts["host_limit_bytes"] == 35
+    assert str(err) == reasons.get("runtime", REFUSED).summary
     assert err.__cause__ is None
     assert err.__context__ is None
     assert run.sequential_calls == 0
@@ -209,7 +213,7 @@ def test_at_4c_the_pandas_copy_of_the_largest_table_is_in_the_bound(
     with pytest.raises(ExecutionError) as caught:
         _go(monkeypatch, cfg, data)
     assert caught.value.code == REFUSED
-    assert "36" in caught.value.message
+    assert dict(reason_from_exception(caught.value).context.counts)["lower_bound_bytes"] == 36
 
 
 # ---- M5e EA-3: the run-level refusal record names its counts and reports phase resolve -------
@@ -220,7 +224,6 @@ def test_ea_3_the_run_level_refusal_record_holds_three_counts_in_phase_resolve(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from decoy_engine.progress import TerminalEvent
-    from decoy_engine.reason_adapter import reason_from_exception
 
     data = _int_tables()
     cfg, _lazy = _job(tmp_path, data)

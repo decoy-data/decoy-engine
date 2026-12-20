@@ -133,4 +133,7 @@ def test_stream_mode_refuses_the_pair(tmp_path: Path, monkeypatch: pytest.Monkey
             execution_mode="stream",
         )
     assert caught.value.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert CODE in caught.value.message
+    # The chunked gate's code is not public text: the message is the catalog summary.
+    assert (
+        str(caught.value) == reasons.get("runtime", reasons.runtime.STREAMING_UNAVAILABLE).summary
+    )

@@ -16,6 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.out_of_core import mask_column
 from decoy_engine.execution.out_of_core._mask import mask_batch, mask_table
@@ -201,19 +202,16 @@ def test_native_truncate_rejects_mask_char_value_free(bad: Any) -> None:
     assert "CANARY" not in str(exc.value)
 
 
-@pytest.mark.parametrize(
-    ("field", "hint"),
-    [
-        ("length", "length must be an integer >= 1."),
-        ("keep", "keep must be 'head' or 'tail'."),
-    ],
-)
-def test_mask_column_truncate_refuses_credentials(field: str, hint: str) -> None:
+@pytest.mark.parametrize("field", ["length", "keep"])
+def test_mask_column_truncate_refuses_credentials(field: str) -> None:
     config: dict[str, Any] = {"length": 3}
     config[field] = "https://worker:password@example.invalid/private"
     seed = _col("truncate", provider_config=tuple(config.items()))
     with pytest.raises(StrategyError) as caught:
         mask_column(pa.array(["sensitive"]), seed, _SEED)
-    assert str(caught.value) == (
-        f"[truncate_{field}_invalid] strategy='truncate': provider_config.{field}: not allowed, got string. {hint}"
-    )
+    # The refused field and its hint are not public text: the code names the field and the text
+    # is the catalog summary, so the credential value cannot reach it.
+    assert caught.value.code == f"truncate_{field}_invalid"
+    assert caught.value.strategy == "truncate"
+    assert str(caught.value) == reasons.get("runtime", f"truncate_{field}_invalid").summary
+    assert "password" not in str(caught.value)

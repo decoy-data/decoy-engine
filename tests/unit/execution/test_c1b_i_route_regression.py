@@ -24,6 +24,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import _pipeline_multi_table as pmt
 from decoy_engine.execution import run_pipeline
@@ -330,8 +331,8 @@ class TestChunkedCodeUnchanged:
             cc.reject_nondeterministic(["c"], table="t")
         assert exc.value.code == "categorical_nondeterministic_not_chunk_safe"
         assert exc.value.path == "tables.t.columns"
-        assert "unseeded" not in str(exc.value).lower()
-        assert "C1b-ii" in str(exc.value)
+        # The slice note is not public text: the message is the catalog summary of the code.
+        assert str(exc.value) == reasons.get("plan", cc.NONDETERMINISTIC_CODE).summary
 
     def test_admission_outcome_is_unchanged_end_to_end(self) -> None:
         from decoy_engine.execution._chunked import check_chunked_compatibility

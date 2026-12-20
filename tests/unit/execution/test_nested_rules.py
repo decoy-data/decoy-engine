@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
@@ -177,7 +178,9 @@ class TestOverlapFailsClosed:
         with pytest.raises(StrategyError) as exc:
             NestedStrategyHandler().run(df, "payload", _seed({"rules": rules}, "events"), _ctx())
         assert exc.value.code == "nested_rules_overlap"
-        assert "payload" in str(exc.value) and "0" in str(exc.value) and "1" in str(exc.value)
+        # The column and the rule indexes are not public text: the message is the catalog summary.
+        assert exc.value.strategy == "nested"
+        assert str(exc.value) == reasons.get("runtime", "nested_rules_overlap").summary
         assert df["payload"].iloc[0] == text
         assert exc.value.__cause__ is None
 
