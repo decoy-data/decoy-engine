@@ -16,6 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import PandasExecutionAdapter, _sequential, _sequential_native
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list
@@ -450,7 +451,13 @@ def test_composite_chain_decline_names_identifiers_and_no_data(
     with pytest.raises(ExecutionError) as exc:
         s.run_seq(shape)
     text = str(exc.value) + exc.value.message
-    assert "'C'" in text and "'B'" in text and "'k'" in text and "'j'" in text
+    # The table and column names the old text carried are gone; only the summary remains.
+    assert exc.value.code == "sequential_composite_fk_chain_unsupported"
+    assert (
+        exc.value.message
+        == reasons.get("runtime", "sequential_composite_fk_chain_unsupported").summary
+    )
+    assert str(exc.value) == exc.value.message
     assert "CELLVALUE" not in text and "orphan_remap_parent_missing" not in text
     assert exc.value.__cause__ is None and exc.value.__suppress_context__
 

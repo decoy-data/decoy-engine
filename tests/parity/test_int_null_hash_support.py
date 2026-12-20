@@ -15,7 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -234,7 +234,7 @@ def test_truncate_and_categorical_over_integer_with_null_are_still_rejected(
     with pytest.raises(ExecutionError) as exc:
         run(payload, (("n", seed()),))
     assert exc.value.code == "null_bearing_int_unsupported"
-    assert "truncate/categorical" in str(exc.value)
+    assert str(exc.value) == reasons.get("runtime", "null_bearing_int_unsupported").summary
     assert "hash" not in str(exc.value)
 
 

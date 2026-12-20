@@ -736,9 +736,17 @@ def test_two_failures_need_two_codes_even_with_the_pair_allowed(
 def test_two_equal_codes_pass_and_two_unrelated_codes_do_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    plan, sources, graph = _both_raise(monkeypatch, _coded("a_code"), _coded("a_code"))
+    plan, sources, graph = _both_raise(
+        monkeypatch,
+        _coded("masked_output_not_convertible"),
+        _coded("masked_output_not_convertible"),
+    )
     assert _assert_parity_or_faithful_rejection(plan, sources, graph, "same") == "both-raised"
-    plan, sources, graph = _both_raise(monkeypatch, _coded("a_code"), _coded("b_code"))
+    plan, sources, graph = _both_raise(
+        monkeypatch,
+        _coded("masked_output_not_convertible"),
+        _coded("out_of_core_fk_key_dtype_unsupported"),
+    )
     with pytest.raises(AssertionError, match="codes differ"):
         _assert_parity_or_faithful_rejection(plan, sources, graph, "unrelated")
 

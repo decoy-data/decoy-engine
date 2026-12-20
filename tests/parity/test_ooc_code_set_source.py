@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import PandasExecutionAdapter, ParquetTransactionalSink
 from decoy_engine.execution._errors import ExecutionError
@@ -388,7 +389,9 @@ def test_routing_shadow_stream_and_preflight_agree(
     else:
         with pytest.raises(ExecutionError) as caught:
             rs.run_stream(cfg, lazy, sink)
-        assert CODE in caught.value.message
+        # The old text named the routing reject code; now only the registered summary shows.
+        assert caught.value.code == "streaming_unavailable"
+        assert caught.value.message == reasons.get("runtime", "streaming_unavailable").summary
         assert not target.exists()
 
 
@@ -424,7 +427,7 @@ def test_forced_loader_int_with_null_is_refused_at_preflight_before_any_write(
             source_loader_schemas={n: t.schema for n, t in tables.items()},
         )
     assert caught.value.code == CODE
-    assert "refused before any output is written" in caught.value.message
+    assert caught.value.message == reasons.get("runtime", CODE).summary
     assert "94310417" not in caught.value.message
     assert not (tmp_path / "out").exists() or not list((tmp_path / "out").glob("*.parquet"))
 

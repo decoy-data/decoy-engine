@@ -25,6 +25,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._sequential_native import SEQ_HASH_DISPOSITION_KEY
@@ -41,9 +42,7 @@ FAIL, WARN, PRESERVE, REMAP = (
     OrphanPolicy.PRESERVE,
     OrphanPolicy.REMAP,
 )
-COMPOSITE_ORPHAN_MSG = (
-    "1 orphan row(s) in C.('k', 'j') reference no parent key in P.('k', 'j') (orphan_policy=fail)."
-)
+ORPHAN_SUMMARY = reasons.get("runtime", "orphan_fk_violation").summary
 
 
 def _marked_expectation(shape: s.Shape, unmarked: dict[str, frozenset[str]] | None = None) -> Any:
@@ -102,11 +101,10 @@ def test_fail_genuine_composite_orphan_raises_one_message_on_ff_seq_native_and_s
         seq_python = _raised(lambda: s.run_seq(build()))
     assert ff.code == seq_native.code == seq_python.code == "orphan_fk_violation"
     assert ff.message == seq_native.message == seq_python.message
-    if name == "composite-shape":
-        assert ff.message == COMPOSITE_ORPHAN_MSG
-    else:
-        # Identifiers only: the orphan's key values and the parent's must never reach the text.
-        assert ff.message.startswith("1 orphan row(s) in claims.")
+    # The old text named the orphan count, table and key columns; only the summary remains.
+    assert ff.message == ORPHAN_SUMMARY
+    if name != "composite-shape":
+        # The orphan's key values and the parent's must never reach the text.
         for leaked in ("M-ORPHAN", "P-ORPHAN", "1999-01-01", "CL-ORPHAN"):
             assert leaked not in ff.message
 
@@ -224,7 +222,7 @@ def test_genuine_orphan_still_raises_beside_an_errored_parent_cascade(tmp_path: 
     seq = _raised(lambda: d.run_seq_quarantined(shape, quarantine))
     assert ff.code == seq.code == "orphan_fk_violation"
     assert seq.message == ff.message
-    assert seq.message.startswith("1 orphan row(s) in C.")
+    assert seq.message == ORPHAN_SUMMARY
 
 
 # C3: orphan policy WARN, exact channel.

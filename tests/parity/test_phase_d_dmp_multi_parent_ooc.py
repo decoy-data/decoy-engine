@@ -19,6 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -95,10 +96,11 @@ def test_m4_fail_raises_the_orphan_code_naming_the_first_parent() -> None:
     oracle = m.raised(lambda: s.run_full(shape))
     ooc = m.raised(lambda: m.run_ooc(shape))
     assert oracle[:2] == ooc[:2] == (ExecutionError, m.ORPHAN_CODE)
-    # The oracle's message names the FIRST edge's parent; byte-identity of the two routes'
-    # messages is the Dcomp-OOC contract (one producer for the error), pinned there.
-    assert "P1.('k',)" in oracle[2] and "P2" not in oracle[2]
-    assert "X.('ref',)" in ooc[2]
+    # The old text named the first edge's parent; that detail is gone, so both routes carry
+    # the catalog summary and no table name.
+    summary = reasons.get("runtime", m.ORPHAN_CODE).summary
+    assert oracle[2] == ooc[2] == summary
+    assert "P1" not in oracle[2] and "P2" not in oracle[2]
 
 
 # M5 and M6: the precedence is the edge order, not a table-name order or an accident.
@@ -290,7 +292,7 @@ def test_m12_conflicting_orphan_policies_on_one_child_tuple_fail_at_graph_build_
     assert _gate_codes(bypass) == []  # the static gate does not own this rule
     kind, code, message = m.raised(lambda: m.run_ooc(bypass))
     assert (kind, code) == (ExecutionError, "orphan_policy_conflict")
-    assert "X.('ref',)" in message and first.value in message and second.value in message
+    assert message == reasons.get("runtime", "orphan_policy_conflict").summary
     kind, code, _ = m.raised(lambda: m.run_ooc(bypass, "sink-batch", tmp_path=tmp_path))
     assert (kind, code) == (ExecutionError, "orphan_policy_conflict")
     assert not list((tmp_path / "out").rglob("*.parquet"))
@@ -304,10 +306,9 @@ def test_m11_heterogeneous_masked_key_types_fail_closed_before_any_output(
     assert s.run_full(shape).outputs["X"].num_rows == 5  # the oracle types the column by value
     kind, code, message = m.raised(lambda: m.run_ooc(shape))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
-    # The reason names the two masked key types and the route to take, and nothing else: no
-    # table or column identifiers and no key values reach the message.
-    assert "the parents' masked key types differ (int64 vs double)" in message
-    assert "execution_mode='sequential'" in message
+    # The old reason named the two key types and the route; now only the summary is shown, with
+    # no table or column identifiers and no key values.
+    assert message == reasons.get("runtime", m.FK_DTYPE_CODE).summary
     assert "P1" not in message and "P2" not in message and "ref" not in message
     kind, code, _ = m.raised(lambda: m.run_ooc(shape, "sink-batch", tmp_path=tmp_path))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
@@ -323,10 +324,13 @@ def test_m11_remap_refuses_the_undeclared_pair_before_any_output_on_both_routes(
     shape = m.int_passthrough_shape(OrphanPolicy.REMAP, p2_type=pa.float64())
     kind, code, message = m.raised(lambda: s.run_full(shape))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
-    assert "not a declared pair" in message
+    summary = reasons.get("runtime", m.FK_DTYPE_CODE).summary
+    # Both routes now share the one code and summary; the "not a declared pair" and
+    # "types differ" wording that told them apart is gone.
+    assert message == summary
     kind, code, message = m.raised(lambda: m.run_ooc(shape))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
-    assert "the parents' masked key types differ (int64 vs double)" in message
+    assert message == summary
     kind, code, _ = m.raised(lambda: m.run_ooc(shape, "sink-batch", tmp_path=tmp_path))
     assert (kind, code) == (ExecutionError, m.FK_DTYPE_CODE)
     assert not list((tmp_path / "out").rglob("*.parquet"))
