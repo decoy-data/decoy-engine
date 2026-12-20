@@ -299,6 +299,7 @@ def test_public_surface() -> None:
         "divide",
         "evaluator_scalar",
         "exact_bound",
+        "exact_nested_cells",
         "exact_int_array",
         "float_edge",
         "frame_values",
