@@ -36,7 +36,6 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
@@ -48,7 +47,7 @@ from decoy_engine.execution._adapter import (
     TokenVaultWriter,
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, name_repr, names_text
 from decoy_engine.execution._exact_int_sources import register_exact_int_sources
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (

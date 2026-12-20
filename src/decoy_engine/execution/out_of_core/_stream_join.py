@@ -45,8 +45,7 @@ import pyarrow.parquet as pq
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
 from decoy_engine._duckdb_read import fetch_scalar
-from decoy_engine._execution_error import name_repr, name_text
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, name_repr, name_text
 from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,

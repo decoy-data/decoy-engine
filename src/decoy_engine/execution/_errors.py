@@ -20,9 +20,12 @@ from typing import Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
-from decoy_engine._execution_error import _CAPACITY_SEAL, name_repr
+from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
+from decoy_engine._execution_error import name_repr as name_repr
+from decoy_engine._execution_error import name_text as name_text
+from decoy_engine._execution_error import names_text as names_text
 from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
 from decoy_engine.reasons import CleanupState, Phase, ReasonCode, ReasonContext

@@ -167,7 +167,6 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.config import generate_columns_of
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._guards import (  # re-exported: the core's declaration-gate seam
@@ -191,7 +190,7 @@ from ._chunked_aggregate import aggregate_chunk_timings as aggregate_chunk_timin
 from ._chunked_aggregate import aggregate_chunk_warnings as aggregate_chunk_warnings
 from ._chunked_fk import gate_fk_child_edges
 from ._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
-from ._errors import vault_requires_resident_output
+from ._errors import name_repr, names_text, vault_requires_resident_output
 from ._transforms_gate import reject_per_table_transforms
 from .native import _faker_positional_admission as faker_gate
 
