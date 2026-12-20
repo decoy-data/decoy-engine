@@ -172,3 +172,16 @@ class TestLoneSurrogatePolicy:
         for value in ("hello", "é", "é", 7, -1, True, Decimal("1.20"), date(2026, 5, 27)):
             assert faker_key_bytes(value, surrogatepass=True) == faker_key_bytes(value)
         assert faker_key_bytes(2.5, surrogatepass=True) == faker_key_bytes(2.5)
+
+
+class TestTextFastPath:
+    """An exact `str` skips the type dispatch in `faker_key_bytes` but keys the same bytes."""
+
+    def test_exact_str_and_str_subclass_agree_with_the_general_path(self) -> None:
+        class Text(str):
+            pass
+
+        for text in ("", "7", "hello", "é", "é", "日本語"):
+            assert (
+                faker_key_bytes(text) == _canonicalize_source(text) == faker_key_bytes(Text(text))
+            )
