@@ -166,6 +166,11 @@ class FormulaStrategy:
                 )
 
             if cells is None:
+                if pd.api.types.is_extension_array_dtype(column.dtype) and (
+                    pd.api.types.is_integer_dtype(column.dtype)
+                ):
+                    # Mapping a nullable integer column widens its cells to float beside a null.
+                    column = column.astype(object)
                 return column.apply(run_cell)
             # One evaluation per physical row, in order, on Python scalars: `Series.apply` runs once
             # per category on a categorical, and NumPy scalars would wrap an int64 sum.

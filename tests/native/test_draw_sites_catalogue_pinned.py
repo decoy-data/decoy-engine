@@ -90,7 +90,9 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # (call site and mirror call site are keyed_categorical_picks; notes); metadata only.
 # Re-pinned at the main merge: carries the no-own-value entry changes and MASK-VALUE-KEYED S1b's
 # keyed pool build together.
-_CATALOGUE_DIGEST = "9bee2d379ae519d7fb1d2d829735052b989d763b091425957b80950608323caa"
+# Re-pinned for MASK-VALUE-KEYED S3: gen.pool_deterministic mirrors the city/state/ZIP composite's keyed
+# derive_index selection (mirror call site and notes); metadata only.
+_CATALOGUE_DIGEST = "33139fbc00dc7bae2381c154cae3c2bb6532b3b50dd1056a9e6baccaa0f26cc3"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -168,7 +170,7 @@ _ENTRY_DIGESTS = [
     "42824cb06c560e0b03d57b024cda93f579a3a5ed66c4168abb3c00bd4018f640",  # gen.statistical_per_row
     "c5a8c289a8a94d363e365084d2148580330cdccdc27d4144bc983f482ddaab17",  # gen.null_probability
     "fc5e96755c56b1f7e9ce4aa51d224dd3f3b0902e7ba55255f6c877dec13e5d35",  # gen.distribution_snapshot
-    "ee9e6455a43a920d72e77cf6f7c843a86912152573ffde62a8652c98ec19d876",  # gen.pool_deterministic
+    "a64650bc8a1288e8cf12863237c5fbb32053d361fe5bf2cf4933cac8d008f7a4",  # gen.pool_deterministic
     "010ea3080d253b49d1f8e41b0ba57b90044e9c0661f1bf7fb20e5fe39996ba83",  # gen.pool_nondeterministic
     "caa3404a13e55e577245c872ecab5fa4b67eff2e578e149815229e0914827e1d",  # gen.composite_build_pool
     "1b7a80122a1415d8db205339ae13be155654245bd097b7b3dcd4d77f46890245",  # gen.faker_unique_retry

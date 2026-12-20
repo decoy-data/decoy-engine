@@ -350,12 +350,20 @@ def node_entry(node: WorkNode) -> dict[str, Any] | None:
         return None
     from decoy_engine.execution._adapter import provider_config_to_dict
 
+    name = node.columns[0] if node.columns else None
+    # A composite node's declaration is its whole group. The head seed lists only its own peers,
+    # which can leave the head itself out when it is not the first sorted name.
+    coherent_with = (
+        [c for c in node.columns if c != name]
+        if node.kind == "composite"
+        else list(plan_slice.coherent_with)
+    )
     return {
-        "name": node.columns[0] if node.columns else None,
+        "name": name,
         "strategy": plan_slice.strategy,
         "provider": plan_slice.provider,
         "provider_config": provider_config_to_dict(plan_slice.provider_config),
-        "coherent_with": list(plan_slice.coherent_with),
+        "coherent_with": coherent_with,
         "when": plan_slice.when,
     }
 

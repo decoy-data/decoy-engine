@@ -512,20 +512,20 @@ def table_to_pandas_exact_ints(
     on_unrepresentable: _OnUnrepresentable,
     types_mapper: _Mapper = exact_int_types_mapper,
     on_unconvertible: Callable[[str], NoReturn] | None = None,
+    widened: set[str] | None = None,
 ) -> pd.DataFrame:
-    """`arrow_to_frame` with the named integers, and nested ones beside a null, kept exact.
+    """`arrow_to_frame` with named integers, and nested ones beside a null, kept exact (no float64).
 
-    Plain `to_pandas()` reads an integer column, or a list leaf, holding a null as float64, which
-    rounds values beyond 2**53. A column that does not fit its dtype calls
-    `on_unconvertible(column)` (else `on_unrepresentable`), which raises.
-    """
+    A misfit calls `on_unconvertible` (else `on_unrepresentable`), which raises. `widened` collects
+    the columns plain `to_pandas()` made float64 (it rounds past 2**53), before the re-read."""
     df = arrow_to_frame(table, on_unrepresentable=on_unrepresentable)
     refuse = on_unconvertible or on_unrepresentable
     for col in exact_int_targets(table, columns):
-        series = arrow_to_series(
+        if widened is not None and col in df and df[col].dtype == np.float64:
+            widened.add(col)
+        df[col] = arrow_to_series(
             table.column(col), on_unrepresentable=refuse, types_mapper=types_mapper, name=col
-        )
-        df[col] = series.array  # `.array` has no index: the assignment is positional
+        ).array  # `.array` has no index: the assignment is positional
     for col in exact_nested_int_targets(table):
         df[col] = exact_nested_cells(table.column(col), arrow_to_series, refuse, col)
     return df

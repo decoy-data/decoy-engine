@@ -56,12 +56,6 @@
     "decoy_engine/execution/_chunked_oracle.py::_oracle_preflight_admitted::open::0": {
       "reason": "vault OpaqueBox.open (decoy_engine._opaque), not a GCS Blob"
     },
-    "decoy_engine/execution/_exact_int_sources.py::exact_int_faker_sources::update::0": {
-      "reason": "set.update on a local set of names"
-    },
-    "decoy_engine/execution/_exact_int_sources.py::register_exact_int_sources::update::0": {
-      "reason": "dict.update on a plain dict"
-    },
     "decoy_engine/execution/_faker_degenerate_pin.py::_fk_child_columns::update::0": {
       "reason": "set.update on a local set of names"
     },

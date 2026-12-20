@@ -14,13 +14,14 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine.contracts.value_keyed import composite_member_names
 from decoy_engine.plan._errors import PlanCompileError
 
 
 def deterministic_namespace_completeness(config: dict[str, Any]) -> None:
     """Compile-check row 9. Raises on missing namespace + deterministic.
 
-    Walks the config tables; for each column with `deterministic: true`
+    Walks the config tables, skipping composite members; for each column with `deterministic: true`
     (or `allow_collisions: true`, the gap-closure item 2 alias that implies
     deterministic) and missing/empty `namespace`, raises
     `PlanCompileError(code='deterministic_namespace_missing')`.
@@ -30,8 +31,12 @@ def deterministic_namespace_completeness(config: dict[str, Any]) -> None:
         if not isinstance(table_entry, dict):
             continue
         table_name = table_entry.get("name", "?")
-        for col_entry in table_entry.get("columns", []) or []:
-            if not isinstance(col_entry, dict):
+        columns = table_entry.get("columns", []) or []
+        # A composite member draws under its group's binding, which the registry resolves, so the
+        # column writes no namespace of its own.
+        members = composite_member_names(columns)
+        for col_entry in columns:
+            if not isinstance(col_entry, dict) or col_entry.get("name") in members:
                 continue
             # `allow_collisions: true` (item 2) is a compile-time alias for
             # deterministic + reuse, so it carries the same namespace

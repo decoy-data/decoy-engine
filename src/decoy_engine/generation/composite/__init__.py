@@ -45,6 +45,7 @@ from decoy_engine.generation.composite._factory import (
     CompositeDescriptor,
     CompositeFactory,
 )
+from decoy_engine.generation.composite._frames import frame_members
 from decoy_engine.generation.composite._generator import (
     CompositeAdapter,
     CompositeGenerator,
@@ -92,5 +93,6 @@ __all__ = [
     "composite_person",
     "composite_provider",
     "composite_wiring_consistent",
+    "frame_members",
     "load_locality_table",
 ]

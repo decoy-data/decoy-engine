@@ -222,6 +222,78 @@ def _composite_allowed(target: Target, value: Any) -> bool:
     return _NAME.fullmatch(value) is not None
 
 
+# CP-person: the group AT-12 needs. `dob` is a delivered output, so it has its own domain.
+PERSON_MEMBERS = ("dob", "email", "first_name", "last_name")
+_ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _person_build(_tmp: Path) -> list[dict[str, Any]]:
+    # No namespace: the group takes the kind scope of its provider.
+    return [
+        {
+            "name": m,
+            "strategy": "faker",
+            "provider": "composite_person",
+            "coherent_with": [x for x in PERSON_MEMBERS if x != m],
+        }
+        for m in PERSON_MEMBERS
+    ]
+
+
+def _person_source(keys: Sequence[Any]) -> dict[str, pa.Array]:
+    base = _composite_source(keys)
+    days = [None if k is None else sum(map(ord, str(k))) % 5000 for k in keys]
+    dob = [None if d is None else dt.date(1970, 1, 1) + dt.timedelta(days=d) for d in days]
+    return {**base, "dob": pa.array(dob, type=pa.date32())}
+
+
+def _person_allowed(target: Target, value: Any) -> bool:
+    if target.column == "dob":
+        if isinstance(value, dt.datetime):
+            return False
+        return isinstance(value, dt.date) or (
+            isinstance(value, str) and _ISO_DATE.fullmatch(value) is not None
+        )
+    return _composite_allowed(target, value)
+
+
+def _person_case() -> Case:
+    return Case(
+        id="CP-person",
+        family="CP",
+        build=_person_build,
+        source=_person_source,
+        targets=tuple(Target(m) for m in PERSON_MEMBERS),
+        allowed=_person_allowed,
+        key_column="first_name",
+        extra={"own_tests": True},
+    )
+
+
+def _composite_int_source(keys: Sequence[Any]) -> dict[str, pa.Array]:
+    """A name-and-email group whose `last_name` member is a real Arrow integer column."""
+    return {
+        "first_name": pa.array([f"Fn{i}" for i in range(len(keys))]),
+        "email": pa.array([f"e{i}@src.invalid" for i in range(len(keys))]),
+        "last_name": pa.array(list(keys), type=pa.int64()),
+    }
+
+
+def _composite_int_case() -> Case:
+    """The neighbor cell of CP: an integer member beside a null in another row."""
+    return Case(
+        id="CP-int",
+        family="CP",
+        build=_composite_build,
+        source=_composite_int_source,
+        targets=tuple(Target(m) for m in MEMBERS),
+        allowed=_composite_allowed,
+        key_column="last_name",
+        types=("integer",),
+        extra={"neighbor": True, "neighbor_only": True},
+    )
+
+
 # --- code_set gen -------------------------------------------------------------------------------------
 
 CORPUS_CODES = [f"{c}{i:02d}" for c in "AB" for i in range(1, 7)]
@@ -398,8 +470,9 @@ CASES: dict[str, Case] = {
             targets=tuple(Target(m) for m in MEMBERS),
             allowed=_composite_allowed,
             key_column="first_name",
-            extra={"no_null": True},
         ),
+        _person_case(),
+        _composite_int_case(),
         _code_set_case("CG", preserve=False),
         _code_set_case("CG-preserve", preserve=True),
         Case(
@@ -469,8 +542,8 @@ def families(*names: str) -> list[Case]:
 def case_params(*families: str, only: tuple[str, ...] = ()) -> list[Any]:
     """pytest params for the cases of some families (all when none), or exactly the ids in `only`.
 
-    A neighbor-only case (a fixture that is only meaningful beside a null) is left out of the
-    generic tests, which put nulls in every fixture.
+    A neighbor-only case (a fixture that is only meaningful beside a null) and a case with its
+    own tests (`own_tests`, a specialized fixture) are left out of the generic tests.
     """
     import pytest
 
@@ -478,5 +551,7 @@ def case_params(*families: str, only: tuple[str, ...] = ()) -> list[Any]:
         pytest.param(c, id=c.id)
         for c in CASES.values()
         if (not families or c.family in families)
-        and (c.id in only if only else not c.extra.get("neighbor_only"))
+        and (
+            c.id in only if only else not (c.extra.get("neighbor_only") or c.extra.get("own_tests"))
+        )
     ]

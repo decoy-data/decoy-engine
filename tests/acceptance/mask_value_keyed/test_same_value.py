@@ -30,7 +30,9 @@ ALL = case_params()
 
 
 def case_objects() -> list[Case]:
-    return [c for c in CASES.values() if not c.extra.get("neighbor_only")]
+    return [
+        c for c in CASES.values() if not (c.extra.get("neighbor_only") or c.extra.get("own_tests"))
+    ]
 
 
 ROTATED_KEY = SecretKeyProvider(b"rotated-throwaway-secret-0123456789!", key_version="v2")
@@ -46,7 +48,7 @@ def _keys(case: Case) -> list[Any]:
 
 
 def _dense(case: Case) -> list[Any]:
-    return [k for k in _keys(case) if k is not None] if case.extra.get("no_null") else _keys(case)
+    return _keys(case)
 
 
 @pytest.mark.parametrize("case", ALL)

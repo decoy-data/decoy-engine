@@ -268,7 +268,6 @@ _PINNED_RUN_CALLS = frozenset(
         "converted.items",
         "frozenset",
         "key_error_rows.setdefault",
-        "lossless.for_table",
         "lossless_int_columns",
         "compile_work_order",
         "WorkOrderRun",
@@ -278,7 +277,6 @@ _PINNED_RUN_CALLS = frozenset(
         "apply_degenerate_faker_pin",
         "parent_cols.get",
         "parent_cols.setdefault",
-        "register_exact_int_sources",
         "require_mask_key",
         "row_error_records.extend",
         "run_chunk_ingest_guards",
@@ -287,8 +285,8 @@ _PINNED_RUN_CALLS = frozenset(
         "set",
         "sources.items",
         "time.perf_counter",
-        "to_pandas_fk_safe",
-        "positional_frame",
+        "ingest_tables",
+        "ctx.legacy_int_columns.get",
         "take_source_snapshots",
         "tuple",
         "use_collector",
@@ -726,9 +724,10 @@ def _custom(name: str, coherent: list[str], bundle_columns: list[str]) -> dict[s
     }
 
 
-def test_composite_reads_the_first_sorted_group_column_and_writes_the_rest() -> None:
+def test_composite_reads_every_group_column_and_writes_the_bundle() -> None:
+    # The group key is the whole source tuple, so every member is a read.
     access = column_access(_custom("b", ["a"], ["a", "b", "c"]), REG)
-    assert access.reads == {"a"}
+    assert access.reads == {"a", "b"}
     assert access.writes == {"a", "b", "c"}
     lone = column_access(
         {"name": "first_name", "strategy": "<composite>", "provider": "composite_name_email"},
@@ -738,9 +737,18 @@ def test_composite_reads_the_first_sorted_group_column_and_writes_the_rest() -> 
 
 
 def test_composite_writes_exclude_a_coherent_member_outside_the_bundle() -> None:
-    # `z` is group identity but not a bundle output, so the bundle never writes it.
+    # `z` is group identity but not a bundle output, so the bundle never writes it. It is read.
     access = column_access(_custom("a", ["b", "z"], ["a", "b"]), REG)
     assert access.writes == {"a", "b"}
+    assert access.reads == {"a", "b", "z"}
+
+
+def test_composite_with_unknown_writes_still_reads_the_whole_group() -> None:
+    entry = _custom("b", ["a"], ["a"])
+    entry["provider_config"]["bundle"] = "not a list"
+    access = column_access(entry, REG)
+    assert access.writes_unknown is True
+    assert access.reads == {"a", "b"}
 
 
 def test_a_registry_composite_without_a_declaration_has_unknown_writes(

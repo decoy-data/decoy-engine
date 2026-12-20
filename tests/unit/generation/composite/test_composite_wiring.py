@@ -205,3 +205,124 @@ class TestRow8CompositeWiring:
         with pytest.raises(PlanCompileError) as exc:
             composite_wiring_consistent(config, reg)
         assert exc.value.code == "composite_wiring_inconsistent"
+
+
+def _custom_group(
+    table: str, names: tuple[str, str], *, namespace: str | None = None
+) -> dict[str, Any]:
+    """A two-slot composite_custom table whose physical column names are `names`."""
+    bundle = [
+        {"column": names[0], "provider": "person_first_name"},
+        {"column": names[1], "provider": "person_last_name"},
+    ]
+    cols = [
+        {
+            "name": n,
+            "strategy": "faker",
+            "provider": "composite_custom",
+            "provider_config": {"bundle": bundle},
+            "coherent_with": [m for m in names if m != n],
+        }
+        for n in names
+    ]
+    if namespace is not None:
+        cols[0]["namespace"] = namespace
+    return {"name": table, "columns": cols}
+
+
+def _two_tables(**extra: Any) -> dict[str, Any]:
+    # `a`/`b` sort one way and `y`/`x` the other, so the group keys differ in lexical order.
+    return {
+        "tables": [_custom_group("t1", ("a", "b")), _custom_group("t2", ("y", "x"))],
+        **extra,
+    }
+
+
+class TestGroupNamespaceResolution:
+    """MASK-VALUE-KEYED S3 (plan 4.2): a whole-tuple binding, else the contract's kind scope."""
+
+    def test_an_unbound_group_takes_the_kind_scope_with_no_physical_name(self) -> None:
+        reg = build_namespace_registry(_two_tables(), _profile())
+        one = reg.for_column("t1", ("a", "b"))
+        two = reg.for_column("t2", ("x", "y"))
+        assert one == two
+        assert one is not None and one.startswith("kind/composite_custom/default/10000/")
+        assert not any(name in one for name in ("t1", "t2", "a__b"))
+
+    def test_a_fixed_provider_group_takes_its_provider_scope(self) -> None:
+        reg = build_namespace_registry(_name_email_config(), _profile())
+        assert (
+            reg.for_column("people", _NE_GROUP) == "kind/composite_name_email/default/10000/default"
+        )
+
+    def test_a_different_role_provider_gets_a_different_scope(self) -> None:
+        config = _two_tables()
+        for col in config["tables"][1]["columns"]:
+            col["provider_config"]["bundle"][1]["provider"] = "person_email"
+        reg = build_namespace_registry(config, _profile())
+        assert reg.for_column("t1", ("a", "b")) != reg.for_column("t2", ("x", "y"))
+
+    def test_a_declared_whole_tuple_binding_wins_over_the_default(self) -> None:
+        # Written out of sorted order: the registry matches the group by its members.
+        config = _two_tables(namespaces={"shared": {"declared_by": ["t1.b__a", "t2.y__x"]}})
+        reg = build_namespace_registry(config, _profile())
+        assert reg.for_column("t1", ("a", "b")) == "shared"
+        assert reg.for_column("t2", ("x", "y")) == "shared"
+        # The ordered binding the FK lookup uses stays under the order it was written in.
+        assert reg.for_column("t1", ("b", "a")) == "shared"
+
+    def test_a_relationship_binding_of_the_group_wins_over_the_default(self) -> None:
+        config = _two_tables(
+            relationships=[
+                {
+                    "parent": {"table": "t1", "columns": ["b", "a"]},
+                    "children": [{"table": "t2", "columns": ["y", "x"]}],
+                    "namespace": "rel_ns",
+                }
+            ]
+        )
+        reg = build_namespace_registry(config, _profile())
+        assert reg.for_column("t1", ("a", "b")) == "rel_ns"
+        assert reg.for_column("t2", ("x", "y")) == "rel_ns"
+
+    def test_an_agreed_written_member_namespace_opts_out_of_the_default(self) -> None:
+        config = _two_tables(namespaces={"mine": {"declared_by": ["t1.b__a"]}})
+        config["tables"][0]["columns"][1]["namespace"] = "mine"
+        reg = build_namespace_registry(config, _profile())
+        assert reg.for_column("t1", ("a", "b")) == "mine"
+        assert reg.for_column("t2", ("x", "y")).startswith("kind/")  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize("order", ["a__b", "b__a"])
+    def test_a_written_namespace_that_conflicts_with_a_binding_is_ambiguous(
+        self, order: str
+    ) -> None:
+        config = _two_tables(namespaces={"shared": {"declared_by": [f"t1.{order}"]}})
+        config["tables"][0]["columns"][0]["namespace"] = "mine"
+        with pytest.raises(PlanCompileError) as exc:
+            build_namespace_registry(config, _profile())
+        assert exc.value.code == "namespace_ambiguity"
+
+    def test_two_members_that_write_different_names_are_ambiguous(self) -> None:
+        config = _two_tables()
+        config["tables"][0]["columns"][0]["namespace"] = "one"
+        config["tables"][0]["columns"][1]["namespace"] = "two"
+        with pytest.raises(PlanCompileError) as exc:
+            build_namespace_registry(config, _profile())
+        assert exc.value.code == "namespace_ambiguity"
+
+    def test_a_member_only_a_peer_names_still_counts_its_written_namespace(self) -> None:
+        config = _two_tables()
+        config["tables"][0]["columns"][0]["namespace"] = "one"
+        # `b` lists no peer itself; `a` names it. Its own claim must still conflict.
+        config["tables"][0]["columns"][1].pop("coherent_with")
+        config["tables"][0]["columns"][1]["namespace"] = "two"
+        with pytest.raises(PlanCompileError) as exc:
+            build_namespace_registry(config, _profile())
+        assert exc.value.code == "namespace_ambiguity"
+
+    def test_composite_bindings_keeps_its_shape(self) -> None:
+        from decoy_engine.relationships import composite_bindings
+
+        bound, members = composite_bindings(_two_tables())
+        assert set(bound) == {("t1", ("a", "b")), ("t2", ("x", "y"))}
+        assert members == {("t1", "a"), ("t1", "b"), ("t2", "x"), ("t2", "y")}

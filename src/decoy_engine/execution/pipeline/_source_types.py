@@ -16,6 +16,7 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._exact_int_sources import project_legacy
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.exact_values import inexact_object_cells
@@ -229,6 +230,7 @@ def table_from_pandas_keeping_source_types(
     arrow_columns: Mapping[str, ExactColumn] | None = None,
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
+    legacy_columns: Collection[str] = (),
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -312,6 +314,7 @@ def table_from_pandas_keeping_source_types(
         raise _rows_changed(
             f"The frame index no longer matches the source row order ({n_rows} rows).",
         )
+    frame = project_legacy(frame, legacy_columns)
     dropped = {c for c in stored_index if c not in untouched and c not in given}
     names = [c for c in source.schema.names if c not in dropped]
     source_names = set(names)

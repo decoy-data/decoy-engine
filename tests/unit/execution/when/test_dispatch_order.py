@@ -138,12 +138,10 @@ def test_three_writers_share_one_order(tmp_path: Path) -> None:
 
 def test_faker_never_keys_from_a_stale_integer_source(tmp_path: Path) -> None:
     """14 (fail-closed part). A gated joint mask writes the nullable integer `n` as a secondary
-    output before a deterministic Faker column over `n`. The registered Arrow source of `n` is the
-    one from before the joint write, so Faker must not key from it: the column is not registered
-    after an earlier writer, and the job either keys from the written values or refuses."""
-    from decoy_engine.execution._exact_int_sources import exact_int_faker_sources
+    output before a deterministic Faker column over `n`. There is no second copy of `n` to go
+    stale: the frame holds it, so Faker keys from whatever the frame holds."""
+    from decoy_engine.execution._fk_keys import lossless_int_columns, to_pandas_fk_safe
     from decoy_engine.execution._runner import build_work_list
-    from decoy_engine.execution.work_order import resolve_operations
     from decoy_engine.relationships import RelationshipGraph
 
     ref = ws.reference(tmp_path / "r.parquet", city=["JC"], n=[7])
@@ -157,9 +155,12 @@ def test_faker_never_keys_from_a_stale_integer_source(tmp_path: Path) -> None:
     faker = ws.seed("faker", deterministic=True, namespace="nm", provider="random_int")
     seed_plan = ws.plan([("city", ws.joint(ref, ["city", "n"], when="k == 'a'")), ("n", faker)])
     nodes = list(build_work_list(seed_plan, ws.REG))
-    frame = source.to_pandas()
     graph = RelationshipGraph(edges=(), ordering=())
     ordered = sorted(nodes, key=lambda n: n.columns)  # city's joint mask first, then n
-    ops = resolve_operations(ordered, graph)
-    assert ("t", "n") not in exact_int_faker_sources("t", source, frame, ordered, ops)
-    assert ("t", "n") in exact_int_faker_sources("t", source, frame, [ordered[-1]], ops)
+    # The frame is the one copy: n ingests exact whatever writes it first. A gated write targets
+    # it, so it is exact as a `when_read` column and never a legacy (keyed-only) one.
+    lossless = lossless_int_columns(seed_plan, ws.REG, graph, ordered)
+    assert "n" in lossless.when_read["t"]
+    assert "n" in lossless.value_keyed["t"]
+    assert lossless.keyed_only("t", source) == set()
+    assert str(to_pandas_fk_safe(source, lossless.for_table("t", source))["n"].dtype) == "Int64"
