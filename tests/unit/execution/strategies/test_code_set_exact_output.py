@@ -60,7 +60,9 @@ def test_failed_rows_keep_their_exact_integers_beside_a_null(
     assert [v for v in col if not pd.isna(v)] == [v for v in cells if v is not None]
     assert col.isna().tolist() == [v is None for v in cells]
     assert str(col.dtype).lower() == dtype.lower()
-    assert [e.row_index for e in ctx.row_errors] == [i for i, v in enumerate(cells) if v is not None]
+    assert [e.row_index for e in ctx.row_errors] == [
+        i for i, v in enumerate(cells) if v is not None
+    ]
     assert all(e.reason.endswith("(code_set_chapter_absent)") for e in ctx.row_errors)
     public = repr(ctx.row_errors) + "".join(r.getMessage() for r in caplog.records)
     assert not any(str(v) in public for v in cells if v is not None)
