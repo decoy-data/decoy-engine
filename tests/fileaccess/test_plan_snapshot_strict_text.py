@@ -19,11 +19,13 @@ from pathlib import Path
 import pytest
 import yaml
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import compile_plan
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._serialize import plan_from_yaml, plan_to_yaml
 from decoy_engine.profile import Profile
+from tests._refusal_text import assert_summary_only
 from tests.fileaccess.support import RootRelative
 
 CANARY_PATH = "/tenant-a/private/SNAPSHOT-CANARY.json"
@@ -150,6 +152,6 @@ def test_unpinned_snapshot_reports_the_display_position(policy: RootRelative) ->
     with pytest.raises(PlanCompileError) as info:
         plan_from_yaml(_unpinned_reference("https://user:PRIVATEPW@host/x"), file_access=policy)
     path = "tables.t.generate_columns.<name>.snapshot_file"
-    message = "missing. The plan must include the referenced snapshot in its pinned snapshots"
-    assert str(info.value) == f"[statistical_snapshot_not_pinned] {path}: {message}"
-    assert (info.value.path, info.value.message) == (path, message)
+    assert_summary_only(info.value, reasons.plan.STATISTICAL_SNAPSHOT_NOT_PINNED)
+    assert info.value.path == path
+    assert "PRIVATEPW" not in str(info.value)

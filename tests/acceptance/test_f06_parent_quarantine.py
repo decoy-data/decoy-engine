@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.acceptance._f06_support import (
     INT64,
     PROTECTED_QUARANTINE,
@@ -109,14 +110,17 @@ def test_quarantined_parent_row_never_orphans_its_children(
     pytest.fail(f"{route}/{stage} published: parent rows={parents}, completeness unchecked")
 
 
-def test_auto_mode_refuses_before_any_read(tmp_path: Path) -> None:
+def test_auto_mode_refuses_before_any_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from decoy_engine import reasons
     from decoy_engine.execution._errors import DeclaredCastRouteError
 
+    built = record_calls(monkeypatch, DeclaredCastRouteError, "__init__")
     cfg, sources = _config(tmp_path, "format")
     with pytest.raises(DeclaredCastRouteError) as info:
         run(cfg, sources, quarantine_runtime=_runtime(tmp_path / "q"))
-    assert str(info.value.code) == "declared_cast_route_unsupported"
-    assert "post_mask_parent_row_quarantine" in str(info.value)
+    assert_summary_only(info.value, reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED)
+    # The capability is the raise site's argument; the public text is the summary alone.
+    assert "post_mask_parent_row_quarantine" in ctor_args_of(built, info.value)["message"]
 
 
 def test_format_quarantine_on_a_child_only_table_stays_admitted(tmp_path: Path) -> None:

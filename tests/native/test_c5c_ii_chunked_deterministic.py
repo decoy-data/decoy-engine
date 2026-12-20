@@ -17,12 +17,14 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked
+from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.execution._chunked_input import fixed_schema_chunks_from_resident
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._faker_degenerate_pin import pin_degenerate_to_string
 from decoy_engine.execution.native import _chunked_entry
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     FORCE,
     Run,
@@ -258,7 +260,7 @@ def test_3_nullable_extension_metadata_declines_on_the_chunked_route() -> None:
 # resolves the pin-eligible pools eagerly on both legs and fails closed before any write.
 # ---------------------------------------------------------------------------
 
-DET_POOL_CODE = "chunked_faker_deterministic_pool_not_string"
+DET_POOL_CODE = reasons.runtime.CHUNKED_FAKER_DETERMINISTIC_POOL_NOT_STRING
 _INT_SOURCE = int_table(pa.int64(), pa.array([1, 2, 3, 4, 5, 6], pa.int64()))
 
 
@@ -290,16 +292,21 @@ def _int_override() -> Any:
     )
 
 
-def _assert_det_pool_error(exc: BaseException) -> None:
-    assert getattr(exc, "code", None) == DET_POOL_CODE, exc
-    message = str(exc)
-    assert "f" in message and "person_first_name" in message
+def _assert_det_pool_error(exc: BaseException, built: list[dict[str, Any]]) -> None:
+    assert_summary_only(exc, DET_POOL_CODE)
+    # The public text is the summary alone; the column and its provider are what the raise site
+    # handed to the real constructor.
+    site = ctor_args_of(built, exc)["message"]
+    assert "'f'" in site and "person_first_name" in site
 
 
-def _run_int_override(chunks: Any, columns: list[dict[str, Any]] | None = None) -> BaseException:
+def _run_int_override(
+    chunks: Any, monkeypatch: pytest.MonkeyPatch, columns: list[dict[str, Any]] | None = None
+) -> tuple[BaseException, list[dict[str, Any]]]:
+    built = record_calls(monkeypatch, ExecutionError, "__init__")
     cols = columns if columns is not None else [faker_col("f"), passthrough("p")]
     writes: list[Any] = []
-    with pytest.raises(Exception) as info:
+    with pytest.raises(ExecutionError) as info:
         # Consume chunk-by-chunk: a chunk yielded BEFORE the guard raises would be captured here,
         # so the "no write" assertion actually tests fail-before-output, not just the final list.
         for chunk in run_mask_chunked(
@@ -312,26 +319,30 @@ def _run_int_override(chunks: Any, columns: list[dict[str, Any]] | None = None) 
         ):
             writes.append(chunk)
     assert not writes, "no chunk may be written before the guard fails closed"
-    return info.value
+    return info.value, built
 
 
-def test_det_override_trusted_producer_fails_closed() -> None:
+def test_det_override_trusted_producer_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     # The admit path (a trusted resident-slice producer) must fail closed, not stringify.
-    _assert_det_pool_error(_run_int_override(fixed_schema_chunks_from_resident(_INT_SOURCE, 2)))
+    _assert_det_pool_error(
+        *_run_int_override(fixed_schema_chunks_from_resident(_INT_SOURCE, 2), monkeypatch)
+    )
 
 
-def test_det_override_ordinary_iterable_fails_closed() -> None:
+def test_det_override_ordinary_iterable_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     # The pin set is config-derived, so an ordinary list (which would otherwise decline to the
     # oracle) still reaches the guard and fails closed rather than silently stringifying.
-    _assert_det_pool_error(_run_int_override(split(_INT_SOURCE, 2)))
+    _assert_det_pool_error(*_run_int_override(split(_INT_SOURCE, 2), monkeypatch))
 
 
-def test_det_override_fails_closed_even_when_a_sibling_downgrades_the_table() -> None:
+def test_det_override_fails_closed_even_when_a_sibling_downgrades_the_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # A force-oracle sibling would downgrade the whole table, and a trusted producer is the admit
     # path; the guard still fails closed before that path is taken, writing nothing.
     producer = fixed_schema_chunks_from_resident(with_force(_INT_SOURCE), 3)
     cols = [faker_col("f"), passthrough("p"), force_oracle(FORCE)]
-    _assert_det_pool_error(_run_int_override(producer, cols))
+    _assert_det_pool_error(*_run_int_override(producer, monkeypatch, cols))
 
 
 # ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_profile import first_chunk_profile
@@ -27,6 +28,7 @@ from decoy_engine.plan import compile_plan
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import chunked_entry_kwargs
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     run_one,
 )
@@ -405,13 +407,14 @@ def test_a_blank_when_does_not_trigger_the_when_rejection() -> None:
 # refused (it used to run chunked under DUP-DEFECTS A15 AT-E3-2); a `string` source still runs.
 @pytest.mark.parametrize("entry", ["run_mask_chunked", "run_mask_pipeline_chunked"])
 def test_e3_large_string_when_is_refused_value_free_and_the_string_source_runs(
-    entry: str, tmp_path: Any
+    entry: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from decoy_engine import run_mask_chunked as _mc
     from decoy_engine import run_mask_pipeline_chunked as _mpc
     from decoy_engine.execution._errors import ExecutionError
     from tests.native.test_chunked_entry_values_schema import _full_frame
 
+    built = record_calls(monkeypatch, ExecutionError, "__init__")
     run = _mc if entry == "run_mask_chunked" else _mpc
     when = {"when": "keep == 'A'"}
     cfg = make_config([{**_nd(), **when}, passthrough("keep")])
@@ -439,11 +442,14 @@ def test_e3_large_string_when_is_refused_value_free_and_the_string_source_runs(
 
     with pytest.raises(ExecutionError) as caught:
         go(pa.large_string())
-    assert caught.value.code == "gated_string_output_on_numeric_unsupported"
-    message = str(caught.value)
-    assert "large_string" in message
-    for value in ("'a'", "'b'", "'c'", "'A'", "'B'"):
-        assert value not in message.replace("'categorical'", "")
+    assert_summary_only(caught.value, reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED)
+    # The public text is the summary alone; the type that was refused is what the raise site gave
+    # the real constructor, and neither text holds a source value.
+    site = ctor_args_of(built, caught.value)["message"]
+    assert "large_string" in site
+    for message in (str(caught.value), site):
+        for value in ("'a'", "'b'", "'c'", "'A'", "'B'"):
+            assert value not in message.replace("'categorical'", "")
     got = go(pa.string())
     whole = _full_frame(cfg, pa.concat_tables(split(_src(pa.string()), 2)), tmp_path)
     merged = pa.concat_tables(got)

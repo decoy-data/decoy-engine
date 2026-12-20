@@ -16,13 +16,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter, run_pipeline
 from decoy_engine.execution.native._chunked_schema_rule import _safe_cast
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
 from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.plan._errors import PlanCompileError
 from tests._declared_schema import declare_rest, declared_schema
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests._routing_overrides import override_routing
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
@@ -708,17 +709,23 @@ def test_e4_date32_outside_the_calendar_is_refused_on_both_apis() -> None:
     assert pa.concat_tables(got).column("p").equals(pa.chunked_array([pa.array(edge, pa.date32())]))
 
 
-def test_e9_safe_cast_message_holds_no_value_and_no_exception_context() -> None:
+def test_e9_safe_cast_message_holds_no_value_and_no_exception_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = record_calls(monkeypatch, ExecutionError, "__init__")
     marker = "MARKER-7f3a9c"
     column = pa.chunked_array([pa.array(["1", marker], pa.string())])
     with pytest.raises(ExecutionError) as caught:
         _safe_cast(column, pa.int64(), table=TABLE, name="c", chunk_index=3)
     exc = caught.value
-    assert exc.code == "chunked_schema_mismatch"
+    assert_summary_only(exc, reasons.runtime.CHUNKED_SCHEMA_MISMATCH)
     assert marker not in str(exc)
-    text = str(exc)
-    assert TABLE in text and "chunk 3" in text and "'c'" in text
-    assert "string" in text and "int64" in text
+    # The public text is the summary alone; the table, chunk, column and the two types are what
+    # the raise site handed to the real constructor, and that text holds no value either.
+    site = ctor_args_of(built, exc)["message"]
+    assert marker not in site
+    assert TABLE in site and "chunk 3" in site and "'c'" in site
+    assert "string" in site and "int64" in site
     assert exc.__cause__ is None and exc.__context__ is None
 
 

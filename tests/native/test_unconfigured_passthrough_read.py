@@ -12,14 +12,15 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
-from decoy_engine.execution._chunked_carry import plan_carry, read_set
+from decoy_engine.execution._chunked_carry import CarryPlan, plan_carry, read_set
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.io import SourceDateUnrepresentableError
 from decoy_engine.plan import compile_plan
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS, declared_schema
+from tests._refusal_text import assert_summary_only, record_calls
 from tests.native._b8_support import (
     assert_same_as_oracle,
     run_mask_chunked_below_gate,
@@ -55,7 +56,7 @@ def _whole_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     force_whole_oracle(monkeypatch)
 
 
-CODE = "chunked_passthrough_value_unrepresentable"
+CODE = reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
 _T64 = BY_NAME["time64ns_unaligned"]
 _S = pa.array(["a", "b", "c"])
 _WARN = UNDECLARED_ON_PURPOSE_SETTINGS
@@ -177,6 +178,7 @@ def _read_chunks(name: str) -> list[pa.Table]:
 def test_genuine_reader_keeps_its_route_listing_and_coded_error(
     case: str, configured: bool, forced: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    diagnosed = record_calls(monkeypatch, CarryPlan, "_raise_if_read")
     columns, name, reason = _reader_cases()[case]
     columns = [*columns, *([passthrough(name)] if configured else [])]
     chunks = _read_chunks(name)
@@ -205,8 +207,11 @@ def test_genuine_reader_keeps_its_route_listing_and_coded_error(
     assert first.num_rows == 3
     with pytest.raises(ExecutionError) as info:
         next(gen)
-    assert info.value.code == CODE
-    assert "chunk 1" in info.value.message and repr(name) in info.value.message
+    assert_summary_only(info.value, CODE)
+    assert info.value.column == name
+    # The raising call is the last one: it names the table, the column and the second chunk.
+    raised = diagnosed[-1]
+    assert (raised["table"], raised["name"], raised["chunk_index"]) == (TABLE, name, 1)
     assert len(sink) == 1
     assert sink[0].quality_metrics["chunked_route"]["pandas_read_passthrough"] == [name]
 
@@ -265,6 +270,7 @@ def test_sibling_reading_strategy_keeps_its_listing_and_coded_error(
 ) -> None:
     # A sibling reference must name a configured column (the plan compiler checks it), so
     # only the configured passthrough form exists here.
+    diagnosed = record_calls(monkeypatch, CarryPlan, "_raise_if_read")
     columns, ref, shape, good = _sibling_case(kind)
     columns = [passthrough(ref), *columns]
     config = make_config(columns, global_settings=_WARN)
@@ -293,8 +299,10 @@ def test_sibling_reading_strategy_keeps_its_listing_and_coded_error(
     assert first.drop_columns(["h"] if forced else []).to_pydict() == expected[0].to_pydict()
     with pytest.raises(ExecutionError) as info:
         next(gen)
-    assert info.value.code == CODE
-    assert repr(ref) in info.value.message and "chunk 1" in info.value.message
+    assert_summary_only(info.value, CODE)
+    assert info.value.column == ref
+    raised = diagnosed[-1]
+    assert (raised["table"], raised["name"], raised["chunk_index"]) == (TABLE, ref, 1)
     assert len(sink) == 1
     assert sink[0].quality_metrics["chunked_route"]["pandas_read_passthrough"] == [ref]
 

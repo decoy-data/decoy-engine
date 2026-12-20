@@ -34,6 +34,7 @@ import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._types import Relationship
 from decoy_engine.relationships._graph import (
@@ -42,6 +43,7 @@ from decoy_engine.relationships._graph import (
     check_orphan_fk_policy_completeness,
 )
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 
 # Match the existing property suite's audit profile: more examples than the
 # 100-example default, no deadline (graph builds are cheap but Hypothesis
@@ -254,17 +256,15 @@ def test_multi_parent_conflicting_policy_is_rejected() -> None:
     }
     with pytest.raises(PlanCompileError) as ei:
         _build(rels, lookup)
-    assert ei.value.code == "orphan_policy_conflict"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_POLICY_CONFLICT)
     # The refusal is value-free: `path` names the offending child tuple and
-    # the rendered error carries the reason code, never either policy.
+    # the text is the code's summary, never either policy.
     assert ei.value.path == "relationships[c.('pid',)]"
-    assert str(ei.value).startswith("[orphan_policy_conflict] relationships[c.('pid',)]:")
-    assert ei.value.message.startswith("Orphan policy conflict.")
     for token in ("fail", "preserve"):
         assert token not in str(ei.value)
 
 
-def test_cycle_error_reports_exact_cycle_participants() -> None:
+def test_cycle_error_reports_exact_cycle_participants(monkeypatch: pytest.MonkeyPatch) -> None:
     """`fk_cycle`'s reported node list is the actual cycle membership, not
     every node with nonzero indegree or only nodes with indegree > 1: an
     isolated upstream node (X, indegree 0 after Kahn drains it) must NOT be
@@ -281,16 +281,20 @@ def test_cycle_error_reports_exact_cycle_participants() -> None:
         ("A", ("id",), "B", ("id",)): OrphanPolicy.PRESERVE,
         ("B", ("id",), "A", ("id",)): OrphanPolicy.PRESERVE,
     }
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     with pytest.raises(PlanCompileError) as ei:
         _build(rels, lookup)
-    assert ei.value.code == "fk_cycle"
+    assert_summary_only(ei.value, reasons.plan.FK_CYCLE)
     assert ei.value.path == "relationships"
+    # The participant list is built at the raise site and dropped from the public text, so read
+    # it from the arguments the site passed to the real constructor.
+    message = ctor_args_of(built, ei.value)["message"]
     # X drains to indegree 0 during Kahn's algorithm and is not part of any
     # cycle; A and B both end at indegree 1 and are the actual cycle.
-    assert "X" not in ei.value.message
-    assert "2 nodes" in ei.value.message
-    assert "[('A', ('id',)), ('B', ('id',))]" in ei.value.message
-    assert "deterministic mask order" in ei.value.message
+    assert "X" not in message
+    assert "2 nodes" in message
+    assert "[('A', ('id',)), ('B', ('id',))]" in message
+    assert "deterministic mask order" in message
 
 
 # --------------------------------------------------------------------------
@@ -329,7 +333,7 @@ def test_completeness_roundtrip_composes_with_build(data) -> None:
     _build(rels, resolved)
 
 
-def test_missing_policy_field_is_rejected() -> None:
+def test_missing_policy_field_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     rels = (Relationship("p", ("id",), "c", ("pid",), namespace="ns"),)
     config = {
         "relationships": [
@@ -339,12 +343,14 @@ def test_missing_policy_field_is_rejected() -> None:
             }
         ]
     }
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     with pytest.raises(PlanCompileError) as ei:
         check_orphan_fk_policy_completeness(config, rels)
-    assert ei.value.code == "orphan_fk_policy_missing"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_FK_POLICY_MISSING)
     assert ei.value.path == "relationships[0]"
-    assert "p.['id']" in ei.value.message
-    assert "does not declare an orphan_policy" in ei.value.message
+    message = ctor_args_of(built, ei.value)["message"]
+    assert "p.['id']" in message
+    assert "does not declare an orphan_policy" in message
 
 
 def test_invalid_policy_value_is_rejected() -> None:
@@ -352,26 +358,26 @@ def test_invalid_policy_value_is_rejected() -> None:
     config = _config_for(rels, {("p", ("id",), "c", ("pid",)): "sometimes"})
     with pytest.raises(PlanCompileError) as ei:
         check_orphan_fk_policy_completeness(config, rels)
-    assert ei.value.code == "orphan_fk_policy_invalid"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_FK_POLICY_INVALID)
+    # The refusal names the field, not the declared value: the error carries
+    # the `orphan_policy` field path and the code's summary.
     assert ei.value.path == "relationships[0].orphan_policy"
-    # The refusal names the field, not the declared value: the rendered error
-    # carries the reason code and the `orphan_policy` field path.
-    assert str(ei.value).startswith("[orphan_fk_policy_invalid] relationships[0].orphan_policy:")
-    assert ei.value.message.startswith("Orphan FK policy invalid.")
     assert "sometimes" not in str(ei.value)
 
 
-def test_relationship_absent_from_config_is_rejected() -> None:
+def test_relationship_absent_from_config_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     rels = (Relationship("p", ("id",), "c", ("pid",), namespace="ns"),)
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     with pytest.raises(PlanCompileError) as ei:
         check_orphan_fk_policy_completeness({"relationships": []}, rels)
-    assert ei.value.code == "orphan_fk_policy_missing"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_FK_POLICY_MISSING)
     assert ei.value.path == "relationships[p.('id',)->c.('pid',)]"
-    assert "p.('id',) -> c.('pid',)" in ei.value.message
-    assert "'preserve', 'remap', 'warn', 'fail'" in ei.value.message
+    message = ctor_args_of(built, ei.value)["message"]
+    assert "p.('id',) -> c.('pid',)" in message
+    assert "'preserve', 'remap', 'warn', 'fail'" in message
 
 
-def test_duplicate_conflicting_policy_is_rejected() -> None:
+def test_duplicate_conflicting_policy_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     """Same (parent, child) declared twice with DIFFERENT policies: a silent
     last-wins overwrite used to hide the conflict (QA-8 F3)."""
     rels = (Relationship("p", ("id",), "c", ("pid",), namespace="ns"),)
@@ -389,30 +395,31 @@ def test_duplicate_conflicting_policy_is_rejected() -> None:
             },
         ]
     }
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     with pytest.raises(PlanCompileError) as ei:
         check_orphan_fk_policy_completeness(config, rels)
-    assert ei.value.code == "orphan_fk_policy_duplicate"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_FK_POLICY_DUPLICATE)
     assert ei.value.path == "relationships[1]"
-    # The refusal names both ends and the reason code, neither policy.
-    assert "Parent p.id, child c.pid." in ei.value.message
-    assert str(ei.value).startswith("[orphan_fk_policy_duplicate] relationships[1]:")
-    assert ei.value.message.startswith("Orphan FK policy duplicate.")
+    # The raise site names both ends and neither policy; the public text is the summary alone.
+    assert "Parent p.id, child c.pid." in ctor_args_of(built, ei.value)["message"]
     for token in ("fail", "preserve"):
         assert token not in str(ei.value)
 
 
-def test_build_raises_on_lookup_key_missing() -> None:
+def test_build_raises_on_lookup_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wiring-bug guard: `build_relationship_graph` called with a
     relationship absent from the orphan-policy lookup (i.e.
     `check_orphan_fk_policy_completeness` was not run first) fails loudly
     rather than emitting an edge with no policy."""
     rels = (Relationship("p", ("id",), "c", ("pid",), namespace="ns"),)
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     with pytest.raises(PlanCompileError) as ei:
         _build(rels, {})  # empty lookup: the key is missing
-    assert ei.value.code == "orphan_fk_policy_missing"
+    assert_summary_only(ei.value, reasons.plan.ORPHAN_FK_POLICY_MISSING)
     assert ei.value.path == "relationships[p.('id',)->c.('pid',)]"
-    assert "p.('id',) -> c.('pid',) has no orphan_policy" in ei.value.message
-    assert "check_orphan_fk_policy_completeness must run" in ei.value.message
+    message = ctor_args_of(built, ei.value)["message"]
+    assert "p.('id',) -> c.('pid',) has no orphan_policy" in message
+    assert "check_orphan_fk_policy_completeness must run" in message
 
 
 @pytest.mark.parametrize(

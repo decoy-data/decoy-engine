@@ -146,6 +146,11 @@ _PINNED_DISPATCH_CALLS = frozenset(
         # HANDLER-ROW-COUNT: compares the row index of the composite output with its input;
         # it reads no column values, so it is not a new column-access surface.
         "require_same_rows",
+        # F31: the refusal text of a node names its table and columns through these two helpers
+        # (`message=` of the `ExecutionError` calls above, dropped from the public text); they
+        # format names and read no column values, so they are not a column-access surface.
+        "name_repr",
+        "names_text",
     }
 )
 _PINNED_NODE_KINDS = frozenset({"scalar", "composite", "composite_fk_group"})

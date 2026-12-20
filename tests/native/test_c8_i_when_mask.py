@@ -18,12 +18,15 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import reasons
+from decoy_engine.execution._chunked_carry import CarryPlan
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask
 from decoy_engine.expressions._when_parser import parse_when, when_column_refs
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._refusal_text import assert_summary_only, record_calls
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._c8_i_support import (
     identifiers,
@@ -31,7 +34,7 @@ from tests.native._c8_i_support import (
     run_native,
     run_oracle_leg,
 )
-from tests.native._chunked_entry_support import make_config, passthrough, redact
+from tests.native._chunked_entry_support import TABLE, make_config, passthrough, redact
 from tests.native._rev9_support import BY_NAME
 
 _N = 7
@@ -184,7 +187,7 @@ def test_a_drifting_stream_masks_each_chunk_like_the_chunked_oracle_leg(
 # ---------------------------------------------------------------------------
 
 _T64 = BY_NAME["time64ns_unaligned"]
-_CODE = "chunked_passthrough_value_unrepresentable"
+_CODE = reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
 
 
 def _drain(gen: Any) -> tuple[list[pa.Table], BaseException | None]:
@@ -204,7 +207,7 @@ def _t64_stream() -> list[pa.Table]:
 
 def _leg_error(config: dict[str, Any], chunks: list[pa.Table], *, forced: bool, mp: Any) -> Any:
     from tests.native._c8_i_support import companion_missing
-    from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, hash_col, key_provider
+    from tests.native._chunked_entry_support import ENGINE_VERSION, hash_col, key_provider
 
     if forced:
         config = make_config(
@@ -234,12 +237,19 @@ def test_a_conversion_error_in_a_referenced_column_matches_the_oracle_leg(
         [{**redact("s"), "when": "t != 1"}], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
     )
     chunks = _t64_stream()
+    diagnosed = record_calls(monkeypatch, CarryPlan, "_raise_if_read")
     native_out, native_exc = _leg_error(config, chunks, forced=False, mp=monkeypatch)
+    native_site = diagnosed[-1]
     oracle_out, oracle_exc = _leg_error(config, chunks, forced=True, mp=monkeypatch)
-    for exc in (native_exc, oracle_exc):
-        assert isinstance(exc, ExecutionError) and exc.code == _CODE, repr(exc)
+    oracle_site = diagnosed[-1]
+    assert native_site is not oracle_site  # each leg made its own raising call
+    for exc, site in ((native_exc, native_site), (oracle_exc, oracle_site)):
+        assert isinstance(exc, ExecutionError), repr(exc)
+        assert_summary_only(exc, _CODE)
+        assert exc.column == "t"
         assert exc.__cause__ is not None
-        assert "'t'" in exc.message and "chunk 1" in exc.message
+        # The text is the summary alone; the raising call names the table, column and chunk.
+        assert (site["table"], site["name"], site["chunk_index"]) == (TABLE, "t", 1)
     assert native_exc is not None and oracle_exc is not None
     assert native_exc.message == oracle_exc.message
     assert type(native_exc.__cause__) is type(oracle_exc.__cause__)
