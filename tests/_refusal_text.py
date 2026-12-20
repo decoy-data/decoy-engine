@@ -29,14 +29,12 @@ def assert_summary_only(exc: BaseException, code: ReasonCode | str) -> None:
     assert isinstance(got, ReasonCode), type(got)
     if isinstance(code, ReasonCode):
         assert got.namespace == code.namespace, (got.namespace, code.namespace)
-    assert str(exc) == summary_text(got), str(exc)
-    # `.message` is read apart from `str(exc)`, so a leak through it alone must fail here too.
-    if hasattr(exc, "message"):
-        assert exc.message == str(exc), exc.message
+    assert_summary_text(exc)
 
 
 def assert_summary_text(exc: BaseException) -> None:
-    """The text of ``exc`` (and its ``.message``) is exactly the summary of its resolved code."""
+    """The text of ``exc`` (and its ``.message``, read apart from ``str``) is exactly the summary
+    of its resolved code."""
     code = getattr(exc, "code", None)
     assert isinstance(code, ReasonCode), (type(code), code)
     assert str(exc) == summary_text(code), str(exc)
