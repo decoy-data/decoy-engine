@@ -16,11 +16,13 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline import _source_types as source_types
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ExactOutputs, ProvenType
 from decoy_engine.internal.exact_values import _typed
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution.exact_values._n8_types import ELIGIBLE, INELIGIBLE
 from tests.unit.execution.test_gated_string_on_numeric import _run_two
 from tests.unit.execution.work_order.test_exact_outputs import op
@@ -304,8 +306,7 @@ def test_n8_a_field_only_entry_is_row_checked_against_the_frame() -> None:
         table_from_pandas_keeping_source_types(
             frame, _SOURCE, set(), arrow_columns={"c": ProvenType(pa.field("c", _PROOF.type))}
         )
-    assert exc.value.code == "output_assembly_rows_changed"
-    assert "2 rows" in str(exc.value) and "3" in str(exc.value)
+    assert_summary_only(exc.value, reasons.runtime.OUTPUT_ASSEMBLY_ROWS_CHANGED)
 
 
 def test_n8_a_field_only_entry_collides_with_the_python_half() -> None:
