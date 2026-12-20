@@ -60,14 +60,10 @@ from decoy_engine.relationships import (
     check_orphan_fk_policy_completeness,
 )
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 
 _ENGINE = "test-fk-opt1"
 _REGISTRY = get_default_registry()
-
-
-def _is_catalog_summary(err: PlanCompileError) -> bool:
-    """The refusal text is the registered summary of its code, with no config detail added."""
-    return err.message == reasons.get(err.code.namespace, err.code).summary
 
 
 # ---------------------------------------------------------------------------
@@ -497,7 +493,7 @@ class TestFailClosedRejections:
             check_chunked_compatibility(config, table="orders", registry=get_default_registry())
         assert exc.value.code == "chunked_fk_child_config_mismatch"
         # The refusal text is the catalog summary: no config value rides in it.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_CHILD_CONFIG_MISMATCH)
 
     def test_child_provider_config_matching_is_admitted(self) -> None:
         """Same strategy name AND identical provider_config is admitted."""
@@ -769,7 +765,7 @@ class TestParentColumnNamespaceIsAuthoritative:
             f"Expected chunked_fk_parent_namespace_mismatch, got {exc.value.code!r}"
         )
         # The namespaces rode in the old prose; the text is now the catalog summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_PARENT_NAMESPACE_MISMATCH)
         assert "A_parent" not in exc.value.message and "B_rel" not in exc.value.message
 
     def test_parent_ns_differs_from_rel_ns_gate_prevents_divergent_output(self) -> None:
@@ -815,7 +811,7 @@ class TestParentColumnNamespaceIsAuthoritative:
             f"Gate must fire before any chunks are consumed; {tracker.consumed} were pulled"
         )
         # The namespaces rode in the old prose; the text is now the catalog summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_PARENT_NAMESPACE_MISMATCH)
 
     def test_parent_ns_none_with_rel_ns_rejected(self) -> None:
         """MINOR defect: parent column declares no namespace but edge has one.

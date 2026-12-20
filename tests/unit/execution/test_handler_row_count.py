@@ -25,15 +25,11 @@ from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution import _c8_iii_c_support as sup
 from tests.unit.execution import _multi_table_support as mt
 
-_CODE = "handler_row_count_changed"
-
-
-def _is_catalog_summary(err: ExecutionError) -> bool:
-    """The refusal text is the registered summary of its code, with no column or count in it."""
-    return str(err) == reasons.get("runtime", err.code).summary
+_CODE = reasons.runtime.HANDLER_ROW_COUNT_CHANGED
 
 
 _Mutate = Callable[[pd.DataFrame], pd.DataFrame]
@@ -132,7 +128,7 @@ class TestChangedRowsRefused:
             _run(tmp_path, _BAD[kind], None)
         assert exc.value.code == _CODE
         # The column and strategy rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, _CODE)
         assert "secret" not in str(exc.value)
 
     def test_when_gated_path(self, tmp_path: Path, kind: str) -> None:
@@ -222,7 +218,7 @@ class TestCompositeRoute:
             _composite_run(tmp_path, _BAD[kind])
         assert exc.value.code == _CODE
         # The table name rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, _CODE)
 
 
 class _EchoHandler:
@@ -265,7 +261,7 @@ class TestHelper:
             require_same_rows(before, pd.DataFrame({"c": ["a"]}), column="c", strategy="s")
         assert exc.value.code == _CODE
         # The counts rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, _CODE)
 
     def test_same_count_other_labels_named_as_index_change(self) -> None:
         before = pd.RangeIndex(2)
@@ -274,4 +270,4 @@ class TestHelper:
             require_same_rows(before, after, column="c", strategy="s")
         assert exc.value.code == _CODE
         # The index-change wording rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, _CODE)

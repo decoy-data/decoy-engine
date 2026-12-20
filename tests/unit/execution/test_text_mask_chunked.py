@@ -72,13 +72,9 @@ from decoy_engine.plan import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 
 _ENGINE_VERSION = "p4-slice3-text-mask-test"
-
-
-def _is_catalog_summary(err: PlanCompileError) -> bool:
-    """The refusal text is the registered summary of its code, with no column detail added."""
-    return err.message == reasons.get(err.code.namespace, err.code).summary
 
 
 _LOW_THRESHOLD = 10
@@ -851,7 +847,7 @@ class TestWhenRejection:
         assert exc.value.path == "tables.records.columns"
         # The offending column and the "why" fragments rode in the old prose; the path field
         # carries the table and the text is now the catalog summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_WHEN_NOT_SUPPORTED)
 
     def test_two_offending_columns_both_named_and_comma_joined(self, tmp_path) -> None:
         """Pins the exact `', '.join(...)` separator and that BOTH offending
@@ -878,7 +874,7 @@ class TestWhenRejection:
         assert exc.value.code == "chunked_text_mask_when_not_supported"
         assert exc.value.path == "tables.records.columns"
         # Both column names rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_WHEN_NOT_SUPPORTED)
 
     def test_column_missing_name_key_falls_back_to_placeholder(self, tmp_path) -> None:
         """A malformed column entry with no `name` key must not crash the
@@ -900,7 +896,7 @@ class TestWhenRejection:
         assert exc.value.code == "chunked_text_mask_when_not_supported"
         assert exc.value.path == "tables.records.columns"
         # The "?" placeholder rode in the old prose; the text is now the summary alone.
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_WHEN_NOT_SUPPORTED)
 
     def test_reject_text_mask_when_direct_unit_raises_on_when(self, tmp_path) -> None:
         cfg = _when_bearing_text_mask_cfg(tmp_path)
@@ -966,7 +962,7 @@ class TestSourceDtypeGate:
                 )
             )
         assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_SOURCE_DTYPE_UNSUPPORTED)
 
     def test_manual_entry_raises_on_later_chunk_dtype_drift(self, tmp_path) -> None:
         # A caller feeding a STRING first chunk (passes admission) then a
@@ -1092,7 +1088,7 @@ class TestSourceDtypeGate:
             )
         assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
         assert exc.value.path == "tables.records.columns"  # pins the coded path field
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_SOURCE_DTYPE_UNSUPPORTED)
 
     def test_reject_wrapper_two_offending_columns_comma_joined(self, tmp_path) -> None:
         # Two non-string text_mask columns -> both named, comma-joined (pins the
@@ -1116,7 +1112,7 @@ class TestSourceDtypeGate:
             )
         assert exc.value.code == "chunked_text_mask_source_dtype_unsupported"
         assert exc.value.path == "tables.records.columns"
-        assert _is_catalog_summary(exc.value)
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_TEXT_MASK_SOURCE_DTYPE_UNSUPPORTED)
 
     def test_registry_is_load_bearing_with_a_provider_backed_sibling(self, tmp_path) -> None:
         # A text_mask column beside a provider-backed faker column: build_work_list

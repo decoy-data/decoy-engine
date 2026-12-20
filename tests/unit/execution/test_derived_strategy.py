@@ -123,11 +123,22 @@ class TestDerivedAdapterIntegration:
         )
         assert out["b"] == [18.0, 16.0]
 
-    def test_eval_error_names_the_column_and_row_index(self) -> None:
+    def test_eval_error_names_the_column_and_row_index(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # apply_derived's error message names the column + row index for the
         # operator; the handler must forward the real column= and row_index=, not
         # None. A divide-by-zero on the second row (index 1) must surface both.
-        import pytest
+        from decoy_engine.execution._strategies import _derived
+
+        forwarded: list[tuple[Any, Any]] = []
+        real_apply = _derived.apply_derived
+
+        def recording_apply(config: Any, row_ctx: Any, **kwargs: Any) -> Any:
+            forwarded.append((kwargs.get("column"), kwargs.get("row_index")))
+            return real_apply(config, row_ctx, **kwargs)
+
+        monkeypatch.setattr(_derived, "apply_derived", recording_apply)
 
         # error at row 3 (index-distinctive); expression has no "3" so the row
         # index can only appear if it is forwarded (not None).
@@ -143,6 +154,9 @@ class TestDerivedAdapterIntegration:
         # are all the refusal carries, and the failing cell is not echoed.
         assert exc.value.code == "derived_evaluation_failed"
         assert str(exc.value) == reasons.get("runtime", "derived_evaluation_failed").summary
+        # What the handler forwards is the diagnostic contract: the real column and row index,
+        # not None, for every row up to and including the failing one.
+        assert forwarded == [("c", 0), ("c", 1), ("c", 2), ("c", 3)]
 
     def test_supports_strategy_derived(self) -> None:
         """SCALAR_HANDLERS must advertise derived as a supported strategy."""

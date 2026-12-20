@@ -677,20 +677,24 @@ def test_a_late_masking_failure_keeps_its_own_exception(
 ) -> None:
     fixed_disk(monkeypatch)
     cfg, tables = standard(tmp_path)  # these validators WOULD fail; masking fails first
+    # One injected exception: the run must hand back this very object, so a genuine conversion
+    # failure with the same code can not pass for the child failure injected here.
+    injected = ExecutionError(code="masked_output_not_convertible", message="boom")
     real, calls = _runner.mask_batch, {"n": 0}
 
     def late_failure(*a: Any, **k: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 2:  # the child's batch, after the parent staged
-            raise ExecutionError(code="masked_output_not_convertible", message="boom")
+            raise injected
         return real(*a, **k)
 
     monkeypatch.setattr(_runner, "mask_batch", late_failure)
     sink = CountingSink(tmp_path / "sink_out")
     with pytest.raises(ExecutionError) as exc:
         run(cfg, tables, sink=sink)
+    assert exc.value is injected
+    assert calls["n"] == 2, "the second mask_batch call (the child) must have fired"
     assert not isinstance(exc.value, ValidatorFailedError)
-    assert exc.value.code == "masked_output_not_convertible"
     assert sink.commits == 0 and sink.aborts == 1
 
 

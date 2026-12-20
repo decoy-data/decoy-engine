@@ -742,13 +742,17 @@ def test_two_equal_codes_pass_and_two_unrelated_codes_do_not(
         _coded("masked_output_not_convertible"),
     )
     assert _assert_parity_or_faithful_rejection(plan, sources, graph, "same") == "both-raised"
+    # A genuinely unrelated pair of registered codes: not the saved pair in either order.
     plan, sources, graph = _both_raise(
-        monkeypatch,
-        _coded("masked_output_not_convertible"),
-        _coded("out_of_core_fk_key_dtype_unsupported"),
+        monkeypatch, _coded("derived_ref_missing"), _coded("orphan_fk_violation")
     )
-    with pytest.raises(AssertionError, match="codes differ"):
-        _assert_parity_or_faithful_rejection(plan, sources, graph, "unrelated")
+    assert "derived_ref_missing" not in _ORACLE_AND_OOC_REFUSAL_CODES
+    assert "orphan_fk_violation" not in _ORACLE_AND_OOC_REFUSAL_CODES
+    for allowed in (None, _ORACLE_AND_OOC_REFUSAL_CODES):
+        with pytest.raises(AssertionError, match="codes differ"):
+            _assert_parity_or_faithful_rejection(
+                plan, sources, graph, "unrelated", accept_code_pair=allowed
+            )
 
 
 def test_the_helper_rejects_the_saved_code_pair_unless_it_is_named() -> None:

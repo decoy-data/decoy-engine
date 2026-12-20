@@ -770,7 +770,9 @@ class TestRouteKwargFullStructKills:
             cap_bytes=None,
         )
 
-    def test_reject_before_read_full_struct(self, tmp_path: Path, low_threshold) -> None:
+    def test_reject_before_read_full_struct(
+        self, tmp_path: Path, low_threshold, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # A large (at the lowered threshold), out-of-core-INCOMPATIBLE (faker),
         # not-sequential-eligible (model post-scan) job is rejected-before-read. The
         # reject message interpolates out_of_core_reject_code
@@ -781,7 +783,18 @@ class TestRouteKwargFullStructKills:
         # the post-scan ask / largest_table_rows_exact / largest_table_rows on the
         # row-count call changes the rendered message or the route.
         config = _reject_code_config(tmp_path)
+        # The reject text carries no row count, so record what the routing decider was given:
+        # the largest table (40), not the sum of the two 40-row tables (80).
+        seen_rows: list[int | None] = []
+        patched_decide = capacity_mod.decide_execution_route
+
+        def _recording_decide(*args: Any, **kwargs: Any) -> Any:
+            seen_rows.append(kwargs.get("largest_table_rows"))
+            return patched_decide(*args, **kwargs)
+
+        monkeypatch.setattr(capacity_mod, "decide_execution_route", _recording_decide)
         est = estimate_job_capacity(config, tmp_path, budget_bytes=64 * _GIB)
+        assert seen_rows and set(seen_rows) == {40}
         assert est == CapacityEstimate(
             verdict=CapacityVerdict.NOT_APPLICABLE,
             code=None,

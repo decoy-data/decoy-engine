@@ -22,6 +22,7 @@ import pytest
 from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import _WEIGHTED_CDF_RES, _build_cdf
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution._cdf_oracle import (
     BELOW_RESOLUTION,
     NEGATIVE,
@@ -52,8 +53,10 @@ def _coded(outcome: Outcome) -> Outcome:
     return outcome[:2]
 
 
-def _is_catalog_summary(exc: StrategyError) -> bool:
-    return exc.message == reasons.get("runtime", exc.code).summary and exc.strategy == "categorical"
+def _assert_refused_with_summary(exc: StrategyError, code: str) -> None:
+    """The refusal is the registered runtime code with its summary alone, on the categorical strategy."""
+    assert_summary_only(exc, getattr(reasons.runtime, code.upper()))
+    assert exc.strategy == "categorical"
 
 
 def _refusal(weights: list[Any]) -> StrategyError:
@@ -94,13 +97,13 @@ def test_overflowing_total_is_refused_as_nonpositive() -> None:
     the exact total exceeds the largest double and is refused before thresholds."""
     exc = _refusal([1e308, 1e308])
     assert exc.code == NONPOSITIVE
-    assert _is_catalog_summary(exc)
+    _assert_refused_with_summary(exc, NONPOSITIVE)
 
 
 def test_tiny_weight_is_refused_at_its_index() -> None:
     exc = _refusal([1.0, 1e-20, 1.0])
     assert exc.code == BELOW_RESOLUTION
-    assert _is_catalog_summary(exc)
+    _assert_refused_with_summary(exc, BELOW_RESOLUTION)
     assert _built([1.0, 1e-20, 1.0]) == ("err", BELOW_RESOLUTION)
     assert oracle([1.0, 1e-20, 1.0]) == ("err", BELOW_RESOLUTION, 1)
 
@@ -141,14 +144,14 @@ def test_tiny_weight_is_refused_at_its_index() -> None:
 def test_refusals_report_the_index_only(bad: Any, code: str) -> None:
     exc = _refusal([bad, 1.0])
     assert exc.code == code
-    assert _is_catalog_summary(exc)
+    _assert_refused_with_summary(exc, code)
     assert oracle([bad, 1.0]) == ("err", code, 0)
 
 
 def test_all_zero_is_nonpositive() -> None:
     exc = _refusal([0.0, -0.0, 0])
     assert exc.code == NONPOSITIVE
-    assert _is_catalog_summary(exc)
+    _assert_refused_with_summary(exc, NONPOSITIVE)
 
 
 @pytest.mark.parametrize(

@@ -27,6 +27,7 @@ from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._types import Profile, Relationship
 from decoy_engine.relationships import build_namespace_registry, build_relationship_graph
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._refusal_text import record_orphan_errors
 from tests.parity import _d2b_shapes as s
 from tests.parity import _dmp_shapes as m
 from tests.parity._d1a_hash_data import PythonReferenceKernel, install_companion
@@ -91,9 +92,14 @@ def test_m1_m3_first_declared_parent_wins_and_the_oracle_agrees(policy: OrphanPo
     assert m.warning_keys(run.warnings) == expected
 
 
-def test_m4_fail_raises_the_orphan_code_naming_the_first_parent() -> None:
+def test_m4_fail_raises_the_orphan_code_naming_the_first_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     shape = s.multi_parent_shape(F)
+    orphan_errors = record_orphan_errors(monkeypatch)
     oracle = m.raised(lambda: s.run_full(shape))
+    oracle_calls = list(orphan_errors)
+    orphan_errors.clear()
     ooc = m.raised(lambda: m.run_ooc(shape))
     assert oracle[:2] == ooc[:2] == (ExecutionError, m.ORPHAN_CODE)
     # The old text named the first edge's parent; that detail is gone, so both routes carry
@@ -101,6 +107,12 @@ def test_m4_fail_raises_the_orphan_code_naming_the_first_parent() -> None:
     summary = reasons.get("runtime", m.ORPHAN_CODE).summary
     assert oracle[2] == ooc[2] == summary
     assert "P1" not in oracle[2] and "P2" not in oracle[2]
+    # The edge is not in the text: pin it on the arguments to the shared error builder. Both
+    # routes name the first declared parent (P1), never P2, for the child key X.ref.
+    for calls in (oracle_calls, list(orphan_errors)):
+        assert [(e.parent_table, e.child_table, e.child_columns, n) for e, n in calls] == [
+            ("P1", "X", ("ref",), 1)
+        ]
 
 
 # M5 and M6: the precedence is the edge order, not a table-name order or an accident.

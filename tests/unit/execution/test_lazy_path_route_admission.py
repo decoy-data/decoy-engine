@@ -36,6 +36,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine import reasons
+from decoy_engine.execution import _pipeline_routing as routing_mod
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
 from tests._declared_schema import declare_rest, file_schemas
@@ -399,7 +400,7 @@ _CHILD_BIG = 100  # the lazy child is 2.5x the resident parent (_N == 40)
 
 
 def test_h1_mixed_residency_large_lazy_child_not_hidden_by_small_resident_parent(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # parent resident (40 rows), child lazy via loader (100 rows on disk),
     # generate+mask so no bounded route applies. reject threshold = 50 sits
@@ -412,6 +413,16 @@ def test_h1_mixed_residency_large_lazy_child_not_hidden_by_small_resident_parent
     # A spy that RAISES if invoked: proves the reject fired before any child read
     # (pre-fix this loader WOULD be called for the full-frame child load).
     loader = mock.Mock(side_effect=AssertionError("source_loader must not be called"))
+    # The refusal text does not carry the row count, so record what the real routing decider
+    # was given: the largest table (100), not the sum (140) and not the resident parent (40).
+    seen_rows: list[int | None] = []
+    real_decide = routing_mod.decide_execution_route
+
+    def _recording_decide(*args: Any, **kwargs: Any) -> Any:
+        seen_rows.append(kwargs.get("largest_table_rows"))
+        return real_decide(*args, **kwargs)
+
+    monkeypatch.setattr(routing_mod, "decide_execution_route", _recording_decide)
     with pytest.raises(ExecutionError) as exc:
         run_pipeline(
             config,
@@ -421,6 +432,7 @@ def test_h1_mixed_residency_large_lazy_child_not_hidden_by_small_resident_parent
             source_loader_schemas=file_schemas(config),
             full_frame_reject_rows=50,  # 40 (parent) < 50 <= 100 (child)
         )
+    assert seen_rows == [_CHILD_BIG]
     assert exc.value.code == "fk_full_frame_oom_risk_rejected"
     # The row count that decided it is not in the text; the pre-read reject is the check.
     assert exc.value.message == str(

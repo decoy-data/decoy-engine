@@ -30,6 +30,7 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._sequential_native import SEQ_HASH_DISPOSITION_KEY
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._refusal_text import record_orphan_errors
 from tests.parity import _d2b_shapes as s
 from tests.parity import _dcomp_shapes as d
 from tests.parity import _strict_compare as sc
@@ -212,17 +213,26 @@ def test_uncovered_row_error_still_fails_the_run_and_publishes_nothing(
     assert not (tmp_path / "q.jsonl").exists()
 
 
-def test_genuine_orphan_still_raises_beside_an_errored_parent_cascade(tmp_path: Path) -> None:
+def test_genuine_orphan_still_raises_beside_an_errored_parent_cascade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # The two dispositions are separate: a cascaded row is not counted as an orphan, and a real
     # orphan in the same child still fails the run under FAIL.
     shape = d.errored_key_shape(d.write_chapter_corpus(tmp_path), ("k", "j"))
     shape.sources["C"] = d.key_table(["10", "bad", "30", "70"], ["A01", "U07.1", "B01", "B01"])
     quarantine = _quarantine(tmp_path, ["format_error", "mask_error"])
+    orphan_errors = record_orphan_errors(monkeypatch)
     ff = _raised(lambda: s.run_full(shape))
+    full_frame_calls = list(orphan_errors)
+    orphan_errors.clear()
     seq = _raised(lambda: d.run_seq_quarantined(shape, quarantine))
     assert ff.code == seq.code == "orphan_fk_violation"
     assert seq.message == ff.message
     assert seq.message == ORPHAN_SUMMARY
+    # The text carries no count: only the one genuine orphan ("70") is counted on each route,
+    # not the cascaded rows of the errored parent.
+    for calls in (full_frame_calls, list(orphan_errors)):
+        assert [(e.child_table, e.parent_table, n) for e, n in calls] == [("C", "P", 1)]
 
 
 # C3: orphan policy WARN, exact channel.

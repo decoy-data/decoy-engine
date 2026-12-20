@@ -20,6 +20,7 @@ from decoy_engine import reasons
 from decoy_engine.execution import _pipeline_context, run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.profile._readers import LazySource
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.run_stream import _support as rs
 
@@ -97,11 +98,6 @@ def _refusal(
     return caught.value
 
 
-def _is_catalog_summary(error: ExecutionError) -> bool:
-    """The refusal text is the registered summary of its code, with no route detail added."""
-    return error.message == reasons.get("runtime", error.code).summary
-
-
 class _Reads:
     """Counts every way the given lazy sources hand out data rows.
 
@@ -132,8 +128,10 @@ def test_refusal_precedes_any_data_row_and_names_no_value(
     cfg, lazy = rs.single_table_job(tmp_path, table, cols)
     sink, target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, {support.TABLE: lazy})
+    declines = rs.record_declines(monkeypatch)
     error = _refusal(cfg, {support.TABLE: lazy}, sink)
-    assert _is_catalog_summary(error)
+    assert_summary_only(error, reasons.runtime.STREAMING_UNAVAILABLE)
+    assert len(declines) == 1 and "strategy_not_chunk_safe" in declines[0]
     assert reads.calls == []
     assert rs.CANARY not in str(error)
     assert sink.calls == [] and not target.exists()
@@ -204,12 +202,16 @@ def test_independent_multi_table_job_streams_every_table(tmp_path: Path) -> None
         assert rs.row_groups(target / f"{name}.parquet") == rs.expected_groups(12, 5)
 
 
-def test_multi_table_job_with_a_table_that_cannot_stream_is_refused(tmp_path: Path) -> None:
+def test_multi_table_job_with_a_table_that_cannot_stream_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cfg, srcs = _two_table_job(tmp_path)
     cfg["tables"][1]["columns"][0] = {"name": "h", "strategy": "shuffle", "namespace": "ns_b"}
     sink, _ = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     error = _refusal(cfg, srcs["lazy"], sink)
-    assert _is_catalog_summary(error)
+    assert_summary_only(error, reasons.runtime.STREAMING_UNAVAILABLE)
+    assert len(declines) == 1 and "'b'" in declines[0]
 
 
 # -- FK jobs ------------------------------------------------------------------------------------
@@ -277,8 +279,10 @@ def test_out_of_core_force_is_refused_on_a_dtype_hazard(
     cfg, lazy, _ = rs.fk_job(tmp_path, orphan_policy="preserve")
     sink, target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
+    declines = rs.record_declines(monkeypatch)
     error = _refusal(cfg, lazy, sink)
-    assert _is_catalog_summary(error)
+    assert_summary_only(error, reasons.runtime.STREAMING_UNAVAILABLE)
+    assert len(declines) == 1 and "fk_out_of_core_dtype_hazard" in declines[0]
     assert reads.calls == [] and not target.exists()
 
 
@@ -295,8 +299,11 @@ def test_fk_gate_failure_that_out_of_core_cannot_take_is_refused(
     cfg, lazy, _ = rs.fk_job(tmp_path, child_strategy="redact")
     sink, _target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
+    declines = rs.record_declines(monkeypatch)
     error = _refusal(cfg, lazy, sink)
-    assert _is_catalog_summary(error)
+    assert_summary_only(error, reasons.runtime.STREAMING_UNAVAILABLE)
+    assert len(declines) == 1
+    assert "chunked_fk" in declines[0] and "unsupported_recipe" in declines[0]
     assert reads.calls == []
 
 
@@ -385,9 +392,13 @@ def test_declared_cast_route_decline_is_a_streaming_refusal(
     cfg, lazy, _ = rs.fk_job(tmp_path)
     sink, target = rs.real_sink(tmp_path)
     reads = _Reads(monkeypatch, lazy)
+    declines = rs.record_declines(monkeypatch)
     error = _refusal(cfg, lazy, sink)
     assert evaluated == [True]
-    assert _is_catalog_summary(error)
+    assert_summary_only(error, reasons.runtime.STREAMING_UNAVAILABLE)
+    assert len(declines) == 1
+    assert reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED in declines[0]
+    assert "unsupported_recipe" in declines[0]
     assert rs.CANARY not in str(error)
     assert error.__context__ is None and error.__cause__ is None
     assert reads.calls == []

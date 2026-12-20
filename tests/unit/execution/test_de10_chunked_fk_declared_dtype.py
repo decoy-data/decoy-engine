@@ -37,6 +37,7 @@ from decoy_engine.execution._chunked_fk_dtype import (
 )
 from decoy_engine.plan import PlanCompileError
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 
 _ENGINE = "test-de10-declared-dtype"
 
@@ -110,9 +111,7 @@ def test_declared_int_but_real_string_fk_fails_closed() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert exc.value.message == str(
-        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
-    )
+    assert_summary_only(exc.value, reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH)
 
 
 def test_declared_int_but_real_float_fk_fails_closed() -> None:
@@ -181,9 +180,7 @@ def test_parent_side_declared_dtype_also_validated() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert exc.value.message == str(
-        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
-    )
+    assert_summary_only(exc.value, reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH)
 
 
 # ---------------------------------------------------------------------------
@@ -308,9 +305,7 @@ def test_declared_date32_but_real_timestamp_fk_fails_closed() -> None:
             )
         )
     assert exc.value.code == "chunked_fk_declared_dtype_mismatch"
-    assert exc.value.message == str(
-        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
-    )
+    assert_summary_only(exc.value, reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH)
 
 
 def test_declared_bare_date_gate_kill() -> None:
@@ -488,22 +483,12 @@ def test_null_typed_fk_chunk_streams_end_to_end() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_declared_bare_decimal_gate_kill() -> None:
-    """(a) Was `test_declared_bare_decimal_but_real_decimal_2_1_fails_closed`:
-    a bare `dtype: "decimal"` declaration (no scale) can never match a real
-    scaled Arrow decimal family, so it always failed closed regardless of the
-    real scale. Rebased to `hash` (strategy-incidental) + `table="orders"`
-    (the CHILD role, where the compile-time gate walks this edge): predicate
-    12's declared stage (2026-09-02 cascade-safety plan) now catches a bare
-    `"decimal"` at COMPILE time -- a strict improvement over deferring to the
-    per-chunk runtime guard, since it fails before any chunk is ever read.
-    See test_reproduced_ri_case_bare_decimal_parent_role_still_runtime below
-    for the PARENT-role call, which the compile gate never walks and so still
-    relies on the runtime guard's own bare-decimal-sentinel check."""
+def _unsafe_pair_refusal(*, parent_dtype: str, child_dtype: str) -> PlanCompileError:
+    """The compile refusal for an FK pair with an endpoint outside the cross-adapter-safe set,
+    asserted in the plan namespace with its summary alone."""
     config = _fk_config(
-        strategy="hash", parent_dtype="decimal", child_dtype="decimal", namespace="ns"
+        strategy="hash", parent_dtype=parent_dtype, child_dtype=child_dtype, namespace="ns"
     )
-
     with pytest.raises(PlanCompileError) as exc:
         list(
             run_mask_pipeline_chunked(
@@ -523,10 +508,33 @@ def test_declared_bare_decimal_gate_kill() -> None:
                 engine_version=_ENGINE,
             )
         )
-    assert exc.value.code == "chunked_fk_key_dtype_not_cross_adapter_safe"
-    assert exc.value.message == str(
-        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
-    )
+    assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_KEY_DTYPE_NOT_CROSS_ADAPTER_SAFE)
+    return exc.value
+
+
+def test_declared_bare_decimal_gate_kill() -> None:
+    """(a) Was `test_declared_bare_decimal_but_real_decimal_2_1_fails_closed`:
+    a bare `dtype: "decimal"` declaration (no scale) can never match a real
+    scaled Arrow decimal family, so it always failed closed regardless of the
+    real scale. Rebased to `hash` (strategy-incidental) + `table="orders"`
+    (the CHILD role, where the compile-time gate walks this edge): predicate
+    12's declared stage (2026-09-02 cascade-safety plan) now catches a bare
+    `"decimal"` at COMPILE time -- a strict improvement over deferring to the
+    per-chunk runtime guard, since it fails before any chunk is ever read.
+    See test_reproduced_ri_case_bare_decimal_parent_role_still_runtime below
+    for the PARENT-role call, which the compile gate never walks and so still
+    relies on the runtime guard's own bare-decimal-sentinel check."""
+    error = _unsafe_pair_refusal(parent_dtype="decimal", child_dtype="decimal")
+    # Both endpoints declare bare decimal; the parent is checked first, so it is the one named.
+    assert error.path == "tables.customers.columns.id.dtype"
+
+
+def test_declared_child_only_unsafe_dtype_names_the_child_endpoint() -> None:
+    """The parent declares a safe 128-bit decimal; the child declares a 256-bit decimal of the same
+    scale, which is the same dtype family but outside the cross-adapter-safe set. Only the child
+    endpoint is unsafe, so the refusal must name it and not the parent."""
+    error = _unsafe_pair_refusal(parent_dtype="decimal128(10, 2)", child_dtype="decimal256(12, 2)")
+    assert error.path == "tables.orders.columns.customer_id.dtype"
 
 
 def test_declared_scaled_decimal_matching_real_admitted() -> None:

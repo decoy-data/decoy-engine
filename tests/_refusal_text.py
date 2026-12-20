@@ -6,7 +6,11 @@ test pins the code and this text instead of matching prose that named a table, c
 
 from __future__ import annotations
 
+import importlib
 import re
+from typing import Any
+
+import pytest
 
 from decoy_engine import reasons
 from decoy_engine.reasons import ReasonCode
@@ -39,3 +43,31 @@ def assert_summary_text(exc: BaseException) -> None:
 def summary_match(code: ReasonCode) -> str:
     """A ``pytest.raises(match=...)`` pattern for exactly the summary of ``code``."""
     return f"^{re.escape(summary_text(code))}$"
+
+
+_ORPHAN_ERROR_MODULES = (
+    "decoy_engine.execution._fk_resolve",
+    "decoy_engine.execution._mixed_fk_bridge",
+    "decoy_engine.execution.out_of_core._rewrite_pass",
+    "decoy_engine.execution.out_of_core._join",
+    "decoy_engine.execution.out_of_core._stream_driver",
+    "decoy_engine.execution.out_of_core._batch_join",
+)
+
+
+def record_orphan_errors(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, int]]:
+    """The ``(edge, orphan_count)`` arguments of every FAIL-policy orphan refusal, in call order.
+
+    The refusal text is the registry summary, so it names neither the count nor the edge. The
+    real builder `orphan_fk_violation_error` is wrapped in every module that binds it, so each
+    route reports what it counted and which edge it chose."""
+    calls: list[tuple[Any, int]] = []
+    real = importlib.import_module(_ORPHAN_ERROR_MODULES[0]).orphan_fk_violation_error
+
+    def spy(edge: Any, orphan_count: int) -> Any:
+        calls.append((edge, int(orphan_count)))
+        return real(edge, orphan_count)
+
+    for name in _ORPHAN_ERROR_MODULES:
+        monkeypatch.setattr(importlib.import_module(name), "orphan_fk_violation_error", spy)
+    return calls

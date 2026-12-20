@@ -881,12 +881,15 @@ def test_a_late_masking_failure_persists_no_vault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, tables = standard(tmp_path)
+    # One injected exception: the run must hand back this very object, so a genuine conversion
+    # failure with the same code can not pass for the child failure injected here.
+    injected = ExecutionError(code="masked_output_not_convertible", message="boom")
     real, calls = _runner.mask_batch, {"n": 0}
 
     def late_failure(*a: Any, **k: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 2:  # the child's batch, after the parent already add()ed
-            raise ExecutionError(code="masked_output_not_convertible", message="boom")
+            raise injected
         return real(*a, **k)
 
     monkeypatch.setattr(_runner, "mask_batch", late_failure)
@@ -894,7 +897,8 @@ def test_a_late_masking_failure_persists_no_vault(
     with pytest.raises(ExecutionError) as exc:
         run(cfg, tables, writer=writer)
         writer.write(path)  # the caller's write(): unreachable when the run raises
-    assert exc.value.code == "masked_output_not_convertible"
+    assert exc.value is injected
+    assert calls["n"] == 2, "the second mask_batch call (the child) must have fired"
     assert writer.add_sizes, "the parent batch had already been added before the failure"
     assert writer.write_calls == 0 and not path.exists()
 

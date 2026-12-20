@@ -34,6 +34,7 @@ from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._refusal_text import record_orphan_errors
 from tests.perf_fixtures.fk_relational import UNDECLARED_PAYLOAD_POLICY
 
 _SEED = b"\x00" * 8
@@ -416,6 +417,7 @@ def test_cross_batch_orphans_fail_with_total_count(tmp_path, monkeypatch) -> Non
     plan = _plan()
     graph = RelationshipGraph(edges=(_edge(OrphanPolicy.FAIL),), ordering=())
     sources = _cross_batch_sources()
+    orphan_errors = record_orphan_errors(monkeypatch)
 
     with pytest.raises(ExecutionError) as exc:
         run_fk_out_of_core(
@@ -428,9 +430,12 @@ def test_cross_batch_orphans_fail_with_total_count(tmp_path, monkeypatch) -> Non
         )
 
     assert exc.value.code == "orphan_fk_violation"
-    # The orphan count and the edge names rode in the old prose; no field carries them, so the
-    # text is the catalog summary alone, as it is on the oracle routes (one producer).
+    # The orphan count and the edge names are not in the text (the catalog summary alone, as on
+    # the oracle routes), so pin them on the arguments to the one shared error builder.
     assert str(exc.value) == reasons.get("runtime", exc.value.code).summary
+    assert [(e.child_table, e.parent_table, n) for e, n in orphan_errors] == [
+        ("orders", "customers", 3)
+    ]
 
 
 def _redact_to_null_plan() -> Any:
