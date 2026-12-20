@@ -391,6 +391,25 @@ def _remember(exc: BaseException, record: ReasonRecord) -> None:
         pass
 
 
+def captured_record(exc: BaseException) -> ReasonRecord | None:
+    """The record this module captured or tagged on ``exc``, else ``None``. A copied exception
+    loses its capture (``_Captured`` drops it); a family reducer reads it here to carry it."""
+    return _lookup_captured(exc)
+
+
+def restore_capture(exc: BaseException, record: object) -> None:
+    """Put a record read by `captured_record` back on a rebuilt copy. Anything that is not a valid
+    ``ReasonRecord`` is ignored, so a crafted pickle cannot plant a lookalike."""
+    if type(record) is not ReasonRecord:
+        return
+    try:
+        record.validate()
+    except (ValueError, TypeError, AttributeError, LookupError):
+        # `validate` raises ValueError; a forged field can also fail a comparison or a lookup.
+        return
+    _remember(exc, record)
+
+
 def tag_exception(
     exc: BaseException,
     reason: ReasonCode,

@@ -25,15 +25,49 @@ from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
 from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
-from decoy_engine.reasons import Phase, ReasonCode, ReasonContext
+from decoy_engine.reasons import CleanupState, Phase, ReasonCode, ReasonContext
+
+# The strategy names a `StrategyError` may carry as a field: the mask strategies (`StrategyKind`)
+# and the handler names the runtime raises under. Any other value is stored as None.
+STRATEGY_NAMES: frozenset[str] = frozenset(
+    {
+        "bucket_perturb",
+        "bucketize",
+        "categorical",
+        "code_set",
+        "constant",
+        "date_shift",
+        "derived",
+        "faker",
+        "formula",
+        "fpe",
+        "from_parent",
+        "geo_generalize",
+        "hash",
+        "joint_mask",
+        "lookup",
+        "nested",
+        "passthrough",
+        "redact",
+        "shuffle",
+        "text_mask",
+        "text_redact",
+        "tokenize",
+        "top_code",
+        "truncate",
+    }
+)
 
 
 class StrategyError(ExecutionError):
-    """A strategy-internal failure, attributed to a named strategy."""
+    """A strategy-internal failure, attributed to a named strategy. ``.strategy`` is kept only
+    when it is one of `STRATEGY_NAMES`; the text is the code's summary."""
 
-    def __init__(self, *, code: str, strategy: str, message: str = "") -> None:
-        self.strategy = strategy
-        super().__init__(code=code, message=f"strategy={strategy!r}: {message}")
+    _FIELDS = ("strategy",)
+
+    def __init__(self, *, code: str, strategy: str, message: str = "", text: object = None) -> None:
+        self.strategy = strategy if type(strategy) is str and strategy in STRATEGY_NAMES else None
+        super().__init__(code=code, message=message, text=text)
 
 
 def sequential_fit_counts(
@@ -99,19 +133,28 @@ class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
     evidence of how far the run got (`completeness: partial_before_abort`)."""
 
+    _FIELDS = ("declared_casting_counts",)
+
     def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
         self.declared_casting_counts = counts
-        super().__init__(code=code, message="A declared casting contract rejected a value.")
+        super().__init__(code=code)
 
 
 class QuarantineError(ExecutionError):
     """A protected-quarantine write, seal, access or retention failure (F06).
 
-    ``cleanup_state`` reports how partial-artifact cleanup ended, apart from the original code."""
+    ``cleanup_state`` reports how partial-artifact cleanup ended, apart from the original code. A
+    value outside `CleanupState` is stored as None."""
+
+    _FIELDS = ("cleanup_state",)
 
     def __init__(self, *, code: str, message: str = "", cleanup_state: str = "not_needed") -> None:
-        self.cleanup_state = cleanup_state
+        known = isinstance(cleanup_state, str) and cleanup_state in _CLEANUP_STATES
+        self.cleanup_state = cleanup_state if known else None
         super().__init__(code=code, message=message)
+
+
+_CLEANUP_STATES = frozenset(state.value for state in CleanupState)
 
 
 def capacity_message(

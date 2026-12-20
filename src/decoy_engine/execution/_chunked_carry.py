@@ -151,9 +151,10 @@ class CarryPlan:
     def _raise_if_read(self, name: str, exc: Exception, *, table: str, chunk_index: int) -> None:
         if name not in self.read:
             return
-        # The pandas/Arrow error quotes the cell, so the text names the column only.
+        # The pandas/Arrow error quotes the cell; `.column` names the column when it is approved.
         raise ExecutionError(
             code=PASSTHROUGH_UNREPRESENTABLE_CODE,
+            column=name,
             message=(
                 f"{name_repr(table)} chunk {chunk_index}: passthrough column {name_repr(name)} holds a value "
                 "pandas cannot represent. A when: predicate or a sibling-reading strategy reads "

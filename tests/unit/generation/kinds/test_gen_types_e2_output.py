@@ -20,6 +20,7 @@ import pytest
 from decoy_engine import declared_casting as dc
 from decoy_engine.generation import kinds
 from decoy_engine.generation.pinned import compile_pinned_plan, execute_pinned
+from tests._refusal_text import assert_summary_text
 from tests.parity._fr0_support import run_resident, run_streamed
 from tests.unit.generation.kinds._support import cfg, generate, one, table
 
@@ -429,9 +430,9 @@ def test_a_cast_that_fails_names_table_column_type_and_no_value(
         err = _fail(config)
         assert err.code == "output_type_cast_failed"
         text = str(err)
-        assert "'t'" in text and "'x'" in text and col["output_type"] in text
-        if kernel_code:
-            assert kernel_code in text
+        # The text is the code's summary; the kernel's own code is not part of it any more.
+        assert_summary_text(err)
+        assert err.column == "x", kernel_code
         assert SENTINEL not in text
         assert "2.5" not in text and str(10**40) not in text
         assert err.__cause__ is None and err.__context__ is None

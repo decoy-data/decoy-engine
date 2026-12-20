@@ -166,3 +166,16 @@ _FIXED: tuple[tuple[str, str, ReasonCode], ...] = (
 _IDENTIFIED: tuple[tuple[str, str], ...] = (
     ("decoy_engine.signed_evidence._errors", "SignedEvidenceError"),
 )
+
+
+def coded_namespace(cls: type) -> str | None:
+    """The namespace the coded table gives ``cls``: its own row, else the nearest base's, else None.
+
+    Read by class identity strings (defining module and qualified name), as the adapter reads the
+    table, so a family resolves its plain-string code by the same map and precedence."""
+    rows = {(module, name): namespace for module, name, namespace in _CODED}
+    for base in cls.__mro__:
+        namespace = rows.get((base.__module__, base.__qualname__))
+        if namespace is not None:
+            return namespace
+    return None

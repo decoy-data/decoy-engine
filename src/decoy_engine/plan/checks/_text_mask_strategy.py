@@ -25,7 +25,7 @@ __all__ = ["check_text_mask_strategies"]
 
 
 def _refuse(code: Any, path: str, where: str) -> PlanCompileError:
-    return _located(str(code), path, where=where)
+    return _located(code, path, where=where)
 
 
 def _shown(item: Any) -> str:

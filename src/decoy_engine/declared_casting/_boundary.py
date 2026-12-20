@@ -522,9 +522,7 @@ class DeclaredCastRun:
         if col.policy == "fail":
             from decoy_engine.execution._errors import DeclaredCastValueError
 
-            raise DeclaredCastValueError(
-                code=str(reason), counts=ledger.counts(completeness=K.PARTIAL)
-            )
+            raise DeclaredCastValueError(code=reason, counts=ledger.counts(completeness=K.PARTIAL))
 
     # -- quarantine --------------------------------------------------------------------------------
 

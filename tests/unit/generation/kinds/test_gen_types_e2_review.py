@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from tests._refusal_text import assert_summary_text
 from tests.parity._fr0_support import run_streamed
 from tests.unit.generation.kinds._support import cfg, generate, one, table
 
@@ -44,7 +45,8 @@ def test_a_faker_int_output_over_non_integer_text_fails_coded_without_the_value(
     err = info.value
     assert err.code == SENTINEL_FREE, (provider, route, err)
     text = str(err)
-    assert "'t'" in text and "'x'" in text and "int" in text
+    assert_summary_text(err)
+    assert err.column == "x"
     assert err.__cause__ is None and err.__context__ is None
     # No digit run of a generated value: the message holds only names, the type and a reason code.
     assert "20" not in text.replace("output_type", "")

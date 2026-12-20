@@ -189,7 +189,7 @@ def check_mask_formulas(config: dict[str, Any]) -> None:
             for path, text in _mask_formula_texts(col, where):
                 if isinstance(text, str) and text.strip() and parse_formula(text) is None:
                     raise _located(
-                        str(reasons.config.MASK_FORMULA_INVALID),
+                        reasons.config.MASK_FORMULA_INVALID,
                         path,
                         where=f"table {table.get('name')!r}, column {col.get('name')!r}",
                     )

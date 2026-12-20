@@ -2,8 +2,8 @@
 
 `reasons.refusal_boundary` applies `fresh_resource_failure` before any domain fallback, and the
 isolated worker, the file-access guards and the profile readers share the same classifiers. The
-module imports only the standard library, so both packages import it directly and nothing has to
-be registered at import time.
+module imports only the standard library. Other packages import the operations from the
+`decoy_engine._safe_text` package interface, so nothing has to be registered at import time.
 """
 
 from __future__ import annotations
@@ -151,6 +151,14 @@ def resurface_scrubbed(exc: Exception) -> Exception | None:
         return None
     rebuilt = _fixed_text_rebuild(exc)
     return rebuilt if isinstance(rebuilt, Exception) else None
+
+
+def resource_oserror_copy(exc: BaseException) -> OSError | None:
+    """A full-disk, quota or out-of-memory `OSError` rebuilt from its errno alone (no filename),
+    else None. The errno set and the rebuild stay private to this module."""
+    if isinstance(exc, OSError) and exc.errno in _RESOURCE_ERRNOS:
+        return _errno_rebuild(exc)
+    return None
 
 
 def _errno_rebuild(exc: OSError) -> OSError:

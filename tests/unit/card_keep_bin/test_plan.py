@@ -12,6 +12,7 @@ from decoy_engine.plan._checks_fpe import check_fpe_charset_config
 from decoy_engine.plan._checks_fpe_join import check_fpe_join_groups
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import assert_summary_only, assert_summary_text
 
 
 def _col(name: str = "card", strategy: str = "fpe", **pc: Any) -> dict[str, Any]:
@@ -83,7 +84,7 @@ def test_join_members_must_agree_on_keep_bin() -> None:
     with pytest.raises(PlanCompileError) as info:
         check_fpe_join_groups(_config(a, b))
     assert info.value.code == reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH
-    assert "keep_bin" in info.value.message
+    assert_summary_text(info.value)
 
 
 def test_absent_and_null_keep_bin_join() -> None:
@@ -108,8 +109,7 @@ def test_join_message_wording_is_unchanged_for_existing_keys() -> None:
     b = _col("b", charset="alphanum", fpe_join_group="g")
     with pytest.raises(PlanCompileError) as info:
         check_fpe_join_groups(_config(a, b))
-    assert "charset, preserve_separators, validate_luhn, and checksum" in info.value.message
-    assert "['charset']" in info.value.message
+    assert_summary_only(info.value, reasons.plan.FPE_JOIN_GROUP_CONFIG_MISMATCH)
 
 
 def test_config_only_checks_refuse_too() -> None:

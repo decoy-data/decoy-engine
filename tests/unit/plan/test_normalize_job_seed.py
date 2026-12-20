@@ -15,6 +15,7 @@ import pytest
 
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._seed import _normalize_job_seed
+from tests._refusal_text import assert_summary_text
 
 
 class TestDefaults:
@@ -84,20 +85,19 @@ class TestBoolFloatRejection:
         with pytest.raises(PlanCompileError) as exc:
             _normalize_job_seed({"global_settings": {"seed": True}})
         assert exc.value.code == "seed_not_numeric"
-        assert "bool" in exc.value.message
-        assert "yes" in exc.value.message or "true" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_seed_bool_false_rejected(self):
         with pytest.raises(PlanCompileError) as exc:
             _normalize_job_seed({"global_settings": {"seed": False}})
         assert exc.value.code == "seed_not_numeric"
-        assert "bool" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_seed_float_rejected(self):
         with pytest.raises(PlanCompileError) as exc:
             _normalize_job_seed({"global_settings": {"seed": 1.5}})
         assert exc.value.code == "seed_not_numeric"
-        assert "float" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_seed_float_whole_number_also_rejected(self):
         # `seed: 5.0` reads as float; reject the same way to avoid the

@@ -19,6 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError, PandasExecutionAdapter, _fk_keys
 from decoy_engine.execution._fk_keys import (
     FK_KEY_DTYPE_UNSUPPORTED_CODE,
@@ -31,6 +32,7 @@ from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._refusal_text import assert_summary_only
 from tests.native._b8_support import run_mask_chunked_below_gate
 
 ABOVE_UINT64 = 2**64 + 7  # 18446744073709551623
@@ -165,7 +167,7 @@ def test_a_categorical_label_outside_int64_is_refused_value_free(category: int) 
         (str(category), str(2**64 - 1), str(-(2**63))),
         code="categorical_categories_not_list",
     )
-    assert "mixed or unsupported label kinds (int)" in str(exc)
+    assert_summary_only(exc, "categorical_categories_not_list")
 
 
 @pytest.mark.parametrize("route", sorted(_ROUTES))
@@ -177,9 +179,7 @@ def test_uint64_orphan_beside_negative_categorical_key_is_value_free(route: str)
         pa.array([1, UNSIGNED_ORPHAN], type=pa.uint64()),
     )
     _assert_value_free(exc, (str(NEGATIVE), str(UNSIGNED_ORPHAN)))
-    assert str(exc).endswith(
-        "FK output column child.fk: a resolved key cannot share one lossless nullable UInt64 array."
-    )
+    assert_summary_only(exc, FK_KEY_DTYPE_UNSUPPORTED_CODE)
 
 
 @pytest.mark.parametrize(
@@ -196,7 +196,7 @@ def test_write_back_helper_is_value_free(
     with pytest.raises(ExecutionError) as caught:
         fk_nullable_int_array(values, table="orders", column="customer_id")
     _assert_value_free(caught.value, needles)
-    assert "FK output column orders.customer_id: a resolved key " in str(caught.value)
+    assert_summary_only(caught.value, FK_KEY_DTYPE_UNSUPPORTED_CODE)
 
 
 def test_ingestion_cast_failure_is_value_free(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,9 +207,7 @@ def test_ingestion_cast_failure_is_value_free(monkeypatch: pytest.MonkeyPatch) -
     with pytest.raises(ExecutionError) as caught:
         to_pandas_fk_safe(table, {"customer_id"})
     _assert_value_free(caught.value, ("31337",))
-    assert str(caught.value).endswith(
-        "FK column 'customer_id' could not be ingested as a lossless nullable integer."
-    )
+    assert_summary_only(caught.value, FK_KEY_DTYPE_UNSUPPORTED_CODE)
 
 
 # -- callers of `to_pandas_fk_safe` that attribute a pandas conversion failure ------------------
@@ -254,10 +252,8 @@ def test_full_frame_unrepresentable_value_is_value_free(tmp_path: Any) -> None:
     exc = caught.value
     assert exc.code == "full_frame_value_unrepresentable"
     _assert_value_free(exc, (str(UNALIGNED_NS), "45296", "non-zero nanoseconds"), code=None)
-    assert str(exc).startswith(
-        "[full_frame_value_unrepresentable] table 't' column 'tod' holds a value pandas "
-        "cannot represent. "
-    )
+    assert_summary_only(exc, reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE)
+    assert exc.column == "tod"
 
 
 def test_chunked_read_passthrough_unrepresentable_value_is_value_free() -> None:
@@ -297,7 +293,8 @@ def test_chunked_read_passthrough_unrepresentable_value_is_value_free() -> None:
     # The cause is the source-read choke point's value-free coded error, not pyarrow's.
     assert isinstance(exc.__cause__, ExecutionError)
     assert exc.__cause__.code == "source_column_unrepresentable"
-    assert "chunk 0: passthrough column 'x' holds a value pandas cannot represent. " in str(exc)
+    assert_summary_only(exc, reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE)
+    assert exc.column == "x"
 
 
 # -- a physical name is data: a credential-shaped source key or header never reaches the text ---
@@ -341,8 +338,8 @@ def test_a_credential_shaped_table_key_never_reaches_a_public_run_refusal(tmp_pa
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(config, sources={_CRED: src}, engine_version="fkvf", key_provider=_KEYS)
     exc = caught.value
-    assert exc.code == "full_frame_value_unrepresentable"
-    assert "'tod'" in str(exc)
+    assert_summary_only(exc, reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE)
+    assert exc.column == "tod"
     for text in _surfaces(exc):
         assert "F31PASSWORD" not in text and "postgres://" not in text
 
@@ -370,16 +367,16 @@ def _diagnosed(column: str) -> ExecutionError:
 
 def test_chunked_diagnosis_drops_a_credential_shaped_passthrough_column() -> None:
     exc = _diagnosed(_CRED)
-    assert exc.code == "chunked_passthrough_value_unrepresentable"
-    assert "chunk 0: passthrough column" in str(exc)
+    assert_summary_only(exc, reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE)
+    assert exc.column is None
     for text in _surfaces(exc):
         assert "F31PASSWORD" not in text and "postgres://" not in text
 
 
 def test_chunked_diagnosis_still_names_an_ordinary_passthrough_column() -> None:
     exc = _diagnosed("tod")
-    assert exc.code == "chunked_passthrough_value_unrepresentable"
-    assert "chunk 0: passthrough column 'tod' holds a value pandas cannot represent. " in str(exc)
+    assert_summary_only(exc, reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE)
+    assert exc.column == "tod"
 
 
 def test_the_name_helpers_keep_ordinary_names_and_drop_the_rest() -> None:

@@ -88,6 +88,10 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("errors.py", "ValidationError.__init__"): _CTOR,
     ("errors.py", "ValidatorStateError.__init__"): _CTOR,
     ("_execution_error.py", "ExecutionError.__init__"): _CTOR,
+    ("_execution_error.py", "rebuild_refusal"): (
+        "stores the ReasonCode that resolve_code returns for the reduced wire code and namespace"
+    ),
+    ("_execution_error.py", "_unrepresentable_refusal"): _HELPER,
     ("execution/_errors.py", "StrategyError.__init__"): _CTOR,
     ("execution/_mixed_admission.py", "MixedDeclineError.__init__"): _CTOR,
     ("execution/native/protocol/providers_base.py", "DrawSiteProtocolError.__init__"): _CTOR,
@@ -176,7 +180,9 @@ ADAPTERS: dict[tuple[str, str], str] = {
         "its other callers pass a registry symbol"
     ),
     ("plan/_generation.py", "check_fitted_references"): _REWRAP,
-    ("plan/validate/_consolidator.py", "validate_plan"): _REWRAP,
+    ("plan/validate/_consolidator.py", "_refused"): (
+        "re-wraps the code of the exception it catches, resolved by that exception's family"
+    ),
     ("subset/_api.py", "_compute"): _REWRAP,
     ("unmask.py", "unmask_pipeline"): _REWRAP,
     ("execution/native/_route_decline_codes.py", "RouteDeclineRecord.to_payload"): _REWRAP,

@@ -30,6 +30,7 @@ from decoy_engine.relationships._graph import (
     OrphanPolicy,
     check_orphan_fk_policy_completeness,
 )
+from tests._refusal_text import assert_summary_text
 
 SENTINEL = "SENTINEL-POLICY-TOKEN"
 
@@ -139,7 +140,7 @@ class TestGenuineDuplicateStillRejects:
         assert exc.value.code == "orphan_fk_policy_duplicate"
         assert exc.value.path == "relationships[1]"
         # The message names the two ends; a submitted policy token never reaches it.
-        assert "parent.id" in exc.value.message and "child.fk" in exc.value.message
+        assert_summary_text(exc.value)
         for token in ("preserve", "fail"):
             assert token not in str(exc.value)
         assert exc.value.__cause__ is None and exc.value.__context__ is None
@@ -202,7 +203,7 @@ class TestCentralNormalizer:
             check_orphan_fk_policy_completeness({"relationships": [_entry(policy)]}, ())
         assert exc.value.code == "orphan_fk_policy_invalid"
         assert exc.value.path == "relationships[0].orphan_policy"
-        assert "parent.id" in exc.value.message
+        assert_summary_text(exc.value)
         for token in (SENTINEL, "7919", "fail"):
             assert token not in str(exc.value)
         assert exc.value.__cause__ is None and exc.value.__context__ is None

@@ -32,6 +32,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms._codeset_provenance import CODESET_REGISTRY, CodeSetProvenance
 from decoy_engine.transforms.code_set import (
@@ -39,6 +40,7 @@ from decoy_engine.transforms.code_set import (
     apply_code_set,
     validate_code_set_config,
 )
+from tests._refusal_text import assert_summary_text, summary_match
 
 # ── Stable test seed ───────────────────────────────────────────────────────────
 
@@ -366,7 +368,9 @@ class TestMalformedCustomerCorpus:
 class TestConfigValidation:
     def test_missing_code_set_name_raises(self):
         """A config without 'code_set' must raise PlanCompileError."""
-        with pytest.raises(PlanCompileError, match="code_set"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.CODE_SET_NAME_MISSING)
+        ):
             validate_code_set_config({})
 
     def test_unknown_shipped_corpus_raises(self):
@@ -857,7 +861,7 @@ class TestCorpusProvenance:
         with pytest.raises(PlanCompileError) as exc_info:
             _get_corpus_record("icd10", path, is_shipped=True)
         assert exc_info.value.code == "code_set_corpus_provenance_identity_mismatch"
-        assert "icd10" in exc_info.value.message
+        assert_summary_text(exc_info.value)
         # The embedded corpus id is read from the file, so it is not echoed (F31).
         assert "mcc" not in exc_info.value.message
 
@@ -903,7 +907,7 @@ class TestCorpusProvenance:
         with pytest.raises(PlanCompileError) as exc_info:
             _get_corpus_record("seedcorpus", path, is_shipped=True)
         assert exc_info.value.code == "code_set_corpus_provenance_malformed_stamp"
-        assert "is_seed" in exc_info.value.message
+        assert_summary_text(exc_info.value)
 
     def test_shipped_corpus_invalid_is_seed_fails_closed(self, tmp_path: pathlib.Path):
         """Codex round-7 P2 remediation: a non-boolean is_seed value (e.g.
@@ -939,7 +943,7 @@ class TestCorpusProvenance:
         with pytest.raises(PlanCompileError) as exc_info:
             _get_corpus_record("seedcorpus", path, is_shipped=True)
         assert exc_info.value.code == "code_set_corpus_provenance_malformed_stamp"
-        assert "corpus_version" in exc_info.value.message
+        assert_summary_text(exc_info.value)
 
     def test_customer_corpus_missing_is_seed_and_version_is_exempt(self, tmp_path: pathlib.Path):
         """Codex round-7 P2 remediation is SHIPPED-ONLY: a CUSTOMER corpus may
@@ -1450,7 +1454,7 @@ class TestCorpusSourceVersionPin:
             apply_code_set("I10", cfg, mode="mask", job_seed=_JOB_SEED)
         assert exc_info.value.code == "code_set_corpus_version_mismatch"
         # The field is named; neither the pinned nor the embedded version is echoed (F31).
-        assert "corpus_source_version" in exc_info.value.message
+        assert_summary_text(exc_info.value)
         assert "FY2023" not in exc_info.value.message
         assert "FY2024" not in exc_info.value.message
 

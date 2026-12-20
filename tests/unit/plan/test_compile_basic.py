@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import (
     Plan,
@@ -14,6 +15,7 @@ from decoy_engine.plan import (
     plan_to_yaml,
 )
 from decoy_engine.profile import Profile
+from tests._refusal_text import assert_summary_only, assert_summary_text
 
 
 class TestCompilePlanHappyPath:
@@ -499,14 +501,15 @@ class TestCompositeKeyHandling:
 
 class TestErrorShape:
     def test_error_carries_code_path_message(self) -> None:
+        # An unregistered code resolves to the fallback; the message is dropped for the summary.
         e = PlanCompileError(code="x", path="a.b.c", message="m")
-        assert e.code == "x"
+        assert e.code == reasons.decoy.UNREGISTERED_REASON
         assert e.path == "a.b.c"
-        assert e.message == "m"
-        assert "[x]" in str(e)
-        assert "a.b.c" in str(e)
+        assert_summary_text(e)
+        ok = PlanCompileError(code=reasons.plan.UNKNOWN_PROVIDER, path="a.b.c", message="m")
+        assert_summary_only(ok, reasons.plan.UNKNOWN_PROVIDER)
 
     def test_error_with_none_path(self) -> None:
         e = PlanCompileError(code="x", path=None, message="m")
         assert e.path is None
-        assert "[x]" in str(e)
+        assert_summary_text(e)

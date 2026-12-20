@@ -14,10 +14,10 @@ from collections.abc import Iterator
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import name_repr
 from decoy_engine._pandas_meta import stored_index_fields
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.reasons import ReasonCode, approve_name
 
 
 class NativeChunkSchemaDriftError(ExecutionError, DecoyError):
@@ -32,27 +32,24 @@ class NativeChunkSchemaDriftError(ExecutionError, DecoyError):
     caller are unaffected, but there is no reversal of them.
     """
 
-    code: str = reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT
+    code: ReasonCode = reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT
+    _FIELDS = ("table", "chunk_index", "detail")
 
-    def __init__(self, message: str, *, table: str, chunk_index: int, detail: str) -> None:
-        super().__init__(code=reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT, message=message)
-        self.table = table
-        self.chunk_index = chunk_index
-        self.detail = detail
-
-    def __str__(self) -> str:
-        # Callers that map errors by `.code` read `.message`; the bare message keeps
-        # `str()` identical to what this class has always printed.
-        return self.message
+    def __init__(self, message: str = "", *, table: str, chunk_index: int, detail: str) -> None:
+        del message  # dropped: the text is the code's summary
+        super().__init__(code=reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT)
+        self.table = approve_name(table)
+        self.chunk_index = chunk_index if type(chunk_index) is int else None
+        self.detail = detail if type(detail) is str and detail in DRIFT_KINDS else None
 
 
-def _drift(table: str, chunk_index: int, message: str, detail: str) -> NativeChunkSchemaDriftError:
-    return NativeChunkSchemaDriftError(
-        f"{table!r} chunk {chunk_index}: {message}",
-        table=table,
-        chunk_index=chunk_index,
-        detail=detail,
-    )
+# What drifted, as a fixed kind: the column set, the stored pandas index fields, or a column type.
+# The names and types themselves are physical data and stay out of the error.
+DRIFT_KINDS = frozenset({"columns", "stored_index", "type_changed"})
+
+
+def _drift(table: str, chunk_index: int, kind: str) -> NativeChunkSchemaDriftError:
+    return NativeChunkSchemaDriftError(table=table, chunk_index=chunk_index, detail=kind)
 
 
 def check_stored_index(
@@ -63,12 +60,7 @@ def check_stored_index(
         return  # same metadata, so the same stored index fields
     was, now = sorted(stored_index_fields(expected)), sorted(stored_index_fields(chunk.schema))
     if was != now:
-        raise _drift(
-            table,
-            chunk_index,
-            f"stored pandas index fields changed vs the first chunk (was={was}, now={now})",
-            f"stored_index:{was}->{now}",
-        )
+        raise _drift(table, chunk_index, "stored_index")
 
 
 def stored_index_guard(
@@ -104,14 +96,7 @@ def validate_chunk_schema(
     expected_names = set(expected.names)
     actual_names = set(chunk.schema.names)
     if actual_names != expected_names:
-        missing = sorted(expected_names - actual_names)
-        extra = sorted(actual_names - expected_names)
-        raise _drift(
-            table,
-            chunk_index,
-            f"schema drift vs the first chunk (missing={missing}, extra={extra})",
-            f"missing:{missing};extra:{extra}",
-        )
+        raise _drift(table, chunk_index, "columns")
     check_stored_index(expected, chunk, table=table, chunk_index=chunk_index)
     for name in chunk.schema.names:
         expected_type = expected.field(name).type
@@ -119,23 +104,10 @@ def validate_chunk_schema(
         if actual_type == expected_type:
             continue
         if pa.types.is_null(expected_type):
-            raise ExecutionError(
-                code=reasons.runtime.CHUNKED_LEADING_NULL_TYPE,
-                message=(
-                    f"{name_repr(table)} chunk {chunk_index}: column {name_repr(name)} was null-typed in the "
-                    f"first chunk and is {actual_type} here. The stream's type is fixed by "
-                    "its first chunk, so the source must supply a fixed schema (declare the "
-                    "column's type instead of inferring it per chunk)."
-                ),
-            )
+            raise ExecutionError(code=reasons.runtime.CHUNKED_LEADING_NULL_TYPE, column=name)
         if pa.types.is_null(actual_type):
             continue
-        raise _drift(
-            table,
-            chunk_index,
-            f"column {name!r} type changed {expected_type} -> {actual_type}",
-            f"type_changed:{name}:{expected_type}->{actual_type}",
-        )
+        raise _drift(table, chunk_index, "type_changed")
 
 
 def cast_null_columns(expected: pa.Schema, chunk: pa.Table) -> pa.Table:

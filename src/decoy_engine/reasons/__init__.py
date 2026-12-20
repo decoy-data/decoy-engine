@@ -72,6 +72,7 @@ from decoy_engine.reasons._registry import (
     manifest,
     namespaces,
     pending_summary_edits,
+    safe_reason_summary,
     specs,
 )
 from decoy_engine.reasons._types import (
@@ -146,6 +147,7 @@ __all__ = [
     "route",
     "runtime",
     "safe_output",
+    "safe_reason_summary",
     "specs",
     "subset",
     "verification",

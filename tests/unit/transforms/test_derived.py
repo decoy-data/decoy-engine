@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import summary_match
 
 
 class TestDerivedConfigParsing:
@@ -63,7 +65,9 @@ class TestDerivedConfigParsing:
     def test_invalid_null_propagation_raises(self) -> None:
         from decoy_engine.transforms.derived import DerivedConfig
 
-        with pytest.raises(PlanCompileError, match="null_propagation"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.DERIVED_NULL_PROPAGATION_INVALID)
+        ):
             DerivedConfig.from_dict({"expression": "a + 1", "null_propagation": "unknown_mode"})
 
 
@@ -273,7 +277,9 @@ class TestBoundsEnforcement:
         """M1: bounds with min > max must be rejected at config-parse time."""
         from decoy_engine.transforms.derived import DerivedConfig
 
-        with pytest.raises(PlanCompileError, match="min"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.DERIVED_BOUNDS_INVERTED)
+        ):
             DerivedConfig.from_dict({"expression": "a", "bounds": {"min": 100, "max": 0}})
 
     def test_bounds_min_equal_max_is_accepted(self) -> None:
@@ -418,7 +424,9 @@ class TestCheckDerivedColumnRefs:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="missing_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.DERIVED_MISSING_COLUMN_REF)
+        ):
             self._check(config)
 
     def test_self_reference_raises(self) -> None:
@@ -510,7 +518,9 @@ class TestCheckDerivedColumnRefs:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="missing_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.DERIVED_MISSING_COLUMN_REF)
+        ):
             self._check(config)
 
 

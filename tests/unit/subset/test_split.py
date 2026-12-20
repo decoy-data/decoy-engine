@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.subset import SubsetConfigError, drop_subset_block, split_subset_config
 from tests.unit.execution import _subset_run_support as sup
@@ -72,12 +73,13 @@ def test_validate_plan_returns_findings_for_a_subset_config(
     assert ok.ok, ok.error
 
     def refuse(config: Any) -> Any:
-        raise SubsetConfigError(code="subset_seed_unsupported", message="bad seed")
+        raise SubsetConfigError(code=reasons.config.SUBSET_SEED_KEY_TYPE, message="bad seed")
 
     monkeypatch.setattr("decoy_engine.subset.split_subset_config", refuse)
     bad = validate_plan(cfg, profile_source(cfg), decoy_engine_version="t")
     assert not bad.ok and bad.error is not None
-    assert bad.error.code == "subset_seed_unsupported"
+    assert bad.error.code == reasons.config.SUBSET_SEED_KEY_TYPE
+    assert bad.error.code.namespace == "config"
 
 
 # VALIDATE-SUBSET-EDGES E1: the split refuses a bad edge direction before any read.

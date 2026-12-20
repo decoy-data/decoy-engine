@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine import _safe_text
+from decoy_engine import _safe_text, reasons
 from decoy_engine._safe_text import WITHHELD, SafeText, _closed, _mint, register_mint_callers
 from decoy_engine.safe_output import _closed_text
 
@@ -167,10 +167,12 @@ def test_a_closed_source_cannot_mint_a_name(closed: dict[str, Any]) -> None:
 # C5: the list is exactly two functions and the mint pin is untouched.
 def test_the_closed_sources_are_exactly_the_two_functions() -> None:
     assert {
-        "decoy_engine.safe_output._closed_text:safe_reason_summary",
+        "decoy_engine.reasons._registry:safe_reason_summary",
         "decoy_engine.safe_output._closed_text:safe_error_label",
     } == _closed.CLOSED_SOURCES
-    assert _closed_text.safe_reason_summary.__name__ == "safe_reason_summary"
+    # safe_output re-exports the defining function itself, so the guard sees one source.
+    assert _closed_text.safe_reason_summary is reasons.safe_reason_summary
+    assert reasons.safe_reason_summary.__module__ == "decoy_engine.reasons._registry"
     assert _closed_text.safe_error_label.__name__ == "safe_error_label"
     assert frozenset() == _mint.MINT_CALLERS
 

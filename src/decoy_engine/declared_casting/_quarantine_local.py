@@ -45,7 +45,7 @@ _SAFE_ID = "0123456789abcdef"
 def _qerror(code: Any, message: str = "", cleanup_state: str = "not_needed") -> Exception:
     from decoy_engine.execution._errors import QuarantineError
 
-    return QuarantineError(code=str(code), message=message, cleanup_state=cleanup_state)
+    return QuarantineError(code=code, message=message, cleanup_state=cleanup_state)
 
 
 def _write_all(fd: int, data: bytes) -> None:

@@ -21,8 +21,10 @@ import tracemalloc
 import pytest
 
 import decoy_engine.checksums as checksums
+from decoy_engine import reasons
 from decoy_engine.errors import FpeChecksumError
 from decoy_engine.transforms.fpe import fpe_decrypt_value, fpe_encrypt_value
+from tests._refusal_text import assert_summary_text, summary_match
 
 _KEY = bytes(range(32))
 _TWEAK = b"test_col"
@@ -352,7 +354,9 @@ class TestFpeChecksumCompileCheck:
         from decoy_engine.plan._checks_fpe import check_fpe_checksum_scheme
         from decoy_engine.plan._errors import PlanCompileError
 
-        with pytest.raises(PlanCompileError, match="iban|fpe_checksum"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.FPE_CHECKSUM_IBAN_UNSUPPORTED)
+        ):
             check_fpe_checksum_scheme(self._config_with_checksum("iban"))
 
     def test_known_non_iban_checksum_passes(self) -> None:
@@ -453,7 +457,7 @@ class TestFpeChecksumCharsetIncompatible:
         with pytest.raises(PlanCompileError) as exc:
             check_fpe_checksum_scheme(self._cfg("vin", "0123456789"))
         assert exc.value.code == "fpe_checksum_charset_incompatible"
-        assert "vin" in exc.value.message.lower()
+        assert_summary_text(exc.value)
 
     def test_luhn_alpha_only_charset_raises_at_compile(self) -> None:
         """Alpha-only charset for luhn (no digits) must raise fpe_checksum_charset_incompatible."""
@@ -463,7 +467,7 @@ class TestFpeChecksumCharsetIncompatible:
         with pytest.raises(PlanCompileError) as exc:
             check_fpe_checksum_scheme(self._cfg("luhn", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
         assert exc.value.code == "fpe_checksum_charset_incompatible"
-        assert "luhn" in exc.value.message.lower()
+        assert_summary_text(exc.value)
 
     # Positive / no-over-rejection tests: valid configs must compile clean.
 

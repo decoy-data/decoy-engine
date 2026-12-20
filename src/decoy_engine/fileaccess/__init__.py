@@ -11,7 +11,7 @@ Docs: docs/security/file-access-policy.md. Pattern: object capabilities (see `_t
 
 from __future__ import annotations
 
-from decoy_engine._safe_text._resource import (
+from decoy_engine._safe_text import (
     GLIBC_TLS_OOM_MARKER,
     MEMORY_ERROR_MARKERS,
     MEMORY_ERROR_PATTERNS,

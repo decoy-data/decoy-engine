@@ -13,12 +13,7 @@ from typing import Any, NewType, TypeVar
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
-from decoy_engine._safe_text._resource import (
-    _RESOURCE_ERRNOS,
-    _errno_rebuild,
-    passes_by_type,
-    resurface_scrubbed,
-)
+from decoy_engine._safe_text import passes_by_type, resource_oserror_copy, resurface_scrubbed
 from decoy_engine.errors import ConnectorError
 from decoy_engine.fileaccess._types import (
     DenialKind,
@@ -111,8 +106,9 @@ def _resurface(exc: Exception) -> Exception | None:
     By-type failures keep their object, except a resource `OSError`, rebuilt without the
     filename the library puts there. Text-recognised failures go through `resurface_scrubbed`
     because that text can carry a cell value."""
-    if isinstance(exc, OSError) and exc.errno in _RESOURCE_ERRNOS:
-        return _errno_rebuild(exc)
+    rebuilt = resource_oserror_copy(exc)
+    if rebuilt is not None:
+        return rebuilt
     if passes_by_type(exc):
         return exc
     return resurface_scrubbed(exc)

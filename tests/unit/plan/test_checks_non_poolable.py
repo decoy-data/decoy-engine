@@ -14,6 +14,7 @@ import pytest
 
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.plan._checks import check_non_poolable_provider_with_pool_backend
+from tests._refusal_text import assert_summary_text
 
 
 def _cfg(columns: list[dict]) -> dict:
@@ -26,7 +27,7 @@ class TestNonPoolableProviderWithPoolBackend:
         with pytest.raises(PlanCompileError) as exc:
             check_non_poolable_provider_with_pool_backend(cfg)
         assert exc.value.code == "non_poolable_provider_with_pool_backend"
-        assert "home" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_faker_lorem_text_pools_so_it_is_not_refused(self):
         cfg = _cfg([{"name": "notes", "strategy": "faker", "provider": "lorem_text"}])

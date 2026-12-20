@@ -240,6 +240,7 @@ def _refuse(table: str, column: str, out: OutputType, outcome: CastOutcome) -> N
 
     raise ExecutionError(
         code=reasons.runtime.OUTPUT_TYPE_CAST_FAILED,
+        column=column,
         message=(
             f"table {name_repr(table)} column {name_repr(column)} has a value that cannot be cast to "
             f"output_type {out.text!r} ({outcome.reason})."

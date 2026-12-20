@@ -27,8 +27,8 @@ from typing import Any, TypeVar
 
 from decoy_engine._error_base import DecoyError, raise_bare
 from decoy_engine._opaque import OpaqueBox
+from decoy_engine._safe_text import fresh_resource_failure
 from decoy_engine._safe_text._name import approve_name
-from decoy_engine._safe_text._resource import fresh_resource_failure
 from decoy_engine.reasons import decoy as _decoy
 from decoy_engine.reasons._registry import catalog_summary
 from decoy_engine.reasons._types import ReasonCode
@@ -175,7 +175,7 @@ def refusal_boundary(
 
     ``fallback`` builds the entry's fixed refusal and is called only on a failure. ``resource``
     is an optional domain hook (for example an Arrow capacity limit) tried first; then the shared
-    memory and storage rule (`_safe_text._resource`) runs on every boundary, so an inner boundary
+    memory and storage rule (`decoy_engine._safe_text`) runs on every boundary, so an inner boundary
     can never turn a resource failure into its domain refusal. Both return a fresh value-free
     exception or ``None``. The rule ignores the exception the caller was already handling when
     the boundary was entered (Python links it as the `__context__` of whatever the operation

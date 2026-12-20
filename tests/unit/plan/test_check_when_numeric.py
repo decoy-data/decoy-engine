@@ -25,6 +25,7 @@ from decoy_engine.plan._checks_correctness import check_when_string_output_on_nu
 from decoy_engine.plan._compile import compile_plan
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
+from tests._refusal_text import assert_summary_text
 
 
 def _profile(*columns: ColumnProfile, relationships: tuple[Relationship, ...] = ()) -> Profile:
@@ -117,7 +118,7 @@ class TestWhenNumericAllStringStrategies:
                 _config(strategy, provider_config=cfg), profile
             )
         assert exc.value.code == "when_string_output_on_numeric_unsupported"
-        assert repr(strategy) in str(exc.value)
+        assert_summary_text(exc.value)
 
     def test_message_does_not_leak_config_values(self) -> None:
         profile = _profile(_col("c", dtype="int64"))

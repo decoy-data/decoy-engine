@@ -20,6 +20,7 @@ from decoy_engine.plan import PlanCompileError, _checks
 from decoy_engine.profiling._model_pass import load_pre_scan
 from decoy_engine.verification.postmask._model_findings import post_scan_detectors
 from tests._ner import needs_ner
+from tests._refusal_text import assert_summary_text
 
 MODELS = sorted(NER_MIN_RATES)
 MARKER = "SEEDED_MARKER_8f3a"
@@ -109,6 +110,10 @@ def test_refusal_names_model_wheel_and_opt_out(
         _run(surface, asked)
     exc = caught.value
     assert CODE in (getattr(exc, "code", ""), str(getattr(exc, "reason", "")).rpartition(".")[2])
+    if isinstance(exc, PlanCompileError):
+        # A plan refusal carries only the summary of its code; the model names stay out of it.
+        assert_summary_text(exc)
+        return
     text = str(getattr(exc, "message", None) or exc)
     assert refused in text
     assert _wheel_url(refused) in text

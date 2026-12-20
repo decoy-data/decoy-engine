@@ -56,6 +56,9 @@ NOT_A_BOUND: dict[tuple[str, str], str] = {
     ("safe_output/test_exception_text_copy.py", "AUDIT_PARITY"): (
         "exact-equality pin of the audit bucket; any change fails, so it cannot loosen quietly"
     ),
+    ("safe_output/test_legacy_refusal_messages.py", "LEGACY_CALLS"): (
+        "exact-equality pin of the legacy message calls; any change fails, so it cannot loosen"
+    ),
 }
 
 

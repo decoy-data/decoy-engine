@@ -28,6 +28,7 @@ from decoy_engine.plan._generation import (
     read_and_pin_snapshots,
     statistical_refusal,
 )
+from tests._refusal_text import assert_summary_only, assert_summary_text
 
 _COLUMN = "tables.orders.columns.age"
 _LABELS = {"over_label": "o"}
@@ -139,10 +140,7 @@ def test_oversized_snapshot_message_is_root_relative_under_a_column(
     with fileaccess.at_position(_GENERATED), pytest.raises(PlanCompileError) as caught:
         read_and_pin_snapshots(config, base_dir=tmp_path)
     assert caught.value.path == expected
-    code = reasons.plan.DP_SNAPSHOT_EMBEDDED_ARTIFACT_TOO_LARGE
-    assert str(caught.value).startswith(
-        f"[{code}] {expected}: too large. The embedded-artifact cap is 16 MiB"
-    )
+    assert_summary_only(caught.value, reasons.plan.DP_SNAPSHOT_EMBEDDED_ARTIFACT_TOO_LARGE)
 
 
 @pytest.mark.parametrize("active", ["", _COLUMN], ids=["no_position", "at_position"])
@@ -159,10 +157,7 @@ def test_fpe_charset_refusal_is_root_relative(active: str) -> None:
     with fileaccess.at_position(active), pytest.raises(PlanCompileError) as caught:
         check_fpe_charset_config(config)
     assert caught.value.path == f"{_COLUMN}.provider_config.charset"
-    assert str(caught.value).startswith(
-        f"[{reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS}] {_COLUMN}.provider_config.charset: "
-        "not allowed. "
-    )
+    assert_summary_only(caught.value, reasons.plan.FPE_CHARSET_DUPLICATE_SYMBOLS)
 
 
 FPE_CHECKSUM_CASES = [
@@ -207,7 +202,7 @@ def test_fpe_checksum_refusal_is_root_relative(
     with fileaccess.at_position(active), pytest.raises(PlanCompileError) as caught:
         check_fpe_checksum_scheme(_config("fpe", provider_config))
     assert caught.value.path == f"{_COLUMN}.provider_config.{field}", name
-    assert str(caught.value).startswith(f"[{code}] {_COLUMN}.provider_config.{field}: {problem}. ")
+    assert_summary_text(caught.value)
 
 
 def test_a_relative_position_cannot_start_with_a_root_key_or_a_name() -> None:
@@ -230,16 +225,7 @@ def test_truncate_refusal_never_echoes_the_submitted_value(field: str) -> None:
         check_truncate_config(_config("truncate", provider_config))
     assert _URL not in str(caught.value)
     assert caught.value.path == f"{_COLUMN}.provider_config.{field}"
-    hint = (
-        "length must be an integer >= 1. A masking strategy must never silently pass the source "
-        "value through on a bad config; fix or remove this column's length."
-        if field == "length"
-        else "keep must be 'head' or 'tail' when set."
-    )
-    code = getattr(reasons.plan, f"TRUNCATE_{field.upper()}_INVALID")
-    assert str(caught.value) == (
-        f"[{code}] {_COLUMN}.provider_config.{field}: not allowed, got string. {hint}"
-    )
+    assert_summary_only(caught.value, getattr(reasons.plan, f"TRUNCATE_{field.upper()}_INVALID"))
 
 
 def test_config_root_keys_match_the_schema_and_stored_plan_roots() -> None:

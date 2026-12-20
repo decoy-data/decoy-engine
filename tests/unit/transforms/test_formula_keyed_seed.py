@@ -34,6 +34,7 @@ from decoy_engine.secret_providers import (
 )
 from decoy_engine.secret_providers._requirements import column_is_keyed
 from decoy_engine.transforms.formula import FormulaStrategy
+from tests._refusal_text import assert_summary_text
 from tests.unit.execution import _c5c_a_support as sup
 
 KEY_A = bytes(range(32))
@@ -379,7 +380,7 @@ def test_errors_stay_value_free(caplog: pytest.LogCaptureFixture) -> None:
             namespace="formula/1:t/1:c",
         )
     assert caught.value.code == reasons.runtime.MASK_FORMULA_EVALUATION_FAILED
-    assert "row 1" in caught.value.message
+    assert_summary_text(caught.value)
     assert canary not in str(caught.value)
     assert canary not in caplog.text
 
