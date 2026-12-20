@@ -306,9 +306,11 @@ def test_public_surface() -> None:
         "generated_column",
         "inexact_object_cells",
         "keep_width",
+        "keeps_proven_type",
         "parse_bound",
         "pool_picks",
         "produced_array",
         "result_text",
         "strip_text",
+        "typed_cells",
     }

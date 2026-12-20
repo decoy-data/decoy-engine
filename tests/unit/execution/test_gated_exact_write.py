@@ -669,31 +669,26 @@ class TestNestedColumnKeepsItsProof:
         out = _run_col(tmp_path, values, _formula_col("[1]", "g == 2"))
         assert (out.type, out.to_pylist()) == (pa.list_(pa.uint64()), [[top], [1]])
 
-    def test_n8_a_later_reader_that_matches_no_row_refuses_without_the_retained_maximum(
+    def test_n8_a_later_reader_that_matches_no_row_keeps_the_proven_type(
         self, tmp_path: Path
     ) -> None:
-        # Measured on 55406f282: the write alone publishes the exact type; the named read drops
-        # the proof, and assembly refuses with a typed error. Main fails earlier with an
-        # OverflowError. Rebuilding the cells at the proven type is EXACT-PRODUCED-INTS: when it
-        # lands this assertion becomes a success pin, updated on purpose.
+        # The gated write proves the column; a later reader that selects no row must not lose
+        # its type. Main refused here with `masked_output_not_convertible`.
         top = 2**64 - 1
         source = pa.table(
             {"c": pa.array([[top], [5]], pa.list_(pa.uint64())), "g": [1, 2], "d": [0, 0]}
         )
-        rules = [
-            _formula_col("[1]", "g == 2"),
-            _PASS,
-            {
-                "name": "d",
-                "strategy": "derived",
-                "when": "g < 0",
-                "provider_config": {"expression": 'concat(c, "!")'},
-            },
-        ]
-        with pytest.raises(ExecutionError) as exc:
-            _run_two(tmp_path, source, rules)
-        assert exc.value.code == "masked_output_not_convertible"
-        assert str(top) not in str(exc.value)
+        reader = {
+            "name": "d",
+            "strategy": "derived",
+            "when": "g < 0",
+            "provider_config": {"expression": 'concat(c, "!")'},
+        }
+        out = _run_two(tmp_path, source, [_formula_col("[1]", "g == 2"), _PASS, reader]).column("c")
+        values = out.to_pylist()
+        assert out.type == pa.list_(pa.uint64())
+        assert values == [[top], [1]]
+        assert all(type(v) is int for row in values for v in row)
 
     def test_n9_a_widened_arrow_backed_list_is_kept_and_assembled(self) -> None:
         narrow = pa.list_(pa.int32())

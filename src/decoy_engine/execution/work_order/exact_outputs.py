@@ -6,12 +6,17 @@ takes the output column from the source Arrow column instead of the frame copy. 
 nested column records the complete column it proved (`record_column`), because pandas cannot keep
 every child of such a column exact.
 
-An output is trusted only while no later node rewrites or reads the column, so `begin_node` (run
-for every node by `WorkOrderRun.dispatch`, the one choke point) drops it by the next node's write
-and read sets, and `gather` refuses a column an earlier node wrote.
+An output is trusted only while no later node rewrites it, so `begin_node` (run for every node by
+`WorkOrderRun.dispatch`, the one choke point) drops it by the next node's write set, and `gather`
+refuses a column an earlier node wrote. A later read is different for a proven nested integer
+column (EXACT-PRODUCED-INTS E3): the node may have changed a cell, so the recorded array is
+dropped, but the type it proved stays as a `ProvenType`, and the assembler builds the final
+frame's cells at that type. Any other output a read touches is dropped.
 
 Leaf module: `numpy` and `pyarrow` at import time, so a strategy can import it without loading
-the work-order compiler.
+the work-order compiler. The eligibility rule for a surviving type lives in
+`decoy_engine.internal.exact_values` and is imported inside the read step, so importing this
+module still loads no other Decoy module.
 """
 
 from __future__ import annotations
@@ -41,6 +46,15 @@ class ExactColumn:
 
     field: pa.Field
     array: pa.Array | pa.ChunkedArray
+
+
+@dataclass(frozen=True)
+class ProvenType:
+    """A proven column's Arrow field alone: a later read dropped the values and kept the type.
+
+    The assembler builds the column from the final frame under this field."""
+
+    field: pa.Field
 
 
 @dataclass
@@ -95,7 +109,7 @@ class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
     def __init__(self) -> None:
-        self._outputs: dict[tuple[str, str], Gather | ExactColumn] = {}
+        self._outputs: dict[tuple[str, str], Gather | ExactColumn | ProvenType] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()
         self._open: _Open | None = None
@@ -105,14 +119,15 @@ class ExactOutputs:
         table = op.table
         for column in op.writes:
             self._outputs.pop((table, column), None)
-        if op.reads_unknown:
-            self._drop_table(table)
-        else:
-            for column in op.named_reads:
-                self._outputs.pop((table, column), None)
         if op.wildcard:
             self._drop_table(table)
             self._all_written.add(table)
+        elif op.reads_unknown:
+            for key in [k for k in self._outputs if k[0] == table]:
+                self._read(key)
+        else:
+            for column in op.named_reads:
+                self._read((table, column))
         self._op = op
         self._open = (
             _Open(table, op.writes, n_rows) if op.kind == "scalar" and not op.wildcard else None
@@ -153,21 +168,36 @@ class ExactOutputs:
             return
         self._outputs[(table, column)] = ExactColumn(pa.field(column, array.type), array)
 
+    def _read(self, key: tuple[str, str]) -> None:
+        """Apply one read of `key` to its output: an eligible proven column keeps its type alone,
+        and a gather or any other proof is dropped."""
+        from decoy_engine.internal.exact_values import (  # late: this leaf imports no Decoy module
+            keeps_proven_type,
+        )
+
+        output = self._outputs.get(key)
+        if isinstance(output, ProvenType):
+            return
+        if isinstance(output, ExactColumn) and keeps_proven_type(output.field.type):
+            self._outputs[key] = ProvenType(output.field)
+        else:
+            self._outputs.pop(key, None)
+
     def take_arrow_columns(
         self, table: str, source: pa.Table, frame_columns: Iterable[Any]
-    ) -> dict[str, ExactColumn]:
+    ) -> dict[str, ExactColumn | ProvenType]:
         """Resolve and release the table's outputs against its source Arrow table and the final
         frame's column names.
 
-        A recorded column is handed over as it is, whether the source holds it or the node created
-        it, but only while the frame still holds that column: a proof for a column the frame lost
-        would put it back. A gather needs its source column."""
+        A recorded column or kept type is handed over as it is, whether the source holds it or the
+        node created it, but only while the frame still holds that column: a proof for a column the
+        frame lost would put it back. A gather needs its source column."""
         in_frame = set(frame_columns)
-        resolved: dict[str, ExactColumn] = {}
+        resolved: dict[str, ExactColumn | ProvenType] = {}
         for key in [k for k in self._outputs if k[0] == table]:
             output = self._outputs.pop(key)
             column = key[1]
-            if isinstance(output, ExactColumn):
+            if isinstance(output, ExactColumn | ProvenType):
                 if column in in_frame:
                     resolved[column] = output
                 continue
@@ -222,6 +252,7 @@ __all__ = [
     "ExactColumn",
     "ExactOutputs",
     "Gather",
+    "ProvenType",
     "is_nested_child",
     "record_gather",
     "record_proven_column",

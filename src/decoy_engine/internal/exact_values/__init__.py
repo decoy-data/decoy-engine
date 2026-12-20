@@ -8,6 +8,8 @@ round trip, `exact_int_array` builds a nullable integer array from ints and None
 `inexact_object_cells` says whether an object column holds numbers no single Arrow type keeps, and
 `exact_nested_cells` reads a nested integer column that holds a null leaf without a float round trip,
 and `pool_picks` turns the values a pool sampler picked into one exact column array.
+`keeps_proven_type` says whether a proven nested type survives a read, and `typed_cells` builds the
+frame's cells at that proven type, checked, with no inference (EXACT-PRODUCED-INTS E3).
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from decoy_engine.internal.exact_values._scalars import (
     result_text,
     strip_text,
 )
+from decoy_engine.internal.exact_values._typed import keeps_proven_type, typed_cells
 
 __all__ = [
     "BoundSyntaxError",
@@ -65,9 +68,11 @@ __all__ = [
     "generated_column",
     "inexact_object_cells",
     "keep_width",
+    "keeps_proven_type",
     "parse_bound",
     "pool_picks",
     "produced_array",
     "result_text",
     "strip_text",
+    "typed_cells",
 ]
