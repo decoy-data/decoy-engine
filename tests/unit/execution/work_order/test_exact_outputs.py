@@ -22,6 +22,7 @@ from decoy_engine.execution.work_order import exact_outputs
 from decoy_engine.execution.work_order.exact_outputs import (
     ExactColumn,
     ExactOutputs,
+    ProvenType,
     record_gather,
     record_proven_column,
 )
@@ -356,21 +357,25 @@ def test_a_created_gated_target_resolves_when_present_and_is_discarded_when_abse
 
 
 @pytest.mark.parametrize(
-    "later",
+    ("later", "kept"),
     [
-        {"writes": frozenset({"c"})},
-        {"writes": frozenset({"d"}), "named_reads": frozenset({"c"})},
-        {"writes": frozenset({"d"}), "reads_unknown": True},
-        {"writes": frozenset({"d"}), "wildcard": True},
+        ({"writes": frozenset({"c"})}, False),
+        ({"writes": frozenset({"d"}), "named_reads": frozenset({"c"})}, True),
+        ({"writes": frozenset({"d"}), "reads_unknown": True}, True),
+        ({"writes": frozenset({"d"}), "wildcard": True}, False),
     ],
     ids=["same_column_write", "same_column_read", "unknown_read", "table_wide"],
 )
-def test_a_later_node_drops_a_proven_column(later: dict[str, Any]) -> None:
+def test_a_later_node_drops_a_proven_column(later: dict[str, Any], kept: bool) -> None:
+    # A read keeps the proven type only (EXACT-PRODUCED-INTS E3); a write or a wildcard drops it.
     store = ExactOutputs()
     prove_c(store)
     store.begin_node(op(**later), 3)
     store.end_node()
-    assert resolved(store) == {}
+    got = resolved(store)
+    assert (list(got), [type(v) for v in got.values()]) == (
+        (["c"], [ProvenType]) if kept else ([], [])
+    )
 
 
 def test_a_proven_column_is_consumed_once() -> None:
