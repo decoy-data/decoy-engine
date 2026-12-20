@@ -137,6 +137,10 @@ def _view_values(array: pa.Array) -> tuple[pa.Array, np.ndarray[Any, np.dtype[np
     return array.values.take(pa.array(positions, pa.int64())), offsets
 
 
+def _has_view(arrow_type: pa.DataType) -> bool:
+    return any(type_kind(t) in _VIEW_KINDS for t in type_nodes(arrow_type))
+
+
 def plain_views(data: Any) -> Any:
     """`data` with each list view, at any depth, rebuilt as a list; data with none is returned as is.
 
@@ -144,11 +148,11 @@ def plain_views(data: Any) -> Any:
     view reaches `to_pandas`. The rows and their values are the same, taken through `list_values`."""
     if isinstance(data, pa.Table):
         for position, field in enumerate(data.schema):
-            column = plain_views(data.column(position))
-            if column is not data.column(position):
+            if _has_view(field.type):
+                column = plain_views(data.column(position))
                 data = data.set_column(position, field.with_type(column.type), column)
         return data
-    if not any(type_kind(t) in _VIEW_KINDS for t in type_nodes(data.type)):
+    if not isinstance(data, pa.Array | pa.ChunkedArray) or not _has_view(data.type):
         return data
     if isinstance(data, pa.ChunkedArray):
         chunks = [_plain_array(c) for c in data.chunks]
