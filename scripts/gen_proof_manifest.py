@@ -341,6 +341,15 @@ def _all_changed(col, i, o):
     return all(a[col] != b[col] for a, b in zip(i, o, strict=True))
 
 
+def _nested_leaf_replaced_sibling_kept(col, i, o):
+    """Each selected leaf is replaced and the untouched sibling is written back as it was."""
+    for a, b in zip(i, o, strict=True):
+        src, out = json.loads(a[col]), json.loads(b[col])
+        if out["note"] != src["note"] or out["name"] == src["name"]:
+            return False
+    return True
+
+
 # Strategies intentionally not given a standalone card. `passthrough` is the
 # no-op (shown in the hero instead). `tokenize` (B-6) masks through a
 # platform-supplied token vault, and the engine-only proof harness supplies
@@ -355,6 +364,23 @@ WAIVED_MASK_STRATEGIES = {"passthrough", "tokenize"}
 
 
 CAPABILITY_PROOFS: list[CapabilityProof] = [
+    _mask_proof(
+        "nested",
+        "JSON documents",
+        "profile",
+        [
+            json.dumps({"name": "Maria Lopez", "note": "kept"}),
+            json.dumps({"name": "James Carter", "note": "kept"}),
+            json.dumps({"name": "Maria Lopez", "note": "kept"}),
+        ],
+        {
+            "provider": "person_first_name",
+            "provider_config": {"target": "$.name", "strategy": "faker"},
+        },
+        "The selected field of each JSON document is replaced by a synthetic value, and every "
+        "other field is written back exactly as it was.",
+        _nested_leaf_replaced_sibling_kept,
+    ),
     _mask_proof(
         "fpe",
         "Format-preserving encryption",
