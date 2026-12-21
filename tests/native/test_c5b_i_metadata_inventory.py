@@ -32,7 +32,7 @@ from tests.native.test_draw_site_inventory_coverage import (
     call_site_function_source,
     call_site_token_count,
 )
-from tests.sentry._call_site import parse_call_site
+from tests.sentry.defects.value_keyed._call_site import parse_call_site
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / "docs" / "native" / "draw-site-inventory.md"
@@ -195,7 +195,8 @@ def test_public_docs_describe_the_refused_nondeterministic_faker() -> None:
     not_det = determinism[determinism.index("## What is NOT deterministic") :]
     bullet = not_det[: not_det.index("\n## ")]
     assert "faker" not in bullet.lower()
-    assert "Non-deterministic `faker`" in determinism
+    assert "`deterministic: false` on `faker` fails with" in determinism
+    assert "faker_requires_value_key" in determinism
 
 
 def test_program_doc_no_longer_treats_c5b_as_unseeded() -> None:

@@ -44,7 +44,7 @@ from decoy_engine.providers_v2.identifiers import (
     PanAdapter,
     SsnAdapter,
 )
-from tests.sentry._call_site import CallSite, parse_call_site
+from tests.sentry.defects.value_keyed._call_site import CallSite, parse_call_site
 
 _IDENTIFIER_ADAPTERS = (
     SsnAdapter,

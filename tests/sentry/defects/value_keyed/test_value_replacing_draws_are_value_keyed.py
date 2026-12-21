@@ -29,7 +29,7 @@ from decoy_engine._nested_json import nested_children
 from decoy_engine.determinism import POSITIONAL_SITES
 from decoy_engine.execution.native import DRAW_SITES, MASK_STRATEGY_TO_SITE, DrawSite
 from tests.acceptance.mask_value_keyed._cases import CASES
-from tests.sentry._call_site import parse_call_site
+from tests.sentry.defects.value_keyed._call_site import parse_call_site
 from tests.sentry.defects.value_keyed._modules import (
     ROOT,
     VALUE_REPLACING_DRAW_MODULES,
