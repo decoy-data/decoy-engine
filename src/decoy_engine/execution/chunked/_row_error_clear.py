@@ -40,10 +40,7 @@ def _zero(kind: pa.DataType) -> pa.Scalar[Any]:
             return pa.scalar(0, width).cast(kind)
         except (pa.ArrowException, ValueError):
             continue
-    raise ExecutionError(
-        code=reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE,
-        message=reasons.get("runtime", reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE).summary,
-    )
+    raise ExecutionError(code=reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE)
 
 
 def _nulled(column: pa.ChunkedArray, failed: pa.Array, field: pa.Field) -> pa.ChunkedArray:
