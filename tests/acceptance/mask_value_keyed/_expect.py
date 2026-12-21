@@ -12,12 +12,7 @@ import os
 import pytest
 
 # (test name, case id) -> the slice that removes the mark
-XFAIL: dict[tuple[str, str], str] = {
-    ("AT-1", "NC-formula"): "S6",
-    ("AT-2", "NC-formula"): "S6",
-    ("AT-3", "NC-formula"): "S6",
-    ("AT-6", "NC-formula"): "S6",
-}
+XFAIL: dict[tuple[str, str], str] = {}
 
 
 def expect(request: pytest.FixtureRequest, test: str, case_id: str) -> None:

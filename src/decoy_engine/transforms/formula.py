@@ -11,6 +11,7 @@ from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine.determinism import DeriveContext
 from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
 from decoy_engine.transforms.derived import failure_reason, failure_text
 
@@ -19,12 +20,27 @@ _DRAW_KEY_BYTES = 32
 _ROOT_LABEL = b"decoy-engine/formula-root/v1"
 
 
-def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[int]:
-    """One Random seed per row number: the HMAC digest of `r` (8 bytes, big-endian) as an int.
+# The scope of a formula rule that writes no namespace and has no binding. The table, column and
+# nested rule index never enter the draw identity, so one value gets one draw in every column
+# that shares the scope.
+FORMULA_DEFAULT_NAMESPACE = "mask.formula"
 
-    Counter-based keyed generation (Salmon et al., "Parallel random numbers: as easy as 1, 2,
-    3", SC'11): a row's draws depend on the key, the namespace and `r` only. The engine and the
-    native protocol provider both call this, so there is one per-row seed rule.
+
+def formula_namespace(namespace: str | None) -> str:
+    """The scope a formula draws under: the written or bound namespace, else `mask.formula`.
+
+    The one resolver; the handler resolves it once and hands the result to `apply`."""
+    return FORMULA_DEFAULT_NAMESPACE if namespace is None else namespace
+
+
+def value_seeds(
+    draw_key: bytes, namespace: str, canonical_sources: Sequence[bytes]
+) -> Iterator[int]:
+    """One Random seed per canonical source: the HMAC digest of its bytes as an int.
+
+    Keyed generation by value: a draw depends on the key, the namespace and the source bytes
+    only, never on a row number. Callers pass `faker_key_bytes(value)` and one entry per distinct
+    value. The engine and the native protocol provider both call this, so there is one seed rule.
     """
     try:
         if len(draw_key) < _DRAW_KEY_BYTES:
@@ -37,26 +53,16 @@ def row_seeds(draw_key: bytes, namespace: str, rows: Sequence[int]) -> Iterator[
             else hmac.new(draw_key, _ROOT_LABEL, hashlib.sha256).digest(),
             namespace,
         )
-        return _digest_ints(context, namespace, rows)
+        return _digest_ints(context, namespace, canonical_sources)
     except BaseException:
         del draw_key
         raise
 
 
-# The scope of a formula rule that writes no namespace and has no binding.
-FORMULA_DEFAULT_NAMESPACE = "mask.formula"
-
-
-def value_seeds(
-    draw_key: bytes, namespace: str, canonical_sources: Sequence[bytes]
+def _digest_ints(
+    context: DeriveContext, namespace: str, canonical_sources: Sequence[bytes]
 ) -> Iterator[int]:
-    """Stub for the red run."""
-    return iter([0] * len(canonical_sources))
-
-
-def _digest_ints(context: DeriveContext, namespace: str, rows: Sequence[int]) -> Iterator[int]:
-    sources = (int(r).to_bytes(8, "big") for r in rows)
-    for digest in context.derive_sources(namespace, sources):
+    for digest in context.derive_sources(namespace, canonical_sources):
         yield int.from_bytes(digest, "big")
 
 
@@ -73,10 +79,11 @@ class FormulaStrategy:
       - ``re``, ``str``, ``int``, ``float``, ``bool``, ``len``, ``round``,
         ``abs``, ``min``, ``max`` -- common utilities.
       - ``randint``, ``choice``, ``random``, ``gauss`` -- bound to one ``random.Random`` that is
-        reseeded before every non-null row from the mask key, the column's draw identity and the
-        row's global number. A row's draws depend on no other row, so nulls, a ``when:`` gate and
-        a split of the rows do not move them. A formula that names one of these needs a 32-byte
-        mask key (``draw_key``) and the identity namespace (``namespace``).
+        reseeded before every non-null row from the mask key, the draw namespace and the bytes of
+        the row's source value (`faker_key_bytes`). A value's draws depend on no row, so nulls, a
+        ``when:`` gate, the order of the rows and a split of them do not move them, and two cells
+        with the same source value get the same draws and so the same output. A formula that names
+        one of these needs a 32-byte mask key (``draw_key``) and the namespace (``namespace``).
 
     Cross-column ``references: [...]`` is NOT supported on the mask side
     yet; that lands in the F1 tier of plans/2026-05-08-formula-expansion.md.
@@ -131,10 +138,10 @@ class FormulaStrategy:
     ) -> pd.Series:
         """Run the rule's formula on each non-null cell.
 
-        ``row_numbers`` holds the full-table row number of each cell, in order. It names a
-        failing row and seeds a drawing formula; without it the position in *column* is used.
-        ``draw_key`` (the mask root, at least 32 bytes) and ``namespace`` are required only when the formula
-        names a draw function. ``prepared`` is the result of ``prepare(rule)`` when the caller has
+        ``row_numbers`` holds the full-table row number of each cell, in order. It only names a
+        failing row; without it the position in *column* is used. ``draw_key`` (the mask root, at
+        least 32 bytes) and ``namespace`` are required only when the formula names a draw
+        function; they seed each distinct source value once. ``prepared`` is the result of ``prepare(rule)`` when the caller has
         it, so the formula is parsed once.
         """
         try:
@@ -146,21 +153,29 @@ class FormulaStrategy:
             rng = random.Random()
             scope = make_mask_globals(rng)
             position = -1
-            seeds: Iterator[int] | None = None
+            cell_seeds: list[int | None] | None = None
             cells: list[Any] | None = None
             if draws and draw_key is not None and namespace is not None:
                 cells = column.tolist()
-                numbers = list(range(len(cells))) if row_numbers is None else row_numbers
-                live = [int(numbers[i]) for i, cell in enumerate(cells) if not pd.isna(cell)]
-                seeds = row_seeds(draw_key, namespace, live)
+                # A lone surrogate in text still keys (surrogatepass), as the cell delivered
+                # before it keyed on its bytes.
+                keys = [
+                    None if pd.isna(cell) else faker_key_bytes(cell, surrogatepass=True)
+                    for cell in cells
+                ]
+                distinct = list(dict.fromkeys(k for k in keys if k is not None))
+                seed_of = dict(
+                    zip(distinct, value_seeds(draw_key, namespace, distinct), strict=True)
+                )
+                cell_seeds = [None if k is None else seed_of[k] for k in keys]
 
             def run_cell(v: Any) -> Any:
                 nonlocal position
                 position += 1
                 if pd.isna(v):
                     return v
-                if seeds is not None:
-                    rng.seed(next(seeds))
+                if cell_seeds is not None:
+                    rng.seed(cell_seeds[position])
                 reason: str | None = None
                 try:
                     return safe_eval(expr, scope, {"value": v}, previously_parsed=tree.body)

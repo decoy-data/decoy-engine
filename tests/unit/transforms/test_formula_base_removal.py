@@ -91,9 +91,10 @@ def test_formula_golden_output_unchanged() -> None:
         pd.Series([1, 2, 3, 4, 5, 6]),
         {"formula": "randint(0,10**6)", "column": "c"},
         draw_key=bytes(range(32)),
-        namespace="formula/1:t/1:c",
+        namespace="mask.formula",
     )
-    assert drawn.tolist() == [136507, 674090, 218059, 330929, 750976, 479540]
+    # One draw per source value: the reference derivation of values 1 to 6 under `mask.formula`.
+    assert drawn.tolist() == [478929, 345561, 516807, 802245, 194475, 758848]
 
 
 def test_missing_formula_is_refused_and_logs_nothing(caplog: pytest.LogCaptureFixture) -> None:

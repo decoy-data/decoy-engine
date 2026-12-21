@@ -26,6 +26,7 @@ from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.work_order.rows import positional_frame
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.secret_providers._requirements import formula_config_draws
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import StrategyContext
@@ -80,7 +81,7 @@ def keys_on_source_value(node: WorkNode) -> bool:
     """Whether the node draws from the source value of each of its columns, so an exact key helps.
 
     A scalar that `scalar_reads_live` names (the one owner of that test: a deterministic Faker, an
-    ungated hash or `code_set`) and a composite group, which keys on the tuple of all its members. Each
+    ungated hash, `code_set` or a drawing formula) and a composite group, which keys on the tuple of all its members. Each
     strategy that moves to a value key is added to `scalar_reads_live`.
     """
     plan = node.plan_slice
@@ -124,12 +125,14 @@ def project_legacy(df: pd.DataFrame, columns: Iterable[str]) -> pd.DataFrame:
 def scalar_reads_live(plan: ColumnSeed) -> bool:
     """Whether a scalar handler keys from the live column, so it reads no legacy projection.
 
-    A deterministic faker, an ungated hash, and `code_set` in either mode (it reads only its own
-    column, so `7` beside a null keys as `"7"`, not `"7.0"`)."""
+    A deterministic faker, an ungated hash, `code_set` in either mode (it reads only its own
+    column, so `7` beside a null keys as `"7"`, not `"7.0"`), and a formula that names a draw
+    function (it keys and evaluates on the value, so `len(str(value))` of `7` is 1, never 3)."""
     return (
         (plan.strategy == "faker" and plan.deterministic)
         or (plan.strategy == "hash" and plan.when is None)
         or plan.strategy == "code_set"
+        or (plan.strategy == "formula" and formula_config_draws(dict(plan.provider_config)))
     )
 
 
