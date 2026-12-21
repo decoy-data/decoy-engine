@@ -59,7 +59,6 @@ from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
 from decoy_engine.execution._row_errors import (
     FailedCells,
-    ResidentSources,
     RowErrorRecord,
     drain_row_errors,
 )
@@ -71,6 +70,7 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
+from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
@@ -103,7 +103,6 @@ class PandasExecutionAdapter:
     """Concrete pandas-backed execution adapter."""
 
     adapter_name: str = "pandas"
-    collects_failed_cells = True  # `run_resident` hands its `run` the run's FailedCells
     adapter_version: str = pd.__version__
 
     def __init__(self, *, fpe_chunk_count: int = 4) -> None:
@@ -176,6 +175,7 @@ class PandasExecutionAdapter:
         pin_degenerate_faker: bool = False,
         token_vault_writer: TokenVaultWriter | None = None,
         lossless_plan: Plan | None = None,
+        _failed_cells: FailedCells | None = None,
     ) -> ExecutionResult:
         """Mask every table in `sources`; inputs must already be transformed (a Plan has none).
 
@@ -184,9 +184,12 @@ class PandasExecutionAdapter:
         node reads (a native node's `when:`) is converted as the whole-oracle run converts it.
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
-        `apply_degenerate_faker_pin`."""
-        # The run's private failed cells ride in on the sources of a full-frame caller.
-        failed = sources.failed if isinstance(sources, ResidentSources) else FailedCells()
+        `apply_degenerate_faker_pin`.
+
+        `_failed_cells` is private to the pipeline: its store receives the exact failed cells, for
+        the validators and quarantine. A direct caller passes none, and every recorded failed
+        position is cleared from the returned tables."""
+        failed = _failed_cells if _failed_cells is not None else FailedCells()
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)
@@ -327,6 +330,10 @@ class PandasExecutionAdapter:
             registry=registry,
             enabled=pin_degenerate_faker,
         )
+        if _failed_cells is None:  # a public result never carries a failed cell
+            outputs = {
+                t: clear_failed_cells(o, failed.table(t).recorded) for t, o in outputs.items()
+            }
         conversion_ms += (time.perf_counter() - t1) * 1000.0
 
         return ExecutionResult(

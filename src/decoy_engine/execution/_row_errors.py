@@ -22,6 +22,7 @@ manifests and logs.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -99,10 +100,11 @@ class TableCells:
     """The failed cells of one table, private to one run.
 
     `recorded` holds the positions the row errors name (candidates only). `cells` holds the exact
-    one-cell Arrow array of each cell actually set aside, by row position then column."""
+    one-cell Arrow array of each cell actually set aside, by row position then column; it is
+    kept out of `repr`, so a traceback or a log line cannot print a value."""
 
     recorded: dict[str, set[int]] = field(default_factory=dict)
-    cells: dict[int, dict[str, pa.Array]] = field(default_factory=dict)
+    cells: dict[int, dict[str, pa.Array]] = field(default_factory=dict, repr=False)
 
 
 class FailedCells:
@@ -139,23 +141,14 @@ class FailedCells:
         return {column: array[0].as_py() for column, array in cells.items()} if cells else {}
 
 
-class ResidentSources(dict[str, Any]):
-    """`sources` that also carry the run's `FailedCells` into the stock pandas `run`.
-
-    It adds no parameter to `run`, no state to the adapter and nothing to its result."""
-
-    def __init__(self, sources: Mapping[str, Any], failed: FailedCells) -> None:
-        super().__init__(sources)
-        self.failed = failed
-
-
 def run_resident(
     adapter: Any, failed: FailedCells, plan: Any, sources: Mapping[str, Any], **kwargs: Any
 ) -> Any:
-    """`adapter.run(plan, sources, **kwargs)`, with the stock pandas run filling `failed`.
+    """`adapter.run(plan, sources, **kwargs)`, a run that declares `_failed_cells` filling `failed`.
 
-    An adapter that does not collect (a custom class, a test double) gets the plain `sources`,
-    and `failed` stays empty."""
-    if getattr(type(adapter), "collects_failed_cells", False):
-        sources = ResidentSources(sources, failed)
+    The store goes in as that explicit keyword, so a rebuilt `sources` cannot drop it. An adapter
+    whose `run` does not declare it (a custom class, a test double) is called without it, and
+    `failed` stays empty."""
+    if "_failed_cells" in inspect.signature(adapter.run).parameters:
+        kwargs["_failed_cells"] = failed
     return adapter.run(plan, sources, **kwargs)

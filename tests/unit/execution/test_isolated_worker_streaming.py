@@ -762,7 +762,7 @@ class TestFailedIntegerCellWorkerEnvelope:
     BIG = 2**53 + 1
 
     def _payload(self, tmp_path: Path, *, quarantine: bool) -> dict[str, Any]:
-        from tests.integration.test_row_errors_e2e import _int_job
+        from tests.integration.test_failed_integer_cells import _int_job
 
         config, _sources, _q = _int_job(tmp_path, quarantine=quarantine)
         src = config["sources"]["t"]
@@ -798,6 +798,23 @@ class TestFailedIntegerCellWorkerEnvelope:
         assert envelope["error"].startswith("RowErrorsFailedError")
         assert str(self.BIG) not in json.dumps(envelope, default=str)
 
+    def test_an_allocation_failure_while_keeping_the_cell_stays_oom_killed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from decoy_engine.internal.exact_values import _frame
+
+        real = _frame.pa.array
+
+        def failing(values: Any, *args: Any, **kwargs: Any) -> Any:
+            if values == [self.BIG]:
+                raise pa.ArrowMemoryError(f"malloc of size {self.BIG} failed")
+            return real(values, *args, **kwargs)
+
+        monkeypatch.setattr(_frame.pa, "array", failing)
+        envelope = _isolated_worker._run(self._payload(tmp_path, quarantine=True))
+        assert envelope["outcome"] == "oom_killed"
+        assert str(self.BIG) not in json.dumps(envelope, default=str)
+
     def test_a_refused_conversion_text_never_names_the_cell(self) -> None:
         import pandas as pd
 
@@ -808,10 +825,11 @@ class TestFailedIntegerCellWorkerEnvelope:
             table_from_pandas_keeping_source_types,
         )
 
-        frame = pd.DataFrame({"code": pd.Series(["102", 2**64 + 777777, None], dtype=object)})
+        bad = 2**64 + 777777
+        frame = pd.DataFrame({"code": pd.Series(["102", bad, None], dtype=object)})
         source = pa.table({"code": pa.array([101, 1, None], pa.int64())})
         with pytest.raises(ExecutionError) as exc:
             table_from_pandas_keeping_source_types(
                 frame, source, set(), failed_cells=TableCells(recorded={"code": {1}})
             )
-        assert "777777" not in exception_error_text(exc.value) + str(exc.value)
+        assert str(bad) not in exception_error_text(exc.value) + str(exc.value)

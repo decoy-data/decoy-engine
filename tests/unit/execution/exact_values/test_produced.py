@@ -224,9 +224,27 @@ class TestSetAsideCells:
     def test_a_value_beyond_uint64_is_refused_without_its_text(self) -> None:
         from decoy_engine.internal.exact_values import NotRepresentableError, set_aside_cells
 
+        bad = 2**64 + 12345
         with pytest.raises(NotRepresentableError) as exc:
-            set_aside_cells(pd.Series(["a", 2**64 + 12345], dtype=object), [1])
-        assert "12345" not in str(exc.value)
+            set_aside_cells(pd.Series(["a", bad], dtype=object), [1])
+        assert str(bad) not in str(exc.value)
+        assert exc.value.__cause__ is None and exc.value.__context__ is None
+
+    @pytest.mark.parametrize("cell", ["secret-cell", 2**53 + 1], ids=["text", "integer"])
+    def test_an_allocation_failure_is_not_a_not_representable_cell(
+        self, cell: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from decoy_engine._safe_text._resource import is_memory_failure
+        from decoy_engine.internal.exact_values import _frame, set_aside_cells
+
+        def failing(*_args: object, **_kwargs: object) -> object:
+            raise pa.ArrowMemoryError(f"malloc of size {cell} failed")
+
+        monkeypatch.setattr(_frame.pa, "array", failing)
+        with pytest.raises(pa.ArrowMemoryError) as exc:
+            set_aside_cells(pd.Series(["a", cell], dtype=object), [1])
+        assert is_memory_failure(exc.value)
+        assert str(cell) not in str(exc.value)
         assert exc.value.__cause__ is None and exc.value.__context__ is None
 
     def test_the_input_series_is_not_changed(self) -> None:

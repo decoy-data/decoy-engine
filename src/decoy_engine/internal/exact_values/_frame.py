@@ -319,12 +319,17 @@ def set_aside_cells(
 
 
 def _one_cell(value: Any) -> pa.Array:
+    kind = None
     if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
-        number = int(value)
-        domain = int_domain(number, number)
-        return pa.array([number], pa.uint64() if domain == "uint64" else pa.int64())
+        value = int(value)
+        kind = pa.uint64() if int_domain(value, value) == "uint64" else pa.int64()
     try:
-        return pa.array([value])
-    except (pa.ArrowException, ValueError, TypeError, OverflowError):
-        pass  # raised below, outside the handler, so no chained text can carry the cell
+        return pa.array([value], kind)
+    except (pa.ArrowException, ValueError, TypeError, OverflowError) as exc:
+        caught = exc  # classified and raised below, outside the handler: no chained cell text
+    from decoy_engine.internal.pandas_compat import (
+        raise_if_resource,
+    )  # late: it imports this package
+
+    raise_if_resource(caught)  # an allocation failure stays a memory failure, value-free
     raise NotRepresentableError(SafeText.const("a failed cell has no exact Arrow form")) from None

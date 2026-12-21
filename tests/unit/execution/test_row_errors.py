@@ -103,6 +103,16 @@ class TestFailedCells:
         assert fc.overlay("a", 0) == {}
         assert fc.overlay("zz", 1) == {}
 
+    def test_repr_never_prints_a_cell_value(self) -> None:
+        import pyarrow as pa
+
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.table("a").cells = {1: {"x": pa.array([2**53 + 1], pa.int64())}}
+        fc.note([self._rec("a", "x", 1)])
+        assert "9007199254740993" not in repr(fc.table("a")) + repr(fc)
+
     def test_remap_drops_removed_rows_compacts_the_rest_and_leaves_other_tables(self) -> None:
         import pyarrow as pa
 
