@@ -3,66 +3,44 @@
 The strict encoders (`_canonicalize_source`, `canonicalize_derive_source`, `hash_array`) refuse
 floats and naive timestamps, so a value-replacing draw that still calls one would turn those
 sources into a refusal. The scan walks the syntax tree of the draw modules and fails on a call to
-one of them, by its name, an attribute spelling, or an import alias. `PENDING` lists the modules a
-later slice converts, each with its slice; that slice deletes its own entry and S6 asserts the map
-is empty.
+one of them, by its name, an attribute spelling, or an import alias. The modules and the call
+matcher are shared with the S6 sentry (`_modules.py`). One legacy call is exempt: the positional
+uuid digest of `_faker_positional.py`, which no supported rule reaches since S2.
 """
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
-STRICT = frozenset({"_canonicalize_source", "canonicalize_derive_source", "hash_array"})
-
-SCANNED = (
-    "execution/_strategies/_faker*.py",
-    "execution/_strategies/_categorical.py",
-    "execution/_strategies/_composite.py",
-    "execution/_strategies/_code_set.py",
-    "execution/_strategies/_formula.py",
-    "transforms/code_set.py",
-    "transforms/formula.py",
-    "generation/composite/*.py",
-    "execution/out_of_core/_mask_group_b.py",
-    "generation/pool/_modes/_value_keyed_modes.py",
-    "validation/post/_checks/_cardinality.py",
+from tests.sentry.defects.value_keyed._modules import (
+    ROOT,
+    VALUE_REPLACING_DRAW_MODULES,
+    named_calls,
 )
 
-# Module -> the slice that converts it. Each slice deletes only its own entries; S3 emptied it, and
-# S6 asserts it stays empty.
-PENDING: dict[str, str] = {}
+STRICT = frozenset({"_canonicalize_source", "canonicalize_derive_source", "hash_array"})
 
-# A position-keyed lane the value-keyed rules can no longer reach (plan section 15 keeps the code).
-UNREACHABLE_POSITION_LANE: dict[str, str] = {
-    "execution/_strategies/_faker_positional.py": "positional uuid draw, unreachable since S2",
+# (module, function, strict encoder) -> why one call there is legal. Only the positional uuid lane
+# (plan section 15 keeps the code); the value-keyed lane of the same function must stay clean.
+LEGACY_POSITION_DIGEST: dict[tuple[str, str, str], str] = {
+    (
+        "execution/_strategies/_faker_positional.py",
+        "computed_mask_draw",
+        "hash_array",
+    ): "positional uuid digest, unreachable since S2",
 }
 
 
 def strict_calls(source: str) -> list[int]:
     """Line numbers of calls to a strict encoder, through its name, an attribute or an alias."""
-    tree = ast.parse(source)
-    aliases = set(STRICT)
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                if alias.name.split(".")[-1] in STRICT and alias.asname:
-                    aliases.add(alias.asname)
-    lines: list[int] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-        if name in aliases:
-            lines.append(node.lineno)
-    return lines
+    return [call.line for call in named_calls(source, STRICT)]
 
 
-def _modules() -> list[str]:
-    found = {p.relative_to(ROOT).as_posix() for pattern in SCANNED for p in ROOT.glob(pattern)}
-    return sorted(found)
+def _unexempt_lines(rel: str, source: str) -> list[int]:
+    """The strict calls of one module that no legacy entry covers."""
+    return [
+        call.line
+        for call in named_calls(source, STRICT)
+        if (rel, call.function, call.name) not in LEGACY_POSITION_DIGEST
+    ]
 
 
 def test_the_scan_sees_a_seeded_bypass_in_every_spelling():
@@ -75,15 +53,22 @@ def test_the_scan_sees_a_seeded_bypass_in_every_spelling():
 def test_no_draw_module_calls_a_strict_encoder():
     bad = {
         rel: lines
-        for rel in _modules()
-        if rel not in PENDING
-        and rel not in UNREACHABLE_POSITION_LANE
-        and (lines := strict_calls((ROOT / rel).read_text(encoding="utf-8")))
+        for rel in VALUE_REPLACING_DRAW_MODULES
+        if (lines := _unexempt_lines(rel, (ROOT / rel).read_text(encoding="utf-8")))
     }
     assert not bad, f"key the draw with faker_key_bytes: {bad}"
 
 
+def test_the_legacy_exemption_covers_only_its_own_function():
+    rel = "execution/_strategies/_faker_positional.py"
+    source = "def computed_mask_draw(v):\n    hash_array(v)\ndef other(v):\n    hash_array(v)\n"
+    assert _unexempt_lines(rel, source) == [4]
+
+
 def test_every_exemption_still_needs_its_entry():
-    for rel in (*PENDING, *UNREACHABLE_POSITION_LANE):
+    for rel, function, name in LEGACY_POSITION_DIGEST:
         assert (ROOT / rel).exists(), f"stale entry {rel}"
-        assert strict_calls((ROOT / rel).read_text(encoding="utf-8")), f"drop the entry for {rel}"
+        calls = named_calls((ROOT / rel).read_text(encoding="utf-8"), STRICT)
+        assert any(c.function == function and c.name == name for c in calls), (
+            f"drop the entry for {rel}::{function}"
+        )
