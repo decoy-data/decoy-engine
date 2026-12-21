@@ -88,20 +88,6 @@ class ReferenceTable:
         """Return one column as a list of Python values, in id order."""
         return self._table.column(name).to_pylist()  # type: ignore[no-any-return]
 
-    def repeated_column(self, name: str) -> list[Any]:
-        """Like `column`, for a column with few distinct values (a state code).
-
-        The distinct values become Python objects once and the rows share them, which is
-        faster than building one object per row and keeps the repeated strings shared."""
-        encoded = pc.dictionary_encode(self._table.column(name)).combine_chunks()
-        values = encoded.dictionary.to_pylist()
-        return [values[i] for i in encoded.indices.to_pylist()]
-
-    def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
-        """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
-        unique = self._table.select(list(names)).group_by(list(names)).aggregate([])
-        return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))
-
     def keyed_row(self, key_value: str, *, hmac_key: bytes = _KEYED_ACCESS_SALT) -> dict[str, Any]:
         """Return a deterministic row selected by HMAC-keyed modular index.
 
@@ -144,3 +130,17 @@ class ReferenceTable:
         except BaseException:
             del hmac_key
             raise
+
+    def repeated_column(self, name: str) -> list[Any]:
+        """Like `column`, for a column with few distinct values (a state code).
+
+        The distinct values become Python objects once and the rows share them, which is
+        faster than building one object per row and keeps the repeated strings shared."""
+        encoded = pc.dictionary_encode(self._table.column(name)).combine_chunks()
+        values = encoded.dictionary.to_pylist()
+        return [values[i] for i in encoded.indices.to_pylist()]
+
+    def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
+        """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
+        unique = self._table.select(list(names)).group_by(list(names)).aggregate([])
+        return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))
