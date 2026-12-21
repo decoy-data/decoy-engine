@@ -47,7 +47,7 @@ from decoy_engine.execution._exact_int_sources import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.execution.work_order.commits import stitch_rows
-from decoy_engine.execution.work_order.exact_outputs import record_proven_column
+from decoy_engine.execution.work_order.exact_outputs import failed_cells_of, record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
@@ -561,7 +561,7 @@ def run_with_when_gate(
             recorded.setdefault(err.column, set()).add(err.row_index)
         # `.tolist()` (only on the rare error path) gives a plain Sequence.
         _remap_gated_row_errors(ctx, err_start, positions.tolist())
-    cells = getattr(ctx.exact_outputs, "failed_cells", None)
+    cells = failed_cells_of(ctx)
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
     # whole `columns` config). An output the handler did not return is skipped. A returned column

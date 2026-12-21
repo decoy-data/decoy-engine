@@ -310,6 +310,7 @@ def test_public_surface() -> None:
         "parse_bound",
         "produced_array",
         "result_text",
+        "set_aside_cells",
         "strip_text",
         "typed_cells",
     }

@@ -255,11 +255,18 @@ def record_proven_column(ctx: object, column: str, array: pa.ChunkedArray) -> No
     store.record_column(getattr(ctx, "current_table", ""), column, array)
 
 
+def failed_cells_of(ctx: object) -> FailedCells | None:
+    """The run's failed-cell store, or None for a hand-built context that carries no store."""
+    store = getattr(ctx, "exact_outputs", None)
+    return None if store is None else store.failed_cells
+
+
 __all__ = [
     "ExactColumn",
     "ExactOutputs",
     "Gather",
     "ProvenType",
+    "failed_cells_of",
     "is_nested_child",
     "record_gather",
     "record_proven_column",

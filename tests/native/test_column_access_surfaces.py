@@ -251,6 +251,11 @@ def test_g3_mixed_surface_precedence() -> None:
 _PINNED_RUN_CALLS = frozenset(
     {
         "ExactOutputs",  # the per-run exact-output store (TYPE-ROUNDTRIP S1)
+        "FailedCells",  # the pipeline-less run still owns a store (E6b)
+        "clear_failed_cells",  # a direct run clears every recorded failed cell
+        "failed.note",
+        "failed.table",
+        "outputs.items",
         "ExecutionResult",
         "PoolCache",
         "StrategyContext",
