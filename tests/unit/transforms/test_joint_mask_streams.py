@@ -139,11 +139,11 @@ def test_an_empty_table_name_is_refused_not_defaulted() -> None:
 
 
 def test_keyed_selection_for_non_null_keys_is_byte_identical_to_main() -> None:
-    """AT-E2-3 control. The digest was captured from `origin/main` before the change."""
+    """AT-E2-3 control. Captured from `origin/main`; re-recorded by GEO-KEEP G0 (2026-12-21) for the GeoNames table."""
     columns = ["zip", "city", "state"]
     frame = pd.DataFrame({"pid": [f"P{i}" for i in range(20)], **{c: ["x"] * 20 for c in columns}})
     out = apply_joint_mask(
         frame, _cfg(columns), mode="mask", job_seed=bytes(range(32)), namespace="t", table="t"
     )
     digest = hashlib.sha256(repr({c: out[c].tolist() for c in columns}).encode()).hexdigest()
-    assert digest == "fbff5167b6ef7cecbf95358a08629e819a2b6909a2604944588e31d16d268fe5"
+    assert digest == "1b3e7509a4c0970f5d6f4abd747d7c9fa48df6e4310e39a043795533562cbc1d"

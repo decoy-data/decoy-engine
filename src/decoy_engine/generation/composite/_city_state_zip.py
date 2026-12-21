@@ -9,21 +9,15 @@ composite_name_email, which needs the sub-byte split). The masking handler's fra
 tuple frames select the same way, through the checked `derive_index` over the frame bytes
 into the complete locality table.
 
-Locality data source (S8 spec §5, RESOLVED PO Session 33): US Census place
-names + USPS ZIP code data, both public domain; the join + curation is engine
-IP. The shipped `data/us_localities.csv` is a curated real STARTER set; the
-full ~32,000-entry Census/USPS ingestion is a data-population follow-up (the
-loader + composite logic are table-size-independent). Reference-table technique
-per best-practices §6.2.
+Locality data source: the shipped `us_zip5_city_state` reference table (GeoNames postal
+codes, CC BY 4.0), read through `_locality.locality`. Every output triple is one row of it.
+Reference-table technique per best-practices §6.2.
 """
 
 from __future__ import annotations
 
-import csv
 import dataclasses
 from collections.abc import Sequence
-from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -35,26 +29,21 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import row_frames
+from decoy_engine.generation.composite._locality import locality
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
-_LOCALITY_CSV = Path(__file__).parent / "data" / "us_localities.csv"
 
-
-@lru_cache(maxsize=1)
 def load_locality_table() -> tuple[tuple[str, str, str], ...]:
-    """Load the (city, state, zip) locality table once (cached for the process)."""
-    rows: list[tuple[str, str, str]] = []
-    with _LOCALITY_CSV.open(newline="", encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            rows.append((row["city"], row["state"], row["zip"]))
+    """The (city, state, zip) locality triples, loaded once for the process."""
+    rows = locality().triples
     if not rows:
         raise CompositeError(
             code=reasons.plan.EMPTY_LOCALITY_TABLE,
-            message=f"Locality table at {_LOCALITY_CSV} is empty.",
+            message="The locality table is empty.",
         )
-    return tuple(rows)
+    return rows
 
 
 class CompositeCityStateZip:

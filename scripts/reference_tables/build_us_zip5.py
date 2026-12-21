@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Build the shipped `us_zip5_city_state` table (version 2.0) from a GeoNames `US.zip` snapshot.
+
+Usage: python scripts/reference_tables/build_us_zip5.py <US.zip> [--out PATH]
+
+Reads one committed snapshot (scripts/reference_tables/sources/), refuses any file whose SHA-256
+differs from the recorded one, and makes no network call. Rows are kept when the state code has
+two letters and the state has at least 20 rows. They are sorted by (state, normalized city, city,
+zip), then numbered, so each state and each city of a state is one contiguous id run.
+
+Source: GeoNames postal codes, https://www.geonames.org/, licence CC BY 4.0. Pattern: the
+codeset build in scripts/build_codesets.py (parquet with source and licence metadata).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import sys
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from decoy_engine.generation.composite import city_key, state_aliases, state_code
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUT = ROOT / "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
+
+SNAPSHOT_SHA256 = "ca3e88c1276938fceb2a7f84fff40c69480fffacca1485a7cf79fb4e28bcbf23"
+SNAPSHOT_DATE = "2026-12-21"
+SOURCE_URL = "https://download.geonames.org/export/zip/US.zip"
+TABLE_VERSION = "2.0"
+LICENSE = "CC-BY-4.0"
+ATTRIBUTION = (
+    "Contains data from GeoNames (https://www.geonames.org/), licensed under CC BY 4.0 "
+    "(https://creativecommons.org/licenses/by/4.0/). Filtered to 50 states and DC, reduced to "
+    "four locality columns plus a generated id, sorted and converted to Parquet."
+)
+MIN_STATE_ROWS = 20
+MIN_PLACE_NAMES = 3
+
+# GeoNames postal-code columns: country, postal code, place, state name, state code, ...
+_ZIP, _CITY, _STATE_NAME, _STATE = 1, 2, 3, 4
+
+SCHEMA = pa.schema(
+    [
+        ("id", pa.int64()),
+        ("zip", pa.string()),
+        ("city", pa.string()),
+        ("state", pa.string()),
+        ("state_name", pa.string()),
+    ]
+)
+
+
+class SnapshotError(ValueError):
+    """The snapshot or the built table breaks a build rule."""
+
+
+def _read_rows(zip_path: Path) -> list[list[str]]:
+    data = zip_path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != SNAPSHOT_SHA256:
+        raise SnapshotError("snapshot digest differs from the recorded one")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        text = archive.read("US.txt").decode("utf-8")
+    return list(csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def build_rows(raw: list[list[str]]) -> list[tuple[int, str, str, str, str]]:
+    """Filter, check and order the GeoNames rows; return (id, zip, city, state, state_name)."""
+    two_letter = [r for r in raw if len(r[_STATE]) == 2]
+    per_state = Counter(r[_STATE] for r in two_letter)
+    kept = [r for r in two_letter if per_state[r[_STATE]] >= MIN_STATE_ROWS]
+    triples = {(r[_CITY], r[_STATE], r[_ZIP]) for r in kept}
+    if len(triples) != len(kept):
+        raise SnapshotError("duplicate (city, state, zip) rows")
+    aliases = state_aliases(sorted({(r[_STATE], r[_STATE_NAME]) for r in kept}))
+    for r in kept:
+        if state_code(r[_STATE_NAME], aliases) != r[_STATE]:
+            raise SnapshotError("a state name does not resolve to its own code")
+        if len(r[_ZIP]) != 5 or not r[_ZIP].isdigit() or not r[_CITY].strip():
+            raise SnapshotError("a row has an empty city or a zip that is not 5 digits")
+    names: dict[str, set[str]] = {}
+    for r in kept:
+        names.setdefault(r[_STATE], set()).add(city_key(r[_CITY]))
+    if any(len(v) < MIN_PLACE_NAMES for v in names.values()):
+        raise SnapshotError("a kept state has fewer than 3 distinct place names")
+    ordered = sorted(kept, key=lambda r: (r[_STATE], city_key(r[_CITY]), r[_CITY], r[_ZIP]))
+    return [(i, r[_ZIP], r[_CITY], r[_STATE], r[_STATE_NAME]) for i, r in enumerate(ordered)]
+
+
+def build_table(zip_path: Path) -> pa.Table:
+    rows = build_rows(_read_rows(zip_path))
+    columns = list(zip(*rows, strict=True))
+    table = pa.table(dict(zip(SCHEMA.names, columns, strict=True)), schema=SCHEMA)
+    meta = {
+        "decoy_table_version": TABLE_VERSION,
+        "decoy_table_license": LICENSE,
+        "decoy_table_source": SOURCE_URL,
+        "decoy_table_attribution": ATTRIBUTION,
+        "decoy_table_source_sha256": SNAPSHOT_SHA256,
+        "decoy_table_snapshot": SNAPSHOT_DATE,
+    }
+    return table.replace_schema_metadata(meta)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    ap.add_argument("snapshot", type=Path)
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    args = ap.parse_args(argv)
+    try:
+        table = build_table(args.snapshot)
+    except SnapshotError as exc:
+        print(f"build_us_zip5 FAIL: {exc}", file=sys.stderr)
+        return 1
+    pq.write_table(table, args.out, compression="zstd")
+    print(f"wrote {table.num_rows} rows to {args.out.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -916,7 +916,8 @@ Cascade levels for `type: zip`:
   `reference_tables/data/us_zip3_population.parquet`, loaded via
   `load_table("us_zip3_population")`.
 - `state`: generalize to the 2-letter state abbreviation derived from the ZIP5
-  via the `us_zip5_city_state` reference table. Retained when at least
+  via the `us_zip5_city_state` reference table (any ZIP in its 40,977 rows maps to
+  a state; a ZIP outside the table maps to an empty state). Retained when at least
   `k_threshold` records in the dataset share the same state.
 - `suppress`: emit an empty string (`""`). Required as the final level; omitting
   it raises `PlanCompileError(geo_generalize_missing_suppress)`.
@@ -991,8 +992,8 @@ can produce a city/state pair that does not exist in the source data.
   appear in the reference table (the `id` column is excluded). All listed
   columns are written in a single pass.
 - `reference` (str, required): shipped or customer-provided reference table
-  name. Shipped tables: `us_zip5_city_state` (USPS/Census ACS, US 5-digit ZIP
-  codes with city and state) and `vehicle_make_model_year` (NHTSA vPIC).
+  name. Shipped tables: `us_zip5_city_state` (GeoNames postal codes, US 5-digit ZIP
+  codes with city, state code and state name) and `vehicle_make_model_year` (NHTSA vPIC).
 - `key_by` (str, required): name of the source column whose value drives
   HMAC-keyed row selection in mask mode. Not used in gen mode.
 - `mode` (str, default `mask`): `mask` (deterministic, HMAC-keyed) or `gen`
@@ -2982,7 +2983,7 @@ is logged as a WARNING; the table is still used.
 
 | Name | Version | Source | Content |
 |---|---|---|---|
-| `us_zip5_city_state` | 1.0 | USPS/Census ACS | US 5-digit ZIP codes, city, state (public domain; 50-row foundation slice) |
+| `us_zip5_city_state` | 2.0 | GeoNames postal codes (CC BY 4.0) | 40,977 US 5-digit ZIP rows for 50 states and DC: zip, city, state, state_name. Credit: "Contains data from GeoNames, https://www.geonames.org/". Filtered, reduced to these columns, sorted and converted to Parquet. The composite address groups read this table too |
 | `vehicle_make_model_year` | 1.0 | NHTSA vPIC | Vehicle make, model, year (public domain; 50-row foundation slice) |
 
 #### Customer-provided tables

@@ -222,7 +222,52 @@ def test_lock_bump_makes_notice_stale():
 
 def test_policy_json_shape():
     raw = json.loads((ROOT / L.POLICY_PATH).read_text())
-    assert set(raw) == {"allowed", "exceptions", "overrides", "extras"}
+    assert set(raw) == {"allowed", "exceptions", "overrides", "bundled_data", "extras"}
+
+
+# --- bundled data (AT-T7) ---------------------------------------------------------------
+
+GEONAMES_PARQUET = "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
+
+
+def test_notice_holds_the_bundled_data_block():
+    assert "THIRD-PARTY DATA" in NOTICE
+    for item in POLICY["bundled_data"]:
+        assert item["credit"] in NOTICE
+        assert item["license_url"] in NOTICE
+
+
+def test_bundled_data_entry_with_no_file_fails():
+    pol = copy.deepcopy(POLICY)
+    pol["bundled_data"][0]["path"] = "src/decoy_engine/reference_tables/data/gone.parquet"
+    assert any("names no file" in p for p in L.bundled_data_problems(pol))
+    assert L.bundled_data_problems(POLICY) == []
+
+
+def test_a_notice_without_the_rendered_credit_fails():
+    stripped = NOTICE.replace("THIRD-PARTY DATA", "THIRD-PARTY STUFF", 1)
+    assert L.notice_problems(LOCK, PYPROJECT, stripped, POLICY)
+    dropped = copy.deepcopy(POLICY)
+    dropped["bundled_data"] = []
+    assert L.notice_problems(LOCK, PYPROJECT, NOTICE, dropped)
+
+
+def test_the_geonames_parquet_declares_its_licence_and_has_one_matching_entry():
+    # Scoped to the file path, not to the list, so deleting the list entry fails here.
+    import pyarrow.parquet as pq
+
+    meta = {
+        k.decode(): v.decode()
+        for k, v in (pq.read_schema(ROOT / GEONAMES_PARQUET).metadata or {}).items()
+    }
+    entries = [e for e in POLICY["bundled_data"] if e["path"] == GEONAMES_PARQUET]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert meta["decoy_table_license"] == entry["license"] == "CC-BY-4.0"
+    assert meta["decoy_table_source"] == entry["source_url"]
+    assert "GeoNames" in meta["decoy_table_attribution"]
+    assert "geonames.org" in meta["decoy_table_attribution"]
+    assert entry["credit"] in NOTICE
 
 
 # --- installed metadata ---------------------------------------------------------------

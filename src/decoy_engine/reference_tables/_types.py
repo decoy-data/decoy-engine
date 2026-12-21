@@ -84,6 +84,10 @@ class ReferenceTable:
             )
         return {col: self._table.column(col)[index].as_py() for col in self.column_names}
 
+    def column(self, name: str) -> list[Any]:
+        """Return one column as a list of Python values, in id order."""
+        return list(self._table.column(name).to_pylist())
+
     def keyed_row(self, key_value: str, *, hmac_key: bytes = _KEYED_ACCESS_SALT) -> dict[str, Any]:
         """Return a deterministic row selected by HMAC-keyed modular index.
 

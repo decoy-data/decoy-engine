@@ -40,12 +40,6 @@ class TestShippedTables:
         assert "city" in tbl.column_names
         assert "state" in tbl.column_names
 
-    def test_us_zip5_city_state_has_population(self):
-        """SP-08 forward: population column for HIPAA Safe Harbor (<20k check)."""
-        load_table, _ = _get_api()
-        tbl = load_table("us_zip5_city_state")
-        assert "population" in tbl.column_names
-
     def test_vehicle_make_model_year_loads(self):
         load_table, ReferenceTable = _get_api()
         tbl = load_table("vehicle_make_model_year")
