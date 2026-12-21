@@ -308,6 +308,7 @@ def test_public_surface() -> None:
         "keep_width",
         "keeps_proven_type",
         "parse_bound",
+        "pool_picks",
         "produced_array",
         "result_text",
         "set_aside_cells",

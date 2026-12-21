@@ -1310,12 +1310,14 @@ Nulls pass through.
 - `formula`: the expression string (required).
 
 A formula with no draw function is a pure function of the cell. `randint`, `choice`, `random`
-and `gauss` are keyed by the mask secret, the table and column, and the row number, so a formula
-that names one needs a mask secret. The noise is keyed by row position, not by the cell value:
-the same value in two rows gets different noise, and the same row number gets the same noise in
-two runs with the same secret. A `nested` child formula keys on the JSON leaf position, so its
-draws move when an earlier row's leaves change or when a `when:` gate selects different outer
-rows.
+and `gauss` are keyed by the mask secret, the scope and the source value, so a formula that names
+one needs a mask secret. The scope is the column's namespace when it has one, and `mask.formula`
+otherwise. The table, the column and the row number play no part: one value gets the same draws
+in every row, order, subset, chunk and table that shares the key and scope, so the same value
+always gets the same output. A column with few distinct values gives few distinct outputs, and
+`value + randint(0, 9)` adds the same noise to every `7`. A formula that draws reads an integer
+column as integers, also beside a null (`len(str(value))` of `7` is 1, not 3). A `nested` child
+formula draws on its leaf value the same way.
 
 A missing, empty or blank formula is refused at plan compile (`mask.formula_missing`), and so is
 one that does not parse or uses syntax the evaluator cannot run (`mask.formula_invalid`). The

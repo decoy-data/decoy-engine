@@ -22,12 +22,14 @@ build). Source nulls are preserved in all of them.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -56,6 +58,8 @@ from decoy_engine.generation.pool._identity import (
     pool_namespace,
     resolve_faker_pool_identity,
 )
+from decoy_engine.internal.exact_values import pool_picks, produced_array
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -81,9 +85,21 @@ def _computed_spec(
     return variant.spec
 
 
-def _arrow_to_column(drawn: pa.Array) -> np.ndarray[Any, Any]:
-    """The drawn Arrow values as a column array that keeps their type: ints with nulls stay
-    objects (a numpy int column cannot hold None)."""
+def _arrow_to_column(drawn: pa.Array) -> Any:
+    """The drawn Arrow values as a column array that keeps their type.
+
+    An integer draw keeps its declared width: a NumPy array without a null, the nullable array of
+    that width with one (an all-null draw is still an integer column). Another type with a null
+    stays objects (a numpy column cannot hold None)."""
+    if pa.types.is_integer(drawn.type):
+        if not drawn.null_count:
+            return produced_array(np.asarray(drawn.to_numpy(zero_copy_only=False)))
+        series = arrow_to_series(
+            drawn,
+            on_unrepresentable=source_column_unrepresentable(),
+            types_mapper=exact_int_types_mapper,
+        )
+        return produced_array(series)
     if drawn.null_count and not (pa.types.is_string(drawn.type)):
         return np.array(drawn.to_pylist(), dtype=object)
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
@@ -225,8 +241,7 @@ class FakerStrategyHandler:
                 site="mask.faker_nondeterministic",
                 gate_positions=getattr(ctx, "gate_positions", None),
             )
-            chosen = pool.values[idx]
-            df[column] = [None if na_mask[i] else chosen[i] for i in range(n)]
+            df[column] = pool_picks(pool.values, lambda values: values[idx], na_mask)
             return df, []
 
         # Pool BUILD seed: `build_box` (the mask key for a value-keyed rule, `job_seed`
@@ -234,19 +249,23 @@ class FakerStrategyHandler:
         # for the draw and generate off job_seed (generation, not a re-identification
         # surface).
         select_seed = ctx.mask_key if plan.deterministic else ctx.job_seed
-        sampled = PoolSampler().sample(
-            pool,
-            n,
-            mode=mode,
-            seed=select_seed,
-            source=source,
-            namespace=plan.namespace,
-            deterministic=plan.deterministic,
-            scale=scale,
-            table=getattr(ctx, "current_table", None) or None,
-            column=column,
-        )
 
-        values = list(sampled)
-        df[column] = [None if na_mask[i] else values[i] for i in range(n)]
+        def draw(values: np.ndarray[Any, Any]) -> pd.Series:
+            # An integer pool is sampled in the form its picks stay exact in (see `pool_picks`);
+            # the Arrow form is dropped so no gather reads the original cells instead.
+            view = pool if values is pool.values else replace(pool, values=values, arrow=None)
+            return PoolSampler().sample(
+                view,
+                n,
+                mode=mode,
+                seed=select_seed,
+                source=source,
+                namespace=plan.namespace,
+                deterministic=plan.deterministic,
+                scale=scale,
+                table=getattr(ctx, "current_table", None) or None,
+                column=column,
+            )
+
+        df[column] = pool_picks(pool.values, draw, na_mask)
         return df, []

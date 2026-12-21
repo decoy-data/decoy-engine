@@ -366,9 +366,9 @@ class TestFormula:
             _run(_plan("n", seed), src)
         assert caught.value.code == "mask.formula_missing"
 
-    def test_random_formula_is_seeded_by_column_name(self) -> None:
-        # The row seed folds in the column identity, so the same random
-        # expression on two differently-named columns yields different output.
+    def test_random_formula_is_not_seeded_by_column_name(self) -> None:
+        # The draw keys on the value and the scope (`mask.formula` here), never the column name,
+        # so the same expression on two differently-named columns gives the same output.
         from decoy_engine.keyprovider import SecretKeyProvider
 
         expr = (("formula", "value + randint(0, 1000000)"),)
@@ -391,7 +391,7 @@ class TestFormula:
             .output.column("coly")
             .to_pylist()
         )
-        assert out_x != out_y
+        assert out_x == out_y
 
 
 class TestFormulaTransformDirect:
@@ -399,8 +399,9 @@ class TestFormulaTransformDirect:
     the per-formula RNG seed derivation and the rule-key defaults."""
 
     def test_random_output_is_deterministic_and_seed_pinned(self) -> None:
-        # Each row seeds from derive(key, "formula/" + identity, row); this KAT pins the exact
-        # derivation so a changed namespace, row encoding or key makes the output move.
+        # Each cell seeds from derive(key, namespace, faker_key_bytes(value)); this KAT pins the exact
+        # derivation so a changed namespace, value encoding or key makes the output move. The four
+        # cells hold one value, so they share one draw.
         import pandas as pd
 
         from decoy_engine.transforms.formula import FormulaStrategy
@@ -410,7 +411,7 @@ class TestFormulaTransformDirect:
         out1 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule, **kw).tolist()
         out2 = FormulaStrategy().apply(pd.Series([0, 0, 0, 0]), rule, **kw).tolist()
         assert out1 == out2  # deterministic
-        assert out1 == [729827, 637446, 358626, 177243]  # seed-derivation KAT
+        assert out1 == [450526] * 4  # seed-derivation KAT
 
     def test_missing_formula_key_is_refused(self) -> None:
         # A rule with no 'formula' key is refused, never passed through (EXPR-ENGINE P2).

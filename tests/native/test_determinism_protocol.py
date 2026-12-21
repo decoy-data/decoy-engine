@@ -42,6 +42,7 @@ from decoy_engine.execution.native._draw_site_providers import (
     _hole_resolve,
     _span_key,
 )
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
 _MASK_KEY = bytes.fromhex("0102030405060708")
@@ -249,28 +250,33 @@ class TestFormulaPerRowEmulation:
 
 
 class TestMaskFormulaEmulation:
-    # Hand derivation, written out so the provider cannot supply its own golden: the row number
-    # is 8 bytes big-endian, the digest feeds random.Random as one big int, and the first
-    # random() of that Random is the pinned value. The literal is computed once from this
-    # public scalar derivation, not from the provider.
+    # Hand derivation, written out so the provider cannot supply its own golden: the digest of
+    # (key, namespace, canonical value bytes) feeds random.Random as one big int, and the first
+    # random() of that Random is the pinned value. The literal is computed once from this public
+    # scalar derivation, not from the provider.
     _KEY = bytes(range(32))
-    _IDENTITY = "1:t/1:c"
-    _ROW = 1_000_003
-    _FIRST_RANDOM = 0.28076453108144195
+    _NAMESPACE = "mask.formula"
+    _VALUE = 1_000_003
+    _FIRST_RANDOM = 0.949549597600024
 
     def test_partitioned_draw_is_the_hand_derived_first_random(self) -> None:
-        digest = derive(self._KEY, "formula/" + self._IDENTITY, self._ROW.to_bytes(8, "big"))
+        source = faker_key_bytes(self._VALUE)
+        digest = derive(self._KEY, self._NAMESPACE, source)
         by_hand = random.Random(int.from_bytes(digest, "big")).random()
         p = provider_for("mask.formula")
-        assert p.partitioned_draw(self._KEY, self._IDENTITY, self._ROW) == by_hand
+        assert p.partitioned_draw(self._KEY, self._NAMESPACE, source) == by_hand
         assert by_hand == self._FIRST_RANDOM
 
-    def test_row_seed_is_the_big_endian_row_digest(self) -> None:
+    def test_value_seed_is_the_big_endian_value_digest(self) -> None:
         p = provider_for("mask.formula")
-        digest = derive(self._KEY, "formula/" + self._IDENTITY, (7).to_bytes(8, "big"))
-        assert p.row_seed(self._KEY, self._IDENTITY, 7) == int.from_bytes(digest, "big")
-        assert p.row_seed(self._KEY, self._IDENTITY, 7) != p.row_seed(
-            self._KEY, self._IDENTITY, 7 << 56
+        seven, eight = faker_key_bytes(7), faker_key_bytes(8)
+        digest = derive(self._KEY, self._NAMESPACE, seven)
+        assert p.value_seed(self._KEY, self._NAMESPACE, seven) == int.from_bytes(digest, "big")
+        assert p.value_seed(self._KEY, self._NAMESPACE, seven) != p.value_seed(
+            self._KEY, self._NAMESPACE, eight
+        )
+        assert p.value_seed(self._KEY, "other", seven) != p.value_seed(
+            self._KEY, self._NAMESPACE, seven
         )
 
 

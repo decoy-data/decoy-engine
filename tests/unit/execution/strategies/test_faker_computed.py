@@ -311,7 +311,9 @@ def _handler_ctx(**kw: Any) -> StrategyContext:
 def _handler_with(plan: Any, frame: pd.DataFrame, **ctx_kw: Any) -> list[Any]:
     column = plan.seed_envelope.per_table[0][1].per_column[0][1]
     out, _ = FakerStrategyHandler().run(frame.copy(), "v", column, _handler_ctx(**ctx_kw))
-    return out["v"].tolist()
+    # A nullable integer column reads a missing cell as pd.NA; the draws are compared as values
+    # with None for a missing cell.
+    return [None if pd.isna(v) else v for v in out["v"].tolist()]
 
 
 class TestHandlerKeying:
@@ -898,3 +900,30 @@ class TestKeyedFloatAndNaiveSources:
         by_key: dict[bytes, Any] = {}
         for key, value in zip(keys, [o for o in out if o is not None], strict=True):
             assert by_key.setdefault(key, value) == value
+
+
+class TestAllNullIntegerDraw:
+    """An integer draw over a column with no source value keeps its declared int64."""
+
+    @pytest.mark.parametrize("deterministic", [True, False])
+    def test_the_public_schema_stays_int64(self, deterministic: bool) -> None:
+        plan = _plan("random_int_range", INT_KW, deterministic=deterministic)
+        out = _run(plan, pa.array([None, None, None], pa.int64()))
+        assert out.schema.field("v").type == pa.int64()
+        assert out.column("v").to_pylist() == [None, None, None]
+
+    @pytest.mark.parametrize("deterministic", [True, False])
+    def test_the_handler_column_is_a_nullable_int64(self, deterministic: bool) -> None:
+        plan = _plan("random_int_range", INT_KW, deterministic=deterministic)
+        frame = pd.DataFrame({"v": pd.Series([None, None], dtype=object)})
+        column = plan.seed_envelope.per_table[0][1].per_column[0][1]
+        out, _ = FakerStrategyHandler().run(frame, "v", column, _handler_ctx())
+        assert str(out["v"].dtype) == "Int64"
+        assert out["v"].isna().tolist() == [True, True]
+
+    def test_a_mixed_column_is_still_a_nullable_int64_with_every_draw_on_the_grid(self) -> None:
+        plan = _plan("random_int_range", INT_KW, deterministic=True)
+        out = _run(plan, pa.array(["a", None, "b"], pa.string()))
+        assert out.schema.field("v").type == pa.int64()
+        cells = out.column("v").to_pylist()
+        assert cells[1] is None and all(c in range(10, 51, 5) for c in (cells[0], cells[2]))

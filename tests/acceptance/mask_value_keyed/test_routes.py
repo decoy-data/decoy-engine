@@ -70,13 +70,21 @@ def test_at4_chunked_equals_whole_frame(case: Case, tmp_path: Path):
 
 
 @pytest.mark.parametrize("route", ["chunked", "sequential", "out_of_core"])
-@pytest.mark.parametrize("case", case_params("R", "CAT"))
+@pytest.mark.parametrize("case", case_params("R", "CAT", "FD"))
 def test_at5_route_equals_whole_frame(
     case: Case, route: str, request: pytest.FixtureRequest, tmp_path: Path
 ):
-    keys = [k for k in _keys(case) if k is not None]
-    whole = _supported(case, "whole", tmp_path / "w", keys=keys)
-    other = _run(case, route, tmp_path / "r", keys=keys, ledger=True)
+    """A drawing formula runs on an integer column that holds nulls, so a chunk that widens to
+    float or loses its null must still draw what the whole frame draws (out of core declines)."""
+    typed: dict[str, Any] = {}
+    if case.family == "FD":
+        base, arrow = case.keys("integer", 8)
+        keys = [base[0], base[1], None, base[0], base[2], base[1], None, base[3], base[0], base[4]]
+        typed = {"key_type": arrow}
+    else:
+        keys = [k for k in _keys(case) if k is not None]
+    whole = _supported(case, "whole", tmp_path / "w", keys=keys, **typed)
+    other = _run(case, route, tmp_path / "r", keys=keys, ledger=True, **typed)
     if other is None:
         return  # the documented decline of this route, checked by `_run`
     assert_route(other, route)
@@ -99,7 +107,7 @@ def test_at5_composite_equals_whole_frame_on_every_successful_route(
 
 
 @pytest.mark.parametrize("route", ["chunked", "sequential", "out_of_core"])
-@pytest.mark.parametrize("case", case_params("CG", "FD", "NC"))
+@pytest.mark.parametrize("case", case_params("CG", "NC"))
 def test_at5_other_strategies_deliver_on_the_route(case: Case, route: str, tmp_path: Path):
     """Position-drawn strategies are not compared with the whole frame yet (S4 to S6 make them
     value-keyed); each must still deliver on the route, or the route must decline the job."""

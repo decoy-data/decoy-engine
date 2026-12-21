@@ -332,7 +332,7 @@ _MASK: dict[str, _Ortho] = {
         False,
         True,
         False,
-        notes="A drawing formula reseeds per row from the mask key and the global row number; arbitrary output type.",
+        notes="A drawing formula seeds each value from the mask key, the namespace and the source value; the global row number only names a failing row; arbitrary output type.",
     ),
     "grouped_series": _Ortho(
         False,
