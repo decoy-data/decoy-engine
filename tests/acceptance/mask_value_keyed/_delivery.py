@@ -120,6 +120,10 @@ class Delivered:
             out.append(cell[0] if target.leaf is not None and cell is not None else cell)
         return out
 
+    def document(self, target: Target, row: int = 0) -> Any:
+        """The delivered JSON document of a nested column, parsed, for a whole-frame run."""
+        return json.loads(self.result.outputs[TABLE].to_pylist()[row][target.column])
+
     def by_key(self, target: Target | None = None) -> dict[Any, Any]:
         """key -> delivered value; the same key must always map to one value."""
         mapping: dict[Any, Any] = {}

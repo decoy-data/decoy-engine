@@ -8,7 +8,6 @@ categorical handler re-raised it to the caller. The fix is at that one encoder.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -22,7 +21,7 @@ from decoy_engine.generation.pool._sampler import derive_pool_indices
 from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.reason_adapter import reason_from_exception
 from tests.acceptance.mask_value_keyed._cases import CASES, nested_doc
-from tests.acceptance.mask_value_keyed._delivery import TABLE, run_case
+from tests.acceptance.mask_value_keyed._delivery import run_case
 from tests.acceptance.mask_value_keyed.test_same_value import _docs
 
 LONE = chr(0xD800)
@@ -76,8 +75,7 @@ def test_an_unselected_sibling_with_a_lone_surrogate_keeps_its_behavior(
     target = CASES[case_id].targets[0]
     assert delivered.rows["r000"][target.label] != ["Alpha"]
     # Read the delivered document back: the unselected sibling must still hold the surrogate.
-    cell = delivered.result.outputs[TABLE].to_pylist()[0][target.column]
-    assert json.loads(cell)["other"] == LONE
+    assert delivered.document(target)["other"] == LONE
 
 
 def test_the_central_encoder_refuses_a_lone_surrogate_and_keeps_surrogatepass():
