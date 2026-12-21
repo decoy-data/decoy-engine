@@ -2164,12 +2164,17 @@ set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not 
    failed cell now passes. The mask error still removes the row or fails the job.
 3. Vacating a NumPy integer or bool column gives nullable pandas storage. The physical Arrow type
    stays the same, but the pandas metadata of a published Parquet file can change (`int64` to
-   `Int64`, `bool` to `boolean`) and a pandas reader sees that dtype on the surviving rows. A
+   `Int64`, `bool` to `boolean`) and a pandas reader sees that dtype on the surviving rows. This
+   was measured as a controlled drain comparison: an `int64` column drained on this change and
+   on the base, with the handler stubbed to keep its NumPy integers, gave the same physical
+   schema, rows and quarantine JSONL, and only the pandas metadata and readback dtype differed. A
    column whose every cell failed keeps the type its strategy gives a populated column: text for
-   `code_set`, `bucket_perturb`, text `date_shift` and a text `bucketize` (an integer source
-   included), and the source type for a typed date. A strategy that declares no output type, and
-   any unrelated all-missing column, keeps the Arrow type the conversion gives it (`null` for an
-   all-null object column), as before.
+   `code_set`, `bucket_perturb`, `top_code`, text `date_shift`, text `nested` and a text
+   `bucketize` (an integer source included), and the source type for a typed date. A failed cell
+   of such a column reaches quarantine in the form it was captured in (a failed bytes cell is
+   still written as the bytes object). A strategy that declares no output type, and any unrelated
+   all-missing column, keeps the Arrow type the conversion gives it (`null` for an all-null object
+   column), as before.
 4. A `derived` column with `null_propagation: sentinel` or `default` can raise
    `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
    it used to quarantine the row. The default `explicit_null` propagates null. A
