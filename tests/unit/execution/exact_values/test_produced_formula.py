@@ -321,3 +321,45 @@ def test_a_narrow_identity_categorical_keeps_the_full_dictionary_type() -> None:
     cat = pd.Series(pd.Categorical.from_codes([0, 1], categories=pd.Index([1, 4], dtype="int16")))
     out = _apply(cat, "value")
     assert pa.Array.from_pandas(out).type == pa.dictionary(pa.int8(), pa.int16())
+
+
+# --- per-label exactness and row names (Codex round 3) ----------------------------------------
+
+
+def test_an_exact_int_beside_a_float_keeps_the_float_dictionary() -> None:
+    # 7 is exact as 7.0, so the parent's mapped dictionary is delivered unchanged.
+    source = pa.array(["a", "b", "a"]).dictionary_encode()
+    got = _public(source, "7 if value == 'a' else 0.5").column("c").combine_chunks()
+    assert pa.types.is_dictionary(got.type)
+    assert got.type.value_type == pa.float64()
+    assert got.dictionary.to_pylist() == [7.0, 0.5]
+    assert got.indices.to_pylist() == [0, 1, 0]
+
+
+def test_a_numpy_int_that_a_float_label_would_round_is_kept_exact() -> None:
+    times = pd.to_datetime([BIG, BIG + 10], unit="ns")
+    cat = pd.Series(pd.Categorical(times))
+    out = _apply(cat, f"value.to_datetime64().astype('int64') if value.value == {BIG} else 0.5")
+    assert out.dtype == object
+    assert out.tolist() == [BIG, 0.5]
+    assert type(out.tolist()[0]).__name__ == "int64"
+
+
+def test_a_failing_unused_category_is_the_coded_refusal_not_an_index_error() -> None:
+    one = pd.Series(pd.Categorical.from_codes([0], categories=["1", "bad"]))
+    with pytest.raises(ExecutionError) as caught:
+        _apply(one, "int(value)", row_numbers=[40])
+    assert caught.value.code == reasons.runtime.MASK_FORMULA_EVALUATION_FAILED
+
+
+def test_a_failing_used_category_is_the_coded_refusal() -> None:
+    cat = pd.Series(pd.Categorical(["1", "bad", "1", "bad"]))
+    with pytest.raises(ExecutionError) as caught:
+        _apply(cat, "int(value)", row_numbers=[10, 11, 12, 13])
+    assert caught.value.code == reasons.runtime.MASK_FORMULA_EVALUATION_FAILED
+
+
+def test_the_fallback_reuses_the_recorded_results_without_a_second_evaluation() -> None:
+    cat = pd.Series(pd.Categorical(["a", "b", "a"]))
+    out = _apply(cat, f"{BIG} if value == 'a' else 0.5")
+    assert out.tolist() == [BIG, 0.5, BIG]
