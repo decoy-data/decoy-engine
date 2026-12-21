@@ -190,7 +190,7 @@ from ._chunked_aggregate import aggregate_chunk_timings as aggregate_chunk_timin
 from ._chunked_aggregate import aggregate_chunk_warnings as aggregate_chunk_warnings
 from ._chunked_fk import gate_fk_child_edges
 from ._chunked_fk_vocab import CHUNK_SAFE_STRATEGIES
-from ._errors import vault_requires_resident_output
+from ._errors import name_repr, names_text, vault_requires_resident_output
 from ._transforms_gate import reject_per_table_transforms
 from .native import _faker_positional_admission as faker_gate
 
@@ -567,8 +567,8 @@ def concat_masked_chunks(chunks: list[pa.Table], *, table: str) -> pa.Table:
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
                 message=(
-                    f"masked chunks of table {table!r} disagree on column names "
-                    f"({names} vs {chunk.schema.names}); the auto-chunk "
+                    f"masked chunks of table {name_repr(table)} disagree on column names "
+                    f"({names_text(names)} vs {names_text(chunk.schema.names)}); the auto-chunk "
                     "eligibility gates admitted a chunk-variant job."
                 ),
             )
@@ -583,8 +583,8 @@ def concat_masked_chunks(chunks: list[pa.Table], *, table: str) -> pa.Table:
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
                 message=(
-                    f"masked chunks of table {table!r} disagree on column "
-                    f"{name!r} type ({', '.join(str(t) for t in non_null_types)}); "
+                    f"masked chunks of table {name_repr(table)} disagree on column "
+                    f"{name_repr(name)} type ({', '.join(str(t) for t in non_null_types)}); "
                     "the auto-chunk eligibility gates admitted a chunk-variant "
                     "job. Re-run with auto_chunk=False and report the config."
                 ),

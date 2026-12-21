@@ -57,6 +57,7 @@ __all__ = [
 ]
 
 
+@_transforms.transform_boundary("null_bearing_int_columns")
 def null_bearing_int_columns(table: pa.Table) -> list[str]:
     """Integer columns with nulls that the transform frame maps to a nullable pandas dtype.
 
@@ -73,6 +74,7 @@ def null_bearing_int_columns(table: pa.Table) -> list[str]:
     ]
 
 
+@_transforms.transform_boundary("to_transform_frame")
 def to_transform_frame(table: pa.Table) -> pd.DataFrame:
     """The pandas frame the ops run on, indexed by source row ordinal."""
     null_bearing_ints = null_bearing_int_columns(table)
@@ -87,10 +89,7 @@ def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
     frame = _transforms.apply_transforms(frame, list(ops))
     bindings = final_bindings(start_columns, ops)
     if [name for name, _ in bindings] != [str(c) for c in frame.columns]:
-        raise _transforms.TransformError(
-            code=reasons.runtime.TRANSFORM_LINEAGE_MISMATCH,
-            message="transform output columns did not match the tracked bindings",
-        )
+        raise _transforms.TransformError(reasons.runtime.TRANSFORM_LINEAGE_MISMATCH)
     ordinals = pa.array(frame.index.to_numpy(dtype="int64"), type=pa.int64())
     arrays: list[pa.Array | pa.ChunkedArray] = []
     fields: list[pa.Field] = []
@@ -100,13 +99,17 @@ def _apply_ops(table: pa.Table, ops: Sequence[TransformOp]) -> pa.Table:
             arrays.append(pc.take(table.column(position), ordinals))
             fields.append(table.schema.field(position))
         else:
+            derived: pa.Array | pa.ChunkedArray | None = None
             try:
                 derived = pa.array(frame[name], from_pandas=True)
-            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError) as exc:
+            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
+                # Arrow's text can describe the rejected value; the coded refusal is raised below,
+                # outside the handler, so nothing is chained to it.
+                derived = None
+            if derived is None:
                 raise _transforms.TransformError(
-                    code=reasons.runtime.DERIVE_RESULT_NOT_CONVERTIBLE,
-                    message=f"derived column {name!r} could not be converted to Arrow",
-                ) from exc
+                    reasons.runtime.DERIVE_RESULT_NOT_CONVERTIBLE, column=name
+                )
             arrays.append(derived)
             fields.append(pa.field(name, derived.type))
     # The pandas blob is derived from the columns this table really has (`fresh` names the dtypes
@@ -125,12 +128,14 @@ def _transform_ops(config: Mapping[str, Any], table_name: str) -> list[Transform
     return list(TableConfig.model_validate(dict(entry)).transforms)
 
 
+@_transforms.transform_boundary("apply_resident_table")
 def apply_resident_table(config: Mapping[str, Any], table_name: str, table: pa.Table) -> pa.Table:
     """Apply the configured transforms to a resident table whose schema the caller
     has already guarded (the preparation step checks it once)."""
     return _apply_ops(table, _transform_ops(config, table_name))
 
 
+@_transforms.transform_boundary("apply_table_transforms")
 @entry_point
 def apply_table_transforms(
     config: Mapping[str, Any],
@@ -161,6 +166,7 @@ def apply_table_transforms(
     return _apply_ops(table, ops)
 
 
+@_transforms.transform_boundary("transform_resolved_source")
 def transform_resolved_source(
     config: Mapping[str, Any], table_name: str, source: pa.Table | LazySource
 ) -> pa.Table:

@@ -27,6 +27,7 @@ from decoy_engine import reasons
 from decoy_engine._capacity.profiled import exact_profiled_columns, profile_proves_keyed_overflow
 from decoy_engine._config_text import Problem, at_generate_column, config_position, config_refusal
 from decoy_engine._error_base import raise_bare
+from decoy_engine._execution_error import resolve_code
 from decoy_engine.config import generate_columns_of, relationship_shape_error
 from decoy_engine.generation.pool import PoolCapacityError
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
@@ -400,7 +401,7 @@ def _check_ner_available_for_strategy(config: dict[str, Any], strategy: str) -> 
             refusal = exc
         if refusal is not None:  # raised outside the handler: no cause, no context
             raise PlanCompileError(
-                code=refusal.code,
+                code=resolve_code(type(refusal), refusal.code),
                 path=f"{site.config_path}.ner",
                 message=refusal.message,
             )

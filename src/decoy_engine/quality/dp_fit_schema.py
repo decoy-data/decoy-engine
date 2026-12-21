@@ -12,7 +12,11 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine.quality.carriers import CarrierError, _validate_bound
+from decoy_engine.quality.carriers import (
+    CarrierError,
+    _validate_bound,
+    dp_input_boundary,
+)
 
 # The closed release-kind x carrier table (guide section 3.3). `kind` is
 # OPTIONAL in `column_schema` (the carrier alone drives the codec and the
@@ -27,6 +31,7 @@ _KIND_TO_CARRIERS: dict[str, tuple[str, ...]] = {
 }
 
 
+@dp_input_boundary("freeze_column_schema")
 def freeze_column_schema(column_schema: Any) -> Any:
     """Return a deep-frozen copy of a caller's `column_schema` so a mutable
     mapping cannot drift between the fit's several reads (parse -> routing,
@@ -53,6 +58,7 @@ def freeze_column_schema(column_schema: Any) -> Any:
     return frozen
 
 
+@dp_input_boundary("parse_column_schema")
 def parse_column_schema(
     column_schema: Any,
 ) -> tuple[dict[str, tuple[float, float]], dict[str, str]]:
@@ -68,60 +74,30 @@ def parse_column_schema(
     still `sanitize_carrier_table`'s (run on every input); this is only what the
     schedule needs to know a column's mechanism domain and bin edges."""
     if not isinstance(column_schema, dict):
-        raise CarrierError(
-            code=reasons.quality.DP_SCHEMA_TYPE,
-            message=f"column_schema must be a dict, got {type(column_schema).__name__}",
-        )
+        raise CarrierError(reasons.quality.DP_SCHEMA_TYPE)
     numeric_bounds: dict[str, tuple[float, float]] = {}
     categorical_carriers: dict[str, str] = {}
     for name, spec in column_schema.items():
         if not isinstance(spec, dict):
-            raise CarrierError(
-                code=reasons.quality.DP_SCHEMA_COLUMN_TYPE,
-                message=f"column {name!r}: schema entry must be a dict, got {type(spec).__name__}",
-            )
+            raise CarrierError(reasons.quality.DP_SCHEMA_COLUMN_TYPE, column=name)
         carrier = spec.get("carrier")
         if not isinstance(carrier, str) or carrier not in ("number", "flag", "text"):
-            raise CarrierError(
-                code=reasons.quality.DP_CARRIER_UNKNOWN,
-                message=(
-                    f"column {name!r}: unknown carrier {carrier!r}, expected one of "
-                    "('number', 'flag', 'text')"
-                ),
-            )
+            raise CarrierError(reasons.quality.DP_CARRIER_UNKNOWN, column=name)
         kind = spec.get("kind")
         if kind is not None:
             if not isinstance(kind, str) or kind not in _KIND_TO_CARRIERS:
-                raise CarrierError(
-                    code=reasons.quality.DP_KIND_UNKNOWN,
-                    message=(
-                        f"column {name!r}: unknown kind {kind!r}, expected one of "
-                        f"{tuple(_KIND_TO_CARRIERS)}"
-                    ),
-                )
+                raise CarrierError(reasons.quality.DP_KIND_UNKNOWN, column=name)
             allowed = _KIND_TO_CARRIERS[kind]
             if carrier not in allowed:
-                raise CarrierError(
-                    code=reasons.quality.DP_KIND_CARRIER_MISMATCH,
-                    message=(
-                        f"column {name!r}: kind {kind!r} does not allow carrier {carrier!r} "
-                        f"(allowed: {allowed})"
-                    ),
-                )
+                raise CarrierError(reasons.quality.DP_KIND_CARRIER_MISMATCH, column=name)
         if carrier == "number":
             bounds = spec.get("bounds")
             if not isinstance(bounds, (tuple, list)) or len(bounds) != 2:
-                raise CarrierError(
-                    code=reasons.quality.DP_CARRIER_BOUNDS_MISSING,
-                    message=f"column {name!r}: a 'number' carrier requires (lower, upper) bounds",
-                )
-            lower = _validate_bound(name, "lower", bounds[0])
-            upper = _validate_bound(name, "upper", bounds[1])
+                raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_MISSING, column=name)
+            lower = _validate_bound(name, bounds[0])
+            upper = _validate_bound(name, bounds[1])
             if not lower < upper:
-                raise CarrierError(
-                    code=reasons.quality.DP_CARRIER_BOUNDS_ORDER,
-                    message=f"column {name!r}: bounds must satisfy lower < upper, got ({lower}, {upper})",
-                )
+                raise CarrierError(reasons.quality.DP_CARRIER_BOUNDS_ORDER, column=name)
             numeric_bounds[name] = (lower, upper)
         else:
             categorical_carriers[name] = carrier

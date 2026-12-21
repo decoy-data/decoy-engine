@@ -46,7 +46,7 @@ from datetime import date, datetime
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
@@ -60,9 +60,11 @@ from decoy_engine.relationships import (
     check_orphan_fk_policy_completeness,
 )
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 
 _ENGINE = "test-fk-opt1"
 _REGISTRY = get_default_registry()
+
 
 # ---------------------------------------------------------------------------
 # Config helpers
@@ -490,8 +492,8 @@ class TestFailClosedRejections:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(config, table="orders", registry=get_default_registry())
         assert exc.value.code == "chunked_fk_child_config_mismatch"
-        # No PII in the error message body beyond the config values themselves.
-        assert "provider_config" in exc.value.message
+        # The refusal text is the catalog summary: no config value rides in it.
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_CHILD_CONFIG_MISMATCH)
 
     def test_child_provider_config_matching_is_admitted(self) -> None:
         """Same strategy name AND identical provider_config is admitted."""
@@ -762,8 +764,9 @@ class TestParentColumnNamespaceIsAuthoritative:
         assert exc.value.code == "chunked_fk_parent_namespace_mismatch", (
             f"Expected chunked_fk_parent_namespace_mismatch, got {exc.value.code!r}"
         )
-        # Message must name both the conflicting namespaces.
-        assert "A_parent" in exc.value.message and "B_rel" in exc.value.message
+        # The namespaces rode in the old prose; the text is now the catalog summary alone.
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_PARENT_NAMESPACE_MISMATCH)
+        assert "A_parent" not in exc.value.message and "B_rel" not in exc.value.message
 
     def test_parent_ns_differs_from_rel_ns_gate_prevents_divergent_output(self) -> None:
         """After the fix, run_mask_pipeline_chunked raises before producing output.
@@ -807,9 +810,8 @@ class TestParentColumnNamespaceIsAuthoritative:
         assert tracker.consumed == 0, (
             f"Gate must fire before any chunks are consumed; {tracker.consumed} were pulled"
         )
-        # Both conflicting namespace strings must appear in the message.
-        msg = exc.value.message
-        assert "A_parent" in msg and "B_rel" in msg
+        # The namespaces rode in the old prose; the text is now the catalog summary alone.
+        assert_summary_only(exc.value, reasons.plan.CHUNKED_FK_PARENT_NAMESPACE_MISMATCH)
 
     def test_parent_ns_none_with_rel_ns_rejected(self) -> None:
         """MINOR defect: parent column declares no namespace but edge has one.

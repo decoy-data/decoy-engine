@@ -27,6 +27,7 @@ from decoy_engine._config_text import (
 from decoy_engine._error_base import raise_bare
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reasons import approve_name
+from tests._refusal_text import assert_summary_text
 
 
 def _pos(*segments: object) -> str:
@@ -197,8 +198,10 @@ def test_at_position_binds_the_table_and_column() -> None:
 def test_plan_compile_error_from_detail_and_key_renders_the_position_once() -> None:
     r = config_refusal(config_position("x", "y"), Problem.MISSING, expected=Expected.STRING)
     err = PlanCompileError("code_x", r.key, r.detail)
-    assert str(err) == "[code_x] x.y: missing; expected a string"
-    assert str(err).count("x.y") == 1
+    # The position is the `path` field; the text is the summary alone.
+    assert_summary_text(err)
+    assert err.path == "x.y"
+    assert "x.y" not in str(err)
 
 
 def test_refusal_is_a_frozen_value() -> None:

@@ -1258,6 +1258,19 @@ carriers.decode_number(np.float64(1.0), lower=0.0, upper=10.0)
 carriers.decode_flag(np.True_)
 carriers.decode_text(np.str_("x"))
 
+# A resource failure through a carrier boundary stays a fresh MemoryError even here, where the
+# engine root (and so any import-time wiring) is bypassed.
+class _Oom:
+    def __float__(self):
+        raise MemoryError("ISOLATION-MARK")
+
+try:
+    carriers._bound_as_float(_Oom())
+except MemoryError as oom:
+    assert type(oom) is MemoryError and "ISOLATION-MARK" not in str(oom), repr(oom)
+else:
+    raise AssertionError("a carrier boundary swallowed a memory failure")
+
 leaked = sorted(m for m in sys.modules if m == "pandas" or m.startswith("pandas."))
 leaked += sorted(m for m in sys.modules if m == "pyarrow" or m.startswith("pyarrow."))
 assert not leaked, "carrier core pulled: " + ", ".join(leaked)

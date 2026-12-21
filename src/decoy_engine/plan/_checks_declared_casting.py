@@ -77,7 +77,7 @@ def equality_domain(contract: C.DeclaredColumnContractV1) -> tuple[Any, ...]:
 
 
 def _fail(code: Any, path: str, message: str) -> PlanCompileError:
-    return PlanCompileError(code=str(code), path=path, message=message)
+    return PlanCompileError(code=code, path=path, message=message)
 
 
 def _declared_fields(col: Mapping[str, Any]) -> dict[str, Any]:

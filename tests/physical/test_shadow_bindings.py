@@ -325,8 +325,9 @@ def test_faker_non_poolable_provider_never_compiles(tmp_path: Path) -> None:
     from decoy_engine.plan._errors import PlanCompileError
 
     source = pa.table({"c": pa.array(["a", "b", "c"], type=pa.string())})
-    with pytest.raises(PlanCompileError, match="non_poolable_provider_with_pool_backend"):
+    with pytest.raises(PlanCompileError) as info:
         _plan_for(tmp_path, source, [_faker_column(provider="address_full")])
+    assert info.value.code == "non_poolable_provider_with_pool_backend"
 
 
 def test_faker_non_poolable_provider_hand_built_node_is_unbound(tmp_path: Path) -> None:

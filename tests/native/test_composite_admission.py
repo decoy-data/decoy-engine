@@ -17,7 +17,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _chunked
 from decoy_engine.execution._chunked import check_chunked_compatibility
@@ -34,6 +34,7 @@ from tests._declared_schema import (
     chunked_entry_kwargs,
     declared_schema,
 )
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     run_mask_chunked_below_gate,
 )
@@ -127,7 +128,10 @@ def _chunks(data: dict[str, list[str]]) -> list[pa.Table]:
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_composite_provider_is_refused_by_both_chunked_entries(case: str) -> None:
+def test_composite_provider_is_refused_by_both_chunked_entries(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     provider, columns, data, _written = CASES[case]
     config = make_config(columns, global_settings=_WARN)
     for entry_point in (run_mask_chunked, run_mask_pipeline_chunked):
@@ -144,9 +148,12 @@ def test_composite_provider_is_refused_by_both_chunked_entries(case: str) -> Non
                     **chunked_entry_kwargs(entry_point, config, TABLE),
                 )
             )
-        assert info.value.code == "strategy_not_chunk_safe"
-        assert f"composite provider {provider}" in info.value.message
-        assert columns[0]["name"] in info.value.message
+        assert_summary_only(info.value, reasons.plan.STRATEGY_NOT_CHUNK_SAFE)
+        # The public text is the summary alone; the offending provider and column are what the
+        # raise site gave the real constructor.
+        site = ctor_args_of(built, info.value)["message"]
+        assert f"composite provider {provider}" in site
+        assert columns[0]["name"] in site
         assert sink == []
 
 
@@ -175,12 +182,15 @@ def test_run_pipeline_routes_a_composite_job_full_frame(case: str, tmp_path: Any
 
 def _patch_out_composite_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     real = check_chunked_compatibility
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
 
     def lenient(config: Any, **kwargs: Any) -> None:
         try:
             real(config, **kwargs)
         except PlanCompileError as exc:
-            if exc.code != "strategy_not_chunk_safe" or "composite provider" not in exc.message:
+            # The offender list is the raise site's own text; the public text is the summary.
+            site = ctor_args_of(built, exc)["message"]
+            if exc.code != reasons.plan.STRATEGY_NOT_CHUNK_SAFE or "composite provider" not in site:
                 raise
 
     monkeypatch.setattr(_chunked, "check_chunked_compatibility", lenient)
@@ -250,7 +260,10 @@ def test_a_registry_that_rebinds_a_composite_name_to_a_scalar_backend_is_honored
     assert {"x", "last_name"} <= read_set([entry], ["x", "last_name"], REG)
 
 
-def test_a_caller_only_composite_is_refused_and_declared_written() -> None:
+def test_a_caller_only_composite_is_refused_and_declared_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = record_calls(monkeypatch, PlanCompileError, "__init__")
     reg = _custom_composite_registry()
     cfg_columns = [
         _entry(
@@ -273,8 +286,8 @@ def test_a_caller_only_composite_is_refused_and_declared_written() -> None:
     }
     with pytest.raises(PlanCompileError) as info:
         check_chunked_compatibility(config, table=TABLE, registry=reg)
-    assert info.value.code == "strategy_not_chunk_safe"
-    assert "composite provider composite_x" in info.value.message
+    assert_summary_only(info.value, reasons.plan.STRATEGY_NOT_CHUNK_SAFE)
+    assert "composite provider composite_x" in ctor_args_of(built, info.value)["message"]
     # With the default registry the provider is unknown, so the entry is a scalar.
     check_chunked_compatibility(config, table=TABLE, registry=REG)
     # The caller's registry makes every column of the bundle a declared write.
@@ -552,7 +565,7 @@ def test_caller_only_composite_fails_closed_before_any_output(
                 chunk_result_sink=sink,
             )
         )
-    assert info.value.code == "unknown_provider"
+    assert_summary_only(info.value, reasons.plan.UNKNOWN_PROVIDER)
     assert sink == []
 
 

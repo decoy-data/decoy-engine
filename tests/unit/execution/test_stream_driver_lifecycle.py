@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ParquetTransactionalSink
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._stream_driver import stream_table
@@ -485,7 +486,7 @@ def test_fail_precount_later_edge_orphan_raises_and_cleans_edge1(
         )
 
     assert excinfo.value.code == "orphan_fk_violation"
-    assert "1 orphan" in excinfo.value.message
+    assert excinfo.value.message == reasons.catalog_summary("runtime", "orphan_fk_violation")
     assert sink.calls == 0
     # edge_a completed its ordered join and entered the ExitStack before
     # edge_b's FAIL precount raised; only edge_a's cursor was ever opened.

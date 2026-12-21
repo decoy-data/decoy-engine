@@ -68,6 +68,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._canonical import StrictJsonError, strict_json_plain, strict_json_write
+from decoy_engine._execution_error import name_repr
 from decoy_engine._nested_json import (
     NestedChild,
     TargetRefusal,
@@ -234,7 +235,7 @@ class NestedStrategyHandler:
         child = child or self._children(plan)[0]
         child_strategy_name = child.strategy
         child_strategy_config = child.strategy_config or {}
-        column_suffix = f" (column={column!r})" if column is not None else ""
+        column_suffix = f" (column={name_repr(column)})" if column is not None else ""
 
         if not isinstance(child_strategy_name, str) or not child_strategy_name:
             raise StrategyError(
@@ -360,7 +361,7 @@ class NestedStrategyHandler:
                     strategy="nested",
                     message=(
                         f"nested target is required and must be a non-empty string "
-                        f"(column={column!r}). Pre-fix this returned the column "
+                        f"(column={name_repr(column)}). Pre-fix this returned the column "
                         "unchanged with a QualityWarning; misconfigured targets "
                         "silently passed PII through."
                     ),
@@ -379,7 +380,7 @@ class NestedStrategyHandler:
                     strategy="nested",
                     message=(
                         f"nested target is outside the supported JSONPath subset "
-                        f"(column={column!r}): {expr}"
+                        f"(column={name_repr(column)}): {expr}"
                     ),
                 )
             # Two rules never share a draw; the single form keeps the outer column identity.
@@ -476,8 +477,8 @@ class NestedStrategyHandler:
                     code=reasons.runtime.NESTED_TARGET_MATCHED_NOTHING,
                     strategy="nested",
                     message=(
-                        f"nested target {rule.target!r} matched no value in any "
-                        f"non-null cell of column {column!r}. A target that matches "
+                        f"nested target {name_repr(rule.target)} matched no value in any "
+                        f"non-null cell of column {name_repr(column)}. A target that matches "
                         "nothing across the whole column is treated as a "
                         "misconfiguration (a typoed or wrong path) rather than a "
                         "silent passthrough, which would emit every cell unmasked. "

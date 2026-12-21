@@ -33,6 +33,7 @@ from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
 )
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_text
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -455,8 +456,8 @@ def test_leading_null_typed_chunk_then_typed_chunk_is_a_coded_refusal(strategy: 
     outcome, err = _drive_with_state(config, chunks)
     assert outcome.code == "chunked_leading_null_type"
     assert isinstance(err, ExecutionError)
-    assert TABLE in err.message and "'c'" in err.message and "string" in err.message
-    assert "fixed schema" in err.message
+    # The text is the registered summary only: no table, column or type reaches it.
+    assert_summary_text(err)
     # Refused before the second chunk reaches the sink, the vault or the caller.
     first_only, _ = _drive_with_state(config, chunks[:1])
     assert outcome.chunks_yielded == 1

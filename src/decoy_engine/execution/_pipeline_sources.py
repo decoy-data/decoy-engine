@@ -41,6 +41,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution._transforms_table import transform_resolved_source
@@ -174,14 +175,14 @@ def resolve_sequential_loader(
             prepared_table = caller_sources[t]
             if not isinstance(prepared_table, pa.Table):  # pragma: no cover - by construction
                 raise ExecutionError(
-                    code=reasons.runtime.TRANSFORM_SOURCE_MISSING, message=_MISSING % t
+                    code=reasons.runtime.TRANSFORM_SOURCE_MISSING, message=_MISSING % name_repr(t)
                 )
             return prepared_table
         if t in caller_sources:
             return _told(tee, t, transform_resolved_source(resolved_config, t, caller_sources[t]))
         if source_loader is None:
             raise ExecutionError(
-                code=reasons.runtime.TRANSFORM_SOURCE_MISSING, message=_MISSING % t
+                code=reasons.runtime.TRANSFORM_SOURCE_MISSING, message=_MISSING % name_repr(t)
             )
         return _told(tee, t, transform_resolved_source(resolved_config, t, source_loader(t)))
 
@@ -195,6 +196,6 @@ def _told(tee: Callable[[str, pa.Table], None] | None, name: str, table: pa.Tabl
 
 
 _MISSING = (
-    "table %r declares transforms but has no resident source and no source_loader, "
+    "table %s declares transforms but has no resident source and no source_loader, "
     "so there is nothing to transform."
 )

@@ -24,7 +24,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import ExecutionError, run_mask_pipeline_chunked, run_pipeline
+from decoy_engine import ExecutionError, reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism._derive import derive_index
 from decoy_engine.execution._chunked import check_chunked_compatibility
@@ -423,17 +423,26 @@ class TestBaseOffsetBoundary:
         the ACTUAL offending type, not an incidental constant."""
         with pytest.raises(ExecutionError) as exc:
             validate_base_row_offset(1.5)  # type: ignore[arg-type]
-        assert "float" in exc.value.message
-        assert "1.5" in exc.value.message
+        assert exc.value.code == "chunked_row_offset_out_of_domain"
+        assert "1.5" not in exc.value.message  # the offending value never rides in the text
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
         with pytest.raises(ExecutionError) as exc2:
             validate_base_row_offset("12")  # type: ignore[arg-type]
-        assert "str" in exc2.value.message
+        assert exc2.value.code == "chunked_row_offset_out_of_domain"
+        assert exc2.value.message == str(
+            reasons.safe_reason_summary(exc2.value.code.namespace, exc2.value.code)
+        )
 
     def test_validate_base_row_offset_range_message_names_the_bound(self) -> None:
         with pytest.raises(ExecutionError) as exc:
             validate_base_row_offset(ROW_OFFSET_DOMAIN_MAX + 1)
-        assert str(ROW_OFFSET_DOMAIN_MAX + 1) in exc.value.message
-        assert str(ROW_OFFSET_DOMAIN_MAX) in exc.value.message
+        assert exc.value.code == "chunked_row_offset_out_of_domain"
+        assert str(ROW_OFFSET_DOMAIN_MAX + 1) not in exc.value.message
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_validate_chunk_row_offset_range_unit(self) -> None:
         validate_chunk_row_offset_range(0, 0)  # empty chunk never raises
@@ -441,8 +450,10 @@ class TestBaseOffsetBoundary:
         with pytest.raises(ExecutionError) as exc:
             validate_chunk_row_offset_range(ROW_OFFSET_DOMAIN_MAX, 2)
         assert exc.value.code == "chunked_row_offset_out_of_domain"
-        assert str(ROW_OFFSET_DOMAIN_MAX) in exc.value.message
-        assert str(ROW_OFFSET_DOMAIN_MAX + 1) in exc.value.message
+        assert str(ROW_OFFSET_DOMAIN_MAX) not in exc.value.message
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_validate_chunk_row_offset_range_single_row_chunk_still_checked(self) -> None:
         """A `num_rows == 1` chunk is not a special early-return case: it
@@ -478,8 +489,9 @@ class TestWhenRejection:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "chunked_windowed_date_when_not_supported"
         assert exc.value.path == "tables.accounts.columns"
-        assert "end_date" in exc.value.message  # the offending column, by NAME
-        assert "matching rows" in exc.value.message  # the filtered-enumeration reason
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_two_offending_columns_both_named_and_comma_joined(self, tmp_path) -> None:
         """Pins the exact `', '.join(...)` separator and that BOTH offending
@@ -504,7 +516,11 @@ class TestWhenRejection:
         cfg["tables"][0]["columns"][2]["when"] = "start_date != ''"
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
-        assert "end_date_a, end_date_b" in exc.value.message
+        assert exc.value.code == "chunked_windowed_date_when_not_supported"
+        assert exc.value.path == "tables.accounts.columns"
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_column_missing_name_key_falls_back_to_placeholder(self, tmp_path) -> None:
         """A malformed column entry with no `name` key must not crash the
@@ -523,7 +539,11 @@ class TestWhenRejection:
         )
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
-        assert "column(s) ? combine" in exc.value.message
+        assert exc.value.code == "chunked_windowed_date_when_not_supported"
+        assert exc.value.path == "tables.accounts.columns"
+        assert exc.value.message == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
 
     def test_windowed_date_with_when_rejected_by_manual_entrypoint(self, tmp_path) -> None:
         df = _anchor_frame(5)

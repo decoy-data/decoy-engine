@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 
+from decoy_engine._safe_text import SafeText
 from decoy_engine.reasons._types import (
     Kind,
     Outcome,
@@ -69,6 +70,29 @@ def catalog_summary(namespace: str, code: str) -> str | None:
     """The snapshot summary for ``(namespace, code)``; ``None`` for a pair that was not declared
     at import. It never reads ``_SPECS`` or a ``ReasonSpec``."""
     return catalog_snapshot().get((namespace, code))
+
+
+_KEY_TYPES = (str, ReasonCode)
+
+
+def safe_reason_summary(namespace: str, code: str) -> SafeText | None:  # pragma: no mutate block
+    """The catalog summary of a reason declared at import, or ``None``: the closed text source.
+
+    Named in ``_safe_text._closed.CLOSED_SOURCES``, the only place that may call
+    ``SafeText.from_closed_source``; it sits in the registry tier so the coded exception families
+    can seal their text from it, and ``safe_output`` re-exports the same function object.
+    ``namespace`` and ``code`` are exact ``str`` or ``ReasonCode`` and only select an entry of the
+    import-time snapshot; the text comes from that entry. The closed-sources baseline pins the
+    body hash, so edit it only with an owner row for the new hash. The ``pragma`` keeps
+    ``mutmut`` from rewriting the body; the mutations are run by hand.
+    """
+    if type(namespace) not in _KEY_TYPES or type(code) not in _KEY_TYPES:
+        return None
+    summary = catalog_summary(str(namespace), str(code))
+    if summary is None:
+        return None
+    text = SafeText.from_closed_source(summary)
+    return text if isinstance(text, SafeText) else None
 
 
 class Declarer:

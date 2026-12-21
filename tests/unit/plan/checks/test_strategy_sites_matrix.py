@@ -82,6 +82,7 @@ def test_text_mask_strategy_check_reaches_every_form(form: str, simple_profile: 
         with pytest.raises(PlanCompileError) as err:
             call()
         assert err.value.code == "mask.text_mask_detector_unknown"
+        assert err.value.code.namespace == "config"
         assert err.value.path == f"{_path_of(form)}.detectors"
 
 

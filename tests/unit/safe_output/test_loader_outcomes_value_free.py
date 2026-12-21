@@ -39,6 +39,7 @@ from decoy_engine.reasons import approve_name
 from decoy_engine.transforms._codeset_loader import load_corpus, verify_corpus
 from decoy_engine.transforms.code_set import CodeSetConfig
 from decoy_engine.transforms.joint_mask import validate_joint_mask_config
+from tests._refusal_text import assert_summary_text
 from tests.fileaccess.support import RootRelative
 
 _CANARIES = st.text(alphabet=string.ascii_letters + string.digits, min_size=6, max_size=18).map(
@@ -127,6 +128,10 @@ def _refused(
             assert isinstance(outcome, fileaccess.FileAccessDenied), outcome
             return
         assert isinstance(outcome, kind), outcome
+        if isinstance(outcome, PlanCompileError):
+            # A plan refusal carries only the summary of its code, so a fragment cannot be in it.
+            assert_summary_text(outcome)
+            return
         text = str(outcome)
         for fragment in fragments:
             assert fragment in text, (fragment, text)

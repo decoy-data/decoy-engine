@@ -10,6 +10,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.profile import Profile
+from tests._refusal_text import assert_summary_text
 
 _ACCEPTED = [
     "$",
@@ -163,9 +164,9 @@ def test_message_names_position_form_and_target() -> None:
     with pytest.raises(PlanCompileError) as exc:
         run_config_only_checks(_config("$.a..b"))
     message = exc.value.message
-    assert "table 'customers', column 'name'" in message
-    assert "descendant segment at position 3" in message
-    assert "'$.a..b'" in message
+    # The position, form and target left the text with the summary-only change.
+    assert_summary_text(exc.value)
+    assert "$.a..b" not in message
 
 
 def test_a7_long_target_is_cut_at_64_characters() -> None:
@@ -174,8 +175,8 @@ def test_a7_long_target_is_cut_at_64_characters() -> None:
     with pytest.raises(PlanCompileError) as exc:
         run_config_only_checks(_config(target))
     message = exc.value.message
-    assert "first 64 of 200 characters" in message
-    assert target[:64] in message and target[:65] not in message
+    assert_summary_text(exc.value)
+    assert target[:8] not in message
 
 
 def test_unset_or_non_text_target_keeps_its_own_refusal_path() -> None:

@@ -16,7 +16,7 @@ import pyarrow as pa
 import pytest
 
 import decoy_engine
-from decoy_engine import run_mask_chunked
+from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.errors import DecoyError, PipelineValidationError
 from decoy_engine.execution import _errors as _execution_errors
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
@@ -29,6 +29,7 @@ from decoy_engine.execution.native._dispatch import (
 )
 from decoy_engine.generation.pool import PoolBuilder, PoolCache
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._refusal_text import assert_summary_only
 from tests.native._b8_support import run_mask_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -489,7 +490,7 @@ def _drift_chunks(kind: str) -> list[pa.Table]:
 
 
 @pytest.mark.parametrize(
-    "kind, detail", [("type_changed", "type_changed:p"), ("missing", "missing:['p']")]
+    "kind, detail", [("type_changed", "type_changed"), ("missing", "missing:['p']")]
 )
 def test_schema_drift_is_an_execution_error_and_a_decoy_error(kind: str, detail: str) -> None:
     config = make_config([redact("s"), passthrough("p")])
@@ -525,11 +526,11 @@ def test_schema_drift_is_an_execution_error_and_a_decoy_error(kind: str, detail:
 
     err = caught[0]
     assert isinstance(err, NativeChunkSchemaDriftError)
-    assert err.code == "native_chunk_schema_drift"
-    assert "chunk 1" in err.message and TABLE in err.message
+    assert_summary_only(err, reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT)
     assert str(err) == err.message
     assert not str(err).startswith("[")
-    assert err.table == TABLE and err.chunk_index == 1 and err.detail.startswith(detail)
+    # The column that drifted is physical data and stays out of the error: only the kind is kept.
+    assert err.table == TABLE and err.chunk_index == 1 and err.detail == detail
 
 
 # ---------------------------------------------------------------------------

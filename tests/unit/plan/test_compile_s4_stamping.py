@@ -13,6 +13,7 @@ import faker as faker_module
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import compile_plan
 from decoy_engine.profile import Profile
+from tests._refusal_text import assert_summary_text
 
 
 class TestRegistryStamps:
@@ -198,7 +199,7 @@ class TestUnknownProviderViaRegistry:
         with pytest.raises(PlanCompileError) as excinfo:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
         assert excinfo.value.code == "unknown_provider"
-        assert "not_a_real_provider" in excinfo.value.message
+        assert_summary_text(excinfo.value)
 
     def test_s4_added_providers_accepted(self, simple_profile: Profile) -> None:
         """S4 added 4 new names (synthetic_npi, synthetic_ndc, synthetic_mrn,

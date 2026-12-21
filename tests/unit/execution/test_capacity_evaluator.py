@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _memory_estimate as mem_mod
 from decoy_engine.execution.out_of_core._capacity_eval import (
@@ -190,7 +191,9 @@ def test_unexpected_execution_error_propagates_not_swallowed(monkeypatch) -> Non
     false `UNKNOWN`/`FIT` verdict."""
 
     def _boom(_budget_bytes: int, _live: int) -> int:
-        raise ExecutionError(code="some_other_defect", message="not a capacity refusal")
+        raise ExecutionError(
+            code=reasons.runtime.ORPHAN_FK_VIOLATION, message="not a capacity refusal"
+        )
 
     monkeypatch.setattr(mem_mod, "actual_duckdb_cap_bytes", _boom)
     inputs = CapacityInputs(
@@ -201,7 +204,7 @@ def test_unexpected_execution_error_propagates_not_swallowed(monkeypatch) -> Non
     )
     with pytest.raises(ExecutionError) as excinfo:
         evaluate_capacity(inputs, 64 * _GIB)
-    assert excinfo.value.code == "some_other_defect"
+    assert excinfo.value.code == reasons.runtime.ORPHAN_FK_VIOLATION
 
 
 def test_warn_band_still_reports_fit_with_a_warned_flag(caplog) -> None:

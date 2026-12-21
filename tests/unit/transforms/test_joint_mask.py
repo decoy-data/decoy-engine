@@ -17,12 +17,14 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.joint_mask import (
     JointMaskConfig,
     apply_joint_mask,
     validate_joint_mask_config,
 )
+from tests._refusal_text import summary_match
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -292,7 +294,9 @@ class TestConfigValidation:
     def test_missing_key_by_raises(self):
         """A config without 'key_by' must raise PlanCompileError."""
         bad = {"columns": _ZIP_COLS, "reference": "us_zip5_city_state"}
-        with pytest.raises(PlanCompileError, match="key_by"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.JOINT_MASK_KEY_BY_MISSING)
+        ):
             validate_joint_mask_config(bad)
 
     def test_columns_not_in_reference_raises(self):

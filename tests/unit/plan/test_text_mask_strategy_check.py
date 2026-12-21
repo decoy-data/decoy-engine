@@ -21,6 +21,7 @@ from decoy_engine.plan import PlanCompileError, compile_plan
 from decoy_engine.plan._compile import run_config_only_checks
 from decoy_engine.profile import Profile
 from decoy_engine.transforms import text_mask as tm
+from tests._refusal_text import assert_summary_text
 
 _UNSUPPORTED = str(reasons.config.MASK_TEXT_MASK_STRATEGY_UNSUPPORTED)
 _UNKNOWN = str(reasons.config.MASK_TEXT_MASK_DETECTOR_UNKNOWN)
@@ -54,7 +55,7 @@ def _refusal(provider_config: dict[str, Any]) -> PlanCompileError:
 def test_a1a_unsupported_pair_refused(detector: str, strategy: str) -> None:
     err = _refusal({"per_detector_strategy": {detector: strategy}})
     assert err.code == _UNSUPPORTED
-    assert detector in err.message and strategy in err.message
+    assert_summary_text(err)
     assert err.path is not None and "per_detector_strategy" in err.path
     assert err.__cause__ is None and err.__context__ is None
 

@@ -19,7 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import _execution_error, reasons
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
@@ -33,10 +33,12 @@ from decoy_engine.profiling import profile_columns, sentinels
 from decoy_engine.profiling._profile_document import profile_document
 from decoy_engine.quality._freetext_advisory import is_string_dtype_label
 from decoy_engine.quality.fidelity import _year_histogram
+from decoy_engine.reasons import ReasonCode
 from decoy_engine.verification.postmask import run_post_mask_tables
 from decoy_engine.verification.postmask._blocked import PostScanBlockedError, post_scan_verdict
 from decoy_engine.verification.postmask._column_facts import column_facts
 from decoy_engine.verification.postmask._stream_input import from_table
+from tests._refusal_text import args_of_outcome, assert_summary_only, record_outcomes
 
 _TABLE = pa.table(
     {"id": [1, 2, 3], "d": pa.array([2932897, 19000, 19001], pa.int32()).cast(pa.date32())}
@@ -54,11 +56,11 @@ def _value_free(exc: BaseException) -> None:
     assert exc.__cause__ is None and exc.__context__ is None
 
 
-def _coded(call: Any, code: str) -> ExecutionError:
+def _coded(call: Any, code: ReasonCode) -> ExecutionError:
     with pytest.raises(ExecutionError) as caught:
         call()
-    assert caught.value.code == code
-    assert "'d'" in str(caught.value)
+    assert_summary_only(caught.value, code)
+    assert caught.value.column == "d"
     _value_free(caught.value)
     return caught.value
 
@@ -162,12 +164,15 @@ def test_a_widened_time_infers_mixed() -> None:
     assert fs.inferred_type == "mixed" and fs.source_arrow_type == "time64[ns]"
 
 
-def test_execution_conversion_names_the_table_and_column() -> None:
-    err = _coded(
+def test_execution_conversion_names_the_table_and_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    built = record_outcomes(monkeypatch, _execution_error, "_unrepresentable_refusal")
+    exc = _coded(
         lambda: to_pandas_fk_safe(_TABLE, set(), table_name="t"),
         reasons.runtime.FULL_FRAME_VALUE_UNREPRESENTABLE,
     )
-    assert "table 't'" in str(err)
+    # The text is the code's summary; the table and the column are what the refusal was built for.
+    site = args_of_outcome(built, exc)
+    assert (site["table"], site["column"]) == ("t", "d")
 
 
 def test_fidelity_report_reads_a_widened_date_and_fails_closed_on_a_nested_one() -> None:

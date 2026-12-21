@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ def require_positive_int(name: str, value: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ExecutionError(
             code=reasons.runtime.INVALID_EXECUTION_KNOB,
-            message=f"{name} must be a positive int; got {value!r}.",
+            message=f"{name_text(name)} must be a positive int; got {value!r}.",
         )
 
 
@@ -41,7 +42,7 @@ def require_bool(name: str, value: bool) -> None:
     if not isinstance(value, bool):
         raise ExecutionError(
             code=reasons.runtime.INVALID_EXECUTION_KNOB,
-            message=f"{name} must be a bool.",
+            message=f"{name_text(name)} must be a bool.",
         )
 
 
@@ -54,7 +55,7 @@ def require_optional_nonempty_str(name: str, value: object) -> None:
         shown = type(value).__name__ if not isinstance(value, str) else "a blank str"
         raise ExecutionError(
             code=reasons.runtime.INVALID_EXECUTION_KNOB,
-            message=f"{name} must be a non-empty str or None; got {shown}.",
+            message=f"{name_text(name)} must be a non-empty str or None; got {shown}.",
         ) from None
 
 

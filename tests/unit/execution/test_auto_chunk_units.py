@@ -13,6 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution import _pipeline_auto_chunk as ac
@@ -21,6 +22,11 @@ from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.providers_v2 import get_default_registry
 from tests.unit.execution import _auto_chunk_support as support
+
+
+def _summary(code: str) -> str:
+    """The catalog text of a runtime refusal: the whole public message."""
+    return reasons.get("runtime", code).summary
 
 
 def test_lane_names_are_the_recorded_strings() -> None:
@@ -43,13 +49,15 @@ def test_invalid_native_threads_raise_the_knob_error(bad: Any) -> None:
     with pytest.raises(ExecutionError) as raised:
         ac.require_lane_knobs(bad, True)
     assert raised.value.code == "invalid_execution_knob"
-    assert "native_threads must be" in str(raised.value)
+    assert str(raised.value) == _summary("invalid_execution_knob")
 
 
 def test_the_upper_bound_message_names_the_limit_and_the_value() -> None:
     with pytest.raises(ExecutionError) as raised:
         ac.require_lane_knobs(1025, True)
-    assert "1024" in str(raised.value) and "1025" in str(raised.value)
+    assert raised.value.code == "invalid_execution_knob"
+    assert str(raised.value) == _summary("invalid_execution_knob")
+    assert "1024" not in str(raised.value) and "1025" not in str(raised.value)
 
 
 @pytest.mark.parametrize("bad", ["false", 1, 0, None])
@@ -57,13 +65,14 @@ def test_invalid_dispatcher_flag_raises_the_knob_error(bad: Any) -> None:
     with pytest.raises(ExecutionError) as raised:
         ac.require_lane_knobs(1, bad)
     assert raised.value.code == "invalid_execution_knob"
-    assert "chunked_dispatcher_enabled must be" in str(raised.value)
+    assert str(raised.value) == _summary("invalid_execution_knob")
 
 
 def test_native_threads_is_checked_before_the_dispatcher_flag() -> None:
     with pytest.raises(ExecutionError) as raised:
         ac.require_lane_knobs(0, "nope")
-    assert "native_threads must be" in str(raised.value)
+    assert raised.value.code == "invalid_execution_knob"
+    assert str(raised.value) == _summary("invalid_execution_knob")
 
 
 def test_merge_lane_stamp_keeps_the_six_keys_and_adds_the_lane_keys() -> None:
@@ -137,19 +146,19 @@ def test_join_keeps_column_order_and_rejects_a_reordered_chunk() -> None:
 
 
 def test_join_error_messages_name_the_table_the_column_and_the_disagreement() -> None:
-    with pytest.raises(ExecutionError) as raised:
-        ac.join_dispatcher_chunks([pa.table({"a": ["x"]}), pa.table({"a": [1]})], table="people")
-    message = str(raised.value)
-    assert "people" in message and "'a'" in message
-    assert "disagreeing types" in message and "string" in message and "int64" in message
-    with pytest.raises(ExecutionError) as raised:
-        ac.join_dispatcher_chunks([pa.table({"a": ["x"]}), pa.table({"b": ["x"]})], table="people")
-    message = str(raised.value)
-    assert "people" in message and "column names differ across chunks" in message
-    assert "['a']" in message and "['b']" in message
-    with pytest.raises(ExecutionError) as raised:
-        ac.join_dispatcher_chunks([], table="people")
-    assert str(raised.value).endswith("table 'people': no chunks to join.")
+    # The table, column and type detail is not public text: every join refusal carries the one
+    # catalog summary, and the three failure shapes differ only in the input that raised them.
+    inputs = (
+        [pa.table({"a": ["x"]}), pa.table({"a": [1]})],
+        [pa.table({"a": ["x"]}), pa.table({"b": ["x"]})],
+        [],
+    )
+    for chunks in inputs:
+        with pytest.raises(ExecutionError) as raised:
+            ac.join_dispatcher_chunks(chunks, table="people")
+        assert raised.value.code == "chunked_schema_mismatch"
+        assert str(raised.value) == _summary("chunked_schema_mismatch")
+        assert "people" not in str(raised.value)
 
 
 def test_join_takes_the_non_null_type_from_any_position_and_casts_the_rest() -> None:
@@ -414,7 +423,8 @@ def test_a_join_failure_on_the_dispatcher_lane_names_the_table(
     cfg, src = _native_table()
     with pytest.raises(ExecutionError) as raised:
         _call(cfg, src, table="people")
-    assert raised.value.code == "chunked_schema_mismatch" and "people" in str(raised.value)
+    assert raised.value.code == "chunked_schema_mismatch"
+    assert str(raised.value) == _summary("chunked_schema_mismatch")
 
 
 def test_a_join_failure_on_the_legacy_lane_names_the_table(
@@ -426,7 +436,8 @@ def test_a_join_failure_on_the_legacy_lane_names_the_table(
     cfg, src = _native_table()
     with pytest.raises(ExecutionError) as raised:
         _call(cfg, src, table="people", dispatcher_enabled=False)
-    assert raised.value.code == "chunked_schema_mismatch" and "people" in str(raised.value)
+    assert raised.value.code == "chunked_schema_mismatch"
+    assert str(raised.value) == _summary("chunked_schema_mismatch")
 
 
 def test_the_delegate_forwards_every_argument_and_returns_the_result_unchanged(

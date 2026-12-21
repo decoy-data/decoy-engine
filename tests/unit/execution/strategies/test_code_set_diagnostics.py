@@ -11,8 +11,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.execution._strategies._code_set import CodeSetHandler
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.transforms.code_set import CodeSetConfig, apply_code_set
 from tests._code_set_memo import customer_corpus, make_ctx, make_seed
 
@@ -359,11 +361,18 @@ def test_file_supplied_provenance_never_enters_error_text() -> None:
             raw_is_seed=is_seed,
         )
 
-    for bad in (stamp(_PW, "2.0", "true"), stamp("icd10", _TOK, _PW)):
-        with pytest.raises(Exception) as info:
+    cases = (
+        (stamp(_PW, "2.0", "true"), "code_set_corpus_provenance_identity_mismatch"),
+        (stamp("icd10", _TOK, _PW), "code_set_corpus_provenance_malformed_stamp"),
+    )
+    for bad, code in cases:
+        with pytest.raises(PlanCompileError) as info:
             _validate_provenance("icd10", bad, is_shipped=True)
         _no_secret(str(info.value))
-    assert "corpus_version" in str(info.value)
+        # The defect detail (is_seed, corpus_version) is not public text: the code and the
+        # catalog summary say which refusal it is.
+        assert info.value.code == code
+        assert str(info.value) == reasons.get("plan", info.value.code).summary
 
 
 def test_success_path_provenance_is_stripped_of_url_credentials(tmp_path: pathlib.Path) -> None:

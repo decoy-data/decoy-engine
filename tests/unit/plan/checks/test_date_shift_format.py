@@ -34,6 +34,7 @@ from decoy_engine.profile import Profile
 from decoy_engine.profiling import scan_sources, starter_config
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._refusal_text import assert_summary_text
 from tests.acceptance._f06_support import (
     ISO_DATE,
     column,
@@ -202,7 +203,7 @@ def test_message_value_free() -> None:
     cfg["tables"][0]["columns"][0]["note"] = "CELL-VALUE-CANARY"
     for err in _refused_by_both(cfg):
         assert "CELL-VALUE-CANARY" not in str(err)
-        assert "dob" in str(err) and "'t'" in str(err)
+        assert_summary_text(err)
         assert err.__cause__ is None and err.__context__ is None
 
 

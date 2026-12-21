@@ -25,12 +25,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine._execution_error import approved_path, resolve_code
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.plan._compile import compile_plan
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.safe_output import render_failure
 
 if TYPE_CHECKING:
     from decoy_engine.plan._types import Plan
@@ -42,8 +44,8 @@ class PlanCheckError:
     """A single compile-check failure, surfaced instead of raised.
 
     Mirrors `PlanCompileError` (code + path + message). `path` is None for a
-    `PoolCapacityError`, which carries no YAML path. S10 introduces no new compile
-    codes; `code` reuses the existing check codes.
+    `PoolCapacityError`, which carries no YAML path, and for a location with a segment
+    that fails `approve_name`. `message` is the checked rendering (the code's summary).
     """
 
     code: str
@@ -67,6 +69,15 @@ class PlanValidationResult:
     warnings: tuple[str, ...] = ()
     error: PlanCheckError | None = None
     plan: Plan | None = field(default=None)
+
+
+def _refused(exc: BaseException, path: object) -> PlanValidationResult:
+    """The one failure result for every caught family: the code resolved by the caught class (the
+    same map the coded families use), the path only when every segment is an approved name, and
+    the text from the checked renderer. Nothing of the exception's own text is copied."""
+    code = resolve_code(type(exc), getattr(exc, "code", None))
+    error = PlanCheckError(code=code, path=approved_path(path), message=str(render_failure(exc)))
+    return PlanValidationResult(ok=False, error=error)
 
 
 @entry_point
@@ -99,9 +110,7 @@ def validate_plan(
         # Imported here: `subset._edges` imports `plan._types`, so a top-level import would cycle.
         run_config = split_subset_config(config).run_config
     except SubsetError as exc:
-        return PlanValidationResult(
-            ok=False, error=PlanCheckError(code=exc.code, path="subset", message=str(exc))
-        )
+        return _refused(exc, "subset")
     try:
         plan = compile_plan(
             run_config,
@@ -112,20 +121,14 @@ def validate_plan(
             sources=NO_SOURCES,
         )
     except PlanCompileError as exc:
-        return PlanValidationResult(
-            ok=False, error=PlanCheckError(code=exc.code, path=exc.path, message=exc.message)
-        )
+        return _refused(exc, exc.path)
     except PipelineValidationError as exc:
         # The `subset:` refusal from `compile_plan` (config.subset_run_unsupported).
         if exc.code is None:
             raise
-        return PlanValidationResult(
-            ok=False, error=PlanCheckError(code=exc.code, path=exc.path, message=str(exc))
-        )
+        return _refused(exc, exc.path)
     except PoolCapacityError as exc:
-        return PlanValidationResult(
-            ok=False, error=PlanCheckError(code=exc.code, path=None, message=exc.message)
-        )
+        return _refused(exc, None)
     result = plan.plan_compile
     return PlanValidationResult(
         ok=True,

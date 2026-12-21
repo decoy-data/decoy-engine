@@ -210,7 +210,9 @@ def test_the_preference_vetoes_still_hold_under_auto(tmp_path: Path) -> None:
     assert any(w.code == "fpe_join_group_active" for w in result.warnings)
 
 
-def test_a_data_dependent_source_gate_still_refuses_a_stream(tmp_path: Path) -> None:
+def test_a_data_dependent_source_gate_still_refuses_a_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """E8 drops the two named auto-route preferences only: a source whose output type would
     depend on the chunk (bucketize over a numeric column with nulls) is still refused."""
     table = pa.table({"val": pa.array([1.0, None] * 10, pa.float64()), "p": pa.array(range(20))})
@@ -220,10 +222,12 @@ def test_a_data_dependent_source_gate_still_refuses_a_stream(tmp_path: Path) -> 
     ]
     cfg, lazy = rs.single_table_job(tmp_path, table, cols)
     sink, target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     kind, error = _run(cfg, {support.TABLE: lazy}, sink)
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "bucketize_source_not_null_free_numeric" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
+    assert len(declines) == 1 and "bucketize_source_not_null_free_numeric" in declines[0]
     assert sink.calls == [] and not target.exists()
 
 
@@ -284,10 +288,12 @@ def test_declared_casting_is_refused_before_the_source_is_profiled_or_read(
 
         monkeypatch.setattr(LazySource, name, spy)
     sink, target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     kind, error = _run(cfg, {support.TABLE: lazy}, sink)
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert reasons.route.DECLARED_CASTING in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
+    assert len(declines) == 1 and reasons.route.DECLARED_CASTING in declines[0]
     assert profiled == [] and reads == []
     assert sink.calls == [] and not target.exists()
 
@@ -370,25 +376,34 @@ def test_an_empty_selection_is_refused_before_any_source_is_read(tmp_path: Path)
 
 
 def test_admission_uses_the_full_config_so_an_unlisted_table_can_still_refuse(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, srcs = _two_tables(tmp_path)
     cfg["tables"][1]["columns"][0] = {"name": "h", "strategy": "shuffle", "namespace": "ns_b"}
     sink, target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     kind, error = _run(cfg, {"a": srcs["lazy"]["a"]}, sink, stream_tables=frozenset({"a"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "'b'" in error.message and "strategy_not_chunk_safe" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
+    # The decline is the compatibility gate on unlisted `b`, not a missing source for it.
+    assert len(declines) == 1
+    assert "'b'" in declines[0] and "strategy_not_chunk_safe" in declines[0]
+    assert "no source" not in declines[0]
     assert sink.calls == [] and not target.exists()
 
 
-def test_a_listed_table_without_a_source_is_still_refused(tmp_path: Path) -> None:
+def test_a_listed_table_without_a_source_is_still_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cfg, srcs = _two_tables(tmp_path)
     sink, target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     kind, error = _run(cfg, {"a": srcs["lazy"]["a"]}, sink, stream_tables=frozenset({"a", "b"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "'b'" in error.message and "no loaded source frame" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
+    assert declines == ["table 'b' cannot stream: no loaded source frame for table 'b'"]
     assert sink.calls == [] and not target.exists()
 
 
@@ -437,15 +452,19 @@ def test_a_selected_parent_alone_still_refuses_duplicate_keys_before_commit(
     assert not list(target.glob("*.parquet")) and not list(full_target.glob("*.parquet"))
 
 
-def test_a_narrowed_run_does_not_take_the_out_of_core_route(tmp_path: Path) -> None:
+def test_a_narrowed_run_does_not_take_the_out_of_core_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The out-of-core route masks every table of the job, so it cannot honour a narrower set:
     the run is refused rather than masking a table nobody listed."""
     cfg, lazy, _ = rs.fk_job(tmp_path, orphan_policy="preserve")
     sink, target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     kind, error = _run(cfg, {"orders": lazy["orders"]}, sink, stream_tables=frozenset({"orders"}))
     assert kind == "refused"
     assert error.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert "stream_tables" in error.message
+    assert error.message == str(reasons.safe_reason_summary(error.code.namespace, error.code))
+    assert len(declines) == 1 and "stream_tables" in declines[0]
     assert sink.calls == [] and not target.exists()
 
 

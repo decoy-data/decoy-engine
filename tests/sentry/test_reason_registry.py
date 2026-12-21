@@ -88,9 +88,12 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("errors.py", "ValidationError.__init__"): _CTOR,
     ("errors.py", "ValidatorStateError.__init__"): _CTOR,
     ("_execution_error.py", "ExecutionError.__init__"): _CTOR,
+    ("_execution_error.py", "rebuild_refusal"): (
+        "stores the ReasonCode that resolve_code returns for the reduced wire code and namespace"
+    ),
+    ("_execution_error.py", "_unrepresentable_refusal"): _HELPER,
     ("execution/_errors.py", "StrategyError.__init__"): _CTOR,
     ("execution/_mixed_admission.py", "MixedDeclineError.__init__"): _CTOR,
-    ("execution/_transforms.py", "TransformError.__init__"): _CTOR,
     ("execution/native/protocol/providers_base.py", "DrawSiteProtocolError.__init__"): _CTOR,
     ("execution/physical/_shadow_diff_codes.py", "ShadowDifference.__init__"): _CTOR,
     ("generation/_budget_ledger.py", "GenerationBudgetError.__init__"): _CTOR,
@@ -104,9 +107,6 @@ ADAPTERS: dict[tuple[str, str], str] = {
     ("plan/_errors.py", "PlanCompileError.__init__"): _CTOR,
     ("providers_v2/_errors.py", "ProviderError.__init__"): _CTOR,
     ("providers_v2/identifiers/_errors.py", "IdentifierError.__init__"): _CTOR,
-    ("quality/carriers.py", "CarrierError.__init__"): _CTOR,
-    ("quality/dp.py", "DpError.__init__"): _CTOR,
-    ("quality/dp_budget.py", "DpBudgetError.__init__"): _CTOR,
     ("quality/dp_record/_record.py", "ProvenanceError.__init__"): _CTOR,
     ("quality/snapshot.py", "DistributionSnapshotError.__init__"): _CTOR,
     ("subset/_errors.py", "SubsetError.__init__"): _CTOR,
@@ -180,7 +180,9 @@ ADAPTERS: dict[tuple[str, str], str] = {
         "its other callers pass a registry symbol"
     ),
     ("plan/_generation.py", "check_fitted_references"): _REWRAP,
-    ("plan/validate/_consolidator.py", "validate_plan"): _REWRAP,
+    ("plan/validate/_consolidator.py", "_refused"): (
+        "re-wraps the code of the exception it catches, resolved by that exception's family"
+    ),
     ("subset/_api.py", "_compute"): _REWRAP,
     ("unmask.py", "unmask_pipeline"): _REWRAP,
     ("execution/native/_route_decline_codes.py", "RouteDeclineRecord.to_payload"): _REWRAP,
@@ -215,7 +217,6 @@ HELPER_IDENTITIES = frozenset(key for key, why in ADAPTERS.items() if why == _HE
 # entry is a DESIGN follow-up (route its callers through registry symbols, then delete it).
 UNCHECKED_HELPERS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("plan/_checks_dp.py", "_raise"),
         ("declared_casting/_quarantine_local.py", "_qerror"),
         ("execution/native/_crypto_reference.py", "_row_error"),
         ("plan/_checks_declared_casting.py", "_fail"),

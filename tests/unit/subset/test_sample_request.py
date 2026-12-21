@@ -30,6 +30,7 @@ from decoy_engine.subset import (
 )
 from decoy_engine.subset._edges import build_subset_edges
 from decoy_engine.subset._inputs import ResidentInput
+from tests._refusal_text import assert_summary_text
 from tests.unit.subset._sample_fixtures import config, orphans, parent_child
 from tests.unit.subset.conftest import JOB_SEED_CONFIG
 
@@ -196,7 +197,7 @@ def test_refusal_edge_sees_a_generated_parent_before_the_drop() -> None:
     with pytest.raises(ExecutionError) as excinfo:
         sample_request(cfg, rows=2)
     assert excinfo.value.code == KNOB
-    assert "'g'" in str(excinfo.value) and "'m'" in str(excinfo.value)
+    assert_summary_text(excinfo.value)
 
 
 @pytest.mark.parametrize(

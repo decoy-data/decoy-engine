@@ -33,7 +33,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import release, run_pipeline
+from decoy_engine import reasons, release, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
@@ -53,6 +53,7 @@ from decoy_engine.relationships._namespace import NamespaceRegistry
 
 _ENGINE_VERSION = "de03-test"
 _UNDECLARED_CODE = "undeclared_output_columns"
+_UNDECLARED_TEXT = reasons.get("runtime", _UNDECLARED_CODE).summary
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +296,7 @@ class TestOutOfCoreRoute:
                 unconfigured_column_policy="error",
             )
         assert exc.value.code == _UNDECLARED_CODE
-        assert "payload_leak" in exc.value.message
+        assert str(exc.value) == _UNDECLARED_TEXT  # the column name is not public text
 
     def test_warn_policy_passes_through_with_warning(self) -> None:
         result = run_fk_out_of_core(
@@ -332,7 +333,7 @@ class TestSequentialRoute:
                 unconfigured_column_policy="error",
             )
         assert exc.value.code == _UNDECLARED_CODE
-        assert "payload_leak" in exc.value.message
+        assert str(exc.value) == _UNDECLARED_TEXT  # the column name is not public text
 
     def test_warn_policy_passes_through_with_warning(self) -> None:
         result = run_sequential(
@@ -374,7 +375,7 @@ class TestDriftBelowTheGate:
         with pytest.raises(ExecutionError) as exc:
             self._run("error")
         assert exc.value.code == _UNDECLARED_CODE
-        assert "drift_col" in exc.value.message
+        assert str(exc.value) == _UNDECLARED_TEXT  # the column name is not public text
 
     def test_drift_after_the_gate_warns_under_warn(self) -> None:
         result = self._run("warn")
@@ -404,7 +405,7 @@ class TestWholeTableFailsClosed:
                 unconfigured_column_policy="error",
             )
         assert exc.value.code == _UNDECLARED_CODE
-        assert "a" in exc.value.message and "b" in exc.value.message
+        assert str(exc.value) == _UNDECLARED_TEXT  # the column names are not public text
 
 
 # ---------------------------------------------------------------------------

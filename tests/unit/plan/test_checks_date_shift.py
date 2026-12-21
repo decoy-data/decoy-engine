@@ -15,6 +15,7 @@ import pytest
 
 from decoy_engine.plan._checks_date_shift import check_date_shift_group_by_refs
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import assert_summary_text
 
 
 def _config(provider_config: dict[str, Any], *, extra_columns: list[dict[str, Any]] | None = None):
@@ -53,7 +54,7 @@ class TestCheckDateShiftGroupByRefs:
         with pytest.raises(PlanCompileError) as exc:
             check_date_shift_group_by_refs(cfg)
         assert exc.value.code == "date_shift_missing_group_by_ref"
-        assert "nonexistent_col" in str(exc.value)
+        assert_summary_text(exc.value)
         assert exc.value.path == "tables.t.columns.dob.provider_config.group_by"
 
     def test_non_date_shift_columns_ignored(self) -> None:

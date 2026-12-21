@@ -38,6 +38,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError, RowErrorsFailedError
@@ -949,7 +950,7 @@ class TestStrictChunkConcat:
         with pytest.raises(ExecutionError) as exc:
             concat_masked_chunks(chunks, table="accounts")
         assert exc.value.code == "chunked_schema_mismatch"
-        assert "val" in str(exc.value)
+        assert str(exc.value) == reasons.catalog_summary("runtime", "chunked_schema_mismatch")
 
     def test_all_null_chunk_casts_to_column_type(self):
         """The ONE promotion full-frame inference also performs: an all-null
@@ -1288,7 +1289,7 @@ class TestKnobValidation:
         with pytest.raises(ExecutionError) as exc:
             run_pipeline(cfg, sources=sources, engine_version=_ENGINE_VERSION, **{knob: value})
         assert exc.value.code == "invalid_execution_knob"
-        assert knob in str(exc.value)
+        assert str(exc.value) == reasons.catalog_summary("runtime", "invalid_execution_knob")
 
 
 # --------------------------------------------------------------------------

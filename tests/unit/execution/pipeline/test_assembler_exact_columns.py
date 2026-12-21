@@ -10,6 +10,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn
@@ -26,7 +27,8 @@ def test_at9_a_short_exact_column_raises_with_counts_only() -> None:
     with pytest.raises(ExecutionError) as exc:
         table_from_pandas_keeping_source_types(frame, source, {"b"}, arrow_columns={"a": short})
     assert exc.value.code == "output_assembly_rows_changed"
-    assert "2 rows" in str(exc.value) and "3" in str(exc.value)
+    # The row counts are not public text: the message is the catalog summary of the code.
+    assert str(exc.value) == reasons.get("runtime", "output_assembly_rows_changed").summary
     assert "zq-secret" not in str(exc.value)
 
 

@@ -66,6 +66,7 @@ CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
         reasons.runtime.SPOOL_DISK_FULL: _DISK,
         reasons.plan.DP_BUDGET_EXCEEDED: _NOT_MEMORY,
         reasons.plan.DP_BUDGET_DECLARATION_MALFORMED: _MALFORMED,
+        reasons.plan.DP_SNAPSHOT_BUDGET_MALFORMED: _MALFORMED,
         reasons.quality.DP_BUDGET_INFEASIBLE: _NOT_MEMORY,
         reasons.quality.DP_BUDGET_CATEGORICAL_PAIR_UNSCHEDULED: _NOT_MEMORY,
         reasons.subset.SUBSET_BUDGET_EXCEEDED: _NOT_MEMORY,

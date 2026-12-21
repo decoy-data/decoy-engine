@@ -31,21 +31,49 @@ from typing import TYPE_CHECKING, Any, Final
 from decoy_engine._safe_text import _closed, _mint
 from decoy_engine._safe_text._name import approve_name
 from decoy_engine._safe_text._path import local_display_text
+from decoy_engine._safe_text._resource import (
+    GLIBC_TLS_OOM_MARKER,
+    MEMORY_ERROR_MARKERS,
+    MEMORY_ERROR_PATTERNS,
+    MEMORY_TEXT,
+    ClassifiedFailure,
+    classified_failure,
+    fresh_resource_failure,
+    is_conversion_memory_failure,
+    is_memory_failure,
+    passes_by_type,
+    resource_oserror_copy,
+    resurface_scrubbed,
+    typed_memory_member,
+)
 
 if TYPE_CHECKING:
     from types import FrameType
     from typing import LiteralString
 
 __all__ = [
+    "GLIBC_TLS_OOM_MARKER",
+    "MEMORY_ERROR_MARKERS",
+    "MEMORY_ERROR_PATTERNS",
+    "MEMORY_TEXT",
     "WITHHELD",
+    "ClassifiedFailure",
     "SafeCount",
     "SafeName",
     "SafePath",
     "SafeText",
+    "classified_failure",
+    "fresh_resource_failure",
     "install_memory_fit_extractor",
+    "is_conversion_memory_failure",
+    "is_memory_failure",
+    "passes_by_type",
     "register_mint_callers",
+    "resource_oserror_copy",
+    "resurface_scrubbed",
     "strict_checks",
     "strict_checks_enabled",
+    "typed_memory_member",
 ]
 
 _LOG = logging.getLogger(__name__)

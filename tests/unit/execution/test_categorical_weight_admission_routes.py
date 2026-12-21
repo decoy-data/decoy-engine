@@ -19,7 +19,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked
+from decoy_engine import reasons, run_mask_chunked
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import (
     CategoricalStrategyHandler,
@@ -120,7 +120,9 @@ def test_resident_handler_refuses(kind: str) -> None:
     with pytest.raises(StrategyError) as info:
         _resident(_REFUSED[kind])
     assert info.value.code == _NONPOSITIVE
-    assert "index 0" in str(info.value)
+    # The refused index is not public text: the message is the catalog summary of the code.
+    assert info.value.strategy == "categorical"
+    assert str(info.value) == reasons.get("runtime", _NONPOSITIVE).summary
 
 
 @pytest.mark.parametrize("kind", list(_REFUSED))

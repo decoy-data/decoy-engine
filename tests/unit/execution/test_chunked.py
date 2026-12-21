@@ -23,7 +23,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_pipeline_chunked
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
@@ -303,7 +303,8 @@ class TestChunkedCompatibility:
                 )
             )
         assert exc.value.code == "strategy_not_chunk_safe"
-        assert "shuffle" in str(exc.value)
+        assert exc.value.path == "tables.accounts.columns"
+        assert str(exc.value) == reasons.catalog_summary("plan", "strategy_not_chunk_safe")
 
     def test_faker_without_pool_size_admitted(self, tmp_path) -> None:
         """Deterministic faker without a `pool_size`: the default of 10000 applies, as on the
@@ -367,7 +368,10 @@ class TestChunkedCompatibility:
                 )
             )
         assert exc.value.code == "chunked_strategy_conditions_unmet"
-        assert "cardinality_mode" in str(exc.value)
+        assert exc.value.path == "tables.accounts.columns"
+        assert str(exc.value) == reasons.catalog_summary(
+            "plan", "chunked_strategy_conditions_unmet"
+        )
 
     def test_categorical_from_profile_rejected(self, tmp_path) -> None:
         cfg = _config(
@@ -393,7 +397,10 @@ class TestChunkedCompatibility:
                 )
             )
         assert exc.value.code == "chunked_strategy_conditions_unmet"
-        assert "from_profile" in str(exc.value)
+        assert exc.value.path == "tables.accounts.columns"
+        assert str(exc.value) == reasons.catalog_summary(
+            "plan", "chunked_strategy_conditions_unmet"
+        )
 
     def test_relationships_with_preserve_policy_rejected(self, tmp_path) -> None:
         # PRESERVE policy cannot be reproduced by child self-masking (detecting an

@@ -18,6 +18,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._arrow_types import exact_key_cast
 from decoy_engine._duckdb_read import fetch_scalar
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import (
     FK_KEY_DTYPE_UNSUPPORTED_CODE,
@@ -79,7 +80,7 @@ def mask_child_fk(
         if child_col not in child.column_names:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_CHILD_COLUMN_MISSING,
-                message=f"child source table has no column {child_col!r}.",
+                message=f"child source table has no column {name_repr(child_col)}.",
             )
 
     source_table = source_child if source_child is not None else child
@@ -87,7 +88,7 @@ def mask_child_fk(
         if child_col not in source_table.column_names:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_CHILD_COLUMN_MISSING,
-                message=f"child source table has no column {child_col!r}.",
+                message=f"child source table has no column {name_repr(child_col)}.",
             )
 
     batch_rows = _JOIN_BATCH_ROWS

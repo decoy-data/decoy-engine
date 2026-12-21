@@ -18,7 +18,8 @@ free of any `opendp` import is what lets the single-OpenDP-site sentry
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from decoy_engine import reasons
 from decoy_engine.quality.dp_budget import (
@@ -47,6 +48,20 @@ if TYPE_CHECKING:
     from decoy_engine.quality.dp_budget import _dp_mod
 
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _fit_failed() -> Exception:
+    # Imported here: `dp` imports this module, so a top-level import would loop at startup.
+    from decoy_engine.quality.dp import DpError
+
+    return DpError(reasons.quality.DP_FIT_FAILED)
+
+
+def _release_boundary(entry: str) -> Callable[[_F], _F]:
+    return reasons.refusal_boundary(_fit_failed, entry=entry)
+
+
 class OpenDpReleaseSession:
     """Owns one fit's OpenDP measurements, certificates, and composition.
 
@@ -56,6 +71,7 @@ class OpenDpReleaseSession:
     query counts). Data is only touched by the `release_*` methods.
     """
 
+    @_release_boundary("OpenDpReleaseSession.__init__")
     def __init__(
         self,
         schedule: Schedule,
@@ -175,16 +191,7 @@ class OpenDpReleaseSession:
             return _compose(certificates).get_epsilon_for_delta(self._delta)
 
         def infeasible() -> DpBudgetError:
-            return DpBudgetError(
-                code=reasons.quality.DP_BUDGET_INFEASIBLE,
-                message=(
-                    f"the requested budget (epsilon={self._epsilon!r}, "
-                    f"delta={self._delta!r}) cannot fund a schedule of "
-                    f"{self._schedule.query_count} quer"
-                    f"{'y' if self._schedule.query_count == 1 else 'ies'}. Raise epsilon or "
-                    "delta, or fit fewer columns."
-                ),
-            )
+            return DpBudgetError(reasons.quality.DP_BUDGET_INFEASIBLE)
 
         # Phase 1: smallest feasible eps_q (monotone: feasible(eps_q) is
         # False below a cutoff, True above; assumes upper=epsilon itself
@@ -254,22 +261,9 @@ class OpenDpReleaseSession:
         if carrier == "flag":
             backend = self._backend
             if not isinstance(backend, _FlagCapableBackend):
-                raise DpBudgetError(
-                    code=reasons.quality.DP_CARRIER_BACKEND_UNSUPPORTED,
-                    message=(
-                        "a 'flag' categorical needs a bool-domain-capable backend "
-                        "(_FlagCapableBackend); this backend provides only the "
-                        "str-domain categorical pair."
-                    ),
-                )
+                raise DpBudgetError(reasons.quality.DP_CARRIER_BACKEND_UNSUPPORTED)
             return backend.categorical_measurements_flag(eps_q, delta_alloc)
-        raise DpBudgetError(
-            code=reasons.quality.DP_CARRIER_INVALID,
-            message=(
-                f"categorical carrier {carrier!r} is not releasable; only 'text' "
-                "and 'flag' have an OpenDP categorical mechanism (guide section 3.3)."
-            ),
-        )
+        raise DpBudgetError(reasons.quality.DP_CARRIER_INVALID)
 
     # -- release (data touched here, and only here) ----------------------
 
@@ -284,19 +278,9 @@ class OpenDpReleaseSession:
         constructing or invoking anything. Reserves `name` (M-2) so a second
         admission fails structurally, not by accident of ordering."""
         if name not in self._schedule.query_names:
-            raise DpBudgetError(
-                code=reasons.quality.DP_UNSCHEDULED_RELEASE,
-                message=(
-                    f"query {name!r} is not in this fit's frozen schedule "
-                    f"({self._schedule.query_names!r}). OpenDpReleaseSession refuses any "
-                    "release outside the schedule fixed at construction."
-                ),
-            )
+            raise DpBudgetError(reasons.quality.DP_UNSCHEDULED_RELEASE)
         if name in self._releases or name in self._reserved:
-            raise DpBudgetError(
-                code=reasons.quality.DP_DUPLICATE_RELEASE,
-                message=f"query {name!r} has already released once; a query may release only once.",
-            )
+            raise DpBudgetError(reasons.quality.DP_DUPLICATE_RELEASE)
         self._reserved.add(name)
 
     def _record(self, name: str, certificate: Certificate, value: object) -> None:
@@ -305,6 +289,7 @@ class OpenDpReleaseSession:
         self._reserved.discard(name)
         self._releases[name] = _Release(certificate=certificate, value=value)
 
+    @_release_boundary("OpenDpReleaseSession.release_row_count")
     def release_row_count(self, row_count: int) -> int:
         """Row-count query: `make_count >> then_laplace` over a dummy
         constant-string vector with one element per row -- a `make_count`
@@ -321,6 +306,7 @@ class OpenDpReleaseSession:
         self._record(name, certificate, released)
         return int(released)
 
+    @_release_boundary("OpenDpReleaseSession.release_numeric")
     def release_numeric(self, name: str, values: list[float]) -> list[int]:
         """One numeric marginal (guide section 4.4). `values` is the
         already clamped, already null-excluded, recordwise projection of
@@ -333,10 +319,7 @@ class OpenDpReleaseSession:
         Python count (binding decision 15)."""
         spec = next((q for q in self._schedule.numeric if q.name == name), None)
         if spec is None:
-            raise DpBudgetError(
-                code=reasons.quality.DP_UNSCHEDULED_RELEASE,
-                message=f"query {name!r} is not a scheduled numeric query.",
-            )
+            raise DpBudgetError(reasons.quality.DP_UNSCHEDULED_RELEASE)
         self._admit(name)
         measurement = self._numeric_measurement(self._eps_q, spec.interior_edges)
         certificate = measurement.map(1)  # L-1
@@ -344,6 +327,7 @@ class OpenDpReleaseSession:
         self._record(name, certificate, released)
         return list(released)
 
+    @_release_boundary("OpenDpReleaseSession.release_categorical")
     def release_categorical(
         self, grouped_name: str, total_name: str, values: list[Any]
     ) -> tuple[dict[Any, int], int]:
@@ -377,13 +361,7 @@ class OpenDpReleaseSession:
             # closed with a coded error rather than silently defaulting to the
             # str/text domain (which would only surface later as a bare OpenDP
             # TypeError on a genuine flag column).
-            raise DpBudgetError(
-                code=reasons.quality.DP_BUDGET_CATEGORICAL_PAIR_UNSCHEDULED,
-                message=(
-                    f"no scheduled categorical query pairs grouped={grouped_name!r} "
-                    f"with total={total_name!r}; cannot determine the carrier"
-                ),
-            )
+            raise DpBudgetError(reasons.quality.DP_BUDGET_CATEGORICAL_PAIR_UNSCHEDULED)
         carrier = spec.carrier
         grouped_meas, total_meas = self._categorical_measurements(
             self._eps_q, self._delta_per_categorical, carrier
@@ -401,6 +379,7 @@ class OpenDpReleaseSession:
     def certificate_count(self) -> int:
         return len(self._releases)
 
+    @_release_boundary("OpenDpReleaseSession.composed_loss")
     def composed_loss(self) -> tuple[float, float]:
         """`(epsilon_total, delta_total)` per guide section 4.3.4. Raises
         `DpBudgetError` unless every scheduled query has released exactly
@@ -410,31 +389,12 @@ class OpenDpReleaseSession:
         infinity to report)."""
         missing = [n for n in self._schedule.query_names if n not in self._releases]
         if missing:
-            raise DpBudgetError(
-                code=reasons.quality.DP_SCHEDULE_INCOMPLETE,
-                message=(
-                    f"cannot report a fit-wide loss: {len(missing)} scheduled quer"
-                    f"{'y has' if len(missing) == 1 else 'ies have'} not released yet "
-                    f"({missing!r})."
-                ),
-            )
+            raise DpBudgetError(reasons.quality.DP_SCHEDULE_INCOMPLETE)
         certificates = [self._releases[n].certificate for n in self._schedule.query_names]
         composed = _compose(certificates)
         epsilon_total = composed.get_epsilon_for_delta(self._delta)
         if not math.isfinite(epsilon_total):
-            raise DpBudgetError(
-                code=reasons.quality.DP_BUDGET_INFEASIBLE,
-                message=(
-                    "the composed mechanism's delta floor exceeds the requested delta "
-                    f"({self._delta!r}); no finite epsilon_total exists at this delta."
-                ),
-            )
+            raise DpBudgetError(reasons.quality.DP_BUDGET_INFEASIBLE)
         if epsilon_total > self._epsilon:
-            raise DpBudgetError(
-                code=reasons.quality.DP_BUDGET_INFEASIBLE,
-                message=(
-                    f"composed epsilon_total={epsilon_total!r} exceeds the requested "
-                    f"epsilon={self._epsilon!r}."
-                ),
-            )
+            raise DpBudgetError(reasons.quality.DP_BUDGET_INFEASIBLE)
         return epsilon_total, self._delta

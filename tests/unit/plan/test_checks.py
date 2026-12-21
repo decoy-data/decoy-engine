@@ -16,6 +16,7 @@ from decoy_engine.profile import (
     Relationship,
     TableProfile,
 )
+from tests._refusal_text import assert_summary_text
 
 
 def _col(name: str, **kwargs) -> ColumnProfile:
@@ -79,7 +80,7 @@ class TestNamespaceAmbiguity:
         with pytest.raises(PlanCompileError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
         assert exc.value.code == "namespace_ambiguity"
-        assert "customer_id" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_rejects_deterministic_mode_without_namespace(self, simple_profile: Profile) -> None:
         config = {
@@ -154,7 +155,7 @@ class TestUnknownProvider:
         with pytest.raises(PlanCompileError) as exc:
             compile_plan(config, simple_profile, decoy_engine_version="0.1.0", sources=NO_SOURCES)
         assert exc.value.code == "unknown_provider"
-        assert "completely_fake_provider" in exc.value.message
+        assert_summary_text(exc.value)
 
     def test_accepts_provider_from_stub_registry(self, simple_profile: Profile) -> None:
         config = {

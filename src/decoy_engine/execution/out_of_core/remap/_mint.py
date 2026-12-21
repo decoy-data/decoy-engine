@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import (
     NULL_FK_KEY,
@@ -101,7 +102,7 @@ def _check_keys_match(pairing: RemapPairing, keys: Sequence[pa.Array]) -> None:
         raise ExecutionError(
             code=reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED,
             message=(
-                f"REMAP keys of {pairing.child_table} are not the key types its pair was judged "
+                f"REMAP keys of {name_text(pairing.child_table)} are not the key types its pair was judged "
                 "over."
             ),
         )

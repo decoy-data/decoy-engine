@@ -15,6 +15,7 @@ from decoy_engine.profile import (
     Relationship,
     TableProfile,
 )
+from tests._refusal_text import assert_summary_text
 
 
 def _profile_with_distinct(table: str, col: str, distinct: int) -> Profile:
@@ -349,9 +350,8 @@ class TestR6PlanCompileSchema:
                 sources=NO_SOURCES,
             )
         assert excinfo.value.code == "plan_schema_deterministic_map_renamed"
-        # Migration instructions in the message.
-        assert "deterministic: true" in excinfo.value.message
-        assert "cardinality_mode" in excinfo.value.message
+        # The migration instructions left the text with the summary-only change.
+        assert_summary_text(excinfo.value)
 
     def test_deterministic_field_defaults_to_false(self) -> None:
         """Plan-compile accepts configs that omit `deterministic:`; it

@@ -20,6 +20,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import out_of_core_admission
@@ -39,9 +40,6 @@ MASKED_OUTPUT_CODE = "masked_output_not_convertible"
 
 P, R, W, F = OrphanPolicy.PRESERVE, OrphanPolicy.REMAP, OrphanPolicy.WARN, OrphanPolicy.FAIL
 POLICIES = [P, R, W]
-COMPOSITE_FAIL_MSG = (
-    "1 orphan row(s) in C.('k', 'j') reference no parent key in P.('k', 'j') (orphan_policy=fail)."
-)
 COMPOSITE_WARNING = (
     "orphan_fk",
     "ns_cg",
@@ -100,7 +98,12 @@ def test_o2_fail_with_a_genuine_orphan_raises_the_oracles_code_and_message_on_bo
     shape = s.composite_shape(F)
     oracle = o.raised(lambda: s.run_full(shape))
     ooc = o.raised(lambda: o.run_ooc(shape))
-    assert oracle == (ExecutionError, o.ORPHAN_CODE, f"[{o.ORPHAN_CODE}] {COMPOSITE_FAIL_MSG}")
+    # The old text named the orphan count and the C/P key columns; only the summary remains.
+    assert oracle == (
+        ExecutionError,
+        o.ORPHAN_CODE,
+        reasons.get("runtime", o.ORPHAN_CODE).summary,
+    )
     assert ooc == oracle
 
 
@@ -611,7 +614,7 @@ def test_d3_composite_chain_declines_with_its_own_code_and_routes_to_sequential(
     assert _gate_codes(shape) == [CHAIN_CODE]  # once per edge, not once per key column
     kind, code, message = o.raised(lambda: o.run_ooc(shape))
     assert (kind, code) == (ExecutionError, CHAIN_CODE)
-    assert "B.('k', 'j')" in message
+    assert message == reasons.get("runtime", CHAIN_CODE).summary
     for cell in ("a", "b", "x", "y"):
         assert f"'{cell}'" not in message
     assert _route(shape) == ("sequential", "pure_mask_fk")

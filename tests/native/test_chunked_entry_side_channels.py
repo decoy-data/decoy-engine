@@ -13,16 +13,18 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _chunked_dgrn
 from decoy_engine.execution._chunked import check_chunked_compatibility
 from decoy_engine.execution._chunked_oracle import _mask_pipeline_chunked
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution.native._dispatch import NativeRouteEvidence
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.vault import collect_vault_entries
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     _mask_pipeline_chunked_below_gate,
     _run_mask_chunked_below_gate,
@@ -684,14 +686,19 @@ def test_row_error_chunk_is_appended_unnormalized_then_fails_closed(entry_point:
     assert "chunked_route" not in failing.quality_metrics
 
 
-def test_unconvertible_column_maps_to_chunked_schema_mismatch() -> None:
+def test_unconvertible_column_maps_to_chunked_schema_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = record_calls(monkeypatch, ExecutionError, "__init__")
     source = _oracle_route_source(4)
-    with pytest.raises(Exception) as info:
+    with pytest.raises(ExecutionError) as info:
         list(_entry(_oracle_route_config(), split(source, 2), adapter=_UnconvertibleAdapter()))
-    assert getattr(info.value, "code", None) == "chunked_schema_mismatch"
-    message = getattr(info.value, "message", "")
-    assert TABLE in message and "'s'" in message and "chunk 0" in message
-    assert "string" in message and "list" in message
+    assert_summary_only(info.value, reasons.runtime.CHUNKED_SCHEMA_MISMATCH)
+    # The public text is the summary alone; the table, column, chunk and the two types are what
+    # the raise site handed to the real constructor.
+    site = ctor_args_of(built, info.value)["message"]
+    assert site.startswith("'t' chunk 0: column 's' ")
+    assert "string" in site and "list" in site
 
 
 def test_row_error_chunk_with_an_unconvertible_column_raises_row_errors_not_mismatch() -> None:

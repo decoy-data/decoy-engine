@@ -34,6 +34,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
@@ -66,8 +67,8 @@ def orphan_fk_violation_error(edge: RelationshipEdge, orphan_count: int) -> Exec
         code=reasons.runtime.ORPHAN_FK_VIOLATION,
         message=(
             f"{orphan_count} orphan row(s) in "
-            f"{edge.child_table}.{edge.child_columns} reference no parent key in "
-            f"{edge.parent_table}.{edge.parent_columns} (orphan_policy=fail)."
+            f"{name_text(edge.child_table)}.{names_text(edge.child_columns)} reference no parent key in "
+            f"{name_text(edge.parent_table)}.{names_text(edge.parent_columns)} (orphan_policy=fail)."
         ),
     )
 

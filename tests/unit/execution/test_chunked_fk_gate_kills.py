@@ -11,17 +11,9 @@ and pins, for each reject branch:
 
   * the `.code` (the machine-routable field callers switch on),
   * the `.path` (the exact config location; kills the `path=None` mutants), and
-  * the DATA the message carries -- the offending table/column/strategy/dtype
-    NAME(s), and any joined list with its exact separator (which kills the
-    `', '`->`'XX, XX'` separator mutant). A nulled message is caught too: the
-    name substring test raises on `in None`.
-
-House style (consistent with the rest of the TQ sweep): the message's free-text
-EXPLANATORY PROSE is NOT asserted, so pure-prose mutants (an XX-wrapped or
-re-cased explanatory sentence) survive as EQUIVALENTS -- prose carries no
-machine contract, and a full-equality assertion would be brittle against any
-legitimate reword. Only the machine fields and the data the message carries are
-pinned.
+  * the message, which is the catalog summary of the code and nothing else (`_reject`
+    checks it on every refusal). The edge, strategy and dtype detail the old prose carried
+    is not public text; the `.path` is the only location the refusal still names.
 
 Behavioral tests below cover the control-flow mutants (`continue`->`break`,
 `or`->`and`, and the `col_index.get(..., {})` default nulled to None) that a
@@ -32,6 +24,7 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._chunked_fk import gate_fk_child_edges
 from decoy_engine.plan import PlanCompileError
 
@@ -68,6 +61,7 @@ def _config(
 def _reject(config: dict, table: str = "orders") -> PlanCompileError:
     with pytest.raises(PlanCompileError) as exc:
         gate_fk_child_edges(config, table=table)
+    assert str(exc.value) == exc.value.message == reasons.get("plan", exc.value.code).summary
     return exc.value
 
 
@@ -88,9 +82,6 @@ def test_orphan_policy_not_remap_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_orphan_policy_not_remap"
     assert err.path == f"{_PREFIX}.orphan_policy"
-    # Data carried: the edge's table names and the offending policy value.
-    assert "customers->orders" in err.message
-    assert "got 'warn'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -127,8 +118,6 @@ def test_composite_fk_fields_and_or_mutation() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_composite_unsupported"
     assert err.path == "relationships[customers.['id', 'id2']->orders.['customer_id']].columns"
-    # Data carried: the edge's table names.
-    assert "customers->orders" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -146,9 +135,6 @@ def test_parent_strategy_not_safe_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_parent_strategy_not_self_mask_safe"
     assert err.path == "tables.customers.columns.id.strategy"
-    # Data carried: the edge names and the offending strategy value.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "strategy 'shuffle'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -166,9 +152,6 @@ def test_parent_namespace_missing_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_parent_namespace_missing"
     assert err.path == "tables.customers.columns.id.namespace"
-    # Data carried: the edge names and the offending strategy value.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "strategy 'hash'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -187,10 +170,6 @@ def test_parent_namespace_mismatch_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_parent_namespace_mismatch"
     assert err.path == f"{_PREFIX}.namespace"
-    # Data carried: the edge names and the two conflicting namespace values.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "namespace 'rns'" in err.message
-    assert "namespace 'pns'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -208,9 +187,6 @@ def test_child_namespace_missing_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_namespace_missing"
     assert err.path == "tables.orders.columns.customer_id.namespace"
-    # Data carried: the edge names and the parent namespace the hint echoes.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "'namespace: pns'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -229,10 +205,6 @@ def test_child_namespace_mismatch_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_namespace_mismatch"
     assert err.path == "tables.orders.columns.customer_id.namespace"
-    # Data carried: the edge names and the two conflicting namespace values.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "child namespace 'cns'" in err.message
-    assert "namespace 'pns'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -249,9 +221,6 @@ def test_child_strategy_missing_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_strategy_missing"
     assert err.path == "tables.orders.columns.customer_id.strategy"
-    # Data carried: the edge names and the parent strategy the hint echoes.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "'strategy: hash'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -268,9 +237,6 @@ def test_child_strategy_mismatch_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_strategy_mismatch"
     assert err.path == "tables.orders.columns.customer_id.strategy"
-    # Data carried: the edge names and the two conflicting strategy values.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "child strategy 'fpe' != parent strategy 'hash'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -302,11 +268,6 @@ def test_child_provider_config_mismatch_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_config_mismatch"
     assert err.path == "tables.orders.columns.customer_id.provider_config"
-    # Data carried: the edge names, both provider_config dicts, and the strategy.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "child provider_config {'truncate': 16}" in err.message
-    assert "provider_config {'truncate': 8}" in err.message
-    assert "strategy 'hash'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -323,10 +284,6 @@ def test_child_key_dtype_unprovable_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_key_dtype_unprovable"
     assert err.path == "tables.orders.columns.customer_id.dtype"
-    # Data carried: the edge names, the strategy, and both (undeclared) dtypes.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "strategy 'hash'" in err.message
-    assert "parent dtype None, child dtype None" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -348,10 +305,6 @@ def test_child_key_dtype_mismatch_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_key_dtype_mismatch"
     assert err.path == "tables.orders.columns.customer_id.dtype"
-    # Data carried: the edge names and the two mismatched dtype values.
-    assert "customers.id->orders.customer_id" in err.message
-    assert "child dtype 'float64'" in err.message
-    assert "parent dtype 'int64'" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -534,7 +487,6 @@ def test_allowlist_gate_kill_per_dropped_strategy(strategy: str) -> None:
     )
     err = _reject(cfg)
     assert err.code == "chunked_fk_parent_strategy_not_self_mask_safe"
-    assert f"strategy {strategy!r}" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -565,7 +517,6 @@ def test_predicate_9_parent_when_unsupported_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_parent_when_unsupported"
     assert err.path == "tables.customers.columns.id.when"
-    assert "customers.id->orders.customer_id" in err.message
 
 
 def test_predicate_10_child_when_unsupported_fields() -> None:
@@ -573,7 +524,6 @@ def test_predicate_10_child_when_unsupported_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_child_when_unsupported"
     assert err.path == "tables.orders.columns.customer_id.when"
-    assert "customers.id->orders.customer_id" in err.message
 
 
 def test_predicate_11_parent_provider_not_scalar_fields() -> None:
@@ -581,7 +531,6 @@ def test_predicate_11_parent_provider_not_scalar_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_endpoint_not_scalar"
     assert err.path == "tables.customers.columns.id.provider"
-    assert "customers.id->orders.customer_id" in err.message
 
 
 def test_predicate_11_child_provider_not_scalar_fields() -> None:
@@ -589,7 +538,6 @@ def test_predicate_11_child_provider_not_scalar_fields() -> None:
     err = _reject(cfg)
     assert err.code == "chunked_fk_endpoint_not_scalar"
     assert err.path == "tables.orders.columns.customer_id.provider"
-    assert "customers.id->orders.customer_id" in err.message
 
 
 # ---------------------------------------------------------------------------
@@ -870,7 +818,6 @@ def test_declared_exotic_dtype_gate_kill(exotic_dtype: str) -> None:
     )
     assert err.code == "chunked_fk_key_dtype_not_cross_adapter_safe"
     assert err.path == "tables.customers.columns.id.dtype"
-    assert "customers.id->orders.customer_id" in err.message
 
 
 @pytest.mark.parametrize(

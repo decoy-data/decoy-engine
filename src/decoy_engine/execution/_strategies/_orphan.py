@@ -68,6 +68,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_resolve import (
     cascade_row_errors,
@@ -131,7 +132,7 @@ def make_remap_fn(
                 raise ExecutionError(
                     code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
                     message=(
-                        f"REMAP needs the parent column {ptable}.{pcol} to be a "
+                        f"REMAP needs the parent column {name_text(ptable)}.{name_text(pcol)} to be a "
                         "masked scalar node, but it is absent from the work list."
                     ),
                 )

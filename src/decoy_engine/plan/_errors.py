@@ -11,15 +11,23 @@ TODO 5 resolution; S3-S13 add new codes following the same naming
 convention (snake_case, suffixed with `_invalid` / `_missing` /
 `_unsupported` as appropriate).
 
-Callers catch `except PlanCompileError as e:` and inspect `e.code`,
-`e.path`, `e.message`. Subclass-not-peer convention means
+Callers catch `except PlanCompileError as e:` and inspect `e.code` and
+`e.path`; `e.message` is the code's summary. Subclass-not-peer convention means
 `except PlanCompileError` catches every compile-time error type.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from decoy_engine._execution_error import (
+    approved_path,
+    checked_message,
+    install_text,
+    refusal_reduce,
+    refuse_overrides,
+    resolve_code,
+)
 from decoy_engine.errors import DecoyError
 
 if TYPE_CHECKING:
@@ -31,30 +39,43 @@ class PlanCompileError(DecoyError):
 
     Args:
         code: machine-readable error code (e.g. "namespace_ambiguity",
-            "unknown_provider", "fk_cycle"). Lowercase snake_case.
+            "unknown_provider", "fk_cycle"), resolved to its registered identity by
+            the shared family rule (`_execution_error.resolve_code`).
         path: YAML location of the offending input, in dotted form
-            (e.g. "tables.customers.columns.customer_id"). None for
-            global errors.
-        message: human-readable explanation of the failure. Should
-            include enough context for the user to find and fix it.
+            (e.g. "tables.customers.columns.customer_id"). Kept only when every
+            segment passes `approve_name`, else None. None for global errors.
+        message: accepted for old call sites and dropped. The text is the code's
+            catalog summary, or the exact ``SafeText`` passed as ``text``.
     """
 
-    def __init__(self, code: str, path: str | None, message: str) -> None:
-        self.code = code
-        self.path = path
-        self.message = message
-        # Render a single string for stack traces; callers should inspect
-        # the structured fields rather than parse the string.
-        rendered = f"[{code}]"
-        if path is not None:
-            rendered += f" {path}:"
-        rendered += f" {message}"
-        super().__init__(rendered)
+    _FIELDS: tuple[str, ...] = ("path",)
+    message = property(checked_message)
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        refuse_overrides(cls)
+
+    def __init__(
+        self,
+        code: str,
+        path: str | None = None,
+        message: str = "",
+        *,
+        text: object = None,
+    ) -> None:
+        del message  # dropped: free text never reaches the public text
+        self.path = approved_path(path)
+        self.code = resolve_code(type(self), code)
+        install_text(self, self.code, text)
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return refusal_reduce(self)
 
 
 def refusal_error(code: str, refusal: Refusal) -> PlanCompileError:
-    """The compile error for a built refusal: its key as the path, its detail as the message.
+    """The compile error for a built refusal: its key as the path, the code's summary as the text.
 
-    The one mapping from `config_refusal` output to `PlanCompileError`: the message omits the
-    position because `PlanCompileError` prints its `path` itself."""
+    The one mapping from `config_refusal` output to `PlanCompileError`. Pass the registered symbol
+    as ``code`` so its namespace survives when it is not a plan reason. The detail is passed as
+    the legacy message, which the summary-only core drops."""
     return PlanCompileError(code=code, path=refusal.key, message=refusal.detail)

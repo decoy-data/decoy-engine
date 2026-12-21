@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.execution._adapter import provider_config_to_dict
@@ -387,7 +388,7 @@ def reject_nonstring_positional_pools(state: Any, *, table: str) -> None:
             raise ExecutionError(
                 code=NONSTRING_POOL_CODE,
                 message=(
-                    f"column {column!r}: provider {positional[column].provider!r} returns "
+                    f"column {name_repr(column)}: provider {positional[column].provider!r} returns "
                     "non-string values, but a non-deterministic faker column runs chunked with "
                     "a string output type on every chunk, which would change this column's type "
                     "relative to the whole-frame run. Disable auto-chunking for this job or "
@@ -433,7 +434,7 @@ def reject_nonstring_deterministic_pools(state: Any, *, config: dict[str, Any], 
             raise ExecutionError(
                 code=DETERMINISTIC_NONSTRING_POOL_CODE,
                 message=(
-                    f"column {column!r}: provider {seeds[column].provider!r} returns non-string "
+                    f"column {name_repr(column)}: provider {seeds[column].provider!r} returns non-string "
                     "values, but an admitted deterministic faker column over a bool/int/uint "
                     "source pins its output type to string on every chunk, which would change "
                     "this column's type relative to the whole-frame run. Register the provider "

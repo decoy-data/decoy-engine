@@ -64,6 +64,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, promoted_text_type
 from decoy_engine._duckdb_read import fetch_scalar
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE, RemapPairing
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error
@@ -140,7 +141,7 @@ class ChildFkBatchJoiner:
                     if seed is None:
                         raise ExecutionError(
                             code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
-                            message=f"parent key {edge.parent_table}.{parent_col} is not in the plan.",
+                            message=f"parent key {name_text(edge.parent_table)}.{name_text(parent_col)} is not in the plan.",
                         )
             self._edge = edge
             self._relation = parent_relation
@@ -320,7 +321,7 @@ class ChildFkBatchJoiner:
             if batch.schema.get_field_index(child_col) < 0:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CHILD_COLUMN_MISSING,
-                    message=f"child source table has no column {child_col!r}.",
+                    message=f"child source table has no column {name_repr(child_col)}.",
                 )
 
     def _staging_table(self, batch: pa.RecordBatch) -> pa.Table:
@@ -529,7 +530,7 @@ def _remap_values(
             if parent_seed is None:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
-                    message=f"parent key {edge.parent_table}.{parent_column} is not in the plan.",
+                    message=f"parent key {name_text(edge.parent_table)}.{name_text(parent_column)} is not in the plan.",
                 )
             seeds.append(parent_seed)
         columns = [source_child.column(c).combine_chunks() for c in edge.child_columns]

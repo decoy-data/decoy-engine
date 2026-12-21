@@ -43,6 +43,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import (
     fk_all_null_array,
@@ -240,7 +241,7 @@ def _reject_remap(edge: RelationshipEdge) -> Callable[[list[_KeyTuple]], list[_K
         raise ExecutionError(
             code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING,
             message=(
-                f"REMAP needs the parent column {parent_table}.{parent_column} to be a "
+                f"REMAP needs the parent column {name_text(parent_table)}.{name_text(parent_column)} to be a "
                 "masked scalar node, but it is absent from the work list."
             ),
         )

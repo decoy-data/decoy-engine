@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts.value_keyed import category_output_type
 from decoy_engine.detection.detectors import iter_spans
@@ -158,7 +159,7 @@ def fpe_array(
             raise StrategyError(
                 code=strategy_code_for_checksum(keep_bin_error(keep_bin_fault)),
                 strategy="fpe",
-                message=f"column {column!r}: {keep_bin_problem_text(keep_bin_fault)}",
+                message=f"column {name_repr(column)}: {keep_bin_problem_text(keep_bin_fault)}",
             )
         keep_bin = keep_bin_value(cfg)
         validate_luhn = (
@@ -219,7 +220,7 @@ def fpe_array(
                 code=strategy_code_for_unencryptable(exc),
                 strategy="fpe",
                 message=(
-                    f"column {column!r}: a value is outside the FPE domain of its charset. "
+                    f"column {name_repr(column)}: a value is outside the FPE domain of its charset. "
                     "The engine fails closed rather than emit unmaskable or non-round-trip output."
                 ),
             ) from exc

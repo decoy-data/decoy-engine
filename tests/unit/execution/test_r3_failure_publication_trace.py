@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import reasons
 from tests.unit.execution import _r3_scenarios as sc
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -42,11 +43,34 @@ def test_write_baseline(tmp_path: Path) -> None:
     _BASELINE.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
 
 
+def _summary_only(node: Any) -> Any:
+    """The baseline with each `ExecutionError` message replaced by its code's catalog summary.
+
+    The baseline was captured before refusal text became summary-only, so it holds the old prose
+    for these errors. Every other field (type, module, code, the sink trace) is compared as
+    recorded, and a message is rewritten only for a registered code, so a wrong code still fails.
+    """
+    if isinstance(node, list):
+        return [_summary_only(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {key: _summary_only(value) for key, value in node.items()}
+    if (
+        out.get("type") == "ExecutionError"
+        and out.get("module") == "decoy_engine.execution._errors"
+        and isinstance(out.get("code"), str)
+    ):
+        summaries = {spec.summary for spec in reasons.lookup(out["code"])}
+        assert len(summaries) == 1, out["code"]
+        out["message"] = summaries.pop()
+    return out
+
+
 @pytest.mark.parametrize("name", sorted(sc.FAILURE_SCENARIOS))
 def test_failure_and_publication_trace_is_unchanged(name: str, tmp_path: Path) -> None:
     baseline = _load()
     assert name in baseline, "baseline missing; it must come from the pre-extraction tree"
-    assert sc.failure_snapshot(name, tmp_path) == baseline[name]
+    assert sc.failure_snapshot(name, tmp_path) == _summary_only(baseline[name])
 
 
 # ---------------------------------------------------------------------------

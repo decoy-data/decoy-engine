@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 import pyarrow as pa
 
+from decoy_engine import reasons
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.plan._types import ColumnSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -122,16 +123,26 @@ class TestDerivedAdapterIntegration:
         )
         assert out["b"] == [18.0, 16.0]
 
-    def test_eval_error_names_the_column_and_row_index(self) -> None:
-        # apply_derived's error message names the column + row index for the
-        # operator; the handler must forward the real column= and row_index=, not
-        # None. A divide-by-zero on the second row (index 1) must surface both.
-        import pytest
+    def test_eval_error_names_the_column_and_row_index(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The handler must forward the real column= and row_index= to apply_derived
+        # for every row, up to the divide-by-zero on the fourth row (index 3).
+        from decoy_engine.execution._strategies import _derived
+
+        forwarded: list[tuple[Any, Any]] = []
+        real_apply = _derived.apply_derived
+
+        def recording_apply(config: Any, row_ctx: Any, **kwargs: Any) -> Any:
+            forwarded.append((kwargs.get("column"), kwargs.get("row_index")))
+            return real_apply(config, row_ctx, **kwargs)
+
+        monkeypatch.setattr(_derived, "apply_derived", recording_apply)
 
         # error at row 3 (index-distinctive); expression has no "3" so the row
         # index can only appear if it is forwarded (not None). The divisor is an
         # integer literal: a float zero divisor gives the IEEE result, integer division by zero fails.
-        with pytest.raises(Exception) as exc:
+        with pytest.raises(ExecutionError) as exc:
             _run(
                 {"z": [5.0, 5.0, 5.0, 0.0], "c": [0.0, 0.0, 0.0, 0.0]},
                 [
@@ -145,8 +156,13 @@ class TestDerivedAdapterIntegration:
                     ),
                 ],
             )
-        msg = str(exc.value)
-        assert "'c'" in msg and "row 3" in msg  # column name + row index forwarded
+        # The column name and row index are not public text: the code and the catalog summary
+        # are all the refusal carries, and the failing cell is not echoed.
+        assert exc.value.code == "derived_evaluation_failed"
+        assert str(exc.value) == reasons.get("runtime", "derived_evaluation_failed").summary
+        # What the handler forwards is the diagnostic contract: the real column and row index,
+        # not None, for every row up to and including the failing one.
+        assert forwarded == [("c", 0), ("c", 1), ("c", 2), ("c", 3)]
 
     def test_supports_strategy_derived(self) -> None:
         """SCALAR_HANDLERS must advertise derived as a supported strategy."""
@@ -583,7 +599,8 @@ def test_t8_missing_declared_ref_at_runtime_is_one_coded_error(
         _run_table(table, [("a", _col("passthrough")), ("d", _derived("a + gone"))])
     assert type(exc.value) is ExecutionError
     assert exc.value.code == "derived_ref_missing"
-    assert "gone" in str(exc.value)
+    assert str(exc.value) == reasons.get("runtime", "derived_ref_missing").summary
+    assert "gone" not in str(exc.value)
     assert calls == []
 
 
@@ -597,8 +614,9 @@ def test_t8_per_row_failure_is_coded_and_value_free() -> None:
         )
     assert type(exc.value) is ExecutionError
     assert exc.value.code == "derived_evaluation_failed"
-    text = "derived expression evaluation failed at column 'd', row 0: an operand value is invalid"
+    text = reasons.get("runtime", "derived_evaluation_failed").summary
     assert exc.value.message == text
+    assert "CANARY-SECRET" not in str(exc.value)
     assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 

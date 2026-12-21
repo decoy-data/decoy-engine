@@ -6,6 +6,8 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
+from decoy_engine.execution import ExecutionError
 from decoy_engine.execution import _chunked_output_sink as out
 
 
@@ -63,5 +65,7 @@ def test_a_zero_row_table_writes_an_empty_table_of_its_schema_when_given_one() -
     schema = pa.schema([pa.field("a", pa.string())])
     out.stream_table(sink, "t", [], fixed_columns=frozenset({"a"}), empty_schema=schema)
     assert sink.groups == [] and sink.schema == schema
-    with pytest.raises(Exception, match="no chunks to join"):
+    with pytest.raises(ExecutionError) as refused:
         out.stream_table(_Sink(), "t", [], fixed_columns=frozenset({"a"}))
+    assert refused.value.code == reasons.runtime.CHUNKED_SCHEMA_MISMATCH
+    assert str(refused.value) == reasons.catalog_summary("runtime", "chunked_schema_mismatch")

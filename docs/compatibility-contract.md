@@ -1806,6 +1806,20 @@ is unchanged and keeps taking the column's `provider`.
   exit, also after an exception. `strict_checks_enabled()` is false in a forked or spawned child.
   No code under `src/` calls it. The CLI mint registrar module is now `decoy._safe_slots` (was
   `decoy.cli._mint_callers`); no CLI release registered under the old name.
+- **Summary-only coded refusals (F31 V1, 2026-12-20, pre-GA break):** the text of `ExecutionError`
+  and its subclasses (`StrategyError`, `DeclaredCastRouteError`, `DeclaredCastValueError`,
+  `QuarantineError`, `NativeChunkSchemaDriftError`, `CgroupMappingError`) and of `PlanCompileError`
+  (with `NamespaceConfigError` and `DateShiftWindowError`) is the reason registry summary of the
+  code, with no `[code]` prefix. `str(exc)`, `args[0]` and `.message` are that one text. A
+  `message=` or positional message is accepted and dropped. `.code` is the registered
+  `ReasonCode`: a registered symbol keeps its namespace, a plain string is looked up under the
+  raising family, and an unknown code becomes `decoy/unregistered_reason`. Fields keep only
+  checked values: `.column` and the drift `table` pass `approve_name`, `PlanCompileError.path`
+  only when every dotted segment does, `StrategyError.strategy` and `QuarantineError.cleanup_state`
+  only from a fixed set, `chunk_index` only as an exact `int`, and drift `detail` is one of
+  `columns`, `stored_index` or `type_changed`. A pickled copy keeps the code, text, fields, the
+  capacity seal and the tagged reason record. `validate_plan` reports `PlanCheckError.message` as
+  the same checked text. Read `.code`, never the message.
 
 ### 3.5 Disguises
 
@@ -2112,6 +2126,14 @@ route and gave `string` on the other. This joins the `string` pin that §3.4 alr
 native-admissible categorical columns. A column with more than 2 GiB of text is written as several
 `string` arrays. A single surviving value over 2 GiB raises `chunked_schema_mismatch`. Masked values
 do not change, and no determinism golden baseline changed.
+
+**Code set failed rows keep their integer (EXACT-PRODUCED-INTS E6, 2026-12-21).** A `code_set`
+row whose lookup fails keeps its original cell until quarantine. The handler now builds the column
+through the shared exact-value entry, so a failed integer beside a null stays an exact `Int64` (or
+`UInt64` past the signed range) instead of a rounded `float64`. Valid rows keep their code, a null
+stays null, and an empty chunk is still a `string` column. The row error carries the row index and
+the fixed reason, never the cell. Pre-GA, this is the dated entry for this output-type change. No
+golden baseline or artifact shape changes.
 
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a
 nested child, or the fallback for a column Arrow cannot read) and `joint_mask` now build their

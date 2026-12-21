@@ -16,6 +16,7 @@ from decoy_engine.reasons import ReasonCode
 # exception guarantees only its defining module is imported, and `_loaded_families` reads
 # ``sys.modules`` without importing. A guard test enforces this for both tables.
 _CODED: tuple[tuple[str, str, str], ...] = (
+    ("decoy_engine.reasons._refusal", "CodedRefusal", "decoy"),
     ("decoy_engine.errors", "PipelineValidationError", "config"),
     ("decoy_engine.errors", "ValidationError", "config"),
     ("decoy_engine.relationships._namespace", "NamespaceConfigError", "config"),
@@ -170,3 +171,37 @@ _FIXED: tuple[tuple[str, str, ReasonCode], ...] = (
 _IDENTIFIED: tuple[tuple[str, str], ...] = (
     ("decoy_engine.signed_evidence._errors", "SignedEvidenceError"),
 )
+
+
+def coded_namespace(cls: type) -> str | None:
+    """The namespace the coded table gives ``cls``: its own row, else the nearest base's, else None.
+
+    Read by class identity strings (defining module and qualified name), as the adapter reads the
+    table, so a family resolves its plain-string code by the same map and precedence."""
+    rows = {(module, name): namespace for module, name, namespace in _CODED}
+    for base in cls.__mro__:
+        namespace = rows.get((base.__module__, base.__qualname__))
+        if namespace is not None:
+            return namespace
+    return None
+
+
+def resolve_coded_identity(family_namespace: str | None, code: object) -> tuple[str, str] | None:
+    """The registered (namespace, wire) of ``code`` for a family whose table namespace is given.
+
+    The one resolution rule of the checked families, read by the exception constructor and by the
+    reason adapter alike, so a live exception, its pickle copy and a worker's result record agree.
+    An exact ``ReasonCode`` registered in its own namespace is an explicit tag and is kept. A plain
+    string (or a symbol that misses its own namespace) is looked up in the family's namespace.
+    ``None`` when neither registers it."""
+    if (
+        type(code) is ReasonCode
+        and type(code.namespace) is str
+        and reasons.find(code.namespace, str.__str__(code)) is not None
+    ):
+        return code.namespace, str.__str__(code)
+    if isinstance(code, str) and family_namespace is not None:
+        wire = str.__str__(code)
+        if reasons.find(family_namespace, wire) is not None:
+            return family_namespace, wire
+    return None
