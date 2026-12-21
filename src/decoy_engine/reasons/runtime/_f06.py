@@ -119,6 +119,6 @@ PROTECTED_QUARANTINE_EXPIRED = _d(
 _d = _catalog.runtime("decoy_engine.execution._transforms_table")
 
 DERIVE_RESULT_LENGTH_MISMATCH = _d(
-    "derive_result_length_mismatch", "Derive result length mismatch.", since=UNRELEASED
+    "derive_result_length_mismatch", "Derive result length mismatch.", since="1.46.0"
 )
-TRANSFORM_FAILED = _d("transform_failed", "Transform failed.", since=UNRELEASED)
+TRANSFORM_FAILED = _d("transform_failed", "Transform failed.", since="1.46.0")
