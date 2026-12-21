@@ -160,3 +160,8 @@ def test_distinct_rows_are_deduplicated_before_python() -> None:
     pairs = table.distinct_rows("state", "state_name")
     assert len(pairs) == len(set(pairs)) == 51
     assert ("TX", "Texas") in pairs
+
+
+def test_a_repeated_column_equals_the_plain_column() -> None:
+    table = load_table("us_zip5_city_state")
+    assert table.repeated_column("state") == table.column("state")
