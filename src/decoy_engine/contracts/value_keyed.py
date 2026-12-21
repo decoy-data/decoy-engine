@@ -62,6 +62,7 @@ __all__ = [
     "split_pool_config",
     "stamp_value_keyed_faker",
     "written_false_faker_locations",
+    "written_namespace_is_claim",
 ]
 
 # `provider_config` keys that shape the pool build, not the provider call or a computed draw.
@@ -89,6 +90,7 @@ CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
 # column and nested rule index never enter the draw identity, so one value gets one draw in every
 # column that shares the scope.
 FORMULA_DEFAULT_NAMESPACE = "mask.formula"
+_CLAIMING_STRATEGIES = frozenset({"faker", "nested"})
 
 _DEFAULT_LOCALE = "default"
 _NO_BUILD_CONFIG = "default"
@@ -391,6 +393,11 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
         and column.get("namespace")
         in (default_namespace(table, column), own_scope_namespace(table, name))
     )
+
+
+def written_namespace_is_claim(column: Mapping[str, Any]) -> bool:
+    """Whether this strategy (`faker`, `nested`) treats a written namespace as a claim (even unwritten)."""
+    return column.get("strategy") in _CLAIMING_STRATEGIES
 
 
 def declared_namespace_bindings(

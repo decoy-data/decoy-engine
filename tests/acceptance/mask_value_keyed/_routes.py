@@ -92,7 +92,14 @@ DECLINES: dict[tuple[str, str], str] = {
     ("out_of_core", "CG-preserve"): "out_of_core_code_set_shape_unsupported",
     **{
         ("out_of_core", f"NC-{child}"): "out_of_core_child_dispatch_unsupported"
-        for child in ("faker", "categorical", "code_set", "formula")
+        for child in (
+            "faker",
+            "categorical",
+            "code_set",
+            "formula",
+            "faker-default",
+            "formula-default",
+        )
     },
 }
 

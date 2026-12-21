@@ -76,9 +76,11 @@ for the full model.
 - Keyed mask strategies in deterministic mode: `faker`, `hash`, `fpe`,
   `date_shift`, `categorical`, `shuffle`. Same source value plus same namespace
   yields the same masked value.
-- Non-deterministic `faker` with `cardinality_mode: reuse` (the default): seeded by
-  the job seed and the row's position in the frame being masked, so the same seed
-  and input give the same output. Two columns with no namespace draw different
+- Non-deterministic `faker` is refused: `deterministic: false` on `faker` fails with
+  `faker_requires_value_key`, so no public config reaches the position-keyed draw described next.
+  The engine keeps that draw only as a legacy native route (see the draw-site inventory). The
+  legacy draw is seeded by the job seed and the row's position in the frame being masked, so
+  the same seed and input give the same output. Two columns with no namespace draw different
   rows; two that share a namespace share a stream. It is keyed by position, not by
   source value, so it does not preserve joins. The chunked route runs it natively with
   the same draw, from each chunk's global row offset, so chunk size does not change the

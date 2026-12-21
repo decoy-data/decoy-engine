@@ -10,7 +10,7 @@ support, disguises) must agree with this file; the drift-guard test enforces it.
 This inventory lists strategies and provider capabilities, not route eligibility. See
 [`execution-backends.md`](execution-backends.md) for route and dtype restrictions.
 
-## Mask strategies (24)
+## Mask strategies (25)
 
 | Strategy | GDPR technique class |
 | --- | --- |
@@ -29,6 +29,7 @@ This inventory lists strategies and provider capabilities, not route eligibility
 | `grouped_series` | synthetic |
 | `hash` | pseudonymisation |
 | `joint_mask` | anonymisation |
+| `nested` | - |
 | `passthrough` | passthrough |
 | `redact` | anonymisation |
 | `shuffle` | anonymisation |
@@ -38,8 +39,6 @@ This inventory lists strategies and provider capabilities, not route eligibility
 | `top_code` | anonymisation |
 | `truncate` | anonymisation |
 | `windowed_date` | pseudonymisation |
-
-`nested` is an internal wrapper, not a user-facing strategy.
 
 ## Generation strategies (16)
 

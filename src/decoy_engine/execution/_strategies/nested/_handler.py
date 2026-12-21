@@ -289,11 +289,10 @@ class NestedStrategyHandler:
         # class of the strategy it actually runs (e.g. redact ->
         # anonymisation).
         child_seed = ColumnSeed(
-            # A rule may name its own namespace; absent means the column's, then the kind scope
-            # a top-level rule of the same strategy would get.
+            # A child may name its own namespace, in either form; absent means the column's
+            # resolved scope, then the kind scope a top-level rule of the same strategy gets.
             namespace=child.namespace
-            if child.index is not None and child.namespace
-            else plan.namespace
+            or plan.namespace
             or _keyed_child_default_namespace(child_strategy_name, effective, plan.pool_size),
             strategy=child_strategy_name,
             provider=effective.provider,

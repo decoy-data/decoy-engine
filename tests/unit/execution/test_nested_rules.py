@@ -510,3 +510,37 @@ class TestNestedFakerDefaultScope:
         ns_default = NestedStrategyHandler()._resolve_child(nested_default)[1].namespace
         assert ns_64 != ns_default
         assert "/64/" in str(ns_64)
+
+
+class TestChildNamespaceBeatsTheColumn:
+    """MVK S6: a child's own namespace wins in either form, over the column's resolved scope."""
+
+    VALUES = [f"c-{i}" for i in range(6)]
+
+    @staticmethod
+    def _config(form: str, child_ns: str | None) -> dict[str, Any]:
+        child: dict[str, Any] = {"target": "$.id", "strategy": "hash"}
+        if child_ns is not None:
+            child["namespace"] = child_ns
+        return {"rules": [child]} if form == "indexed" else child
+
+    @pytest.mark.parametrize("form", ["indexed", "single"])
+    def test_the_child_seed_takes_the_child_namespace(self, form: str) -> None:
+        seed = _seed(self._config(form, "child_ns"), "shared")
+        assert NestedStrategyHandler()._resolve_child(seed)[1].namespace == "child_ns"
+
+    @pytest.mark.parametrize("form", ["indexed", "single"])
+    def test_without_a_child_namespace_the_column_scope_is_inherited(self, form: str) -> None:
+        seed = _seed(self._config(form, None), "shared")
+        assert NestedStrategyHandler()._resolve_child(seed)[1].namespace == "shared"
+
+    @pytest.mark.parametrize("form", ["indexed", "single"])
+    def test_the_output_matches_the_flat_oracle_of_the_child_scope(self, form: str) -> None:
+        cells = [json.dumps({"id": v}) for v in self.VALUES]
+        seed = _seed(self._config(form, "child_ns"), "shared")
+        out, _ = NestedStrategyHandler().run(
+            pd.DataFrame({"payload": cells}), "payload", seed, _ctx()
+        )
+        got = [json.loads(c)["id"] for c in out["payload"].tolist()]
+        assert got == _flat_hash(self.VALUES, "child_ns")
+        assert got != _flat_hash(self.VALUES, "shared")

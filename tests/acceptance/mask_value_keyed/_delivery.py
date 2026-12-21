@@ -120,6 +120,10 @@ class Delivered:
             out.append(cell[0] if target.leaf is not None and cell is not None else cell)
         return out
 
+    def document(self, target: Target, row: int = 0) -> Any:
+        """The delivered JSON document of a nested column, parsed, for a whole-frame run."""
+        return json.loads(self.result.outputs[TABLE].to_pylist()[row][target.column])
+
     def by_key(self, target: Target | None = None) -> dict[Any, Any]:
         """key -> delivered value; the same key must always map to one value."""
         mapping: dict[Any, Any] = {}
@@ -225,11 +229,21 @@ def job_cleartext(
                 found |= cleartext_forms(cell)
             else:
                 for item in json.loads(cell)["items"]:
-                    found |= cleartext_forms(item[target.leaf])
+                    found |= cleartext_forms(item.get(target.leaf))
     return found
 
 
-def _cells(case: Case, target: Target, cell: Any) -> Any:
+def _source_leaves(target: Target, src_cell: Any) -> list[Any]:
+    """The source value of each matched leaf of a nested cell, in document order (None stays)."""
+    return [item.get(target.leaf) for item in json.loads(src_cell)["items"]]
+
+
+def _cells(case: Case, target: Target, cell: Any, src_cell: Any) -> Any:
+    """The delivered cell of a target, checked against its source cell by row and path.
+
+    A nested cell must keep its untouched sibling, the item count and each item's keys, and a
+    leaf is null exactly where the source leaf was null.
+    """
     if target.leaf is None:
         return cell
     if cell is None:
@@ -237,9 +251,20 @@ def _cells(case: Case, target: Target, cell: Any) -> Any:
     doc = json.loads(cell)
     if doc.get("keep") != _NESTED_KEEP:
         raise DeliveryError(f"{target.label}: the untouched sibling moved")
-    leaves = [item.get(target.leaf) for item in doc["items"]]
-    if len(leaves) != 2 or any(v is None for v in leaves):
-        raise DeliveryError(f"{target.label}: expected both matched leaves, got {len(leaves)}")
+    if src_cell is None:
+        raise DeliveryError(f"{target.label}: a null source got a document")
+    source_items = json.loads(src_cell)["items"]
+    if len(doc["items"]) != len(source_items):
+        raise DeliveryError(
+            f"{target.label}: expected {len(source_items)} items, got {len(doc['items'])}"
+        )
+    leaves = []
+    for src_item, item in zip(source_items, doc["items"], strict=True):
+        if set(item) != set(src_item):
+            raise DeliveryError(f"{target.label}: an item gained or lost a key")
+        if (src_item.get(target.leaf) is None) != (item.get(target.leaf) is None):
+            raise DeliveryError(f"{target.label}: a null leaf moved or a populated leaf went null")
+        leaves.append(item.get(target.leaf))
     return leaves
 
 
@@ -278,13 +303,18 @@ def _check(
                     f"{rid} {target.label}: the target column is missing from the output"
                 )
             src = source.column(target.column)[i].as_py()
-            cell = _cells(case, target, row[target.column])
+            cell = _cells(case, target, row[target.column], src)
             delivered[rid][target.label] = cell
             if src is None:
                 if cell is not None:
                     raise DeliveryError(f"{rid} {target.label}: a null source got a value")
                 continue
-            for value in _leaves(target, cell):
+            if cell is None:
+                raise DeliveryError(f"{rid} {target.label}: a populated source went null")
+            src_leaves = [src] if target.leaf is None else _source_leaves(target, src)
+            for src_leaf, value in zip(src_leaves, _leaves(target, cell), strict=True):
+                if src_leaf is None:
+                    continue  # a null leaf stays null, checked by `_cells`
                 if value is None:
                     raise DeliveryError(f"{rid} {target.label}: a populated source went null")
                 if _leaked(value, cleartext):

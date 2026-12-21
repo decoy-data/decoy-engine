@@ -81,8 +81,7 @@ silently replaced by a `passthrough`.
 
 [capability-matrix](capability-matrix.md) lists every mask strategy and is
 generated from the strategy registry. This page has a section for each of
-them. `passthrough` and the internal composite and nested handlers share the
-last section.
+them. `passthrough` and the internal composite handler share the last section.
 
 ### faker
 
@@ -102,16 +101,24 @@ changing the mask secret moves it. Two environments agree when they share the
 mask secret (pinned by `test_f4_value_keyed_draw_ignores_the_job_seed_and_follows_the_mask_secret`
 in `tests/parity/test_phase_d_faker_seq_real.py`).
 
-Set `deterministic: false` to draw by row position under the job seed instead: the
-same seed and input give the same output, but equal source values do not map to
-equal outputs, so it does not preserve joins, and it needs no secret. The
-`unique`, `match_source_cardinality` and `scale_source_cardinality` modes and a
-`nested` child keep this position default when `deterministic` is omitted. A
-`coherent_with` group is value-keyed as a whole (see Composite groups below). A position-mode job large enough to auto-chunk runs
-chunked, with the same output as the whole-frame run, when the column sets an
-explicit `pool_size`, uses `person_first_name` or `person_last_name`, and has no
-`when:`; otherwise it runs whole-frame. The whole-column modes draw a seeded
-whole-column stream from the job seed.
+A masking `faker` rule is keyed by the source value in every cardinality mode (`reuse`,
+`unique`, `match_source_cardinality` and `scale_source_cardinality`), so it always needs the mask
+secret. Writing `deterministic: false` on it is refused with `faker_requires_value_key`: a
+position draw would give equal values different outputs and break joins. A `coherent_with` group
+is keyed as a whole: the key is the tuple of all its source members (see Composite groups below).
+
+The three set-level modes read the whole set of distinct source values, so a repeated value, a
+removed duplicate or a different row order does not move a value's place.
+
+- `unique` and `match_source_cardinality` place the distinct values one to one in the pool. The
+  values are placed in a fixed order derived from the mask key. Each takes its own keyed slot, or
+  the next free slot after it when an earlier value already holds that pool value. They refuse with `uniqueness_impossible` before any output when the
+  pool holds fewer distinct values than the column has distinct sources. The out-of-core route
+  declines them.
+- `scale_source_cardinality` keeps each value's fixed draw. It then checks the whole set. At a
+  scale of 1 or more every distinct source must land on its own pool value. Below 1 the distinct
+  pool values drawn may not exceed the scaled target. Otherwise the run refuses with
+  `uniqueness_impossible` before any output. It never repairs a collision by moving a value.
 
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
@@ -1593,15 +1600,35 @@ At run time `windowed_date_position_out_of_domain` refuses a row position it
 cannot encode, and `windowed_date_row_number_out_of_range` refuses a global row number below 0 or at
 or above 2**62 (the offset draw keys on `2 * row + draw`).
 
+### nested
+
+Use `strategy: nested` on a column containing JSON documents. A single child uses
+`provider_config.target` and `provider_config.strategy`. For several paths, give each rule its
+target and child strategy under `provider_config.rules`. A namespace on the child applies to that
+path. Without one, the child inherits the enclosing column's resolved namespace. A namespace
+written on the column must agree with its block or relationship binding. When neither exists, the
+child uses the same default as its flat strategy. Code-set generation requires a resolved
+namespace.
+
+Faker, categorical, code-set generation and drawing formulas select from the source leaf value
+under the mask key. Code-set masking remaps the source code under that key. Repeated values share
+a draw under the same scope and settings. Integer leaves remain exact beside JSON null or
+fractional numbers. Each rule collects its matches across the column before applying the child.
+Faker unique and match place distinct values across that batch. Scale keeps fixed draws and checks
+whether the batch meets its cardinality target.
+
+A cell that is not valid JSON, repeats an object key, or is over the size or depth limit records a
+`format_error` row error. The cell is not written to the output: the run fails, or the row is
+quarantined when quarantine covers `format_error`.
+
 ### passthrough and structural handlers
 
 - `passthrough`: leaves the column untouched. Use it to make an unmasked column
   explicit in the config.
-- composite and nested: internal handlers. Composite columns (coherent
-  multi-field synthesis such as name-plus-email or city-state-zip) are driven by
-  the generation composite providers rather than a user-set `strategy`; nested
-  handles struct-typed columns. You do not set these as a column `strategy`
-  directly.
+- composite: not a `strategy` you set. A group of `faker` columns that list each other in
+  `coherent_with` selects one of the generation composite providers (name-plus-email,
+  city-state-zip and so on).
+- nested: a `strategy` you set on a column of JSON documents. See [nested](#nested).
 - Composite groups (`coherent_with`) draw by source value from the mask key, so they need the
   mask secret. A row's key is the whole tuple of the group's source members, so two rows that
   share one member but differ in another draw different bundles. Members are taken in the
@@ -1790,14 +1817,13 @@ the native route takes its row mask from that same call. A config that skips
 validation (a raw dict handed to `run_pipeline`) keeps today's behavior and is
 not restricted to the grammar.
 
-Positional draws under `when:` key on the full-table row. A non-deterministic
-`categorical`, a REUSE `faker`, or a `windowed_date` column under a `when:`
-predicate draws for each selected row as if the predicate were not there: the
-row's value depends on its position in the whole table, not on how many earlier
-rows the predicate selected. So a selected row keeps the same value when the
-predicate changes. Nested children (keyed on the leaf position) and the
-order-dependent strategies (`shuffle`, Faker UNIQUE/MATCH/SCALE, `joint_mask`)
-are not affected.
+Under a `when:` predicate the keyed strategies (`faker`, `categorical`, `code_set` and a drawing
+`formula`) draw from each selected row's source value, so a selected row keeps its output when the
+predicate changes. A `windowed_date` column keys on the full-table row: it draws for each selected
+row as if the predicate were not there, so a selected row keeps the same value when the predicate
+changes. Nested children key on the leaf value. Faker `unique` and `match_source_cardinality`
+place the distinct values of the rows the predicate selects, so a different predicate can change
+that placement. `shuffle` and `joint_mask` depend on the order of the rows they receive.
 
 ## Generation strategies (generate mode)
 

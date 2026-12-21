@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from decoy_engine import reasons
-from decoy_engine._nested_json import UNSET, effective_provider, nested_children
+from decoy_engine._nested_json import UNSET, NestedChild, effective_provider, nested_children
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan.checks._generate_columns import _located
 
@@ -42,16 +42,41 @@ def check_nested_rules(config: dict[str, Any]) -> None:
             if not isinstance(col, dict) or col.get("strategy") != "nested":
                 continue
             pc = col.get("provider_config")
-            if not isinstance(pc, dict) or "rules" not in pc:
+            if not isinstance(pc, dict):
                 continue
             where = f"tables.{table.get('name', '?')}.columns.{col.get('name', '?')}"
             label = f"table {table.get('name', '?')!r}, column {col.get('name', '?')!r}"
+            if "rules" not in pc:
+                _check_single_form(where, label, pc)
+                continue
             _check_column(where, label, pc, column_provider=col.get("provider"))
 
 
 def _refuse(code: Any, path: str, label: str, index: int | None = None) -> PlanCompileError:
     at = label if index is None else f"{label}, rule {index}"
     return _located(str(code), path, at)
+
+
+def _check_written_namespace(
+    where: str, label: str, config: Any, child: NestedChild, index: int | None
+) -> None:
+    """Refuse a child namespace that is written but is not a non-blank string.
+
+    Key presence on the child's own config mapping decides whether it was written, so an absent
+    key is allowed and an explicit null, blank, whitespace or non-string value is refused. The
+    value is read through `nested_children`, the same reader the run uses."""
+    if isinstance(config, dict) and "namespace" in config and _blank(child.namespace):
+        raise _refuse(
+            reasons.plan.NESTED_RULE_NAMESPACE_INVALID,
+            f"{where}.{child.config_path}.namespace",
+            label,
+            index,
+        )
+
+
+def _check_single_form(where: str, label: str, pc: dict[str, Any]) -> None:
+    [child] = nested_children(pc)
+    _check_written_namespace(where, label, pc, child, None)
 
 
 def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider: Any) -> None:
@@ -70,8 +95,7 @@ def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider
         for key in rule if isinstance(rule, dict) else ():
             if key not in _RULE_KEYS:
                 raise _refuse(reasons.plan.NESTED_RULE_KEY_UNKNOWN, f"{at}.{key}", label, i)
-        if "namespace" in (rule if isinstance(rule, dict) else ()) and _blank(child.namespace):
-            raise _refuse(reasons.plan.NESTED_RULE_NAMESPACE_INVALID, f"{at}.namespace", label, i)
+        _check_written_namespace(where, label, rule, child, i)
         if _blank(child.target):
             raise _refuse(reasons.plan.NESTED_TARGET_UNSET, f"{at}.target", label, i)
         if _blank(child.strategy):

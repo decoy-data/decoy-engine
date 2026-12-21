@@ -92,7 +92,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # keyed pool build together.
 # Re-pinned for MASK-VALUE-KEYED S3: gen.pool_deterministic mirrors the city/state/ZIP composite's keyed
 # derive_index selection (mirror call site and notes); metadata only.
-_CATALOGUE_DIGEST = "33139fbc00dc7bae2381c154cae3c2bb6532b3b50dd1056a9e6baccaa0f26cc3"
+# Re-pinned: MVK S6 corrects value-key metadata for categorical, faker, code_set and formula.
+_CATALOGUE_DIGEST = "6c95fe39ac732f0bbfb0df3bb14660b89e13194fadae9b3b8a02927c468c8657"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -148,13 +149,13 @@ _ORDERED_IDS = [
 _ENTRY_DIGESTS = [
     "e20e8ee9afc564f34870205cabb2d7ce4da58b391e4d8c5cc754a77eca2185bf",  # mask.shuffle
     "46f06d1dbc4e5d0fbdb0eeac203fbdba6d6d157c9b4b46f0971f48d66a284e5a",  # mask.hash
-    "680a8aa1292d29066cc68e85249a0c9626aa32da4e188064b3ac4c8c9905d2bc",  # mask.categorical_deterministic
+    "294676f9dd03e8c2a48720b0c384b28f1cb9ca6da7018a3187ba54492e8761e6",  # mask.categorical_deterministic
     "3c8fd1a965decd649f0e5758a91604578ebf6c24ded6c398924a687d0820cd49",  # mask.categorical_nondeterministic
     "1250c6e03f61cdc000a73f7f8f76088402fb6f5407e40d8a31e58052130bc571",  # mask.fpe
     "1de10f2dd7909f45a159bd3ba984bf69b7a1d62467d7dc9b7cf259af6498aba5",  # mask.date_shift
     "cf19b2a7dc1493488a94dbedc1b93847dfabd350632c42e444ca53da16a02292",  # mask.bucket_perturb
     "be0d33334a0efdd646507ec6e9f691a8c268785af8764f079e1a84c6377c75de",  # mask.group_key
-    "33bb9e2c0f66453881e672d9e2923c811b778adc597d1974fbb10bee4263cd2d",  # mask.code_set
+    "193a575c8118c4f6a931e047a15a45137cc39633a795b0f04be785713c938d67",  # mask.code_set
     "dfa795f581a81ffc81d668aac8669215dd62c577df7cdf3be702a317b31ea758",  # mask.joint_mask_keyed_row
     "71a6ecef1fb21899f869296e386b309004f2760a90ed24deb3c0b217c7385681",  # mask.joint_mask_null_fallback
     "ded3f195ad06b5b96de97035e9386102fbcacd718b699a7a3a6256915a53d1e8",  # mask.joint_mask_gen_row
@@ -177,13 +178,13 @@ _ENTRY_DIGESTS = [
     "931a64ec2c34e8a8fba15a40515bfd857eee935fd30dc23c5cc2f2db6c1c7694",  # gen.categorical_unique
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
-    "6653bfbbd18e21b2c3ce71cacd8c89026d83ea2ea329509e6d21442209613d2e",  # mask.faker
+    "77937b23230bc78f09eaa9291cb171ab954451a78d4c7c87a86a5af5b109006f",  # mask.faker
     "4ce1e1128d0aba6dfdb1d4d2b6f2082638e3ecdebcd6cb6cfd26670fb8cf4e07",  # gen.pool_build_faker
     "aa602773b489504a72d63b9d19670fd513f9ccd658a6c2ea6e9756e1278557ae",  # gen.pool_build_faker_keyed
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
     "c175f6bbb2e582aff8d45beee43466397a3c29ed6b0b5e8986d7863cf6909f57",  # gen.identifier_nondeterministic
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
-    "7b68d85b95687299770cd057e6440671d1cb9a16e34d9c74e98a311aeb680295",  # mask.formula
+    "8a640f17863708245f054bbb8a33240c7fae09f18d7c375d47b3c69ef0cabe96",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
     "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
     "ab21a79e571d91f55562d01fb9786b22bb28da6f0d37a4ba561bf0a1f31608fe",  # mask.faker_nondeterministic
