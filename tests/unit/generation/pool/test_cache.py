@@ -149,19 +149,22 @@ class TestQualityWarnings:
 class TestLruOrdering:
     def test_recent_access_moves_to_end(self) -> None:
         """Per S5 spec §4: LRU on identity tuple via move_to_end on get."""
-        cache = PoolCache(max_bytes=2000)
         a = _make_pool("a", 4, seed=b"\x01" * 8)
         b = _make_pool("b", 4, seed=b"\x02" * 8)
+        c = _make_pool("c", 4, seed=b"\x03" * 8)
+        own_value_ready(a)
+        charge = measured_pool_bytes(a)  # the same for all three: one shape, with its index
+        # Room for two pools, not three.
+        cache = PoolCache(max_bytes=2 * charge + charge // 2)
         cache.put(a)
         cache.put(b)
-        # Access a to make it MRU; then add c + d which evict LRU (b).
-        cache.get(a.identity)
-        cache.put(_make_pool("c", 4, seed=b"\x03" * 8))
-        cache.put(_make_pool("d", 4, seed=b"\x04" * 8))
-        cache.put(_make_pool("e", 4, seed=b"\x05" * 8))
-        # a accessed-most-recently might survive depending on byte
-        # accounting; sanity-check that evictions happened.
-        assert cache.stats().evictions >= 1
+        # Access a to make it MRU; then add c, which evicts the LRU entry (b), not a.
+        assert cache.get(a.identity) is a
+        cache.put(c)
+        assert cache.get(b.identity) is None
+        assert cache.get(a.identity) is a
+        assert cache.get(c.identity) is c
+        assert cache.stats().evictions == 1
 
 
 def test_the_cache_limit_counts_the_retained_arrow_buffers() -> None:
@@ -299,8 +302,17 @@ def _independent_index_bytes(pool: ValuePool) -> int:
     shells = sys.getsizeof(prepared) + sys.getsizeof(prepared.domain)
     lists = sys.getsizeof(prepared.labels) + sys.getsizeof(prepared.domain.keys)
     slot_arrays = sys.getsizeof(prepared.domain.slots) + n * (8 + header)
+    ordinals = {id(at): at for at in prepared.key_order.values()}
+    ordinal_bytes = sum(sys.getsizeof(at) for at in ordinals.values())
     return int(
-        column + shells + lists + slot_arrays + sys.getsizeof(prepared.key_order) + 8 * n + header
+        column
+        + shells
+        + lists
+        + slot_arrays
+        + sys.getsizeof(prepared.key_order)
+        + ordinal_bytes
+        + 8 * n
+        + header
     )
 
 
@@ -555,3 +567,145 @@ class TestComputedParseMemo:
                 ComputedDrawSpec,
             )
         assert _parse_memoized.cache_info().currsize <= 256
+
+
+# -- the charge matches the storage the index really holds ----------------------------------------
+
+
+def _numeric_pool(values: np.ndarray) -> ValuePool:
+    return ValuePool(
+        values=values,
+        provider="n",
+        locale="en_US",
+        config_hash="",
+        seed=b"\x09" * 8,
+        size=len(values),
+        build_time_ms=0.0,
+        backend_type="faker",
+        backend_version="x",
+        distinct_count=len(set(values.tolist())),
+    )
+
+
+def _int_pool() -> ValuePool:
+    # 10,000 distinct keys. Each is a real int object the pool already owns.
+    return _numeric_pool(np.array([10_000_000 + i for i in range(10_000)], dtype=object))
+
+
+def _float_array_pool() -> ValuePool:
+    # A raw float64 buffer with 50 distinct values: building the index boxes every element.
+    return _numeric_pool((np.arange(10_000) % 50).astype(np.float64) + 0.5)
+
+
+@pytest.mark.parametrize("make", [_int_pool, _float_array_pool], ids=["int_keys", "numpy_floats"])
+def test_the_charge_is_the_storage_the_index_really_holds(make) -> None:
+    import gc
+    import tracemalloc
+
+    pool = make()
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        own_value_ready(pool)
+        gc.collect()
+        held = tracemalloc.get_traced_memory()[0] - before
+    finally:
+        tracemalloc.stop()
+    assert pool.own_value_set is not None
+    charged = pool.own_value_set.retained_bytes()
+    # The charge may sit a little above the traced bytes (allocator rounding, shared singletons),
+    # never below: a ledger under the real size admits a pool over its allowance.
+    assert held * 0.97 <= charged <= held * 1.35, (held, charged)
+
+
+@pytest.mark.parametrize("make", [_int_pool, _float_array_pool], ids=["int_keys", "numpy_floats"])
+def test_the_cache_admits_a_pool_at_its_charge_and_refuses_one_byte_less(make) -> None:
+    charge = make()
+    own_value_ready(charge)
+    exact = measured_pool_bytes(charge)
+    PoolCache(max_bytes=exact).put(make())
+    with pytest.raises(PoolCapacityError):
+        PoolCache(max_bytes=exact - 1).put(make())
+
+
+# -- an opaque pool is still admitted --------------------------------------------------------------
+
+
+def _binary_pool() -> ValuePool:
+    return ValuePool(
+        values=np.array([b"\xff", b"\xfe\x80"], dtype=object),
+        provider="bin",
+        locale="en_US",
+        config_hash="",
+        seed=b"\x05" * 8,
+        size=2,
+        build_time_ms=0.0,
+        backend_type="faker",
+        backend_version="x",
+        distinct_count=2,
+    )
+
+
+class TestOpaquePool:
+    def test_put_admits_bytes_that_are_not_text_and_leaves_the_index_unbuilt(self) -> None:
+        pool = _binary_pool()
+        cache = PoolCache(max_bytes=10_000_000)
+        cache.put(pool)
+        assert cache.get(pool.identity) is pool
+        assert pool.own_value_set is None
+        assert cache.stats().bytes_used == measured_pool_bytes(pool)
+
+    def test_the_draw_that_needs_the_index_is_where_it_refuses(self) -> None:
+        from decoy_engine.generation.pool import value_set_of
+        from decoy_engine.internal.cell_text import UnreadableCellError
+
+        with pytest.raises(UnreadableCellError):
+            value_set_of(_binary_pool())
+
+    def test_deterministic_generate_returns_the_bytes_on_the_first_build_and_a_cache_hit(
+        self,
+    ) -> None:
+        from decoy_engine.generation.pool import PoolAdapter, PoolBuilder
+        from decoy_engine.providers_v2 import ProviderSpec, get_default_registry
+
+        registry = get_default_registry()
+
+        class _BinaryBuilder(PoolBuilder):
+            builds = 0
+
+            def build(self, provider, *, size, job_seed, locale, config, namespace):  # type: ignore[no-untyped-def, override]
+                type(self).builds += 1
+                name, loc, cfg_hash, seed, n = self.identity_for(
+                    provider,
+                    size=size,
+                    job_seed=job_seed,
+                    locale=locale,
+                    config=config,
+                    namespace=namespace,
+                )
+                values = np.array([(b"\xff", b"\xfe\x80")[i % 2] for i in range(n)], dtype=object)
+                return dataclasses.replace(
+                    _binary_pool(),
+                    values=values,
+                    provider=name,
+                    locale=loc,
+                    config_hash=cfg_hash,
+                    seed=seed,
+                    size=n,
+                )
+
+        cache = PoolCache(max_bytes=10_000_000)
+        adapter = PoolAdapter(
+            wrapped=registry.get_adapter("person_email"),
+            builder=_BinaryBuilder(registry),
+            cache=cache,
+        )
+        spec = ProviderSpec(
+            locale="en_US", deterministic=True, namespace="ns", seed=b"\x00" * 7 + b"\x2a"
+        )
+        first = adapter.generate("person_email", spec=spec, source_value=b"alice")
+        hit = adapter.generate("person_email", spec=spec, source_value=b"alice")
+        assert first == hit and first in (b"\xff", b"\xfe\x80")
+        assert _BinaryBuilder.builds == 1
+        assert cache.stats().hits >= 1

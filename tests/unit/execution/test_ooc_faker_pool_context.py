@@ -563,6 +563,8 @@ def _charge_by_hand(pool: ValuePool) -> int:
     for shell in (prepared, domain, prepared.labels, domain.keys, domain.slots, prepared.key_order):
         total += sys.getsizeof(shell)
     total += sum(int(found.nbytes) + _HEADER for found in domain.slots.values())
+    ordinals = {id(at): at for at in prepared.key_order.values()}
+    total += sum(sys.getsizeof(at) for at in ordinals.values())
     total += int(prepared.slot_key.nbytes) + _HEADER
     total += sum(new(obj) for obj in (*prepared.labels, *domain.keys))
     return int(total)

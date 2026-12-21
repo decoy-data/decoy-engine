@@ -24,6 +24,7 @@ from decoy_engine import reasons
 from decoy_engine.generation._budget_ledger import GenerationBudgetExceeded
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
+    choice_array,
     computed_draw_spec,
     int_from_index,
     uuid_from_bits,
@@ -61,7 +62,7 @@ class ComputedDrawStream:
         self._per_value = _UUID_WORDS if spec.family == FAMILY_UUID else 1
         self._start = np.random.PCG64(ctx.base_int("draw")).state
         # Every choice leaves as text, as the reflected provider str-coerces its result.
-        self._texts = pa.array([str(e) for e in spec.elements], type=pa.string())
+        self._texts = choice_array(spec.elements, pa.string())
         self._text_bytes = np.array([len(str(e).encode("utf-8")) for e in spec.elements], np.int64)
         if spec.family == FAMILY_UUID:
             self._width = _UUID_WIDTH

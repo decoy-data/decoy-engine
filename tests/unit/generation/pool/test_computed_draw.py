@@ -24,6 +24,7 @@ from decoy_engine.generation.pool import (
     parse_computed_draw,
     uuid_from_bits,
     uuid_from_hex,
+    value_set_of,
 )
 
 UUID_V4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
@@ -222,6 +223,21 @@ class TestParseComputedDraw:
     def test_provider_caller_keeps_text_for_mixed_scalars(self) -> None:
         spec = computed_draw_spec("provider", "random_choice", {"elements": [1, "a", 2.5]})
         assert spec is not None and spec.output_type == pa.string()
+        # The value set indexes the cells the draw delivers: every element as text.
+        assert value_set_of(spec).slot_values.to_pylist() == ["1", "a", "2.5"]
+        from decoy_engine.generation.pool import choice_array
+
+        assert choice_array(spec.elements, pa.string()).to_pylist() == ["1", "a", "2.5"]
+
+    def test_mask_choice_value_set_keeps_the_natural_type(self) -> None:
+        spec = computed_draw_spec("mask", "random_choice", {"elements": [1, 2, 3]})
+        assert spec is not None
+        assert value_set_of(spec).slot_values.to_pylist() == [1, 2, 3]
+        planned = computed_draw_spec(
+            "faker_type", "random_choice", {"elements": [1, 2]}, planned_output_type=pa.string()
+        )
+        assert planned is not None
+        assert value_set_of(planned).slot_values.to_pylist() == ["1", "2"]
 
     def test_provider_caller_int_is_text(self) -> None:
         spec = computed_draw_spec("provider", "random_int_range", {})

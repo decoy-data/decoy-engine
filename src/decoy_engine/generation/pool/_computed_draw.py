@@ -35,6 +35,7 @@ __all__ = [
     "COMPUTED_NAMESPACE_MARKER",
     "ComputedDrawSpec",
     "DrawRefusal",
+    "choice_array",
     "choice_from_index",
     "computed_draw_spec",
     "computed_selection_namespace",
@@ -123,7 +124,23 @@ class ComputedDrawSpec:
             return IntRange(self.lo, self.step, self.count)
         if self.family == FAMILY_UUID:
             raise ValueError("a uuid draw has no value set")
-        return SlotSet.of(pa.array(self.elements, type=self.output_type))
+        return SlotSet.of(choice_array(self.elements, self.output_type))
+
+
+def choice_array(elements: Sequence[Any], output_type: pa.DataType) -> pa.Array:
+    """The cells a `random_choice` delivers, as one Arrow array of `output_type`.
+
+    The one conversion from elements to output: the generation stream builds its text table with it
+    and the keyed draw's value set is built with it, so both read the same cells. A text output
+    stringifies every element, as the reflected provider does. Any other output keeps the
+    elements in their own type when they fit it, else reads them through their text."""
+    texts = pa.array([str(e) for e in elements], type=pa.string())
+    if output_type == pa.string():
+        return texts
+    try:
+        return pa.array(list(elements), type=output_type)
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+        return texts.cast(output_type)
 
 
 def _object_array(items: Sequence[Any]) -> np.ndarray[Any, Any]:
