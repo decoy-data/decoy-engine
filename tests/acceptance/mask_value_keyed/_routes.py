@@ -119,11 +119,23 @@ def _entries(metrics: dict[str, Any], key: str, column: str) -> list[dict[str, A
     return [e for e in rows if e.get("column") == column]
 
 
+# A (route, family) whose job is documented to run as one whole frame although the route was asked
+# for: the routing record then says `chunked: False`. The formula handler is not chunk-admitted.
+WHOLE_FRAME_FALLBACK: dict[tuple[str, str], tuple[dict[str, Any], ...]] = {
+    ("chunked", "FD"): ({"chunked": False},),
+}
+
+# Families whose columns write no per-column operator evidence: the formula handler reports no
+# operator row, so only the routing records prove the route.
+NO_OPERATOR_EVIDENCE = frozenset({"FD"})
+
+
 def assert_route(delivered: Delivered, route: str) -> None:
     """The job took the route it was forced onto, and the column ran on the expected operator."""
     spec = ROUTE_TABLE[route]
     records = delivered.records
-    for want in spec.admission:
+    admission = WHOLE_FRAME_FALLBACK.get((route, delivered.case.family), spec.admission)
+    for want in admission:
         assert any(all(r.get(k) == v for k, v in want.items()) for r in records), (
             f"{route}: no routing record matches {want}",
             records,
@@ -134,6 +146,8 @@ def assert_route(delivered: Delivered, route: str) -> None:
         assert not any(
             k.startswith(("chunked_route", "sequential_", "out_of_core_")) for k in metrics
         )
+        return
+    if case.family in NO_OPERATOR_EVIDENCE:
         return
     assert case.family in spec.operator, (
         f"{route}: admitted {case.family} cell declares no evidence"

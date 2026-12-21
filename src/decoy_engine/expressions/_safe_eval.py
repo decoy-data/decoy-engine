@@ -40,6 +40,7 @@ import ast
 import random as _random
 import re as _re
 import unicodedata
+from collections.abc import Mapping
 from typing import Any
 
 from simpleeval import EvalWithCompoundTypes
@@ -145,6 +146,20 @@ def formula_draws(tree: ast.Expression) -> bool:
 
     Pass the tree `parse_formula` returns: it holds the one statement that runs."""
     return any(isinstance(n, ast.Name) and n.id in MASK_DRAW_NAMES for n in ast.walk(tree))
+
+
+def formula_config_draws(config: object) -> bool:
+    """True when `config` is a mapping whose `formula` is a parseable text that names a draw.
+
+    The one classifier of a drawing formula rule: the secret walk, the exact-int source check and
+    the namespace stamp all read it."""
+    if not isinstance(config, Mapping):
+        return False
+    text = config.get("formula")
+    if not isinstance(text, str) or not formula_may_draw(text):
+        return False
+    tree = parse_formula(text)
+    return tree is not None and formula_draws(tree)
 
 
 def safe_eval(

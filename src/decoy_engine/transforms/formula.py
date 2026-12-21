@@ -9,6 +9,7 @@ import pandas as pd
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.contracts.value_keyed import FORMULA_DEFAULT_NAMESPACE
 from decoy_engine.determinism import DeriveContext
 from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
 from decoy_engine.generation.pool import faker_key_bytes
@@ -18,12 +19,6 @@ from decoy_engine.transforms.derived import failure_reason, failure_text
 # A drawing formula needs the mask root (`MIN_SECRET_BYTES` or more), never the 8-byte job seed.
 _DRAW_KEY_BYTES = 32
 _ROOT_LABEL = b"decoy-engine/formula-root/v1"
-
-
-# The scope of a formula rule that writes no namespace and has no binding. The table, column and
-# nested rule index never enter the draw identity, so one value gets one draw in every column
-# that shares the scope.
-FORMULA_DEFAULT_NAMESPACE = "mask.formula"
 
 
 def formula_namespace(namespace: str | None) -> str:

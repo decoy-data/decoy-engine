@@ -24,9 +24,9 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.execution._fk_keys import LosslessInts
 from decoy_engine.execution.work_order.rows import positional_frame
+from decoy_engine.expressions import formula_config_draws
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.secret_providers._requirements import formula_config_draws
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import StrategyContext
