@@ -2124,6 +2124,14 @@ when every draw is missing. Float `categorical` labels are built with the Arrow 
 names. Text and float pools are unchanged, and the picked slots do not change. Pre-GA, this is the
 dated entry for these output-type changes. No golden baseline or artifact shape changes.
 
+**Code set failed rows keep their integer (EXACT-PRODUCED-INTS E6, 2026-12-21).** A `code_set`
+row whose lookup fails keeps its original cell until quarantine. The handler now builds the column
+through the shared exact-value entry, so a failed integer beside a null stays an exact `Int64` (or
+`UInt64` past the signed range) instead of a rounded `float64`. Valid rows keep their code, a null
+stays null, and an empty chunk is still a `string` column. The row error carries the row index and
+the fixed reason, never the cell. Pre-GA, this is the dated entry for this output-type change. No
+golden baseline or artifact shape changes.
+
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a
 nested child, or the fallback for a column Arrow cannot read) and `joint_mask` now build their
 output column from the original values. An integer column with a missing cell is `Int64` (or
