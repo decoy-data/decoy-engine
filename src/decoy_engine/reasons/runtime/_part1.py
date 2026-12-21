@@ -133,6 +133,7 @@ __all__ = [
     "TEXT_SPLICE_UNKNOWN_DETECTOR",
     "TEXT_SPLICE_UNSUPPORTED_TYPE",
     "VAULT_REQUIRES_RESIDENT_OUTPUT",
+    "WHEN_GATE_ROW_ERROR_UNMAPPABLE",
 ]
 
 _d = _catalog.runtime("BoundedReadError")
@@ -277,6 +278,11 @@ ORPHAN_REMAP_PARENT_MISSING = _d("orphan_remap_parent_missing", "Orphan remap pa
 ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE = _d(
     "orphan_remap_row_error_unmappable",
     "A REMAP orphan key's row error could not be mapped to a child row.",
+    since=UNRELEASED,
+)
+WHEN_GATE_ROW_ERROR_UNMAPPABLE = _d(
+    "when_gate_row_error_unmappable",
+    "A gated handler's row error named a row outside its subset.",
     since=UNRELEASED,
 )
 OUTPUT_TYPE_CAST_FAILED = _d(

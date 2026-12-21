@@ -93,15 +93,9 @@ def orphan_fk_warning(edge: RelationshipEdge, orphan_count: int) -> QualityWarni
     )
 
 
-def _remap_error_unmappable(error: RowError) -> ExecutionError:
-    """The refusal for a REMAP row error that names no orphan key. Names no key and no value."""
-    return ExecutionError(
-        code=reasons.runtime.ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE,
-        message=(
-            f"a REMAP parent handler recorded a row error at orphan position {error.row_index}, "
-            "which is not one of the orphan keys it was given. Failing closed."
-        ),
-    )
+def _remap_error_unmappable(_error: RowError) -> ExecutionError:
+    """The refusal for a REMAP row error that names no orphan key (summary text only)."""
+    return ExecutionError(code=reasons.runtime.ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE)
 
 
 def resolve_fk_keys(

@@ -45,7 +45,7 @@ from decoy_engine.execution._exact_int_sources import (
     selected_positions,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
-from decoy_engine.execution._row_errors import RowError, set_aside_failed, translate_row_errors
+from decoy_engine.execution._row_errors import set_aside_failed, translate_row_errors
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -78,16 +78,9 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 
-def _gated_error_unmappable(strategy: str, error: RowError) -> StrategyError:
+def _gated_error_unmappable(strategy: str) -> StrategyError:
     """The refusal for a row error that names a position outside the gated subset."""
-    return StrategyError(
-        code=reasons.runtime.WHEN_GATE_ROW_ERROR_UNMAPPABLE,
-        strategy=strategy,
-        message=(
-            f"a gated handler recorded a row error at subset position {error.row_index}, "
-            "which is not one of the rows it was given. Failing closed."
-        ),
-    )
+    return StrategyError(code=reasons.runtime.WHEN_GATE_ROW_ERROR_UNMAPPABLE, strategy=strategy)
 
 
 def _require_closed_grammar(expression: object, strategy: str, column: str | None) -> None:
@@ -557,7 +550,7 @@ def run_with_when_gate(
         ctx.row_errors[err_start:] = translate_row_errors(
             ctx.row_errors[err_start:],
             positions,
-            lambda error: _gated_error_unmappable(plan.strategy, error),
+            lambda _error: _gated_error_unmappable(plan.strategy),
         )
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
