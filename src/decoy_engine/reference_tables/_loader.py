@@ -51,6 +51,10 @@ _SHIPPED_VERSIONS: dict[str, str] = {t.name: t.version for t in SHIPPED_TABLES.v
 
 _CUSTOMER_PREFIX = "customer:"
 
+# A shipped file never changes within a process and a ReferenceTable is immutable, so every
+# reader (the composites, joint_mask, geo_generalize) shares one load. Customer files are not cached.
+_SHIPPED_CACHE: dict[str, ReferenceTable] = {}
+
 
 @fileaccess.entry_point
 def load_table(
@@ -92,6 +96,7 @@ def load_table(
         name = path.stem
 
     handle: FileHandle
+    shipped = path is None
     if path is None:
         if name not in SHIPPED_TABLES:
             # A rejected name may be a path or URL a caller handed in as the lookup key, so the
@@ -101,6 +106,8 @@ def load_table(
                 "no shipped reference table of that name. Provide a path= override or a "
                 "'customer:' reference."
             )
+        if name in _SHIPPED_CACHE:
+            return _SHIPPED_CACHE[name]
         handle = fileaccess.engine_handle(shipped_path(name))
     else:
         handle = fileaccess.current().open_read(
@@ -156,7 +163,10 @@ def load_table(
         )
 
     _check_version(name, arrow_table)
-    return ReferenceTable(arrow_table, name=name)
+    table = ReferenceTable(arrow_table, name=name)
+    if shipped:
+        _SHIPPED_CACHE[name] = table
+    return table
 
 
 # Checked in order; the first predicate that holds names the kind. Engine literals only.

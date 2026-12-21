@@ -28,7 +28,7 @@ from decoy_engine.transforms.joint_mask import (
     validate_joint_mask_config,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 SNAPSHOT = ROOT / "scripts/reference_tables/sources/geonames-US-2026-12-21.zip"
 _META_KEYS = {
     "decoy_table_version",

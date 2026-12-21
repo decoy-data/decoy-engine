@@ -33,7 +33,7 @@ SHIPPED_TABLES: dict[str, ShippedTable] = {
         ShippedTable(
             "us_zip5_city_state",
             "2.0",
-            "33c448168d9177c4fb25679e14351c7d7f381160bc62ee3b5b351d58958880ba",
+            "35685c64cea895fa00c27d4242b41f116a6c81591dba5a62a910aca48a01c505",
         ),
         ShippedTable(
             "vehicle_make_model_year",

@@ -181,11 +181,9 @@ def check_distribution_mask(
     # (badge_id) was introduced to the employees test fixture.
     #
     # joint_mask exemption: joint_mask replaces source values with rows from a
-    # shipped reference table (e.g., us_zip5_city_state). The reference table has
-    # far fewer distinct values than the source fixture (e.g., 10 distinct cities
-    # vs 49 in the source), so the output column kind shifts from freetext to
-    # categorical. This intentional coarsening is the expected SP-08 behavior and
-    # must not trip the diagnostic. The consistency invariant (check_joint_mask_
+    # shipped reference table (e.g., us_zip5_city_state). The output values come from
+    # the table, not the source, so the output column kind can shift from freetext to
+    # categorical. This is expected SP-08 behavior and must not trip the diagnostic. The consistency invariant (check_joint_mask_
     # consistency) is the authoritative end-to-end check for joint_mask columns.
     text_redact_cols: set[str] = {cs.column for cs in spec if cs.strategy == "text_redact"}
     if strategy_map:

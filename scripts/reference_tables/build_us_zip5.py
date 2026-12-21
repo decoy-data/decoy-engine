@@ -17,7 +17,9 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.util
 import io
+import json
 import sys
 import zipfile
 from collections import Counter
@@ -33,14 +35,8 @@ DEFAULT_OUT = ROOT / "src/decoy_engine/reference_tables/data/us_zip5_city_state.
 
 SNAPSHOT_SHA256 = "ca3e88c1276938fceb2a7f84fff40c69480fffacca1485a7cf79fb4e28bcbf23"
 SNAPSHOT_DATE = "2026-12-21"
-SOURCE_URL = "https://download.geonames.org/export/zip/US.zip"
 TABLE_VERSION = "2.0"
-LICENSE = "CC-BY-4.0"
-ATTRIBUTION = (
-    "Contains data from GeoNames (https://www.geonames.org/), licensed under CC BY 4.0 "
-    "(https://creativecommons.org/licenses/by/4.0/). Filtered to 50 states and DC, reduced to "
-    "four locality columns plus a generated id, sorted and converted to Parquet."
-)
+TABLE_PATH = "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
 MIN_STATE_ROWS = 20
 MIN_PLACE_NAMES = 3
 
@@ -60,6 +56,27 @@ SCHEMA = pa.schema(
 
 class SnapshotError(ValueError):
     """The snapshot or the built table breaks a build rule."""
+
+
+def _credit() -> dict[str, str]:
+    """The approved `bundled_data` entry for this table, and the one text that renders it.
+
+    The policy entry is the single source of the credit, the licence and the source URL. NOTICE
+    prints `bundled_attribution(entry)`, and this build writes the same text into the file.
+    """
+    spec = importlib.util.spec_from_file_location("_licenses", ROOT / "scripts/dev/licenses.py")
+    if spec is None or spec.loader is None:
+        raise SnapshotError("the licence script cannot be loaded")
+    licenses = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = licenses
+    spec.loader.exec_module(licenses)
+    policy = json.loads((ROOT / "scripts/dev/license_policy.json").read_text(encoding="utf-8"))
+    (entry,) = (e for e in policy["bundled_data"] if e["path"] == TABLE_PATH)
+    return {
+        "license": entry["license"],
+        "source": entry["source_url"],
+        "attribution": licenses.bundled_attribution(entry),
+    }
 
 
 def _read_rows(zip_path: Path) -> list[list[str]]:
@@ -98,11 +115,12 @@ def build_table(zip_path: Path) -> pa.Table:
     rows = build_rows(_read_rows(zip_path))
     columns = list(zip(*rows, strict=True))
     table = pa.table(dict(zip(SCHEMA.names, columns, strict=True)), schema=SCHEMA)
+    credit = _credit()
     meta = {
         "decoy_table_version": TABLE_VERSION,
-        "decoy_table_license": LICENSE,
-        "decoy_table_source": SOURCE_URL,
-        "decoy_table_attribution": ATTRIBUTION,
+        "decoy_table_license": credit["license"],
+        "decoy_table_source": credit["source"],
+        "decoy_table_attribution": credit["attribution"],
         "decoy_table_source_sha256": SNAPSHOT_SHA256,
         "decoy_table_snapshot": SNAPSHOT_DATE,
     }

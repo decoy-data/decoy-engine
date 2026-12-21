@@ -296,6 +296,15 @@ def policy_violations(entries: list[Entry], policy: dict) -> list[Violation]:
 # --- NOTICE ------------------------------------------------------------------------
 
 
+def bundled_attribution(item: dict) -> str:
+    """The one credit text of a bundled data file. NOTICE prints it and the data file's own
+    metadata carries it, so the two cannot drift apart."""
+    return (
+        f"{item['credit']} -- {item['license']} ({item['license_url']}). "
+        f"Changes: {item['changes']}."
+    )
+
+
 def render_bundled_data(policy: dict) -> list[str]:
     """The THIRD-PARTY DATA block: one paragraph per bundled data file, then a blank line."""
     items = policy.get("bundled_data", [])
@@ -303,13 +312,11 @@ def render_bundled_data(policy: dict) -> list[str]:
         return []
     lines = ["THIRD-PARTY DATA", ""]
     for item in items:
-        lines.append(f"{item['title']} -- {item['license']}")
+        lines.append(item["title"])
         for text in (
-            item["credit"],
+            bundled_attribution(item),
             f"Source: {item['source_url']}",
-            f"License: {item['license_url']}",
             f"Shipped as: {item['path']}",
-            f"Changes: {item['changes']}.",
         ):
             lines += textwrap.wrap(text, 88, initial_indent="  ", subsequent_indent="    ")
         lines.append("")

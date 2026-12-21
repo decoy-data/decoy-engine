@@ -86,7 +86,12 @@ class ReferenceTable:
 
     def column(self, name: str) -> list[Any]:
         """Return one column as a list of Python values, in id order."""
-        return list(self._table.column(name).to_pylist())
+        return self._table.column(name).to_pylist()  # type: ignore[no-any-return]
+
+    def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
+        """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
+        unique = self._table.select(list(names)).group_by(list(names)).aggregate([])
+        return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))
 
     def keyed_row(self, key_value: str, *, hmac_key: bytes = _KEYED_ACCESS_SALT) -> dict[str, Any]:
         """Return a deterministic row selected by HMAC-keyed modular index.

@@ -71,10 +71,8 @@ class Locality:
 def locality() -> Locality:
     """Load the locality table once for the process."""
     table = load_table(_SHIPPED_TABLE)
-    cities = table.column("city")
-    states = table.column("state")
-    zips = table.column("zip")
-    names = table.column("state_name")
-    triples = tuple(zip(cities, states, zips, strict=True))
-    aliases = state_aliases(dict.fromkeys(zip(states, names, strict=True)))
+    triples = tuple(
+        zip(table.column("city"), table.column("state"), table.column("zip"), strict=True)
+    )
+    aliases = state_aliases(table.distinct_rows("state", "state_name"))
     return Locality(triples=triples, state_aliases=aliases)

@@ -13,13 +13,13 @@ Regenerate: scripts/dev/licenses_write.sh   Verify: python scripts/dev/licenses.
 
 THIRD-PARTY DATA
 
-GeoNames postal codes, US -- CC-BY-4.0
-  Contains data from GeoNames, https://www.geonames.org/
+GeoNames postal codes, US
+  Contains data from GeoNames, https://www.geonames.org/ -- CC-BY-4.0
+    (https://creativecommons.org/licenses/by/4.0/). Changes: filtered to 50 states and
+    DC, reduced to four locality columns plus a generated id, sorted, converted to
+    Parquet.
   Source: https://download.geonames.org/export/zip/US.zip
-  License: https://creativecommons.org/licenses/by/4.0/
   Shipped as: src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet
-  Changes: filtered to 50 states and DC, reduced to four locality columns plus a
-    generated id, sorted, converted to Parquet.
 
 No third-party code is bundled in this distribution. The packages below are
 installed by pip from the Python package index, each under its own license.
