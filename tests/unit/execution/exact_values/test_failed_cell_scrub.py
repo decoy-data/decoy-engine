@@ -154,3 +154,34 @@ def test_an_allocation_failure_while_building_the_zero_stays_a_memory_failure(
     table = pa.table({"c": pa.array([1, 2], pa.int64())})
     with pytest.raises(MemoryError):
         clear_failed_cells(table, {"c": [0]})
+
+
+@pytest.mark.parametrize(
+    ("kind", "values"),
+    [
+        (pa.decimal256(76, -1), [Decimal("1E+1"), Decimal("2E+1")]),
+        (pa.decimal128(38, -2), [Decimal("1E+2"), Decimal("2E+2")]),
+        (pa.decimal256(76, 0), [Decimal(10**75), Decimal(2)]),
+    ],
+    ids=["d256_neg_scale", "d128_neg_scale", "d256_full_precision"],
+)
+def test_a_decimal_at_its_precision_limit_is_scrubbed_at_its_own_type(
+    kind: pa.DataType, values: list[Decimal]
+) -> None:
+    column = pa.chunked_array([pa.array([*values, None], type=kind)])
+    blanked = blank_cells(column, pa.array([False, True, False]))
+    assert blanked is not None and blanked.type == kind
+    assert blanked.to_pylist() == [values[0], None, None]
+    zeroed = pa.chunked_array([pa.array(values, type=kind)])
+    raw = blank_cells(zeroed, pa.array([False, True])).chunk(0).buffers()[1].to_pybytes()
+    second = raw[kind.byte_width : 2 * kind.byte_width]
+    assert second == b"\0" * kind.byte_width
+
+
+def test_a_sliced_multi_chunk_decimal_keeps_its_neighbours() -> None:
+    kind = pa.decimal256(76, -1)
+    first = pa.array([Decimal("1E+1"), Decimal("2E+1"), Decimal("3E+1")], type=kind).slice(1)
+    second = pa.array([Decimal("4E+1"), None], type=kind)
+    blanked = blank_cells(pa.chunked_array([first, second]), pa.array([True, False, False, True]))
+    assert blanked is not None
+    assert blanked.to_pylist() == [None, Decimal("3E+1"), Decimal("4E+1"), None]

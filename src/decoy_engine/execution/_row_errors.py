@@ -23,11 +23,10 @@ manifests and logs.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
-from decimal import Decimal
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -116,6 +115,27 @@ def drain_row_errors(
     records = row_error_records(sink, table)
     sink.clear()
     return records
+
+
+def translate_row_errors(
+    errors: Sequence[RowError],
+    positions: Sequence[int] | np.ndarray[Any, Any],
+    refuse: Callable[[RowError], Exception],
+) -> list[RowError]:
+    """`errors` with each `row_index` moved from a position of a compact copy to the row it came
+    from: `positions[row_index]`.
+
+    The one checked translation of the three places a handler runs on a copy of some rows (the
+    `when:` gate's subset, a nested rule's collected leaves, REMAP's orphan keys). An index outside
+    `positions`, a negative one included, raises `refuse(error)`: a caller that guessed a row could
+    quarantine the wrong one and ship the raw value of the real one. Each caller builds its own
+    refusal, so each keeps its own code. The raise is outside any `except`."""
+    out: list[RowError] = []
+    for error in errors:
+        if not 0 <= error.row_index < len(positions):
+            raise refuse(error)
+        out.append(replace(error, row_index=int(positions[error.row_index])))
+    return out
 
 
 def _python_cell(value: Any) -> Any:
@@ -220,9 +240,17 @@ def set_aside_failed(
             series = frame.iloc[:, int(index)]
             bad = sorted(p for p in positions if 0 <= p < len(series))
             cells = series.array
+            # Storage with its own validity (masked or Arrow) tells a valid NaN from a missing
+            # slot; any other storage has only the scalar missing rule.
+            validity = (
+                np.asarray(cells.isna(), dtype=bool)
+                if isinstance(cells, _MASKED) or isinstance(series.dtype, pd.ArrowDtype)
+                else None
+            )
             for p in bad:
                 value = _python_cell(cells[p])
-                if store is not None and not is_null_cell(value):
+                missing = bool(validity[p]) if validity is not None else is_null_cell(value)
+                if store is not None and not missing:
                     store.set_aside(table, int(rows[p]) if rows is not None else p, column, value)
             frame.isetitem(int(index), _with_cells_missing(series, bad))
             if store is not None:
@@ -237,6 +265,8 @@ def blank_cells(column: pa.ChunkedArray, failed: pa.Array) -> pa.ChunkedArray | 
     kind = column.type
     if pa.types.is_null(kind):
         return column
+    if pa.types.is_decimal(kind):
+        return _blank_decimal(column, failed)
     caught: Exception | None = None
     zero: pa.Scalar[Any] | None = None
     try:
@@ -255,6 +285,29 @@ def blank_cells(column: pa.ChunkedArray, failed: pa.Array) -> pa.ChunkedArray | 
     return blanked if blanked.type == kind else blanked.cast(kind)
 
 
+def _blank_decimal(column: pa.ChunkedArray, failed: pa.Array) -> pa.ChunkedArray:
+    """`column` with the `failed` decimal cells zeroed then null, at the column's own type.
+
+    Arrow's decimal `if_else` promotes the scale to at least zero and refuses a type whose
+    precision then passes its limit (`decimal256(76, -1)`), so the value bytes are blanked as
+    fixed-width binary of the same width and handed back as the decimal type. No decimal
+    arithmetic runs; validity, offsets and neighbours are untouched."""
+    kind = column.type
+    raw_type = pa.binary(kind.byte_width)
+    zero = pa.scalar(b"\0" * kind.byte_width, raw_type)
+    chunks: list[pa.Array] = []
+    start = 0
+    for chunk in column.chunks:
+        n = len(chunk)
+        hit = failed.slice(start, n)
+        start += n
+        raw = pa.Array.from_buffers(raw_type, n, chunk.buffers()[:2], offset=chunk.offset)
+        zeroed = pc.if_else(hit, zero, raw)  # type: ignore[attr-defined, unused-ignore]
+        blanked = pc.if_else(hit, pa.scalar(None, raw_type), zeroed)  # type: ignore[attr-defined, unused-ignore]
+        chunks.append(pa.Array.from_buffers(kind, n, blanked.buffers()[:2], offset=blanked.offset))
+    return pa.chunked_array(chunks, type=kind)
+
+
 def _zero(kind: pa.DataType) -> pa.Scalar[Any] | None:
     """A typed zero for `kind`, or None for a type whose value bytes have no flat zero."""
     if pa.types.is_boolean(kind):
@@ -265,8 +318,6 @@ def _zero(kind: pa.DataType) -> pa.Scalar[Any] | None:
         return pa.scalar(b"", kind)
     if pa.types.is_fixed_size_binary(kind):
         return pa.scalar(b"\0" * kind.byte_width, kind)
-    if pa.types.is_decimal(kind):
-        return pa.scalar(Decimal(0), kind)
     if pa.types.is_float16(kind):
         return pa.scalar(np.float16(0), kind)
     if pa.types.is_integer(kind) or pa.types.is_floating(kind):

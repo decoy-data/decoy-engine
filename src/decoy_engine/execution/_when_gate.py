@@ -45,7 +45,7 @@ from decoy_engine.execution._exact_int_sources import (
     selected_positions,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
-from decoy_engine.execution._row_errors import RowError, set_aside_failed
+from decoy_engine.execution._row_errors import RowError, set_aside_failed, translate_row_errors
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -78,28 +78,16 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 
-def _remap_gated_row_errors(
-    ctx: StrategyContext,
-    err_start: int,
-    full_positions: Sequence[int],
-) -> None:
-    """Rewrite subset-relative RowError indices to full-table positions.
-
-    The gate hands the handler a SUBSET frame, so it records ``RowError.row_index`` positional in
-    that subset, while the pipeline and quarantine read it as a FULL-TABLE position. Unremapped, a
-    gated error quarantines the WRONG row and ships the raw value of the real bad one. Only errors
-    appended during THIS handler call (``err_start..``) are remapped, in place (the sink's identity
-    is what handlers hold, trap T6); ``full_positions[k]`` is the full-table position of the k-th
-    gated row, in mask order.
-    """
-    for j in range(err_start, len(ctx.row_errors)):
-        e = ctx.row_errors[j]
-        ctx.row_errors[j] = RowError(
-            column=e.column,
-            row_index=int(full_positions[e.row_index]),
-            trigger=e.trigger,
-            reason=e.reason,
-        )
+def _gated_error_unmappable(strategy: str, error: RowError) -> StrategyError:
+    """The refusal for a row error that names a position outside the gated subset."""
+    return StrategyError(
+        code=reasons.runtime.WHEN_GATE_ROW_ERROR_UNMAPPABLE,
+        strategy=strategy,
+        message=(
+            f"a gated handler recorded a row error at subset position {error.row_index}, "
+            "which is not one of the rows it was given. Failing closed."
+        ),
+    )
 
 
 def _require_closed_grammar(expression: object, strategy: str, column: str | None) -> None:
@@ -564,8 +552,13 @@ def run_with_when_gate(
             store=getattr(ctx, "exact_outputs", None),
             rows=positions,
         )
-        # `.tolist()` (only on the rare error path) gives a plain Sequence.
-        _remap_gated_row_errors(ctx, err_start, positions.tolist())
+        # The gate hands the handler a SUBSET, so its indices are subset positions; the pipeline
+        # and quarantine read full-table ones. Rewritten in place (the sink's identity is held).
+        ctx.row_errors[err_start:] = translate_row_errors(
+            ctx.row_errors[err_start:],
+            positions,
+            lambda error: _gated_error_unmappable(plan.strategy, error),
+        )
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
     # whole `columns` config). An output the handler did not return is skipped. A returned column

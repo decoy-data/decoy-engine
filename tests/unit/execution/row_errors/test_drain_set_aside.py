@@ -242,3 +242,40 @@ def test_a_date_column_keeps_its_exact_timestamp_and_unit() -> None:
     frame = pd.DataFrame({"x": pd.Series(pd.to_datetime([dt.datetime(2020, 1, 1)] * 2))})
     set_aside_failed(frame, _errors("x", 0), table="t", store=ExactOutputs())
     assert pd.isna(frame["x"].iloc[0]) and frame["x"].dtype == "datetime64[ns]"
+
+
+# -- a valid NaN is a value, not a missing slot, where the storage has its own validity ----------
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        pd.Series(
+            pd.arrays.FloatingArray(
+                np.array([np.nan, 1.5, np.nan, 0.0]), np.array([False, False, False, True])
+            )
+        ),
+        pd.Series(pd.arrays.ArrowExtensionArray(pa.array([float("nan"), 1.5, float("nan"), None]))),
+    ],
+    ids=["masked", "arrow"],
+)
+def test_a_failed_valid_nan_is_kept_and_a_surviving_one_stays_valid(series: pd.Series) -> None:
+    # Position 0 fails with a valid NaN, position 2 is a valid NaN that survives, position 3 is
+    # missing (a failure there captures nothing).
+    frame = pd.DataFrame({"x": series})
+    store = ExactOutputs()
+    set_aside_failed(frame, _errors("x", 0, 3), table="t", store=store)
+    kept = _kept(store, 0)
+    assert isinstance(kept, float) and np.isnan(kept)
+    assert _kept(store, 3) is None
+    assert pd.isna(frame["x"].iloc[0]) and pd.isna(frame["x"].iloc[3])
+    survivors = pa.Array.from_pandas(frame["x"])
+    assert survivors[2].is_valid and np.isnan(survivors[2].as_py())
+    assert not survivors[0].is_valid and not survivors[3].is_valid
+
+
+def test_a_numpy_float_nan_is_still_missing() -> None:
+    frame = pd.DataFrame({"x": [np.nan, 2.0]})
+    store = ExactOutputs()
+    set_aside_failed(frame, _errors("x", 0), table="t", store=store)
+    assert _kept(store, 0) is None

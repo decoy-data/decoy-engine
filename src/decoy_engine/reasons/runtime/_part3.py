@@ -116,6 +116,7 @@ __all__ = [
     "WEAK_MASK_SECRET",
     "WHEN_EXPRESSION_ERROR",
     "WHEN_EXPRESSION_NOT_BOOLEAN",
+    "WHEN_GATE_ROW_ERROR_UNMAPPABLE",
     "WHEN_MASKED_REFERENCE_UNSUPPORTED",
     "WHEN_OUTSIDE_CLOSED_GRAMMAR",
     "WHEN_PREDICATE_NOT_NATIVE",
@@ -239,6 +240,11 @@ TRUNCATE_LENGTH_INVALID = _d("truncate_length_invalid", "Truncate length invalid
 TRUNCATE_MASK_CHAR_INVALID = _d("truncate_mask_char_invalid", "Truncate mask char invalid.")
 WHEN_EXPRESSION_ERROR = _d("when_expression_error", "When expression error.")
 WHEN_EXPRESSION_NOT_BOOLEAN = _d("when_expression_not_boolean", "When expression not boolean.")
+WHEN_GATE_ROW_ERROR_UNMAPPABLE = _d(
+    "when_gate_row_error_unmappable",
+    "A gated handler's row error named a row outside its subset.",
+    since=UNRELEASED,
+)
 WHEN_MASKED_REFERENCE_UNSUPPORTED = _d(
     "when_masked_reference_unsupported",
     "A masked. reference in when: is planned for 1.x; V1 reads original values only.",

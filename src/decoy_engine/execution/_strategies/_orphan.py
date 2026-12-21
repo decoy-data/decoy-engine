@@ -63,6 +63,7 @@ inline NOTE at the precedence-1 branch below.
 from __future__ import annotations
 
 from contextlib import nullcontext
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -75,6 +76,7 @@ from decoy_engine.execution._fk_resolve import (
     gather_errored_parent_keys,
     resolve_fk_keys,
 )
+from decoy_engine.execution._row_errors import RowError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import RelationshipEdge
 
@@ -105,6 +107,8 @@ def make_remap_fn(
     node_by_key: dict[_NodeKey, WorkNode],
     ctx: StrategyContext,
     handlers: dict[str, StrategyHandler],
+    *,
+    errors_out: list[RowError] | None = None,
 ) -> Callable[[list[_KeyTuple]], list[_KeyTuple]]:
     """A REMAP closure: mask orphan source keys via the PARENT columns' own
     strategies, so a remapped orphan is indistinguishable from a real masked
@@ -112,16 +116,18 @@ def make_remap_fn(
     Extracted from `_pandas_adapter.py` (S2 remediation guide r3 section 9,
     LOW pre-emptive extraction to regain module-size headroom); `handlers`
     is the caller's `self._handlers` table, passed in rather than captured
-    via `self` since this is now a free function."""
+    via `self` since this is now a free function.
+
+    The parent handler's row errors name positions of the compact temporary frame, never child
+    rows, so they are taken off the sink and appended to `errors_out` (the caller's list, which
+    `resolve_fk_keys` receives as `remap_errors`). Each keeps its own trigger and moves to the child
+    column of the component that failed, at the position of the orphan key; the checked position
+    translation to child rows happens there. A key tuple with any failed component is not a mint."""
     ptable = edge.parent_table
     pcols = edge.parent_columns
+    out_errors: list[RowError] = errors_out if errors_out is not None else []
 
     def remap(orphan_keys: list[_KeyTuple]) -> list[_KeyTuple]:
-        # `remap.failed` lists (position in `orphan_keys`, trigger) of each key the parent's
-        # handler could not mask. Its row errors name positions of the temporary frame below,
-        # never child rows, so they are taken off the sink here and the caller maps them.
-        failed: dict[int, str] = {}
-        remap.failed = failed  # type: ignore[attr-defined]
         if not orphan_keys:
             return []
         if pairing is None:
@@ -168,8 +174,9 @@ def make_remap_fn(
             finally:
                 object.__setattr__(ctx, "current_table", prior_table)
                 if sink is not None:
-                    for err in sink[start:]:
-                        failed.setdefault(err.row_index, err.trigger)
+                    out_errors.extend(
+                        replace(err, column=edge.child_columns[j]) for err in sink[start:]
+                    )
                     del sink[start:]
             masked_cols.append(list(tmp[pcol]))
         return [tuple(col[i] for col in masked_cols) for i in range(len(orphan_keys))]

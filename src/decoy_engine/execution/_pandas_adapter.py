@@ -59,6 +59,7 @@ from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
 from decoy_engine.execution._row_errors import (
     FailedCells,
+    RowError,
     RowErrorRecord,
     drain_row_errors,
     resident_failed_cells,
@@ -329,6 +330,7 @@ class PandasExecutionAdapter:
                     kept_index=kept_indexes[t],
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
                     vacated_columns=exact.failed_cells.vacated[t],
+                    vacated_nodes=[n for n in ordered if n.table == t],
                 )
                 for t, f in frames.items()
             },
@@ -561,7 +563,10 @@ class PandasExecutionAdapter:
         )
         child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
-        remap_fn = make_remap_fn(pairing, edge, node_by_key, ctx, self._handlers)
+        remap_errors: list[RowError] = []
+        remap_fn = make_remap_fn(
+            pairing, edge, node_by_key, ctx, self._handlers, errors_out=remap_errors
+        )
         masked_keys, warnings, cascade = resolve_fk_keys(
             child_keys,
             parent_map,
@@ -569,6 +574,7 @@ class PandasExecutionAdapter:
             remap_fn=remap_fn,
             errored_parent_keys=errored_parent_keys or None,
             remap_sources=remap_sources,
+            remap_errors=remap_errors,
         )
 
         for j, c in enumerate(child_cols):
@@ -587,6 +593,8 @@ class PandasExecutionAdapter:
         # S2: one cascaded RowError per child row whose key was excluded from the parent map
         # (parent key row-errored). The masked cell is already None (set above).
         ctx.row_errors.extend(cascade_row_errors(cascade, child_cols[0]))
+        # A REMAP key the parent handler could not mask: each failed component, on its child column.
+        ctx.row_errors.extend(remap_errors)
         return warnings
 
     def _parent_map(
