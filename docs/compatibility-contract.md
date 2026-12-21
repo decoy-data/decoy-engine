@@ -2146,6 +2146,34 @@ stays null, and an empty chunk is still a `string` column. The row error carries
 the fixed reason, never the cell. Pre-GA, this is the dated entry for this output-type change. No
 golden baseline or artifact shape changes.
 
+**Failed cells leave the frame where their row errors drain (EXACT-PRODUCED-INTS E6b, 2026-12-21).**
+A cell a handler could not mask is made missing, with no byte of it left in its column, where the
+pandas adapters drain the node's row errors. It is no longer a raw value that a later node can
+copy. Pre-GA, this is the dated entry for these behavior changes; the `decoy-quarantine/v1` field
+set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not change.
+
+1. On pandas routes the failed cell is missing after the drain, including a direct `run` return
+   and the oracle chunk sink. A later `c = b` with explicit null propagation reads null. A resident
+   quarantine entry carries the retained original in the failed column and null in the copy. A cell
+   that was already missing stays missing.
+2. Validators judge the unfiltered output, where the failed cell is missing. A `column_in_set` with
+   `params.allow_null: false` can reject a row whose raw value used to pass, and a
+   `reconciliation_holds` sum can change when a contribution goes missing. With `validation_fail`
+   covered the validator trigger is attributed first; otherwise a failing validator can stop a job
+   that used to complete. In the other direction a cell-tier `leak_check` that flagged the raw
+   failed cell now passes. The mask error still removes the row or fails the job.
+3. Vacating a NumPy integer or bool column gives nullable pandas storage. The physical Arrow type
+   stays the same, but the pandas metadata of a published Parquet file can change (`int64` to
+   `Int64`, `bool` to `boolean`) and a pandas reader sees that dtype on the surviving rows. An
+   object column whose only non-null cells failed can infer an Arrow `null` field, as any
+   all-missing column does; a date column keeps its source type.
+4. A `derived` column with `null_propagation: sentinel` or `default` can raise
+   `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
+   it used to quarantine the row. The default `explicit_null` propagates null. A
+   `derived_aggregate` reads the missing input and its result can change on every surviving row:
+   before, a raw failed maximum could be broadcast into published rows, and that leak is closed.
+5. Post-mask declared formatting sees null and cannot add a second format disposition for the cell.
+
 **Redact and joint_mask integers stay exact (EXACT-PRODUCED-INTS E4, 2026-12-20).** `redact` (a
 nested child, or the fallback for a column Arrow cannot read) and `joint_mask` now build their
 output column from the original values. An integer column with a missing cell is `Int64` (or
