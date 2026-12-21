@@ -64,7 +64,7 @@ from decoy_engine.validators._types import QuarantineSummary
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from decoy_engine.execution._row_errors import RowErrorRecord
+    from decoy_engine.execution._row_errors import FailedCells, RowErrorRecord
     from decoy_engine.validators._types import ValidationReport
 
 # errnos os.link raises when the destination filesystem cannot create a hardlink
@@ -132,21 +132,14 @@ def compute_quarantine(
     quarantine_config: dict[str, Any],
     *,
     row_errors: tuple[RowErrorRecord, ...] = (),
-    failed_cells: Any = None,
+    failed_cells: FailedCells | None = None,
 ) -> tuple[dict[str, pa.Table], list[dict[str, Any]], dict[str, int], int]:
     """Pure compute+filter core of quarantine (S2 sequential-path extraction).
 
-    Builds the normalized worklist (see ``_normalize_worklist``), produces the
-    quarantine entry dicts and per-trigger counts, and returns the outputs
-    with bad rows removed. Does NO file I/O (unlike ``apply_quarantine``, its
-    only caller pre-extraction), so a caller that needs to defer the JSONL
-    write (e.g. ``run_sequential``, which quarantines one table at a time but
-    writes exactly one JSONL file across the whole run to avoid the
-    truncating ``_write_jsonl`` clobbering earlier tables) can compose it per
-    call and write once at the end.
-
-    This function does not mutate any input ``pa.Table``; it builds new tables
-    via ``pa.Table.filter`` which returns a new Arrow object.
+    Builds the normalized worklist (see ``_normalize_worklist``), produces the entry dicts and
+    per-trigger counts, and returns the outputs with bad rows removed. Does NO file I/O, so
+    ``run_sequential`` can compose it per table and write one JSONL file at the end. No input
+    ``pa.Table`` is mutated.
 
     Args:
         outputs: Pipeline output tables keyed by table name.
@@ -155,6 +148,7 @@ def compute_quarantine(
         quarantine_config: The ``quarantine:`` config dict (validated dump).
         row_errors: Table-attributed per-row strategy errors (D7/D8).
             Default empty tuple: existing callers are unaffected.
+        failed_cells: Exact cells set aside for a row, written over the entry's value.
 
     Returns:
         Tuple of (filtered_outputs, entries, counts_by_trigger, total).
@@ -193,6 +187,8 @@ def compute_quarantine(
         row_data: dict[str, Any] = {
             col: col_pylist[col][item.row_index] for col in tbl.schema.names
         }
+        if failed_cells is not None:  # a cell the column could not hold takes its exact value
+            row_data.update(failed_cells.overlay(item.table, item.row_index))
         row_data["_quarantine_trigger"] = item.trigger
         row_data["_quarantine_reason"] = item.reason
         row_data["_source_table"] = item.table
@@ -223,7 +219,7 @@ def apply_quarantine(
     quarantine_config: dict[str, Any],
     *,
     row_errors: tuple[RowErrorRecord, ...] = (),
-    failed_cells: Any = None,
+    failed_cells: FailedCells | None = None,
     file_access: FileAccess | None = None,
     publish: Callable[[Callable[[], None]], None] | None = None,
 ) -> tuple[dict[str, pa.Table], QuarantineSummary]:
@@ -258,7 +254,7 @@ def apply_quarantine(
     output_path: str = quarantine_config.get("output_path") or ""
 
     filtered_outputs, quarantine_entries, counts_by_trigger, total = compute_quarantine(
-        outputs, report, quarantine_config, row_errors=row_errors
+        outputs, report, quarantine_config, row_errors=row_errors, failed_cells=failed_cells
     )
 
     # Fail-closed backstop: if rows need to be written but output_path is

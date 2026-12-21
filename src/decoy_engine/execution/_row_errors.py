@@ -96,26 +96,55 @@ def drain_row_errors(sink: list[RowError], *, table: str) -> tuple[RowErrorRecor
 
 @dataclass
 class TableCells:
-    """STUB"""
+    """The failed cells of one table, private to one run.
+
+    `recorded` holds the positions the row errors name (candidates only). `cells` holds the exact
+    one-cell Arrow array of each cell actually set aside, by row position then column."""
 
     recorded: dict[str, set[int]] = field(default_factory=dict)
     cells: dict[int, dict[str, pa.Array]] = field(default_factory=dict)
 
 
 class FailedCells:
-    """STUB"""
+    """Exact failed cells of one run, by table. Never part of a public result, record or error.
+
+    A cell a produced column cannot hold beside its neighbours (an integer beside text) is kept
+    here from the point it is set aside to the quarantine entry that finally carries it."""
+
+    def __init__(self) -> None:
+        self._tables: dict[str, TableCells] = {}
 
     def table(self, name: str) -> TableCells:
-        return TableCells()
+        """The view of one table; a reader or writer of it can touch no other table."""
+        return self._tables.setdefault(name, TableCells())
 
     def note(self, records: Iterable[RowErrorRecord]) -> None:
-        return None
+        """Remember the positions `records` name as candidates for set-aside."""
+        for r in records:
+            self.table(r.table).recorded.setdefault(r.column, set()).add(r.row_index)
 
     def remap(self, table: str, new_of_old: Mapping[int, int]) -> None:
-        return None
+        """Re-key the kept cells of `table` by `new_of_old`; a row it lacks was removed."""
+        view = self._tables.get(table)
+        if view is not None:
+            view.cells = {new_of_old[r]: c for r, c in view.cells.items() if r in new_of_old}
 
     def release(self, table: str) -> None:
-        return None
+        self._tables.pop(table, None)
 
     def overlay(self, table: str, row: int) -> dict[str, Any]:
-        return {}
+        """The exact value of each cell set aside in (`table`, `row`), by column."""
+        view = self._tables.get(table)
+        cells = view.cells.get(row) if view is not None else None
+        return {column: array[0].as_py() for column, array in cells.items()} if cells else {}
+
+
+def run_resident(adapter: Any, failed: FailedCells, plan: Any, sources: Any, **kwargs: Any) -> Any:
+    """`adapter.run(plan, sources, **kwargs)`, with the stock pandas run filling `failed`.
+
+    An adapter that is not the stock run (a custom class, a replaced method, a test double) is
+    called through its own `run`, and `failed` stays empty."""
+    entry = getattr(type(adapter), "_run_entry", None)
+    if entry is not None and getattr(adapter.run, "__func__", None) is entry:
+        return adapter._run_into(failed, plan, sources, **kwargs)
+    return adapter.run(plan, sources, **kwargs)

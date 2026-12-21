@@ -37,6 +37,7 @@ from decoy_engine.execution import _chunked_input, _pipeline_auto_chunk
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._row_errors import FailedCells, run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.validators import job_has_checks
 
@@ -338,6 +339,7 @@ def run_multi_table_split(
     input_facts: Mapping[str, SourceFacts] | None = None,
     input_reasons: Mapping[str, str] | None = None,
     align_row_groups: bool = False,
+    failed_cells: FailedCells | None = None,
 ) -> tuple[
     dict[str, pa.Table], tuple[Any, ...], float, tuple[Any, ...], dict[str, Any], tuple[Any, ...]
 ]:
@@ -435,7 +437,9 @@ def run_multi_table_split(
     group_metrics: dict[str, Any] = {}
     row_errors: tuple[Any, ...] = ()
     if group_sources:
-        group = adapter.run(
+        group = run_resident(
+            adapter,
+            failed_cells if failed_cells is not None else FailedCells(),
             plan,
             group_sources,
             registry=registry,

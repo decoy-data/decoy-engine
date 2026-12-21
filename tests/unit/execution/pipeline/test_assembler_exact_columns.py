@@ -196,10 +196,11 @@ class TestRecordedFailedCells:
         assert "424242" not in str(exc.value)
         assert exc.value.__cause__ is None
 
-    def test_every_non_null_cell_set_aside_gives_arrow_null(self) -> None:
-        out, view = self._run([self.BIG, None, None], {0})
-        assert out.schema.field("code").type == pa.null()
+    def test_every_non_null_cell_set_aside_leaves_an_all_null_column(self) -> None:
+        out, view = self._run([self.BIG, "x", None], {0, 1})
+        assert out.column("code").null_count == 3
         assert view.cells[0]["code"].to_pylist() == [self.BIG]
+        assert view.cells[1]["code"].to_pylist() == ["x"]
 
     def test_a_non_failed_column_is_never_inspected(self) -> None:
         from decoy_engine.execution._row_errors import TableCells

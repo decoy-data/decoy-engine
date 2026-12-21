@@ -636,7 +636,8 @@ class TestFailedIntegerCellFullFrame:
         out = result.outputs["t"]
         assert out.schema.field("code").type == pa.string()
         assert out.column("code").to_pylist() == ["102", None]
-        back = pq.read_table(tmp_path / "t.out.parquet")
+        pq.write_table(out, tmp_path / "back.parquet")
+        back = pq.read_table(tmp_path / "back.parquet")
         assert back.schema.field("code").type == pa.string()
         assert back.column("code").to_pylist() == ["102", None]
         entries = _jsonl(qpath)
@@ -668,7 +669,8 @@ class TestFailedIntegerCellFullFrame:
             root = tmp_path / f"r{n}"
             root.mkdir()
             cfg, sources, qpath = _int_job(root)
-            run_pipeline(cfg, sources, engine_version="0.1.0", execution_mode="full_frame")
+            res = run_pipeline(cfg, sources, engine_version="0.1.0", execution_mode="full_frame")
+            pq.write_table(res.outputs["t"], root / "t.out.parquet")
             paths.append((root / "t.out.parquet", qpath))
         assert paths[0][0].read_bytes() == paths[1][0].read_bytes()
         assert paths[0][1].read_bytes() == paths[1][1].read_bytes()
@@ -776,9 +778,12 @@ def _gated_job(tmp_path: Path, codes: list[int | None], flags: list[int]) -> Any
         },
     }
     table = pa.table({"code": pa.array(codes, pa.int64()), "flag": pa.array(flags, pa.int64())})
+    # The plan is compiled from a text copy of the source, which admits the gate at compile time;
+    # the run reads the integer table, so the runtime guard is what judges the gated merge.
+    text = table.set_column(0, "code", pa.array([None if c is None else str(c) for c in codes]))
     cfg, sources = mt.build_job(
         tmp_path,
-        {"t": ([col, {"name": "flag", "strategy": "passthrough"}], table)},
+        {"t": ([col, {"name": "flag", "strategy": "passthrough"}], text)},
         extra={
             "quarantine": {
                 "enabled": True,
@@ -787,7 +792,7 @@ def _gated_job(tmp_path: Path, codes: list[int | None], flags: list[int]) -> Any
             }
         },
     )
-    return cfg, sources
+    return cfg, {"t": table}
 
 
 class TestFailedCellUnderAWhenGate:
@@ -908,7 +913,11 @@ class TestDeclaredRenderingMovesFailedCells:
 
 
 class TestFailedIntegerCellWithAChunkedSibling:
-    def test_the_resident_group_recovers_beside_a_dispatched_table(self, tmp_path: Path) -> None:
+    def test_the_resident_group_reaches_the_row_error_check_beside_a_dispatched_table(
+        self, tmp_path: Path
+    ) -> None:
+        """Quarantine and the chunked split exclude each other, so the split's resident group can
+        only meet an uncovered failure: it must reach the row-error check, not the conversion."""
         from tests.unit.execution import _auto_chunk_support as support
         from tests.unit.execution import _multi_table_support as mt
 
@@ -929,16 +938,16 @@ class TestFailedIntegerCellWithAChunkedSibling:
                 "t": ([col], small),
                 "u": ([support.hash_col("h", "ns_u"), support.redact_col("r")], mt.string_table()),
             },
-            extra={
-                "quarantine": {
-                    "enabled": True,
-                    "output_path": str(tmp_path / "q.jsonl"),
-                    "triggers": ["mask_error"],
-                }
-            },
         )
-        result = run_pipeline(cfg, sources, **mt.kw())
-        assert mt.dispatched_tables(result) == ["u"]
+        with pytest.raises(RowErrorsFailedError) as exc:
+            run_pipeline(cfg, sources, **mt.kw())
+        assert [(r.table, r.column, r.row_index) for r in exc.value.records] == [("t", "code", 1)]
+        assert _BIG_DIGITS not in str(exc.value)
+
+
+class TestAutoRouteRecovers:
+    def test_the_default_auto_mode_recovers_a_small_job(self, tmp_path: Path) -> None:
+        cfg, sources, qpath = _int_job(tmp_path)
+        result = run_pipeline(cfg, sources, engine_version="0.1.0")
         assert result.outputs["t"].column("code").to_pylist() == ["102", None]
-        [entry] = _jsonl(tmp_path / "q.jsonl")
-        assert entry["code"] == BIG and entry["_source_table"] == "t"
+        assert _jsonl(qpath)[0]["code"] == BIG

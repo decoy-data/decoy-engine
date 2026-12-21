@@ -30,6 +30,7 @@ import pyarrow as pa
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from decoy_engine.execution._row_errors import FailedCells
     from decoy_engine.execution.work_order.operations import ResolvedOperation
 
 
@@ -108,7 +109,13 @@ def _gatherable(column: pa.ChunkedArray) -> bool:
 class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
-    def __init__(self) -> None:
+    def __init__(self, failed_cells: FailedCells | None = None) -> None:
+        # The run's private exact failed cells, shared with the gated merge and the assembler.
+        if failed_cells is None:
+            from decoy_engine.execution._row_errors import FailedCells  # late: keeps this a leaf
+
+            failed_cells = FailedCells()
+        self.failed_cells = failed_cells
         self._outputs: dict[tuple[str, str], Gather | ExactColumn | ProvenType] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()

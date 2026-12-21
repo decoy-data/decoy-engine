@@ -564,9 +564,14 @@ def run_with_when_gate(
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
     # B1: remap subset-relative row-error indices to full-table positions before they leave the
     # gate: the k-th mask-True row sits at positions[k] and row errors keep row order.
+    # The subset positions this call recorded as failed, by column, before the remap below.
+    recorded: dict[str, set[int]] = {}
     if len(ctx.row_errors) > err_start:
+        for err in ctx.row_errors[err_start:]:
+            recorded.setdefault(err.column, set()).add(err.row_index)
         # `.tolist()` (only on the rare error path) gives a plain Sequence.
         _remap_gated_row_errors(ctx, err_start, positions.tolist())
+    cells = getattr(ctx.exact_outputs, "failed_cells", None)
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
     # whole `columns` config). An output the handler did not return is skipped. A returned column
@@ -577,7 +582,14 @@ def run_with_when_gate(
         if out_col not in sub_df.columns:
             continue
         proof = stitch_rows(
-            df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy
+            df,
+            out_col,
+            sub_df[out_col],
+            positions,
+            table=table,
+            strategy=plan.strategy,
+            failed=cells.table(table) if cells is not None else None,
+            recorded=recorded.get(out_col, ()),
         )
         if proof is not None:
             proven[out_col] = proof

@@ -19,11 +19,12 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
-from decoy_engine.declared_casting._boundary import remap_row_errors
+from decoy_engine.declared_casting._boundary import remap_failed_cells, remap_row_errors
 from decoy_engine.execution import _pipeline_finalize, _pipeline_generate_mask, _unified_slice
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
 from decoy_engine.execution._adapter import ExecutionResult
+from decoy_engine.execution._row_errors import FailedCells
 from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
@@ -143,6 +144,7 @@ def _run_full_frame(
     declined = unified_slice_result
 
     publish = ctx.publish
+    failed = FailedCells()  # the run's exact failed cells; never on a result
     with publish:
         # Steps 1-2 (generate-kind tables, then mask-kind tables) live in
         # `_pipeline_generate_mask.run_generate_and_mask_steps` (LOC ceiling).
@@ -189,6 +191,7 @@ def _run_full_frame(
             pregenerated_route=pregenerated_route,
             cast_run=cast_run,
             stream=decision.stream,
+            failed_cells=failed,
         )
         # Membership scans read the source from before post-mask quarantine drops rows.
         full_sources = step.sources if cast_run is None else cast_run.full_sources(step.sources)
@@ -205,6 +208,7 @@ def _run_full_frame(
                 sources=srcs,
                 mask_row_errors=remap_row_errors(step.mask_row_errors, kept),
             )
+            remap_failed_cells(failed, kept)
         # Step 3: stitch the outputs together via the shared helper both this
         # oracle and the shadow coordinator's mixed dispatch call, so "mask wins
         # ties" cannot drift between the two (Task 4.6 slice 5b-i).
@@ -230,6 +234,7 @@ def _run_full_frame(
             caller_sources=step.sources,
             mask_row_errors=step.mask_row_errors,
             quality_metrics=quality_metrics,
+            failed_cells=failed,
         )
 
         # S2: full-frame execution telemetry (the sequential route returned

@@ -296,5 +296,35 @@ def column_array(series: pd.Series) -> np.ndarray | pd.api.extensions.ExtensionA
 def set_aside_cells(
     values: pd.Series, positions: Collection[int]
 ) -> tuple[pd.Series, dict[int, pa.Array]]:
-    """STUB"""
-    return values, {}
+    """`values` with the cells at `positions` set to missing, and each of those cells exact.
+
+    A failed cell that cannot share a column with its neighbours (an integer beside text) is kept
+    as a one-cell Arrow array, at the integer's own signed or unsigned 64-bit domain, so nothing
+    rounds it. The other cells are rebuilt through `frame_values`, keeping the index and name; the
+    input is not changed. A position outside the series is skipped, as is a missing cell.
+
+    Raises:
+        NotRepresentableError: a set-aside cell has no exact Arrow form (an integer beyond
+            uint64). Fixed text, no value, no chained cause.
+    """
+    cells = np.array(values.to_numpy(dtype=object, na_value=None), dtype=object)
+    cells[missing_mask(cells)] = None
+    taken: dict[int, pa.Array] = {}
+    for position in sorted({p for p in positions if 0 <= p < len(cells)}):
+        if cells[position] is not None:
+            taken[position] = _one_cell(cells[position])
+            cells[position] = None
+    survivors = frame_values(pd.Series(cells, index=values.index, name=values.name, dtype=object))
+    return survivors, taken
+
+
+def _one_cell(value: Any) -> pa.Array:
+    if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
+        number = int(value)
+        domain = int_domain(number, number)
+        return pa.array([number], pa.uint64() if domain == "uint64" else pa.int64())
+    try:
+        return pa.array([value])
+    except (pa.ArrowException, ValueError, TypeError, OverflowError):
+        pass  # raised below, outside the handler, so no chained text can carry the cell
+    raise NotRepresentableError(SafeText.const("a failed cell has no exact Arrow form")) from None
