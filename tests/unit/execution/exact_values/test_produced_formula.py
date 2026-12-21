@@ -292,3 +292,32 @@ def test_a_two_to_the_63_result_is_uint64_and_a_public_inexact_mix_is_refused() 
     with pytest.raises(ExecutionError) as caught:
         _public([1, 2], f"{BIG} if int(value) == 1 else 0.5")
     assert caught.value.code == reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE
+
+
+# --- categorical mapping is the parent's own (Codex round 2) -----------------------------------
+
+
+def test_a_large_int_beside_a_float_over_a_dictionary_never_rounds() -> None:
+    source = pa.array(["a", "b"]).dictionary_encode()
+    with pytest.raises(ExecutionError) as caught:
+        _public(source, f"{BIG} if value == 'a' else 0.5")
+    assert caught.value.code == reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE
+
+
+def test_an_exact_int_result_over_a_categorical_is_delivered_exactly() -> None:
+    cat = pd.Series(pd.Categorical(["a", "b", "a"]))
+    out = _apply(cat, f"{BIG} if value == 'a' else {BIG + 2}")
+    assert out.tolist() == [BIG, BIG + 2, BIG]
+
+
+def test_an_unused_numpy_category_reaches_the_formula_as_the_parent_boxed_it() -> None:
+    # `bit_length` exists on a Python int and on np.int64 only through the parent's boxing.
+    cat = pd.Series(pd.Categorical.from_codes([0], categories=pd.Index([1, 4], dtype="int64")))
+    out = _apply(cat, "value.bit_length()")
+    assert list(out.cat.categories) == [1, 3]
+
+
+def test_a_narrow_identity_categorical_keeps_the_full_dictionary_type() -> None:
+    cat = pd.Series(pd.Categorical.from_codes([0, 1], categories=pd.Index([1, 4], dtype="int16")))
+    out = _apply(cat, "value")
+    assert pa.Array.from_pandas(out).type == pa.dictionary(pa.int8(), pa.int16())
