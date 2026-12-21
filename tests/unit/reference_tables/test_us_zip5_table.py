@@ -165,3 +165,12 @@ def test_distinct_rows_are_deduplicated_before_python() -> None:
 def test_a_repeated_column_equals_the_plain_column() -> None:
     table = load_table("us_zip5_city_state")
     assert table.repeated_column("state") == table.column("state")
+
+
+def test_a_repeated_column_keeps_a_null_cell() -> None:
+    import pyarrow as pa
+
+    from decoy_engine.reference_tables._types import ReferenceTable
+
+    table = ReferenceTable(pa.table({"state": ["TX", None, "TX"]}), "nullable")
+    assert table.repeated_column("state") == table.column("state") == ["TX", None, "TX"]

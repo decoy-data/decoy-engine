@@ -138,7 +138,7 @@ class ReferenceTable:
         faster than building one object per row and keeps the repeated strings shared."""
         encoded = pc.dictionary_encode(self._table.column(name)).combine_chunks()
         values = encoded.dictionary.to_pylist()
-        return [values[i] for i in encoded.indices.to_pylist()]
+        return [None if i is None else values[i] for i in encoded.indices.to_pylist()]
 
     def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
         """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
