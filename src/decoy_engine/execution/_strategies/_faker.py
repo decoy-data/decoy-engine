@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
+from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -58,7 +59,7 @@ from decoy_engine.generation.pool._identity import (
     resolve_faker_pool_identity,
 )
 from decoy_engine.internal.exact_values import pool_picks, produced_array
-from decoy_engine.internal.pandas_compat import exact_int_types_mapper
+from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.plan._types import ColumnSeed
 
 
@@ -93,7 +94,12 @@ def _arrow_to_column(drawn: pa.Array) -> Any:
     if pa.types.is_integer(drawn.type):
         if not drawn.null_count:
             return produced_array(np.asarray(drawn.to_numpy(zero_copy_only=False)))
-        return produced_array(drawn.to_pandas(types_mapper=exact_int_types_mapper))
+        series = arrow_to_series(
+            drawn,
+            on_unrepresentable=source_column_unrepresentable(),
+            types_mapper=exact_int_types_mapper,
+        )
+        return produced_array(series)
     if drawn.null_count and not (pa.types.is_string(drawn.type)):
         return np.array(drawn.to_pylist(), dtype=object)
     return np.asarray(drawn.to_numpy(zero_copy_only=False))
