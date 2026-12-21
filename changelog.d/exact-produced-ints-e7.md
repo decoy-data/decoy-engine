@@ -1,0 +1,3 @@
+### Fixed (formula results keep large integers beside a missing value, EXACT-PRODUCED-INTS E7, 2026-12-21)
+
+`formula` mapped the column with `Series.apply`, so an integer result beside a null was read as `float64` and rounded above 2**53. Each row is now evaluated once from its original Python value and the results go through the shared exact-value boundary: a signed result with a null is `Int64`, one past int64 is `UInt64`, and a null-free result is `int64`. A large integer beside a float stays an exact object cell. A list-valued source cell is a value, not a missing cell. A categorical source is evaluated per row. Keyed draws are unchanged: one source value still gets one draw in any row order.

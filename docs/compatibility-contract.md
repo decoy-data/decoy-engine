@@ -2138,6 +2138,17 @@ when every draw is missing. Float `categorical` labels are built with the Arrow 
 names. Text and float pools are unchanged, and the picked slots do not change. Pre-GA, this is the
 dated entry for these output-type changes. No golden baseline or artifact shape changes.
 
+**Formula results stay exact (EXACT-PRODUCED-INTS E7, 2026-12-21).** A `formula` column is now
+evaluated once per physical row from the original Python value, and the results are built through
+the shared exact-value entry. A signed integer result beside a null is `Int64` and one past int64 is
+`UInt64`; before, pandas read it as `float64` and rounded integers above 2**53. A null-free integer
+result is `int64`. An integer too large for a float, beside a float, stays an exact object cell
+instead of rounding; a small integer beside a float is unchanged (`float64` without draws, object
+with draws). A list-valued source cell is a value, not a missing cell, and a categorical source is
+evaluated per row. The per-value draw schedule of MASK-VALUE-KEYED S5 is unchanged, so no seed or
+draw vector moves. Pre-GA, this is the dated entry for these output-type changes. No golden
+baseline or artifact shape changes.
+
 **Code set failed rows keep their integer (EXACT-PRODUCED-INTS E6, 2026-12-21).** A `code_set`
 row whose lookup fails keeps its original cell until quarantine. The handler now builds the column
 through the shared exact-value entry, so a failed integer beside a null stays an exact `Int64` (or

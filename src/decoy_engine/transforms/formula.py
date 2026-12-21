@@ -13,6 +13,7 @@ from decoy_engine.contracts.value_keyed import FORMULA_DEFAULT_NAMESPACE
 from decoy_engine.determinism import DeriveContext
 from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
 from decoy_engine.generation.pool import faker_key_bytes
+from decoy_engine.internal.exact_values import CellColumn, column_array
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
 from decoy_engine.transforms.derived import failure_reason, failure_text
 
@@ -52,6 +53,11 @@ def value_seeds(
     except BaseException:
         del draw_key
         raise
+
+
+def _missing(cell: Any) -> bool:
+    """True for a missing scalar. A list or other container cell is a value, never missing."""
+    return pd.api.types.is_scalar(cell) and bool(pd.isna(cell))
 
 
 def _digest_ints(
@@ -147,15 +153,15 @@ class FormulaStrategy:
                 raise KeyedStrategyRequiresSecret(KEY_REQUIRED_GUIDANCE)
             rng = random.Random()
             scope = make_mask_globals(rng)
-            position = -1
+            # One evaluation per physical row, in order, on original Python scalars: `Series.apply`
+            # runs once per category on a categorical, and NumPy scalars would wrap an int64 sum.
+            cells = column.tolist()
             cell_seeds: list[int | None] | None = None
-            cells: list[Any] | None = None
             if draws and draw_key is not None and namespace is not None:
-                cells = column.tolist()
                 # A lone surrogate in text still keys (surrogatepass), as the cell delivered
                 # before it keyed on its bytes.
                 keys = [
-                    None if pd.isna(cell) else faker_key_bytes(cell, surrogatepass=True)
+                    None if _missing(cell) else faker_key_bytes(cell, surrogatepass=True)
                     for cell in cells
                 ]
                 distinct = list(dict.fromkeys(k for k in keys if k is not None))
@@ -164,10 +170,8 @@ class FormulaStrategy:
                 )
                 cell_seeds = [None if k is None else seed_of[k] for k in keys]
 
-            def run_cell(v: Any) -> Any:
-                nonlocal position
-                position += 1
-                if pd.isna(v):
+            def run_cell(position: int, v: Any) -> Any:
+                if _missing(v):
                     return v
                 if cell_seeds is not None:
                     rng.seed(cell_seeds[position])
@@ -186,24 +190,24 @@ class FormulaStrategy:
                     ),
                 )
 
-            if cells is None:
-                if pd.api.types.is_extension_array_dtype(column.dtype) and (
-                    pd.api.types.is_integer_dtype(column.dtype)
-                ):
-                    # Mapping a nullable integer column widens its cells to float beside a null.
-                    column = column.astype(object)
-                return column.apply(run_cell)
-            # One evaluation per physical row, in order, on Python scalars: `Series.apply` runs once
-            # per category on a categorical, and NumPy scalars would wrap an int64 sum.
-            # Inference must never turn an integer into a float: a null or a float beside an int
-            # would make it float64, which rounds beyond 2**53 and writes `7` as `7.0`. Such a batch
-            # stays object, so a row gives the same value and text in any batch.
-            values = [run_cell(cell) for cell in cells]
-            out = pd.Series(values, index=column.index, dtype=object)
-            inferred = out.infer_objects()
-            if inferred.dtype.kind == "f" and any(type(v) is int for v in values):
-                return out
-            return inferred
+            if not cells:
+                return column.astype(object) if cell_seeds is not None else column.copy()
+            produced = CellColumn()
+            values: list[Any] = []
+            for position, cell in enumerate(cells):
+                value = run_cell(position, cell)
+                values.append(value)
+                produced.append(value)
+            built = produced.series()
+            if (
+                cell_seeds is not None
+                and built.dtype.kind == "f"
+                and any(type(v) is int for v in values)
+            ):
+                # A drawing formula keeps an int beside a float as object: float64 would write `7`
+                # as `7.0`, so a row gives the same value and text in any batch (MVK S5).
+                return pd.Series(values, index=column.index, name=column.name, dtype=object)
+            return pd.Series(column_array(built), index=column.index, name=column.name)
         except BaseException:
             del draw_key
             raise
