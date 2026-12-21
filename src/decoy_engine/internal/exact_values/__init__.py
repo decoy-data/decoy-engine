@@ -7,7 +7,7 @@ Public surface: `CellColumn` collects cells a row loop produces and classifies t
 round trip, `exact_int_array` builds a nullable integer array from ints and None,
 `inexact_object_cells` says whether an object column holds numbers no single Arrow type keeps, and
 `exact_nested_cells` reads a nested integer column that holds a null leaf without a float round trip,
-and `pool_picks` turns the values a pool sampler picked into one exact column array.
+`labels_keep_integers` checks mapped categorical labels against the integers that made them, and `pool_picks` turns the values a pool sampler picked into one exact column array.
 `keeps_proven_type` says whether a proven nested type survives a read, and `typed_cells` builds the
 frame's cells at that proven type, checked, with no inference (EXACT-PRODUCED-INTS E3).
 """
@@ -27,6 +27,8 @@ from decoy_engine.internal.exact_values._ints import (
     NotRepresentableError,
     exact_int_array,
     inexact_object_cells,
+    is_integer_cell,
+    labels_keep_integers,
 )
 from decoy_engine.internal.exact_values._nested import exact_nested_cells
 from decoy_engine.internal.exact_values._pool import pool_picks
@@ -67,8 +69,10 @@ __all__ = [
     "frame_values",
     "generated_column",
     "inexact_object_cells",
+    "is_integer_cell",
     "keep_width",
     "keeps_proven_type",
+    "labels_keep_integers",
     "parse_bound",
     "pool_picks",
     "produced_array",

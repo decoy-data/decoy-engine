@@ -13,7 +13,7 @@ from decoy_engine.contracts.value_keyed import FORMULA_DEFAULT_NAMESPACE
 from decoy_engine.determinism import DeriveContext
 from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
 from decoy_engine.generation.pool import faker_key_bytes
-from decoy_engine.internal.exact_values import CellColumn, column_array
+from decoy_engine.internal.exact_values import CellColumn, column_array, labels_keep_integers
 from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
 from decoy_engine.transforms.derived import failure_reason, failure_text
@@ -54,18 +54,6 @@ def value_seeds(
     except BaseException:
         del draw_key
         raise
-
-
-def _holds_exactly(mapped: pd.Series, results: Sequence[Any]) -> bool:
-    """True when the categories of a categorical result keep every integer the formula returned.
-
-    pandas infers the new categories from the results, so an int beside a float rounds in a
-    float index. Only a result that is a plain int (not a bool) can be hurt that way."""
-    exact = {r for r in results if type(r) is int}
-    if not exact:
-        return True
-    categories = mapped.cat.categories
-    return categories.dtype.kind != "f" and exact <= set(categories.tolist())
 
 
 def _digest_ints(
@@ -178,7 +166,7 @@ class FormulaStrategy:
                 )
                 cell_seeds = [None if k is None else seed_of[k] for k in keys]
 
-            def run_cell(position: int, v: Any) -> Any:
+            def run_cell(position: int | None, v: Any) -> Any:
                 if is_null_cell(v):
                     return v
                 if cell_seeds is not None:
@@ -190,7 +178,11 @@ class FormulaStrategy:
                     # The exception can carry the cell (`int("abc")`): keep only its fixed reason word.
                     reason = failure_reason(exc)
                 # Raised after the `except` block closes, so nothing is chained.
-                row = position if row_numbers is None else int(row_numbers[position])
+                row = (
+                    None
+                    if position is None
+                    else (position if row_numbers is None else int(row_numbers[position]))
+                )
                 raise ExecutionError(
                     code=reasons.runtime.MASK_FORMULA_EVALUATION_FAILED,
                     message=failure_text(
@@ -206,28 +198,41 @@ class FormulaStrategy:
                     and pd.api.types.is_integer_dtype(column.dtype)
                 )
                 return column.astype(object) if widened else column.copy()
+            produced = CellColumn()
+            values: list[Any] = []
             if cell_seeds is None and isinstance(column.dtype, pd.CategoricalDtype):
                 # The parent's own mapping, unchanged: it keeps the category dtype, the boxing of
-                # an unused category and the order. Its results are recorded so a rounded integer
-                # can be told apart; then the column is built from the rows instead.
+                # an unused category and the order, and evaluates each category once. A failing
+                # category names its first physical row, an unused one no row.
+                codes = column.cat.codes.tolist()
+                first_row: dict[int, int] = {}
+                for row_at, code in enumerate(codes):
+                    first_row.setdefault(code, row_at)
                 results: list[Any] = []
 
                 def mapped_cell(v: Any) -> Any:
-                    out = run_cell(len(results), v)
+                    out = run_cell(first_row.get(len(results)), v)
                     results.append(out)
                     return out
 
                 mapped = column.apply(mapped_cell)
-                if isinstance(mapped.dtype, pd.CategoricalDtype) and _holds_exactly(
-                    mapped, results
+                if isinstance(mapped.dtype, pd.CategoricalDtype) and labels_keep_integers(
+                    results, mapped.cat.categories.tolist()
                 ):
                     return mapped
-            produced = CellColumn()
-            values: list[Any] = []
-            for position, cell in enumerate(cells):
-                value = run_cell(position, cell)
-                values.append(value)
-                produced.append(value)
+                # Not categorical, or a label would round an integer: the rows get the recorded
+                # results (never a second evaluation), and the exact build decides the type.
+                values = [
+                    cell if code < 0 else results[code]
+                    for code, cell in zip(codes, cells, strict=True)
+                ]
+                for value in values:
+                    produced.append(value)
+            else:
+                for position, cell in enumerate(cells):
+                    value = run_cell(position, cell)
+                    values.append(value)
+                    produced.append(value)
             built = produced.series()
             if (
                 cell_seeds is not None
