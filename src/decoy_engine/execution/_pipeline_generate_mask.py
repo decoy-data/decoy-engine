@@ -32,6 +32,8 @@ from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution import _pipeline_multi_table as _multi_table
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._row_errors import FailedCells
+from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.profile._readers import LazySource
@@ -124,6 +126,7 @@ def run_generate_and_mask_steps(
     pregenerated_route: Any = None,
     cast_run: Any = None,
     stream: StreamVerdict | None = None,
+    failed_cells: FailedCells | None = None,
 ) -> GenerateMaskStepResult:
     """Run generate-kind tables then mask-kind tables (`_pipeline.py`
     Steps 1-2), returning everything the stitch + finalize stages need.
@@ -257,6 +260,7 @@ def run_generate_and_mask_steps(
                 sink=publish.active_sink,
                 output_reason=out_reason if out_mode == "resident" else None,
                 align_row_groups=stream is not None,
+                failed_cells=failed_cells,
             )
         elif route_chunked:
             # The eligible shape is exactly one mask table with no generate
@@ -312,7 +316,9 @@ def run_generate_and_mask_steps(
             _pg_started = _pg.phase_start(
                 "mask", rows_in=sum(getattr(t, "num_rows", 0) for t in merged_sources.values())
             )
-            mask_result = adapter.run(
+            mask_result = run_resident(
+                adapter,
+                failed_cells if failed_cells is not None else FailedCells(),
                 plan,
                 merged_sources,
                 registry=registry,

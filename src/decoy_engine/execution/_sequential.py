@@ -142,6 +142,7 @@ import pyarrow as pa
 from decoy_engine.declared_casting._boundary import (
     declared_date_shift_columns,
     plan_column_shapes,
+    remap_failed_cells,
 )
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.errors import RowErrorsFailedError
@@ -442,15 +443,11 @@ def run_sequential(
                                 run=run_state,
                             )
                         )
-                    # S2 self-ref FK (round 3): drain + fold per node, BEFORE the
-                    # next node in this table dispatches, so an intra-table
-                    # FK-child node (a self-referential FK) sees the parent-key
-                    # node's errors when it builds the parent map. Mirrors
-                    # full-frame run() (_pandas_adapter.py per-node drain). For
-                    # every non-self-ref topology no FK child dispatches inside
-                    # a parent table's node loop, so this is byte-identical to
-                    # the prior per-table drain.
-                    batch = drain_row_errors(ctx.row_errors, table=table)
+                    # Drain and fold per node, before the next node of this table dispatches, so
+                    # a self-referential FK child sees its parent-key node's errors (as in `run`).
+                    batch = drain_row_errors(
+                        ctx.row_errors, table=table, frame=frames[table], store=exact
+                    )
                     table_records_list.extend(batch)
                     for rec in batch:
                         key_error_rows.setdefault(rec.table, {}).setdefault(rec.column, {})[
@@ -518,6 +515,8 @@ def run_sequential(
                         arrow_columns=exact.take_arrow_columns(table, src, frames[table].columns),
                         kept_index=kept_index,
                         legacy_columns=ctx.legacy_int_columns.get(table, ()),
+                        vacated_columns=exact.failed_cells.vacated[table],
+                        vacated_nodes=nodes_by_table.get(table, ()),
                     ),
                     faker_pin,
                 )
@@ -525,6 +524,8 @@ def run_sequential(
                 kept = None
                 if cast_run is not None:  # after the parent maps were built from the typed frame
                     out, table_records, kept = cast_run.render_table(table, out, table_records)
+                    if kept is not None:
+                        remap_failed_cells(exact.failed_cells, {table: kept})
                 # Full-frame's order: the rendered rows beside the typed rows masking read, before
                 # the row-error filter below removes any.
                 judge_table(table, src, out, kept)
@@ -550,7 +551,11 @@ def run_sequential(
                         quarantine_row_mask({table: out}, None, q_cfg, row_errors=table_records),
                     )
                     filtered, entries, counts, _total = compute_quarantine(
-                        {table: out}, None, q_cfg, row_errors=table_records
+                        {table: out},
+                        None,
+                        q_cfg,
+                        row_errors=table_records,
+                        failed_cells=exact.failed_cells,
                     )
                     out = filtered[table]
                     quarantine_entries.extend(entries)
@@ -576,6 +581,7 @@ def run_sequential(
                 for snap_key in [k for k in ctx.group_anchor_snapshots if k[0] == table]:
                     del ctx.group_anchor_snapshots[snap_key]
                 release_table(ctx, table)
+                exact.failed_cells.release(table)
 
                 # Release any parent map whose every child consumer is now done.
                 for edge in graph.edges:
@@ -620,17 +626,10 @@ def run_sequential(
         # anything is staged beside it, so there is nothing left to collide.
         if _tsink is not None:
             receipt = observed_commit(_tsink)
-            # Past this point abort() must never run (Codex finding #2): a
-            # custom sink's abort() could delete tables it just durably
-            # committed. Any failure below is a quarantine-sidecar problem,
-            # not a run failure the sink should be asked to undo.
-            # Residual (dennis re-gate MEDIUM): an async signal between
-            # `commit()` returning and this store reaches the except clause
-            # with `_committed` False and calls abort() post-commit. Accepted:
-            # the window is one call and one store, and a sealed
-            # `ParquetTransactionalSink.abort()` is a no-op (state table); a
-            # custom sink relying on non-idempotent post-commit abort is
-            # already outside this contract's guarantees.
+            # Past this point abort() must never run: a custom sink's abort() could delete tables
+            # it just committed, and a later failure is a quarantine-sidecar problem. Residual: a
+            # signal between `commit()` and this store reaches abort(); a sealed
+            # `ParquetTransactionalSink.abort()` is a no-op, so the window is accepted.
             _committed = True
 
         # Quarantine JSONL is durable only on a successful (fully covered)

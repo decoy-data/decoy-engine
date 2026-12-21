@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pytest
 
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.quarantine import apply_quarantine, compute_quarantine
@@ -164,3 +165,98 @@ class TestComputeQuarantineCore:
         assert entries[0]["_quarantine_reason"] == "not numeric"
         # No file written: this is the pure core, not apply_quarantine.
         assert list(tmp_path.iterdir()) == []
+
+
+class TestFailedCellOverlay:
+    """E6b: a quarantined row's entry carries the exact failed cell of each captured column."""
+
+    BIG = 2**53 + 1
+
+    def _fixture(self):  # type: ignore[no-untyped-def]
+        from decoy_engine.execution._row_errors import FailedCells
+
+        outputs = {
+            "t": pa.table({"code": ["102", None, None], "other": ["x", "y", "z"]}),
+            "u": pa.table({"code": ["a", "b", "c"]}),
+        }
+        errs = (
+            RowErrorRecord(table="t", column="code", row_index=1, trigger="mask_error", reason="r"),
+        )
+        fc = FailedCells()
+        fc.keep("t", 1, "code", self.BIG)
+        fc.keep("u", 1, "code", 99)
+        cfg = {"enabled": True, "output_path": "unused", "triggers": ["mask_error"]}
+        return outputs, errs, fc, cfg
+
+    def test_overlays_only_the_matching_table_row_and_column(self) -> None:
+        outputs, errs, fc, cfg = self._fixture()
+        filtered, entries, counts, total = compute_quarantine(
+            outputs, None, cfg, row_errors=errs, failed_cells=fc
+        )
+        assert total == 1 and counts == {"mask_error": 1}
+        assert entries[0]["code"] == self.BIG
+        assert entries[0]["other"] == "y"
+        assert filtered["t"].column("code").to_pylist() == ["102", None]
+        assert filtered["u"].num_rows == 3
+
+    def test_without_failed_cells_the_entry_is_the_output_row(self) -> None:
+        outputs, errs, _fc, cfg = self._fixture()
+        _, entries, _, _ = compute_quarantine(outputs, None, cfg, row_errors=errs)
+        assert entries[0]["code"] is None
+
+    def test_the_written_json_holds_the_exact_integer(self, tmp_path: Path) -> None:
+        outputs, errs, fc, cfg = self._fixture()
+        cfg["output_path"] = str(tmp_path / "q.jsonl")
+        apply_quarantine(outputs, None, cfg, row_errors=errs, failed_cells=fc)
+        text = (tmp_path / "q.jsonl").read_text()
+        assert f'"code": {self.BIG}' in text
+
+    def test_overlay_builds_each_value_at_the_output_field_type(self) -> None:
+        import datetime as dt
+        from decimal import Decimal
+
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        stamp = dt.datetime(2031, 5, 17, 3, 4, 5, 123456)
+        for column, value in (("f", 0.1), ("ts", stamp), ("d", Decimal("1.5"))):
+            fc.keep("t", 0, column, value)
+        schema = pa.schema(
+            [
+                ("f", pa.float32()),
+                ("ts", pa.timestamp("us")),
+                ("d", pa.decimal128(8, 2)),
+            ]
+        )
+        got = fc.overlay("t", 0, schema)
+        assert got == {
+            "f": pa.array([0.1], pa.float32())[0].as_py(),
+            "ts": stamp,
+            "d": Decimal("1.50"),
+        }
+
+    def test_an_integer_in_a_string_field_stays_an_exact_integer(self) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "code", self.BIG)
+        assert fc.overlay("t", 0, pa.schema([("code", pa.string())])) == {"code": self.BIG}
+
+    @pytest.mark.parametrize("kind", [pa.null(), pa.float64(), pa.float32()], ids=str)
+    def test_a_field_that_cannot_hold_the_integer_exactly_keeps_the_integer(
+        self, kind: pa.DataType
+    ) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "code", self.BIG)
+        assert fc.overlay("t", 0, pa.schema([("code", kind)])) == {"code": self.BIG}
+
+    def test_a_column_the_schema_lacks_is_not_added_and_an_unknown_row_is_empty(self) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "gone", 5)
+        assert fc.overlay("t", 0, pa.schema([("code", pa.string())])) == {}
+        assert fc.overlay("t", 9, pa.schema([("gone", pa.int64())])) == {}
+        assert fc.overlay("zz", 0, pa.schema([("gone", pa.int64())])) == {}

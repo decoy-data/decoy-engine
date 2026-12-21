@@ -16,7 +16,10 @@ Requires ``plan.namespace`` (same contract as date_shift): namespace is required
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
@@ -100,6 +103,10 @@ class BucketPerturbStrategyHandler:
         known here, so a missing format waits for plan compile and the run.
         """
         _validated_config(plan, ColumnShape.UNKNOWN)
+
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """The Arrow type of every cell `run` writes: text, so an all-failed column stays text."""
+        return pa.string()
 
     def run(
         self,

@@ -64,8 +64,10 @@ diverge -- there is only ever one record in play for the whole column.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._execution_error import name_repr
@@ -152,6 +154,10 @@ class CodeSetHandler:
         check_mode(str(cfg.get("mode", "mask")))
         code_cfg = CodeSetConfig.from_dict(cfg)
         describe_loaded_corpus(code_cfg)
+
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """The Arrow type of every cell `run` writes: text, so an all-failed column stays text."""
+        return pa.string()
 
     def run(
         self,

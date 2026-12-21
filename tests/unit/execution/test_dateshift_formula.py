@@ -239,7 +239,10 @@ class TestDateShiftGroupBy:
         result = _run(_plan_cols(self._cols()), src)
         out = result.output.column("d").to_pylist()
         assert out[1] is None  # null source preserved
-        assert out[2] == "not-a-date"  # unparseable cell left untouched (trap T4)
+        # The handler leaves the unparseable cell in place (trap T4); the adapter's drain then
+        # makes it missing, so the raw text never reaches the output (E6b).
+        assert out[2] is None and "not-a-date" not in out
+        assert out[0] is not None
         assert len(result.row_errors) == 1
         assert result.row_errors[0].trigger == "format_error"
         assert result.row_errors[0].row_index == 2

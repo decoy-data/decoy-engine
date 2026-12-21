@@ -261,9 +261,10 @@ class TestCodeSetChapterPreserveUnknownChapter:
             rec = result.row_errors[0]
             assert rec.trigger == "mask_error"
             assert rec.column == "code_col"
-            # The original (unmasked) value stays in the output; the
-            # pipeline layer, not the adapter, decides its fate (D8).
-            assert result.output.column("code_col").to_pylist() == ["U07.1"]
+            # The adapter's drain makes the failed cell missing (E6b); the pipeline layer still
+            # decides the row's fate from the record (D8).
+            assert result.output.column("code_col").to_pylist() == [None]
+            assert result.output.schema.field("code_col").type == pa.string()
 
 
 class TestCodeSetProvenanceEvidence:

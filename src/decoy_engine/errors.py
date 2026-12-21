@@ -440,6 +440,20 @@ class RowErrorsFailedError(DecoyError):
             "failing rows to a separate output instead of failing the job."
         )
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Rebuild from the metadata-only records and summaries: `args` holds only the message."""
+        summaries = dict(self.summaries_by_table) if self.summaries_by_table is not None else None
+        return (_rebuild_row_errors_failed, (type(self), self.records, self.summary, summaries))
+
+
+def _rebuild_row_errors_failed(
+    cls: type[RowErrorsFailedError],
+    records: tuple[Any, ...],
+    summary: RowErrorSummary | None,
+    summaries_by_table: Mapping[str, RowErrorSummary] | None,
+) -> RowErrorsFailedError:
+    return cls(records, summary=summary, summaries_by_table=summaries_by_table)
+
 
 class FixedWidthParseError(DecoyError):
     """Raised when a fixed-width data file cannot be parsed against its
