@@ -3,6 +3,8 @@
 A null slot can keep the old value in its buffer, and a pickle or an IPC copy carries it. A failed
 position can sit in any masked column (a text mask, a date shift and a numeric strategy all keep
 the source cell when they fail), so the scrub covers every type; a type it cannot reset is refused.
+`blank_cells` is the one writer of that zero-then-null rule: the drain scrub and the chunked clear
+both call it.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._row_errors import blank_cells
 from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 
 _CASES: dict[str, tuple[pa.DataType, list[Any]]] = {
@@ -85,3 +88,69 @@ def test_a_type_that_cannot_be_reset_is_refused_not_left_behind() -> None:
     with pytest.raises(ExecutionError) as exc:
         clear_failed_cells(table, {"c": [0]})
     assert exc.value.code == "masked_output_not_convertible"
+
+
+def _scrubbed(
+    kind: pa.DataType, values: list[Any], failed_at: int = 1
+) -> tuple[pa.Table, pa.Table]:
+    source = pa.table({"c": pa.array(values, kind)})
+    return source, clear_failed_cells(source, {"c": [failed_at]})
+
+
+@pytest.mark.parametrize(
+    ("kind", "values"),
+    [
+        (pa.decimal128(8, 2), [Decimal("1.50"), Decimal("9999.99"), Decimal("2.25")]),
+        (pa.decimal128(8, -2), [Decimal("1E+2"), Decimal("9999E+2"), Decimal("2E+2")]),
+        (pa.fixed_size_binary(4), [b"abcd", b"WXYZ", b"efgh"]),
+        (
+            pa.timestamp("ns"),
+            [
+                dt.datetime(2020, 1, 1, 0, 0, 0, 1),
+                dt.datetime(2031, 5, 17, 3, 4, 5, 7),
+                dt.datetime(1999, 1, 2, 3, 4, 5, 9),
+            ],
+        ),
+    ],
+    ids=["decimal_8_2", "decimal_negative_scale", "fixed_binary_4", "timestamp_ns"],
+)
+def test_the_zero_write_keeps_the_type_and_the_neighbours_exact(
+    kind: pa.DataType, values: list[Any]
+) -> None:
+    source, out = _scrubbed(kind, values)
+    assert out.schema.field("c").type == kind
+    assert out.column("c").to_pylist() == [values[0], None, values[2]]
+    needle = _cell_bytes(source.column("c").chunk(0).slice(1, 1))
+    assert needle not in pickle.dumps(out) + _ipc(out)
+
+
+def test_a_null_typed_column_is_returned_unchanged() -> None:
+    column = pa.chunked_array([pa.nulls(3)])
+    failed = pa.array([False, True, False])
+    assert blank_cells(column, failed) is column
+    table = pa.table({"c": pa.nulls(3)})
+    assert clear_failed_cells(table, {"c": [1]}).equals(table)
+
+
+def test_a_failed_position_that_is_already_null_is_skipped_even_in_an_unsupported_type() -> None:
+    table = pa.table({"c": pa.array([[1, 2], None, [3]], pa.list_(pa.int64()))})
+    assert clear_failed_cells(table, {"c": [1]}).equals(table)
+
+
+def test_an_unsupported_type_is_reported_as_none() -> None:
+    column = pa.chunked_array([pa.array([[1]], pa.list_(pa.int64()))])
+    assert blank_cells(column, pa.array([True])) is None
+
+
+def test_an_allocation_failure_while_building_the_zero_stays_a_memory_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution import _row_errors
+
+    def refuse(*_a: Any, **_k: Any) -> Any:
+        raise pa.ArrowMemoryError("out of memory")
+
+    monkeypatch.setattr(_row_errors.pa, "scalar", refuse)
+    table = pa.table({"c": pa.array([1, 2], pa.int64())})
+    with pytest.raises(MemoryError):
+        clear_failed_cells(table, {"c": [0]})

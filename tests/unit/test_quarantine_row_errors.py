@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 
 import pyarrow as pa
+import pytest
 
 from decoy_engine.execution._row_errors import RowErrorRecord
 from decoy_engine.quarantine import apply_quarantine, compute_quarantine
@@ -182,8 +183,8 @@ class TestFailedCellOverlay:
             RowErrorRecord(table="t", column="code", row_index=1, trigger="mask_error", reason="r"),
         )
         fc = FailedCells()
-        fc.table("t").cells = {1: {"code": pa.array([self.BIG], pa.int64())}}
-        fc.table("u").cells = {1: {"code": pa.array([99], pa.int64())}}
+        fc.keep("t", 1, "code", self.BIG)
+        fc.keep("u", 1, "code", 99)
         cfg = {"enabled": True, "output_path": "unused", "triggers": ["mask_error"]}
         return outputs, errs, fc, cfg
 
@@ -209,3 +210,53 @@ class TestFailedCellOverlay:
         apply_quarantine(outputs, None, cfg, row_errors=errs, failed_cells=fc)
         text = (tmp_path / "q.jsonl").read_text()
         assert f'"code": {self.BIG}' in text
+
+    def test_overlay_builds_each_value_at_the_output_field_type(self) -> None:
+        import datetime as dt
+        from decimal import Decimal
+
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        stamp = dt.datetime(2031, 5, 17, 3, 4, 5, 123456)
+        for column, value in (("f", 0.1), ("ts", stamp), ("d", Decimal("1.5"))):
+            fc.keep("t", 0, column, value)
+        schema = pa.schema(
+            [
+                ("f", pa.float32()),
+                ("ts", pa.timestamp("us")),
+                ("d", pa.decimal128(8, 2)),
+            ]
+        )
+        got = fc.overlay("t", 0, schema)
+        assert got == {
+            "f": pa.array([0.1], pa.float32())[0].as_py(),
+            "ts": stamp,
+            "d": Decimal("1.50"),
+        }
+
+    def test_an_integer_in_a_string_field_stays_an_exact_integer(self) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "code", self.BIG)
+        assert fc.overlay("t", 0, pa.schema([("code", pa.string())])) == {"code": self.BIG}
+
+    @pytest.mark.parametrize("kind", [pa.null(), pa.float64(), pa.float32()], ids=str)
+    def test_a_field_that_cannot_hold_the_integer_exactly_keeps_the_integer(
+        self, kind: pa.DataType
+    ) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "code", self.BIG)
+        assert fc.overlay("t", 0, pa.schema([("code", kind)])) == {"code": self.BIG}
+
+    def test_a_column_the_schema_lacks_is_not_added_and_an_unknown_row_is_empty(self) -> None:
+        from decoy_engine.execution._row_errors import FailedCells
+
+        fc = FailedCells()
+        fc.keep("t", 0, "gone", 5)
+        assert fc.overlay("t", 0, pa.schema([("code", pa.string())])) == {}
+        assert fc.overlay("t", 9, pa.schema([("gone", pa.int64())])) == {}
+        assert fc.overlay("zz", 0, pa.schema([("gone", pa.int64())])) == {}
