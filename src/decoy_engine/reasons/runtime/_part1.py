@@ -57,6 +57,7 @@ __all__ = [
     "ORPHAN_FK_VIOLATION",
     "ORPHAN_POLICY_CONFLICT",
     "ORPHAN_REMAP_PARENT_MISSING",
+    "ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE",
     "OUTPUT_TYPE_CAST_FAILED",
     "OUT_OF_CORE_BACKEND_UNAVAILABLE",
     "OUT_OF_CORE_BATCH_ROWS_INVALID",
@@ -132,6 +133,7 @@ __all__ = [
     "TEXT_SPLICE_UNKNOWN_DETECTOR",
     "TEXT_SPLICE_UNSUPPORTED_TYPE",
     "VAULT_REQUIRES_RESIDENT_OUTPUT",
+    "WHEN_GATE_ROW_ERROR_UNMAPPABLE",
 ]
 
 _d = _catalog.runtime("BoundedReadError")
@@ -271,6 +273,18 @@ NULL_BEARING_INT_UNSUPPORTED = _d("null_bearing_int_unsupported", "Null bearing 
 ORPHAN_FK_VIOLATION = _d("orphan_fk_violation", "Orphan FK violation.")
 ORPHAN_POLICY_CONFLICT = _d("orphan_policy_conflict", "Orphan policy conflict.")
 ORPHAN_REMAP_PARENT_MISSING = _d("orphan_remap_parent_missing", "Orphan remap parent missing.")
+# A parent handler that REMAP ran on the orphan keys recorded a row error at a position that is not
+# one of those keys. Raised by `resolve_fk_keys`, never with a key or a value in the text.
+ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE = _d(
+    "orphan_remap_row_error_unmappable",
+    "A REMAP orphan key's row error could not be mapped to a child row.",
+    since=UNRELEASED,
+)
+WHEN_GATE_ROW_ERROR_UNMAPPABLE = _d(
+    "when_gate_row_error_unmappable",
+    "A gated handler's row error named a row outside its subset.",
+    since=UNRELEASED,
+)
 OUTPUT_TYPE_CAST_FAILED = _d(
     "output_type_cast_failed",
     "A generated value could not be cast to its output type.",

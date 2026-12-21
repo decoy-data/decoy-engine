@@ -157,6 +157,10 @@ class DateShiftStrategyHandler:
     )
     offer_in_wizard: bool = True
 
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """The Arrow type of every cell `run` writes: text for a text date column (a typed date column is restored from its source)."""
+        return pa.string()
+
     def run(
         self,
         df: pd.DataFrame,

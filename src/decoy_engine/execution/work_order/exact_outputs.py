@@ -30,6 +30,7 @@ import pyarrow as pa
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from decoy_engine.execution._row_errors import FailedCells
     from decoy_engine.execution.work_order.operations import ResolvedOperation
 
 
@@ -108,7 +109,13 @@ def _gatherable(column: pa.ChunkedArray) -> bool:
 class ExactOutputs:
     """Per run. Exact Arrow outputs recorded by handlers, keyed by (table, column)."""
 
-    def __init__(self) -> None:
+    def __init__(self, failed_cells: FailedCells | None = None) -> None:
+        # The run's private exact failed cells, shared with the gated merge and the assembler.
+        if failed_cells is None:  # the pipeline's, handed over once, else a fresh one
+            from decoy_engine.execution._row_errors import take_failed_cells  # late: leaf module
+
+            failed_cells = take_failed_cells()
+        self.failed_cells = failed_cells
         self._outputs: dict[tuple[str, str], Gather | ExactColumn | ProvenType] = {}
         self._written: dict[str, set[str]] = {}
         self._all_written: set[str] = set()
@@ -167,6 +174,20 @@ class ExactOutputs:
         ):
             return
         self._outputs[(table, column)] = ExactColumn(pa.field(column, array.type), array)
+
+    def drop_proof(self, table: str, column: str) -> None:
+        """A cell of `column` failed: a value-bearing proof of it must not reach assembly, even
+        when the frame cell is already missing. The `_read` rule: an eligible proven column keeps
+        its type alone, a gather or any other proof is dropped."""
+        self._read((table, column))
+
+    def set_aside(self, table: str, row: int, column: str, value: Any) -> None:
+        """Keep the exact failed cell of (`table`, `row`, `column`) for quarantine."""
+        self.failed_cells.keep(table, row, column, value)
+
+    def mark_vacated(self, table: str, column: str) -> None:
+        """Record that the drain made failed cells of `column` missing in the live frame."""
+        self.failed_cells.vacated[table].add(column)
 
     def _read(self, key: tuple[str, str]) -> None:
         """Apply one read of `key` to its output: an eligible proven column keeps its type alone,

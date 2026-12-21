@@ -168,6 +168,12 @@ class BucketizeStrategyHandler:
     )
     offer_in_wizard: bool = True
 
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """Text, except a declared-integer `lower` bucket, whose type this does not state."""
+        settings = resolve_bucketize_settings(provider_config_to_dict(provider_config), "")
+        integer = isinstance(settings.width, int) and settings.fmt == "lower"
+        return None if integer and settings.declared_integer_output else pa.string()
+
     def run(
         self,
         df: pd.DataFrame,

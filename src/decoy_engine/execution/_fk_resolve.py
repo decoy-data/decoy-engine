@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_text, names_text
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution._row_errors import RowError, translate_row_errors
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge
 
@@ -93,6 +93,11 @@ def orphan_fk_warning(edge: RelationshipEdge, orphan_count: int) -> QualityWarni
     )
 
 
+def _remap_error_unmappable(_error: RowError) -> ExecutionError:
+    """The refusal for a REMAP row error that names no orphan key (summary text only)."""
+    return ExecutionError(code=reasons.runtime.ORPHAN_REMAP_ROW_ERROR_UNMAPPABLE)
+
+
 def resolve_fk_keys(
     child_keys: list[_KeyTuple | None],
     parent_map: dict[_KeyTuple, _KeyTuple],
@@ -101,6 +106,7 @@ def resolve_fk_keys(
     remap_fn: Callable[[list[_KeyTuple]], list[_KeyTuple]],
     errored_parent_keys: dict[_KeyTuple, str] | None = None,
     remap_sources: list[_KeyTuple | None] | None = None,
+    remap_errors: list[RowError] | None = None,
 ) -> tuple[list[_KeyTuple | None], list[QualityWarning], list[tuple[int, str]]]:
     """Map each child source key to its masked key, applying the orphan policy.
 
@@ -128,6 +134,12 @@ def resolve_fk_keys(
     raw child values REMAP hands the parent's handler. A declared key pair makes a raw child value
     a parent value, so a boolean orphan key reaches a keyed handler as a boolean and not as the
     integer the join folded it to.
+
+    `remap_errors` (default None) is the list `make_remap_fn` filled with the row errors of the
+    parent handler: one per failed key component, at its orphan-key position and on its child
+    column. For a REMAP edge it is rewritten here, in place, to child-row positions through the
+    checked translation, and each failed key stays null. The caller appends it to the child's row
+    errors.
     """
     masked: list[_KeyTuple | None] = [None] * len(child_keys)
     orphan_positions: list[int] = []
@@ -183,6 +195,15 @@ def resolve_fk_keys(
         remapped = remap_fn(sources)
         for pos, val in zip(orphan_positions, remapped, strict=True):
             masked[pos] = val
+        if remap_errors:
+            # Every failed component keeps its own error, now at its child row (the child column
+            # was set where the error was recorded). A tuple with a failed component is never
+            # installed: that child row stays null and its errors remove or fail it.
+            remap_errors[:] = translate_row_errors(
+                remap_errors, orphan_positions, _remap_error_unmappable
+            )
+            for error in remap_errors:
+                masked[error.row_index] = None
         return masked, [], cascade
 
     # PRESERVE and WARN both keep the source key unmasked.

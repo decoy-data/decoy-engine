@@ -293,7 +293,11 @@ def _native_route(
             )
             # A failing chunk reaches the sink without source values: a mixed table's Python columns
             # still hold theirs, so it goes out empty; otherwise each failed cell is nulled.
-            diagnostics = diagnostic_chunk(masked) if mixed else null_failed(masked, format_errors)
+            diagnostics = (
+                diagnostic_chunk(masked)
+                if mixed
+                else null_failed(masked, format_errors, col_seed_by_name, chunk.schema)
+            )
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and
                 # yielding the chunk would leave the raw value in the output. Record the failing

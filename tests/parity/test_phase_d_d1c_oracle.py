@@ -193,7 +193,11 @@ def test_date_shift_row_error_positions_are_the_original_positions() -> None:
     config = operator_config("date_shift", preserve_values=[IN_RANGE, OUT_OF_RANGE])
     got = run_oracle("date_shift", config, column)
     assert [e.row_index for e in got.errors] == [1, 5]
-    assert got.values[1] == "bad-1" and got.values[5] == "bad-2"
+    # The adapter's drain makes each failed cell missing (E6b); its neighbours keep their output.
+    assert got.values[1] is None and got.values[5] is None
+    assert "bad-1" not in got.values and "bad-2" not in got.values
+    assert (got.values[0], got.values[3], got.values[6]) == (IN_RANGE, OUT_OF_RANGE, IN_RANGE)
+    assert got.values[2] is not None and got.values[4] is None
 
 
 @_BOTH

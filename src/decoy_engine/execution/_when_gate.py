@@ -45,7 +45,7 @@ from decoy_engine.execution._exact_int_sources import (
     selected_positions,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
-from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution._row_errors import set_aside_failed, translate_row_errors
 from decoy_engine.execution.work_order.commits import stitch_rows
 from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -78,37 +78,9 @@ if TYPE_CHECKING:
     from decoy_engine.plan._types import ColumnSeed
 
 
-def _remap_gated_row_errors(
-    ctx: StrategyContext,
-    err_start: int,
-    full_positions: Sequence[int],
-) -> None:
-    """Rewrite subset-relative RowError indices to full-table positions.
-
-    BLOCKER B1 (dennis review 2026-07-04): the `when:` gate hands the
-    handler a SUBSET frame (`df.iloc[positions]` / `frame.filter(mask)`), so the
-    handler records ``RowError.row_index`` positional in that subset. The
-    pipeline + quarantine machinery (`_pipeline.py` D8, `quarantine.py` D9)
-    consume ``row_index`` as a FULL-TABLE position. Left unremapped, a gated
-    format/mask error quarantines/deletes the WRONG row and ships the raw
-    source value of the real bad row -- exactly the silent leak this sprint
-    exists to kill.
-
-    Only the errors appended during THIS handler call (indices
-    ``err_start..``) are remapped; ``RowError`` is frozen, so each entry is
-    replaced in place with a copy carrying the full-table index. Preserving
-    the sink's identity is required (the adapter drains it by reference,
-    trap T6). ``full_positions[k]`` is the full-table row position of the
-    k-th gated (mask-True) row, in mask order.
-    """
-    for j in range(err_start, len(ctx.row_errors)):
-        e = ctx.row_errors[j]
-        ctx.row_errors[j] = RowError(
-            column=e.column,
-            row_index=int(full_positions[e.row_index]),
-            trigger=e.trigger,
-            reason=e.reason,
-        )
+def _gated_error_unmappable(strategy: str) -> StrategyError:
+    """The refusal for a row error that names a position outside the gated subset."""
+    return StrategyError(code=reasons.runtime.WHEN_GATE_ROW_ERROR_UNMAPPABLE, strategy=strategy)
 
 
 def _require_closed_grammar(expression: object, strategy: str, column: str | None) -> None:
@@ -553,8 +525,7 @@ def run_with_when_gate(
     sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
-    # A gated write's targets ingest exact (`when_read`) and are never projected, so the merge
-    # below always reads what the handler wrote beside the exact retained values.
+    # A gated write's targets ingest exact (`when_read`) and are never projected.
     sub_df, warnings = handler.run(
         LegacyInput(ctx, table, sub_df, plan, keep_exact=(column, *outputs)).view,
         column,
@@ -563,11 +534,24 @@ def run_with_when_gate(
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
-    # B1: remap subset-relative row-error indices to full-table positions before they leave the
-    # gate: the k-th mask-True row sits at positions[k] and row errors keep row order.
+    # The failed cells of this call leave the subset before the stitch (a retained integer beside
+    # text is what E6 refused), captured at their full-table rows; then the row-error indices go
+    # from subset to full-table positions before they leave the gate.
     if len(ctx.row_errors) > err_start:
-        # `.tolist()` (only on the rare error path) gives a plain Sequence.
-        _remap_gated_row_errors(ctx, err_start, positions.tolist())
+        set_aside_failed(
+            sub_df,
+            ctx.row_errors[err_start:],
+            table=table,
+            store=getattr(ctx, "exact_outputs", None),
+            rows=positions,
+        )
+        # The gate hands the handler a SUBSET, so its indices are subset positions; the pipeline
+        # and quarantine read full-table ones. Rewritten in place (the sink's identity is held).
+        ctx.row_errors[err_start:] = translate_row_errors(
+            ctx.row_errors[err_start:],
+            positions,
+            lambda _error: _gated_error_unmappable(plan.strategy),
+        )
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
     # whole `columns` config). An output the handler did not return is skipped. A returned column

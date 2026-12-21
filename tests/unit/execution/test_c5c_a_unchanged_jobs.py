@@ -10,6 +10,9 @@ The `derived_reads_faker_column` entry was re-pinned again for EXACT-PRODUCED-IN
 `derived` column that yields an integer on some rows and a missing value on others, so it is now a
 nullable `int64` column (rows `2`, `None`, `4`, `3`), not `float64` (`2.0`, `None`, ...). This is the
 contract change recorded in changelog.d/exact-produced-ints-e1.md.
+The `gate_row_error_remap` entry was re-pinned for EXACT-PRODUCED-INTS E6b: the row whose
+`bucketize` failed keeps its row error, and its failed cell `a` is now missing (`None`, not `'bad'`)
+in the direct return. This is item 1 of the E6b compatibility entry. Every other field is unchanged.
 Regenerate only on purpose: `C5C_A_WRITE_GOLDENS=1 pytest <this file>`.
 
 The row values of the four faker/hash scenarios were re-pinned under F13 because job_seed keying
