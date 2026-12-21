@@ -29,7 +29,7 @@ from decoy_engine.config._pipeline import PipelineConfig
 from decoy_engine.execution._pipeline import run_pipeline
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _proof_hero import (
+from proof_manifest.hero import (
     _CSV_IN,
     _INT_TEXT,
     _PROOF_KEY,

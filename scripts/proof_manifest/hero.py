@@ -20,7 +20,7 @@ SAMPLE_ROWS = 5
 _CSV_IN = {"type": "file", "format": "csv", "has_header": True}
 _INT_TEXT = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}}
 
-_PYPROJECT_PATH = Path(__file__).resolve().parent.parent / "pyproject.toml"
+_PYPROJECT_PATH = Path(__file__).resolve().parents[2] / "pyproject.toml"
 
 
 def _released_engine_version() -> str:
