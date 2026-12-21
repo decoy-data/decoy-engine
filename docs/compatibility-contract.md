@@ -2127,6 +2127,17 @@ native-admissible categorical columns. A column with more than 2 GiB of text is 
 `string` arrays. A single surviving value over 2 GiB raises `chunked_schema_mismatch`. Masked values
 do not change, and no determinism golden baseline changed.
 
+**Faker pool picks stay exact (EXACT-PRODUCED-INTS E5, 2026-12-20).** A `faker` pool of
+integers now writes its picks through the shared exact-value boundary. The output type comes from
+the whole pool: a signed pool is `int64`, a pool past the signed range is `uint64`, and a pool or a
+source with a missing value gives the nullable type of that width in every chunk. Before, the picks
+went through a Python list beside the source's missing cells, so pandas read them as `float64` and
+rounded integers above 2**53, and a chunk that picked only small values could differ in type from
+the whole run. A computed integer draw (`random_int_range`) keeps its declared integer type, also
+when every draw is missing. Float `categorical` labels are built with the Arrow type the label kind
+names. Text and float pools are unchanged, and the picked slots do not change. Pre-GA, this is the
+dated entry for these output-type changes. No golden baseline or artifact shape changes.
+
 **Code set failed rows keep their integer (EXACT-PRODUCED-INTS E6, 2026-12-21).** A `code_set`
 row whose lookup fails keeps its original cell until quarantine. The handler now builds the column
 through the shared exact-value entry, so a failed integer beside a null stays an exact `Int64` (or
