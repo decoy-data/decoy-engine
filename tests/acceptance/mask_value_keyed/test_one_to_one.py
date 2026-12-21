@@ -118,8 +118,11 @@ def test_a_nested_one_to_one_rule_places_the_whole_matched_set(
 
 
 def test_a_nested_scale_rule_keeps_the_fixed_draws_when_the_set_is_feasible(tmp_path: Path):
+    """Scale at or above one keeps each value's home slot, so it delivers only when the fixed
+    draws of the whole batch land on distinct pool values: four leaves of three documents do."""
     case = CASES["NC-faker-default"]
-    keys = _nested_keys()
+    first, _ = CASES["U"].keys("text", 2)
+    keys = [*first, first[0]]
     nested = run_case(
         case,
         "whole",
@@ -128,8 +131,8 @@ def test_a_nested_scale_rule_keeps_the_fixed_draws_when_the_set_is_feasible(tmp_
         mutate=_tune(cardinality_mode="scale_source_cardinality", scale=2),
     )
     got = nested_leaf_map(nested.rows, keys, case.targets[0])
-    leaves = sorted(got)
-    assert got == _flat_map("R", leaves, tmp_path / "f")
+    assert len(got) == 4
+    assert got == _flat_map("R", sorted(got), tmp_path / "f")
 
 
 def test_a_nested_scale_rule_below_one_refuses_more_fixed_draws_than_its_target(tmp_path: Path):
