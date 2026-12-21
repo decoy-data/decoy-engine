@@ -24,6 +24,7 @@ from decoy_engine import reasons
 from decoy_engine.generation._budget_ledger import GenerationBudgetExceeded
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
+    cast_choice,
     choice_array,
     computed_draw_spec,
     int_from_index,
@@ -98,7 +99,7 @@ class ComputedDrawStream:
             else:
                 index = pa.array(words % np.uint64(spec.count), type=pa.uint64())
                 arr = pc.take(self._texts, index)  # type: ignore[no-untyped-call, unused-ignore]
-            yield arr if arr.type == spec.output_type else pc.cast(arr, spec.output_type)
+            yield cast_choice(arr, spec.output_type)
 
     def _payload_bytes(self, offset: int, size: int) -> int | None:
         """Exact text bytes of the rows, from the indexes alone; `None` for a numeric draw."""

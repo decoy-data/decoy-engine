@@ -35,6 +35,7 @@ __all__ = [
     "COMPUTED_NAMESPACE_MARKER",
     "ComputedDrawSpec",
     "DrawRefusal",
+    "cast_choice",
     "choice_array",
     "choice_from_index",
     "computed_draw_spec",
@@ -127,20 +128,20 @@ class ComputedDrawSpec:
         return SlotSet.of(choice_array(self.elements, self.output_type))
 
 
+def cast_choice(cells: pa.Array, output_type: pa.DataType) -> pa.Array:
+    """Choice cells at the column's output type: the one cast, with the one failure."""
+    return cells if cells.type == output_type else cells.cast(output_type)
+
+
 def choice_array(elements: Sequence[Any], output_type: pa.DataType) -> pa.Array:
     """The cells a `random_choice` delivers, as one Arrow array of `output_type`.
 
-    The one conversion from elements to output: the generation stream builds its text table with it
-    and the keyed draw's value set is built with it, so both read the same cells. A text output
-    stringifies every element, as the reflected provider does. Any other output keeps the
-    elements in their own type when they fit it, else reads them through their text."""
-    texts = pa.array([str(e) for e in elements], type=pa.string())
-    if output_type == pa.string():
-        return texts
-    try:
-        return pa.array(list(elements), type=output_type)
-    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
-        return texts.cast(output_type)
+    The one conversion from elements to output. Every element becomes text (as the reflected
+    provider str-coerces its result) and the text is cast to the output type with `cast_choice`.
+    The generation stream gathers from the text table and casts its rows with the same
+    `cast_choice`, and the keyed draw's value set is this array, so a cell that cannot be
+    converted fails the same way in both."""
+    return cast_choice(pa.array([str(e) for e in elements], type=pa.string()), output_type)
 
 
 def _object_array(items: Sequence[Any]) -> np.ndarray[Any, Any]:
