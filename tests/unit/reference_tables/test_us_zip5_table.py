@@ -149,3 +149,14 @@ def test_a_key_selects_the_row_at_its_hmac_position_in_id_order() -> None:
     digest = hmac_hex(_KEYED_ACCESS_SALT, "key-1")
     assert digest is not None
     assert table.keyed_row("key-1") == table.row(int(digest[:8], 16) % table.row_count)
+
+
+def test_a_shipped_table_loads_once_per_process() -> None:
+    assert load_table("us_zip5_city_state") is load_table("us_zip5_city_state")
+
+
+def test_distinct_rows_are_deduplicated_before_python() -> None:
+    table = load_table("us_zip5_city_state")
+    pairs = table.distinct_rows("state", "state_name")
+    assert len(pairs) == len(set(pairs)) == 51
+    assert ("TX", "Texas") in pairs
