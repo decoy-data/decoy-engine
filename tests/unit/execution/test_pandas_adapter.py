@@ -175,3 +175,68 @@ class TestParallelismParity:
         assert one.output.column("acct").to_pylist() == four.output.column("acct").to_pylist()
         # The knob actually masked (format-preserving digits, not the source).
         assert one.output.column("acct").to_pylist() != src.column("acct").to_pylist()
+
+
+class TestFailedIntegerCellPublicBoundary:
+    """E6b: the exported adapter keeps an unrepresentable failed cell out of every public result."""
+
+    BIG = 2**53 + 1
+
+    def _run(self, tmp_path: Any, *, single: bool) -> tuple[Any, ExecutionResult]:
+        from tests._code_set_memo import customer_corpus
+        from tests.unit.execution import _c8_iii_c_support as sup
+        from tests.unit.execution import _multi_table_support as mt
+
+        col = {
+            "name": "code",
+            "strategy": "code_set",
+            "provider_config": {
+                "code_set": "two_chapters",
+                "chapter_preserve": True,
+                "corpus_source": customer_corpus(tmp_path, ["101", "102"], ["A", "A"]),
+                "mode": "mask",
+            },
+        }
+        table = pa.table({"code": pa.array([101, self.BIG, None], pa.int64())})
+        cfg, sources = mt.build_job(tmp_path, {"t": ([col], table)})
+        plan, graph, _ns, registry = sup.compile_job(cfg)
+        adapter = PandasExecutionAdapter()
+        kw = {"registry": registry, "relationship_graph": graph, "namespace_registry": _NS}
+        if single:
+            return adapter, adapter.run_single(plan, sources["t"], **kw)
+        return adapter, adapter.run(plan, sources, **kw)
+
+    @pytest.mark.parametrize("single", [False, True])
+    def test_public_result_holds_a_placeholder_and_metadata_only(
+        self, tmp_path: Any, single: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import dataclasses
+        import pickle
+        import struct
+        import warnings
+
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            adapter, result = self._run(tmp_path, single=single)
+        assert result.outputs["t"].column("code").to_pylist() == ["102", None, None]
+        [rec] = result.row_errors
+        assert [f.name for f in dataclasses.fields(rec)] == [
+            "table",
+            "column",
+            "row_index",
+            "trigger",
+            "reason",
+        ]
+        assert (rec.table, rec.column, rec.row_index, rec.trigger) == ("t", "code", 1, "mask_error")
+        blob = pickle.dumps(result)
+        assert str(self.BIG).encode() not in blob
+        assert struct.pack("<q", self.BIG) not in blob
+        assert str(self.BIG) not in repr(result) + repr(vars(adapter))
+        assert str(self.BIG) not in caplog.text + "".join(str(w.message) for w in seen)
+
+    def test_a_reused_adapter_starts_with_no_state_from_the_last_run(self, tmp_path: Any) -> None:
+        adapter, first = self._run(tmp_path, single=False)
+        assert first.row_errors
+        assert not [
+            k for k, v in vars(adapter).items() if "cell" in k.lower() or "fail" in k.lower()
+        ]

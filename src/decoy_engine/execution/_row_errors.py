@@ -22,7 +22,11 @@ manifests and logs.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import pyarrow as pa
 
 
 @dataclass(frozen=True)
@@ -88,3 +92,30 @@ def drain_row_errors(sink: list[RowError], *, table: str) -> tuple[RowErrorRecor
     )
     sink.clear()
     return records
+
+
+@dataclass
+class TableCells:
+    """STUB"""
+
+    recorded: dict[str, set[int]] = field(default_factory=dict)
+    cells: dict[int, dict[str, pa.Array]] = field(default_factory=dict)
+
+
+class FailedCells:
+    """STUB"""
+
+    def table(self, name: str) -> TableCells:
+        return TableCells()
+
+    def note(self, records: Iterable[RowErrorRecord]) -> None:
+        return None
+
+    def remap(self, table: str, new_of_old: Mapping[int, int]) -> None:
+        return None
+
+    def release(self, table: str) -> None:
+        return None
+
+    def overlay(self, table: str, row: int) -> dict[str, Any]:
+        return {}

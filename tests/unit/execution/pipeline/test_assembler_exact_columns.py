@@ -115,3 +115,98 @@ def test_a_frame_no_single_column_explains_names_no_column() -> None:
         )
     assert exc.value.code == "masked_output_not_convertible"
     assert exc.value.column is None
+
+
+class TestRecordedFailedCells:
+    """E6b: the assembler sets aside recorded cells that alone stop a column converting."""
+
+    BIG = 2**53 + 1
+
+    def _source(self) -> pa.Table:
+        return pa.table({"code": pa.array([101, self.BIG, None], pa.int64())})
+
+    def _frame(self, cells: list[object]) -> pd.DataFrame:
+        return pd.DataFrame({"code": pd.Series(cells, dtype=object)})
+
+    def _run(self, cells: list[object], recorded: set[int] | None, **kw: object) -> tuple:  # type: ignore[type-arg]
+        from decoy_engine.execution._row_errors import TableCells
+
+        view = TableCells(recorded={"code": recorded} if recorded else {})
+        out = table_from_pandas_keeping_source_types(
+            self._frame(cells),
+            kw.pop("source", self._source()),
+            set(),
+            failed_cells=view,
+            **kw,  # type: ignore[arg-type]
+        )
+        return out, view
+
+    def test_a_recorded_cell_is_captured_exactly_and_survivors_are_strings(self) -> None:
+        out, view = self._run(["102", self.BIG, None], {1})
+        assert out.schema.field("code").type == pa.string()
+        assert out.column("code").to_pylist() == ["102", None, None]
+        assert view.cells[1]["code"].type == pa.int64()
+        assert view.cells[1]["code"].to_pylist() == [self.BIG]
+
+    def test_no_recorded_position_keeps_the_coded_refusal(self) -> None:
+        with pytest.raises(ExecutionError) as exc:
+            self._run(["102", self.BIG, None], None)
+        assert exc.value.code == "masked_output_not_convertible"
+        assert exc.value.column == "code"
+
+    def test_an_unrecorded_conflict_still_refuses_and_captures_nothing(self) -> None:
+        from decoy_engine.execution._row_errors import TableCells
+
+        view = TableCells(recorded={"code": {0}})
+        with pytest.raises(ExecutionError) as exc:
+            table_from_pandas_keeping_source_types(
+                self._frame(["102", self.BIG, "103"]), self._source(), set(), failed_cells=view
+            )
+        assert exc.value.code == "masked_output_not_convertible"
+        assert view.cells == {}
+
+    def test_a_column_that_converts_is_untouched_and_captures_nothing(self) -> None:
+        from decoy_engine.execution._row_errors import TableCells
+
+        cells = ["102", "103", None]
+        view = TableCells(recorded={"code": {1}})
+        with_view = table_from_pandas_keeping_source_types(
+            self._frame(cells), self._source(), set(), failed_cells=view
+        )
+        plain = table_from_pandas_keeping_source_types(self._frame(cells), self._source(), set())
+        assert with_view.equals(plain)
+        assert with_view.schema.equals(plain.schema, check_metadata=True)
+        assert view.cells == {}
+
+    def test_positions_are_positional_not_index_labels(self) -> None:
+        index = pd.Index([1, 0, 2])
+        source = pa.Table.from_pandas(
+            pd.DataFrame({"code": pd.array([101, self.BIG, None], dtype="Int64")}, index=index),
+            preserve_index=True,
+        )
+        out, view = self._run(["102", self.BIG, None], {1}, source=source, kept_index=index)
+        assert view.cells[1]["code"].to_pylist() == [self.BIG]
+        assert 0 not in view.cells
+        assert out.column("code").to_pylist()[0] == "102"
+
+    def test_a_value_beyond_uint64_is_refused_without_its_text(self) -> None:
+        with pytest.raises(ExecutionError) as exc:
+            self._run(["102", 2**64 + 424242, None], {1})
+        assert exc.value.code == "masked_output_not_convertible"
+        assert "424242" not in str(exc.value)
+        assert exc.value.__cause__ is None
+
+    def test_every_non_null_cell_set_aside_gives_arrow_null(self) -> None:
+        out, view = self._run([self.BIG, None, None], {0})
+        assert out.schema.field("code").type == pa.null()
+        assert view.cells[0]["code"].to_pylist() == [self.BIG]
+
+    def test_a_non_failed_column_is_never_inspected(self) -> None:
+        from decoy_engine.execution._row_errors import TableCells
+
+        source = pa.table({"code": [1, 2, 3], "other": ["a", "b", "c"]})
+        frame = pd.DataFrame({"code": ["x", self.BIG, None], "other": ["p", "q", "r"]})
+        view = TableCells(recorded={"other": {1}})
+        with pytest.raises(ExecutionError) as exc:
+            table_from_pandas_keeping_source_types(frame, source, set(), failed_cells=view)
+        assert exc.value.column == "code"

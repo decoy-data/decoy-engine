@@ -132,6 +132,7 @@ def compute_quarantine(
     quarantine_config: dict[str, Any],
     *,
     row_errors: tuple[RowErrorRecord, ...] = (),
+    failed_cells: Any = None,
 ) -> tuple[dict[str, pa.Table], list[dict[str, Any]], dict[str, int], int]:
     """Pure compute+filter core of quarantine (S2 sequential-path extraction).
 
@@ -222,6 +223,7 @@ def apply_quarantine(
     quarantine_config: dict[str, Any],
     *,
     row_errors: tuple[RowErrorRecord, ...] = (),
+    failed_cells: Any = None,
     file_access: FileAccess | None = None,
     publish: Callable[[Callable[[], None]], None] | None = None,
 ) -> tuple[dict[str, pa.Table], QuarantineSummary]:

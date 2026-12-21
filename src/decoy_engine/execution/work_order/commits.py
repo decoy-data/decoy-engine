@@ -37,6 +37,8 @@ def stitch_rows(
     *,
     table: str = "",
     strategy: str = "",
+    failed: Any = None,
+    recorded: Any = (),
 ) -> pa.ChunkedArray | None:
     """Write a handler's `produced` values for the gated rows into `df[column]` by position.
 

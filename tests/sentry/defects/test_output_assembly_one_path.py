@@ -233,3 +233,94 @@ def test_at11_scan_accepts_the_store_call_and_sees_an_alias_and_a_module_attribu
     assert _exact_sites(aliased) == [("run", False)]
     attr = "def run(f, s):\n    return mod.table_from_pandas_keeping_source_types(f, s, set())\n"
     assert _exact_sites(attr) == [("run", False)]
+
+
+# EXACT-PRODUCED-INTS E6b: a call that takes exact columns also takes a table-scoped failed-cell
+# view, so a recorded cell that cannot share its column reaches quarantine from every such route.
+
+
+def _view_sites(source: str) -> list[tuple[str, bool]]:
+    """(enclosing function, passes `failed_cells=<x>.table(...)`) per store-reading assembler call."""
+    tree = ast.parse(source)
+    aliases = _aliases(tree)
+    found: list[tuple[str, bool]] = []
+
+    def view(call: ast.Call) -> bool:
+        for kw in call.keywords:
+            v = kw.value
+            if kw.arg == "failed_cells":
+                return (
+                    isinstance(v, ast.Call)
+                    and isinstance(v.func, ast.Attribute)
+                    and v.func.attr == "table"
+                )
+        return False
+
+    def walk(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = (
+                child.name
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                else function
+            )
+            if isinstance(child, ast.Call):
+                f = child.func
+                is_assembler = (isinstance(f, ast.Name) and f.id in aliases) or (
+                    isinstance(f, ast.Attribute) and f.attr in aliases
+                )
+                if is_assembler and any(
+                    kw.arg == "arrow_columns"
+                    and isinstance(kw.value, ast.Call)
+                    and isinstance(kw.value.func, ast.Attribute)
+                    and kw.value.func.attr == "take_arrow_columns"
+                    for kw in child.keywords
+                ):
+                    found.append((function, view(child)))
+            walk(child, inner)
+
+    walk(tree, "<module>")
+    return found
+
+
+def test_at11_every_store_reading_assembler_call_passes_a_table_scoped_failed_cell_view() -> None:
+    bad: list[tuple[str, str]] = []
+    seen = 0
+    for path in sorted(EXECUTION.rglob("*.py")):
+        rel = "execution/" + path.relative_to(EXECUTION).as_posix()
+        for function, ok in _view_sites(path.read_text(encoding="utf-8")):
+            seen += 1
+            if not ok:
+                bad.append((rel, function))
+    assert seen >= 2, "the scan found no store-reading assembler call: it is blind"
+    assert not bad, f"an assembler call without failed_cells=<cells>.table(...): {sorted(bad)}"
+
+
+_STORE_CALL = (
+    "def run(f, s, exact, cells):\n"
+    "    return table_from_pandas_keeping_source_types(\n"
+    '        f, s, set(), arrow_columns=exact.take_arrow_columns("t", s){tail}\n'
+    "    )\n"
+)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "",
+        ", failed_cells=None",
+        ", failed_cells={}",
+        ", failed_cells=cells",
+        ', failed_cells=cells.other("t")',
+    ],
+    ids=["missing", "none", "dict", "bare_name", "wrong_method"],
+)
+def test_at11_view_scan_refuses_a_missing_or_unscoped_view(tail: str) -> None:
+    assert _view_sites(_STORE_CALL.format(tail=tail)) == [("run", False)]
+
+
+def test_at11_view_scan_accepts_a_table_view_and_ignores_calls_without_the_store() -> None:
+    assert _view_sites(_STORE_CALL.format(tail=', failed_cells=cells.table("t")')) == [
+        ("run", True)
+    ]
+    plain = "def run(f, s):\n    return table_from_pandas_keeping_source_types(f, s, set())\n"
+    assert _view_sites(plain) == []

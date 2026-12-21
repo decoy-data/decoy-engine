@@ -164,3 +164,48 @@ class TestComputeQuarantineCore:
         assert entries[0]["_quarantine_reason"] == "not numeric"
         # No file written: this is the pure core, not apply_quarantine.
         assert list(tmp_path.iterdir()) == []
+
+
+class TestFailedCellOverlay:
+    """E6b: a quarantined row's entry carries the exact failed cell of each captured column."""
+
+    BIG = 2**53 + 1
+
+    def _fixture(self):  # type: ignore[no-untyped-def]
+        from decoy_engine.execution._row_errors import FailedCells
+
+        outputs = {
+            "t": pa.table({"code": ["102", None, None], "other": ["x", "y", "z"]}),
+            "u": pa.table({"code": ["a", "b", "c"]}),
+        }
+        errs = (
+            RowErrorRecord(table="t", column="code", row_index=1, trigger="mask_error", reason="r"),
+        )
+        fc = FailedCells()
+        fc.table("t").cells = {1: {"code": pa.array([self.BIG], pa.int64())}}
+        fc.table("u").cells = {1: {"code": pa.array([99], pa.int64())}}
+        cfg = {"enabled": True, "output_path": "unused", "triggers": ["mask_error"]}
+        return outputs, errs, fc, cfg
+
+    def test_overlays_only_the_matching_table_row_and_column(self) -> None:
+        outputs, errs, fc, cfg = self._fixture()
+        filtered, entries, counts, total = compute_quarantine(
+            outputs, None, cfg, row_errors=errs, failed_cells=fc
+        )
+        assert total == 1 and counts == {"mask_error": 1}
+        assert entries[0]["code"] == self.BIG
+        assert entries[0]["other"] == "y"
+        assert filtered["t"].column("code").to_pylist() == ["102", None]
+        assert filtered["u"].num_rows == 3
+
+    def test_without_failed_cells_the_entry_is_the_output_row(self) -> None:
+        outputs, errs, _fc, cfg = self._fixture()
+        _, entries, _, _ = compute_quarantine(outputs, None, cfg, row_errors=errs)
+        assert entries[0]["code"] is None
+
+    def test_the_written_json_holds_the_exact_integer(self, tmp_path: Path) -> None:
+        outputs, errs, fc, cfg = self._fixture()
+        cfg["output_path"] = str(tmp_path / "q.jsonl")
+        apply_quarantine(outputs, None, cfg, row_errors=errs, failed_cells=fc)
+        text = (tmp_path / "q.jsonl").read_text()
+        assert f'"code": {self.BIG}' in text

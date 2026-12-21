@@ -7,7 +7,7 @@ classified before any numeric conversion, with one compiled pass (`infer_dtype`)
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 import numpy as np
@@ -291,3 +291,10 @@ def column_array(series: pd.Series) -> np.ndarray | pd.api.extensions.ExtensionA
     if isinstance(series.dtype, np.dtype):
         return series.to_numpy()
     return series.array
+
+
+def set_aside_cells(
+    values: pd.Series, positions: Collection[int]
+) -> tuple[pd.Series, dict[int, pa.Array]]:
+    """STUB"""
+    return values, {}

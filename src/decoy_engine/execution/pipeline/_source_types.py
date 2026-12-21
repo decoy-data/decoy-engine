@@ -17,6 +17,7 @@ from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
+from decoy_engine.execution._row_errors import TableCells
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ProvenType
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.exact_values import inexact_object_cells, typed_cells
@@ -259,6 +260,7 @@ def table_from_pandas_keeping_source_types(
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
     legacy_columns: Collection[str] = (),
+    failed_cells: TableCells | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 

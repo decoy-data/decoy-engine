@@ -140,6 +140,10 @@ def remap_row_errors(records: Any, kept: Mapping[str, list[int]]) -> tuple[Any, 
     return tuple(out)
 
 
+def remap_failed_cells(cells: Any, kept: Mapping[str, list[int]]) -> None:
+    """STUB"""
+
+
 def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
     """Declared integer columns per table.
 
