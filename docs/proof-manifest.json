@@ -2,7 +2,7 @@
   "engine_version": "0.28.18",
   "generated_at": "2026-06-14",
   "surface": {
-    "mask": 24,
+    "mask": 25,
     "generate": 16,
     "providers": 36
   },
@@ -257,6 +257,36 @@
     ]
   },
   "capabilities": [
+    {
+      "id": "mask.nested",
+      "kind": "mask",
+      "title": "JSON documents",
+      "column": "profile",
+      "config_yaml": "tables:\n- name: t\n  columns:\n  - name: profile\n    strategy: nested\n    provider: person_first_name\n    provider_config:\n      target: $.name\n      strategy: faker",
+      "input": [
+        {
+          "profile": "{\"name\": \"Maria Lopez\", \"note\": \"kept\"}"
+        },
+        {
+          "profile": "{\"name\": \"James Carter\", \"note\": \"kept\"}"
+        },
+        {
+          "profile": "{\"name\": \"Maria Lopez\", \"note\": \"kept\"}"
+        }
+      ],
+      "output": [
+        {
+          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+        },
+        {
+          "profile": "{\"name\": \"Gabriel\", \"note\": \"kept\"}"
+        },
+        {
+          "profile": "{\"name\": \"Andrea\", \"note\": \"kept\"}"
+        }
+      ],
+      "invariant": "The selected field of each JSON document is replaced by a synthetic value, and every other field is written back exactly as it was."
+    },
     {
       "id": "mask.fpe",
       "kind": "mask",

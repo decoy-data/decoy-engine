@@ -67,8 +67,9 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_categorical.py::keyed_categorical_picks#1",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive_index(ctx.mask_key, plan.namespace, _canonicalize_source(value), "
-            "pool_size=len(categories))  # weighted path uses pool_size=_WEIGHTED_CDF_RES"
+            "derive_index(key=ctx.mask_key, namespace=resolved scope, faker_key_bytes(value), "
+            "pool_size=len(categories))  # weighted: pool_size=_WEIGHTED_CDF_RES, then a bisect "
+            "over the CDF; the scope is the written or bound namespace, else mask.categorical"
         ),
         api_operation="determinism.derive_index -> index in [0, pool_size)",
         call_shape="categories[derive_index(...)]  # per value; weighted: bisect over CDF",
@@ -79,8 +80,11 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         config_fingerprint_source="namespace_registry(namespace)+categories+weights",
         provider_version=_V6,
         notes=(
-            "Deterministic mode. Both routes call keyed_categorical_picks: the full-frame handler "
-            "and the out-of-core adapter (execution/out_of_core/_mask_group_b.py::categorical_array)."
+            "The only mode of a masking categorical rule. The key is faker_key_bytes of the typed "
+            "value, so an integer, a float and a text of the same digits are three keys. Both "
+            "routes call keyed_categorical_picks: the full-frame handler and the out-of-core "
+            "adapter (execution/out_of_core/_mask_group_b.py::categorical_array). "
+            "mask.categorical_nondeterministic is not reachable from a supported rule."
         ),
         mirror_call_sites=("execution/_strategies/_categorical.py::keyed_categorical_picks#2",),
     ),
@@ -190,18 +194,35 @@ MASK_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="transforms/code_set.py::_pick_from_seq",
         entropy_root="mask_key",
         seed_derivation=(
-            "derive_index(hmac_key=derive(mask_key, namespace or 'code_set', _KEYED_SALT), "
-            "namespace, source, pool_size=hole_candidate_count)"
+            "mask: int(hmac_hex(derive(mask_key, namespace or 'code_set', _KEYED_SALT), "
+            "source_text)[:8], 16) % hole_candidate_count; "
+            "gen: derive_index(mask_key, namespace, faker_key_bytes(value, surrogatepass), "
+            "pool_size=corpus size, or the chapter's candidates when chapter_preserve)"
         ),
-        api_operation="determinism.derive_index over the code-set hole candidates",
-        call_shape="per value (mask) or per row_index (gen-mode) modular index",
+        api_operation=(
+            "mask: HMAC-SHA256 hex digest reduced modulo the hole candidates; "
+            "gen: determinism.derive_index over the corpus"
+        ),
+        call_shape=(
+            "per distinct source value: seq[hole_resolve(index, position)]['code']  "
+            "# mask keys on the text of the value, gen on its typed bytes"
+        ),
         consumes_variable_draws=False,
         identity="source_value",
         null_draw_behavior="null rows emit null; no index draw",
         partitionable=True,
-        config_fingerprint_source="namespace_registry(namespace)+code_set_id",
+        config_fingerprint_source=(
+            "namespace_registry(namespace)+code_set_id+corpus+mode+chapter_preserve"
+        ),
         provider_version=_V6,
-        notes="Gen-mode keys on row_index instead of source value; both are per-row.",
+        notes=(
+            "Both modes key on the source value and never on a row. Mask mode picks from the "
+            "corpus minus the input's own code. Gen mode (MASK-VALUE-KEYED S4) keys on the full "
+            "mask key and the typed value bytes, so integer 7 and the text '7' are two keys; a "
+            "column with few distinct values gives few distinct codes. The gen draw is "
+            "transforms/code_set.py::_pick_gen."
+        ),
+        mirror_call_sites=("transforms/code_set.py::_pick_gen",),
     ),
     DrawSite(
         draw_site_id="mask.joint_mask_keyed_row",
@@ -384,23 +405,38 @@ MASK_FORMULA_DRAW_SITE = DrawSite(
     call_site="transforms/formula.py::FormulaStrategy.apply",
     entropy_root="mask_key",
     seed_derivation=(
-        'digest_r = DeriveContext.for_column(mask_key, "formula/" + identity)'
-        '.derive_source("formula/" + identity, r.to_bytes(8, "big")); '
-        'rng.seed(int.from_bytes(digest_r, "big"))'
+        "seed_of[k] = int.from_bytes(DeriveContext.for_column(root, namespace)"
+        ".derive_sources(namespace, keys)[i], 'big') for each distinct key "
+        "k = faker_key_bytes(cell, surrogatepass); rng.seed(seed_of[k])  "
+        "# root = the 32-byte mask key (a longer one is reduced by HMAC-SHA256); "
+        "namespace = the written or bound scope, else mask.formula"
     ),
-    api_operation="random.Random reseeded per row, exposed as randint/choice/random/gauss in the scope",
-    call_shape="per non-null row: rng.seed(row_seed(r)); safe_eval(expr, make_mask_globals(rng), {'value': v})",
+    api_operation=(
+        "random.Random reseeded before each populated cell from its value's seed, exposed as "
+        "randint/choice/random/gauss in the scope"
+    ),
+    call_shape=(
+        "per non-null cell: rng.seed(seed_of[key(cell)]); "
+        "safe_eval(expr, make_mask_globals(rng), {'value': v})  # one seed per distinct value"
+    ),
     consumes_variable_draws=True,
-    identity="row_index",
-    null_draw_behavior="null cells are skipped and derive nothing; every non-null row reseeds, whether or not its branch draws",
+    identity="source_value",
+    null_draw_behavior=(
+        "null cells skip evaluation and derive nothing; a formula that names no draw function "
+        "derives no seed and needs no key"
+    ),
     partitionable=True,
-    config_fingerprint_source="none (the formula text is not part of the seed)",
-    provider_version=f"{_V6}; formula per-row keyed seed (2026-12-03)",
+    config_fingerprint_source=(
+        "namespace_registry(namespace), else mask.formula; the formula text drives evaluation "
+        "and is not part of the seed"
+    ),
+    provider_version=f"{_V6}; formula value-keyed seed (S5, 2026-12-20)",
     notes=(
         "Only a formula that names randint, choice, random or gauss draws, and only that case is "
-        "keyed. r is the global row number (the leaf position for a nested child). The identity "
-        "is the (table, column) identity of the outer column. Replaced one Random per column "
-        "seeded from sha256(column|formula); output changed once pre-GA with "
-        "SEED_PROTOCOL_VERSION unchanged (see the compatibility contract)."
+        "keyed. The seed depends on the key, the scope and the value, never on a row, a table, a "
+        "column or a nested rule index; row_numbers only locate an evaluation error. A nested "
+        "child keys on its leaf value the same way. Replaced the per-row seed derived from the "
+        "row number (2026-12-20); output changed once pre-GA with SEED_PROTOCOL_VERSION unchanged "
+        "(see the compatibility contract)."
     ),
 )

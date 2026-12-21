@@ -12,6 +12,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from decoy_engine.execution.native._determinism_protocol import (
+    DRAW_SITES,
+    MASK_STRATEGY_TO_SITE,
+    DrawSite,
+)
 from decoy_engine.execution.native._dispatch import (
     NativeRouteEvidence,
     NodeRouteRecord,
@@ -24,7 +29,10 @@ from decoy_engine.execution.native._operator_config_rejections import (
 )
 
 __all__ = [
+    "DRAW_SITES",
+    "MASK_STRATEGY_TO_SITE",
     "MAX_NATIVE_THREADS",
+    "DrawSite",
     "FpeChecksumContext",
     "NativeRouteEvidence",
     "NodeRouteRecord",

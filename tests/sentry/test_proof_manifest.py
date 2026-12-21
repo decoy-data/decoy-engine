@@ -88,7 +88,7 @@ def test_generator_build_has_required_top_level_keys(manifest):
 
 def test_surface_counts_match_capability_matrix(manifest):
     surface = manifest["surface"]
-    # Mask count excludes the internal `nested` wrapper, matching the matrix.
+    # Mask count is the matrix's count.
     # SP-08 (2026-06-28): added joint_mask + geo_generalize -> 13 + 2 = 15.
     # SP-09b (2026-06-28): added code_set -> 15 + 1 = 16.
     # SP-10 (2026-06-28): added derived -> 16 + 1 = 17.
@@ -97,7 +97,8 @@ def test_surface_counts_match_capability_matrix(manifest):
     # SP-10c (2026-06-29): added grouped_series, windowed_date, group_key -> 19 + 3 = 22.
     # HC-3b (2026-07-17): added top_code (age 90+ generalization) -> 22 + 1 = 23.
     # B-6 (2026-10-26): added tokenize (keyed vault substitution) -> 23 + 1 = 24.
-    assert surface["mask"] == 24
+    # MASK-VALUE-KEYED S6 (2026-12-21): nested is a user-set strategy -> 24 + 1 = 25.
+    assert surface["mask"] == 25
     # SP-10 remediation (2026-06-28): derived wired into generate path -> 7 + 1 = 8.
     # SP-10b (2026-06-28): derived_aggregate wired into generate path -> 8 + 1 = 9.
     # SP-10c (2026-06-29): grouped_series, windowed_date, group_key -> 9 + 3 = 12.

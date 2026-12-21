@@ -43,6 +43,7 @@ from decoy_engine.contracts.value_keyed import (
     is_own_scope_default,
     is_value_keyed_faker,
     relationship_namespace_bindings,
+    written_namespace_is_claim,
 )
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.profile._types import Profile, Relationship
@@ -322,14 +323,14 @@ def build_namespace_registry(
                 continue
             # R6 reshape (S5): the deterministic-vs-random axis is a first-class
             # `deterministic: bool` per-column field; a value-keyed faker (also
-            # `allow_collisions`) shares the namespace requirement. A faker that writes a
-            # namespace joins the conflict check whatever its flags, so a block or relationship
-            # binding never silently replaces it.
+            # `allow_collisions`) shares the namespace requirement. A column whose strategy
+            # treats a written namespace as a claim (faker, nested) joins the conflict check
+            # whatever its flags, so a block or relationship binding never silently replaces it.
             needs_ns = bool(col_entry.get("deterministic", False)) or is_value_keyed_faker(
                 col_entry
             )
             if not needs_ns and not (
-                col_entry.get("strategy") == "faker" and col_entry.get("namespace")
+                written_namespace_is_claim(col_entry) and col_entry.get("namespace") is not None
             ):
                 continue
             col_name = col_entry.get("name", "?")
@@ -385,12 +386,13 @@ def seed_namespace(
     A value-keyed faker column that writes its own `<table>.<column>` text holds a default, so it
     takes what the registry resolved for it (a namespaces block, a relationship or a profile
     binding) and keeps the text when nothing else binds it (`None` from the registry, never a
-    falsy test, so a returned binding is always used). Every other column keeps what it wrote, so a
-    hash or format-preserving column seeds from its own entry. A free function: the registry is a
+    falsy test, so a returned binding is always used). A nested column does the same, written or not:
+    its children inherit the scope. Every other column keeps what it wrote, so a hash or
+    format-preserving column seeds from its own entry. A free function: the registry is a
     decorated dataclass, whose method bodies mutmut does not mutate.
     """
     written: str | None = col_entry.get("namespace")
-    if is_own_scope_default(table, col_entry):
+    if is_own_scope_default(table, col_entry) or written_namespace_is_claim(col_entry):
         bound = registry.for_column(table, (col_entry["name"],))
         return written if bound is None else bound
     return written

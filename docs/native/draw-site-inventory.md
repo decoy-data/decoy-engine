@@ -129,11 +129,14 @@ catalogued for totality/audit, not a native draw. Wiring the full per-value
 V1 follow-up.
 
 ### mask.categorical_deterministic
-`execution/_strategies/_categorical.py:211`. Uniform path:
-`derive_index(mask_key, namespace, _canonicalize_source(value), pool_size=len(categories))`.
-Weighted path: `derive_index(..., pool_size=_WEIGHTED_CDF_RES)` then a bisect over
-the CDF. Mirror: the out-of-core categorical kernel
-(`execution/out_of_core/_mask_group_b.py:336`).
+`execution/_strategies/_categorical.py::keyed_categorical_picks`. The only mode of a masking
+categorical rule. Uniform path:
+`derive_index(mask_key, namespace, faker_key_bytes(value), pool_size=len(categories))`, then
+`categories[index]`. Weighted path: `derive_index(..., pool_size=_WEIGHTED_CDF_RES)` then a bisect
+over the CDF. The key is the typed value, so an integer, a float and a text of the same digits are
+three keys, and the scope is the written or bound namespace, else `mask.categorical`. Mirror: the
+out-of-core categorical kernel (`execution/out_of_core/_mask_group_b.py::categorical_array`)
+calls the same function.
 
 ### mask.fpe
 `transforms/fpe.py:349`. NIST SP 800-38G FF1 (AES-256, Algorithms 5/6; Task 5.2,
@@ -174,10 +177,16 @@ ordinal. The chunked and resident native route (`execution/native/_categorical_e
 and reproduces the oracle byte for byte.
 
 ### mask.code_set
-`transforms/code_set.py:592`.
-`derive_index(hmac_key=derive(mask_key, namespace, _KEYED_SALT), namespace, source, pool_size=hole_candidate_count)`.
-Mask mode keys on the source value; generation mode keys on the row index. Both
-are per-row and partitionable.
+`transforms/code_set.py::_pick_from_seq` (mask mode) and `transforms/code_set.py::_pick_gen`
+(gen mode). Both modes key on the source value and never on a row.
+
+- Mask: `int(hmac_hex(derive(mask_key, namespace or 'code_set', _KEYED_SALT), source_text)[:8], 16)
+  % hole_candidate_count`, resolved against the corpus minus the input's own code.
+- Gen: `derive_index(mask_key, namespace, faker_key_bytes(value, surrogatepass), pool_size)` over
+  the corpus, or over the source chapter's candidates with `chapter_preserve`. Integer 7 and the
+  text `'7'` are two keys, and a column with few distinct values gives few distinct codes.
+
+Both are per distinct value and partitionable.
 
 ### mask.joint_mask_keyed_row
 `reference_tables/_types.py:87`. `keyed_row` selects a row at
@@ -192,20 +201,29 @@ version only: the modular index shifts if `row_count` changes.
 `HMAC-SHA256(mask_key, matched_text)`. The span text keys the shift.
 
 ### mask.faker
-`execution/_strategies/_faker.py:131`. The masking `faker` strategy, deterministic
-selection. The value-visible draw is the pool SELECTION: `PoolSampler.sample` runs a
-per-row `derive_index(mask_key, namespace, canonical(source), pool.size)` over a provider
-value pool. The selection re-keys onto `mask_key`; the pool BUILD stays on `job_seed` (see
-`gen.pool_build_faker`). Non-deterministic `reuse` is a separate site,
-`mask.faker_nondeterministic`. Non-deterministic `unique`, `match_source_cardinality` and
-`scale_source_cardinality` still draw whole-column from `np.random.default_rng` off
-`job_seed` through `PoolSampler` (`gen.pool_nondeterministic`) and are not partitionable.
+`execution/_strategies/_faker.py::FakerStrategyHandler.run`. The masking `faker` strategy with a
+pool provider. Every cardinality mode is keyed on the source value under the mask key, and
+`deterministic: false` is refused. The value-visible draw is the pool SELECTION. Each distinct
+source value gets a home slot `derive_index(mask_key, namespace, faker_key_bytes(source),
+pool.size)` through `derive_pool_indices`.
+
+- `reuse` delivers the home slot.
+- `unique` and `match_source_cardinality` place the whole distinct set one to one with
+  `place_one_to_one`, in the order `derive(mask_key, 'faker/one-to-one-order', key bytes)`, and
+  refuse with `uniqueness_impossible` when the pool holds fewer distinct values than sources.
+- `scale_source_cardinality` keeps the home slots and checks the whole set first.
+
+The pool BUILD is `gen.pool_build_faker_keyed`, derived from the mask key. The site is
+partitionable for `reuse` only: the three set-level modes read the whole distinct set, so a route
+that splits the column must see all of it, and the out-of-core route declines `unique` and
+`match_source_cardinality`. The non-deterministic selection, `mask.faker_nondeterministic`, is
+not reachable from a supported rule.
 
 ### mask.faker_computed_value
 `execution/_strategies/_faker_positional.py::computed_mask_draw`. The masking `faker`
 strategy, deterministic mode, on `random_int_range` and `random_choice`. These providers
 have no pool: the value is a pure function of its key. Row value is
-`derive_index(mask_key, selection_namespace + '/computed:' + provider, canonical(source),
+`derive_index(mask_key, selection_namespace + '/computed:' + provider, faker_key_bytes(source),
 pool_size=count)`, mapped to `lo + index * step` or `elements[index]`. A null source
 re-emits null and consumes no derivation. Partitionable by source value.
 
@@ -217,7 +235,7 @@ value. A null row keeps its row number. Partitionable by global row number.
 
 ### mask.faker_computed_uuid_value
 Same function, deterministic mode on `uuid`. Takes 16 bytes of
-`derive(mask_key, selection_namespace + '/computed:uuid', canonical(source))` and sets the
+`derive(mask_key, selection_namespace + '/computed:uuid', faker_key_bytes(source))` and sets the
 RFC 9562 version 4 and variant bits. Equal sources give equal uuids under one mask key.
 Partitionable by source value.
 
@@ -446,11 +464,15 @@ The datetime branch lives in `generation/statistical/_datetime_draw.py::sample_d
 
 ### mask.formula
 `transforms/formula.py::FormulaStrategy.apply`. One `random.Random` reseeded before every
-non-null row: `rng.seed(int.from_bytes(derive(mask_key, "formula/" + identity, r.to_bytes(8, "big")), "big"))`,
-exposed into the eval scope as `randint`/`choice`/`random`/`gauss`. `r` is the global row
-number and `identity` is the `<len>:<table>/<len>:<column>` identity of the outer column. Only
-a formula that names a draw function is keyed; one that does not reads no key. A nested child
-keys on its JSON leaf position. Partitionable (`entropy_root = mask_key`).
+populated cell from that cell's value: `seed = int.from_bytes(DeriveContext.for_column(root,
+namespace).derive_sources(namespace, keys)[i], "big")` for each distinct key
+`faker_key_bytes(cell, surrogatepass)`, then `rng.seed(seed)`. The generator is exposed into the
+eval scope as `randint`/`choice`/`random`/`gauss`. `root` is the 32-byte mask key (a longer one is
+reduced by HMAC-SHA256) and `namespace` is the written or bound scope, else `mask.formula`. The
+seed depends on the key, the scope and the value only: not on a row, a table, a column or a nested
+rule index. Null cells skip evaluation and derive nothing. Only a formula that names a draw
+function is keyed; one that does not reads no key, and its row numbers only locate an error. A
+nested child keys on its leaf value the same way. Partitionable (`entropy_root = mask_key`).
 
 ---
 
@@ -682,7 +704,7 @@ from `DRAW_SITES`.
 | gen.categorical_unique            | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
 | gen.reference_unique              | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
 | gen.unique_pair                   | python_mt19937      | no            | seed_protocol_v7 (GenDeriveContext); CPython Mersenne Twister |
-| mask.formula                      | per_row_reseed      | yes           | seed_protocol_v7; formula per-row keyed seed (2026-12-03) |
+| mask.formula                      | per_row_reseed      | yes           | seed_protocol_v7; formula value-keyed seed (S5, 2026-12-20) |
 | gen.identifier_deterministic      | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | gen.pool_deterministic            | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.bucket_perturb               | source_keyed_hmac   | yes           | seed_protocol_v7 |

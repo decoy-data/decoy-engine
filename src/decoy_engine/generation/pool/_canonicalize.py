@@ -43,6 +43,7 @@ import unicodedata2
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.fk_tokens import epoch_nanoseconds
 from decoy_engine.internal.key_domain import KeyDomain, key_domain
 
@@ -77,9 +78,20 @@ def _encode_int(n: int) -> bytes:
 
 
 def _text_bytes(text: str, surrogatepass: bool) -> bytes:
-    """The NFC UTF-8 bytes of a text key; the one place a text key is encoded."""
+    """The NFC UTF-8 bytes of a text key; the one place a text key is encoded.
+
+    Strict UTF-8 stays: a lone surrogate raises `UnreadableCellError` (`runtime/cell_unreadable`),
+    whose text is fixed, instead of a `UnicodeEncodeError` that holds the character."""
     normalized: str = unicodedata2.normalize("NFC", text)
-    return normalized.encode("utf-8", "surrogatepass" if surrogatepass else "strict")
+    encoded: bytes | None
+    try:
+        encoded = normalized.encode("utf-8", "surrogatepass" if surrogatepass else "strict")
+    except UnicodeEncodeError:
+        encoded = None
+    if encoded is None:
+        # Raised outside the handler: the encode error names the character, so it is not chained.
+        raise UnreadableCellError
+    return encoded
 
 
 def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:

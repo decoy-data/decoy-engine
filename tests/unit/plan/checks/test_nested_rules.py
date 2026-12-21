@@ -190,6 +190,28 @@ class TestRuleKeysAreAClosedSet:
         run_config_only_checks(_config({"rules": [_rule("$.b", "hash", namespace="customer")]}))
 
 
+class TestSingleFormNamespace:
+    """The single form holds its written child namespace to the same rule as a rule's."""
+
+    @staticmethod
+    def _single(**extra: Any) -> dict[str, Any]:
+        return {"target": "$.a", "strategy": "redact", **extra}
+
+    @pytest.mark.parametrize("value", [None, "", "  ", 5, ["ns"], {}])
+    def test_a_namespace_that_is_not_a_non_blank_string_is_refused(
+        self, value: Any, simple_profile: Profile
+    ) -> None:
+        config = _config(self._single(namespace=value))
+        for error in _refused(config, simple_profile):
+            assert error.code == "nested_rule_namespace_invalid"
+            assert error.path == f"{COL}.provider_config.namespace"
+            assert_summary_text(error)
+
+    def test_an_absent_or_string_namespace_passes(self) -> None:
+        run_config_only_checks(_config(self._single()))
+        run_config_only_checks(_config(self._single(namespace="customer")))
+
+
 class TestFakerRuleProvider:
     def test_a_faker_rule_without_a_provider_anywhere_is_refused(
         self, simple_profile: Profile

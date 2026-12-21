@@ -20,22 +20,38 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
         call_site="execution/_strategies/_faker.py::FakerStrategyHandler.run#2",
         entropy_root="mask_key",
         seed_derivation=(
-            "PoolSampler.sample(..., seed=ctx.mask_key) -> per-row "
-            "derive_index(mask_key, namespace, canonical(source), pool.size)  # deterministic mode"
+            "home slot = derive_index(mask_key, namespace, faker_key_bytes(source), pool.size) "
+            "per distinct source (derive_pool_indices); reuse and scale keep it; unique and "
+            "match_source_cardinality place the distinct set one to one with place_one_to_one, "
+            "in the order derive(mask_key, 'faker/one-to-one-order', key bytes); scale first "
+            "checks the whole set of fixed draws"
         ),
-        api_operation="PoolSampler.sample (derive_index, deterministic selection)",
-        call_shape="pool_values[derive_index(mask_key, namespace, canonical(source), pool.size)]",
+        api_operation=(
+            "determinism.derive_index_batch -> home slot; place_one_to_one for the one-to-one "
+            "modes; PoolSampler.sample"
+        ),
+        call_shape=(
+            "pool_values[slot]  # one slot per distinct source value; reuse: its home slot; "
+            "unique and match: a one-to-one placement over the distinct set; scale: its home "
+            "slot, refused with uniqueness_impossible when the set misses its target"
+        ),
         consumes_variable_draws=False,
         identity="source_value",
         null_draw_behavior="null source rows re-emit null and consume no index",
         partitionable=True,
-        config_fingerprint_source="namespace_registry(namespace)+provider+pool build config",
+        config_fingerprint_source=(
+            "namespace_registry(namespace)+provider+pool build config+cardinality_mode+scale"
+        ),
         provider_version=_V6,
         notes=(
-            "The masking 'faker' strategy, deterministic selection: the draw is the pool SELECTION "
-            "(gen.pool_deterministic); the pool BUILD is gen.pool_build_faker_keyed, from the mask key. "
-            "Non-deterministic reuse is mask.faker_nondeterministic; its other modes are "
-            "whole-column numpy draws. Native (2.3): derive_index_batch per chunk."
+            "The masking 'faker' strategy, the only mode of a value-replacing pool provider: "
+            "deterministic false is refused. The draw is the pool SELECTION; the pool BUILD is "
+            "gen.pool_build_faker_keyed, from the mask key. Reuse keys on the typed "
+            "faker_key_bytes. Partitionable for reuse only: unique, match_source_cardinality "
+            "and scale_source_cardinality read the whole distinct set, so a route that splits "
+            "the column must see all of it (the out-of-core route declines unique and match). "
+            "Computed providers are mask.faker_computed_value and its siblings; the "
+            "position-keyed lanes are not reachable from a supported rule."
         ),
         mirror_call_sites=("generation/pool/_sampler.py::PoolSampler.sample#2",),
     ),
