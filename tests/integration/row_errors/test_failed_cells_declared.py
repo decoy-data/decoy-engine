@@ -70,3 +70,37 @@ class TestDeclaredRenderingMovesFailedCells:
         assert result.outputs["people"].column("id").to_pylist() == ["r1", "r3"]
         [entry] = jsonl(tmp_path / "q.jsonl")
         assert entry["id"] == "r2" and entry["code"] == BIG
+
+    def test_the_sequential_route_moves_the_cell_with_its_surviving_row(
+        self, tmp_path: Path
+    ) -> None:
+        from tests.acceptance._f06_support import column, run, write_csv
+        from tests.acceptance.test_f06_route_parity import _fk_cfg, _fk_sources, _runtime
+
+        cfg = _fk_cfg(tmp_path, endpoints=False, policy="quarantine")
+        write_csv(  # the profile reads this file; the run reads the table below
+            tmp_path / "chi.csv", ["cid", "pid", "start", "code"], [["1", "1", "2026-02-01", "101"]]
+        )
+        pc = {
+            "code_set": "two_chapters",
+            "chapter_preserve": True,
+            "corpus_source": f"customer:{int_corpus(tmp_path)}",
+            "mode": "mask",
+        }
+        cfg["tables"][1]["columns"].append(column("code", "code_set", provider_config=pc))
+        cfg["quarantine"] = {
+            "enabled": True,
+            "output_path": str(tmp_path / "q.jsonl"),
+            "triggers": ["mask_error"],
+        }
+        sources = _fk_sources()
+        # Row 1 ("nope") leaves at declared rendering, so the failed cell of row 2 moves to row 1.
+        code = pa.array([101, 101, BIG, 101, None], pa.int64())
+        sources["child"] = sources["child"].append_column("code", code)
+        result = run(
+            cfg, sources, execution_mode="sequential", quarantine_runtime=_runtime(tmp_path / "q")
+        )
+        assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
+        assert result.outputs["child"].column("cid").to_pylist() == ["v", "y", "z"]
+        [entry] = jsonl(tmp_path / "q.jsonl")
+        assert entry["cid"] == "x" and entry["code"] == BIG
