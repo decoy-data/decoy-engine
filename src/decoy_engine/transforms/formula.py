@@ -2,10 +2,9 @@ import ast
 import hashlib
 import hmac
 import random
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
@@ -57,36 +56,16 @@ def value_seeds(
         raise
 
 
-def _categorical_result(
-    column: pd.Series, values: list[Any], evaluate: Callable[[Any], Any]
-) -> pd.Series | None:
-    """The one-to-one mapping of a categorical column, as `Categorical.map` makes it.
+def _holds_exactly(mapped: pd.Series, results: Sequence[Any]) -> bool:
+    """True when the categories of a categorical result keep every integer the formula returned.
 
-    `values` are the row results, already evaluated once per physical row. Each category takes
-    the result of its first row (an unused category is evaluated once, as the parent did). The
-    column stays categorical, with the same codes and category order, when the mapped categories
-    are distinct and none is missing; otherwise None and the caller builds from the rows.
-    """
-    cat = column.array
-    codes = np.asarray(cat.codes)
-    mapped: list[Any] = [None] * len(cat.categories)
-    seen = np.zeros(len(mapped), dtype=bool)
-    for code, value in zip(codes.tolist(), values, strict=True):
-        if code >= 0 and not seen[code]:
-            seen[code] = True
-            mapped[code] = value
-    for code in np.flatnonzero(~seen):
-        mapped[code] = evaluate(cat.categories[code])
-    if any(is_null_cell(v) for v in mapped):
-        return None
-    try:
-        categories = pd.Index(mapped)
-        if not categories.is_unique:
-            return None
-    except TypeError:
-        return None
-    out = pd.Categorical.from_codes(codes, categories=categories, ordered=cat.ordered)
-    return pd.Series(out, index=column.index, name=column.name)
+    pandas infers the new categories from the results, so an int beside a float rounds in a
+    float index. Only a result that is a plain int (not a bool) can be hurt that way."""
+    exact = {r for r in results if type(r) is int}
+    if not exact:
+        return True
+    categories = mapped.cat.categories
+    return categories.dtype.kind != "f" and exact <= set(categories.tolist())
 
 
 def _digest_ints(
@@ -227,16 +206,28 @@ class FormulaStrategy:
                     and pd.api.types.is_integer_dtype(column.dtype)
                 )
                 return column.astype(object) if widened else column.copy()
+            if cell_seeds is None and isinstance(column.dtype, pd.CategoricalDtype):
+                # The parent's own mapping, unchanged: it keeps the category dtype, the boxing of
+                # an unused category and the order. Its results are recorded so a rounded integer
+                # can be told apart; then the column is built from the rows instead.
+                results: list[Any] = []
+
+                def mapped_cell(v: Any) -> Any:
+                    out = run_cell(len(results), v)
+                    results.append(out)
+                    return out
+
+                mapped = column.apply(mapped_cell)
+                if isinstance(mapped.dtype, pd.CategoricalDtype) and _holds_exactly(
+                    mapped, results
+                ):
+                    return mapped
             produced = CellColumn()
             values: list[Any] = []
             for position, cell in enumerate(cells):
                 value = run_cell(position, cell)
                 values.append(value)
                 produced.append(value)
-            if cell_seeds is None and isinstance(column.dtype, pd.CategoricalDtype):
-                mapped = _categorical_result(column, values, lambda v: run_cell(0, v))
-                if mapped is not None:
-                    return mapped
             built = produced.series()
             if (
                 cell_seeds is not None
