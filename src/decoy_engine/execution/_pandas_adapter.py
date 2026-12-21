@@ -291,7 +291,9 @@ class PandasExecutionAdapter:
                         rec.row_index
                     ] = rec.trigger
 
-        # DE-03: fail-closed output projection (a generate-kind table is exempt).
+        # DE-03: fail-closed output projection before the point of no return. A
+        # generate-kind table rides through `frames` as an echoed source, declared
+        # by its generate config not the mask plan, so it is exempt.
         warnings.extend(
             enforce_frames_projection(
                 frames, plan, unconfigured_column_policy, generate_output_tables, transform_outputs
@@ -571,8 +573,11 @@ class PandasExecutionAdapter:
                 child_frame[c] = fk_nullable_int_array(safe_ints, table=node.table, column=c)
             else:
                 child_frame[c] = values
-        # One cascaded RowError per child row whose parent key row-errored; its cell is already
-        # None, so a quarantine wiring bug can never publish the raw key.
+        # S2: emit one cascaded RowError per child row whose key was excluded
+        # from the parent map (parent key row-errored). The masked cell is
+        # already None (set above), so even a downstream bug in quarantine
+        # wiring can never durably publish the raw key. Extracted to
+        # _orphan.py to keep this module under the LOC cap.
         ctx.row_errors.extend(cascade_row_errors(cascade, child_cols[0]))
         return warnings
 
