@@ -57,7 +57,12 @@ from decoy_engine.execution._fk_resolve import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
-from decoy_engine.execution._row_errors import FailedCells, RowErrorRecord, drain_row_errors
+from decoy_engine.execution._row_errors import (
+    FailedCells,
+    ResidentSources,
+    RowErrorRecord,
+    drain_row_errors,
+)
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -98,6 +103,7 @@ class PandasExecutionAdapter:
     """Concrete pandas-backed execution adapter."""
 
     adapter_name: str = "pandas"
+    collects_failed_cells = True  # `run_resident` hands its `run` the run's FailedCells
     adapter_version: str = pd.__version__
 
     def __init__(self, *, fpe_chunk_count: int = 4) -> None:
@@ -179,48 +185,8 @@ class PandasExecutionAdapter:
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
         `apply_degenerate_faker_pin`."""
-        return self._run_into(
-            FailedCells(),
-            plan,
-            sources,
-            registry=registry,
-            pool_cache=pool_cache,
-            relationship_graph=relationship_graph,
-            namespace_registry=namespace_registry,
-            unconfigured_column_policy=unconfigured_column_policy,
-            generate_output_tables=generate_output_tables,
-            transform_outputs=transform_outputs,
-            key_provider=key_provider,
-            row_offset=row_offset,
-            code_set_records=code_set_records,
-            pin_degenerate_faker=pin_degenerate_faker,
-            token_vault_writer=token_vault_writer,
-            lossless_plan=lossless_plan,
-        )
-
-    _run_entry = run  # `run_resident` tells this method from a replaced one by this identity
-
-    def _run_into(
-        self,
-        failed: FailedCells,
-        plan: Plan,
-        sources: Mapping[str, pa.Table],
-        *,
-        registry: ProviderRegistry,
-        pool_cache: PoolCache | None = None,
-        relationship_graph: RelationshipGraph,
-        namespace_registry: NamespaceRegistry,
-        unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
-        generate_output_tables: frozenset[str] = frozenset(),
-        transform_outputs: Mapping[str, frozenset[str]] | None = None,
-        key_provider: KeyProvider | None = None,
-        row_offset: int = 0,
-        code_set_records: Mapping[tuple[str, str], object] | None = None,
-        pin_degenerate_faker: bool = False,
-        token_vault_writer: TokenVaultWriter | None = None,
-        lossless_plan: Plan | None = None,
-    ) -> ExecutionResult:
-        """`run`, collecting the exact cells of any failed row into `failed` (kept off the result)."""
+        # The run's private failed cells ride in on the sources of a full-frame caller.
+        failed = sources.failed if isinstance(sources, ResidentSources) else FailedCells()
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)

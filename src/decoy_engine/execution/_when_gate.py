@@ -84,21 +84,12 @@ def _remap_gated_row_errors(
 ) -> None:
     """Rewrite subset-relative RowError indices to full-table positions.
 
-    BLOCKER B1 (dennis review 2026-07-04): the `when:` gate hands the
-    handler a SUBSET frame (`df.iloc[positions]` / `frame.filter(mask)`), so the
-    handler records ``RowError.row_index`` positional in that subset. The
-    pipeline + quarantine machinery (`_pipeline.py` D8, `quarantine.py` D9)
-    consume ``row_index`` as a FULL-TABLE position. Left unremapped, a gated
-    format/mask error quarantines/deletes the WRONG row and ships the raw
-    source value of the real bad row -- exactly the silent leak this sprint
-    exists to kill.
-
-    Only the errors appended during THIS handler call (indices
-    ``err_start..``) are remapped; ``RowError`` is frozen, so each entry is
-    replaced in place with a copy carrying the full-table index. Preserving
-    the sink's identity is required (the adapter drains it by reference,
-    trap T6). ``full_positions[k]`` is the full-table row position of the
-    k-th gated (mask-True) row, in mask order.
+    The gate hands the handler a SUBSET frame, so it records ``RowError.row_index`` positional in
+    that subset, while the pipeline and quarantine read it as a FULL-TABLE position. Unremapped, a
+    gated error quarantines the WRONG row and ships the raw value of the real bad one. Only errors
+    appended during THIS handler call (``err_start..``) are remapped, in place (the sink's identity
+    is what handlers hold, trap T6); ``full_positions[k]`` is the full-table position of the k-th
+    gated row, in mask order.
     """
     for j in range(err_start, len(ctx.row_errors)):
         e = ctx.row_errors[j]
@@ -552,8 +543,7 @@ def run_with_when_gate(
     sub_df = df.iloc[positions].copy()
     sub_rows = sub_df.index
     err_start = len(ctx.row_errors)
-    # A gated write's targets ingest exact (`when_read`) and are never projected, so the merge
-    # below always reads what the handler wrote beside the exact retained values.
+    # A gated write's targets ingest exact (`when_read`) and are never projected.
     sub_df, warnings = handler.run(
         LegacyInput(ctx, table, sub_df, plan, keep_exact=(column, *outputs)).view,
         column,
@@ -562,9 +552,8 @@ def run_with_when_gate(
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
-    # B1: remap subset-relative row-error indices to full-table positions before they leave the
-    # gate: the k-th mask-True row sits at positions[k] and row errors keep row order.
-    # The subset positions this call recorded as failed, by column, before the remap below.
+    # Row-error indices go from subset to full-table positions before they leave the gate; the
+    # subset positions are kept first, by column, for the gated merge below.
     recorded: dict[str, set[int]] = {}
     if len(ctx.row_errors) > err_start:
         for err in ctx.row_errors[err_start:]:

@@ -139,12 +139,23 @@ class FailedCells:
         return {column: array[0].as_py() for column, array in cells.items()} if cells else {}
 
 
-def run_resident(adapter: Any, failed: FailedCells, plan: Any, sources: Any, **kwargs: Any) -> Any:
+class ResidentSources(dict[str, Any]):
+    """`sources` that also carry the run's `FailedCells` into the stock pandas `run`.
+
+    It adds no parameter to `run`, no state to the adapter and nothing to its result."""
+
+    def __init__(self, sources: Mapping[str, Any], failed: FailedCells) -> None:
+        super().__init__(sources)
+        self.failed = failed
+
+
+def run_resident(
+    adapter: Any, failed: FailedCells, plan: Any, sources: Mapping[str, Any], **kwargs: Any
+) -> Any:
     """`adapter.run(plan, sources, **kwargs)`, with the stock pandas run filling `failed`.
 
-    An adapter that is not the stock run (a custom class, a replaced method, a test double) is
-    called through its own `run`, and `failed` stays empty."""
-    entry = getattr(type(adapter), "_run_entry", None)
-    if entry is not None and getattr(adapter.run, "__func__", None) is entry:
-        return adapter._run_into(failed, plan, sources, **kwargs)
+    An adapter that does not collect (a custom class, a test double) gets the plain `sources`,
+    and `failed` stays empty."""
+    if getattr(type(adapter), "collects_failed_cells", False):
+        sources = ResidentSources(sources, failed)
     return adapter.run(plan, sources, **kwargs)

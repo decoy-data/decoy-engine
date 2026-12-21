@@ -188,7 +188,7 @@ def compute_quarantine(
             col: col_pylist[col][item.row_index] for col in tbl.schema.names
         }
         if failed_cells is not None:  # a cell the column could not hold takes its exact value
-            row_data.update(failed_cells.overlay(item.table, item.row_index))
+            row_data |= failed_cells.overlay(item.table, item.row_index)
         row_data["_quarantine_trigger"] = item.trigger
         row_data["_quarantine_reason"] = item.reason
         row_data["_source_table"] = item.table

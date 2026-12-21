@@ -294,7 +294,7 @@ def _set_aside_recorded(
             raise _masked_output_not_convertible(str(name)) from None
         part = part.copy(deep=False)
         part.isetitem(position, kept)
-        staged.update({(row, str(name)): array for row, array in cells.items()})
+        staged |= {(row, str(name)): array for row, array in cells.items()}
     return part, staged
 
 
