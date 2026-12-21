@@ -51,6 +51,14 @@ def test_a_narrow_numpy_pool_widens_to_int64(narrow: type[np.integer[Any]]) -> N
     assert beside_null.dtype == pd.Int64Dtype() and _cells(beside_null) == [9, None]
 
 
+def test_a_byte_swapped_uint64_pool_stays_uint64() -> None:
+    pool = np.array([U_BIG, 7], dtype=np.dtype(np.uint64).newbyteorder("S"))
+    plain = pool_picks(pool, _take([0, 1]))
+    assert plain.dtype == np.uint64 and plain.tolist() == [U_BIG, 7]
+    beside_null = pool_picks(pool, _take([0, 1]), np.array([False, True]))
+    assert beside_null.dtype == pd.UInt64Dtype() and _cells(beside_null) == [U_BIG, None]
+
+
 def test_the_domain_comes_from_the_whole_pool_not_from_the_picks() -> None:
     pool = _pool([7, U_BIG])
     only_small = pool_picks(pool, _take([0, 0]))

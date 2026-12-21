@@ -64,7 +64,8 @@ def pool_picks(
 def _wide(dtype: np.dtype[Any]) -> np.dtype[Any]:
     """The 64-bit domain of a pool's integers: a narrow NumPy width (a provider's `int16` cell)
     widens, so the column is `int64` unless the pool needs `uint64`."""
-    return np.dtype(np.uint64) if dtype == np.uint64 else np.dtype(np.int64)
+    unsigned_64 = dtype.kind == "u" and dtype.itemsize == 8  # any byte order
+    return np.dtype(np.uint64) if unsigned_64 else np.dtype(np.int64)
 
 
 def _plain_picks(
