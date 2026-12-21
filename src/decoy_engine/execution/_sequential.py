@@ -516,6 +516,7 @@ def run_sequential(
                         kept_index=kept_index,
                         legacy_columns=ctx.legacy_int_columns.get(table, ()),
                         vacated_columns=exact.failed_cells.vacated[table],
+                        vacated_nodes=nodes_by_table.get(table, ()),
                     ),
                     faker_pin,
                 )

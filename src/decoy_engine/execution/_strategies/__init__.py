@@ -225,6 +225,18 @@ def output_declaration(
     return OutputDeclaration(string_width=width)
 
 
+def output_arrow_type(
+    strategy: str | None, provider_config: Sequence[tuple[str, Any]], source_type: Any
+) -> Any:
+    """The Arrow type a handler declares for the cells it writes, or None when it declares none.
+
+    The reader of the optional `output_arrow_type` member: the output assembler repairs a column
+    whose every cell failed to mask with it, so the column keeps the type of a populated one."""
+    handler = SCALAR_HANDLERS.get(strategy) if strategy is not None else None
+    declare = getattr(handler, "output_arrow_type", None)
+    return declare(provider_config, source_type) if callable(declare) else None
+
+
 __all__ = [
     "SCALAR_HANDLERS",
     "BucketPerturbStrategyHandler",
@@ -259,6 +271,7 @@ __all__ = [
     "TruncateHandler",
     "WindowedDateStrategyHandler",
     "finalize_gated_text",
+    "output_arrow_type",
     "output_declaration",
     "redact_label",
     "redact_output_type",

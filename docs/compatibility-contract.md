@@ -2164,9 +2164,12 @@ set, the `RowError` and `RowErrorRecord` shapes and the golden baselines do not 
    failed cell now passes. The mask error still removes the row or fails the job.
 3. Vacating a NumPy integer or bool column gives nullable pandas storage. The physical Arrow type
    stays the same, but the pandas metadata of a published Parquet file can change (`int64` to
-   `Int64`, `bool` to `boolean`) and a pandas reader sees that dtype on the surviving rows. An
-   object column whose only non-null cells failed can infer an Arrow `null` field, as any
-   all-missing column does; a date column keeps its source type.
+   `Int64`, `bool` to `boolean`) and a pandas reader sees that dtype on the surviving rows. A
+   column whose every cell failed keeps the type its strategy gives a populated column: text for
+   `code_set`, `bucket_perturb`, text `date_shift` and a text `bucketize` (an integer source
+   included), and the source type for a typed date. A strategy that declares no output type, and
+   any unrelated all-missing column, keeps the Arrow type the conversion gives it (`null` for an
+   all-null object column), as before.
 4. A `derived` column with `null_propagation: sentinel` or `default` can raise
    `derived_evaluation_failed` on a newly missing operand, so the job fails before quarantine where
    it used to quarantine the row. The default `explicit_null` propagates null. A
