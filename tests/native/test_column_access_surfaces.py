@@ -297,11 +297,9 @@ _PINNED_RUN_CALLS = frozenset(
 
 
 def test_g4_adapter_run_call_inventory_is_pinned() -> None:
-    """Pins every call the adapter's run body (`_run_into`) makes, as G3 pins the dispatcher, so a
-    new frame-setup helper (whatever its name) fails here until it is declared. The public `run`
-    only forwards to that body."""
-    assert _call_names(PandasExecutionAdapter._run_into) == _PINNED_RUN_CALLS
-    assert _call_names(PandasExecutionAdapter.run) == {"self._run_into", "frozenset"}  # defaults
+    """Pins every call `PandasExecutionAdapter.run` makes, as G3 pins the dispatcher, so a new
+    frame-setup helper (whatever its name) fails here until it is declared."""
+    assert _call_names(PandasExecutionAdapter.run) == _PINNED_RUN_CALLS
 
 
 # ---------------------------------------------------------------------------

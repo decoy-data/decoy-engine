@@ -90,17 +90,15 @@ def run_resident(
 ) -> Any:
     """The pipeline's resident mask run: `adapter.run(plan, sources, **kwargs)`, filling `failed`.
 
-    The stock `run` (the one a subclass inherits, `NativeOffPandasAdapter` included) is a thin
-    call of `_run_into`, so the pipeline calls `_run_into` directly and the exact failed cells
-    reach quarantine; a subclass that overrides only `_run_into` is honored by that dynamic
-    call. An adapter whose `run` is replaced (a custom class, a test double) is called through
-    its own `run` with the public arguments only, so it gets no store and its quarantine record
-    shows null for a failed cell."""
-    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
-
-    if type(adapter).run is PandasExecutionAdapter.run:
-        return adapter._run_into(plan, sources, failed, **kwargs)
-    return adapter.run(plan, sources, **kwargs)
+    A pandas adapter takes `failed` through `_run_into`, which hands it to the `run` it calls, so
+    a subclass that overrides `run` (and forwards to `super().run`) or only `_run_into` still
+    shares the store and the exact failed cells reach quarantine. An adapter with no `_run_into`
+    (a test double, a custom class) is called through its own `run` with the public arguments
+    only: it gets no store, and its quarantine record shows null for a failed cell."""
+    run_into = getattr(adapter, "_run_into", None)
+    if run_into is None:
+        return adapter.run(plan, sources, **kwargs)
+    return run_into(plan, sources, failed, **kwargs)
 
 
 __all__ = [

@@ -111,10 +111,10 @@ class ExactOutputs:
 
     def __init__(self, failed_cells: FailedCells | None = None) -> None:
         # The run's private exact failed cells, shared with the gated merge and the assembler.
-        if failed_cells is None:
-            from decoy_engine.execution._row_errors import FailedCells  # late: keeps this a leaf
+        if failed_cells is None:  # the pipeline's, handed over once, else a fresh one
+            from decoy_engine.execution._row_errors import take_failed_cells  # late: leaf module
 
-            failed_cells = FailedCells()
+            failed_cells = take_failed_cells()
         self.failed_cells = failed_cells
         self._outputs: dict[tuple[str, str], Gather | ExactColumn | ProvenType] = {}
         self._written: dict[str, set[str]] = {}

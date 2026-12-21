@@ -100,7 +100,7 @@ def test_run_keeps_the_public_signature_of_main() -> None:
     assert names == _MAIN_RUN_PARAMETERS
 
 
-# -- the resident entry: a replaced `run` is safe, an overridden `_run_into` shares the store ----
+# -- the resident entry: a `run` override that forwards, or an overridden `_run_into`, share the store ----
 
 
 def _covered_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Table], Path]:
@@ -119,7 +119,7 @@ def _quarantined(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
-def test_a_forwarding_run_override_completes_without_the_failed_integer(
+def test_a_forwarding_run_override_shares_the_store_and_returns_no_failed_integer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Forwarding(PandasExecutionAdapter):
@@ -131,7 +131,7 @@ def test_a_forwarding_run_override_completes_without_the_failed_integer(
     result = run_pipeline(cfg, sources, engine_version="0.1.0", execution_mode="full_frame")
     assert result.outputs["t"].column("code").to_pylist() == ["102", None]
     assert holds_no_trace_of(table_bytes(result.outputs["t"]), BIG)
-    assert _quarantined(qpath)[0]["code"] is None  # the custom adapter has no store: null
+    assert _quarantined(qpath)[0]["code"] == BIG  # the forwarded `run` shares the resident store
 
 
 def test_a_run_that_declares_failed_cells_gets_no_special_path(
@@ -148,7 +148,7 @@ def test_a_run_that_declares_failed_cells_gets_no_special_path(
     _with_adapter(monkeypatch, Declares())
     run_pipeline(cfg, sources, engine_version="0.1.0", execution_mode="full_frame")
     assert seen == [None]
-    assert _quarantined(qpath)[0]["code"] is None
+    assert _quarantined(qpath)[0]["code"] == BIG
 
 
 def test_a_subclass_overriding_only_the_private_body_receives_the_resident_store(

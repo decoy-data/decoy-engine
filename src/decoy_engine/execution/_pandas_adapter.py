@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pyarrow as pa
@@ -57,7 +57,12 @@ from decoy_engine.execution._fk_resolve import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
-from decoy_engine.execution._row_errors import FailedCells, RowErrorRecord, drain_row_errors
+from decoy_engine.execution._row_errors import (
+    FailedCells,
+    RowErrorRecord,
+    drain_row_errors,
+    resident_failed_cells,
+)
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -152,6 +157,18 @@ class PandasExecutionAdapter:
             key_provider=key_provider,
         )
 
+    def _run_into(
+        self, plan: Plan, sources: Mapping[str, pa.Table], failed_cells: FailedCells, **kwargs: Any
+    ) -> ExecutionResult:
+        """The pipeline's resident entry: `run` with `failed_cells` as the run's failed-cell store.
+
+        The store reaches the run through the one-shot hand-off of `resident_failed_cells`, not a
+        parameter, so `run` keeps the public signature and a subclass that overrides `run` and
+        forwards to `super().run` still shares the store. The pipeline calls this through
+        `run_resident`; a subclass may override it and forward."""
+        with resident_failed_cells(failed_cells):
+            return self.run(plan, sources, **kwargs)
+
     def run(
         self,
         plan: Plan,
@@ -173,56 +190,16 @@ class PandasExecutionAdapter:
     ) -> ExecutionResult:
         """Mask every table in `sources`; inputs must already be transformed (a Plan has none).
 
-        A cell a handler could not mask is made missing where its row error drains
-        (`drain_row_errors`), so no returned table holds it. The exact cell is kept only by the
-        pipeline's own entry (`_run_into`), for the quarantine record."""
-        return self._run_into(
-            plan,
-            sources,
-            None,
-            registry=registry,
-            pool_cache=pool_cache,
-            relationship_graph=relationship_graph,
-            namespace_registry=namespace_registry,
-            unconfigured_column_policy=unconfigured_column_policy,
-            generate_output_tables=generate_output_tables,
-            transform_outputs=transform_outputs,
-            key_provider=key_provider,
-            row_offset=row_offset,
-            code_set_records=code_set_records,
-            pin_degenerate_faker=pin_degenerate_faker,
-            token_vault_writer=token_vault_writer,
-            lossless_plan=lossless_plan,
-        )
-
-    def _run_into(
-        self,
-        plan: Plan,
-        sources: Mapping[str, pa.Table],
-        failed_cells: FailedCells | None,
-        *,
-        registry: ProviderRegistry,
-        pool_cache: PoolCache | None = None,
-        relationship_graph: RelationshipGraph,
-        namespace_registry: NamespaceRegistry,
-        unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
-        generate_output_tables: frozenset[str] = frozenset(),
-        transform_outputs: Mapping[str, frozenset[str]] | None = None,
-        key_provider: KeyProvider | None = None,
-        row_offset: int = 0,
-        code_set_records: Mapping[tuple[str, str], object] | None = None,
-        pin_degenerate_faker: bool = False,
-        token_vault_writer: TokenVaultWriter | None = None,
-        lossless_plan: Plan | None = None,
-    ) -> ExecutionResult:
-        """The body of `run`, filling `failed_cells` (the pipeline's store, or a fresh one).
-
         `lossless_plan` is the FULL table plan when `plan` is a column-trimmed half (the mixed
         route's Python half): the exact-integer set comes from it, so a column only a dropped
         node reads (a native node's `when:`) is converted as the whole-oracle run converts it.
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
-        `apply_degenerate_faker_pin`."""
+        `apply_degenerate_faker_pin`.
+
+        A cell a handler could not mask is made missing where its row error drains
+        (`drain_row_errors`), so no returned table holds it; the exact cell is kept only for the
+        pipeline's own entry (`_run_into`), for the quarantine record."""
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)
@@ -251,7 +228,7 @@ class PandasExecutionAdapter:
             group_anchor_snapshots |= take_source_snapshots(order, group_anchor_cols, t, frame)
 
         cache = pool_cache if pool_cache is not None else PoolCache()
-        exact = ExactOutputs(failed_cells)
+        exact = ExactOutputs()
         ctx = StrategyContext(
             registry=registry,
             pool_cache=cache,

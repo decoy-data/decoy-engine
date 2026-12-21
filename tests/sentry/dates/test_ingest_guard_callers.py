@@ -19,7 +19,7 @@ SRC = Path(__file__).parents[3] / "src" / "decoy_engine"
 
 EXPECTED: dict[str, set[tuple[str, str]]] = {
     "run_chunk_ingest_guards": {
-        ("execution/_pandas_adapter.py", "_run_into"),
+        ("execution/_pandas_adapter.py", "run"),
         ("execution/_sequential.py", "run_sequential"),
         ("execution/native/_chunked_entry.py", "_guard"),
     },

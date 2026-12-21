@@ -23,7 +23,9 @@ manifests and logs.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -345,3 +347,27 @@ class FailedCells:
             if position >= 0:
                 out[column] = _at_field_type(value, schema.field(position).type)
         return out
+
+
+_PENDING: ContextVar[FailedCells | None] = ContextVar("decoy_pending_failed_cells", default=None)
+
+
+@contextmanager
+def resident_failed_cells(store: FailedCells) -> Iterator[None]:
+    """Hand `store` to the one `ExactOutputs` the next resident run builds (`take_failed_cells`)."""
+    token = _PENDING.set(store)
+    try:
+        yield
+    finally:
+        _PENDING.reset(token)
+
+
+def take_failed_cells() -> FailedCells:
+    """The store a pipeline run handed over, once, else a fresh one.
+
+    One-shot, so a run nested inside the handed-over one never shares its cells."""
+    store = _PENDING.get()
+    if store is None:
+        return FailedCells()
+    _PENDING.set(None)
+    return store

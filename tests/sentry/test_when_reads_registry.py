@@ -31,10 +31,7 @@ def test_lossless_int_baseline_has_no_conversion_helper_key() -> None:
         "entries"
     ]
     assert not [k for k in entries if k.endswith("::masking_frame")]
-    assert (
-        "to_pandas_fk_safe::execution/_pandas_adapter.py::PandasExecutionAdapter._run_into"
-        in entries
-    )
+    assert "to_pandas_fk_safe::execution/_pandas_adapter.py::PandasExecutionAdapter.run" in entries
     assert "to_pandas_fk_safe::execution/_sequential.py::run_sequential" in entries
 
 

@@ -71,12 +71,10 @@
   "_pandas_adapter.py::_dispatch_mask_node::compile_work_order": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
-  "_pandas_adapter.py::_run_into::build_work_list": {
-   "moved_from": "_pandas_adapter.py::run::build_work_list",
+  "_pandas_adapter.py::run::build_work_list": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
-  "_pandas_adapter.py::_run_into::compile_work_order": {
-   "moved_from": "_pandas_adapter.py::run::compile_work_order",
+  "_pandas_adapter.py::run::compile_work_order": {
    "reason": "named site of defects/test_compile_once.py, first inventory when its allowlist was registered; may only shrink"
   },
   "_pipeline_routing_signals.py::out_of_core_admission::build_work_list": {
