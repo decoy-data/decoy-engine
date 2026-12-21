@@ -1,3 +1,0 @@
-### Fixed (a `code_set` column keeps the original integer of a failed row beside a null, EXACT-PRODUCED-INTS E6, 2026-12-20)
-
-A `code_set` row whose lookup fails keeps its original cell until the row is quarantined. When every such cell was an integer and another row was null, pandas made a `float64` column, so an integer above 2**53 was rounded and one at or above 2**63 changed type. The handler now builds the column from the original cells through the shared exact-value entry, so the integer reaches the row error step unchanged. Valid rows keep their code, a null stays null, and an empty chunk is still a string column. The row error carries the row index and the fixed reason, never the cell.
