@@ -145,7 +145,7 @@ def test_a_run_without_the_route_has_no_out_of_core_block(tmp_path: Path) -> Non
 @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "2"])
 def test_invalid_cap_is_refused_before_any_work(tmp_path: Path, bad: Any) -> None:
     config = _fk_ooc_config(tmp_path)
-    with pytest.raises(ExecutionError, match="out_of_core_threads") as raised:
+    with pytest.raises(ExecutionError) as raised:
         run_pipeline(config, _sources(config), engine_version="0.1.0", out_of_core_threads=bad)
     assert raised.value.code == "invalid_execution_knob"
 

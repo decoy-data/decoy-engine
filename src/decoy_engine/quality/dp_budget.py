@@ -76,8 +76,8 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 import opendp.prelude as _dp
 
 from decoy_engine import reasons
-from decoy_engine.errors import DecoyError
 from decoy_engine.quality.dp_schedule import Schedule
+from decoy_engine.reasons import CodedRefusal
 
 if TYPE_CHECKING:
     import opendp.mod as _dp_mod
@@ -123,6 +123,45 @@ _OPENDP_VERSION = importlib.metadata.version("opendp")
 _DP_ACCOUNTING_VERSION = importlib.metadata.version("dp-accounting")
 
 
+class DpBudgetError(CodedRefusal):
+    """A DP fit's schedule or budget could not be satisfied or was violated.
+
+    Text is fixed by the code (`CodedRefusal`); the request's epsilon and delta never enter it.
+    """
+
+    HINTS = {
+        "dp_epsilon_unsupported": (
+            f"The requested epsilon exceeds the supported ceiling {_DP_EPSILON_CEILING!r}; a "
+            "budget this large is outside the certified DP regime and would overflow PLD "
+            "composition. Lower epsilon."
+        ),
+        "dp_budget_infeasible": (
+            "The requested budget cannot fund the schedule. Raise epsilon or delta, or fit "
+            "fewer columns."
+        ),
+        "dp_carrier_backend_unsupported": (
+            "A 'flag' categorical needs a bool-domain-capable backend; this backend provides "
+            "only the str-domain categorical pair."
+        ),
+        "dp_carrier_invalid": "Only 'text' and 'flag' have an OpenDP categorical mechanism.",
+        "dp_unscheduled_release": (
+            "The query is not in this fit's frozen schedule; a release outside the schedule "
+            "fixed at construction is refused."
+        ),
+        "dp_duplicate_release": "A query may release only once.",
+        "dp_schedule_mismatch": "The certified release count differs from the schedule's query count.",
+        "dp_schedule_incomplete": "Every scheduled query must release before the loss is reported.",
+        "dp_budget_categorical_pair_unscheduled": (
+            "No scheduled categorical query pairs these names, so the carrier is unknown."
+        ),
+    }
+
+
+def _epsilon_unsupported() -> DpBudgetError:
+    return DpBudgetError(reasons.quality.DP_EPSILON_UNSUPPORTED)
+
+
+@reasons.refusal_boundary(_epsilon_unsupported, entry="check_epsilon_supported")
 def check_epsilon_supported(epsilon: float) -> None:
     """Fail-closed guard for the requested fit-wide epsilon ceiling (guide
     section 4). Raises a coded ``dp_epsilon_unsupported`` for any request above
@@ -139,14 +178,7 @@ def check_epsilon_supported(epsilon: float) -> None:
     # `not (epsilon <= ceiling)` (rather than `epsilon > ceiling`) so a NaN
     # request, for which every comparison is False, also fails closed.
     if not (epsilon <= _DP_EPSILON_CEILING):
-        raise DpBudgetError(
-            code=reasons.quality.DP_EPSILON_UNSUPPORTED,
-            message=(
-                f"requested epsilon {epsilon!r} exceeds the supported ceiling "
-                f"{_DP_EPSILON_CEILING!r}; a budget this large is outside the "
-                "certified DP regime and would overflow PLD composition"
-            ),
-        )
+        raise DpBudgetError(reasons.quality.DP_EPSILON_UNSUPPORTED)
 
 
 # A certified privacy loss is either a scalar epsilon (pure-epsilon release,
@@ -166,16 +198,6 @@ class _InfeasibleAtEpsQError(Exception):
     crossing point in bounds" and "threshold not representable by i32"
     (guide section 3.4); either means this eps_q is not achievable, not
     that the fit is broken."""
-
-
-class DpBudgetError(DecoyError):
-    """A DP fit's schedule or budget could not be satisfied or was violated.
-    Machine-readable code, mirroring `quality.dp.DpError`'s shape."""
-
-    def __init__(self, *, code: str, message: str) -> None:
-        self.code = code
-        self.message = message
-        super().__init__(f"[{code}] {message}")
 
 
 def _certificate_to_pld(certificate: Certificate):

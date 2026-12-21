@@ -68,9 +68,9 @@ import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from decoy_engine import reasons
-from decoy_engine.errors import DecoyError
 from decoy_engine.quality.carriers import (
     CarrierTable,
+    dp_input_boundary,
     released_values,
     sanitize_carrier_table,
 )
@@ -97,6 +97,7 @@ from decoy_engine.quality.dp_schema import (
 )
 from decoy_engine.quality.dp_session import OpenDpReleaseSession
 from decoy_engine.quality.snapshot import DISTRIBUTION_SNAPSHOT_SCHEMA_VERSION, MAX_NUMERIC_BINS
+from decoy_engine.reasons import CodedRefusal
 
 if TYPE_CHECKING:
     # Annotation-only: the direct-`CarrierTable` path must not import pandas,
@@ -125,14 +126,31 @@ _DP_FLAG_DTYPE_LABEL = "bool"
 _logger = logging.getLogger(__name__)
 
 
-class DpError(DecoyError):
-    """Invalid DP fit request, or a budget the accountant could not
-    certify. Machine-readable code."""
+class DpError(CodedRefusal):
+    """Invalid DP fit request, or a budget the accountant could not certify.
 
-    def __init__(self, *, code: str, message: str) -> None:
-        self.code = code
-        self.message = message
-        super().__init__(f"[{code}] {message}")
+    The text is the reason's summary plus the fixed guidance below; a rejected value never
+    reaches it (`CodedRefusal`).
+    """
+
+    HINTS = {
+        "dp_epsilon_invalid": "epsilon must be a finite float > 0.",
+        "dp_delta_invalid": (
+            "delta must be a finite float in (0, 1). delta=0 is rejected even for an all-numeric "
+            "fit (uniformity across fits), and delta>=1 is not a meaningful failure probability."
+        ),
+        "dp_numeric_bins_invalid": f"numeric_bins must be an int from 2 to {MAX_NUMERIC_BINS}.",
+        "dp_numeric_domain_invalid": (
+            "A declared domain derives bin edges that are not finite and strictly increasing "
+            "(the domain is too wide, or too narrow for this many bins). Narrow the domain or "
+            "reduce numeric_bins."
+        ),
+        "dp_fit_failed": "The fit could not complete; check the request and the input table.",
+    }
+
+
+def _fit_failed() -> DpError:
+    return DpError(reasons.quality.DP_FIT_FAILED)
 
 
 def _dp_versions() -> tuple[str, str]:
@@ -148,45 +166,35 @@ def _validate_fit_params(*, epsilon: float, delta: float, numeric_bins: int) -> 
     landed fit enforced; the per-column carrier/bounds validation lives in
     `dp_fit_schema.parse_column_schema` + `sanitize_carrier_table` / the
     adapter."""
+    # The refusals are raised after the handler, so the float() error (which can quote the
+    # rejected string) is neither `__cause__` nor `__context__`.
+    epsilon_unreadable = False
     try:
         epsilon = float(epsilon)
-    except (TypeError, ValueError) as exc:
-        raise DpError(
-            code=reasons.quality.DP_EPSILON_INVALID,
-            message=f"epsilon must be a number; got {epsilon!r}.",
-        ) from exc
+    except (TypeError, ValueError):
+        epsilon_unreadable = True
+    if epsilon_unreadable:
+        raise DpError(reasons.quality.DP_EPSILON_INVALID)
     if not math.isfinite(epsilon) or epsilon <= 0:
-        raise DpError(
-            code=reasons.quality.DP_EPSILON_INVALID,
-            message=f"epsilon must be a finite float > 0; got {epsilon!r}.",
-        )
+        raise DpError(reasons.quality.DP_EPSILON_INVALID)
+    delta_unreadable = False
     try:
         delta = float(delta)
-    except (TypeError, ValueError) as exc:
-        raise DpError(
-            code=reasons.quality.DP_DELTA_INVALID, message=f"delta must be a number; got {delta!r}."
-        ) from exc
+    except (TypeError, ValueError):
+        delta_unreadable = True
+    if delta_unreadable:
+        raise DpError(reasons.quality.DP_DELTA_INVALID)
     # Settled (guide section 9.10 item 2): delta=0 is rejected even for a
     # numeric-only fit. Uniformity across fits wins over the marginally
     # stronger pure-epsilon claim a numeric-only fit could otherwise carry.
     if not math.isfinite(delta) or not (0.0 < delta < 1.0):
-        raise DpError(
-            code=reasons.quality.DP_DELTA_INVALID,
-            message=(
-                f"delta must be a finite float in (0, 1); got {delta!r}. delta=0 is "
-                "rejected even for an all-numeric fit (uniformity across fits), and "
-                "delta>=1 is not a meaningful failure probability."
-            ),
-        )
+        raise DpError(reasons.quality.DP_DELTA_INVALID)
     if (
         not isinstance(numeric_bins, int)
         or isinstance(numeric_bins, bool)
         or not 2 <= numeric_bins <= MAX_NUMERIC_BINS
     ):
-        raise DpError(
-            code=reasons.quality.DP_NUMERIC_BINS_INVALID,
-            message=f"numeric_bins must be an int from 2 to {MAX_NUMERIC_BINS}; got {numeric_bins!r}.",
-        )
+        raise DpError(reasons.quality.DP_NUMERIC_BINS_INVALID)
 
 
 def _interior_edges(lower: float, upper: float, numeric_bins: int) -> tuple[float, ...]:
@@ -209,15 +217,7 @@ def _check_derived_edges(name: str, lower: float, upper: float, numeric_bins: in
     before any value is touched, and raised as a coded `DpError`."""
     full = [lower, *_interior_edges(lower, upper, numeric_bins), upper]
     if not all(math.isfinite(e) for e in full) or any(b <= a for a, b in itertools.pairwise(full)):
-        raise DpError(
-            code=reasons.quality.DP_NUMERIC_DOMAIN_INVALID,
-            message=(
-                f"column {name!r}=({lower!r}, {upper!r}) with numeric_bins={numeric_bins} "
-                "derives bin edges that are not finite and strictly increasing (the domain is "
-                "too wide, or too narrow for this many bins). Narrow the domain or reduce "
-                "numeric_bins."
-            ),
-        )
+        raise DpError(reasons.quality.DP_NUMERIC_DOMAIN_INVALID, column=name)
 
 
 class _PreparedDpRequest(NamedTuple):
@@ -266,6 +266,7 @@ def _prepare_dp_fit_request(
     )
 
 
+@dp_input_boundary("check_dp_fit_request")
 def check_dp_fit_request(
     column_schema: dict[str, dict],
     *,
@@ -297,6 +298,7 @@ def _flag_token(value: object) -> str:
     return "true" if value else "false"
 
 
+@reasons.refusal_boundary(_fit_failed, entry="fit_dp_snapshot")
 def fit_dp_snapshot(
     source: pd.DataFrame | CarrierTable,
     column_schema: dict[str, dict],
@@ -526,13 +528,7 @@ def _fit_dp_snapshot_with_backend(
         # fire if a future change bypasses the loop structure above, since every
         # scheduled query is released exactly once by construction here. Kept as
         # a hard assertion because it is what proves the schedule was exhausted.
-        raise DpBudgetError(
-            code=reasons.quality.DP_SCHEDULE_MISMATCH,
-            message=(
-                f"certified {session.certificate_count()} releases but the schedule "
-                f"declares {schedule.query_count} queries."
-            ),
-        )
+        raise DpBudgetError(reasons.quality.DP_SCHEDULE_MISMATCH)
     epsilon_total, delta_total = session.composed_loss()
 
     opendp_version, dp_accounting_version = _dp_versions()

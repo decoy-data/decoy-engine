@@ -19,7 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import fileaccess
+from decoy_engine import fileaccess, reasons
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._isolated_common import StagingSink
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
@@ -208,7 +208,7 @@ def test_hold_back_over_budget_refuses(
     with pytest.raises(ExecutionError) as err:
         _run(cfg, sources, sink)
     assert err.value.code == "hold_back_spill_unavailable"
-    assert "TMPDIR" in str(err.value)
+    assert str(err.value) == reasons.get("runtime", "hold_back_spill_unavailable").summary
     assert sink.count("abort") == 1 and sink.count("commit") == 0
     assert list(scratch.iterdir()) == []
     assert b6a.leftovers(ground) == []

@@ -52,7 +52,8 @@ def test_a_factory_only_code_is_refused_in_every_spelling(code: str, build) -> N
 
 def test_a_code_outside_the_set_still_constructs() -> None:
     assert ExecutionError(code=reasons.runtime.CYCLIC_WORK_ORDERING).code
-    assert ExecutionError(code="customer_code_123").code == "customer_code_123"
+    # An unregistered token still constructs; the code becomes the registered fallback.
+    assert ExecutionError(code="customer_code_123").code == reasons.decoy.UNREGISTERED_REASON
 
 
 @pytest.mark.parametrize(

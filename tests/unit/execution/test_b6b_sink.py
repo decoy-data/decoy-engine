@@ -15,6 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
@@ -254,7 +255,7 @@ def test_a_sink_without_the_spill_hook_fails_clearly_when_the_hold_back_must_spi
     with pytest.raises(ExecutionError) as err:
         b6b.b6a.run_streamed(cfg, src, sink)
     assert err.value.code == "hold_back_spill_unavailable"
-    assert support.TABLE in str(err.value)
+    assert str(err.value) == reasons.catalog_summary("runtime", "hold_back_spill_unavailable")
     assert sink.count("abort") == 1 and sink.count("commit") == 0
     assert list(root.iterdir()) == []
 

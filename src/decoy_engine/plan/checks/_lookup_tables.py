@@ -108,7 +108,7 @@ def read_and_pin_lookups(
 
     An unreadable file is recorded in the failure map under `lookup_file_unreadable` and raised
     by `check_lookup_tables`; an oversize file raises at once. Both maps are keyed by the declared
-    string. A failure names the error class only, never the OS text.
+    string. A failure carries its code and path only, never the OS text.
     """
     pinned: dict[str, ReadLookup] = {}
     failures: dict[str, PlanCompileError] = {}
@@ -124,9 +124,9 @@ def read_and_pin_lookups(
         if read.oversize:
             raise _lookup_refusal(reasons.plan.LOOKUP_FILE_TOO_LARGE, field_key, table, col)
         if read.raw is None:
-            failure = _lookup_refusal(reasons.plan.LOOKUP_FILE_UNREADABLE, field_key, table, col)
-            failure.message += f" ({read.cause_type})"
-            failures[path] = failure
+            failures[path] = _lookup_refusal(
+                reasons.plan.LOOKUP_FILE_UNREADABLE, field_key, table, col
+            )
             continue
         pinned[path] = ReadLookup(path=path, sha256=read.sha256, raw=read.raw)
     return pinned, failures

@@ -27,6 +27,7 @@ LIMITS: dict[tuple[str, str], str] = {
     ("_ratchet.py", "MIN_REASON"): "min",  # a reason under it fails
     ("release/test_public_census.py", "MIN_PACKAGES"): "min",  # `>=` floor on packages walked
     ("release/test_public_census.py", "MIN_NAMES"): "min",  # `>=` floor on public names walked
+    ("safe_output/test_legacy_refusal_messages.py", "LEGACY_CALLS"): "max",  # live count must equal
 }
 
 DIRECTIONS = ("max", "min")

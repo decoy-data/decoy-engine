@@ -12,12 +12,17 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
+from decoy_engine.execution._errors import DeclaredCastRouteError
+from decoy_engine.reasons import ReasonCode
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.acceptance import _f06_relational_matrix as rel
 from tests.acceptance._f06_support import run
 from tests.acceptance.test_f06_route_parity import _runtime
@@ -35,7 +40,8 @@ EXECUTED: dict[str, str | None] = {
     "sequential-sequential": "sequential",
     "out_of_core-out_of_core": None,  # refused before routing: lacks row_quarantine
 }
-REFUSAL = "declared_cast_route_unsupported"
+REFUSAL = reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED
+ORPHAN = reasons.runtime.ORPHAN_FK_VIOLATION
 
 
 def test_axes_are_complete() -> None:
@@ -103,7 +109,8 @@ def test_valid_control_runs_on_the_recorded_lane(
     result, exc, events, _ = _attempt(tmp_path, req, shape, "parse", "fail", "5")
     expected = EXECUTED[req.id]
     if expected is None:
-        assert exc is not None and str(getattr(exc, "code", "")) == REFUSAL
+        assert exc is not None
+        assert_summary_only(exc, REFUSAL)
         assert _route_events(events) == []
         return
     assert exc is None, exc
@@ -111,7 +118,7 @@ def test_valid_control_runs_on_the_recorded_lane(
     assert rel.executed_route(result.quality_metrics) == expected
 
 
-def _expected(req: rel.Request, stage: str, policy: str) -> tuple[str, str | None]:
+def _expected(req: rel.Request, stage: str, policy: str) -> tuple[ReasonCode, str | None]:
     """(code, capability named in the refusal) for one cell, from the rule, not the engine."""
     if EXECUTED[req.id] is None:
         return REFUSAL, "row_quarantine"
@@ -119,7 +126,7 @@ def _expected(req: rel.Request, stage: str, policy: str) -> tuple[str, str | Non
         return REFUSAL, "post_mask_parent_row_quarantine"
     if policy != "fail":
         return REFUSAL, "pre_mask_parent_row_quarantine"
-    return "orphan_fk_violation", None
+    return ORPHAN, None
 
 
 @pytest.mark.parametrize("stage", rel.STAGES)
@@ -127,10 +134,14 @@ def _expected(req: rel.Request, stage: str, policy: str) -> tuple[str, str | Non
 @pytest.mark.parametrize("shape", list(rel.SHAPES))
 @pytest.mark.parametrize("req", REQUESTS, ids=lambda r: r.id)
 def test_quarantined_parent_cell_refuses_or_raises_orphan(
-    tmp_path: Path, req: rel.Request, shape: str, policy: str, stage: str
+    tmp_path: Path,
+    req: rel.Request,
+    shape: str,
+    policy: str,
+    stage: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from decoy_engine.reasons import is_registered
-
+    built = record_calls(monkeypatch, DeclaredCastRouteError, "__init__")
     result, exc, events, job = _attempt(tmp_path, req, shape, stage, policy, rel.BAD_CELL[stage])
     if exc is None:
         pytest.fail(
@@ -138,15 +149,20 @@ def test_quarantined_parent_cell_refuses_or_raises_orphan(
             f"completeness={result.quality_metrics['declared_casting'].get('completeness')}"
         )
     code, capability = _expected(req, stage, policy)
-    assert str(getattr(exc, "code", type(exc).__name__)) == code
-    assert is_registered(code)
+    assert_summary_only(exc, code)
     message = str(exc)
     assert rel.MARKER not in message and rel.BAD_CELL[stage] not in message
     if capability is None:
         # Non-vacuity: the orphan check ran on the lane the control pinned, after data was read.
         assert _route_events(events) == [EXECUTED[req.id]]
     else:
-        assert capability in message
+        # The public text is the summary alone; the capability the refusal names is the argument
+        # the raise site gave the real error constructor. Match whole names: `row_quarantine` is
+        # a suffix of both parent-quarantine capabilities.
+        assert type(exc) is DeclaredCastRouteError
+        site_text = ctor_args_of(built, exc)["message"]
+        assert capability in re.findall(r"[a-z_]+", site_text)
+        assert rel.MARKER not in site_text and rel.BAD_CELL[stage] not in site_text
         assert _route_events(events) == []  # refused before route selection
     for table in job.config["targets"].values():
         assert not Path(table["path"]).exists()

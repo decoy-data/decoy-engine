@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import _governor, _governor_monitor
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._governor import (
@@ -237,7 +238,8 @@ class TestGateAndKnobValidation:
         # arg. A non-bool value must be rejected naming THIS knob exactly.
         with pytest.raises(ExecutionError) as exc:
             run_job_with_governor(_CFG, _SRC, budget_bytes=_BUDGET, use_runtime_governor="yes")  # type: ignore[arg-type]
-        assert "use_runtime_governor must be a bool" in str(exc.value)
+        assert exc.value.code == "invalid_execution_knob"
+        assert str(exc.value) == reasons.catalog_summary("runtime", "invalid_execution_knob")
 
 
 # ==========================================================================

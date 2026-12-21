@@ -48,6 +48,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine._run_threads import run_native_threads_budget
 from decoy_engine.determinism import derive
@@ -203,7 +204,7 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
                 strategy="fpe",
-                message=f"column {column!r} uses fpe but has no namespace.",
+                message=f"column {name_repr(column)} uses fpe but has no namespace.",
             )
         cfg = provider_config_to_dict(plan.provider_config)
         charset_spec = cfg.get("charset", "digits")
@@ -214,7 +215,7 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.FPE_CHARSET_DUPLICATE_SYMBOLS,
                 strategy="fpe",
-                message=f"column {column!r}: {FPE_CHARSET_DUPLICATE_TEXT}",
+                message=f"column {name_repr(column)}: {FPE_CHARSET_DUPLICATE_TEXT}",
             ) from exc
         if len(charset) < 2:
             # Sprint 2 honesty pack (S6, GATE-1 Q4): fail closed instead of
@@ -224,7 +225,7 @@ class FpeStrategyHandler:
                 code=reasons.runtime.FPE_CHARSET_DEGENERATE,
                 strategy="fpe",
                 message=(
-                    f"column {column!r} uses fpe but its resolved charset "
+                    f"column {name_repr(column)} uses fpe but its resolved charset "
                     "has fewer than 2 distinct "
                     "characters. A degenerate charset has nothing to permute over "
                     "and would leave the column unmasked."
@@ -237,7 +238,7 @@ class FpeStrategyHandler:
             raise StrategyError(
                 code=strategy_code_for_checksum(keep_bin_error(keep_bin_fault)),
                 strategy="fpe",
-                message=f"column {column!r}: {keep_bin_problem_text(keep_bin_fault)}",
+                message=f"column {name_repr(column)}: {keep_bin_problem_text(keep_bin_fault)}",
             )
         keep_bin = keep_bin_value(cfg)
         preserve_sep = bool(cfg.get("preserve_separators", True))

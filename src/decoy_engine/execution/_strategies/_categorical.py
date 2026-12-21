@@ -56,6 +56,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.value_keyed import (
     category_label_kind,
     category_output_type,
@@ -414,7 +415,7 @@ class CategoricalStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.CATEGORICAL_REQUIRES_NAMESPACE,
                 strategy="categorical",
-                message=f"column {column!r} uses {mode} categorical but has no namespace.",
+                message=f"column {name_repr(column)} uses {mode} categorical but has no namespace.",
             )
         cdf = _build_cdf(weights) if weights is not None else None
         # getattr: handlers are also driven with hand-built contexts that predate this field.

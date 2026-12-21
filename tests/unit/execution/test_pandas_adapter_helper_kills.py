@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._pandas_adapter import (
     PandasExecutionAdapter,
@@ -49,9 +50,8 @@ class TestRunSingleTableGuard:
                 table=None,
             )
         assert exc.value.code == "run_single_requires_table"
-        # identifying data in the message (kills a nulled message); the prose
-        # itself is left equivalent (house style, code pinned above).
-        assert "table=" in exc.value.message
+        # The message is the catalog summary of the code (the old hint is not public text).
+        assert exc.value.message == reasons.get("runtime", "run_single_requires_table").summary
 
     def test_key_provider_forwarded_to_run(self) -> None:
         # run_single forwards `key_provider` to `run`; a keyed column masks off

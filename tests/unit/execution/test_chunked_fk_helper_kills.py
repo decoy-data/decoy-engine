@@ -12,6 +12,7 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._chunked_fk import _col_index_from_config
 from decoy_engine.execution._chunked_fk_runtime import (
@@ -255,9 +256,9 @@ class TestRejectLossyChunkedFkPassthrough:
                 chunk, table="orders", passthrough_fk_columns={"customer_id"}
             )
         assert exc.value.code == FK_KEY_DTYPE_UNSUPPORTED_CODE
-        # the offending table.column is DATA in the message, pinned separately
-        # from the explanatory prose.
-        assert "orders.customer_id" in exc.value.message
+        # The offending table.column rode in the old prose; no field carries it, so the text is
+        # now the catalog summary alone.
+        assert exc.value.message == reasons.get(exc.value.code.namespace, exc.value.code).summary
 
     def test_max_exactly_at_bound_is_admitted(self) -> None:
         # col_max == 2**53 is exactly representable, so `> bound` (strict) admits

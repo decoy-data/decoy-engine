@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
@@ -674,7 +675,9 @@ def test_invalid_native_threads_fail_early_on_every_call(
     with pytest.raises(ExecutionError) as raised:
         run_pipeline(cfg, sources={support.TABLE: src}, **kwargs)
     assert raised.value.code == "invalid_execution_knob"
-    assert "native_threads" in str(raised.value)
+    assert str(raised.value) == str(
+        reasons.safe_reason_summary(raised.value.code.namespace, raised.value.code)
+    )
 
 
 def test_the_upper_bound_is_b1s_constant_and_1024_is_accepted(tmp_path: Path) -> None:
@@ -766,7 +769,9 @@ def test_a_native_failure_on_chunk_two_propagates_and_nothing_retries(
     def failing(*args: Any, **kwargs: Any) -> Any:
         calls["n"] += 1
         if calls["n"] == 3:
-            raise ExecutionError(code="test_kernel_failure", message="injected on chunk 2")
+            raise ExecutionError(
+                code=reasons.runtime.UNSUPPORTED_STRATEGY, message="injected on chunk 2"
+            )
         return real(*args, **kwargs)
 
     monkeypatch.setattr(_chunked_entry, "_mask_chunk_native", failing)
@@ -782,7 +787,7 @@ def test_a_native_failure_on_chunk_two_propagates_and_nothing_retries(
     writer = vault_writer_for_config(cfg)
     with pytest.raises(ExecutionError) as raised:
         support.run_default(cfg, src, vault_writer=writer)
-    assert raised.value.code == "test_kernel_failure"
+    assert raised.value.code == reasons.runtime.UNSUPPORTED_STRATEGY
     assert calls["n"] == 3
     assert oracle_calls == [] and adapter_calls == []
     assert len(writer._entries) == 2 * support.CHUNK  # chunks 0 and 1 only

@@ -17,6 +17,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._truncate import TruncateHandler
 from decoy_engine.plan._types import ColumnSeed
@@ -70,11 +71,12 @@ class TestTruncateV1ByteIdentity:
         df = pd.DataFrame({"col": ["hello"]})
         with pytest.raises(StrategyError) as exc:
             TruncateHandler().run(df.copy(), "col", _seed({"length": length}), _FakeCtx())
-        kind = "string" if isinstance(length, str) else "integer"
-        assert exc.value.message == (
-            f"strategy='truncate': provider_config.length: not allowed, got {kind}. "
-            "length must be an integer >= 1."
-        )
+        assert exc.value.code == "truncate_length_invalid"
+        assert exc.value.strategy == "truncate"
+        # The config position, the value kind and the hint rode in the old prose; the text is
+        # now the catalog summary alone, so no value can ride in it.
+        assert exc.value.message == reasons.get("runtime", exc.value.code).summary
+        assert str(length) not in exc.value.message
 
     def test_invalid_keep_message_never_echoes_the_value(self):
         df = pd.DataFrame({"col": ["hello"]})
@@ -82,9 +84,12 @@ class TestTruncateV1ByteIdentity:
             TruncateHandler().run(
                 df.copy(), "col", _seed({"length": 2, "keep": "https://u:pw@h/x"}), _FakeCtx()
             )
-        assert exc.value.message == (
-            "strategy='truncate': provider_config.keep: not allowed, got string. keep must be 'head' or 'tail'."
-        )
+        assert exc.value.code == "truncate_keep_invalid"
+        assert exc.value.strategy == "truncate"
+        # The config position and the hint rode in the old prose; the text is now the catalog
+        # summary alone, so no value can ride in it.
+        assert exc.value.message == reasons.get("runtime", exc.value.code).summary
+        assert "https://u:pw@h/x" not in exc.value.message
 
     def test_length_one_is_valid(self):
         # length == 1 is the smallest valid length; it must truncate, not raise

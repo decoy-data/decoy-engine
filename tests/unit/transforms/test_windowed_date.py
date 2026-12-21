@@ -35,7 +35,9 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import summary_match
 
 
 class TestWindowedDateConfig:
@@ -74,7 +76,9 @@ class TestWindowedDateConfig:
     def test_missing_max_days_raises(self) -> None:
         from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
-        with pytest.raises(PlanCompileError, match="max_days"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.WINDOWED_DATE_MAX_DAYS_MISSING)
+        ):
             WindowedDateConfig.from_dict({"anchor": "start_date"})
 
     def test_invalid_distribution_raises(self) -> None:
@@ -88,7 +92,9 @@ class TestWindowedDateConfig:
     def test_min_days_greater_than_max_days_raises(self) -> None:
         from decoy_engine.transforms.windowed_date import WindowedDateConfig
 
-        with pytest.raises(PlanCompileError, match="min_days"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.WINDOWED_DATE_MIN_EXCEEDS_MAX)
+        ):
             WindowedDateConfig.from_dict({"anchor": "start_date", "min_days": 20, "max_days": 10})
 
     def test_negative_max_days_allowed(self) -> None:
@@ -348,7 +354,9 @@ class TestWindowedDatePlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="ghost_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.WINDOWED_DATE_MISSING_ANCHOR_REF)
+        ):
             self._check(cfg)
 
 
@@ -426,7 +434,9 @@ class TestWindowedDateCompileVocab:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="normal"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.WINDOWED_DATE_DISTRIBUTION_INVALID)
+        ):
             check_windowed_date_refs(cfg)
 
     @pytest.mark.parametrize("field", ["min_days", "max_days"])

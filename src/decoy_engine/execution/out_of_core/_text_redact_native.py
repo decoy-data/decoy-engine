@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
@@ -174,7 +175,7 @@ class TableTextRedactPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_COLUMN_MISSING,
                     message=(
-                        f"text_redact column {column!r} of table {decision.table!r} is missing "
+                        f"text_redact column {name_repr(column)} of table {name_repr(decision.table)} is missing "
                         "from a streamed batch; the run is aborted rather than skipping it."
                     ),
                 )
@@ -182,7 +183,7 @@ class TableTextRedactPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_TEXT_REDACT_SOURCE_TYPE_DRIFT,
                     message=(
-                        f"text_redact column {column!r} of table {decision.table!r} was pinned "
+                        f"text_redact column {name_repr(column)} of table {name_repr(decision.table)} was pinned "
                         f"as {decision.pinned_type} but a batch carries "
                         f"{batch.schema.field(idx).type}; the run is aborted rather than "
                         "changing path mid-column."

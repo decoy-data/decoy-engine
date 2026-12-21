@@ -68,6 +68,7 @@ import sys
 import pandas as pd
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -78,6 +79,7 @@ from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.exact_values import CellColumn, produced_array
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.code_set import (
@@ -168,7 +170,7 @@ class CodeSetHandler:
                 code=reasons.runtime.CODE_SET_GEN_REQUIRES_NAMESPACE,
                 strategy="code_set",
                 message=(
-                    f"column {column!r} uses code_set gen mode but has no namespace. "
+                    f"column {name_repr(column)} uses code_set gen mode but has no namespace. "
                     "Set namespace on the ColumnSeed so gen-mode columns are "
                     "decorrelated across namespaces via derive_index."
                 ),
@@ -214,7 +216,7 @@ class CodeSetHandler:
 
         source = df[column]
         na_mask = source.isna().to_numpy()
-        out: list[object] = []
+        out = CellColumn()
         masked_any = False
         # Both modes are pure functions of the value, so repeats reuse the first answer. The memo
         # key is (text, value bytes): mask reads the text, gen the bytes, chapter_preserve both,
@@ -329,8 +331,10 @@ class CodeSetHandler:
                 "column": evidence_column,
             }
 
-        if out:
-            df[column] = out
+        if len(source):
+            # The first step from original cells to a frame column: a failed row keeps its
+            # original integer, and pandas would round it to a float beside a null.
+            df[column] = produced_array(out)
         else:
             # An empty `out` (a zero-row chunk, or a genuinely empty
             # full-frame table) assigned as a plain `[]` infers pandas
@@ -339,5 +343,5 @@ class CodeSetHandler:
             # code_set column's output is always a string, at any row
             # count). Force the empty case to the same string type instead
             # of leaving pandas to guess.
-            df[column] = pd.array([], dtype="string")
+            df[column] = produced_array(pd.Series([], dtype="string"))
         return df, []

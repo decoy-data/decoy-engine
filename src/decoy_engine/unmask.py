@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.config import generate_columns_of
 from decoy_engine.determinism import derive
@@ -111,7 +112,7 @@ def _require_known_checksum_scheme(scheme: object, column: str, table_name: str)
         raise ExecutionError(
             code=reasons.runtime.FPE_CHECKSUM_UNSUPPORTED,
             message=(
-                f"column {column!r} in table {table_name!r} uses fpe with a checksum scheme "
+                f"column {name_repr(column)} in table {name_repr(table_name)} uses fpe with a checksum scheme "
                 f"that is {kind}, so it cannot be reversed."
             ),
         )
@@ -144,13 +145,13 @@ def _decrypt_column(
         except FpeUnencryptableError as exc:
             raise ExecutionError(
                 code=reasons.runtime.FPE_CHARSET_DUPLICATE_SYMBOLS,
-                message=f"column {column!r} in table {table_name!r}: {FPE_CHARSET_DUPLICATE_TEXT}",
+                message=f"column {name_repr(column)} in table {name_repr(table_name)}: {FPE_CHARSET_DUPLICATE_TEXT}",
             ) from exc
         if len(charset) < 2:
             raise ExecutionError(
                 code=reasons.runtime.FPE_CHARSET_DEGENERATE,
                 message=(
-                    f"column {column!r} in table {table_name!r} uses fpe but its "
+                    f"column {name_repr(column)} in table {name_repr(table_name)} uses fpe but its "
                     "resolved charset has fewer than 2 "
                     "distinct characters. A degenerate charset has nothing to permute "
                     "over, so this column cannot be reversed."
@@ -430,7 +431,7 @@ def unmask_pipeline(
                 raise ExecutionError(
                     code=reasons.runtime.FPE_REQUIRES_NAMESPACE,
                     message=(
-                        f"column {col!r} in table {name!r} uses fpe but has no "
+                        f"column {name_repr(col)} in table {name_repr(name)} uses fpe but has no "
                         "namespace; the decryption key cannot be derived."
                     ),
                 )

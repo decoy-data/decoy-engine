@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._fk_keys import FK_KEY_DTYPE_UNSUPPORTED_CODE
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
@@ -88,8 +89,8 @@ def resolve_incoming(
             raise ExecutionError(
                 code=reasons.runtime.ORPHAN_POLICY_CONFLICT,
                 message=(
-                    f"out-of-core multi-parent FK: the edges into {first.child_table}."
-                    f"{first.child_columns} declare different orphan policies "
+                    f"out-of-core multi-parent FK: the edges into {name_text(first.child_table)}."
+                    f"{names_text(first.child_columns)} declare different orphan policies "
                     f"({sorted(p.value for p in policies)}); one policy per child tuple is "
                     "required, as the planner enforces at graph build."
                 ),

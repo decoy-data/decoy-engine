@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import DeclaredCastRouteError, ExecutionError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile._readers import LazySource
@@ -141,11 +142,11 @@ def _compat_failure(ctx: PipelineRunContext, mask_tables: list[str]) -> str | No
         try:
             check_chunked_compatibility(ctx.config, table=table, registry=ctx.registry)
         except PlanCompileError as exc:
-            return f"table {table!r}: {exc.code}: {exc.message}"
+            return f"table {name_repr(table)}: {exc.code}: {exc.message}"
         except DeclaredCastRouteError as exc:
             # A declared cast the chunked route cannot honour is a compatibility decline like any
             # other; only the code is kept so the refusal stays value-free.
-            return f"table {table!r}: {exc.code}"
+            return f"table {name_repr(table)}: {exc.code}"
     return None
 
 

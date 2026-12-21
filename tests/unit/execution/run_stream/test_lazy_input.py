@@ -418,6 +418,8 @@ def test_the_default_runs_no_pre_pass(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_stream_skips_the_pre_pass_and_reads_no_whole_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from decoy_engine.execution._errors import ExecutionError
+
     # M-E5k: `stream` raises `streaming_unavailable` before any whole-table read.
     cfg, lazy, _path = _declared_cast_job(tmp_path)
     reads: list[str] = []
@@ -430,9 +432,9 @@ def test_stream_skips_the_pre_pass_and_reads_no_whole_table(
     # pre-pass's `materialize_source`, and `stream` must refuse before that.
     monkeypatch.setattr(LazySource, "to_table", spy_read)
     calls = _forbid_pre_pass(monkeypatch)
-    with pytest.raises(Exception) as excinfo:
+    with pytest.raises(ExecutionError) as excinfo:
         _run(cfg, {"t": lazy}, resident_fallback=True, execution_mode="stream")
-    assert "streaming_unavailable" in str(excinfo.value)
+    assert excinfo.value.code == reasons.runtime.STREAMING_UNAVAILABLE
     assert reads == []
     assert calls == []
 

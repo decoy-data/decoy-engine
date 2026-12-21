@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
@@ -176,7 +177,7 @@ class TableFakerPlan:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_COLUMN_MISSING,
                 message=(
-                    f"faker column {column!r} of table {decision.table!r} is missing from a "
+                    f"faker column {name_repr(column)} of table {name_repr(decision.table)} is missing from a "
                     "streamed batch; the run is aborted rather than skipping it."
                 ),
             )
@@ -184,7 +185,7 @@ class TableFakerPlan:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_SOURCE_TYPE_DRIFT,
                 message=(
-                    f"faker column {column!r} of table {decision.table!r} was pinned as "
+                    f"faker column {name_repr(column)} of table {name_repr(decision.table)} was pinned as "
                     f"{decision.pinned_type} but a batch carries {batch.schema.field(idx).type}; "
                     "the run is aborted rather than changing path mid-column."
                 ),
@@ -194,7 +195,7 @@ class TableFakerPlan:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_INDEX_UNAVAILABLE,
                 message=(
-                    f"faker column {column!r} was decided native but no index kernel is bound."
+                    f"faker column {name_repr(column)} was decided native but no index kernel is bound."
                 ),
             )
         return NativeFaker(self._bound, decision)
@@ -229,7 +230,7 @@ def decide_table(
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_POOL_UNSUPPORTED,
                 message=(
-                    f"faker column {column!r} of table {table_name!r} reached the out-of-core "
+                    f"faker column {name_repr(column)} of table {name_repr(table_name)} reached the out-of-core "
                     "mask planner without a pool context or index kernel; the run is aborted."
                 ),
             )
@@ -238,7 +239,7 @@ def decide_table(
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_SOURCE_TYPE_UNSUPPORTED,
                 message=(
-                    f"faker column {column!r} of table {table_name!r} is not the admitted "
+                    f"faker column {name_repr(column)} of table {name_repr(table_name)} is not the admitted "
                     f"deterministic-REUSE exact-string shape ({reason}); the out-of-core route "
                     "has no reference faker path for it, so the run is aborted fail-closed rather "
                     "than leaking the raw source value."
@@ -264,7 +265,7 @@ def decide_table(
         if provider is None:  # pragma: no cover - unreachable past decline_reason
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_POOL_UNSUPPORTED,
-                message=f"faker column {column!r} of table {table_name!r} has no provider.",
+                message=f"faker column {name_repr(column)} of table {name_repr(table_name)} has no provider.",
             )
         prepared = faker_pool.prepare(
             provider=provider,

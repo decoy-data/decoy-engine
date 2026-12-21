@@ -12,6 +12,7 @@ from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_ch
 from decoy_engine.plan.checks import check_required_strategy_settings
 from decoy_engine.profile import Profile
 from decoy_engine.secret_providers._requirements import column_is_keyed
+from tests._refusal_text import assert_summary_text
 
 COL = "tables.customers.columns.name"
 
@@ -297,7 +298,7 @@ class TestNestedRefusalsAreValueFree:
         for error in _refused(_config({"rules": [_rule("$.b"), rule]}), simple_profile):
             assert "hunter2" not in f"{error} {error.path} {error.message}"
             assert error.path.startswith(f"{COL}.provider_config.rules[1].strategy_config.")
-            assert "rule 1" in error.message
+            assert_summary_text(error)
 
 
 class TestComputedDrawRulesAreHeldToTheTopLevelChecks:

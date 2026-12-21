@@ -24,6 +24,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.contracts.column_shape import ColumnShape, native_date_shapes
 from decoy_engine.contracts.strategy_requirements import (
     SHAPE_REQUIREMENTS_BY_STRATEGY,
@@ -98,7 +99,7 @@ class ExecutionResult:
                 code=reasons.runtime.MULTI_TABLE_RESULT_HAS_NO_SINGLE_OUTPUT,
                 message=(
                     f"ExecutionResult holds {len(self.outputs)} tables "
-                    f"({sorted(self.outputs)}); use .outputs[table] for a multi-table job."
+                    f"({names_text(sorted(self.outputs))}); use .outputs[table] for a multi-table job."
                 ),
             )
         return next(iter(self.outputs.values()))
@@ -384,7 +385,7 @@ def require_shape_declared(strategy: str, column: str, ctx: StrategyContext) -> 
         raise StrategyError(
             code=reasons.runtime.COLUMN_SHAPE_REQUIRED,
             strategy=strategy,
-            message=f"column {column!r}: {shaped.requirement.message}",
+            message=f"column {name_repr(column)}: {shaped.requirement.message}",
         )
 
 

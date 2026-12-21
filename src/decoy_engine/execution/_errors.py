@@ -23,17 +23,36 @@ from decoy_engine._capacity.codes import MEMORY_FIT_COUNT_KEYS
 from decoy_engine._execution_error import _CAPACITY_SEAL
 from decoy_engine._execution_error import ExecutionError as ExecutionError
 from decoy_engine._execution_error import lazy_source_changed as lazy_source_changed
+from decoy_engine._execution_error import name_repr as name_repr
+from decoy_engine._execution_error import name_text as name_text
+from decoy_engine._execution_error import names_text as names_text
 from decoy_engine.errors import ConfigError
 from decoy_engine.reason_adapter import tag_exception
-from decoy_engine.reasons import Phase, ReasonCode, ReasonContext
+from decoy_engine.reasons import CleanupState, Phase, ReasonCode, ReasonContext
+
+# Strategy names a `StrategyError` may carry that have no scalar handler: the generate-column
+# names the runtime raises under. Every handler name comes from the handler registry itself.
+_NON_HANDLER_STRATEGIES: frozenset[str] = frozenset({"constant", "from_parent", "lookup"})
+
+
+def strategy_names() -> frozenset[str]:
+    """The strategy names a `StrategyError` may carry as a field: every registered handler name
+    plus `_NON_HANDLER_STRATEGIES`. Read from the registry on each call (a lazy import: the
+    handlers import this module), so a new handler is allowed without a second list."""
+    from decoy_engine.execution._strategies import SCALAR_HANDLERS
+
+    return frozenset(SCALAR_HANDLERS) | _NON_HANDLER_STRATEGIES
 
 
 class StrategyError(ExecutionError):
-    """A strategy-internal failure, attributed to a named strategy."""
+    """A strategy-internal failure, attributed to a named strategy. ``.strategy`` is kept only
+    when it is one of `strategy_names()`; the text is the code's summary."""
 
-    def __init__(self, *, code: str, strategy: str, message: str = "") -> None:
-        self.strategy = strategy
-        super().__init__(code=code, message=f"strategy={strategy!r}: {message}")
+    _FIELDS = ("strategy",)
+
+    def __init__(self, *, code: str, strategy: str, message: str = "", text: object = None) -> None:
+        self.strategy = strategy if type(strategy) is str and strategy in strategy_names() else None
+        super().__init__(code=code, message=message, text=text)
 
 
 def sequential_fit_counts(
@@ -58,7 +77,7 @@ def text_mask_unsupported_pair_error(column: str | None) -> StrategyError:
     return StrategyError(
         code=reasons.runtime.UNSUPPORTED_STRATEGY,
         strategy="text_mask",
-        message=f"column {column!r}: a span's detector cannot take its strategy.",
+        message=f"column {name_repr(column)}: a span's detector cannot take its strategy.",
     )
 
 
@@ -71,7 +90,7 @@ def text_mask_fail_closed_error(column: str | None) -> StrategyError:
         code=reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN,
         strategy="text_mask",
         message=(
-            f"column {column!r}: a text span is outside the FPE domain of its charset. "
+            f"column {name_repr(column)}: a text span is outside the FPE domain of its charset. "
             "The engine fails closed rather than silently choose a sub_floor_span fallback."
         ),
     )
@@ -99,19 +118,28 @@ class DeclaredCastValueError(ExecutionError):
     """A ``fail``-policy parse or format failure (F06). ``declared_casting_counts`` is value-free
     evidence of how far the run got (`completeness: partial_before_abort`)."""
 
+    _FIELDS = ("declared_casting_counts",)
+
     def __init__(self, *, code: str, counts: dict[str, Any] | None = None) -> None:
         self.declared_casting_counts = counts
-        super().__init__(code=code, message="A declared casting contract rejected a value.")
+        super().__init__(code=code)
 
 
 class QuarantineError(ExecutionError):
     """A protected-quarantine write, seal, access or retention failure (F06).
 
-    ``cleanup_state`` reports how partial-artifact cleanup ended, apart from the original code."""
+    ``cleanup_state`` reports how partial-artifact cleanup ended, apart from the original code. A
+    value outside `CleanupState` is stored as None."""
+
+    _FIELDS = ("cleanup_state",)
 
     def __init__(self, *, code: str, message: str = "", cleanup_state: str = "not_needed") -> None:
-        self.cleanup_state = cleanup_state
+        known = isinstance(cleanup_state, str) and cleanup_state in _CLEANUP_STATES
+        self.cleanup_state = cleanup_state if known else None
         super().__init__(code=code, message=message)
+
+
+_CLEANUP_STATES = frozenset(state.value for state in CleanupState)
 
 
 def capacity_message(

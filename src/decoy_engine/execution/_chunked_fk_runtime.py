@@ -35,6 +35,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.relationships import OrphanPolicy, normalize_orphan_policy_lookup
 
@@ -205,7 +206,7 @@ def reject_lossy_chunked_fk_passthrough(
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED,
                 message=(
-                    f"Column {table}.{column} is a null-bearing passthrough FK "
+                    f"Column {name_text(table)}.{name_text(column)} is a null-bearing passthrough FK "
                     "key column carrying a value beyond exactly-representable "
                     "float64 precision (> 2**53). The chunked route's ingestion "
                     "does not protect this column (self-masking runs with an "

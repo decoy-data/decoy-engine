@@ -7,9 +7,9 @@ streaming), not crypto/RI, so the LOGIC bar is 77.91%.
 
 Each test targets specific surviving mutants by asserting on MACHINE fields --
 the byte-parity output, the compatibility verdict CODE + `.path` + the offending
-column/table NAMES carried in the message (data, not prose), the aggregated
-timing values, and the pool-cache state the warmer's contract specifies -- never
-on explanatory message prose. Message wording (XX-wrap / upper-case of a literal)
+message, which is the catalog summary of the code (the column, table and type names the old
+prose carried are not public text), the aggregated timing values, and the pool-cache state the
+warmer's contract specifies. Message wording (XX-wrap / upper-case of a literal)
 is left EQUIVALENT and documented in
 `docs/quality/mutation-ledgers/execution_chunked.md`.
 
@@ -20,13 +20,14 @@ compared; no module constant is imported and recomputed into an oracle.
 from __future__ import annotations
 
 import types
+from typing import Any
 
 import pandas as pd
 import pyarrow as pa
 import pytest
 
 import decoy_engine.release as release
-from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_pipeline_chunked
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import (
@@ -45,6 +46,12 @@ from tests._declared_schema import declared_schema
 from tests.native._b8_support import run_mask_pipeline_chunked_below_gate
 
 _EV = "chunked-mutkill"
+
+
+def _assert_catalog_text(error: Any) -> None:
+    """The whole public text of a coded refusal is the catalog summary of its code."""
+    summary = reasons.get(error.code.namespace, error.code).summary
+    assert str(error) == error.message == summary
 
 
 def _validated(cfg: dict) -> dict:
@@ -160,9 +167,7 @@ class TestCheckCompatibilityVerdict:
             check_chunked_compatibility(cfg, table="nope", registry=get_default_registry())
         assert exc.value.code == "chunked_table_unknown"
         assert exc.value.path == "tables.nope"
-        assert exc.value.message is not None
-        assert "aaa" in exc.value.message
-        assert "bbb" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_generate_table_reports_code_and_path(self) -> None:
         """A generate-kind table raises chunked_generate_unsupported with path
@@ -182,8 +187,7 @@ class TestCheckCompatibilityVerdict:
             check_chunked_compatibility(cfg, table="synth", registry=get_default_registry())
         assert exc.value.code == "chunked_generate_unsupported"
         assert exc.value.path == "tables.synth"
-        assert exc.value.message is not None
-        assert "generate" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_nonsafe_after_safe_column_still_rejects(self) -> None:
         """A chunk-safe column FIRST then a non-safe column: the loop must keep
@@ -270,7 +274,7 @@ class TestCheckCompatibilityVerdict:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "strategy_not_chunk_safe"
         assert exc.value.path == "tables.accounts.columns"
-        assert "sa (shuffle), sb (shuffle)" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_offending_nameless_column_uses_question_mark(self) -> None:
         """A non-safe column with no `name` key shows the "?" fallback. Kills the
@@ -283,7 +287,7 @@ class TestCheckCompatibilityVerdict:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "strategy_not_chunk_safe"
-        assert "? (shuffle)" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_conditional_unmet_named_and_path(self) -> None:
         """A named faker missing its namespace: the column NAME appears in the
@@ -310,7 +314,7 @@ class TestCheckCompatibilityVerdict:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "chunked_strategy_conditions_unmet"
         assert exc.value.path == "tables.accounts.columns"
-        assert "em" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_conditional_unmet_nameless_uses_question_mark(self) -> None:
         """A nameless faker missing its namespace shows the "?" fallback for the
@@ -335,7 +339,7 @@ class TestCheckCompatibilityVerdict:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "chunked_strategy_conditions_unmet"
-        assert "? (faker" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_two_conditional_unmet_columns_joined(self) -> None:
         """Two conditional columns each with an unmet condition: both NAMES
@@ -368,8 +372,7 @@ class TestCheckCompatibilityVerdict:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="accounts", registry=get_default_registry())
         assert exc.value.code == "chunked_strategy_conditions_unmet"
-        assert "ca (faker" in exc.value.message
-        assert "; cb (categorical" in exc.value.message
+        _assert_catalog_text(exc.value)
 
 
 # ==========================================================================
@@ -390,9 +393,7 @@ class TestConcatMaskedChunks:
         with pytest.raises(ExecutionError) as exc:
             concat_masked_chunks(chunks, table="accounts")
         assert exc.value.code == "chunked_schema_mismatch"
-        assert exc.value.message is not None
-        assert "val" in exc.value.message
-        assert "other" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_type_mismatch_lists_conflicting_types(self) -> None:
         """Chunks disagreeing on a column's non-null type raise
@@ -406,8 +407,7 @@ class TestConcatMaskedChunks:
         with pytest.raises(ExecutionError) as exc:
             concat_masked_chunks(chunks, table="accounts")
         assert exc.value.code == "chunked_schema_mismatch"
-        assert exc.value.message is not None
-        assert "string, large_string" in exc.value.message
+        _assert_catalog_text(exc.value)
 
 
 # ==========================================================================
@@ -629,7 +629,7 @@ class TestRunMaskChunkedCallSites:
                 )
             )
         assert exc.value.code == FK_KEY_DTYPE_UNSUPPORTED_CODE
-        assert "customers" in exc.value.message
+        _assert_catalog_text(exc.value)
 
     def test_unconfigured_error_policy_threaded_to_each_chunk(self, tmp_path) -> None:
         """An explicit `error` policy plus a chunk column the config never declares:

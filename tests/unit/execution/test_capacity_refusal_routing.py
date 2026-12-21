@@ -55,7 +55,9 @@ def test_compatible_pure_mask_recipe_blocked_by_resident_post_scan_is_not_called
             use_byte_estimate_routing=True,
             full_frame_fits_estimate=False,
         )
-    message = exc_info.value.message
+    # The refusal text is the code's summary: the route reasons are no longer in it. The code
+    # (not the `_estimated` form, not an impure-recipe code) is what pins the outcome.
     assert exc_info.value.code == "fk_full_frame_oom_risk_rejected"
-    assert "not_a_pure_mask_fk_recipe" not in message
-    assert "out-of-core: not_admitted; sequential: post_scan_models_resident" in message
+    assert exc_info.value.message == reasons.catalog_summary(
+        "runtime", "fk_full_frame_oom_risk_rejected"
+    )

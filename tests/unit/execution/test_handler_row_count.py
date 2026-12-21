@@ -17,7 +17,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_pipeline_chunked
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import ExecutionError
@@ -25,10 +25,13 @@ from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._when_gate import run_with_when_gate
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution import _c8_iii_c_support as sup
 from tests.unit.execution import _multi_table_support as mt
 
-_CODE = "handler_row_count_changed"
+_CODE = reasons.runtime.HANDLER_ROW_COUNT_CHANGED
+
+
 _Mutate = Callable[[pd.DataFrame], pd.DataFrame]
 
 
@@ -124,7 +127,8 @@ class TestChangedRowsRefused:
         with pytest.raises(ExecutionError) as exc:
             _run(tmp_path, _BAD[kind], None)
         assert exc.value.code == _CODE
-        assert "'c'" in str(exc.value) and "'redact'" in str(exc.value)
+        # The column and strategy rode in the old prose; the text is now the summary alone.
+        assert_summary_only(exc.value, _CODE)
         assert "secret" not in str(exc.value)
 
     def test_when_gated_path(self, tmp_path: Path, kind: str) -> None:
@@ -213,7 +217,8 @@ class TestCompositeRoute:
         with pytest.raises(ExecutionError) as exc:
             _composite_run(tmp_path, _BAD[kind])
         assert exc.value.code == _CODE
-        assert "table 't'" in str(exc.value)
+        # The table name rode in the old prose; the text is now the summary alone.
+        assert_summary_only(exc.value, _CODE)
 
 
 class _EchoHandler:
@@ -250,15 +255,19 @@ class TestNonZeroStartIndex:
 
 
 class TestHelper:
-    def test_counts_only_in_message(self) -> None:
+    def test_a_short_frame_is_refused_with_the_summary_only(self) -> None:
         before = pd.RangeIndex(3)
         with pytest.raises(ExecutionError) as exc:
             require_same_rows(before, pd.DataFrame({"c": ["a"]}), column="c", strategy="s")
-        assert "returned 1 rows for 3 given" in str(exc.value)
+        assert exc.value.code == _CODE
+        # The counts rode in the old prose; the text is now the summary alone.
+        assert_summary_only(exc.value, _CODE)
 
     def test_same_count_other_labels_named_as_index_change(self) -> None:
         before = pd.RangeIndex(2)
         after = pd.DataFrame({"c": ["a", "b"]}, index=[5, 6])
         with pytest.raises(ExecutionError) as exc:
             require_same_rows(before, after, column="c", strategy="s")
-        assert "index labels or order" in str(exc.value)
+        assert exc.value.code == _CODE
+        # The index-change wording rode in the old prose; the text is now the summary alone.
+        assert_summary_only(exc.value, _CODE)

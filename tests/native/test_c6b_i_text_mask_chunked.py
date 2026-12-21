@@ -13,7 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import reasons, run_mask_chunked, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.native._chunked_entry import aggregate_chunked_route_evidence
@@ -23,6 +23,7 @@ from decoy_engine.execution.native._real_type_admission import string_source_typ
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import declared_schema
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.native._b8_support import (
     Run,
     assert_same_as_oracle,
@@ -472,24 +473,34 @@ def _two_col(a: list[str | None], z: list[str | None]) -> pa.Table:
     return pa.table({"z": pa.array(z, pa.string()), "a": pa.array(a, pa.string())})
 
 
-def test_reversed_columns_two_text_mask_fail_closed_raise_identical_full_error() -> None:
+def test_reversed_columns_two_text_mask_fail_closed_raise_identical_full_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # z,a both default text_mask, both carry a sub-floor us_zip that fails closed with no policy.
     # The native leg used to iterate source-schema order (z first) and name column z; the oracle
     # names column a (work order). The fix iterates work order on both legs, so the FULL
     # StrategyError matches: type, code, strategy AND message (column name included).
+    built = record_calls(monkeypatch, StrategyError, "__init__")
     config = make_config([tm_col("z"), tm_col("a")])
     chunks = [_two_col(["home zip 12345 here"], ["home zip 12345 here"])]
     native_exc = _native_raises(config, chunks)
     oracle_exc = _oracle_raises(config, chunks)
     assert type(native_exc) is type(oracle_exc) is StrategyError
-    assert native_exc.code == oracle_exc.code == "fpe_unencryptable_domain"
+    for exc in (native_exc, oracle_exc):
+        assert_summary_only(exc, reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN)
     assert native_exc.strategy == oracle_exc.strategy == "text_mask"
-    assert native_exc.message == oracle_exc.message
-    assert "column 'a'" in native_exc.message  # the oracle's first-in-work-order column
+    # The public text is the summary alone, so the column each leg named is the argument it gave
+    # the shared error builder: identical on both legs, and the oracle's first-in-work-order one.
+    native_site = ctor_args_of(built, native_exc)["message"]
+    assert native_site == ctor_args_of(built, oracle_exc)["message"]
+    assert "column 'a'" in native_site
 
 
 @NEEDS_COMPANION
-def test_reversed_columns_two_fpe_fail_closed_raise_identical_full_error() -> None:
+def test_reversed_columns_two_fpe_fail_closed_raise_identical_full_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = record_calls(monkeypatch, StrategyError, "__init__")
     # The same reversed-column case for two fpe columns, proving the fix is general (work-order
     # iteration), not a text_mask special case. "123" is below the FF1 domain floor on both.
     config = make_config([_fpe_col("z"), _fpe_col("a")])
@@ -497,14 +508,15 @@ def test_reversed_columns_two_fpe_fail_closed_raise_identical_full_error() -> No
     native_exc = _native_raises(config, chunks)
     oracle_exc = _oracle_raises(config, chunks)
     assert type(native_exc) is type(oracle_exc) is StrategyError
-    assert native_exc.code == oracle_exc.code == "fpe_unencryptable_domain"
+    for exc in (native_exc, oracle_exc):
+        assert_summary_only(exc, reasons.runtime.FPE_UNENCRYPTABLE_DOMAIN)
     assert native_exc.strategy == oracle_exc.strategy == "fpe"
     # The ordering property this fix governs: both legs name the SAME first-in-work-order column
     # (a), not z. The fpe route's fail-closed message WORDING differs from the oracle's by a
     # pre-existing gap outside this chunked-ordering remediation, so this pins the column, not the
     # full message text (unlike the text_mask case, which shares one error-builder).
-    assert "column 'a'" in native_exc.message
-    assert "column 'a'" in oracle_exc.message
+    assert "column 'a'" in ctor_args_of(built, native_exc)["message"]
+    assert "column 'a'" in ctor_args_of(built, oracle_exc)["message"]
 
 
 @NEEDS_COMPANION

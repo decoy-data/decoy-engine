@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.errors import ValidationError
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._exact_int_sources import (
@@ -128,12 +129,12 @@ def _closed_grammar_error(
         return StrategyError(
             code=codes.runtime,
             strategy=strategy,
-            message=f"when expression on column {column!r} reads a `masked.` value; V1 reads originals",
+            message=f"when expression on column {name_repr(column)} reads a `masked.` value; V1 reads originals",
         )
     return StrategyError(
         code=codes.runtime,
         strategy=strategy,
-        message=f"when expression on column {column!r} is outside the closed grammar",
+        message=f"when expression on column {name_repr(column)} is outside the closed grammar",
     )
 
 
@@ -424,7 +425,7 @@ def _eval_predicate(
             code=reasons.runtime.WHEN_EXPRESSION_ERROR,
             strategy=strategy,
             message=(
-                f"when expression on column {column!r} failed to evaluate; "
+                f"when expression on column {name_repr(column)} failed to evaluate; "
                 "check column names + comparison syntax"
             ),
         )
@@ -436,7 +437,7 @@ def _eval_predicate(
             code=reasons.runtime.WHEN_EXPRESSION_NOT_BOOLEAN,
             strategy=strategy,
             message=(
-                f"when expression on column {column!r} did not produce a "
+                f"when expression on column {name_repr(column)} did not produce a "
                 f"boolean Series (got {type(mask).__name__}"
                 + (f", dtype={mask.dtype}" if isinstance(mask, pd.Series) else "")
                 + ")"
@@ -484,7 +485,7 @@ def _snapshot_missing(strategy: str, table: str) -> StrategyError:
     return StrategyError(
         code=reasons.runtime.WHEN_SOURCE_SNAPSHOT_MISSING,
         strategy=strategy,
-        message=f"when: on table {table!r} has no pre-mask snapshot for a column it reads",
+        message=f"when: on table {name_repr(table)} has no pre-mask snapshot for a column it reads",
     )
 
 

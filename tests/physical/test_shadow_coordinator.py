@@ -334,8 +334,9 @@ def test_run_operator_truncate_falls_back_to_length_zero_which_fails_closed() ->
     evidence = OperatorCallEvidence(planned_operator=binding.operator_id)
     array = pa.array(["abcdef"], type=pa.string())
 
-    with pytest.raises(StrategyError, match="truncate_length_invalid"):
+    with pytest.raises(StrategyError) as info:
         run_operator(array, binding=binding, ctx=ctx, evidence=evidence)
+    assert info.value.code == "truncate_length_invalid"
 
 
 def test_route_evidence_batches_run_counts_every_batch() -> None:
