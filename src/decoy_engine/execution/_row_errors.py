@@ -22,12 +22,21 @@ manifests and logs.
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
+
+from decoy_engine.internal.pandas_missing import is_null_cell
+
+if TYPE_CHECKING:
+    from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
 
 
 @dataclass(frozen=True)
@@ -64,91 +73,275 @@ class RowErrorRecord:
     reason: str
 
 
-def drain_row_errors(sink: list[RowError], *, table: str) -> tuple[RowErrorRecord, ...]:
-    """Attribute every `RowError` in `sink` to `table`, clear `sink`, and
-    return the resulting `RowErrorRecord`s.
+_MASKED = (pd.arrays.IntegerArray, pd.arrays.FloatingArray, pd.arrays.BooleanArray)
+_ARROW_FAILURES = (pa.ArrowException, TypeError, ValueError, OverflowError)
 
-    Called by the execution adapters after EACH node dispatch (scalar,
-    composite, and FK-resolve paths all route through the same drain point),
-    so no row error is ever silently dropped regardless of which node
-    produced it. `sink` is `ctx.row_errors`, the shared mutable list on the
-    frozen `StrategyContext`; this function mutates it in place (`.clear()`)
-    rather than reassigning it (trap T6: the sink's identity is what the
-    handlers hold a reference to).
+
+def row_error_records(errors: Iterable[RowError], table: str) -> tuple[RowErrorRecord, ...]:
+    """The table-attributed records of `errors`, in order. Touches nothing else."""
+    return tuple(
+        RowErrorRecord(
+            table=table, column=e.column, row_index=e.row_index, trigger=e.trigger, reason=e.reason
+        )
+        for e in errors
+    )
+
+
+def drain_row_errors(
+    sink: list[RowError], *, table: str, frame: pd.DataFrame, store: ExactOutputs
+) -> tuple[RowErrorRecord, ...]:
+    """Attribute every `RowError` in `sink` to `table`, set its failed cells aside, clear `sink`.
+
+    The one choke point of the pandas routes: the adapters call it after EACH node dispatch, so no
+    row error is dropped and no failed cell stays in the live frame for a later node, the
+    assembler or a public return to read as a good masked value. A handler that cannot mask a
+    cell keeps the original in its output (trap T4); here that cell is captured into `store` and
+    the frame cell goes missing (`set_aside_failed`). `sink` is `ctx.row_errors`, cleared in place
+    (trap T6: handlers hold a reference to it).
 
     Args:
         sink: The list to drain (typically `ctx.row_errors`).
         table: Table name to attribute every drained error to.
+        frame: The table's live frame; its failed cells are vacated in place.
+        store: The run's exact-output store, which keeps the captured cells.
 
     Returns:
         Tuple of RowErrorRecord, one per drained RowError, in order.
     """
     if not sink:
         return ()
-    records = tuple(
-        RowErrorRecord(
-            table=table, column=e.column, row_index=e.row_index, trigger=e.trigger, reason=e.reason
-        )
-        for e in sink
-    )
+    set_aside_failed(frame, sink, table=table, store=store)
+    records = row_error_records(sink, table)
     sink.clear()
     return records
 
 
-@dataclass
-class TableCells:
-    """The failed cells of one table, private to one run.
+def _python_cell(value: Any) -> Any:
+    """`value` as a Python scalar when it is a NumPy integer, float or bool; anything else as is."""
+    if isinstance(value, np.integer | np.floating | np.bool_ | np.complexfloating):
+        return value.item()
+    return value
 
-    `recorded` holds the positions the row errors name (candidates only). `cells` holds the exact
-    one-cell Arrow array of each cell actually set aside, by row position then column; it is
-    kept out of `repr`, so a traceback or a log line cannot print a value."""
 
-    recorded: dict[str, set[int]] = field(default_factory=dict)
-    cells: dict[int, dict[str, pa.Array]] = field(default_factory=dict, repr=False)
+def _nullable_dtype(dtype: np.dtype[Any]) -> Any:
+    """The pandas nullable dtype of the same width as the NumPy integer or bool `dtype`."""
+    if dtype.kind == "b":
+        return pd.BooleanDtype()
+    prefix = "UInt" if dtype.kind == "u" else "Int"
+    return pd.api.types.pandas_dtype(f"{prefix}{dtype.itemsize * 8}")
+
+
+def _with_cells_missing(series: pd.Series, bad: list[int]) -> Any:
+    """The array of `series` with the cells at `bad` missing and no byte of them left behind.
+
+    A new array: the input is never written. Each storage has its own vacated form, and the
+    result never shares memory with the input."""
+    array = series.array
+    dtype = series.dtype
+    at = np.asarray(bad, dtype=np.intp)
+    if isinstance(array, _MASKED):  # nullable integer, floating, boolean
+        numpy_dtype = dtype.numpy_dtype
+        mask = np.array(array.isna(), dtype=bool)
+        data = np.array(array.to_numpy(dtype=numpy_dtype, na_value=numpy_dtype.type(0)))
+        data[at] = numpy_dtype.type(0)
+        mask[at] = True
+        return type(array)(data, mask)
+    if isinstance(dtype, np.dtype) and dtype.kind in "iub":
+        data = series.to_numpy(copy=True)
+        mask = np.zeros(len(data), dtype=bool)
+        data[at] = dtype.type(0)
+        mask[at] = True
+        return _nullable_dtype(dtype).construct_array_type()(data, mask)
+    if isinstance(dtype, np.dtype) and dtype.kind in "fcmM":
+        values = series.to_numpy(copy=True)
+        if dtype.kind in "mM":
+            values[at] = np.array("NaT", dtype=dtype)
+        else:
+            values[at] = np.nan
+        return values
+    if isinstance(dtype, pd.DatetimeTZDtype):
+        values = array.copy()
+        values[at] = pd.NaT
+        return values
+    if isinstance(dtype, pd.StringDtype) and dtype.storage == "python":
+        values = array.copy()
+        values[at] = pd.NA
+        return values
+    if isinstance(dtype, pd.ArrowDtype):
+        blanked = _blank_arrow_extension(series, bad)
+        if blanked is not None:
+            return blanked
+    objects = series.astype(object).to_numpy(copy=True)
+    objects[np.array(pd.isna(series), dtype=bool)] = None
+    objects[at] = None
+    return objects
+
+
+def _blank_arrow_extension(series: pd.Series, bad: list[int]) -> Any:
+    """An ArrowDtype `series` with the cells at `bad` zeroed then null, or None for a type
+    `blank_cells` cannot reset."""
+    column = pa.chunked_array([pa.array(series.array, type=series.dtype.pyarrow_dtype)])
+    failed = np.zeros(len(series), dtype=bool)
+    failed[bad] = True
+    blanked = blank_cells(column, pa.array(failed))
+    if blanked is None:
+        return None
+    return pd.ArrowDtype(blanked.type).construct_array_type()(blanked)
+
+
+def set_aside_failed(
+    frame: pd.DataFrame,
+    errors: Sequence[RowError],
+    *,
+    table: str,
+    store: ExactOutputs | None,
+    rows: Sequence[int] | np.ndarray[Any, Any] | None = None,
+) -> None:
+    """Capture each failed cell of `errors` into `store` and make it missing in `frame`.
+
+    Per errored column, once: the store drops any value-bearing proof of the column (a proof
+    outlives a missing frame cell, so this does not depend on capture), then each valid position
+    is processed. A non-missing cell is captured at its full-table row (`rows[p]` for a gate
+    subset, else `p`); a missing one is never captured, so an earlier capture is never replaced
+    by null. The column is rebuilt with the failed slots missing and the backing bytes of every
+    masked slot zero (`_with_cells_missing`), keeping index, name, survivors and width. A
+    position outside the frame and a column it lacks are skipped. `store` may be None for a
+    hand-built gate context: the subset is still vacated.
+    """
+    by_column: dict[str, set[int]] = {}
+    for error in errors:
+        by_column.setdefault(error.column, set()).add(error.row_index)
+    for column, positions in by_column.items():
+        if store is not None:
+            store.drop_proof(table, column)
+        for index in np.flatnonzero(np.asarray(frame.columns == column)):
+            series = frame.iloc[:, int(index)]
+            bad = sorted(p for p in positions if 0 <= p < len(series))
+            cells = series.array
+            for p in bad:
+                value = _python_cell(cells[p])
+                if store is not None and not is_null_cell(value):
+                    store.set_aside(table, int(rows[p]) if rows is not None else p, column, value)
+            frame.isetitem(int(index), _with_cells_missing(series, bad))
+            if store is not None:
+                store.mark_vacated(table, column)
+
+
+def blank_cells(column: pa.ChunkedArray, failed: pa.Array) -> pa.ChunkedArray | None:
+    """`column` with the `failed` cells zeroed then null, or None for a type with no flat zero.
+
+    A null slot keeps its old bytes in the value buffer, and a pickle or IPC copy carries them,
+    so a typed zero is written first. A null-typed column has no bytes and comes back unchanged."""
+    kind = column.type
+    if pa.types.is_null(kind):
+        return column
+    caught: Exception | None = None
+    zero: pa.Scalar[Any] | None = None
+    try:
+        zero = _zero(kind)
+    except _ARROW_FAILURES as exc:
+        caught = exc
+    if caught is not None:
+        from decoy_engine.internal.pandas_compat import raise_if_resource  # late: heavy import
+
+        raise_if_resource(caught)  # an allocation failure stays a memory failure, value-free
+    if zero is None:
+        return None
+    zeroed = pc.if_else(failed, zero, column)  # type: ignore[attr-defined, unused-ignore]
+    blanked = pc.if_else(failed, pa.scalar(None, kind), zeroed)  # type: ignore[attr-defined, unused-ignore]
+    # Arrow widens a decimal's precision through `if_else`; the column keeps its own type.
+    return blanked if blanked.type == kind else blanked.cast(kind)
+
+
+def _zero(kind: pa.DataType) -> pa.Scalar[Any] | None:
+    """A typed zero for `kind`, or None for a type whose value bytes have no flat zero."""
+    if pa.types.is_boolean(kind):
+        return pa.scalar(False, kind)
+    if pa.types.is_string(kind) or pa.types.is_large_string(kind):
+        return pa.scalar("", kind)
+    if pa.types.is_binary(kind) or pa.types.is_large_binary(kind):
+        return pa.scalar(b"", kind)
+    if pa.types.is_fixed_size_binary(kind):
+        return pa.scalar(b"\0" * kind.byte_width, kind)
+    if pa.types.is_decimal(kind):
+        return pa.scalar(Decimal(0), kind)
+    if pa.types.is_float16(kind):
+        return pa.scalar(np.float16(0), kind)
+    if pa.types.is_integer(kind) or pa.types.is_floating(kind):
+        return pa.scalar(0, kind)
+    if pa.types.is_date32(kind) or pa.types.is_time32(kind):
+        return pa.scalar(0, pa.int32()).cast(kind)
+    if (
+        pa.types.is_date64(kind)
+        or pa.types.is_time64(kind)
+        or pa.types.is_timestamp(kind)
+        or pa.types.is_duration(kind)
+    ):
+        return pa.scalar(0, pa.int64()).cast(kind)
+    return None
+
+
+def _at_field_type(value: Any, kind: pa.DataType) -> Any:
+    """`value` as the assembler would have written it into a `kind` column, else `value` itself.
+
+    A value Arrow cannot build at `kind` (an integer in a string field), a null-typed field and an
+    integer a floating or decimal field cannot hold exactly all keep the captured value."""
+    if pa.types.is_null(kind):
+        return value
+    caught: Exception | None = None
+    built: Any = None
+    try:
+        built = pa.array([value], type=kind)[0].as_py()
+    except _ARROW_FAILURES as exc:
+        caught = exc
+    if caught is not None:
+        from decoy_engine.internal.pandas_compat import raise_if_resource  # late: heavy import
+
+        raise_if_resource(caught)
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        try:
+            if built is None or built != value:
+                return value
+        except _ARROW_FAILURES:
+            return value
+    return built
 
 
 class FailedCells:
-    """Exact failed cells of one run, by table. Never part of a public result, record or error.
+    """Exact failed cells of one run: `{table: {row: {column: value}}}`, plus the columns the drain
+    vacated per table. Never part of a public result, record or error (the default object repr
+    prints no value).
 
-    A cell a produced column cannot hold beside its neighbours (an integer beside text) is kept
-    here from the point it is set aside to the quarantine entry that finally carries it."""
+    A cell is kept from the point it is set aside to the quarantine entry that finally carries it,
+    at its row of the live table; the rows follow the table when declared rendering drops some."""
 
     def __init__(self) -> None:
-        self._tables: dict[str, TableCells] = {}
+        self._cells: dict[str, dict[int, dict[str, Any]]] = {}
+        self.vacated: defaultdict[str, set[str]] = defaultdict(set)
 
-    def table(self, name: str) -> TableCells:
-        """The view of one table; a reader or writer of it can touch no other table."""
-        return self._tables.setdefault(name, TableCells())
-
-    def note(self, records: Iterable[RowErrorRecord]) -> None:
-        """Remember the positions `records` name as candidates for set-aside."""
-        for r in records:
-            self.table(r.table).recorded.setdefault(r.column, set()).add(r.row_index)
+    def keep(self, table: str, row: int, column: str, value: Any) -> None:
+        self._cells.setdefault(table, {}).setdefault(row, {})[column] = value
 
     def remap(self, table: str, new_of_old: Mapping[int, int]) -> None:
         """Re-key the kept cells of `table` by `new_of_old`; a row it lacks was removed."""
-        view = self._tables.get(table)
-        if view is not None:
-            view.cells = {new_of_old[r]: c for r, c in view.cells.items() if r in new_of_old}
+        rows = self._cells.get(table)
+        if rows is not None:
+            self._cells[table] = {new_of_old[r]: c for r, c in rows.items() if r in new_of_old}
 
     def release(self, table: str) -> None:
-        self._tables.pop(table, None)
+        self._cells.pop(table, None)
+        self.vacated.pop(table, None)
 
-    def overlay(self, table: str, row: int) -> dict[str, Any]:
-        """The exact value of each cell set aside in (`table`, `row`), by column."""
-        view = self._tables.get(table)
-        cells = view.cells.get(row) if view is not None else None
-        return {column: array[0].as_py() for column, array in cells.items()} if cells else {}
-
-
-def run_resident(
-    adapter: Any, failed: FailedCells, plan: Any, sources: Mapping[str, Any], **kwargs: Any
-) -> Any:
-    """`adapter.run(plan, sources, **kwargs)`, a run that declares `_failed_cells` filling `failed`.
-
-    The store goes in as that explicit keyword, so a rebuilt `sources` cannot drop it. An adapter
-    whose `run` does not declare it (a custom class, a test double) is called without it, and
-    `failed` stays empty."""
-    if "_failed_cells" in inspect.signature(adapter.run).parameters:
-        kwargs["_failed_cells"] = failed
-    return adapter.run(plan, sources, **kwargs)
+    def overlay(self, table: str, row: int, schema: pa.Schema) -> dict[str, Any]:
+        """The kept cells of (`table`, `row`) for the columns of `schema` only, each as the output
+        field's type would write it (`_at_field_type`)."""
+        cells = self._cells.get(table, {}).get(row)
+        if not cells:
+            return {}
+        out: dict[str, Any] = {}
+        for column, value in cells.items():
+            position = schema.get_field_index(column)
+            if position >= 0:
+                out[column] = _at_field_type(value, schema.field(position).type)
+        return out

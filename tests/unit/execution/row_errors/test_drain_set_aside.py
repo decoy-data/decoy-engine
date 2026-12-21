@@ -19,20 +19,20 @@ from decoy_engine.execution._row_errors import (
     row_error_records,
     set_aside_failed,
 )
-from decoy_engine.execution.work_order import ExactColumn, ExactOutputs, Gather
+from decoy_engine.execution.work_order import ExactColumn, ExactOutputs
+from decoy_engine.execution.work_order.exact_outputs import Gather
 
 TOP = 2**64 - 1
 FITS = 2**53 + 2
 STAMP = pd.Timestamp("2031-05-17 03:04:05.123456789", tz="UTC")
-_ANY = pa.schema([("x", pa.null())])  # a null field returns the captured value as it is
 
 
 def _errors(column: str, *rows: int) -> list[RowError]:
     return [RowError(column=column, row_index=r, trigger="mask_error", reason="r") for r in rows]
 
 
-def _kept(store: ExactOutputs, row: int, table: str = "t") -> Any:
-    return store.failed_cells.overlay(table, row, _ANY).get("x")
+def _kept(store: ExactOutputs, row: int, column: str = "x") -> Any:
+    return store.failed_cells.overlay("t", row, pa.schema([(column, pa.null())])).get(column)
 
 
 def _sentinel_free(vacated: pd.Series, *needles: bytes) -> None:
@@ -144,7 +144,7 @@ def test_an_existing_null_never_overwrites_an_earlier_capture() -> None:
 
 
 def test_a_gate_subset_keeps_each_capture_at_its_full_table_row() -> None:
-    sub = pd.DataFrame({"x": pd.Series([4, TOP], dtype=object)}, index=[2, 5])
+    sub = pd.DataFrame({"x": pd.Series([4, TOP], index=[2, 5], dtype=object)})
     store = ExactOutputs()
     set_aside_failed(sub, _errors("x", 1), table="t", store=store, rows=np.array([2, 5]))
     assert _kept(store, 5) == TOP and _kept(store, 1) is None
@@ -198,7 +198,7 @@ def test_a_failed_column_keeps_at_most_a_proven_type(proof: str, live: bool) -> 
     taken = store.take_arrow_columns("t", _source(), frame.columns)
     assert not isinstance(taken.get("b"), ExactColumn | Gather)
     assert isinstance(taken["k"], ExactColumn)  # a different column keeps its proof
-    assert (_kept(store, 1) is None) == (not live)
+    assert (_kept(store, 1, "b") is None) == (not live)
 
 
 # -- the drain and the record-only helper ------------------------------------------------------

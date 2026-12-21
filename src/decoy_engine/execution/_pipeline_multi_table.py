@@ -37,7 +37,8 @@ from decoy_engine.execution import _chunked_input, _pipeline_auto_chunk
 from decoy_engine.execution import _chunked_output_sink as _output_sink
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._row_errors import FailedCells, run_resident
+from decoy_engine.execution._row_errors import FailedCells
+from decoy_engine.execution._substrate import run_resident
 from decoy_engine.execution._transforms_gate import transform_output_kwargs
 from decoy_engine.validators import job_has_checks
 

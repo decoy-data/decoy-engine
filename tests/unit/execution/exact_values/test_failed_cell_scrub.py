@@ -102,7 +102,7 @@ def _scrubbed(
     [
         (pa.decimal128(8, 2), [Decimal("1.50"), Decimal("9999.99"), Decimal("2.25")]),
         (pa.decimal128(8, -2), [Decimal("1E+2"), Decimal("9999E+2"), Decimal("2E+2")]),
-        (pa.fixed_size_binary(4), [b"abcd", b"WXYZ", b"efgh"]),
+        (pa.binary(4), [b"abcd", b"WXYZ", b"efgh"]),
         (
             pa.timestamp("ns"),
             [

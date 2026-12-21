@@ -146,17 +146,28 @@ def _aliases(tree: ast.AST) -> set[str]:
     return names
 
 
-def _assembler_calls(source: str) -> list[tuple[str, ast.Call]]:
-    """(enclosing function, call) of every assembler call: the one traversal both scans share."""
+def _exact_sites(source: str) -> list[tuple[str, bool]]:
+    """(enclosing function, passes `arrow_columns=<...>.take_arrow_columns(...)`) per assembler call."""
     tree = ast.parse(source)
     aliases = _aliases(tree)
-    found: list[tuple[str, ast.Call]] = []
+    found: list[tuple[str, bool]] = []
 
     def called(call: ast.Call) -> bool:
         f = call.func
         return (isinstance(f, ast.Name) and f.id in aliases) or (
             isinstance(f, ast.Attribute) and f.attr in aliases
         )
+
+    def exact(call: ast.Call) -> bool:
+        for kw in call.keywords:
+            v = kw.value
+            if kw.arg == "arrow_columns":
+                return (
+                    isinstance(v, ast.Call)
+                    and isinstance(v.func, ast.Attribute)
+                    and v.func.attr == "take_arrow_columns"
+                )
+        return False
 
     def walk(node: ast.AST, function: str) -> None:
         for child in ast.iter_child_nodes(node):
@@ -166,28 +177,11 @@ def _assembler_calls(source: str) -> list[tuple[str, ast.Call]]:
                 else function
             )
             if isinstance(child, ast.Call) and called(child):
-                found.append((function, child))
+                found.append((function, exact(child)))
             walk(child, inner)
 
     walk(tree, "<module>")
     return found
-
-
-def _keyword_call(call: ast.Call, name: str, method: str) -> ast.Call | None:
-    """The value of keyword `name` when it is a call of `<x>.<method>(...)`, else None."""
-    for kw in call.keywords:
-        v = kw.value
-        if kw.arg == name and isinstance(v, ast.Call) and isinstance(v.func, ast.Attribute):
-            return v if v.func.attr == method else None
-    return None
-
-
-def _exact_sites(source: str) -> list[tuple[str, bool]]:
-    """(enclosing function, passes `arrow_columns=<...>.take_arrow_columns(...)`) per assembler call."""
-    return [
-        (function, _keyword_call(call, "arrow_columns", "take_arrow_columns") is not None)
-        for function, call in _assembler_calls(source)
-    ]
 
 
 def _exact_live() -> dict[tuple[str, str], bool]:
@@ -239,96 +233,3 @@ def test_at11_scan_accepts_the_store_call_and_sees_an_alias_and_a_module_attribu
     assert _exact_sites(aliased) == [("run", False)]
     attr = "def run(f, s):\n    return mod.table_from_pandas_keeping_source_types(f, s, set())\n"
     assert _exact_sites(attr) == [("run", False)]
-
-
-# EXACT-PRODUCED-INTS E6b: a call that takes exact columns also takes a table-scoped failed-cell
-# view, so a recorded cell that cannot share its column reaches quarantine from every such route.
-
-
-def _first_arg(call: ast.Call) -> str | None:
-    return ast.dump(call.args[0]) if call.args else None
-
-
-def _view_sites(source: str) -> list[tuple[str, bool]]:
-    """(enclosing function, passes `failed_cells=<x>.table(T)` for the same T as its
-    `take_arrow_columns(T, ...)`) per store-reading assembler call."""
-    found: list[tuple[str, bool]] = []
-    for function, call in _assembler_calls(source):
-        store = _keyword_call(call, "arrow_columns", "take_arrow_columns")
-        if store is None:
-            continue
-        view = _keyword_call(call, "failed_cells", "table")
-        found.append((function, view is not None and _first_arg(view) == _first_arg(store)))
-    return found
-
-
-def test_at11_every_store_reading_assembler_call_passes_a_table_scoped_failed_cell_view() -> None:
-    bad: list[tuple[str, str]] = []
-    seen = 0
-    for path in sorted(EXECUTION.rglob("*.py")):
-        rel = "execution/" + path.relative_to(EXECUTION).as_posix()
-        for function, ok in _view_sites(path.read_text(encoding="utf-8")):
-            seen += 1
-            if not ok:
-                bad.append((rel, function))
-    assert seen >= 2, "the scan found no store-reading assembler call: it is blind"
-    assert not bad, f"an assembler call without failed_cells=<cells>.table(...): {sorted(bad)}"
-
-
-_STORE_CALL = (
-    "def run(f, s, exact, cells):\n"
-    "    return table_from_pandas_keeping_source_types(\n"
-    '        f, s, set(), arrow_columns=exact.take_arrow_columns("t", s){tail}\n'
-    "    )\n"
-)
-
-
-@pytest.mark.parametrize(
-    "tail",
-    [
-        "",
-        ", failed_cells=None",
-        ", failed_cells={}",
-        ", failed_cells=cells",
-        ', failed_cells=cells.other("t")',
-    ],
-    ids=["missing", "none", "dict", "bare_name", "wrong_method"],
-)
-def test_at11_view_scan_refuses_a_missing_or_unscoped_view(tail: str) -> None:
-    assert _view_sites(_STORE_CALL.format(tail=tail)) == [("run", False)]
-
-
-def test_at11_view_scan_accepts_a_table_view_and_ignores_calls_without_the_store() -> None:
-    assert _view_sites(_STORE_CALL.format(tail=', failed_cells=cells.table("t")')) == [
-        ("run", True)
-    ]
-    plain = "def run(f, s):\n    return table_from_pandas_keeping_source_types(f, s, set())\n"
-    assert _view_sites(plain) == []
-
-
-_WRONG_TABLE_ALIAS = (
-    "from m import table_from_pandas_keeping_source_types as build\n"
-    "def run(f, s, exact, cells):\n"
-    '    return build(f, s, set(), arrow_columns=exact.take_arrow_columns("t", s),'
-    ' failed_cells=cells.table("u"))\n'
-)
-_WRONG_TABLE_QUALIFIED = (
-    "def run(f, s, exact, cells):\n"
-    "    return mod.table_from_pandas_keeping_source_types(\n"
-    '        f, s, set(), arrow_columns=exact.take_arrow_columns("t", s),\n'
-    '        failed_cells=cells.table("u"))\n'
-)
-
-
-@pytest.mark.parametrize(
-    "code", [_WRONG_TABLE_ALIAS, _WRONG_TABLE_QUALIFIED], ids=["alias", "qualified"]
-)
-def test_at11_view_scan_refuses_a_view_of_another_table(code: str) -> None:
-    assert _view_sites(code) == [("run", False)]
-
-
-def test_at11_view_scan_accepts_the_same_table_expression_on_both_sides() -> None:
-    code = _STORE_CALL.replace('take_arrow_columns("t", s)', "take_arrow_columns(t, s)").format(
-        tail=", failed_cells=cells.table(t)"
-    )
-    assert _view_sites(code) == [("run", True)]

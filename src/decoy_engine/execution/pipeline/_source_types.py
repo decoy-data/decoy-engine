@@ -17,15 +17,9 @@ from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
-from decoy_engine.execution._row_errors import TableCells
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ProvenType
 from decoy_engine.fileaccess import classified_failure
-from decoy_engine.internal.exact_values import (
-    NotRepresentableError,
-    inexact_object_cells,
-    set_aside_cells,
-    typed_cells,
-)
+from decoy_engine.internal.exact_values import inexact_object_cells, typed_cells
 from decoy_engine.internal.pandas_compat import arrow_to_frame, raise_if_resource
 from decoy_engine.safe_output import attach_output_metadata, output_schema
 
@@ -149,33 +143,18 @@ def _masked_output_not_convertible(column: str | None) -> ExecutionError:
     )
 
 
-def _arrow_refuses(column: pd.Series) -> bool:
-    """True when `column` alone does not become an Arrow array. A recognized conversion failure
-    counts as a refusal and its text is dropped; a resource failure is raised value-free."""
-    try:
-        pa.Array.from_pandas(column)
-    except _UNCONVERTIBLE as exc:
-        caught = exc
-    else:
-        return False
-    raise_if_resource(caught)
-    return True
-
-
-def _column_refused(column: pd.Series) -> bool:
-    """True when `column` cannot become one Arrow type: the checked conversion would refuse it."""
-    return _inexact_object(column) or _arrow_refuses(column)
-
-
-def _inexact_object(column: pd.Series) -> bool:
-    return is_object_dtype(column.dtype) and inexact_object_cells(column.to_numpy(dtype=object))
-
-
 def _first_unconvertible_column(frame: pd.DataFrame) -> str | None:
-    """The first column of `frame` that does not become an Arrow array alone, or None."""
+    """The first column of `frame` that does not become an Arrow array alone, or None. A
+    recognized conversion failure counts as that column failing and its text is dropped."""
     for position, name in enumerate(frame.columns):
-        if _arrow_refuses(frame.iloc[:, position]):
-            return str(name)
+        try:
+            pa.Array.from_pandas(frame.iloc[:, position])
+        except _UNCONVERTIBLE as exc:
+            caught = exc
+        else:
+            continue
+        raise_if_resource(caught)
+        return str(name)
     return None
 
 
@@ -185,7 +164,8 @@ def _first_inexact_object_column(frame: pd.DataFrame) -> str | None:
     The decision is the exact-values leaf's, made on the original cells before Arrow infers a type,
     so a refusal never depends on which release of Arrow rejects the mixture."""
     for position, name in enumerate(frame.columns):
-        if _inexact_object(frame.iloc[:, position]):
+        column = frame.iloc[:, position]
+        if is_object_dtype(column.dtype) and inexact_object_cells(column.to_numpy(dtype=object)):
             return str(name)
     return None
 
@@ -270,34 +250,6 @@ def empty_frame_for(source: pa.Table) -> pd.DataFrame:
     return pd.DataFrame(index=_expected_index(source, _stored_index_names(source)))
 
 
-def _set_aside_recorded(
-    part: pd.DataFrame, view: TableCells | None
-) -> tuple[pd.DataFrame, dict[tuple[int, str], pa.Array]]:
-    """`part` with the recorded cells of each column that cannot convert set to missing.
-
-    Only an object column that holds a recorded position and is refused as it stands is touched,
-    and only at its recorded positions. The set-aside cells come back staged: the caller keeps
-    them in `view` once the conversion has accepted what remains."""
-    staged: dict[tuple[int, str], pa.Array] = {}
-    if view is None or not view.recorded:
-        return part, staged
-    for position, name in enumerate(part.columns):
-        rows = view.recorded.get(str(name))
-        column = part.iloc[:, position]
-        if not rows or not is_object_dtype(column.dtype) or not _column_refused(column):
-            continue
-        try:
-            kept, cells = set_aside_cells(column, rows)
-        except NotRepresentableError:
-            kept = None
-        if kept is None:  # raised here, outside the handler, so the error carries no cell
-            raise _masked_output_not_convertible(str(name)) from None
-        part = part.copy(deep=False)
-        part.isetitem(position, kept)
-        staged |= {(row, str(name)): array for row, array in cells.items()}
-    return part, staged
-
-
 def table_from_pandas_keeping_source_types(
     frame: pd.DataFrame,
     source: pa.Table | None,
@@ -307,7 +259,7 @@ def table_from_pandas_keeping_source_types(
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
     legacy_columns: Collection[str] = (),
-    failed_cells: TableCells | None = None,
+    vacated_columns: Collection[str] = (),
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -336,9 +288,16 @@ def table_from_pandas_keeping_source_types(
     from the source when it is in `untouched`, else from `python_half`, and a source column no
     one supplies raises `OUTPUT_ASSEMBLY_COLUMNS_MISMATCH`. A column in both `arrow_columns` and
     `python_half` raises the same code. A `python_half` column the source does not hold (a created
-    column) goes after every source column, in `python_half` order, where the oracle puts it."""
+    column) goes after every source column, in `python_half` order, where the oracle puts it.
+
+    `vacated_columns` are the columns whose failed cells the drain made missing
+    (`drain_row_errors`). None is reloaded from the source as an untouched column, and an Arrow
+    null a vacated column converts to keeps its type only where `keep_types` restores it (a date
+    column); every other all-missing column stays null, as an empty column always did."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
+    if vacated_columns:
+        untouched = [c for c in untouched if c not in vacated_columns]
     # A kept type for a column the frame no longer holds is dropped, as a proof for one is.
     live: dict[str, ExactColumn | ProvenType] = {
         name: entry
@@ -433,11 +392,8 @@ def table_from_pandas_keeping_source_types(
         order.insert(0 if previous is None else order.index(previous) + 1, name)
         previous = name
     from_frame = [c for c in frame.columns if c not in carried]
-    part, staged = _set_aside_recorded(frame[from_frame], failed_cells)
+    part = frame[from_frame]
     built = _converted(part, lambda: pa.Table.from_pandas(part, preserve_index=False))
-    if failed_cells is not None:  # the conversion accepted the survivors: keep what was set aside
-        for (row, name), array in staged.items():
-            failed_cells.cells.setdefault(row, {})[name] = array
     built = _with_source_types(built, source.schema, keep_types)
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []

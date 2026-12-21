@@ -183,6 +183,13 @@ def resolve_fk_keys(
         remapped = remap_fn(sources)
         for pos, val in zip(orphan_positions, remapped, strict=True):
             masked[pos] = val
+        # A key the parent's handler could not mask is never installed: its child row goes to the
+        # same cascade as a row whose parent key failed. An error that names no orphan refuses.
+        for k, trigger in getattr(remap_fn, "failed", {}).items():
+            if not 0 <= k < len(orphan_positions):
+                raise ExecutionError(code=reasons.runtime.ORPHAN_REMAP_PARENT_MISSING)
+            masked[orphan_positions[k]] = None
+            cascade.append((orphan_positions[k], trigger))
         return masked, [], cascade
 
     # PRESERVE and WARN both keep the source key unmasked.

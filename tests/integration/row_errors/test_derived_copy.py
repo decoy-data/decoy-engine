@@ -26,6 +26,7 @@ from tests.native._chunked_date_shift_support import (
     FORCE,
     ds_col,
     make_config,
+    passthrough,
     run_outcome,
     source,
     with_force,
@@ -94,18 +95,23 @@ def test_sequential_covered_row_keeps_the_exact_cell_only_under_the_failed_colum
 
 
 # -- the chunked oracle route: the failing chunk reaches the caller's sink ---------------------
+#
+# `derived` is not chunk safe, so no later node of a chunked table copies a failed cell. The
+# drain still decides what the sink receives: with the chunk step's own clear switched off, the
+# failed cell is already null.
 
 _SECRET = "PRIVATE-9071"
 
 
-def test_the_chunked_oracle_sink_holds_a_null_derived_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_oracle_chunk_sink_holds_a_null_failed_cell_without_the_chunk_clear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decoy_engine.execution.chunked import _oracle_step
+
     force_whole_oracle(monkeypatch)
-    base = source(["2020-01-02", _SECRET, "2020-03-04"])
-    chunk = with_force(base.append_column("c", pa.array(["x", "y", "z"])))
-    derived = {"name": "c", "strategy": "derived", "provider_config": {"expression": "d"}}
-    outcome = run_outcome(make_config([ds_col(), derived, force_oracle(FORCE)]), [chunk])
+    monkeypatch.setattr(_oracle_step, "clear_failed_cells", lambda table, _positions: table)
+    chunk = with_force(source(["2020-01-02", _SECRET, "2020-03-04"]))
+    outcome = run_outcome(make_config([ds_col(), passthrough("p"), force_oracle(FORCE)]), [chunk])
     assert isinstance(outcome.error, RowErrorsFailedError), outcome.error
-    cells = [v for r in outcome.sink for t in r.outputs.values() for v in t.column("c").to_pylist()]
-    assert _SECRET not in cells
-    assert cells[1] is None
-    assert _SECRET not in str([t.to_pylist() for r in outcome.sink for t in r.outputs.values()])
+    cells = [v for r in outcome.sink for t in r.outputs.values() for v in t.column("d").to_pylist()]
+    assert cells[1] is None and _SECRET not in cells

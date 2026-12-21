@@ -445,7 +445,9 @@ def run_sequential(
                         )
                     # Drain and fold per node, before the next node of this table dispatches, so
                     # a self-referential FK child sees its parent-key node's errors (as in `run`).
-                    batch = drain_row_errors(ctx.row_errors, table=table)
+                    batch = drain_row_errors(
+                        ctx.row_errors, table=table, frame=frames[table], store=exact
+                    )
                     table_records_list.extend(batch)
                     for rec in batch:
                         key_error_rows.setdefault(rec.table, {}).setdefault(rec.column, {})[
@@ -468,7 +470,6 @@ def run_sequential(
                     )
                     if uncovered:
                         raise RowErrorsFailedError(uncovered)
-                    exact.failed_cells.note(table_records)
 
                 # Build + cache outgoing parent maps now, before evicting the frame.
                 # This reads the FULL pre-filter frame, so children resolve
@@ -514,7 +515,7 @@ def run_sequential(
                         arrow_columns=exact.take_arrow_columns(table, src, frames[table].columns),
                         kept_index=kept_index,
                         legacy_columns=ctx.legacy_int_columns.get(table, ()),
-                        failed_cells=exact.failed_cells.table(table),
+                        vacated_columns=exact.failed_cells.vacated[table],
                     ),
                     faker_pin,
                 )

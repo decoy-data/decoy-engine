@@ -175,6 +175,20 @@ class ExactOutputs:
             return
         self._outputs[(table, column)] = ExactColumn(pa.field(column, array.type), array)
 
+    def drop_proof(self, table: str, column: str) -> None:
+        """A cell of `column` failed: a value-bearing proof of it must not reach assembly, even
+        when the frame cell is already missing. The `_read` rule: an eligible proven column keeps
+        its type alone, a gather or any other proof is dropped."""
+        self._read((table, column))
+
+    def set_aside(self, table: str, row: int, column: str, value: Any) -> None:
+        """Keep the exact failed cell of (`table`, `row`, `column`) for quarantine."""
+        self.failed_cells.keep(table, row, column, value)
+
+    def mark_vacated(self, table: str, column: str) -> None:
+        """Record that the drain made failed cells of `column` missing in the live frame."""
+        self.failed_cells.vacated[table].add(column)
+
     def _read(self, key: tuple[str, str]) -> None:
         """Apply one read of `key` to its output: an eligible proven column keeps its type alone,
         and a gather or any other proof is dropped."""
@@ -255,18 +269,11 @@ def record_proven_column(ctx: object, column: str, array: pa.ChunkedArray) -> No
     store.record_column(getattr(ctx, "current_table", ""), column, array)
 
 
-def failed_cells_of(ctx: object) -> FailedCells | None:
-    """The run's failed-cell store, or None for a hand-built context that carries no store."""
-    store = getattr(ctx, "exact_outputs", None)
-    return None if store is None else store.failed_cells
-
-
 __all__ = [
     "ExactColumn",
     "ExactOutputs",
     "Gather",
     "ProvenType",
-    "failed_cells_of",
     "is_nested_child",
     "record_gather",
     "record_proven_column",

@@ -251,11 +251,6 @@ def test_g3_mixed_surface_precedence() -> None:
 _PINNED_RUN_CALLS = frozenset(
     {
         "ExactOutputs",  # the per-run exact-output store (TYPE-ROUNDTRIP S1)
-        "FailedCells",  # the pipeline-less run still owns a store (E6b)
-        "clear_failed_cells",  # a direct run clears every recorded failed cell
-        "failed.note",
-        "failed.table",
-        "outputs.items",
         "ExecutionResult",
         "PoolCache",
         "StrategyContext",
@@ -302,9 +297,11 @@ _PINNED_RUN_CALLS = frozenset(
 
 
 def test_g4_adapter_run_call_inventory_is_pinned() -> None:
-    """Pins every call `PandasExecutionAdapter.run` makes, as G3 pins the dispatcher, so a new
-    frame-setup helper (whatever its name) fails here until it is declared."""
-    assert _call_names(PandasExecutionAdapter.run) == _PINNED_RUN_CALLS
+    """Pins every call the adapter's run body (`_run_into`) makes, as G3 pins the dispatcher, so a
+    new frame-setup helper (whatever its name) fails here until it is declared. The public `run`
+    only forwards to that body."""
+    assert _call_names(PandasExecutionAdapter._run_into) == _PINNED_RUN_CALLS
+    assert _call_names(PandasExecutionAdapter.run) == {"self._run_into", "frozenset"}  # defaults
 
 
 # ---------------------------------------------------------------------------

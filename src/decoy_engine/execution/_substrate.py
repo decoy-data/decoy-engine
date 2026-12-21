@@ -9,7 +9,8 @@ knob and the `max_workers` / `fallback_to_pandas` no-ops were removed pre-GA.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_text
@@ -17,6 +18,7 @@ from decoy_engine.execution._errors import ExecutionError
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionAdapter
+    from decoy_engine.execution._row_errors import FailedCells
 
 # The adapter label stamped into plans, telemetry and evidence. One value.
 SUBSTRATE = "pandas"
@@ -83,9 +85,28 @@ def select_execution_adapter(
     return cls(fpe_chunk_count=fpe_chunk_count)
 
 
+def run_resident(
+    adapter: Any, failed: FailedCells, plan: Any, sources: Mapping[str, Any], **kwargs: Any
+) -> Any:
+    """The pipeline's resident mask run: `adapter.run(plan, sources, **kwargs)`, filling `failed`.
+
+    The stock `run` (the one a subclass inherits, `NativeOffPandasAdapter` included) is a thin
+    call of `_run_into`, so the pipeline calls `_run_into` directly and the exact failed cells
+    reach quarantine; a subclass that overrides only `_run_into` is honored by that dynamic
+    call. An adapter whose `run` is replaced (a custom class, a test double) is called through
+    its own `run` with the public arguments only, so it gets no store and its quarantine record
+    shows null for a failed cell."""
+    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+
+    if type(adapter).run is PandasExecutionAdapter.run:
+        return adapter._run_into(plan, sources, failed, **kwargs)
+    return adapter.run(plan, sources, **kwargs)
+
+
 __all__ = [
     "SUBSTRATE",
     "require_bool",
     "require_positive_int",
+    "run_resident",
     "select_execution_adapter",
 ]

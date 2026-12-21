@@ -6,17 +6,15 @@ is created when its node writes it, so column order and dtype are main's.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine import reasons
 from decoy_engine._run_threads import kernel_witness
-from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._gated_string_guard import GatedWrite, gated_write
+from decoy_engine.execution._gated_string_guard import gated_write
 from decoy_engine.execution._operator_registry import (
     PANDAS_ORACLE,
     RUST_POOL_SELECT,
@@ -25,10 +23,7 @@ from decoy_engine.execution._operator_registry import (
 )
 from decoy_engine.execution.work_order.compile import WorkOrder
 
-_MIXED_KINDS = reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED
-
 if TYPE_CHECKING:
-    from decoy_engine.execution._row_errors import TableCells
     from decoy_engine.execution._runner import WorkNode
     from decoy_engine.execution.work_order.exact_outputs import ExactOutputs
     from decoy_engine.generation.pool import QualityWarning
@@ -42,8 +37,6 @@ def stitch_rows(
     *,
     table: str = "",
     strategy: str = "",
-    failed: TableCells | None = None,
-    recorded: Collection[int] = (),
 ) -> pa.ChunkedArray | None:
     """Write a handler's `produced` values for the gated rows into `df[column]` by position.
 
@@ -52,55 +45,15 @@ def stitch_rows(
     mismatch is a coded refusal), then installed. A column the frame lacks (a creator such as
     `group_key`) is created with a missing value on every row the gate did not select.
 
-    `recorded` names the produced positions (k) the handler recorded as failed. Only when the
-    write is refused for mixing kinds, those cells are set aside into `failed` (at row
-    `positions[k]`) and the write retried once; any other refusal, or a retry that still refuses,
-    surfaces the original refusal and keeps nothing.
-
     Returns the complete proven Arrow column when the merge is nested (the caller hands it to the
     output), else None.
     """
     existing = df[column] if column in df.columns else None
-    where = {"table": table, "column": column, "strategy": strategy}
-    refusal: ExecutionError | None = None
-    try:
-        written = gated_write(existing, produced, positions, len(df), **where)
-    except ExecutionError as exc:
-        if not (recorded and failed is not None and exc.code == _MIXED_KINDS):
-            raise
-        refusal = exc
-    if refusal is not None and failed is not None:
-        written = _written_without(
-            existing, produced, positions, len(df), recorded, failed, refusal, where
-        )
+    written = gated_write(
+        existing, produced, positions, len(df), table=table, column=column, strategy=strategy
+    )
     df[column] = written.frame
     return written.proof
-
-
-def _written_without(
-    existing: pd.Series | None,
-    produced: pd.Series,
-    positions: np.ndarray[Any, Any],
-    n_rows: int,
-    recorded: Collection[int],
-    failed: TableCells,
-    refusal: ExecutionError,
-    where: dict[str, str],
-) -> GatedWrite:
-    """The gated write with the recorded cells set aside, or `refusal` raised outside any handler."""
-    from decoy_engine.internal.exact_values import NotRepresentableError, set_aside_cells
-
-    written = None
-    try:
-        kept, cells = set_aside_cells(produced, recorded)
-        written = gated_write(existing, kept, positions, n_rows, **where)
-    except (NotRepresentableError, ExecutionError):
-        written = None
-    if written is None:
-        raise refusal
-    for k, array in cells.items():
-        failed.cells.setdefault(int(positions[k]), {})[where["column"]] = array
-    return written
 
 
 class Selection:

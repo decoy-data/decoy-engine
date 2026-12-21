@@ -29,7 +29,10 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ("execution/_fk_keys.py", "lossless_int_columns"): "the one construction of the set",
     },
     "lossless_int_columns": {
-        ("execution/_pandas_adapter.py", "PandasExecutionAdapter.run"): "whole-frame ingestion",
+        (
+            "execution/_pandas_adapter.py",
+            "PandasExecutionAdapter._run_into",
+        ): "whole-frame ingestion",
         ("execution/_sequential.py", "run_sequential"): "table-at-a-time ingestion",
         (
             "execution/pipeline/_resident_fit.py",
@@ -55,7 +58,7 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
         ): "the native set, for the when and Faker null masks",
     },
     "to_pandas_fk_safe": {
-        ("execution/_pandas_adapter.py", "PandasExecutionAdapter.run"): "ingestion",
+        ("execution/_pandas_adapter.py", "PandasExecutionAdapter._run_into"): "ingestion",
         ("execution/_sequential.py", "run_sequential"): "ingestion",
         ("execution/_unified_slice_admission.py", "cheap_admission"): "ingestion",
         ("execution/native/_when_mask.py", "when_mask"): "converts the columns a predicate reads",

@@ -117,6 +117,11 @@ def make_remap_fn(
     pcols = edge.parent_columns
 
     def remap(orphan_keys: list[_KeyTuple]) -> list[_KeyTuple]:
+        # `remap.failed` lists (position in `orphan_keys`, trigger) of each key the parent's
+        # handler could not mask. Its row errors name positions of the temporary frame below,
+        # never child rows, so they are taken off the sink here and the caller maps them.
+        failed: dict[int, str] = {}
+        remap.failed = failed  # type: ignore[attr-defined]
         if not orphan_keys:
             return []
         if pairing is None:
@@ -155,11 +160,17 @@ def make_remap_fn(
             # from the orphan keys' type; nullcontext elsewhere.
             seq_native = getattr(ctx, "seq_native", None)
             scope = seq_native.remap_scope() if seq_native is not None else nullcontext()
+            sink = getattr(ctx, "row_errors", None)  # a hand-built context may carry none
+            start = len(sink) if sink is not None else 0
             try:
                 with scope:
                     tmp, _ = handler.run(tmp, pcol, pnode.plan_slice, ctx)
             finally:
                 object.__setattr__(ctx, "current_table", prior_table)
+                if sink is not None:
+                    for err in sink[start:]:
+                        failed.setdefault(err.row_index, err.trigger)
+                    del sink[start:]
             masked_cols.append(list(tmp[pcol]))
         return [tuple(col[i] for col in masked_cols) for i in range(len(orphan_keys))]
 

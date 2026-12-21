@@ -311,7 +311,6 @@ def test_public_surface() -> None:
         "pool_picks",
         "produced_array",
         "result_text",
-        "set_aside_cells",
         "strip_text",
         "typed_cells",
     }

@@ -21,7 +21,6 @@ from decoy_engine.internal.exact_values._frame import (
     generated_column,
     keep_width,
     produced_array,
-    set_aside_cells,
 )
 from decoy_engine.internal.exact_values._ints import (
     IntRangeError,
@@ -74,7 +73,6 @@ __all__ = [
     "pool_picks",
     "produced_array",
     "result_text",
-    "set_aside_cells",
     "strip_text",
     "typed_cells",
 ]

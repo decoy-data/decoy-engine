@@ -45,9 +45,9 @@ from decoy_engine.execution._exact_int_sources import (
     selected_positions,
 )
 from decoy_engine.execution._gated_string_guard import require_same_rows
-from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution._row_errors import RowError, set_aside_failed
 from decoy_engine.execution.work_order.commits import stitch_rows
-from decoy_engine.execution.work_order.exact_outputs import failed_cells_of, record_proven_column
+from decoy_engine.execution.work_order.exact_outputs import record_proven_column
 from decoy_engine.execution.work_order.rows import snapshot_rows
 from decoy_engine.expressions._when_parser import (
     Compare,
@@ -553,15 +553,19 @@ def run_with_when_gate(
     )
     # Before the write-back below, which would turn a dropped row into a null.
     require_same_rows(sub_rows, sub_df, column=column, strategy=plan.strategy, table=table)
-    # Row-error indices go from subset to full-table positions before they leave the gate; the
-    # subset positions are kept first, by column, for the gated merge below.
-    recorded: dict[str, set[int]] = {}
+    # The failed cells of this call leave the subset before the stitch (a retained integer beside
+    # text is what E6 refused), captured at their full-table rows; then the row-error indices go
+    # from subset to full-table positions before they leave the gate.
     if len(ctx.row_errors) > err_start:
-        for err in ctx.row_errors[err_start:]:
-            recorded.setdefault(err.column, set()).add(err.row_index)
+        set_aside_failed(
+            sub_df,
+            ctx.row_errors[err_start:],
+            table=table,
+            store=getattr(ctx, "exact_outputs", None),
+            rows=positions,
+        )
         # `.tolist()` (only on the rare error path) gives a plain Sequence.
         _remap_gated_row_errors(ctx, err_start, positions.tolist())
-    cells = failed_cells_of(ctx)
     # Stitch every column the handler WROTE back for the selected rows, not just the dispatch
     # `column`: `outputs` is the node's resolved write set (a multi-column joint_mask writes its
     # whole `columns` config). An output the handler did not return is skipped. A returned column
@@ -572,14 +576,7 @@ def run_with_when_gate(
         if out_col not in sub_df.columns:
             continue
         proof = stitch_rows(
-            df,
-            out_col,
-            sub_df[out_col],
-            positions,
-            table=table,
-            strategy=plan.strategy,
-            failed=cells.table(table) if cells is not None else None,
-            recorded=recorded.get(out_col, ()),
+            df, out_col, sub_df[out_col], positions, table=table, strategy=plan.strategy
         )
         if proof is not None:
             proven[out_col] = proof

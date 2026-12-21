@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pandas as pd
 import pyarrow as pa
@@ -57,11 +57,7 @@ from decoy_engine.execution._fk_resolve import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
-from decoy_engine.execution._row_errors import (
-    FailedCells,
-    RowErrorRecord,
-    drain_row_errors,
-)
+from decoy_engine.execution._row_errors import FailedCells, RowErrorRecord, drain_row_errors
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -70,7 +66,6 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
-from decoy_engine.execution.chunked._row_error_clear import clear_failed_cells
 from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
@@ -175,29 +170,64 @@ class PandasExecutionAdapter:
         pin_degenerate_faker: bool = False,
         token_vault_writer: TokenVaultWriter | None = None,
         lossless_plan: Plan | None = None,
-        _failed_cells: Any = None,  # a `FailedCells`, kept off the public type closure
     ) -> ExecutionResult:
         """Mask every table in `sources`; inputs must already be transformed (a Plan has none).
+
+        A cell a handler could not mask is made missing where its row error drains
+        (`drain_row_errors`), so no returned table holds it. The exact cell is kept only by the
+        pipeline's own entry (`_run_into`), for the quarantine record."""
+        return self._run_into(
+            plan,
+            sources,
+            None,
+            registry=registry,
+            pool_cache=pool_cache,
+            relationship_graph=relationship_graph,
+            namespace_registry=namespace_registry,
+            unconfigured_column_policy=unconfigured_column_policy,
+            generate_output_tables=generate_output_tables,
+            transform_outputs=transform_outputs,
+            key_provider=key_provider,
+            row_offset=row_offset,
+            code_set_records=code_set_records,
+            pin_degenerate_faker=pin_degenerate_faker,
+            token_vault_writer=token_vault_writer,
+            lossless_plan=lossless_plan,
+        )
+
+    def _run_into(
+        self,
+        plan: Plan,
+        sources: Mapping[str, pa.Table],
+        failed_cells: FailedCells | None,
+        *,
+        registry: ProviderRegistry,
+        pool_cache: PoolCache | None = None,
+        relationship_graph: RelationshipGraph,
+        namespace_registry: NamespaceRegistry,
+        unconfigured_column_policy: UnconfiguredColumnPolicy | None = None,
+        generate_output_tables: frozenset[str] = frozenset(),
+        transform_outputs: Mapping[str, frozenset[str]] | None = None,
+        key_provider: KeyProvider | None = None,
+        row_offset: int = 0,
+        code_set_records: Mapping[tuple[str, str], object] | None = None,
+        pin_degenerate_faker: bool = False,
+        token_vault_writer: TokenVaultWriter | None = None,
+        lossless_plan: Plan | None = None,
+    ) -> ExecutionResult:
+        """The body of `run`, filling `failed_cells` (the pipeline's store, or a fresh one).
 
         `lossless_plan` is the FULL table plan when `plan` is a column-trimmed half (the mixed
         route's Python half): the exact-integer set comes from it, so a column only a dropped
         node reads (a native node's `when:`) is converted as the whole-oracle run converts it.
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
-        `apply_degenerate_faker_pin`.
-
-        `_failed_cells` is private to the pipeline: its store receives the exact failed cells, for
-        the validators and quarantine. A direct caller passes none, and every recorded failed
-        position is cleared from the returned tables."""
-        failed: FailedCells = _failed_cells if _failed_cells is not None else FailedCells()
+        `apply_degenerate_faker_pin`."""
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)
-        # B1 (S13): reject integer + null-bearing columns under truncate/
-        # categorical on the Arrow sources, before to_pandas widens int+null to
-        # float. Backstops the plan-compile check for the no_profile path; both
-        # adapters reject identically (no silent cross-substrate divergence). FK
-        # children are exempt (resolved via the edge, not masked).
+        # B1 (S13): reject integer + null-bearing columns under truncate/categorical on the Arrow
+        # sources, before to_pandas widens int+null to float (FK children are exempt).
         run_chunk_ingest_guards(plan, sources, registry, relationship_graph)
         t0 = time.perf_counter()
         # `lossless_int_columns` names every column that must stay an exact integer, so a null
@@ -221,7 +251,7 @@ class PandasExecutionAdapter:
             group_anchor_snapshots |= take_source_snapshots(order, group_anchor_cols, t, frame)
 
         cache = pool_cache if pool_cache is not None else PoolCache()
-        exact = ExactOutputs(failed)
+        exact = ExactOutputs(failed_cells)
         ctx = StrategyContext(
             registry=registry,
             pool_cache=cache,
@@ -285,9 +315,10 @@ class PandasExecutionAdapter:
                     )
                 )
                 # Drain the shared row_errors sink after EVERY node, so none is ever dropped.
-                batch = drain_row_errors(ctx.row_errors, table=node.table)
+                batch = drain_row_errors(
+                    ctx.row_errors, table=node.table, frame=frames[node.table], store=exact
+                )
                 row_error_records.extend(batch)
-                failed.note(batch)
                 # Fold into the key-error index; parents drain before their children dispatch.
                 for rec in batch:
                     key_error_rows.setdefault(rec.table, {}).setdefault(rec.column, {})[
@@ -320,7 +351,7 @@ class PandasExecutionAdapter:
                     arrow_columns=exact.take_arrow_columns(t, sources[t], f.columns),
                     kept_index=kept_indexes[t],
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
-                    failed_cells=failed.table(t),
+                    vacated_columns=exact.failed_cells.vacated[t],
                 )
                 for t, f in frames.items()
             },
@@ -330,10 +361,6 @@ class PandasExecutionAdapter:
             registry=registry,
             enabled=pin_degenerate_faker,
         )
-        if _failed_cells is None:  # a public result never carries a failed cell
-            outputs = {
-                t: clear_failed_cells(o, failed.table(t).recorded) for t, o in outputs.items()
-            }
         conversion_ms += (time.perf_counter() - t1) * 1000.0
 
         return ExecutionResult(
@@ -580,11 +607,8 @@ class PandasExecutionAdapter:
                 child_frame[c] = fk_nullable_int_array(safe_ints, table=node.table, column=c)
             else:
                 child_frame[c] = values
-        # S2: emit one cascaded RowError per child row whose key was excluded
-        # from the parent map (parent key row-errored). The masked cell is
-        # already None (set above), so even a downstream bug in quarantine
-        # wiring can never durably publish the raw key. Extracted to
-        # _orphan.py to keep this module under the LOC cap.
+        # S2: one cascaded RowError per child row whose key was excluded from the parent map
+        # (parent key row-errored). The masked cell is already None (set above).
         ctx.row_errors.extend(cascade_row_errors(cascade, child_cols[0]))
         return warnings
 
@@ -628,12 +652,8 @@ class PandasExecutionAdapter:
         src_series = [source_snapshots.get((ptable, c), masked_frame[c]) for c in pcols]
         masked_series = [masked_frame[c] for c in pcols]
         n = len(masked_frame)
-        # S21 Q7 fix (2026-05-30): batch-materialize src + masked series to
-        # plain Python lists once. The prior implementation called
-        # `s.iloc[i]` for every (row, column) pair on BOTH src and masked
-        # sides, paying pandas scalar-unboxing overhead O(n*2k) times. On a
-        # 1M-row parent table with a 3-column FK that was ~6M `.iloc[i]`
-        # calls. QA Q7 + ISO/IEC 25010 §5.2.2 (performance efficiency).
+        # S21 Q7: batch-materialize src + masked series to plain lists once, not `.iloc[i]` per
+        # (row, column) pair (about 6M calls on a 1M-row parent with a 3-column FK).
         src_lists = [s.tolist() for s in src_series]
         masked_lists = [s.tolist() for s in masked_series]
 
