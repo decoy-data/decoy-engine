@@ -170,7 +170,19 @@ def test_a_repeated_column_equals_the_plain_column() -> None:
 def test_a_repeated_column_keeps_a_null_cell() -> None:
     import pyarrow as pa
 
-    from decoy_engine.reference_tables._types import ReferenceTable
+    from decoy_engine.reference_tables import ReferenceTable
 
     table = ReferenceTable(pa.table({"state": ["TX", None, "TX"]}), "nullable")
     assert table.repeated_column("state") == table.column("state") == ["TX", None, "TX"]
+
+
+def test_a_dictionary_column_with_nulls_reads_as_its_values() -> None:
+    import pyarrow as pa
+
+    from decoy_engine.reference_tables import ReferenceTable
+
+    first = pa.DictionaryArray.from_arrays(pa.array([0, 1]), pa.array(["TX", None]))
+    second = pa.DictionaryArray.from_arrays(pa.array([0, None, 1]), pa.array(["CA", None]))
+    table = ReferenceTable(pa.table({"state": pa.chunked_array([first, second])}), "dictionary")
+    assert table.repeated_column("state") == ["TX", None, "CA", None, None]
+    assert sorted(table.distinct_rows("state"), key=str) == [("CA",), ("TX",), (None,)]

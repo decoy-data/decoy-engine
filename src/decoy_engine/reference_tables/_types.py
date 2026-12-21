@@ -136,11 +136,19 @@ class ReferenceTable:
 
         The distinct values become Python objects once and the rows share them, which is
         faster than building one object per row and keeps the repeated strings shared."""
-        encoded = pc.dictionary_encode(self._table.column(name)).combine_chunks()
+        encoded = pc.dictionary_encode(_decoded(self._table.column(name))).combine_chunks()
         values = encoded.dictionary.to_pylist()
         return [None if i is None else values[i] for i in encoded.indices.to_pylist()]
 
     def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
         """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
-        unique = self._table.select(list(names)).group_by(list(names)).aggregate([])
+        keys = pa.table({n: _decoded(self._table.column(n)) for n in names})
+        unique = keys.group_by(list(names)).aggregate([])
         return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))
+
+
+def _decoded(column: pa.ChunkedArray) -> pa.ChunkedArray:
+    """A dictionary-typed column as plain values, so equal values compare equal across chunks."""
+    if pa.types.is_dictionary(column.type):
+        return column.cast(column.type.value_type)
+    return column
