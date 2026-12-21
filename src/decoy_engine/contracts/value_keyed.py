@@ -62,6 +62,7 @@ __all__ = [
     "split_pool_config",
     "stamp_value_keyed_faker",
     "written_false_faker_locations",
+    "written_namespace_is_claim",
 ]
 
 # `provider_config` keys that shape the pool build, not the provider call or a computed draw.
@@ -89,6 +90,9 @@ CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
 # column and nested rule index never enter the draw identity, so one value gets one draw in every
 # column that shares the scope.
 FORMULA_DEFAULT_NAMESPACE = "mask.formula"
+
+# Strategies whose written namespace is checked against any binding of the same column.
+_CLAIMING_STRATEGIES = frozenset({"faker", "nested"})
 
 _DEFAULT_LOCALE = "default"
 _NO_BUILD_CONFIG = "default"
@@ -391,6 +395,17 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
         and column.get("namespace")
         in (default_namespace(table, column), own_scope_namespace(table, name))
     )
+
+
+def written_namespace_is_claim(column: Mapping[str, Any]) -> bool:
+    """Whether this strategy treats a written namespace as a claim on the column's scope.
+
+    A property of the strategy, not of the instance: it holds for a nested column that wrote no
+    namespace, because the seed must still look for a binding. True for `faker` and `nested`.
+    Registry admission requires a written text as well; `seed_namespace` does not. Any other
+    strategy keeps what it wrote, whatever binds the column.
+    """
+    return column.get("strategy") in _CLAIMING_STRATEGIES
 
 
 def declared_namespace_bindings(

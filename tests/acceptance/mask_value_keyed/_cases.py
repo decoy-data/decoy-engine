@@ -411,40 +411,91 @@ def _nested_child_config(strategy: str, tmp: Path) -> dict[str, Any]:
     return {"formula": FORMULAS["fa"]}
 
 
-def _nested_case(strategy: str) -> Case:
+def nested_doc(*leaves: Any) -> str:
+    """One document of the nested cases: the given leaves under `items[*].n` and a sibling."""
+    return json.dumps({"items": [{"n": v} for v in leaves], "keep": "KEEP"}, sort_keys=True)
+
+
+def _nested_number_source(keys: Sequence[Any]) -> dict[str, pa.Array]:
+    """One real JSON number per row (an integer key stays an integer), a null key a null cell."""
+    return {"payload": pa.array([None if k is None else nested_doc(k) for k in keys])}
+
+
+def nested_leaf_keys(key: Any) -> tuple[str, str]:
+    """The two leaf values `_nested_source` writes for one key, in document order."""
+    return f"{key}", f"Y{key}"
+
+
+def nested_leaf_map(rows: dict[str, dict[str, Any]], keys: Sequence[Any], target: Target) -> dict:
+    """source leaf -> delivered leaf over a nested job. One source leaf delivering two values
+    raises, so the map is also the check that a repeated value maps to one output."""
+    mapping: dict[str, Any] = {}
+    for i, key in enumerate(keys):
+        if key is None:
+            continue
+        delivered = rows[f"r{i:03d}"][target.label]
+        for src, out in zip(nested_leaf_keys(key), delivered, strict=True):
+            if mapping.setdefault(src, out) != out:
+                raise AssertionError(f"leaf {src!r} delivered two values")
+    return mapping
+
+
+BIG_INT = 9007199254740993  # past float64's exact range: 2**53 + 1
+BIG_CORPUS = [f"K{i:03d}" for i in range(256)]
+
+
+def _nested_case(
+    strategy: str,
+    *,
+    case_id: str | None = None,
+    namespace: str | None = "payload",
+    source: Callable[[Sequence[Any]], dict[str, pa.Array]] = _nested_source,
+    corpus: Sequence[str] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> Case:
+    codes = list(corpus) if corpus is not None else CORPUS_CODES
+
+    def child_config(tmp: Path) -> dict[str, Any]:
+        if strategy == "code_set" and corpus is not None:
+            return {
+                **_code_set_config(tmp, preserve=False),
+                "corpus_source": _write_corpus(tmp, codes, ["X"] * len(codes)),
+            }
+        return _nested_child_config(strategy, tmp)
+
     def build(tmp: Path) -> list[dict[str, Any]]:
         rule = {
             "target": "$.items[*].n",
             "strategy": strategy,
-            "strategy_config": _nested_child_config(strategy, tmp),
+            "strategy_config": child_config(tmp),
         }
-        return [
-            {
-                "name": "payload",
-                "strategy": "nested",
-                "namespace": "payload",
-                "provider_config": {"rules": [rule]},
-            }
-        ]
+        column: dict[str, Any] = {
+            "name": "payload",
+            "strategy": "nested",
+            "provider_config": {"rules": [rule]},
+        }
+        if namespace is not None:
+            column["namespace"] = namespace
+        return [column]
 
     def allowed(_t: Target, value: Any) -> bool:
         if strategy == "categorical":
             return value in CATEGORIES
         if strategy == "code_set":
-            return value in CORPUS_CODES
+            return value in codes
         if strategy == "formula":
             return isinstance(value, (int, float)) and 5000000 <= value <= 5999999
         return _faker_allowed(_t, value)
 
     return Case(
-        id=f"NC-{strategy}",
+        id=case_id or f"NC-{strategy}",
         family="NC",
         build=build,
-        source=_nested_source,
+        source=source,
         targets=(Target("payload", "n"),),
         allowed=allowed,
         key_column="payload",
-        extra={"child": strategy},
+        extra={"child": strategy, **(extra or {})},
     )
 
 
@@ -531,6 +582,23 @@ CASES: dict[str, Case] = {
             extra={"neighbor": True, "neighbor_only": True},
         ),
         *(_nested_case(s) for s in ("faker", "categorical", "code_set", "formula")),
+        # No namespace on the column or the child: both take the strategy default scope.
+        _nested_case("faker", case_id="NC-faker-default", namespace=None),
+        _nested_case("formula", case_id="NC-formula-default", namespace=None),
+        # A real JSON integer leaf: only the neighbor tests use these (a null or float next door).
+        _nested_case(
+            "code_set",
+            case_id="NC-code_set-int",
+            source=_nested_number_source,
+            corpus=BIG_CORPUS,
+            extra={"neighbor_only": True, "numeric": True},
+        ),
+        _nested_case(
+            "formula",
+            case_id="NC-formula-int",
+            source=_nested_number_source,
+            extra={"neighbor_only": True, "numeric": True},
+        ),
     )
 }
 

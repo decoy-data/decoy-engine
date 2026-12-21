@@ -6,13 +6,24 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.execution._strategies._formula import FormulaStrategyHandler
 from decoy_engine.keyprovider import SecretKeyProvider
-from tests.acceptance.mask_value_keyed._cases import CASES, TYPED_SOURCES, Case, case_params
+from tests.acceptance.mask_value_keyed._cases import (
+    BIG_INT,
+    CASES,
+    TYPED_SOURCES,
+    Case,
+    Target,
+    case_params,
+    nested_doc,
+    nested_leaf_keys,
+    nested_leaf_map,
+)
 from tests.acceptance.mask_value_keyed._delivery import (
     Delivered,
     DeliveryError,
@@ -232,3 +243,47 @@ def test_a_leak_only_in_the_post_validation_run_fails_before_the_xfail_mark(
     with pytest.raises(DeliveryError, match="Rule A"):
         test_at3_typed_source_delivers(case, "integer", marks, tmp_path)  # type: ignore[arg-type]
     assert marks.marks == []
+
+
+def _docs(*docs: str | None) -> pa.Table:
+    return pa.table(
+        {"rid": pa.array([f"r{i:03d}" for i in range(len(docs))]), "payload": pa.array(list(docs))}
+    )
+
+
+@pytest.mark.parametrize("neighbor", [None, 0.5], ids=["null-leaf", "fractional-leaf"])
+@pytest.mark.parametrize("case_id", ["NC-code_set-int", "NC-formula-int"])
+def test_a_nested_integer_leaf_keeps_its_draw_beside_a_null_or_fractional_leaf(
+    case_id: str, neighbor: Any, tmp_path: Path
+):
+    """A leaf past float64's exact range is the key of its own draw: a null or a fractional leaf
+    in another document must not widen it, and its rounded neighbor must draw differently."""
+    case = CASES[case_id]
+    label = case.targets[0].label
+    alone = run_case(case, "whole", tmp_path / "a", table=_docs(nested_doc(BIG_INT)))
+    mixed = run_case(
+        case, "whole", tmp_path / "b", table=_docs(nested_doc(BIG_INT), nested_doc(neighbor))
+    )
+    rounded = run_case(case, "whole", tmp_path / "c", table=_docs(nested_doc(BIG_INT - 1)))
+    first = mixed.rows["r000"][label]
+    assert first == alone.rows["r000"][label]
+    # The guard can go red: the rounded integer draws a different value from the exact one.
+    assert first != rounded.rows["r000"][label]
+    if neighbor is None:
+        assert mixed.rows["r001"][label] == [None]
+
+
+@pytest.mark.parametrize(
+    ("nested_id", "flat_id", "flat_target"),
+    [("NC-faker-default", "R", Target("v")), ("NC-formula-default", "FD", Target("fa"))],
+)
+def test_a_nested_child_with_no_namespace_draws_as_the_flat_column(
+    nested_id: str, flat_id: str, flat_target: Target, tmp_path: Path
+):
+    """AT-1 and AT-6 on delivered output: no namespace on the column or the child means the
+    strategy default scope, so each leaf equals the flat column of the same settings."""
+    keys = _keys(CASES[nested_id])
+    nested = run_case(CASES[nested_id], "whole", tmp_path / "n", keys=keys)
+    leaves = sorted({leaf for k in keys if k is not None for leaf in nested_leaf_keys(k)})
+    flat = run_case(CASES[flat_id], "whole", tmp_path / "f", keys=leaves)
+    assert nested_leaf_map(nested.rows, keys, nested.case.targets[0]) == flat.by_key(flat_target)

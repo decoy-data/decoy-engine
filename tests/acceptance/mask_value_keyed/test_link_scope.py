@@ -16,7 +16,13 @@ import pytest
 
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.relationships import build_namespace_registry
-from tests.acceptance.mask_value_keyed._cases import CASES, Case, Target
+from tests.acceptance.mask_value_keyed._cases import (
+    CASES,
+    Case,
+    Target,
+    nested_leaf_keys,
+    nested_leaf_map,
+)
 from tests.acceptance.mask_value_keyed._delivery import Peer, run_case
 from tests.acceptance.mask_value_keyed._expect import expect
 
@@ -224,3 +230,110 @@ def test_at16h_an_explicit_conflict_raises_namespace_ambiguity(order: str):
     with pytest.raises(PlanCompileError) as exc:
         _scopes(block, namespace="elsewhere")
     assert exc.value.code == "namespace_ambiguity"
+
+
+# --- AT-16g: nested children across two tables --------------------------------------------------
+
+_NESTED_RULE = {
+    "target": "$.items[*].n",
+    "strategy": "faker",
+    "strategy_config": {"provider": "person_first_name"},
+}
+_NESTED_KEYS = [f"Zq{i:04d}k" for i in range(6)]
+_NESTED_ORDERS = (0, 1, 2, 3, 4, 5)
+_NESTED_MEMBERS = (4, 0, 5, 2, 2, 1, 3)
+
+
+def _nested_columns(**extra: Any) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "payload",
+            "strategy": "nested",
+            "provider_config": {"rules": [dict(_NESTED_RULE)]},
+            **extra,
+        }
+    ]
+
+
+def _nested_table(order: tuple[int, ...]) -> tuple[pa.Table, list[Any]]:
+    keys = [_NESTED_KEYS[i] for i in order]
+    source = CASES["NC-faker-default"].source_table(keys)
+    return source, keys
+
+
+def _nested_scopes(extra_config: dict[str, Any] | None, **members_extra: Any) -> tuple[Any, Any]:
+    raw = {
+        "version": 2,
+        "global_settings": {},
+        "tables": [
+            {"name": "orders", "columns": _nested_columns()},
+            {"name": "members", "columns": _nested_columns(**members_extra)},
+        ],
+        **(extra_config or {}),
+    }
+    registry = build_namespace_registry(raw, SimpleNamespace(relationships=()))
+    return registry.for_column("orders", ("payload",)), registry.for_column("members", ("payload",))
+
+
+def _nested_job(
+    tmp_path: Path, *, extra_config: dict[str, Any] | None = None, **members_extra: Any
+) -> tuple[dict[str, str], dict[str, str]]:
+    case = CASES["NC-faker-default"]
+    orders, order_keys = _nested_table(_NESTED_ORDERS)
+    members, member_keys = _nested_table(_NESTED_MEMBERS)
+    target = case.targets[0]
+    peer = Peer("members", _nested_columns(**members_extra), members, (target,))
+    delivered = run_case(
+        case,
+        "whole",
+        tmp_path,
+        table=orders,
+        peer=peer,
+        extra_config=extra_config,
+        table_name="orders",
+        keys=order_keys,
+    )
+    return (
+        nested_leaf_map(delivered.rows, order_keys, target),
+        nested_leaf_map(delivered.peer_rows, member_keys, target),
+    )
+
+
+def _flat_oracle(tmp_path: Path, **rule: Any) -> dict[str, str]:
+    """A flat faker column of the same settings over every leaf of the job, by source leaf."""
+    leaves = sorted({leaf for k in _NESTED_KEYS for leaf in nested_leaf_keys(k)})
+    case = _pair(**rule)[0]
+    delivered = run_case(case, "whole", tmp_path, keys=leaves)
+    return dict(zip(leaves, delivered.values(Target("w")), strict=True))
+
+
+def _agree_on_shared(one: dict[str, str], two: dict[str, str]) -> bool:
+    return all(one[k] == two[k] for k in one.keys() & two.keys())
+
+
+def test_at16g_unbound_nested_columns_share_the_provider_default(tmp_path: Path):
+    assert _nested_scopes(None) == (None, None)
+    orders, members = _nested_job(tmp_path / "job")
+    assert _agree_on_shared(orders, members)
+    oracle = _flat_oracle(tmp_path / "flat")
+    assert all(oracle[k] == v for k, v in {**orders, **members}.items())
+
+
+def test_at16g_a_declared_binding_links_the_two_tables_and_beats_the_default(tmp_path: Path):
+    block = {"namespaces": {"shared": {"declared_by": ["orders.payload", "members.payload"]}}}
+    assert _nested_scopes(block) == ("shared", "shared")
+    orders, members = _nested_job(tmp_path / "job", extra_config=block)
+    assert _agree_on_shared(orders, members)
+    shared = _flat_oracle(tmp_path / "flat", namespace="shared")
+    default = _flat_oracle(tmp_path / "default")
+    assert shared != default  # the fixed vector tells the two scopes apart
+    assert all(shared[k] == v for k, v in {**orders, **members}.items())
+
+
+def test_at16g_a_written_opt_out_does_not_link(tmp_path: Path):
+    first, second = _nested_scopes(None, namespace="elsewhere")
+    assert first is None and second == "elsewhere"
+    orders, members = _nested_job(tmp_path / "job", namespace="elsewhere")
+    assert not _agree_on_shared(orders, members)
+    elsewhere = _flat_oracle(tmp_path / "flat", namespace="elsewhere")
+    assert all(elsewhere[k] == v for k, v in members.items())
