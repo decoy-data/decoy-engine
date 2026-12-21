@@ -14,10 +14,12 @@ offset (`_row_errors.row_error_records`), so adding it here would make the legs 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 import pyarrow as pa
 
 from decoy_engine.execution._row_errors import RowErrorRecord, row_error_records
+from decoy_engine.execution._strategies import output_arrow_type
 from decoy_engine.execution.chunked import clear_failed_cells
 from decoy_engine.execution.native._date_shift_ext import format_error_row_errors
 
@@ -39,6 +41,23 @@ def format_error_records(
     )
 
 
-def null_failed(table: pa.Table, attributed: Mapping[str, AttributedPositions]) -> pa.Table:
-    """`table` with each failed cell null, by the shared rule in `chunked._row_error_clear`."""
-    return clear_failed_cells(table, {c: pos for c, (_op, pos) in attributed.items()})
+def null_failed(
+    table: pa.Table,
+    attributed: Mapping[str, AttributedPositions],
+    seeds: Mapping[str, Any] | None = None,
+) -> pa.Table:
+    """`table` with each failed cell null, by the shared rule in `chunked._row_error_clear`.
+
+    A column whose every cell is now null keeps the output type its strategy declares (the same
+    rule the output assembler applies on the oracle leg), so the two legs hand the sink one type."""
+    out = clear_failed_cells(table, {c: pos for c, (_op, pos) in attributed.items()})
+    for column in attributed:
+        seed = (seeds or {}).get(column)
+        if seed is None or column not in out.column_names:
+            continue
+        held = out.column(column)
+        declared = output_arrow_type(seed.strategy, seed.provider_config, held.type)
+        if declared is not None and held.type != declared and held.null_count == len(held):
+            position = out.schema.get_field_index(column)
+            out = out.set_column(position, column, held.cast(declared))
+    return out
