@@ -10,13 +10,13 @@ a nested path.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
-from decoy_engine.execution._row_errors import RowError
+from decoy_engine.execution._row_errors import RowError, translate_row_errors
 from decoy_engine.generation.pool._events import QualityWarning
 
 __all__ = [
@@ -122,25 +122,22 @@ def remap_row_errors(
     if not child_errs:
         return
     del errors[first:]
-    for e in child_errs:
-        if not 0 <= e.row_index < len(leaf_outer_pos):
-            # An unattributable error in a leak-prevention path fails the job rather than guess
-            # an outer row and risk quarantining the wrong one.
-            raise StrategyError(
-                code=reasons.runtime.NESTED_CHILD_ROW_ERROR_UNMAPPABLE,
-                strategy="nested",
-                message=(
-                    f"nested child recorded a RowError at leaf position "
-                    f"{e.row_index}, outside the collected-leaf range "
-                    f"[0, {len(leaf_outer_pos)}) for column {name_repr(column)}; it "
-                    "cannot be mapped to an outer row. Failing closed."
-                ),
-            )
-        errors.append(
-            RowError(
-                column=column,
-                row_index=leaf_outer_pos[e.row_index],
-                trigger=e.trigger,
-                reason=e.reason,
-            )
+
+    def unmappable(e: RowError) -> StrategyError:
+        # An unattributable error in a leak-prevention path fails the job rather than guess
+        # an outer row and risk quarantining the wrong one.
+        return StrategyError(
+            code=reasons.runtime.NESTED_CHILD_ROW_ERROR_UNMAPPABLE,
+            strategy="nested",
+            message=(
+                f"nested child recorded a RowError at leaf position "
+                f"{e.row_index}, outside the collected-leaf range "
+                f"[0, {len(leaf_outer_pos)}) for column {name_repr(column)}; it "
+                "cannot be mapped to an outer row. Failing closed."
+            ),
         )
+
+    errors.extend(
+        replace(e, column=column)
+        for e in translate_row_errors(child_errs, leaf_outer_pos, unmappable)
+    )

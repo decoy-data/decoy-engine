@@ -2863,6 +2863,17 @@ values plus three metadata fields: `_quarantine_trigger` (name of the first
 trigger that fired), `_quarantine_reason` (human-readable explanation from the
 first finding/row-error), and `_source_table` (output table name).
 
+A cell that fails to mask leaves the frame where its row error is drained, after the node that
+raised it. The cell goes missing in the pandas frame, so a later node, a validator and a returned
+table read it as missing, never as a masked value. The engine keeps the original cell, every digit
+of an integer included (above 2**53, up to the unsigned 64-bit limit), for the quarantine entry of
+a resident run, and builds the output column from the other rows. The quarantine entry carries the
+original value in the failed column as the JSON number or text it was; a column that copied it
+(a `derived` column, for example) holds null. The main output keeps its surviving rows in order.
+If the failure is not covered by a quarantine trigger, the job raises `RowErrorsFailedError` before
+anything is written, as for any other uncovered row error. Validators judge the output after this
+step, so a validator that rejects a missing cell can fail a row whose raw value passed.
+
 Deduplication: a row that fails multiple validators/triggers appears once in the
 JSONL file (first entry wins for `_quarantine_trigger` and `_quarantine_reason`;
 validator findings are ordered before row errors). `total_quarantined` counts

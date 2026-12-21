@@ -1,36 +1,25 @@
 """PandasExecutionAdapter: the first concrete ExecutionAdapter (engine-v2 S9).
 
-Arrow-shaped boundary (`pa.Table` in/out) with a single conversion site each way
-PER TABLE (S9 spec §3 + §7). The boundary is MULTI-TABLE (slice 2h / PQ-S9-C):
-`run(sources: Mapping[str, pa.Table])` masks an FK parent and its child in one
-call so the child's FK columns resolve against the parent's in-run source->masked
-map. `run_single` is the single-table convenience wrapper (no FK data to thread).
+Arrow-shaped boundary (`pa.Table` in/out) with a single conversion site each way PER TABLE (S9
+spec section 3 and 7). `run(sources: Mapping[str, pa.Table])` masks an FK parent and its child in
+one call so the child's FK columns resolve against the parent's in-run source->masked map;
+`run_single` is the single-table convenience wrapper.
 
-The run loop:
+The run loop converts each source to a frame, builds the work list from `plan.seed_envelope`,
+orders it (FK parents before children, composites before their children), dispatches each node
+in that order (an FK child resolves through the parent map and the edge's OrphanPolicy; every
+other node masks via its scalar or composite handler), and converts each frame back to a table.
 
-1. Convert each source `pa.Table` -> `pd.DataFrame` (timed).
-2. Build the work list from `plan.seed_envelope` (NOT FK-only `plan.ordering`).
-3. Order it (FK parents before children, including composite-PK parent columns
-   before a composite-FK child; plus R17 composite-before-child).
-4. Dispatch each node in dependency order: a node that is an FK CHILD resolves
-   through the parent source->masked map + the edge's OrphanPolicy; every other
-   node masks via its scalar/composite handler. FK-parent columns are snapshotted
-   up front (pre-mask) so a child can reconstruct the parent key mapping.
-5. Convert each frame back to `pa.Table` and return `ExecutionResult`.
-
-Dispatch is serial. Runner-level per-column (Faker) parallelism (spec 5.1) is deferred to S13: the
-S4 faker adapter shares a per-locale Faker instance and does seed_instance()+generate, so concurrent
-pool builds for one locale are not thread-safe (they race on the shared RNG and break determinism).
-Making the adapter thread-safe is an S4 change, and the >=10x Faker Performance Gate it feeds is
-S13's. FPE's per-row chunked parallelism is independent (pure derive per row) and stays live via the
-`fpe_chunk_count` knob.
+Dispatch is serial: the S4 faker adapter shares a per-locale Faker instance that is not thread
+safe, so runner-level per-column parallelism stays deferred to S13. FPE's per-row chunked
+parallelism is independent and stays live via the `fpe_chunk_count` knob.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pyarrow as pa
@@ -68,7 +57,13 @@ from decoy_engine.execution._fk_resolve import (
 from decoy_engine.execution._gated_string_guard import require_same_rows
 from decoy_engine.execution._guards import run_chunk_ingest_guards
 from decoy_engine.execution._output_projection import enforce_frames_projection
-from decoy_engine.execution._row_errors import RowErrorRecord, drain_row_errors
+from decoy_engine.execution._row_errors import (
+    FailedCells,
+    RowError,
+    RowErrorRecord,
+    drain_row_errors,
+    resident_failed_cells,
+)
 from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential import run_sequential as _run_sequential
 from decoy_engine.execution._strategies import SCALAR_HANDLERS
@@ -163,6 +158,18 @@ class PandasExecutionAdapter:
             key_provider=key_provider,
         )
 
+    def _run_into(
+        self, plan: Plan, sources: Mapping[str, pa.Table], failed_cells: FailedCells, **kwargs: Any
+    ) -> ExecutionResult:
+        """The pipeline's resident entry: `run` with `failed_cells` as the run's failed-cell store.
+
+        The store reaches the run through the one-shot hand-off of `resident_failed_cells`, not a
+        parameter, so `run` keeps the public signature and a subclass that overrides `run` and
+        forwards to `super().run` still shares the store. The pipeline calls this through
+        `run_resident`; a subclass may override it and forward."""
+        with resident_failed_cells(failed_cells):
+            return self.run(plan, sources, **kwargs)
+
     def run(
         self,
         plan: Plan,
@@ -189,21 +196,20 @@ class PandasExecutionAdapter:
         node reads (a native node's `when:`) is converted as the whole-oracle run converts it.
 
         `pin_degenerate_faker` (C5c-ii, full-frame callers only): see
-        `apply_degenerate_faker_pin`."""
+        `apply_degenerate_faker_pin`.
+
+        A cell a handler could not mask is made missing where its row error drains
+        (`drain_row_errors`), so no returned table holds it; the exact cell is kept only for the
+        pipeline's own entry (`_run_into`), for the quarantine record."""
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)
-        # B1 (S13): reject integer + null-bearing columns under truncate/
-        # categorical on the Arrow sources, before to_pandas widens int+null to
-        # float. Backstops the plan-compile check for the no_profile path; both
-        # adapters reject identically (no silent cross-substrate divergence). FK
-        # children are exempt (resolved via the edge, not masked).
+        # B1 (S13): reject integer + null-bearing columns under truncate/categorical on the Arrow
+        # sources, before to_pandas widens int+null to float (FK children are exempt).
         run_chunk_ingest_guards(plan, sources, registry, relationship_graph)
         t0 = time.perf_counter()
-        # DE-10 and its successors: every column that must stay an exact integer (FK keys, source
-        # anchors, top_code, group_key siblings, declared integers, columns a `when:` reads) is
-        # named by the ONE `lossless_int_columns`, so a null never widens it to float64 and rounds
-        # a value beyond 2**53. Every other column is unaffected.
+        # `lossless_int_columns` names every column that must stay an exact integer, so a null
+        # never widens it to float64 and rounds a value beyond 2**53.
         order = compile_work_order(build_work_list(plan, registry), relationship_graph)
         ordered = list(order.ordered)
         group_anchor_cols = source_snapshot_columns(order)
@@ -216,9 +222,8 @@ class PandasExecutionAdapter:
         frames: dict[str, pd.DataFrame] = {t: frame for t, (frame, _kept) in converted.items()}
         kept_indexes = {t: kept for t, (_frame, kept) in converted.items()}
         conversion_ms = (time.perf_counter() - t0) * 1000.0
-        # HC-3a P1 #1: snapshot each source-read column PRE-MASK (before the node loop mutates any
-        # frame), keyed by (table, col). `take_source_snapshots` also refuses a `when:` that names
-        # a column the converted input lacks, for every table, before any node runs.
+        # Pre-mask snapshots of each source-read column, keyed by (table, col); a `when:` naming a
+        # column the converted input lacks is refused here, before any node runs.
         group_anchor_snapshots: dict[tuple[str, str], pd.Series] = {}
         for t, frame in frames.items():
             group_anchor_snapshots |= take_source_snapshots(order, group_anchor_cols, t, frame)
@@ -235,12 +240,8 @@ class PandasExecutionAdapter:
             group_anchor_snapshots=group_anchor_snapshots,
             source_snapshot_columns=group_anchor_cols,
             row_offset=row_offset,
-            # Phase 4 slice 4: a caller (the chunked route) that resolved one
-            # corpus record per code_set column up front seeds it here so
-            # every per-chunk StrategyContext masks against the identical
-            # record instead of each independently re-resolving (see
-            # `_chunked_code_set.py`'s corpus-pinning contract). Empty dict
-            # (the field default) for every pre-existing caller.
+            # The chunked route resolves one corpus record per code_set column up front and seeds
+            # it here, so every chunk masks against the same record (`_chunked_code_set.py`).
             code_set_records=dict(code_set_records) if code_set_records else {},
             vault_writer=token_vault_writer,
             declared_date_columns=declared_date_shift_columns(plan),
@@ -253,10 +254,7 @@ class PandasExecutionAdapter:
         run_state = WorkOrderRun(order, exact)
         node_by_key: dict[_NodeKey, WorkNode] = {n.key: n for n in ordered}
 
-        # FK-parent columns are snapshotted pre-mask so an FK child can rebuild
-        # the parent source->masked key map. Parents always mask before children
-        # (parallel scalars run first, then composites; FK children resolve last),
-        # so an up-front snapshot of every parent column is pre-mask by construction.
+        # FK-parent columns are snapshotted pre-mask: parents always mask before their children.
         parent_cols: dict[str, set[str]] = {}
         for edge in relationship_graph.edges:
             parent_cols.setdefault(edge.parent_table, set()).update(edge.parent_columns)
@@ -271,14 +269,7 @@ class PandasExecutionAdapter:
         errored_keys_cache: dict[_NodeKey, dict[_KeyTuple, str]] = {}
         key_error_rows: _KeyErrorRows = {}
 
-        # Serial dispatch in dependency order: FK parents (scalar/composite) mask
-        # before FK children resolve. Runner-level per-column (Faker) parallelism
-        # (spec 5.1) is DEFERRED to S13: the S4 faker adapter shares a per-locale
-        # Faker instance and does seed_instance()+generate, so concurrent pool
-        # builds for the same locale race and break determinism. Making that
-        # thread-safe is an S4 change; its >=10x Performance Gate lives in S13.
-        # FPE's per-value chunked parallelism is independent of this (pure per-row
-        # derive) and stays live via fpe_chunk_count.
+        # Serial dispatch in dependency order (see the module docstring).
         warnings: list[QualityWarning] = []
         row_error_records: list[RowErrorRecord] = []
         collector = TimingCollector()
@@ -301,15 +292,12 @@ class PandasExecutionAdapter:
                         run=run_state,
                     )
                 )
-                # Sprint 2 honesty pack (D7): drain the shared row_errors sink
-                # right after EVERY node dispatch (scalar, composite, and
-                # fk_resolve all route through `_dispatch_mask_node`),
-                # attributing to node.table, so no row error is ever silently
-                # dropped regardless of which node produced it.
-                batch = drain_row_errors(ctx.row_errors, table=node.table)
+                # Drain the shared row_errors sink after EVERY node, so none is ever dropped.
+                batch = drain_row_errors(
+                    ctx.row_errors, table=node.table, frame=frames[node.table], store=exact
+                )
                 row_error_records.extend(batch)
-                # S2: fold into the key-error index; parents mask+drain before
-                # children dispatch (order_work), so this is populated in time.
+                # Fold into the key-error index; parents drain before their children dispatch.
                 for rec in batch:
                     key_error_rows.setdefault(rec.table, {}).setdefault(rec.column, {})[
                         rec.row_index
@@ -341,6 +329,8 @@ class PandasExecutionAdapter:
                     arrow_columns=exact.take_arrow_columns(t, sources[t], f.columns),
                     kept_index=kept_indexes[t],
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
+                    vacated_columns=exact.failed_cells.vacated[t],
+                    vacated_nodes=[n for n in ordered if n.table == t],
                 )
                 for t, f in frames.items()
             },
@@ -563,11 +553,8 @@ class PandasExecutionAdapter:
         child_cols = edge.child_columns
         n = len(child_frame)
 
-        # S21 Q7 fix (2026-05-30): batch-materialize each child column to a plain Python list
-        # once + compute the row-level null mask once, instead of `v.iloc[i]` per (row, column)
-        # pair (pandas scalar-unboxing overhead O(n*k); ~3M calls for a 1M-row 3-column FK).
-        # QA Q7 + ISO/IEC 25010 5.2.2 (performance efficiency).
-        # The key types were judged above (`pairing`), before any row is read.
+        # Materialize each child column and its null mask once (not `iloc` per cell). The key
+        # types were judged above (`pairing`), before any row is read.
         col_vals_lists = [child_frame[c].tolist() for c in child_cols]
         na_array = (
             child_frame[list(child_cols)].isna().any(axis=1).to_numpy()
@@ -576,7 +563,10 @@ class PandasExecutionAdapter:
         )
         child_keys, remap_sources = fk_child_keys(col_vals_lists, na_array, n)
 
-        remap_fn = make_remap_fn(pairing, edge, node_by_key, ctx, self._handlers)
+        remap_errors: list[RowError] = []
+        remap_fn = make_remap_fn(
+            pairing, edge, node_by_key, ctx, self._handlers, errors_out=remap_errors
+        )
         masked_keys, warnings, cascade = resolve_fk_keys(
             child_keys,
             parent_map,
@@ -584,37 +574,27 @@ class PandasExecutionAdapter:
             remap_fn=remap_fn,
             errored_parent_keys=errored_parent_keys or None,
             remap_sources=remap_sources,
+            remap_errors=remap_errors,
         )
 
         for j, c in enumerate(child_cols):
             values = [None if mk is None else mk[j] for mk in masked_keys]
-            # DE-10: a raw list assignment here is how the pandas route used
-            # to silently round an FK key beyond 2**53 -- any None mixed with
-            # a big int makes pandas' Series constructor infer float64. Route
-            # through the shared lossless-typing contract instead: a pure
-            # integer(+null) column builds via pandas' nullable Int64/UInt64
-            # extension dtype (exact, round-trips to Arrow int64/uint64 --
-            # `fk_nullable_int_array` picks UInt64 only when a value needs
-            # it, e.g. a preserved unsigned key >= 2**63); anything else
-            # either has no precision to lose (unchanged) or raises the same
-            # typed error the out-of-core route already raises for a provably
-            # unrepresentable mix.
+            # DE-10: a raw list here rounds an FK key beyond 2**53 when a None sits beside it. A
+            # pure integer(+null) column builds as nullable Int64/UInt64; anything else has no
+            # precision to lose or raises the typed error the out-of-core route raises.
             safe_ints = lossless_fk_int_values(values)
             if safe_ints is not None and all(v is None for v in safe_ints):
-                # DE-10 MEDIUM: preserve the column's own pre-resolution
-                # dtype for an all-null resolved column (see
-                # `_fk_keys.fk_all_null_array`'s docstring).
+                # An all-null resolved column keeps its own dtype (`fk_all_null_array`).
                 child_frame[c] = fk_all_null_array(len(safe_ints), child_frame[c].dtype)
             elif safe_ints is not None:
                 child_frame[c] = fk_nullable_int_array(safe_ints, table=node.table, column=c)
             else:
                 child_frame[c] = values
-        # S2: emit one cascaded RowError per child row whose key was excluded
-        # from the parent map (parent key row-errored). The masked cell is
-        # already None (set above), so even a downstream bug in quarantine
-        # wiring can never durably publish the raw key. Extracted to
-        # _orphan.py to keep this module under the LOC cap.
+        # S2: one cascaded RowError per child row whose key was excluded from the parent map
+        # (parent key row-errored). The masked cell is already None (set above).
         ctx.row_errors.extend(cascade_row_errors(cascade, child_cols[0]))
+        # A REMAP key the parent handler could not mask: each failed component, on its child column.
+        ctx.row_errors.extend(remap_errors)
         return warnings
 
     def _parent_map(
@@ -657,12 +637,8 @@ class PandasExecutionAdapter:
         src_series = [source_snapshots.get((ptable, c), masked_frame[c]) for c in pcols]
         masked_series = [masked_frame[c] for c in pcols]
         n = len(masked_frame)
-        # S21 Q7 fix (2026-05-30): batch-materialize src + masked series to
-        # plain Python lists once. The prior implementation called
-        # `s.iloc[i]` for every (row, column) pair on BOTH src and masked
-        # sides, paying pandas scalar-unboxing overhead O(n*2k) times. On a
-        # 1M-row parent table with a 3-column FK that was ~6M `.iloc[i]`
-        # calls. QA Q7 + ISO/IEC 25010 §5.2.2 (performance efficiency).
+        # S21 Q7: batch-materialize src + masked series to plain lists once, not `.iloc[i]` per
+        # (row, column) pair (about 6M calls on a 1M-row parent with a 3-column FK).
         src_lists = [s.tolist() for s in src_series]
         masked_lists = [s.tolist() for s in masked_series]
 

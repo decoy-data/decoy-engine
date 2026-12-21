@@ -25,6 +25,7 @@ from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._row_errors import drain_row_errors
 from decoy_engine.execution._strategies import _top_code
 from decoy_engine.execution._strategies._bucketize import BucketizeStrategyHandler
+from decoy_engine.execution.work_order import ExactOutputs
 from decoy_engine.plan import _checks_top_code
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.quarantine import compute_quarantine
@@ -158,7 +159,7 @@ def test_quarantine_counts_each_bad_cell_once() -> None:
     frame = pd.DataFrame({"n": [15.0, 1e19, INF, float("nan"), 25.0, float(TWO53)]})
     ctx = _ctx()
     out, _ = BucketizeStrategyHandler().run(frame, "n", _seed(width=10, format="lower"), ctx)
-    records = drain_row_errors(ctx.row_errors, table="t")
+    records = drain_row_errors(ctx.row_errors, table="t", frame=out, store=ExactOutputs())
     assert [(r.row_index, r.trigger, r.reason) for r in records] == [
         (1, "format_error", RANGE_REASON),
         (2, "format_error", RANGE_REASON),

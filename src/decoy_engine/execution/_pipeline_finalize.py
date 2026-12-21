@@ -361,6 +361,7 @@ def finalize_validators_and_quarantine(
     caller_sources: Mapping[str, Any],
     mask_row_errors: tuple[Any, ...],
     quality_metrics: dict[str, Any],
+    failed_cells: Any = None,
 ) -> tuple[dict[str, pa.Table], dict[str, set[int]]]:
     """SP-05 job-level validators (P5.INFRA.4) + D8 combined quarantine pass.
 
@@ -394,6 +395,7 @@ def finalize_validators_and_quarantine(
         config=config,
         mask_row_errors=mask_row_errors,
         quality_metrics=quality_metrics,
+        failed_cells=failed_cells,
     )
     # finalize_quarantine returned, so it judged the report: nothing failed, or quarantine covered.
     session = active_validation_session()
@@ -409,6 +411,7 @@ def finalize_quarantine(
     config: dict[str, Any],
     mask_row_errors: tuple[Any, ...],
     quality_metrics: dict[str, Any],
+    failed_cells: Any = None,
 ) -> tuple[dict[str, pa.Table], dict[str, set[int]]]:
     """The D8 tail of `finalize_validators_and_quarantine`: one combined quarantine pass over a
     validator verdict (None when none ran) and the row errors, then the fail-closed remainder."""
@@ -492,6 +495,7 @@ def finalize_quarantine(
                 v_report,
                 quarantine_cfg,
                 row_errors=mask_row_errors,
+                failed_cells=failed_cells,
                 publish=publish_after_gate,
             )
             quality_metrics["quarantine"] = quarantine_manifest(q_summary)

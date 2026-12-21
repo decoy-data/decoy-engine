@@ -6,7 +6,8 @@ changes their type on any route (UF-DOMAIN S1, plan 2026-11-22-uf-domain.md).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from typing import Any
 
 import pandas as pd
 import pyarrow as pa
@@ -17,6 +18,7 @@ from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
+from decoy_engine.execution._row_errors import StrategyOf, repair_all_missing_types
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ProvenType
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.exact_values import inexact_object_cells, typed_cells
@@ -25,7 +27,9 @@ from decoy_engine.safe_output import attach_output_metadata, output_schema
 
 
 def _with_source_types(
-    table: pa.Table, schema: pa.Schema | None, names: Collection[str]
+    table: pa.Table,
+    schema: pa.Schema | None,
+    names: Collection[str],
 ) -> pa.Table:
     """Give each named column its source Arrow type back where pandas lost it.
 
@@ -46,6 +50,19 @@ def _with_source_types(
             position = table.schema.get_field_index(name)
             table = table.set_column(position, name, table.column(position).cast(want))
     return table
+
+
+def _vacated_strategies(
+    vacated: Collection[str], nodes: Iterable[Any], restored: Collection[str]
+) -> dict[str, StrategyOf]:
+    """The strategy and config of each vacated column the source-type restore leaves alone: the
+    pandas route's selection for `repair_all_missing_types`."""
+    return {
+        column: (node.strategy, getattr(node.plan_slice, "provider_config", ()))
+        for node in nodes
+        for column in node.columns
+        if column in vacated and column not in restored
+    }
 
 
 def _stored_index_names(source: pa.Table) -> list[str]:
@@ -259,6 +276,8 @@ def table_from_pandas_keeping_source_types(
     kept_index: pd.Index | None = None,
     python_half: pa.Table | None = None,
     legacy_columns: Collection[str] = (),
+    vacated_columns: Collection[str] = (),
+    vacated_nodes: Iterable[Any] = (),
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -287,9 +306,18 @@ def table_from_pandas_keeping_source_types(
     from the source when it is in `untouched`, else from `python_half`, and a source column no
     one supplies raises `OUTPUT_ASSEMBLY_COLUMNS_MISMATCH`. A column in both `arrow_columns` and
     `python_half` raises the same code. A `python_half` column the source does not hold (a created
-    column) goes after every source column, in `python_half` order, where the oracle puts it."""
+    column) goes after every source column, in `python_half` order, where the oracle puts it.
+
+    `vacated_columns` are the columns whose failed cells the drain made missing
+    (`drain_row_errors`). None is reloaded from the source as an untouched column, and an Arrow
+    null a vacated column converts to keeps its type where `keep_types` restores it (a date
+    column) or where its node's handler declares an output type (`vacated_nodes`, repaired only
+    when every cell is missing, by `repair_all_missing_types`); every other all-missing column
+    stays null, as it always did."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
+    if vacated_columns:
+        untouched = [c for c in untouched if c not in vacated_columns]
     # A kept type for a column the frame no longer holds is dropped, as a proof for one is.
     live: dict[str, ExactColumn | ProvenType] = {
         name: entry
@@ -387,6 +415,9 @@ def table_from_pandas_keeping_source_types(
     part = frame[from_frame]
     built = _converted(part, lambda: pa.Table.from_pandas(part, preserve_index=False))
     built = _with_source_types(built, source.schema, keep_types)
+    built = repair_all_missing_types(
+        built, _vacated_strategies(vacated_columns, vacated_nodes, keep_types), source.schema
+    )
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:

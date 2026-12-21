@@ -9,7 +9,8 @@ knob and the `max_workers` / `fallback_to_pandas` no-ops were removed pre-GA.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_text
@@ -17,6 +18,7 @@ from decoy_engine.execution._errors import ExecutionError
 
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionAdapter
+    from decoy_engine.execution._row_errors import FailedCells
 
 # The adapter label stamped into plans, telemetry and evidence. One value.
 SUBSTRATE = "pandas"
@@ -83,9 +85,26 @@ def select_execution_adapter(
     return cls(fpe_chunk_count=fpe_chunk_count)
 
 
+def run_resident(
+    adapter: Any, failed: FailedCells, plan: Any, sources: Mapping[str, Any], **kwargs: Any
+) -> Any:
+    """The pipeline's resident mask run: `adapter.run(plan, sources, **kwargs)`, filling `failed`.
+
+    A pandas adapter takes `failed` through `_run_into`, which hands it to the `run` it calls, so
+    a subclass that overrides `run` (and forwards to `super().run`) or only `_run_into` still
+    shares the store and the exact failed cells reach quarantine. An adapter with no `_run_into`
+    (a test double, a custom class) is called through its own `run` with the public arguments
+    only: it gets no store, and its quarantine record shows null for a failed cell."""
+    run_into = getattr(adapter, "_run_into", None)
+    if run_into is None:
+        return adapter.run(plan, sources, **kwargs)
+    return run_into(plan, sources, failed, **kwargs)
+
+
 __all__ = [
     "SUBSTRATE",
     "require_bool",
     "require_positive_int",
+    "run_resident",
     "select_execution_adapter",
 ]
