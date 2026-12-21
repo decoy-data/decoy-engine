@@ -52,11 +52,10 @@ def _assert_value_free(exc: BaseException, caplog: pytest.LogCaptureFixture) -> 
 
 
 def _refusal(case_id: str, doc: str, tmp: Path) -> BaseException:
-    try:
+    # No `try` here: `_delivery.py` holds the package's one capture point (guard S1).
+    with pytest.raises(Exception) as caught:
         run_case(CASES[case_id], "whole", tmp, table=_docs(doc))
-    except Exception as exc:  # the caller asserts what was raised
-        return exc
-    pytest.fail("the job delivered a leaf that strict UTF-8 cannot key")
+    return caught.value
 
 
 @pytest.mark.parametrize("case_id", ["NC-categorical", "NC-faker-default", "NC-faker"])
@@ -106,13 +105,9 @@ def _flat_faker() -> Any:
 def test_a_flat_column_with_a_lone_surrogate_is_the_same_value_free_refusal(
     flat: Any, caplog: pytest.LogCaptureFixture
 ):
-    with caplog.at_level(logging.DEBUG):
-        try:
-            flat()
-        except Exception as exc:  # the assertions below name what was raised
-            raised = exc
-        else:
-            pytest.fail("a flat column keyed a lone surrogate")
+    with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as caught:
+        flat()
+    raised = caught.value
     assert reason_from_exception(raised).code == CODE
     assert raised.__cause__ is None
     assert raised.__context__ is None
