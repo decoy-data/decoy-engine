@@ -6,7 +6,9 @@ The numeric model for derived values is in `_scalars`: `evaluator_scalar` (the o
 Public surface: `CellColumn` collects cells a row loop produces and classifies them as they arrive, `produced_array` is the checked entry a producer assigns from, `column_array` is the positional assignment form of a column, `frame_values` builds one frame column from original cells without a float
 round trip, `exact_int_array` builds a nullable integer array from ints and None,
 `inexact_object_cells` says whether an object column holds numbers no single Arrow type keeps, and
-`exact_nested_cells` reads a nested integer column that holds a null leaf without a float round trip.
+`exact_nested_cells` reads a nested integer column that holds a null leaf without a float round trip,
+`keeps_proven_type` says whether a proven nested type survives a read, and `typed_cells` builds the
+frame's cells at that proven type, checked, with no inference (EXACT-PRODUCED-INTS E3).
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ from decoy_engine.internal.exact_values._scalars import (
     result_text,
     strip_text,
 )
+from decoy_engine.internal.exact_values._typed import keeps_proven_type, typed_cells
 
 __all__ = [
     "BoundSyntaxError",
@@ -63,8 +66,10 @@ __all__ = [
     "generated_column",
     "inexact_object_cells",
     "keep_width",
+    "keeps_proven_type",
     "parse_bound",
     "produced_array",
     "result_text",
     "strip_text",
+    "typed_cells",
 ]
