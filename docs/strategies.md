@@ -1601,7 +1601,7 @@ At run time `windowed_date_position_out_of_domain` refuses a row position it
 cannot encode, and `windowed_date_row_number_out_of_range` refuses a global row number below 0 or at
 or above 2**62 (the offset draw keys on `2 * row + draw`).
 
-### nested
+### JSON documents (the nested strategy)
 
 Use `strategy: nested` on a column containing JSON documents. A single child uses
 `provider_config.target` and `provider_config.strategy`. For several paths, give each rule its
@@ -1625,7 +1625,7 @@ whether the batch meets its cardinality target.
 - composite: not a `strategy` you set. A group of `faker` columns that list each other in
   `coherent_with` selects one of the generation composite providers (name-plus-email,
   city-state-zip and so on).
-- nested: a `strategy` you set on a column of JSON documents. See [nested](#nested).
+- nested: a `strategy` you set on a column of JSON documents. See [JSON documents](#json-documents-the-nested-strategy).
 - Composite groups (`coherent_with`) draw by source value from the mask key, so they need the
   mask secret. A row's key is the whole tuple of the group's source members, so two rows that
   share one member but differ in another draw different bundles. Members are taken in the
