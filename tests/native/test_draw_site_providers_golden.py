@@ -24,6 +24,7 @@ from decoy_engine.execution.native._determinism_protocol import (
     provider_for,
     unit_float_from_bits53,
 )
+from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generators.derivation import GenDeriveContext, with_table
 
 _MK = bytes.fromhex("0102030405060708")
@@ -185,8 +186,8 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
         provider_for("gen.derive_context").row_int(_ctx(), "py", 4),
     ),
     "mask.formula": lambda: (
-        provider_for("mask.formula").row_seed(_MK * 4, "1:t/1:c", 5),
-        provider_for("mask.formula").partitioned_draw(_MK * 4, "1:t/1:c", 5),
+        provider_for("mask.formula").value_seed(_MK * 4, "mask.formula", faker_key_bytes(5)),
+        provider_for("mask.formula").partitioned_draw(_MK * 4, "mask.formula", faker_key_bytes(5)),
     ),
     "gen.faker_pool_build": lambda: provider_for("gen.faker_pool_build").build_seed(_ctx()).hex(),
     "gen.faker_pool_selection": lambda: _np(
@@ -287,7 +288,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "mask.faker_computed_position": "8527a891e224136950ff32ca212b45bc93f69fbb801c3b1ebedac52775f99e61",
     "mask.faker_computed_value": "6b51d431df5d7f141cbececcf79edf3dd861c3b4069f0b11661a3eefacbba918",
     "mask.faker_nondeterministic": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5",
-    "mask.formula": "c8418ce4845744efdda46f80193972be59b0b78f990f58cbdee47827c9bfc076",
+    "mask.formula": "a2938b290f3794a204154a8c8f3f2cf2d6e8316f1928a940469ae63615500f33",
     "mask.fpe": "aefa0682ed1d2c6c5805b325fa89461786fcbee38277f00d544a1b201fbd07e6",
     "mask.group_key": "91a8c3eee175ca44a828249240e4abde92559c0cddf6bec7c6773929406e7d65",
     "mask.grouped_series_monotone_walk": "fb2192725ef26f254b1124356a13d36ece77d43e3051d4bbf1b889e99b3555c1",

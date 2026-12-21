@@ -35,12 +35,14 @@ from decoy_engine import reasons
 from decoy_engine._arrow_types import array_chunks, is_text, split_narrow_text
 from decoy_engine._canonical import canonical_json_bytes
 from decoy_engine._execution_error import ExecutionError
+from decoy_engine.expressions import formula_config_draws
 
 __all__ = [
     "CATEGORICAL_DEFAULT_NAMESPACE",
     "COMPOSITE_DOMAIN_POOL_DEFAULT",
     "COMPOSITE_EMAIL_FORMAT_DEFAULT",
     "DEFAULT_POOL_SIZE",
+    "FORMULA_DEFAULT_NAMESPACE",
     "POOL_BUILD_KNOBS",
     "PoolScope",
     "category_output_type",
@@ -83,6 +85,10 @@ COMPOSITE_DOMAIN_POOL_DEFAULT: tuple[str, ...] = (
 
 # The scope of a categorical rule that writes no namespace and has no binding.
 CATEGORICAL_DEFAULT_NAMESPACE = "mask.categorical"
+# The scope of a drawing `formula` rule that writes no namespace and has no binding. The table,
+# column and nested rule index never enter the draw identity, so one value gets one draw in every
+# column that shares the scope.
+FORMULA_DEFAULT_NAMESPACE = "mask.formula"
 
 _DEFAULT_LOCALE = "default"
 _NO_BUILD_CONFIG = "default"
@@ -376,6 +382,8 @@ def is_own_scope_default(table: str, column: Mapping[str, Any]) -> bool:
     """
     if column.get("strategy") == "categorical":
         return column.get("namespace") == CATEGORICAL_DEFAULT_NAMESPACE
+    if column.get("strategy") == "formula":
+        return column.get("namespace") == FORMULA_DEFAULT_NAMESPACE
     name = column.get("name")
     return (
         is_value_keyed_faker(column)
@@ -463,6 +471,12 @@ def stamp_value_keyed_faker(tables: Iterable[Any]) -> None:
                 col.deterministic = True
             if col.strategy == "categorical" and col.namespace is None:
                 col.namespace = CATEGORICAL_DEFAULT_NAMESPACE
+            if (
+                col.strategy == "formula"
+                and col.namespace is None
+                and formula_config_draws(col.provider_config)
+            ):
+                col.namespace = FORMULA_DEFAULT_NAMESPACE
             if (
                 is_value_keyed_faker(
                     {

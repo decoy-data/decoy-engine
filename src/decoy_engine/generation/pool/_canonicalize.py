@@ -89,7 +89,7 @@ def _canonicalize_source(value: Any, *, surrogatepass: bool = False) -> bytes:
     against pd.Series.iloc[i] outputs (which return Python scalars) and
     against bare Python values used in tests.
 
-    `surrogatepass` is a narrow opt-in for code_set: a text cell holding a lone surrogate
+    `surrogatepass` is a narrow opt-in for code_set and the drawing formula: a text cell holding a lone surrogate
     encodes as its three surrogatepass bytes instead of raising. Strict UTF-8 stays the default.
 
     Raises:
@@ -175,7 +175,7 @@ def faker_key_bytes(value: Any, *, surrogatepass: bool = False) -> bytes:
     - a timezone-naive datetime as `FF 02` plus the integer key of its epoch nanoseconds, so one
       instant at second, microsecond or nanosecond precision is one key.
 
-    `surrogatepass=True` is code_set's opt-in to encode a lone surrogate in text; every other
+    `surrogatepass=True` is the opt-in of code_set and the drawing formula to encode a lone surrogate in text; every other
     caller keeps strict UTF-8.
     """
     if type(value) is str:  # the common cell: the text domain's bytes without the type checks

@@ -370,36 +370,36 @@ class WindowedDateProvider(DrawSiteProvider):
 
 
 class MaskFormulaProvider(DrawSiteProvider):
-    """``mask.formula``: one ``random.Random`` reseeded before every row from a per-row key.
+    """``mask.formula``: one ``random.Random`` reseeded before every cell from a per-value key.
 
-    The seed is the big-endian integer of ``derive(mask_key, "formula/" + identity, r)`` with
-    ``r`` the global row number as 8 bytes big-endian, so row ``r`` depends on the key, the
-    (table, column) identity and ``r`` only. Partitionable. The engine and this reference share
-    ``transforms.formula.row_seeds``.
+    The seed is the big-endian integer of ``derive(mask_key, namespace, canonical_value)`` with
+    ``canonical_value`` the ``faker_key_bytes`` of the source value, so a cell depends on the key,
+    the namespace and its value only. Partitionable. The engine and this reference share
+    ``transforms.formula.value_seeds``.
     """
 
     draw_site_id = "mask.formula"
 
-    def row_seed(self, mask_key: bytes, identity: str, r: int) -> int:
+    def value_seed(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> int:
         try:
-            from decoy_engine.transforms.formula import row_seeds
+            from decoy_engine.transforms.formula import value_seeds
 
-            return next(row_seeds(mask_key, "formula/" + identity, [r]))
+            return next(value_seeds(mask_key, namespace, [canonical_value]))
         except BaseException:
             del mask_key
             raise
 
-    def rng(self, mask_key: bytes, identity: str, r: int) -> random.Random:
+    def rng(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> random.Random:
         try:
-            return random.Random(self.row_seed(mask_key, identity, r))
+            return random.Random(self.value_seed(mask_key, namespace, canonical_value))
         except BaseException:
             del mask_key
             raise
 
-    def partitioned_draw(self, mask_key: bytes, identity: str, r: int) -> float:
-        """The first ``random()`` of row ``r``."""
+    def partitioned_draw(self, mask_key: bytes, namespace: str, canonical_value: bytes) -> float:
+        """The first ``random()`` of the value's Random."""
         try:
-            return self.rng(mask_key, identity, r).random()
+            return self.rng(mask_key, namespace, canonical_value).random()
         except BaseException:
             del mask_key
             raise

@@ -24,7 +24,7 @@ from decoy_engine import reasons
 from decoy_engine._nested_json import NestedChild, nested_children
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.contracts import value_keyed
-from decoy_engine.expressions import formula_draws, formula_may_draw, parse_formula
+from decoy_engine.expressions import formula_config_draws
 from decoy_engine.keyprovider import MaskSecretError, SecretKeyProvider
 from decoy_engine.secret_providers._errors import (
     BAD_ENCODING_MESSAGE,
@@ -212,17 +212,6 @@ KNOWN_UNKEYED_STRATEGIES = frozenset(
 # Keyed only when the config says so: a `formula` that names a draw function. A missing,
 # non-str or unparseable formula does not draw; the mask formula checks refuse it with a code.
 CONDITIONALLY_KEYED_STRATEGIES = frozenset({"formula"})
-
-
-def formula_config_draws(config: object) -> bool:
-    """True when `config` is a mapping whose `formula` is a parseable text that names a draw."""
-    if not isinstance(config, Mapping):
-        return False
-    text = config.get("formula")
-    if not isinstance(text, str) or not formula_may_draw(text):
-        return False
-    tree = parse_formula(text)
-    return tree is not None and formula_draws(tree)
 
 
 def _child_is_keyed(child: NestedChild) -> bool:
