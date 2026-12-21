@@ -35,6 +35,7 @@ Consumed types (24zj W0a): the config, plan, profile, file-access, reason and ru
 Public exceptions (also in decoy_engine.errors):
     DecoyError, ConfigError, PipelineValidationError,
     ConnectorError, FixedWidthParseError
+    CodedRefusal (decoy_engine.reasons): base of the coded public refusals
 Anything not in __all__, and anything under decoy_engine.internal, is private.
 S22 removed the V1 surface; tests/integration/golden/test_execution_e2e.py shows the call shape.
 """
@@ -223,7 +224,7 @@ from decoy_engine.providers_v2 import (
     get_default_registry,
 )
 from decoy_engine.reason_adapter import reason_from_exception
-from decoy_engine.reasons import PublicationState, ReasonContext, ReasonRecord
+from decoy_engine.reasons import CodedRefusal, PublicationState, ReasonContext, ReasonRecord
 from decoy_engine.records import DecodedRecord, OpaqueRecord, RecordError, RecordNeedsNewer
 from decoy_engine.relationships import (
     NamespaceBinding,
@@ -271,6 +272,7 @@ __all__ = [
     "CapacityVerdict",
     "CheckpointEvent",
     "CheckpointInfo",
+    "CodedRefusal",
     "ColumnProfile",
     "ColumnSeed",
     "CompositeCustom",

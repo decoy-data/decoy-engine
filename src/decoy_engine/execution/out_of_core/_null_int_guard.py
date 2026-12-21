@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._guards import null_bearing_int_candidates, null_bearing_int_error
 from decoy_engine.profile._readers import LazySource
@@ -154,7 +155,7 @@ def code_set_source_admitted(arrow_type: pa.DataType, *, null_free: bool) -> boo
 def decline_text(table: str, column: str, kind: str) -> str:
     """The gate's message: true wherever it is shown, including on a forced run."""
     return (
-        f"code_set column {column} in table {table} is {kind}; out-of-core reads text and "
+        f"code_set column {name_text(column)} in table {name_text(table)} is {kind}; out-of-core reads text and "
         "null-free integer code columns only. An auto run masks it on the sequential or "
         "full-frame route."
     )
@@ -163,7 +164,7 @@ def decline_text(table: str, column: str, kind: str) -> str:
 def refuse_text(table: str, column: str, kind: str) -> str:
     """The message of a run that is refused before any output is written."""
     return (
-        f"code_set column {column} in table {table} is {kind}; this out-of-core run is refused "
+        f"code_set column {name_text(column)} in table {name_text(table)} is {kind}; this out-of-core run is refused "
         "before any output is written. Run it in auto mode, or store the column as text."
     )
 

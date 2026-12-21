@@ -18,6 +18,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._categorical import (
     _WEIGHTED_CDF_RES,
@@ -84,12 +85,14 @@ class TestCdfBuilder:
         assert cdf[2] == _WEIGHTED_CDF_RES
 
     def test_negative_weight_raises(self):
-        with pytest.raises(StrategyError, match="negative"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([1.0, -0.5, 1.0])
+        assert info.value.code == "categorical_weights_negative"
 
     def test_all_zero_weights_raises(self):
-        with pytest.raises(StrategyError, match="nonpositive"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([0.0, 0.0, 0.0])
+        assert info.value.code == "categorical_weights_nonpositive"
 
     def test_weight_below_resolution_raises(self):
         """QA-3 F9 (2026-05-31): a weight that does not move the CDF
@@ -100,8 +103,9 @@ class TestCdfBuilder:
         (~1e-20) due to floating-point precision of the float64
         running sum; the original finding overstated the threshold
         at 1e-6."""
-        with pytest.raises(StrategyError, match="below_resolution|below the CDF"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([1.0, 1e-20, 1.0])
+        assert info.value.code == reasons.runtime.CATEGORICAL_WEIGHT_BELOW_RESOLUTION
 
     def test_weight_just_above_resolution_passes(self):
         """A weight of ~1.5 slots (3e-6 of a 2.000003 total) keeps a
@@ -113,8 +117,9 @@ class TestCdfBuilder:
         """2e-6 of a 2.000002 total is 0.999999 of a slot: the exact
         round-half-up thresholds give it zero width. The old truncating
         float builder happened to give it one slot."""
-        with pytest.raises(StrategyError, match="below the CDF"):
+        with pytest.raises(StrategyError) as info:
             _build_cdf([1.0, 2.0e-6, 1.0])
+        assert info.value.code == reasons.runtime.CATEGORICAL_WEIGHT_BELOW_RESOLUTION
 
 
 # ── V1 byte identity (no weights) ─────────────────────────────────
@@ -151,7 +156,7 @@ class TestWeightedDeterministic:
     def test_weights_must_match_length(self):
         df = pd.DataFrame({"col": ["a"]})
         handler = CategoricalStrategyHandler()
-        with pytest.raises(StrategyError, match="weights_shape"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(),
                 "col",
@@ -161,6 +166,7 @@ class TestWeightedDeterministic:
                 ),
                 _Ctx(),
             )
+        assert info.value.code == "categorical_weights_shape"
 
     def test_deterministic_weighted_round_trip(self):
         """Same value + same weights => same category."""
@@ -256,7 +262,7 @@ class TestWeightedRandom:
     def test_non_deterministic_weights_nonpositive_raises(self):
         df = pd.DataFrame({"col": ["a"]})
         handler = CategoricalStrategyHandler()
-        with pytest.raises(StrategyError, match="nonpositive"):
+        with pytest.raises(StrategyError) as info:
             handler.run(
                 df.copy(),
                 "col",
@@ -266,6 +272,7 @@ class TestWeightedRandom:
                 ),
                 _Ctx(),
             )
+        assert info.value.code == "categorical_weights_nonpositive"
 
 
 # ── Nulls ─────────────────────────────────────────────────────────

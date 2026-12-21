@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.determinism import derive
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, option
 from decoy_engine.execution._errors import StrategyError
@@ -59,7 +60,7 @@ class ShuffleStrategyHandler:
                 raise StrategyError(
                     code=reasons.runtime.SHUFFLE_REQUIRES_NAMESPACE,
                     strategy="shuffle",
-                    message=f"column {column!r} uses deterministic shuffle but has no namespace.",
+                    message=f"column {name_repr(column)} uses deterministic shuffle but has no namespace.",
                 )
             namespace, draw_source = rule_bound_namespace(ctx, plan.namespace), column
         else:

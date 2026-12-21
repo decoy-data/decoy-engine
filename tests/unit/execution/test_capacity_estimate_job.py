@@ -368,15 +368,16 @@ class TestBudgetResolutionR3:
     ) -> None:
         config = _ooc_config(tmp_path)
 
+        raised_error = ExecutionError(code="out_of_core_concurrency_invalid")
+
         def _boom(*_args: Any, **_kwargs: Any) -> Any:
-            raise ExecutionError(
-                code="out_of_core_concurrency_invalid",
-                message="max_concurrent_instances must be >= 1, got 0 (test double).",
-            )
+            raise raised_error
 
         monkeypatch.setattr(capacity_mod, "resolve_ooc_memory_limit", _boom)
-        with pytest.raises(ExecutionError, match="test double"):
+        with pytest.raises(ExecutionError) as caught:
             estimate_job_capacity(config, tmp_path)
+        # The refusal text is the catalog summary, so the very error raised must come back.
+        assert caught.value is raised_error
 
     def test_explicit_budget_bytes_never_caught_even_for_the_expected_code(
         self, tmp_path: Path, low_threshold, monkeypatch
@@ -385,15 +386,16 @@ class TestBudgetResolutionR3:
         # even for the one code that IS caught when budget_bytes is None.
         config = _ooc_config(tmp_path)
 
+        raised_error = ExecutionError(code="out_of_core_memory_detection_failed")
+
         def _boom(*_args: Any, **_kwargs: Any) -> Any:
-            raise ExecutionError(
-                code="out_of_core_memory_detection_failed",
-                message="should not be reached with an explicit budget (test double).",
-            )
+            raise raised_error
 
         monkeypatch.setattr(capacity_mod, "resolve_ooc_memory_limit", _boom)
-        with pytest.raises(ExecutionError, match="test double"):
+        with pytest.raises(ExecutionError) as caught:
             estimate_job_capacity(config, tmp_path, budget_bytes=1 * _MIB)
+        # The refusal text is the catalog summary, so the very error raised must come back.
+        assert caught.value is raised_error
 
     def test_unexpected_routing_error_propagates_not_swallowed(
         self, tmp_path: Path, monkeypatch
@@ -404,15 +406,16 @@ class TestBudgetResolutionR3:
         # swallowed into a false "fine".
         config = _ooc_config(tmp_path)
 
+        raised_error = ExecutionError(code="some_unexpected_routing_bug")
+
         def _boom(*_args: Any, **_kwargs: Any) -> Any:
-            raise ExecutionError(
-                code="some_unexpected_routing_bug",
-                message="a routing defect that is NOT a reject-before-read (test double).",
-            )
+            raise raised_error
 
         monkeypatch.setattr(capacity_mod, "decide_execution_route", _boom)
-        with pytest.raises(ExecutionError, match="test double"):
+        with pytest.raises(ExecutionError) as caught:
             estimate_job_capacity(config, tmp_path)
+        # The refusal text is the catalog summary, so the very error raised must come back.
+        assert caught.value is raised_error
 
     def test_expected_reject_code_folds_to_not_applicable(
         self, tmp_path: Path, monkeypatch

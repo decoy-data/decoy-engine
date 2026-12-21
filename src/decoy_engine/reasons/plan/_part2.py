@@ -25,10 +25,20 @@ __all__ = [
     "DP_JOINT_UNSUPPORTED",
     "DP_PINNED_SNAPSHOT_DIGEST_MISMATCH",
     "DP_PINNED_SNAPSHOT_PAYLOAD_NOT_JSON",
+    "DP_RELEASE_ID_CONFLICT",
+    "DP_SNAPSHOT_BUDGET_MALFORMED",
+    "DP_SNAPSHOT_CARRIER_INVALID",
     "DP_SNAPSHOT_CODEC_UNSUPPORTED",
+    "DP_SNAPSHOT_COLUMN_BLOCK_SCHEMA_MISMATCH",
+    "DP_SNAPSHOT_COLUMN_SCHEMA_MISMATCH",
     "DP_SNAPSHOT_EMBEDDED_ARTIFACT_TOO_LARGE",
+    "DP_SNAPSHOT_KIND_NOT_DP_ELIGIBLE",
+    "DP_SNAPSHOT_MISSING_RELEASE_ID",
+    "DP_SNAPSHOT_NOT_DP_FIT",
     "DP_SNAPSHOT_NUMERIC_EDGES_MISMATCH",
     "DP_SNAPSHOT_NUMERIC_SHAPE_MISMATCH",
+    "DP_SNAPSHOT_PROVENANCE_UNCERTIFIED",
+    "DP_SNAPSHOT_QUERY_COUNT_MISMATCH",
     "DP_SNAPSHOT_RELEASE_SHAPE_UNSUPPORTED",
     "FAKER_REQUIRES_PROVIDER",
     "FK_CYCLE",
@@ -183,6 +193,34 @@ DP_SNAPSHOT_NUMERIC_SHAPE_MISMATCH = _d(
 )
 DP_SNAPSHOT_RELEASE_SHAPE_UNSUPPORTED = _d(
     "dp_snapshot_release_shape_unsupported", "DP snapshot release shape unsupported."
+)
+DP_RELEASE_ID_CONFLICT = _d("dp_release_id_conflict", "DP release id conflict.", since=UNRELEASED)
+DP_SNAPSHOT_BUDGET_MALFORMED = _d(
+    "dp_snapshot_budget_malformed", "DP snapshot budget malformed.", since=UNRELEASED
+)
+DP_SNAPSHOT_CARRIER_INVALID = _d(
+    "dp_snapshot_carrier_invalid", "DP snapshot carrier invalid.", since=UNRELEASED
+)
+DP_SNAPSHOT_COLUMN_BLOCK_SCHEMA_MISMATCH = _d(
+    "dp_snapshot_column_block_schema_mismatch",
+    "DP snapshot column block schema mismatch.",
+    since=UNRELEASED,
+)
+DP_SNAPSHOT_COLUMN_SCHEMA_MISMATCH = _d(
+    "dp_snapshot_column_schema_mismatch", "DP snapshot column schema mismatch.", since=UNRELEASED
+)
+DP_SNAPSHOT_KIND_NOT_DP_ELIGIBLE = _d(
+    "dp_snapshot_kind_not_dp_eligible", "DP snapshot kind not dp eligible.", since=UNRELEASED
+)
+DP_SNAPSHOT_MISSING_RELEASE_ID = _d(
+    "dp_snapshot_missing_release_id", "DP snapshot missing release id.", since=UNRELEASED
+)
+DP_SNAPSHOT_NOT_DP_FIT = _d("dp_snapshot_not_dp_fit", "DP snapshot not dp fit.", since=UNRELEASED)
+DP_SNAPSHOT_PROVENANCE_UNCERTIFIED = _d(
+    "dp_snapshot_provenance_uncertified", "DP snapshot provenance uncertified.", since=UNRELEASED
+)
+DP_SNAPSHOT_QUERY_COUNT_MISMATCH = _d(
+    "dp_snapshot_query_count_mismatch", "DP snapshot query count mismatch.", since=UNRELEASED
 )
 FAKER_REQUIRES_PROVIDER = _d("faker_requires_provider", "Faker requires provider.")
 FK_CYCLE = _d("fk_cycle", "FK cycle.")

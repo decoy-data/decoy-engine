@@ -358,7 +358,7 @@ def _raising_double(monkeypatch: pytest.MonkeyPatch, exc: BaseException) -> None
 def test_coded_engine_error_is_not_flattened(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    raised = TransformError(code=reasons.runtime.DROP_COLUMN_MISSING, message="table 't' x")
+    raised = TransformError(reasons.runtime.DROP_COLUMN_MISSING, column="t")
     _raising_double(monkeypatch, raised)
     with pytest.raises(TransformError) as info:
         scan_sources({"t": _csv(tmp_path, "t", "a\n1\n")})

@@ -61,6 +61,7 @@ TOP_LEVEL_INTERNALS = frozenset(
         "_identity.py",
         "_location.py",
         "_record.py",
+        "_refusal.py",
         "_registry.py",
         "_types.py",
     }

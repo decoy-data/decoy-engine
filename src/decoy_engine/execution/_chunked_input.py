@@ -39,6 +39,7 @@ import pyarrow as pa
 import pyarrow.types as pat
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import ExecutionError, lazy_source_changed
 from decoy_engine.profile._readers import FooterFacts, LazySource, OpenedLazyBatches
 
@@ -277,7 +278,7 @@ def _guarded(
             raise ExecutionError(
                 code=reasons.runtime.LAZY_SOURCE_ROW_COUNT_MISMATCH,
                 message=(
-                    f"the source of table {table!r} yielded {rows} rows, "
+                    f"the source of table {name_repr(table)} yielded {rows} rows, "
                     f"but its footer says {owner.num_rows}."
                 ),
             )

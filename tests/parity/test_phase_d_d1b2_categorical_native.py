@@ -202,9 +202,10 @@ def test_a_non_string_source_is_refused_with_the_real_companion(name: str) -> No
     with pytest.raises(ExecutionError) as caught:
         run_chain(pa.table({name: column}), seeds)
     assert caught.value.code == "out_of_core_strategy_unsupported"
-    assert f"t.{name}: out-of-core categorical does not take a {column.type} source" in str(
-        caught.value
-    )
+    # The public text is the fixed reason sentence: it names no table, column or source type.
+    shown = str(caught.value)
+    assert shown == "Out of core strategy unsupported."
+    assert name not in shown and str(column.type) not in shown
 
 
 def test_an_abi_incompatible_real_companion_declines(monkeypatch: pytest.MonkeyPatch) -> None:

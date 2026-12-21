@@ -34,6 +34,7 @@ from decoy_engine.internal.exact_values import (
 )
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.derived import DerivedConfig, apply_derived
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.unit.execution.when import _write_support as ws
 
 TWO63 = 2**63
@@ -250,11 +251,18 @@ class TestIeeeDivision:
         assert same(cells(NATIVE.iloc[:1], f"-{big} / -0.0"), [math.inf])
 
     @pytest.mark.parametrize("expression", ["1 / 0", "1 // 0", "5 // 0", "0 / 0"])
-    def test_integer_division_by_zero_still_fails_value_free(self, expression: str) -> None:
+    def test_integer_division_by_zero_still_fails_value_free(
+        self, expression: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        built = record_calls(monkeypatch, ExecutionError, "__init__")
         with pytest.raises(ExecutionError) as exc:
             run(NATIVE.iloc[:1], expression)
-        assert exc.value.code == reasons.runtime.DERIVED_EVALUATION_FAILED
-        assert "division by zero" in str(exc.value)
+        assert_summary_only(exc.value, reasons.runtime.DERIVED_EVALUATION_FAILED)
+        # The public text is the registered summary; the division failure is the detail the raise
+        # site handed to the real constructor.
+        site = ctor_args_of(built, exc.value)
+        assert site["code"] == reasons.runtime.DERIVED_EVALUATION_FAILED
+        assert "division by zero" in site["message"]
 
     def test_finite_division_and_the_integer_true_division_are_unchanged(self) -> None:
         one = NATIVE.iloc[:1]

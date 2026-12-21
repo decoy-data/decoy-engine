@@ -11,7 +11,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_pipeline
+from decoy_engine import reasons, run_pipeline
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import _transforms, _transforms_table
 from decoy_engine.execution._errors import ExecutionError
@@ -876,7 +876,6 @@ class TestCaptureAndMessages:
         with pytest.raises(ExecutionError) as exc:
             _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
         text = exc.value.message
+        assert exc.value.code == _REJECT
+        assert text == str(reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code))
         assert "Pass resident sources" not in text
-        assert "isolated worker" in text
-        assert "isolate=False" in text
-        assert "execution_mode='full_frame'" in text

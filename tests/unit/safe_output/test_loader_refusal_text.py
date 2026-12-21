@@ -27,6 +27,7 @@ from decoy_engine.quality.snapshot import compute_distribution_snapshot
 from decoy_engine.reference_tables._loader import load_table
 from decoy_engine.transforms._codeset_loader import _check_source_version_pin
 from decoy_engine.transforms.joint_mask import apply_joint_mask, validate_joint_mask_config
+from tests._refusal_text import assert_summary_text, summary_text
 
 _SECRET = "DEMO_PRIVATE_ZONE"
 
@@ -99,7 +100,7 @@ def test_code_set_version_pin_names_the_field_not_the_values() -> None:
     text = str(exc.value)
     assert "ACTUAL_PRIVATE_URL" not in text
     assert "PINNED_PRIVATE_URL" not in text
-    assert "corpus_source_version" in text
+    assert_summary_text(exc.value)
 
 
 # ── item 4: DP provenance ────────────────────────────────────────────────────
@@ -320,10 +321,7 @@ def test_code_set_list_pin_is_value_free() -> None:
     with pytest.raises(PlanCompileError) as exc:
         CodeSetConfig.from_dict({"code_set": "icd10", "corpus_source_version": ["PRIVATE_RELEASE"]})
     _assert_value_free(exc.value, "PRIVATE_RELEASE")
-    text = str(exc.value)
-    assert "corpus_source_version" in text
-    assert "release id" in text
-    assert "got list" in text
+    assert_summary_text(exc.value)
 
 
 def test_code_set_url_corpus_is_value_free() -> None:
@@ -333,8 +331,9 @@ def test_code_set_url_corpus_is_value_free() -> None:
     with pytest.raises(PlanCompileError) as exc:
         CodeSetConfig.from_dict({"code_set": "https://user:PRIVATEPW@host/x"})
     _assert_value_free(exc.value, "PRIVATEPW", "user:", "host")
-    for name in CODESET_REGISTRY:
-        assert name in str(exc.value)
+    # The registry names left the text with the summary-only change.
+    assert_summary_text(exc.value)
+    assert CODESET_REGISTRY
 
 
 def test_joint_mask_missing_reference_binds_the_position() -> None:
@@ -344,9 +343,9 @@ def test_joint_mask_missing_reference_binds_the_position() -> None:
             validate_joint_mask_config(cfg)
     path = "tables.orders.columns.zip.joint_masks.reference"
     assert exc.value.path == path
-    assert exc.value.message == "missing; expected a shipped or customer-provided reference table"
-    # The stock render prints the path once.
-    assert str(exc.value) == f"[{exc.value.code}] {path}: {exc.value.message}"
+    # The path is a field; the text is the summary alone.
+    assert_summary_text(exc.value)
+    assert path not in str(exc.value)
 
 
 def test_loader_refusals_have_no_chain(tmp_path: Path) -> None:
@@ -419,7 +418,9 @@ def test_corpus_materialization_is_value_free(tmp_path: Path, strict: bool) -> N
     assert missing.value.code == "code_set_corpus_missing_code_column"
     assert missing_report.ok is False
     assert missing_report.problems[0].startswith("code_set_corpus_missing_code_column: ")
-    assert "'code' string column" in missing_report.problems[0]
+    assert missing_report.problems[0] == (
+        f"code_set_corpus_missing_code_column: {summary_text(missing.value.code)}"
+    )
     # A `PlanCompileError` prints its `path` itself, so the message must not repeat the position.
     assert not missing.value.message.startswith(missing.value.path)
     assert "PRIVATE_ZONE_CANARY" not in "".join(missing_report.problems)

@@ -666,10 +666,10 @@ class TestRoutingConstant:
             "out_of_core_relationship",
         }
         chunked = decision.rejections["chunked"]
-        assert chunked.startswith("chunked_strategy_conditions_unmet: column(s) f (faker: ")
-        head = chunked.split(". faker/categorical", 1)[0]
-        assert head.count("requires ") == unmet
-        assert "requires cardinality_mode absent or 'reuse'" in head
+        del unmet  # the unmet-condition count no longer rides in the reason
+        # The reason is the code plus its catalog summary; the column and the unmet condition
+        # that the old prose named are no longer in it.
+        assert chunked == "chunked_strategy_conditions_unmet: Chunked strategy conditions unmet."
 
     @pytest.mark.parametrize("namespace", _REUSE_WITHOUT_POOL_SIZE)
     def test_a_reuse_column_without_a_pool_size_runs_chunked_like_the_declared_default(

@@ -71,6 +71,7 @@ import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.value_keyed import (
     category_label_kind,
     gated_source_admitted,
@@ -379,7 +380,7 @@ def _safe_cast(column: Any, target: pa.DataType, *, table: str, name: str, chunk
     raise ExecutionError(
         code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
         message=(
-            f"{table!r} chunk {chunk_index}: column {name!r} came back as "
+            f"{name_repr(table)} chunk {chunk_index}: column {name_repr(name)} came back as "
             f"{column.type} but every chunk of this call must be {target}, and the "
             "values cannot be converted without loss"
         ),

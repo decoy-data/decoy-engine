@@ -34,57 +34,27 @@ def _build(case: object, ooc: str | None = _OOC) -> ExecutionError:
 
 
 CASES = [
-    pytest.param(
-        UnpricedCapacity(_OOM, "lazy_transform"),
-        _OOM,
-        [
-            "is not resident when routing runs",
-            "isolated worker",
-            "isolate=False",
-            f"No bounded route applies ({_REASON})",
-        ],
-        id="unpriced-lazy-transform",
-    ),
-    pytest.param(
-        UnpricedCapacity(_OOM, "byte_estimate"),
-        _OOM,
-        ["does not confirm a full-frame fit", f"out-of-core: {_OOC}; sequential: {_REASON}"],
-        id="unpriced-byte-estimate",
-    ),
-    pytest.param(
-        RowThresholdCapacity(12_345, 10_000, "exact"),
-        _OOM,
-        ["row count is 12,345 (exact count)", "threshold is 10,000 rows", f"sequential: {_REASON}"],
-        id="rows-exact",
-    ),
-    pytest.param(
-        RowThresholdCapacity(12_345, 10_000, "estimated"),
-        _OOM_EST,
-        ["row count is about 12,345 (estimated count)", "threshold is 10,000 rows", "Parquet"],
-        id="rows-estimated",
-    ),
-    pytest.param(
-        PricedCapacity(100, 130, 120, 500, "full_frame"),
-        _OOM,
-        ["The estimate is 100 bytes", "130 bytes", "budget of 120 bytes", "limit is 500 bytes"],
-        id="priced-full-frame",
-    ),
+    pytest.param(UnpricedCapacity(_OOM, "lazy_transform"), _OOM, id="unpriced-lazy-transform"),
+    pytest.param(UnpricedCapacity(_OOM, "byte_estimate"), _OOM, id="unpriced-byte-estimate"),
+    pytest.param(RowThresholdCapacity(12_345, 10_000, "exact"), _OOM, id="rows-exact"),
+    pytest.param(RowThresholdCapacity(12_345, 10_000, "estimated"), _OOM_EST, id="rows-estimated"),
+    pytest.param(PricedCapacity(100, 130, 120, 500, "full_frame"), _OOM, id="priced-full-frame"),
 ]
 
 
-@pytest.mark.parametrize(("case", "code", "fragments"), CASES)
-def test_each_case_gets_its_code_and_text(case: object, code: str, fragments: list[str]) -> None:
+@pytest.mark.parametrize(("case", "code"), CASES)
+def test_each_case_gets_its_code_and_text(case: object, code: str) -> None:
     err = _build(case)
     assert isinstance(err, ExecutionError)
     assert err.code == code
-    assert err.message.startswith(_summary(code) + " ")
-    for fragment in fragments:
-        assert fragment in err.message
+    # The figures, the basis and the route detail rode in the old prose; the text is now the
+    # registered summary of the case's code and nothing else.
+    assert err.message == _summary(code)
     assert "docs/plans" not in err.message
 
 
-@pytest.mark.parametrize(("case", "code", "fragments"), CASES)
-def test_refusal_has_no_exception_context(case: object, code: str, fragments: list[str]) -> None:
+@pytest.mark.parametrize(("case", "code"), CASES)
+def test_refusal_has_no_exception_context(case: object, code: str) -> None:
     err = _build(case)
     assert err.__cause__ is None
     assert err.__context__ is None
@@ -97,7 +67,9 @@ def test_estimated_count_uses_the_estimated_code_and_exact_does_not() -> None:
 
 def test_missing_out_of_core_code_never_claims_an_impure_recipe() -> None:
     err = _build(RowThresholdCapacity(5, 4, "exact"), ooc=None)
-    assert "out-of-core: not_admitted;" in err.message
+    assert err.code == _OOM
+    # The `not_admitted` stand-in rode in the old prose; the text is now the summary alone.
+    assert err.message == _summary(_OOM)
     assert "not_a_pure_mask_fk_recipe" not in err.message
 
 
@@ -138,10 +110,13 @@ def test_at_11_the_sequential_priced_case_gets_its_code_and_three_integers() -> 
     err = _build(PricedCapacity(1, 1, 3, 4, "sequential"), ooc=None)
     assert isinstance(err, ExecutionError)
     assert err.code == code
-    assert err.message == (
-        f"{_summary(code)} The lower bound is 1 bytes, the budget is 3 bytes and the host limit "
-        "is 4 bytes. Run on a machine with more memory, or reduce the job size."
-    )
+    # The three figures are carried by the record (see test_ea_1); the text is the summary alone.
+    assert err.message == _summary(code)
+    assert dict(reason_from_exception(err).context.counts) == {
+        "lower_bound_bytes": 1,
+        "budget_bytes": 3,
+        "host_limit_bytes": 4,
+    }
     assert err.__cause__ is None
     assert err.__context__ is None
     with pytest.raises(TypeError):
@@ -161,7 +136,8 @@ def test_an_unregistered_reason_is_never_echoed(unknown: str) -> None:
         for text in (str(err), repr(err), err.message):
             assert "customer_secret_123" not in text
             assert "MARKER_TABLE_ZZ" not in text
-        assert "not_admitted" in err.message
+        assert err.code == _OOM
+        assert err.message == _summary(_OOM)
 
 
 def test_marker_names_never_reach_a_message() -> None:

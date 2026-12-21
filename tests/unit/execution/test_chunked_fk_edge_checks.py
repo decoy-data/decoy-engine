@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._chunked_fk import _edges_into
 from decoy_engine.execution._chunked_fk_edge_checks import EDGE_CHECKS, EdgeCheck, FkEdge
 
@@ -232,9 +233,9 @@ def test_each_check_is_the_first_to_reject_its_edge(
     assert first.name == name
     err = first.error(edge)
     assert (err.code, err.path) == (code, path)
-    # The message names the edge it is about.
-    assert "customers" in err.message
-    assert "orders" in err.message
+    # The text is the code's catalog summary: the edge is named by the path, not the prose.
+    assert err.message == reasons.catalog_summary(err.code.namespace, str.__str__(err.code))
+    assert err.message
 
 
 @pytest.mark.parametrize("when", ["", "   ", None, 7])

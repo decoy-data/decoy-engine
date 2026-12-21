@@ -7,9 +7,11 @@ from typing import Any
 import pandas as pd
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import _fk_keys
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.internal.exact_values import exact_int_array
+from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 
 
 @pytest.mark.parametrize(
@@ -37,7 +39,15 @@ def test_fk_array_does_not_choose_its_own_range() -> None:
         ([-1, 2**63], "a resolved key cannot share one lossless nullable UInt64 array."),
     ],
 )
-def test_fk_messages_are_unchanged(values: list[int], text: str) -> None:
+def test_fk_range_classification_is_unchanged(
+    values: list[int], text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = record_calls(monkeypatch, ExecutionError, "__init__")
     with pytest.raises(ExecutionError) as exc:
         _fk_keys.fk_nullable_int_array(values, table="t", column="c")
-    assert str(exc.value).endswith(text) or text in str(exc.value)
+    # The public text is the registered summary for every range; which range failed is the detail
+    # the raise site handed to the real constructor.
+    assert_summary_only(exc.value, reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED)
+    site = ctor_args_of(built, exc.value)
+    assert site["code"] == reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED
+    assert site["message"].endswith(text), site["message"]

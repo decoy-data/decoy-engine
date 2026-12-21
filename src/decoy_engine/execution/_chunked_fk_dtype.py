@@ -37,6 +37,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_text
 from decoy_engine.execution._chunked_fk_dtype_safety import (
     arrow_type_is_fk_hash_safe,
     declared_fk_arrow_type,
@@ -127,7 +128,7 @@ def _reject_unsafe_hash_fk_key_real_type(table: str, column: str, real_type: pa.
     raise ExecutionError(
         code=reasons.runtime.CHUNKED_FK_KEY_DTYPE_NOT_CROSS_ADAPTER_SAFE,
         message=(
-            f"Column {table}.{column} is a hash-strategy FK key whose "
+            f"Column {name_text(table)}.{name_text(column)} is a hash-strategy FK key whose "
             f"REAL chunk dtype is {real_type}, which is outside predicate "
             "12's exact cross-adapter-safe set (string, large_string, any "
             "integer width, bool, date32, an IANA-tz timestamp, or a "
@@ -207,7 +208,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH,
                 message=(
-                    f"Column {table}.{column} declares an UNPROVABLE FK key dtype "
+                    f"Column {name_text(table)}.{name_text(column)} declares an UNPROVABLE FK key dtype "
                     f"{declared_dtype!r}: a bare decimal/numeric with no precision "
                     "and scale. Decimal scale changes the canonical byte sequence "
                     "and the chunked route cannot verify parent/child scale "
@@ -220,7 +221,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
             raise ExecutionError(
                 code=reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH,
                 message=(
-                    f"Column {table}.{column} declares FK key dtype "
+                    f"Column {name_text(table)}.{name_text(column)} declares FK key dtype "
                     f"{declared_dtype!r} (family {declared_family!r}) but the real "
                     f"chunk data is {real_type} (family {real_family!r}). The "
                     "chunked FK self-masking gate admits a value-sensitive FK edge "
@@ -250,7 +251,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
                 raise ExecutionError(
                     code=reasons.runtime.CHUNKED_FK_DECLARED_DTYPE_MISMATCH,
                     message=(
-                        f"Column {table}.{column} declares FK key dtype {declared_dtype!r} "
+                        f"Column {name_text(table)}.{name_text(column)} declares FK key dtype {declared_dtype!r} "
                         f"but the real chunk data is {real_type}, which is not the type the "
                         "REMAP key pair was judged over. Declare the column's actual dtype, "
                         "or use run_pipeline / run_sequential."

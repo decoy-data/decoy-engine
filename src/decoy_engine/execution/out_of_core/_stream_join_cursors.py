@@ -36,6 +36,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
 from decoy_engine.safe_output import attach_output_metadata
@@ -450,8 +451,8 @@ def _assert_slim_sorter_schema(schema: pa.Schema) -> None:
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_SORTER_SCHEMA_NOT_SLIM,
                 message=(
-                    f"the reorder sorter's input schema {schema.names} still carries the "
-                    f"raw child column {name!r}; the slim sort must project only "
+                    f"the reorder sorter's input schema {names_text(schema.names)} still carries the "
+                    f"raw child column {name_repr(name)}; the slim sort must project only "
                     "__decoy_row_nr, the match token, and the masked parent components."
                 ),
             )

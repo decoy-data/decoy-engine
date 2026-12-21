@@ -190,7 +190,7 @@ def test_registry_is_a_leaf() -> None:
 def test_every_registered_code_resolves_through_its_family_without_fallback() -> None:
     """Runtime coverage: a trusted engine family reports each code of its namespace as itself.
 
-    `T` skips the family's own constructor (their signatures differ: positional, keyword-only,
+    The shell skips the family's own constructor (their signatures differ: positional, keyword-only,
     wrapped) and sets only `.code`, so this exercises the adapter's trust path for every
     (family, code) pair, not just the codes a unit test happens to raise."""
     import importlib
@@ -200,9 +200,13 @@ def test_every_registered_code_resolves_through_its_family_without_fallback() ->
     fallbacks: list[str] = []
     for module, name, namespace in _CODED:
         family = getattr(importlib.import_module(module), name)
-        shell = type(
-            "T", (family,), {"__init__": lambda self, code: object.__setattr__(self, "code", code)}
-        )
+
+        def shell(code, family=family):
+            # An uninitialized instance with only `.code`: sealed families allow no subclass.
+            inst = family.__new__(family)
+            object.__setattr__(inst, "code", code)
+            return inst
+
         for spec in reasons.specs():
             if spec.namespace != namespace:
                 continue

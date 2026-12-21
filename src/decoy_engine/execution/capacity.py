@@ -77,6 +77,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons, safe_output
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config import FILE_SOURCE_PATH_FIELDS
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._errors import ExecutionError
@@ -477,7 +478,7 @@ def estimate_job_capacity(
             raise ExecutionError(
                 code=_PARENT_ROWS_UNRESOLVED_CODE,
                 message=(
-                    f"out-of-core capacity estimate cannot price table {table!r}: it has an "
+                    f"out-of-core capacity estimate cannot price table {name_repr(table)}: it has an "
                     "outgoing FK edge but no declared source in config['sources']."
                 ),
             )

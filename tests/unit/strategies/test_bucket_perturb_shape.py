@@ -45,6 +45,7 @@ from decoy_engine.transforms.bucket_perturb import (
 )
 from decoy_engine.transforms.date_preserve import DateRangeError
 from tests._date_domain import bucket_partition
+from tests._refusal_text import assert_summary_text
 from tests.native._chunked_entry_support import key_provider
 
 NS = "ns_bucket_typed"
@@ -160,7 +161,7 @@ def test_text_without_format_refused(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError) as exc:
         run_config_only_checks(cfg)  # before any data row is read
     assert exc.value.code == REQUIRED
-    assert "provider_config.date_format" in str(exc.value)
+    assert_summary_text(exc.value)
 
     text = pa.table({"d": ["2024-01-15"], "p": pa.array([1], pa.int64())})
     pcfg = _cfg(tmp_path, text)
@@ -401,7 +402,7 @@ def test_other_shapes_are_refused(
     with pytest.raises(PlanCompileError) as exc:
         _run(cfg, table, "full_frame")
     assert exc.value.code == MISMATCH
-    assert f"is a {shape} column" in str(exc.value)
+    assert_summary_text(exc.value)
 
 
 # -- the handler backstop keys on the plan ----------------------------------------------

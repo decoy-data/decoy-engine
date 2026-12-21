@@ -8,6 +8,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
@@ -19,6 +20,25 @@ from tests.unit.execution import _b6a_support as b6a
 ENGINE_VERSION = "run-stream-test"
 PARQUET_WRITER_CAP = 1_048_576
 CANARY = "CANARY-CELL-VALUE-91357"
+
+
+def record_declines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The admission fact behind every `streaming_unavailable` the stream preflight raises.
+
+    The public text is the code's catalog summary, so it cannot tell one decline from another;
+    the fact the real admission passes to its refusal factory can. A test pins that fact, so a
+    refusal from the wrong gate or the wrong table no longer passes for the intended one."""
+    from decoy_engine.execution.pipeline import _stream
+
+    facts: list[str] = []
+    real = _stream._refusal
+
+    def spy(fact: str) -> Any:
+        facts.append(fact)
+        return real(fact)
+
+    monkeypatch.setattr(_stream, "_refusal", spy)
+    return facts
 
 
 def two_column_table(rows: int, tag: str = "v") -> pa.Table:

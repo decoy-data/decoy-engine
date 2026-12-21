@@ -15,6 +15,7 @@ import pytest
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.profile import ColumnProfile, Profile, TableProfile
+from tests._refusal_text import assert_summary_text
 
 CODE = "bucket_perturb_date_format_unsupported"
 
@@ -121,7 +122,7 @@ class TestRejectedFormats:
         with pytest.raises(PlanCompileError) as exc:
             run_config_only_checks(cfg)
         assert exc.value.code == CODE
-        assert "seen_on" in exc.value.message
+        assert_summary_text(exc.value)
         assert exc.value.path == "tables.visits.columns.seen_on.provider_config.date_format"
 
     def test_compile_entrypoint(self, fmt: Any, profile: Profile) -> None:
@@ -180,7 +181,7 @@ def test_the_error_asks_for_a_concrete_pattern(profile: Profile) -> None:
     cfg = _config({"bucket": "month", "date_format": "mixed"})
     with pytest.raises(PlanCompileError) as exc:
         run_config_only_checks(cfg)
-    assert "%Y-%m-%d" in exc.value.message  # asks for a concrete pattern
+    assert_summary_text(exc.value)
 
 
 class TestNestedChild:

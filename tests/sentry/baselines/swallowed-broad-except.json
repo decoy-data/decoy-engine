@@ -10,6 +10,10 @@
    "reason": "observation boundary: a log aid that finds the caller frame must not raise",
    "max": 1
   },
+  "src/decoy_engine/_safe_text/_resource.py": {
+   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
+   "max": 2
+  },
   "src/decoy_engine/config/_generate_relational/__init__.py": {
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
@@ -142,10 +146,6 @@
    "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
    "max": 1
   },
-  "src/decoy_engine/fileaccess/_errors.py": {
-   "reason": "unclassified catch-all with no named failure; open 24zi follow-up",
-   "max": 2
-  },
   "src/decoy_engine/fileaccess/_private.py": {
    "reason": "best-effort cleanup after the primary error is already raised or recorded",
    "max": 1
@@ -246,12 +246,12 @@
    "reason": "observation boundary: a telemetry or logger failure must not fail the run",
    "max": 1
   },
-  "src/decoy_engine/safe_output/_render.py": {
-   "reason": "observation boundary: rendering a failure for output must not raise, and falls back to the label and then a fixed line",
-   "max": 2
-  },
   "src/decoy_engine/safe_output/_log_filter.py": {
    "reason": "observation boundary: the log filter must not raise inside logging and replaces an unprintable record instead of passing it through",
+   "max": 2
+  },
+  "src/decoy_engine/safe_output/_render.py": {
+   "reason": "observation boundary: rendering a failure for output must not raise, and falls back to the label and then a fixed line",
    "max": 2
   },
   "src/decoy_engine/secret_providers/_buffer.py": {

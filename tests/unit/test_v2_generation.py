@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
+from tests._refusal_text import assert_summary_text
 from tests.unit._dps_helpers import compile_and_generate
 
 
@@ -753,7 +754,7 @@ class TestQA7Coverage:
         with pytest.raises(PlanCompileError) as exc:
             compile_plan(cfg, empty_profile(), decoy_engine_version="test", sources=NO_SOURCES)
         assert exc.value.code == "seed_not_numeric"
-        assert "global_settings.seed" in str(exc.value)
+        assert_summary_text(exc.value)
 
 
 class TestFormulaParityV1:

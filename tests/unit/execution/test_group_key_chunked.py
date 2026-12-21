@@ -29,7 +29,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked, run_pipeline
+from decoy_engine import reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _chunked_oracle
@@ -533,7 +533,7 @@ class TestCacheCollisionFloatSignedZero:
                 )
             )
         assert exc.value.code == "chunked_group_key_group_by_dtype_unsupported"
-        assert "amount_key" in exc.value.message
+        assert str(exc.value) == exc.value.message == reasons.get("plan", exc.value.code).summary
 
 
 class TestTextRedactMaskedGroupByRoutesToOracle:
@@ -1566,7 +1566,7 @@ class TestWhenRejection:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="people", registry=get_default_registry())
         assert exc.value.code == "chunked_group_key_when_not_supported"
-        assert "household_key" in exc.value.message
+        assert str(exc.value) == exc.value.message == reasons.get("plan", exc.value.code).summary
 
     def test_when_gate_reject_function_directly(self, tmp_path) -> None:
         table = pa.table({"household_id": pa.array(["H-1"], type=pa.string())})
@@ -1577,11 +1577,8 @@ class TestWhenRejection:
         assert exc.value.code == "chunked_group_key_when_not_supported"
 
     def test_reject_group_key_when_pins_path_columns_and_placeholder(self) -> None:
-        # Two offending columns: one named (a name sharing no word with the
-        # message prose, so the substring check cannot pass on a gutted
-        # extraction) and one with no `name` key (the "?" placeholder). Sorted
-        # order puts "?" first. Pins the get("name", "?") extraction, the "?"
-        # placeholder, the ", " join separator, message-not-None, and the path.
+        # Two offending columns: one named and one with no `name` key. The column names are not
+        # public text, so the refusal pins the code, the path and the catalog summary.
         table_cfg = {
             "columns": [
                 {
@@ -1597,7 +1594,7 @@ class TestWhenRejection:
             reject_group_key_when(table_cfg, table="recs")
         assert exc.value.code == "chunked_group_key_when_not_supported"
         assert exc.value.path == "tables.recs.columns"
-        assert "?, diagnosiscol" in exc.value.message
+        assert str(exc.value) == exc.value.message == reasons.get("plan", exc.value.code).summary
 
     def test_non_string_target_would_mix_dtypes_documenting_the_rejection(self) -> None:
         """Documents WHY the rejection exists: on a non-string target column,

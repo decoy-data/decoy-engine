@@ -20,6 +20,7 @@ from functools import lru_cache, partial
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import resolve_code
 from decoy_engine.config import generate_columns_of, is_exact_sequence_key
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import parse_formula
@@ -68,10 +69,6 @@ class _Deferred:
 DEFERRED = _Deferred()
 
 
-def _code(symbol: Any) -> str:
-    return str(symbol)
-
-
 # The only hint texts a refusal can carry; a caller names one by key and never supplies text.
 _HINTS = {
     "compare": "compare with a number",
@@ -80,6 +77,9 @@ _HINTS = {
 
 
 def _located(code: str, path: str, where: str, detail: str | None = None) -> PlanCompileError:
+    """The plan error at ``path``. ``code`` is the registered symbol, passed on as is: a ``str()``
+    would drop its namespace, and a config reason would then miss the plan namespace. The
+    summary-only core drops the message; it goes when the legacy message calls do."""
     summary = reasons.lookup(code)[0].summary
     hint = f" Hint: {_HINTS[detail]}." if detail else ""
     return PlanCompileError(code=code, path=path, message=f"{summary} At {where}.{hint}")
@@ -98,7 +98,7 @@ def _refusal(
     where = f"table {table!r}, column {column!r}" + (f", option {key!r}" if key else "")
     if ref is not None:
         where += f", reference {ref!r}"
-    return _located(_code(code), path, where, detail)
+    return _located(code, path, where, detail)
 
 
 def _run_ref_checks(config: dict[str, Any]) -> None:
@@ -376,11 +376,12 @@ def _check_parse_rules(table: str, col: dict[str, Any]) -> None:
     try:
         _parse_rule(kind, col)
     except _PARSE_ERRORS as exc:
-        original = getattr(exc, "code", None)
+        # The parser's own family resolves its code, so a config reason keeps its namespace.
+        original = resolve_code(type(exc), getattr(exc, "code", None))
         code = (
             original
-            if reasons.is_registered(original)
-            else _code(reasons.plan.GENERATE_OPTION_INVALID)
+            if original != reasons.decoy.UNREGISTERED_REASON
+            else reasons.plan.GENERATE_OPTION_INVALID
         )
         path = getattr(exc, "path", None)
         key = (

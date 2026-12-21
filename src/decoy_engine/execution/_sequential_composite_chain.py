@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import OrphanPolicy
@@ -82,8 +83,8 @@ def decline_composite_chain(
         raise ExecutionError(
             code=COMPOSITE_CHAIN_CODE,
             message=(
-                f"table {edge.child_table!r} has orphan keys against composite key columns "
-                f"{', '.join(map(repr, missing))} of table {edge.parent_table!r} under orphan "
+                f"table {name_repr(edge.child_table)} has orphan keys against composite key columns "
+                f"{names_text(missing)[1:-1]} of table {name_repr(edge.parent_table)} under orphan "
                 "policy 'remap', but those columns are themselves part of a composite foreign "
                 "key. The sequential route cannot re-derive orphan keys through a composite "
                 "foreign-key chain; use another orphan policy or a single-column key."

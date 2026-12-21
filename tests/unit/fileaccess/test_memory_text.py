@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from decoy_engine.fileaccess._errors import (
+from decoy_engine._safe_text._resource import (
     GLIBC_TLS_OOM_MARKER,
     MEMORY_ERROR_MARKERS,
     MEMORY_ERROR_PATTERNS,

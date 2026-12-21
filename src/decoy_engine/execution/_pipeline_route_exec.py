@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import SourceFacts
 from decoy_engine.declared_casting._eligibility import declared_route_guard
 from decoy_engine.execution._adapter import ExecutionResult
@@ -517,7 +518,7 @@ def _parent_table_row_counts(
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_PARENT_ROWS_UNRESOLVED,
                 message=(
-                    f"out-of-core memory preflight cannot price table {table!r}: it has an "
+                    f"out-of-core memory preflight cannot price table {name_repr(table)}: it has an "
                     "outgoing FK edge but no resolvable source."
                 ),
             )

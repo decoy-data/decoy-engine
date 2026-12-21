@@ -78,7 +78,7 @@ def test_sub_microsecond_time_raises_coded_error(tmp_path) -> None:
     with pytest.raises(ExecutionError) as exc:
         _run(tmp_path, [_touched("tod"), _MASK_SIBLING], src)
     assert exc.value.code == "full_frame_value_unrepresentable"
-    assert "'tod'" in str(exc.value)
+    assert exc.value.column == "tod"  # the column rides on the field, not in the text
 
 
 def test_holdable_values_run_unchanged(tmp_path) -> None:

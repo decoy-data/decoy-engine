@@ -6,9 +6,10 @@ import os
 import stat
 from collections.abc import Callable
 
+from decoy_engine._safe_text import passes_by_type, resurface_scrubbed
 from decoy_engine._safe_text._locator import scan_locator
 from decoy_engine.fileaccess._entry import current, is_ambient
-from decoy_engine.fileaccess._errors import encode_field_key, passes_by_type, resurface_scrubbed
+from decoy_engine.fileaccess._errors import encode_field_key
 from decoy_engine.fileaccess._types import FileRequest, FileRole
 
 

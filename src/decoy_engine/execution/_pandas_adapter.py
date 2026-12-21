@@ -47,7 +47,7 @@ from decoy_engine.execution._adapter import (
     TokenVaultWriter,
 )
 from decoy_engine.execution._chunked_carry import untouched_columns
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, name_repr, names_text
 from decoy_engine.execution._exact_int_sources import ingest_tables
 from decoy_engine.execution._faker_degenerate_pin import apply_degenerate_faker_pin
 from decoy_engine.execution._fk_keys import (
@@ -422,8 +422,8 @@ class PandasExecutionAdapter:
             raise ExecutionError(
                 code=reasons.runtime.COMPOSITE_FK_GROUP_NO_EDGE,
                 message=(
-                    f"node kind {node.kind!r} (columns={node.columns}) on table "
-                    f"{node.table!r} is not an FK child but is not a scalar/composite "
+                    f"node kind {node.kind!r} (columns={names_text(node.columns)}) on table "
+                    f"{name_repr(node.table)} is not an FK child but is not a scalar/composite "
                     "node; the relationship graph has no edge for it."
                 ),
             )
@@ -431,13 +431,13 @@ class PandasExecutionAdapter:
         if handler is None:
             raise ExecutionError(
                 code=reasons.runtime.UNSUPPORTED_STRATEGY,
-                message=f"no handler for strategy {node.strategy!r} on {node.columns}.",
+                message=f"no handler for strategy {node.strategy!r} on {names_text(node.columns)}.",
             )
         plan_slice = node.plan_slice
         if not isinstance(plan_slice, ColumnSeed):  # narrows for the scalar handler
             raise ExecutionError(
                 code=reasons.runtime.UNSUPPORTED_STRATEGY,
-                message=f"scalar node {node.columns} has a non-ColumnSeed plan slice.",
+                message=f"scalar node {names_text(node.columns)} has a non-ColumnSeed plan slice.",
             )
         with timed_strategy(node.strategy, ",".join(node.columns)):
             # MG-3 / M3 (2026-05-31): the when_gate is a no-op when

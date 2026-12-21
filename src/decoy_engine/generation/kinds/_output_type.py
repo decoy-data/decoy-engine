@@ -29,6 +29,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import declared_casting, reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.config import generate_columns_of, parse_output_type
 from decoy_engine.declared_casting import CastOutcome
 from decoy_engine.reasons import ReasonCode
@@ -239,8 +240,9 @@ def _refuse(table: str, column: str, out: OutputType, outcome: CastOutcome) -> N
 
     raise ExecutionError(
         code=reasons.runtime.OUTPUT_TYPE_CAST_FAILED,
+        column=column,
         message=(
-            f"table {table!r} column {column!r} has a value that cannot be cast to "
+            f"table {name_repr(table)} column {name_repr(column)} has a value that cannot be cast to "
             f"output_type {out.text!r} ({outcome.reason})."
         ),
     )

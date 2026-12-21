@@ -223,6 +223,7 @@ nitpick_ignore = [
     ("py:class", "decoy_engine.reasons.ReasonRef"),
     ("py:class", "decoy_engine.reasons.Phase"),
     ("py:class", "decoy_engine.reasons.ReasonCode"),
+    ("py:obj", "decoy_engine.reasons.CodedRefusal"),
     ("py:class", "decoy_engine.profiling.model_pack.DetectorSet"),
     # The post-scan runner and residual_pii take the writer query's answer, `TableWrites`, a
     # union alias defined in the private `plan.column_access._writes` and re-exported by

@@ -14,6 +14,7 @@ import pytest
 from decoy_engine import run_config_only_checks
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
+from tests._refusal_text import assert_summary_text
 from tests.unit._dps_helpers import empty_profile
 
 CODE = "relationship_parent_not_unique"
@@ -82,7 +83,7 @@ def assert_refused(cfg: dict[str, Any]) -> None:
         exc = info.value
         assert exc.code == CODE, site.__name__
         assert exc.path == "tables.p.generate_columns.id", site.__name__
-        assert "'p'" in str(exc) and "'id'" in str(exc) and "unique" in str(exc)
+        assert_summary_text(exc)
         assert CANARY not in str(exc) and exc.__context__ is None
 
 

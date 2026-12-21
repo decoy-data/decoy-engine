@@ -40,7 +40,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import run_mask_pipeline_chunked, run_pipeline
+from decoy_engine import reasons, run_mask_pipeline_chunked, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._chunked import check_chunked_compatibility, concat_masked_chunks
@@ -680,7 +680,9 @@ class TestAdmissionBoundary:
         with pytest.raises(PlanCompileError) as exc:
             check_chunked_compatibility(cfg, table="parent", registry=get_default_registry())
         assert exc.value.code == "chunked_bucket_perturb_fk_key_unsupported"
-        assert "id" in exc.value.message
+        assert exc.value.message == reasons.catalog_summary(
+            "plan", "chunked_bucket_perturb_fk_key_unsupported"
+        )
 
     def test_fk_key_child_orientation_rejected(self, tmp_path) -> None:
         # child declares bucket_perturb matching the parent's key strategy:
@@ -829,7 +831,9 @@ class TestAdmissionBoundary:
             reject_bucket_perturb_missing_namespace(edited, reg, graph, table="records")
         assert exc.value.code == "bucket_perturb_requires_namespace"
         assert exc.value.strategy == "bucket_perturb"
-        assert "dcol" in exc.value.message
+        assert exc.value.message == reasons.catalog_summary(
+            "runtime", "bucket_perturb_requires_namespace"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -859,9 +863,10 @@ class TestRejectionFieldPinning:
             reject_bucket_perturb_when(table_cfg, table="recs")
         assert exc.value.code == "chunked_bucket_perturb_when_not_supported"
         assert exc.value.path == "tables.recs.columns"
-        # Pins the get("name", "?") extraction, the "?" placeholder, the
-        # ", " join separator, and that message is not None.
-        assert "?, signupdaycol" in exc.value.message
+        # The text is the code's summary; the offending names are not in it.
+        assert exc.value.message == reasons.catalog_summary(
+            "plan", "chunked_bucket_perturb_when_not_supported"
+        )
 
     def test_reject_bucket_perturb_fk_keys_parent_guard_is_and_not_or(self) -> None:
         # `table` owns a bucket_perturb column whose NAME collides with a
@@ -951,7 +956,9 @@ class TestRejectionFieldPinning:
         with pytest.raises(PlanCompileError) as exc:
             reject_bucket_perturb_fk_keys(cfg, table="parent")
         assert exc.value.code == "chunked_bucket_perturb_fk_key_unsupported"
-        assert "id" in exc.value.message
+        assert exc.value.message == reasons.catalog_summary(
+            "plan", "chunked_bucket_perturb_fk_key_unsupported"
+        )
         assert exc.value.path == "tables.parent.columns"
 
 

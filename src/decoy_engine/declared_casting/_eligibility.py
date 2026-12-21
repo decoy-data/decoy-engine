@@ -284,7 +284,7 @@ def declared_route_guard(
         from decoy_engine.execution._errors import DeclaredCastRouteError
 
         raise DeclaredCastRouteError(
-            code=str(decision.rejection),
+            code=decision.rejection or reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED,
             message=f"route {route!r} declined: {', '.join(decision.missing) or 'contract'}",
         )
     return decision
@@ -352,7 +352,7 @@ def preflight_declared_casting(
         )
         if not decision.admitted:
             raise DeclaredCastRouteError(
-                code=str(decision.rejection),
+                code=decision.rejection or reasons.route.DECLARED_CAST_ROUTE_UNSUPPORTED,
                 message=f"route {execution_mode!r} cannot apply the declared contract: {', '.join(decision.missing) or 'see code'}.",
             )
 

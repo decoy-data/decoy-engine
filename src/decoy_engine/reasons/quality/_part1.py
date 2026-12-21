@@ -36,6 +36,8 @@ __all__ = [
     "DP_DUPLICATE_RELEASE",
     "DP_EPSILON_INVALID",
     "DP_EPSILON_UNSUPPORTED",
+    "DP_FIT_FAILED",
+    "DP_INPUT_MALFORMED",
     "DP_KIND_CARRIER_MISMATCH",
     "DP_KIND_UNKNOWN",
     "DP_LOCK_INSTALLED_MISMATCH",
@@ -86,6 +88,7 @@ DP_CARRIER_TYPE_MISMATCH = _d("dp_carrier_type_mismatch", "DP carrier type misma
 DP_CARRIER_UNKNOWN = _d("dp_carrier_unknown", "DP carrier unknown.")
 DP_CARRIER_VALIDITY_LENGTH = _d("dp_carrier_validity_length", "DP carrier validity length.")
 DP_CARRIER_VALIDITY_SHAPE = _d("dp_carrier_validity_shape", "DP carrier validity shape.")
+DP_INPUT_MALFORMED = _d("dp_input_malformed", "DP input malformed.", since=UNRELEASED)
 DP_KIND_CARRIER_MISMATCH = _d("dp_kind_carrier_mismatch", "DP kind carrier mismatch.")
 DP_KIND_UNKNOWN = _d("dp_kind_unknown", "DP kind unknown.")
 DP_SCHEMA_COLUMN_TYPE = _d("dp_schema_column_type", "DP schema column type.")
@@ -140,6 +143,7 @@ _d = _catalog.quality("DpError")
 
 DP_DELTA_INVALID = _d("dp_delta_invalid", "DP delta invalid.")
 DP_EPSILON_INVALID = _d("dp_epsilon_invalid", "DP epsilon invalid.")
+DP_FIT_FAILED = _d("dp_fit_failed", "DP fit failed.", since=UNRELEASED)
 DP_NUMERIC_BINS_INVALID = _d("dp_numeric_bins_invalid", "DP numeric bins invalid.")
 DP_NUMERIC_DOMAIN_INVALID = _d("dp_numeric_domain_invalid", "DP numeric domain invalid.")
 

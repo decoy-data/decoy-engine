@@ -68,6 +68,7 @@ import sys
 import pandas as pd
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._adapter import (
     StrategyContext,
     StrategyOption,
@@ -169,7 +170,7 @@ class CodeSetHandler:
                 code=reasons.runtime.CODE_SET_GEN_REQUIRES_NAMESPACE,
                 strategy="code_set",
                 message=(
-                    f"column {column!r} uses code_set gen mode but has no namespace. "
+                    f"column {name_repr(column)} uses code_set gen mode but has no namespace. "
                     "Set namespace on the ColumnSeed so gen-mode columns are "
                     "decorrelated across namespaces via derive_index."
                 ),

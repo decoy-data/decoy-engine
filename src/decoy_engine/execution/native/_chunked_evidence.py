@@ -20,6 +20,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import SourceFacts, table_source_facts
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
@@ -316,7 +317,7 @@ def aggregate_chunked_route_evidence(results: Iterable[Any]) -> dict[str, Any]:
                 code=reasons.runtime.CHUNKED_ROUTE_EVIDENCE_MIXED_TABLES,
                 message=(
                     "aggregate_chunked_route_evidence takes the results of one table; got "
-                    f"{head['table']!r} and {evidence['table']!r}."
+                    f"{name_repr(head['table'])} and {name_repr(evidence['table'])}."
                 ),
             )
         listed = evidence.get("pandas_read_passthrough")

@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._fk_keys import fk_join_key_tuple
 from decoy_engine.execution.out_of_core import _batch_join as _batch_join_mod
@@ -440,7 +441,7 @@ def test_fail_policy_raises_on_orphaned_batch_before_output(tmp_path) -> None:
             joiner.join_batch(batches[1])
 
     assert exc.value.code == "orphan_fk_violation"
-    assert "1 orphan row(s) in" in str(exc.value)  # the oracle's message, one producer
+    assert str(exc.value) == reasons.catalog_summary("runtime", "orphan_fk_violation")
 
 
 def test_remap_masks_per_batch_not_per_child(tmp_path, monkeypatch) -> None:

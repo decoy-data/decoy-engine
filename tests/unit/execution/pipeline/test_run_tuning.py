@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 import decoy_engine
+from decoy_engine import reasons
 from decoy_engine.contracts import stability
 from decoy_engine.execution import ExecutionError, _pipeline_context, run_pipeline
 from decoy_engine.execution.pipeline import RunTuning, route_summary
@@ -181,7 +182,10 @@ def test_a_non_bool_switch_is_refused_without_echoing_its_value(tmp_path: Path) 
             tuning=RunTuning(probe_routing=marker),  # type: ignore[arg-type]
             **support.run_kwargs(),
         )
-    assert "use_probe_routing" in str(err.value)
+    assert err.value.code == reasons.runtime.INVALID_EXECUTION_KNOB
+    assert str(err.value) == str(
+        reasons.safe_reason_summary(err.value.code.namespace, err.value.code)
+    )
     assert marker not in str(err.value)
     assert marker not in repr(err.value)
 

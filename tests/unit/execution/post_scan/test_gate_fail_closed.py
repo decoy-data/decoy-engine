@@ -155,7 +155,8 @@ def _unconvertible() -> tuple[pa.Table, pa.Table]:
 def _assert_not_inspectable(gate: PostScanGate, outcome: BaseException | None) -> None:
     assert isinstance(outcome, ExecutionError)
     assert outcome.code == reasons.runtime.POST_SCAN_COLUMN_NOT_INSPECTABLE
-    assert "'note'" in str(outcome)
+    assert outcome.column == "note"
+    assert str(outcome) == reasons.catalog_summary("runtime", "post_scan_column_not_inspectable")
     # Never a clean pass: the gate holds no verdict that lets the run publish.
     assert gate.verdict is None or gate.verdict.blocking
 

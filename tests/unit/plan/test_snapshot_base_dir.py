@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine import fileaccess
+from decoy_engine import fileaccess, reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline_isolated
@@ -42,6 +42,11 @@ from tests.unit._gen_cli_golden import FIXTURES, graph_config, stat_config
 REF = datetime(2026, 10, 22, 9, 30, 0, tzinfo=timezone.utc)
 GOLDEN = json.loads((FIXTURES / "golden.json").read_text(encoding="utf-8"))
 UNREADABLE = "statistical_snapshot_unreadable"
+
+
+def _summary(code: str) -> str:
+    """The catalog text of a plan refusal: the whole public message."""
+    return reasons.get("plan", code).summary
 
 
 @pytest.fixture
@@ -382,9 +387,10 @@ def test_dp_snapshot_refusal_reports_only_the_display_position(
         result = validate_plan(
             config, empty_profile(), decoy_engine_version="test", file_access=policy
         )
+    del hint  # the detail is not public text: the message is the catalog summary of the code
     position = "tables.synthetic.generate_columns.<name>.snapshot_file"
-    message = f"not allowed. {hint}"
-    assert str(info.value) == f"[{code}] {position}: {message}"
+    message = _summary(code)
+    assert str(info.value) == message
     assert info.value.__context__ is None
     assert result.error is not None
     assert (result.error.code, result.error.path, result.error.message) == (code, position, message)
@@ -431,9 +437,14 @@ def test_dp_generate_contract_reports_the_display_position(
     )
     with pytest.raises(PlanCompileError) as info:
         check_dp_generate_contract(config)
+    del message  # the detail is not public text: the message is the catalog summary of the code
     position = f"tables.synthetic.generate_columns.<name>.{field}"
-    assert str(info.value) == f"[{code}] {position}: {message}"
-    assert (info.value.path, info.value.message) == (position, message)
+    assert str(info.value) == _summary(code)
+    assert (info.value.code, info.value.path, info.value.message) == (
+        code,
+        position,
+        _summary(code),
+    )
 
 
 @pytest.mark.parametrize(
@@ -460,9 +471,14 @@ def test_statistical_config_refusal_reports_the_display_position(
     config["tables"][0]["generate_columns"] = [{**column, "name": "https://user:PRIVATEPW@host/x"}]
     with pytest.raises(PlanCompileError) as info:
         run_config_only_checks(config)
+    del message  # the detail is not public text: the message is the catalog summary of the code
     position = f"tables.synthetic.generate_columns.<name>.{field}"
-    assert str(info.value) == f"[{code}] {position}: {message}"
-    assert (info.value.path, info.value.message) == (position, message)
+    assert str(info.value) == _summary(code)
+    assert (info.value.code, info.value.path, info.value.message) == (
+        code,
+        position,
+        _summary(code),
+    )
 
 
 def test_a_rooted_policy_still_reads_a_root_relative_snapshot(
@@ -496,7 +512,7 @@ def test_an_unreadable_relative_snapshot_names_the_path_tried_and_the_rule(
     # The declared value and the resolved path are config-derived, so neither is in the text.
     assert "snap.json" not in message
     assert str(a / "snap.json") not in message
-    assert "config file's folder" in message
+    assert message == _summary(UNREADABLE)
 
 
 def test_an_absolute_snapshot_keeps_the_plain_message(folders: tuple[Path, Path]) -> None:
@@ -505,7 +521,7 @@ def test_an_absolute_snapshot_keeps_the_plain_message(folders: tuple[Path, Path]
     absolute = str(a / "missing.json")
     config["tables"][0]["generate_columns"][0]["snapshot_file"] = absolute
     _, message = _error(config, base_dir=a)
-    assert "config file's folder" not in message
+    assert message == _summary(UNREADABLE)
 
 
 # AT-7 (engine half)
@@ -634,7 +650,7 @@ def test_a_fitted_reference_with_credentials_in_the_locator_keeps_them_out() -> 
         assert info.value.code == UNREADABLE
         assert canary not in str(info.value)
         assert all(canary not in repr(a) for a in info.value.args)
-        assert "snapshot_file could not be read." in str(info.value)
+        assert str(info.value) == _summary(UNREADABLE)
 
 
 _PW = "DECOY_CANARY_F31_PW"
@@ -764,7 +780,7 @@ def test_at_e1_2_compile_wraps_a_non_utf8_snapshot_like_a_truncated_one(tmp_path
 def test_at_e1_5_compile_truncated_snapshot_unchanged(tmp_path: Path) -> None:
     code, text = _error(_bad_snapshot_config(tmp_path, b'{"a": '))
     assert code == UNREADABLE
-    assert "snapshot_file could not be read." in text
+    assert text == _summary(UNREADABLE)
     assert "snap.json" not in text
 
 

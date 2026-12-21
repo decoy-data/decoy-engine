@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.plan._errors import PlanCompileError
 
@@ -198,7 +199,7 @@ def reject_bucket_perturb_missing_namespace(
             raise StrategyError(
                 code=reasons.runtime.BUCKET_PERTURB_REQUIRES_NAMESPACE,
                 strategy="bucket_perturb",
-                message=f"column {node.columns[0]!r} uses bucket_perturb but has no namespace.",
+                message=f"column {name_repr(node.columns[0])} uses bucket_perturb but has no namespace.",
             )
 
 

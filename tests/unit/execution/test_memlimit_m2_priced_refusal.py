@@ -1,10 +1,11 @@
-"""MEMLIMIT-REFUSE M2: the byte-estimate refusal names the figures that made the decision.
+"""MEMLIMIT-REFUSE M2: the byte-estimate refusal is decided from one calculation.
 
 A linked job that no bounded route can take and whose byte estimate does not fit is refused with
-`fk_full_frame_oom_risk_rejected`. The text now carries the estimate, the banded figure, the
-allowance and the host limit, from the one calculation that decided. `run_pipeline` and the
-physical-plan compiler raise the same text for the same job. An unpriceable estimate, or a host
-limit that cannot be detected, keeps the unpriced text.
+`fk_full_frame_oom_risk_rejected`. The refusal text is the catalog summary of that code: the
+estimate, the banded figure, the allowance and the host limit are not public text, so the tests
+pin the decision (which jobs are refused, with which code) and the one text. `run_pipeline` and
+the physical-plan compiler raise the same refusal for the same job. An unpriceable estimate, or a
+host limit that cannot be detected, is refused with the same code and text.
 """
 
 from __future__ import annotations
@@ -17,9 +18,9 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_pipeline
-from decoy_engine.execution import _mem_estimate
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine import reasons, run_pipeline
+from decoy_engine.execution import _mem_estimate, _pipeline_routing
+from decoy_engine.execution._errors import ExecutionError, PricedCapacity, UnpricedCapacity
 from decoy_engine.execution.physical._compiler import compile_physical_plan
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.execution.pipeline import _resident_fit
@@ -31,7 +32,7 @@ _REJECT = "fk_full_frame_oom_risk_rejected"
 _VERSION = "0.1.0"
 _BAND = 0.30
 _HOST_LIMIT = 7_777_777_777
-_UNPRICED_TEXT = "does not confirm a full-frame fit"
+_SUMMARY = reasons.get("runtime", _REJECT).summary
 _ROWS = 400
 
 
@@ -91,6 +92,25 @@ def estimates(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 @pytest.fixture
+def capacity_cases(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The case handed to the real refusal factory on every refusal, in call order."""
+    seen: list[Any] = []
+    real = _pipeline_routing.fk_capacity_refusal
+
+    def spy(case: Any, **kw: Any) -> Any:
+        seen.append(case)
+        return real(case, **kw)
+
+    monkeypatch.setattr(_pipeline_routing, "fk_capacity_refusal", spy)
+    return seen
+
+
+def _assert_priced(case: Any, estimate: int, allowance: int) -> None:
+    """The figures behind the one public text: estimate, banded estimate, allowance, host limit."""
+    assert case == PricedCapacity(estimate, _banded(estimate), allowance, _HOST_LIMIT, "full_frame")
+
+
+@pytest.fixture
 def host_limit(monkeypatch: pytest.MonkeyPatch) -> Callable[[int | None], None]:
     def set_limit(value: int | None) -> None:
         monkeypatch.setattr(_resident_fit, "kill_ceiling", lambda: value)
@@ -121,20 +141,12 @@ def _refused(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> Ex
     with pytest.raises(ExecutionError) as exc:
         run_pipeline(cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance))
     assert exc.value.code == _REJECT
+    assert str(exc.value) == exc.value.message == _SUMMARY
     return exc.value
 
 
 def _banded(estimate: int) -> int:
     return math.floor(estimate * (1 + _BAND))
-
-
-def _figures(estimate: int, banded: int, allowance: int) -> list[str]:
-    return [
-        f"estimate is {estimate} bytes",
-        f"that is {banded} bytes",
-        f"budget of {allowance} bytes",
-        f"host limit is {_HOST_LIMIT} bytes",
-    ]
 
 
 def _between(estimate: int) -> int:
@@ -152,26 +164,33 @@ def test_the_band_in_the_message_is_the_band_in_use() -> None:
 
 class TestPricedRefusal:
     def test_run_pipeline_names_the_four_figures(
-        self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        capacity_cases: list[Any],
+        host_limit: Callable[[int | None], None],
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
         allowance = _between(estimate)
-        message = _refused(cfg, sources, allowance).message
-        for figure in _figures(estimate, _banded(estimate), allowance):
-            assert figure in message
-        assert _UNPRICED_TEXT not in message
+        _refused(cfg, sources, allowance)
+        assert len(capacity_cases) == 1
+        _assert_priced(capacity_cases[0], estimate, allowance)
 
     def test_a_fractional_band_floors_and_a_banded_figure_equal_to_the_budget_is_refused(
-        self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        capacity_cases: list[Any],
+        host_limit: Callable[[int | None], None],
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
         assert estimate * 13 % 10 != 0, "pick a row count whose band is fractional"
         allowance = _banded(estimate)
-        message = _refused(cfg, sources, allowance).message
-        for figure in _figures(estimate, allowance, allowance):
-            assert figure in message
+        _refused(cfg, sources, allowance)
+        assert len(capacity_cases) == 1
+        _assert_priced(capacity_cases[0], estimate, allowance)
 
     def test_a_job_whose_band_fits_is_not_refused(
         self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
@@ -184,37 +203,44 @@ class TestPricedRefusal:
         assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
 
     def test_a_prepared_table_names_the_prepared_estimate(
-        self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        capacity_cases: list[Any],
+        host_limit: Callable[[int | None], None],
     ) -> None:
         cfg, sources = _wide_job(tmp_path)
         prepared = _measure(cfg, sources, estimates)
         source_only = _measure(cleared(cfg), sources, estimates)
         allowance = _between(prepared)
         assert _banded(source_only) < allowance, "the source columns alone must fit"
-        message = _refused(cfg, sources, allowance).message
-        for figure in _figures(prepared, _banded(prepared), allowance):
-            assert figure in message
+        _refused(cfg, sources, allowance)
+        assert len(capacity_cases) == 1
+        _assert_priced(capacity_cases[0], prepared, allowance)
 
 
 class TestUnpricedRefusal:
     def test_an_undetected_host_limit_keeps_the_unpriced_text(
-        self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        capacity_cases: list[Any],
+        host_limit: Callable[[int | None], None],
     ) -> None:
         cfg, sources = _job(tmp_path)
         allowance = _between(_measure(cfg, sources, estimates))
         host_limit(None)
-        message = _refused(cfg, sources, allowance).message
-        assert _UNPRICED_TEXT in message
-        assert "host limit is" not in message
+        _refused(cfg, sources, allowance)
+        assert capacity_cases == [
+            UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate")
+        ]
 
     def test_an_unpriceable_lazy_table_keeps_the_unpriced_text(
         self, tmp_path: Path, host_limit: Callable[[int | None], None]
     ) -> None:
         cfg, sources = _job(tmp_path)
         lazy = {n: LazySource(path=Path(cfg["sources"][n]["path"])) for n in sources}
-        message = _refused(cfg, lazy, 1 << 30).message
-        assert _UNPRICED_TEXT in message
-        assert "host limit is" not in message
+        _refused(cfg, lazy, 1 << 30)
 
 
 class TestOneRefusalOnBothPaths:
@@ -225,29 +251,39 @@ class TestOneRefusalOnBothPaths:
         )
 
     def test_the_physical_plan_and_run_pipeline_raise_the_same_figures(
-        self, tmp_path: Path, estimates: list[int], host_limit: Callable[[int | None], None]
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        capacity_cases: list[Any],
+        host_limit: Callable[[int | None], None],
     ) -> None:
         cfg, sources = _job(tmp_path)
         estimate = _measure(cfg, sources, estimates)
         allowance = _between(estimate)
         run_message = _refused(cfg, sources, allowance).message
+        inputs = self._capture(cfg, sources, allowance)
+        capacity_cases.clear()
         with pytest.raises(ExecutionError) as exc:
-            compile_physical_plan(self._capture(cfg, sources, allowance))
+            compile_physical_plan(inputs)
         assert exc.value.code == _REJECT
         assert exc.value.message == run_message
-        for figure in _figures(estimate, _banded(estimate), allowance):
-            assert figure in exc.value.message
+        # The compiler priced the refusal from the captured fit, not as an unpriced one.
+        assert len(capacity_cases) == 1
+        _assert_priced(capacity_cases[0], estimate, allowance)
 
     def test_a_captured_snapshot_keeps_its_host_limit(
         self,
         tmp_path: Path,
         estimates: list[int],
         host_limit: Callable[[int | None], None],
+        capacity_cases: list[Any],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         cfg, sources = _job(tmp_path)
-        allowance = _between(_measure(cfg, sources, estimates))
+        estimate = _measure(cfg, sources, estimates)
+        allowance = _between(estimate)
         inputs = self._capture(cfg, sources, allowance)
+        capacity_cases.clear()
 
         def forbidden() -> int:
             raise AssertionError("the compiler must not read host state")
@@ -255,7 +291,12 @@ class TestOneRefusalOnBothPaths:
         monkeypatch.setattr(_resident_fit, "kill_ceiling", forbidden)
         with pytest.raises(ExecutionError) as exc:
             compile_physical_plan(inputs)
-        assert f"host limit is {_HOST_LIMIT} bytes" in exc.value.message
+        assert exc.value.code == _REJECT
+        assert str(exc.value) == _SUMMARY
+        # The host limit is not public text: it shows in the priced case, and it is the limit
+        # captured with the snapshot, not one read from the host at compile time.
+        assert len(capacity_cases) == 1
+        _assert_priced(capacity_cases[0], estimate, allowance)
 
 
 class TestNoProbeForAFit:

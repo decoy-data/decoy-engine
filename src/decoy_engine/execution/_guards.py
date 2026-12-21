@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._error_base import raise_bare
+from decoy_engine._execution_error import name_text
 from decoy_engine._field_names import duplicate_names_message
 from decoy_engine.contracts.value_keyed import category_label_kind, gated_source_admitted
 from decoy_engine.execution._adapter import provider_config_to_dict
@@ -68,9 +70,10 @@ def refuse_duplicate_field_names(table: str, names: Iterable[str]) -> None:
     and a count, never the names: a header is producer-controlled text. The owner stays
     `TransformError`, the pinned owner of this reason identity.
     """
-    message = duplicate_names_message(table, names)
-    if message is not None:
-        raise TransformError(code=reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, message=message)
+    if duplicate_names_message(table, names) is None:
+        return
+    # Raised here, not from inside a caller's handler: the refusal inherits nothing active.
+    raise_bare(TransformError(reasons.runtime.DUPLICATE_SOURCE_FIELD_NAMES, column=table))
 
 
 def refused_per_chunk(chunks: Iterator[pa.Table], *, table: str) -> Iterator[pa.Table]:
@@ -189,7 +192,7 @@ def null_bearing_int_error(node: WorkNode) -> ExecutionError:
     return ExecutionError(
         code=reasons.runtime.NULL_BEARING_INT_UNSUPPORTED,
         message=(
-            f"Column {node.table}.{node.columns[0]} is an integer column with nulls "
+            f"Column {name_text(node.table)}.{name_text(node.columns[0])} is an integer column with nulls "
             f"masked under {node.strategy!r}. Integer-with-null is not supported "
             "under truncate/categorical (the masked value is ambiguous "
             "across execution substrates); stringify or bin the column upstream."
@@ -265,7 +268,7 @@ def reject_gated_hash_on_integer(
         raise ExecutionError(
             code=reasons.runtime.GATED_HASH_ON_INTEGER_UNSUPPORTED,
             message=(
-                f"Column {node.table}.{column} is an integer column hashed under a "
+                f"Column {name_text(node.table)}.{name_text(column)} is an integer column hashed under a "
                 "`when:` condition. Conditional hashing of an integer column is not "
                 "supported yet; hash the whole column, or stringify it upstream."
             ),
@@ -303,7 +306,7 @@ def reject_gated_categorical_source_type(
         raise ExecutionError(
             code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
             message=(
-                f"Column {node.table}.{column} is a {source_type} column masked under "
+                f"Column {name_text(node.table)}.{name_text(column)} is a {source_type} column masked under "
                 f"'categorical' with a `when:` condition and {category_label_kind(labels)} "
                 "labels. The rows the condition leaves keep their values, so the source type "
                 "must match the label kind (string, int64 or float64). Mask the whole column "

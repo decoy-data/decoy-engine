@@ -124,6 +124,7 @@ def test_stream_mode_refuses_the_pair(tmp_path: Path, monkeypatch: pytest.Monkey
     cfg["tables"][0]["columns"][0]["dtype"] = "decimal128(10, 2)"
     cfg["tables"][1]["columns"][0]["dtype"] = "decimal128(12, 2)"
     sink, _target = rs.real_sink(tmp_path)
+    declines = rs.record_declines(monkeypatch)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(
             cfg,
@@ -132,5 +133,10 @@ def test_stream_mode_refuses_the_pair(tmp_path: Path, monkeypatch: pytest.Monkey
             engine_version=rs.ENGINE_VERSION,
             execution_mode="stream",
         )
+    # The decline is the inner chunked gate on the mismatched pair, not an earlier stream decline.
+    assert len(declines) == 1 and CODE in declines[0]
     assert caught.value.code == reasons.runtime.STREAMING_UNAVAILABLE
-    assert CODE in caught.value.message
+    # The chunked gate's code is not public text: the message is the catalog summary.
+    assert (
+        str(caught.value) == reasons.get("runtime", reasons.runtime.STREAMING_UNAVAILABLE).summary
+    )

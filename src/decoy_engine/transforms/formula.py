@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError
+from decoy_engine._execution_error import ExecutionError, name_repr
 from decoy_engine.determinism import DeriveContext
 from decoy_engine.expressions import formula_draws, make_mask_globals, parse_formula, safe_eval
 from decoy_engine.keyprovider import KEY_REQUIRED_GUIDANCE, KeyedStrategyRequiresSecret
@@ -94,14 +94,14 @@ class FormulaStrategy:
         if not isinstance(expr, str) or not expr.strip():
             raise ExecutionError(
                 code=reasons.runtime.MASK_FORMULA_MISSING,
-                message=f"mask column {col_name!r} has no formula; nothing was masked.",
+                message=f"mask column {name_repr(col_name)} has no formula; nothing was masked.",
             )
         tree = parse_formula(expr)
         if tree is None:
             raise ExecutionError(
                 code=reasons.runtime.MASK_FORMULA_INVALID,
                 message=(
-                    f"the formula of mask column {col_name!r} does not parse or uses syntax "
+                    f"the formula of mask column {name_repr(col_name)} does not parse or uses syntax "
                     "the evaluator cannot run; nothing was masked."
                 ),
             )

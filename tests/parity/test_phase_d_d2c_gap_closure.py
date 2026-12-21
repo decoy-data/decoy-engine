@@ -11,6 +11,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._sequential_native import (
@@ -168,7 +169,11 @@ def test_the_fpe_fail_closed_error_names_the_column(monkeypatch: pytest.MonkeyPa
     shape = payload_shape({"bad_col": (s.strs(cells), fpe_seed())})
     with pytest.raises(StrategyError) as exc:
         s.run_seq(shape)
-    assert "column 'bad_col'" in str(exc.value)
+    # The column name is no longer in the text and the raise site stores no `.column`.
+    assert exc.value.code == "fpe_unencryptable_domain"
+    assert exc.value.strategy == "fpe"
+    assert str(exc.value) == reasons.get("runtime", "fpe_unencryptable_domain").summary
+    assert "bad_col" not in str(exc.value)
 
 
 # E9: a malformed kernel result of any shape raises the coded error.

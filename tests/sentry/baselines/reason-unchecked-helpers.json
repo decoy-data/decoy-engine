@@ -13,9 +13,6 @@
   },
   "plan/_checks_declared_casting.py::_fail": {
    "reason": "DESIGN follow-up: callers still pass a literal or a forwarded parameter; route them through registry symbols, then delete the entry"
-  },
-  "plan/_checks_dp.py::_raise": {
-   "reason": "DESIGN follow-up: callers still pass a literal or a forwarded parameter; route them through registry symbols, then delete the entry"
   }
  }
 }

@@ -71,6 +71,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.contracts.strategy_requirements import requirement_missing
@@ -120,7 +121,7 @@ def _required_format(
                 code=reasons.runtime.DATE_SHIFT_REQUIRES_DATE_FORMAT,
                 strategy="date_shift",
                 message=(
-                    f"column {ctx.nested_outer_column or column!r} uses date_shift with a "
+                    f"column {name_repr(ctx.nested_outer_column or column)} uses date_shift with a "
                     "date_format that cannot write a shifted date back. "
                     "Use a concrete pattern such as %Y-%m-%d."
                 ),
@@ -132,7 +133,7 @@ def _required_format(
         code=reasons.runtime.DATE_SHIFT_REQUIRES_DATE_FORMAT,
         strategy="date_shift",
         message=(
-            f"column {ctx.nested_outer_column or column!r} uses date_shift but has no "
+            f"column {name_repr(ctx.nested_outer_column or column)} uses date_shift but has no "
             "provider_config.date_format."
         ),
     )
@@ -167,7 +168,7 @@ class DateShiftStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.DATE_SHIFT_REQUIRES_NAMESPACE,
                 strategy="date_shift",
-                message=f"column {column!r} uses date_shift but has no namespace.",
+                message=f"column {name_repr(column)} uses date_shift but has no namespace.",
             )
         cfg = provider_config_to_dict(plan.provider_config)
         shape = ctx.native_date_shape(column)
@@ -178,7 +179,7 @@ class DateShiftStrategyHandler:
             raise StrategyError(
                 code=reasons.runtime.DATE_SHIFT_INVALID_CONFIG,
                 strategy="date_shift",
-                message=f"date_shift column {column!r}: provider_config.preserve_values is invalid.",
+                message=f"date_shift column {name_repr(column)}: provider_config.preserve_values is invalid.",
             ) from exc
 
         col = df[column]
@@ -215,7 +216,7 @@ class DateShiftStrategyHandler:
                     code=reasons.runtime.DATE_SHIFT_GROUP_ANCHOR_SNAPSHOT_MISSING,
                     strategy="date_shift",
                     message=(
-                        f"column {column!r} uses date_shift group_by {group_by!r} "
+                        f"column {name_repr(column)} uses date_shift group_by {name_repr(group_by)} "
                         "but no pre-mask anchor snapshot was provided for it; the "
                         "run cannot anchor the shift deterministically. This is an "
                         "adapter wiring error, not a config error."

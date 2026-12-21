@@ -30,6 +30,10 @@
    "reason": "floor on the public names the signature census maps; a lower floor lets the census shrink unnoticed",
    "min": 350
   },
+  "safe_output/test_legacy_refusal_messages.py::LEGACY_CALLS": {
+   "reason": "legacy message calls on the checked refusal families; the live count must equal it, so a higher ceiling lets a new legacy call pass",
+   "max": 485
+  },
   "test_module_size.py::GOAL": {
    "reason": "line count at or under which a module needs no module-size allowlist row; a higher goal loosens every entry",
    "max": 600

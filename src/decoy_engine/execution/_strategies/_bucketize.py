@@ -41,6 +41,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.bucketize_width import BUCKETIZE_FORMATS, resolve_bucketize_width
 from decoy_engine.contracts.format_error_reasons import format_error_reason
 from decoy_engine.execution._adapter import (
@@ -130,7 +131,7 @@ def resolve_bucketize_settings(cfg: Mapping[str, Any], column: str) -> Bucketize
             code=reasons.runtime.BUCKETIZE_WIDTH_UNRESOLVABLE,
             strategy="bucketize",
             message=(
-                f"column {column!r} uses bucketize but neither a known "
+                f"column {name_repr(column)} uses bucketize but neither a known "
                 "preset nor a resolvable numeric width is configured."
             ),
         )

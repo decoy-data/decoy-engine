@@ -27,6 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink, _unified_slice
 from decoy_engine.execution._errors import ExecutionError
@@ -133,7 +134,8 @@ class TestRejectBeforeReadDecision:
                 full_frame_reject_rows=500,
             )
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
-        assert "10,000" in exc.value.message
+        # The row figures rode in the old prose; the text is now the catalog summary alone.
+        assert exc.value.message == reasons.get("runtime", exc.value.code).summary
 
     def test_reject_fires_even_when_compat_gate_admits_structure(self) -> None:
         # THE fix: the compat gate can admit an FK STRUCTURE (hash edges) for a
@@ -461,8 +463,9 @@ class TestRunPipelineRejectBeforeRead:
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
         # The generate table is NOT produced: rejected BEFORE the mask/generate
         # step, not after (no partial work).
-        assert "(exact count)" in exc.value.message
-        assert "sequential: generate_plus_mask" in exc.value.message
+        # The exact count and the sequential reason rode in the old prose; the exact-count code
+        # (not the `_estimated` one) is asserted above and the text is the summary alone.
+        assert exc.value.message == reasons.get("runtime", exc.value.code).summary
         assert not (tmp_path / "reject_out").exists()
 
     def test_full_frame_override_runs_instead_of_rejecting(self, tmp_path: Path) -> None:

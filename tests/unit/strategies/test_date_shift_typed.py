@@ -32,6 +32,7 @@ from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.profile._source import profile_source
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._refusal_text import assert_summary_text
 from tests.native._chunked_entry_support import key_provider
 
 NS = "ns_typed"
@@ -289,7 +290,7 @@ def test_timestamp_naive_refused_at_compile(tmp_path: Path, route: str) -> None:
     with pytest.raises(PlanCompileError) as exc:
         _run(_cfg(tmp_path, naive), naive, route)
     assert exc.value.code == MISMATCH
-    assert "timestamp_naive" in str(exc.value) and "zoned timestamp" in str(exc.value)
+    assert_summary_text(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -309,7 +310,7 @@ def test_integer_column_refused(
     with pytest.raises(PlanCompileError) as exc:
         _run(cfg, table, "full_frame")
     assert exc.value.code == MISMATCH
-    assert f"is a {shape} column" in str(exc.value)
+    assert_summary_text(exc.value)
 
 
 def _compile(cfg: dict[str, Any], table: pa.Table, name: str = "t") -> Any:

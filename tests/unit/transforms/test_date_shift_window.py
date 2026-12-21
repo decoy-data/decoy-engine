@@ -23,6 +23,7 @@ from decoy_engine.transforms.date_shift import (
     shift_window,
     shift_window_problem,
 )
+from tests._refusal_text import assert_summary_text
 
 
 def legacy_window(cfg: dict[str, Any]) -> tuple[int, int]:
@@ -114,7 +115,7 @@ def test_bad_window_is_a_fixed_problem_and_a_value_free_error(
     assert exc.value.code == "date_shift_window_invalid"
     assert exc.value.path == f"provider_config.{key}"
     assert isinstance(exc.value, ValueError)
-    assert message in str(exc.value)
+    assert_summary_text(exc.value)
     assert exc.value.__cause__ is None
     assert exc.value.__context__ is None
 

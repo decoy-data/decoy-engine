@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import summary_match
 
 
 class TestGroupKeyConfig:
@@ -57,7 +59,9 @@ class TestGroupKeyConfig:
     def test_missing_group_by_raises(self) -> None:
         from decoy_engine.transforms.group_key import GroupKeyConfig
 
-        with pytest.raises(PlanCompileError, match="group_by"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUP_KEY_GROUP_BY_MISSING)
+        ):
             GroupKeyConfig.from_dict({"length": 16})
 
     def test_odd_length_raises(self) -> None:
@@ -193,7 +197,9 @@ class TestGroupKeyPlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="nonexistent_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUP_KEY_MISSING_GROUP_BY_REF)
+        ):
             self._check(cfg)
 
     def test_mask_column_bad_group_by_raises(self) -> None:
@@ -213,7 +219,9 @@ class TestGroupKeyPlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="phantom_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUP_KEY_MISSING_GROUP_BY_REF)
+        ):
             self._check(cfg)
 
 

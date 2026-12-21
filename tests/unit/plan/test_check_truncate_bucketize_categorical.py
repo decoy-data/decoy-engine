@@ -19,6 +19,7 @@ from decoy_engine.plan._checks_bucketize import check_bucketize_config
 from decoy_engine.plan._checks_categorical import check_categorical_categories
 from decoy_engine.plan._checks_truncate import check_truncate_config
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import assert_summary_text
 
 
 def _config(strategy: str, provider_config: dict[str, Any], *, column: str = "c") -> dict[str, Any]:
@@ -48,7 +49,7 @@ class TestCheckTruncateConfig:
             check_truncate_config(cfg)
         assert exc.value.code == "truncate_length_invalid"
         assert exc.value.path == "tables.t.columns.c.provider_config.length"
-        assert "got string" in exc.value.message
+        assert_summary_text(exc.value)
         assert "3" not in str(exc.value)
 
     def test_missing_length_rejected(self) -> None:
@@ -253,7 +254,7 @@ class TestCategoriesRefusalIsValueFree:
         with pytest.raises(PlanCompileError) as exc:
             check_categorical_categories(cfg)
         assert exc.value.code == "categorical_categories_not_list"
-        assert "wrong type; expected a list, got string" in exc.value.message
+        assert_summary_text(exc.value)
         assert _SENTINEL not in str(exc.value)
         assert "SENTINEL" not in str(exc.value)
 
@@ -281,7 +282,7 @@ class TestCategoriesRefusalIsValueFree:
         with pytest.raises(StrategyError) as exc:
             _categorical_config({"categories": _SENTINEL})
         assert exc.value.code == "categorical_categories_not_list"
-        assert "str" in str(exc.value)
+        assert_summary_text(exc.value)
         assert "SENTINEL" not in str(exc.value)
 
     @pytest.mark.parametrize("form", ["top_level", "single_child", "rule"])
