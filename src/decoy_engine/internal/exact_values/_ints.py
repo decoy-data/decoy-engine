@@ -110,8 +110,13 @@ def float_exact(value: int) -> bool:
 
 
 def is_integer_cell(value: object) -> bool:
-    """True for a Python or NumPy integer that is not a bool (the one integer classifier)."""
-    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    """True for a Python or NumPy integer that is not a bool (the one integer classifier).
+
+    NumPy makes `timedelta64` a subclass of `signedinteger`; only the integer kinds count.
+    """
+    if isinstance(value, np.integer):
+        return value.dtype.kind in "iu"
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def labels_keep_integers(results: Sequence[Any], labels: Sequence[Any]) -> bool:

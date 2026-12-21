@@ -317,6 +317,16 @@ def test_an_unused_numpy_category_reaches_the_formula_as_the_parent_boxed_it() -
     assert list(out.cat.categories) == [1, 3]
 
 
+def test_a_duration_mapping_keeps_its_categories_including_an_unused_one() -> None:
+    # np.timedelta64 subclasses np.signedinteger but is not an integer result.
+    cats = pd.to_timedelta([1, 2, 3], unit="s")
+    cat = pd.Series(pd.Categorical.from_codes([0, 1, 0], categories=cats))
+    out = _apply(cat, "value.to_timedelta64()")
+    assert isinstance(out.dtype, pd.CategoricalDtype)
+    assert list(out.cat.categories) == list(cats)
+    assert out.cat.codes.tolist() == [0, 1, 0]
+
+
 def test_a_narrow_identity_categorical_keeps_the_full_dictionary_type() -> None:
     cat = pd.Series(pd.Categorical.from_codes([0, 1], categories=pd.Index([1, 4], dtype="int16")))
     out = _apply(cat, "value")

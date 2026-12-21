@@ -327,3 +327,19 @@ def test_labels_keep_integers_compares_each_result_with_its_own_label() -> None:
     assert not exact_values.labels_keep_integers([big, 1], [float(big), 1.0])
     assert exact_values.labels_keep_integers([True, "x"], [1.0, "x"])
     assert not exact_values.labels_keep_integers([1, 2], [1.0])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (7, True),
+        (np.int64(7), True),
+        (np.uint64(2**64 - 1), True),
+        (True, False),
+        (np.bool_(True), False),
+        (np.timedelta64(7, "s"), False),
+        (7.0, False),
+    ],
+)
+def test_is_integer_cell_counts_only_integer_kinds(value: object, expected: bool) -> None:
+    assert exact_values.is_integer_cell(value) is expected
