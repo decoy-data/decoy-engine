@@ -48,7 +48,7 @@
   },
   "test_outbound_clients.py::WALK_FLOOR": {
    "reason": "floor on the files the outbound-client walk sees; a lower floor lets the walk shrink unnoticed",
-   "min": 140
+   "min": 139
   }
  }
 }

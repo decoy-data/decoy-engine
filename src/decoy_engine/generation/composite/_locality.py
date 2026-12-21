@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 
-from decoy_engine.reference_tables import load_table
+from decoy_engine.reference_tables import load_shipped_table
 
 _SHIPPED_TABLE = "us_zip5_city_state"
 _WHITESPACE = re.compile(r"\s+")
@@ -70,7 +70,7 @@ class Locality:
 @lru_cache(maxsize=1)
 def locality() -> Locality:
     """Load the locality table once for the process."""
-    table = load_table(_SHIPPED_TABLE)
+    table = load_shipped_table(_SHIPPED_TABLE)
     triples = tuple(
         zip(table.column("city"), table.repeated_column("state"), table.column("zip"), strict=True)
     )
