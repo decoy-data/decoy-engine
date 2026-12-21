@@ -65,6 +65,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._canonical import StrictJsonError, strict_json_plain, strict_json_write
@@ -198,6 +199,14 @@ class NestedStrategyHandler:
     join_safe: bool = False
     wizard_options: tuple[StrategyOption, ...] = ()
     offer_in_wizard: bool = False
+
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """Text over a text source, where every written cell is JSON text. Another source type
+        (a struct or list column) is not stated here."""
+        text = isinstance(source_type, pa.DataType) and (
+            pa.types.is_string(source_type) or pa.types.is_large_string(source_type)
+        )
+        return pa.string() if text else None
 
     def _resolve_child(
         self, plan: ColumnSeed, column: str | None = None, child: NestedChild | None = None

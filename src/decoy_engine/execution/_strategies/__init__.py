@@ -230,8 +230,9 @@ def output_arrow_type(
 ) -> Any:
     """The Arrow type a handler declares for the cells it writes, or None when it declares none.
 
-    The reader of the optional `output_arrow_type` member: the output assembler repairs a column
-    whose every cell failed to mask with it, so the column keeps the type of a populated one."""
+    The reader of the `output_arrow_type` member, which every handler that can fail a cell
+    declares (sentry: `test_all_failed_type_declared.py`). `_row_errors.repair_all_missing_types`
+    types a column whose every cell failed with it, so the column keeps a populated one's type."""
     handler = SCALAR_HANDLERS.get(strategy) if strategy is not None else None
     declare = getattr(handler, "output_arrow_type", None)
     return declare(provider_config, source_type) if callable(declare) else None

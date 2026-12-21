@@ -296,7 +296,7 @@ def _native_route(
             diagnostics = (
                 diagnostic_chunk(masked)
                 if mixed
-                else null_failed(masked, format_errors, col_seed_by_name)
+                else null_failed(masked, format_errors, col_seed_by_name, chunk.schema)
             )
             if row_errors:
                 # The oracle leg's rule: a per-row error cannot be routed on the chunked path, and

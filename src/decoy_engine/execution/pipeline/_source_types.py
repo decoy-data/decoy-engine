@@ -18,6 +18,7 @@ from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
+from decoy_engine.execution._row_errors import StrategyOf, repair_all_missing_types
 from decoy_engine.execution.work_order.exact_outputs import ExactColumn, ProvenType
 from decoy_engine.fileaccess import classified_failure
 from decoy_engine.internal.exact_values import inexact_object_cells, typed_cells
@@ -29,7 +30,6 @@ def _with_source_types(
     table: pa.Table,
     schema: pa.Schema | None,
     names: Collection[str],
-    repairs: Mapping[str, pa.DataType] | None = None,
 ) -> pa.Table:
     """Give each named column its source Arrow type back where pandas lost it.
 
@@ -49,36 +49,20 @@ def _with_source_types(
         ):
             position = table.schema.get_field_index(name)
             table = table.set_column(position, name, table.column(position).cast(want))
-    for name, want in (repairs or {}).items():
-        if name not in table.column_names or name in names:
-            continue
-        column = table.column(name)
-        if column.type != want and column.null_count == len(column):
-            position = table.schema.get_field_index(name)
-            table = table.set_column(position, name, column.cast(want))
     return table
 
 
-def _vacated_types(
-    vacated: Collection[str], nodes: Iterable[Any], schema: pa.Schema
-) -> dict[str, pa.DataType]:
-    """The declared output type of each vacated column whose node's handler states one.
-
-    A column whose every cell failed to mask is all missing, so its Arrow type no longer says what
-    a populated column of the same node holds (text for a text strategy over any source). Only a
-    handler that declares its type (`_strategies.output_arrow_type`) repairs its column; the rest
-    stay as converted."""
-    from decoy_engine.execution._strategies import output_arrow_type
-
-    types: dict[str, pa.DataType] = {}
-    for node in nodes:
-        config = getattr(node.plan_slice, "provider_config", ())
-        for column in node.columns:
-            if column in vacated and column in schema.names:
-                declared = output_arrow_type(node.strategy, config, schema.field(column).type)
-                if declared is not None:
-                    types[column] = declared
-    return types
+def _vacated_strategies(
+    vacated: Collection[str], nodes: Iterable[Any], restored: Collection[str]
+) -> dict[str, StrategyOf]:
+    """The strategy and config of each vacated column the source-type restore leaves alone: the
+    pandas route's selection for `repair_all_missing_types`."""
+    return {
+        column: (node.strategy, getattr(node.plan_slice, "provider_config", ()))
+        for node in nodes
+        for column in node.columns
+        if column in vacated and column not in restored
+    }
 
 
 def _stored_index_names(source: pa.Table) -> list[str]:
@@ -294,6 +278,7 @@ def table_from_pandas_keeping_source_types(
     legacy_columns: Collection[str] = (),
     vacated_columns: Collection[str] = (),
     vacated_nodes: Iterable[Any] = (),
+    repaired: set[str] | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -328,7 +313,9 @@ def table_from_pandas_keeping_source_types(
     (`drain_row_errors`). None is reloaded from the source as an untouched column, and an Arrow
     null a vacated column converts to keeps its type where `keep_types` restores it (a date
     column) or where its node's handler declares an output type (`vacated_nodes`, repaired only
-    when every cell is missing); every other all-missing column stays null, as it always did."""
+    when every cell is missing, by `repair_all_missing_types`); every other all-missing column
+    stays null, as it always did. The names of the columns typed from a declaration are added to
+    `repaired`, so quarantine keeps their failed cells as captured (`FailedCells.overlay`)."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
     if vacated_columns:
@@ -429,12 +416,12 @@ def table_from_pandas_keeping_source_types(
     from_frame = [c for c in frame.columns if c not in carried]
     part = frame[from_frame]
     built = _converted(part, lambda: pa.Table.from_pandas(part, preserve_index=False))
-    built = _with_source_types(
-        built,
-        source.schema,
-        keep_types,
-        _vacated_types(vacated_columns, vacated_nodes, source.schema),
+    built = _with_source_types(built, source.schema, keep_types)
+    built, declared = repair_all_missing_types(
+        built, _vacated_strategies(vacated_columns, vacated_nodes, keep_types), source.schema
     )
+    if repaired is not None:
+        repaired |= declared
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:

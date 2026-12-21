@@ -51,6 +51,7 @@ from typing import Any, TypeGuard
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import name_repr
@@ -243,6 +244,10 @@ class TopCodeStrategyHandler:
         option("under_label", "str", "under 40"),
     )
     offer_in_wizard: bool = True
+
+    def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
+        """The Arrow type of every cell `run` writes: a label or the value's text, over any source."""
+        return pa.string()
 
     def run(
         self,
