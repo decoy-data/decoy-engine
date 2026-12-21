@@ -232,3 +232,63 @@ def test_a_public_gated_run_delivers_exact_results_and_keeps_retained_rows() -> 
     out = _public([1, None, 3, 4], BIG_FORMULA, gate=[1, 1, 0, 1])
     assert out.schema.field("c").type == pa.int64()
     assert out.column("c").to_pylist() == [BIG, None, 3, BIG + 3]
+
+
+# --- unchanged shapes: categorical schema and empty dtype -------------------------------------
+
+
+def test_a_public_identity_over_dictionary_strings_keeps_the_dictionary_type() -> None:
+    source = pa.array(["x", "y", "x", None]).dictionary_encode()
+    field = _public(source, "value").schema.field("c")
+    assert pa.types.is_dictionary(field.type)
+
+
+def test_a_one_to_one_formula_keeps_codes_and_category_order() -> None:
+    cat = pd.Series(pd.Categorical(["b", "a", "b", None], categories=["b", "a", "unused"]))
+    out = _apply(cat, "value + '!'")
+    assert isinstance(out.dtype, pd.CategoricalDtype)
+    assert list(out.cat.categories) == ["b!", "a!", "unused!"]
+    assert out.tolist()[:3] == ["b!", "a!", "b!"]
+    assert pd.isna(out.tolist()[3])
+
+
+def test_a_public_one_to_one_formula_delivers_the_mapped_dictionary_in_order() -> None:
+    source = pa.DictionaryArray.from_arrays(
+        pa.array([0, 1, 0], type=pa.int8()), pa.array(["b", "a"])
+    )
+    got = _public(source, "value + '!'").column("c").combine_chunks()
+    assert pa.types.is_dictionary(got.type)
+    assert got.dictionary.to_pylist() == ["b!", "a!"]
+    assert got.to_pylist() == ["b!", "a!", "b!"]
+
+
+def test_a_many_to_one_formula_over_a_categorical_is_not_categorical() -> None:
+    # Two categories map to one result, so the parent's map gave a plain column too.
+    cat = pd.Series(pd.Categorical(["a", "b", "a"]))
+    out = _apply(cat, "'k'")
+    assert not isinstance(out.dtype, pd.CategoricalDtype)
+    assert out.tolist() == ["k", "k", "k"]
+
+
+def test_an_empty_nullable_integer_column_is_object_without_draws() -> None:
+    # What the parent returned; no produced integer exists to repair here.
+    out = _apply(pd.Series([], dtype="Int64"), "value")
+    assert out.dtype == object
+
+
+def test_an_empty_plain_column_keeps_its_dtype_without_draws() -> None:
+    assert _apply(pd.Series([], dtype="int64"), "value").dtype == "int64"
+    assert _apply(pd.Series([], dtype="float64"), "value").dtype == "float64"
+
+
+def test_an_empty_column_with_draws_is_object() -> None:
+    out = _apply(pd.Series([], dtype="Int64"), "randint(1, 2)", draw_key=KEY, namespace=NS)
+    assert out.dtype == object
+
+
+def test_a_two_to_the_63_result_is_uint64_and_a_public_inexact_mix_is_refused() -> None:
+    out = _apply(pd.Series([1, 2]), "int(value) + 9223372036854775807")
+    assert out.dtype == "uint64"
+    with pytest.raises(ExecutionError) as caught:
+        _public([1, 2], f"{BIG} if int(value) == 1 else 0.5")
+    assert caught.value.code == reasons.runtime.MASKED_OUTPUT_NOT_CONVERTIBLE
