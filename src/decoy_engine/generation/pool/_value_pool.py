@@ -68,9 +68,9 @@ class ValuePool:
     # pool enters a byte budget (`own_value_ready`) and counted by `measured_pool_bytes`. It is not
     # an init argument, so `dataclasses.replace` always starts a copy without it: a copy may hold
     # other values, and only the caller that knows the slots are unchanged may attach the original.
-    own_value_set: _OwnValueIndex | None = field(
-        default=None, init=False, repr=False, compare=False
-    )
+    # Typed `Any` on purpose: the type is a private index, and a named annotation would pull it
+    # into the public type closure. Readers narrow it to `_OwnValueIndex`.
+    own_value_set: Any = field(default=None, init=False, repr=False, compare=False)
 
     @property
     def identity(self) -> tuple[str, str, str, bytes, int]:
@@ -137,7 +137,8 @@ def measured_pool_bytes(pool: ValuePool) -> int:
     which the pool already counts)."""
     values = pool.values
     arrow_bytes = 0 if pool.arrow is None else _arrow_retained_bytes(pool.arrow)
-    index_bytes = 0 if pool.own_value_set is None else pool.own_value_set.retained_bytes()
+    index: _OwnValueIndex | None = pool.own_value_set
+    index_bytes = 0 if index is None else index.retained_bytes()
     if values.dtype != object:
         return int(values.nbytes) + arrow_bytes + index_bytes
     return sum(sys.getsizeof(v) for v in values) + 8 * len(values) + arrow_bytes + index_bytes
