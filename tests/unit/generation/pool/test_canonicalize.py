@@ -16,6 +16,7 @@ import pytest
 from decoy_engine.generation.pool import faker_key_bytes
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
 from decoy_engine.generation.pool._errors import GenerationError
+from decoy_engine.internal.cell_text import UnreadableCellError
 
 
 class TestStringNFC:
@@ -159,10 +160,10 @@ class TestLoneSurrogatePolicy:
     surrogatepass so a text cell it could mask before it keyed on bytes still delivers."""
 
     def test_default_is_strict(self) -> None:
-        with pytest.raises(UnicodeEncodeError):
-            _canonicalize_source("ab\ud800cd")
-        with pytest.raises(UnicodeEncodeError):
-            faker_key_bytes("ab\ud800cd")
+        """Strict stays: the failure is the fixed `UnreadableCellError`, never the encode error."""
+        for encode in (_canonicalize_source, faker_key_bytes):
+            with pytest.raises(UnreadableCellError):
+                encode("ab\ud800cd")
 
     def test_opt_in_encodes_the_surrogate_as_three_bytes(self) -> None:
         assert faker_key_bytes("ab\ud800cd", surrogatepass=True) == b"ab\xed\xa0\x80cd"
