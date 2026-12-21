@@ -60,7 +60,13 @@ class TestDeclaredRenderingMovesFailedCells:
                 "code": pa.array([BIG + 2, 101, BIG, None], pa.int64()),
             }
         )
-        result = run(cfg, {"people": table}, quarantine_runtime=_local_runtime(tmp_path))
+        result = run(
+            cfg,
+            {"people": table},
+            quarantine_runtime=_local_runtime(tmp_path),
+            execution_mode="full_frame",
+        )
+        assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
         assert result.outputs["people"].column("id").to_pylist() == ["r1", "r3"]
         [entry] = jsonl(tmp_path / "q.jsonl")
         assert entry["id"] == "r2" and entry["code"] == BIG
