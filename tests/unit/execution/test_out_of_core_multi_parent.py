@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _multi_parent as multi_parent_mod
 from decoy_engine.execution.out_of_core import _scratch as scratch_mod
@@ -136,7 +137,10 @@ def test_merge_refuses_differing_masked_key_types(tmp_path: Path) -> None:
     with pytest.raises(ExecutionError) as exc:
         merge_parent_relations((ints, floats), temp_dir=tmp_path / "m", memory_limit=None)
     assert exc.value.code == "out_of_core_fk_key_dtype_unsupported"
-    assert "int64" in str(exc.value) and "double" in str(exc.value)  # the types, never a value
+    # The text is the catalog summary: neither a type nor a value rides in it.
+    assert str(exc.value) == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
     assert "1" not in str(exc.value).replace("int64", "").replace("sequential", "")
     assert not (tmp_path / "m").exists() or not list((tmp_path / "m").rglob("*.parquet"))
 
@@ -175,7 +179,9 @@ def test_resolve_incoming_refuses_edges_that_disagree_on_the_orphan_policy(tmp_p
             [first, second], relations, temp_dir=tmp_path / "merged", memory_limit=None
         )
     assert exc.value.code == "orphan_policy_conflict"
-    assert "['preserve', 'remap']" in str(exc.value) and "X.('ref',)" in str(exc.value)
+    assert str(exc.value) == str(
+        reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+    )
     assert set(relations) == {first, second}
     assert all(r.path.exists() for r in relations.values())
     assert not (tmp_path / "merged").exists()

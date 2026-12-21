@@ -18,6 +18,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from tests._refusal_text import assert_summary_text
+
 STR_MARKER = "CANARY-7F3A-SECRET"
 INT_MARKER = 918273645
 LIST_MARKER = ["CANARY-LIST-51C2"]
@@ -150,8 +152,7 @@ def test_mask_failure_is_coded_and_value_free(expression: str, a: Any, b: Any, w
         return
     assert type(exc.value) is ExecutionError
     assert exc.value.code == "derived_evaluation_failed"
-    expected = _text("d", 0, word)
-    assert exc.value.message == expected
+    assert_summary_text(exc.value)
     surfaces = [
         str(exc.value),
         *map(str, exc.value.args),

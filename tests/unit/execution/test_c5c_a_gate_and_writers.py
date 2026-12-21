@@ -15,6 +15,7 @@ from decoy_engine.execution._strategies import _composite as _composite_handler
 from decoy_engine.generation.composite import frame_members
 from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE
+from tests._refusal_text import assert_summary_text
 from tests.unit.execution import _c5c_a_support as sup
 from tests.unit.execution.when import _write_support as ws
 
@@ -399,11 +400,11 @@ def test_exact_redesign_partial_write_preserves_the_scalar_kind(write: Any, kind
 
 
 def _assert_kind_refusal(exc: ExecutionError, strategy: str, produced: str) -> None:
-    """The coded gated refusal, naming kinds and the column only, never a value."""
+    """The coded gated refusal: the registered summary, with no name and no value."""
     assert exc.code == "gated_string_output_on_numeric_unsupported"
+    # The text is the registered summary only; `strategy` and `produced` select the case.
+    assert_summary_text(exc)
     text = str(exc)
-    assert "t.n" in text and repr(strategy) in text
-    assert f"{produced} values beside retained integer values" in text
     assert str(_BIG) not in text and str(_BIG + 1) not in text
 
 
@@ -510,8 +511,7 @@ def test_exact_redesign_legacy_mixed_writes(tmp_path: Any, b_row: int) -> None:
             sup.run(plan, table, namespaces=_composite_ns(("m", "n")))
     assert exc.value.__cause__ is None
     assert exc.value.code == "gated_string_output_on_numeric_unsupported"
-    assert "t.n" in str(exc.value) and "'joint_mask'" in str(exc.value)
-    assert "bool values beside retained integer values" in str(exc.value)
+    assert_summary_text(exc.value)
     assert seen == []  # refused before the composite keyed on a mixed column
 
 
@@ -623,14 +623,16 @@ def test_exact_redesign_ingest_check_refuses_a_misaligned_exact_column(held: pd.
     """Each alignment check on its own: the dtype is right, only the length or a null differs."""
     from decoy_engine.execution._exact_int_sources import sampling_source
 
-    source = pa.table({"n": pa.array(_SECRET_IDS, type=pa.int64())})
+    col, tbl = "acct_no_c0l", "payroll_t4bl"
+    source = pa.table({col: pa.array(_SECRET_IDS, type=pa.int64())})
     with pytest.raises(Exception) as exc:
-        sampling_source("t", source, held.to_frame(), ["n"])
+        sampling_source(tbl, source, held.rename(col).to_frame(), [col])
     assert getattr(exc.value, "code", None) == "exact_int_null_mask_mismatch"
-    assert "'n'" in str(exc.value) and "'t'" in str(exc.value)
-    assert all(str(v) not in str(exc.value) for v in _SECRET_IDS if v is not None)
-    aligned = pd.Series(_SECRET_IDS, dtype="Int64", name="n").to_frame()
-    sampling_source("t", source, aligned, ["n"])
+    text = str(exc.value)
+    assert col not in text and tbl not in text
+    assert all(str(v) not in text for v in _SECRET_IDS if v is not None)
+    aligned = pd.Series(_SECRET_IDS, dtype="Int64", name=col).to_frame()
+    sampling_source(tbl, source, aligned, [col])
 
 
 @pytest.mark.parametrize("arrow_type", [pa.int32(), pa.uint32(), pa.uint64()], ids=str)

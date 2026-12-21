@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._execution_error import name_repr, source_column_unrepresentable
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
@@ -158,7 +158,7 @@ class TableBucketPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_BUCKET_PERTURB_COLUMN_MISSING,
                     message=(
-                        f"bucket_perturb column {column!r} of table {decision.table!r} is missing "
+                        f"bucket_perturb column {name_repr(column)} of table {name_repr(decision.table)} is missing "
                         "from a streamed batch; the run is aborted rather than skipping it."
                     ),
                 )
@@ -166,7 +166,7 @@ class TableBucketPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_BUCKET_PERTURB_SOURCE_TYPE_DRIFT,
                     message=(
-                        f"bucket_perturb column {column!r} of table {decision.table!r} was pinned "
+                        f"bucket_perturb column {name_repr(column)} of table {name_repr(decision.table)} was pinned "
                         f"as {decision.pinned_type} but a batch carries "
                         f"{batch.schema.field(idx).type}; the run is aborted rather than "
                         "changing path mid-column."

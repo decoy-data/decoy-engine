@@ -994,9 +994,8 @@ class TestDefectsThroughRoutes:
             _run(cfg, _dup_table())
         err = exc.value
         assert type(err) is TransformError and err.code == _DUP
-        # Only the config-key table name and a count: no field name, no cell value, nothing chained.
-        expected = "table 't' has 1 duplicated field name(s)"
-        assert str(err) == expected and err.args == (expected,)
+        # Only the config-key table name: no field name, no cell value, nothing chained.
+        assert err.column == "t" and err.args == (str(err),)
         assert getattr(err, "__notes__", []) == []
         assert err.__cause__ is None and err.__context__ is None
 

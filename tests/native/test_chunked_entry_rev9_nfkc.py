@@ -151,10 +151,9 @@ def test_duplicate_source_column_names_raise_the_oracle_refusal(configured: bool
         run_public_below_gate(make_config(cols), [chunk])
     with pytest.raises(TransformError) as ent:
         run_entry_below_gate(make_config(cols), [chunk])
-    # Only the config-key table name and a count: no field name, no cell value, nothing chained.
-    expected = "table 't' has 1 duplicated field name(s)"
+    # Only the config-key table name: no field name, no cell value, nothing chained.
     for err in (pub.value, ent.value):
         assert type(err) is TransformError and err.code == "duplicate_source_field_names"
-        assert str(err) == expected and err.args == (expected,)
+        assert err.column == "t" and err.args == (str(err),)
         assert getattr(err, "__notes__", []) == []
         assert err.__cause__ is None and err.__context__ is None

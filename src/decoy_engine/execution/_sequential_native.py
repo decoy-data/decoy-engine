@@ -41,6 +41,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution import _operator_registry as reg
 from decoy_engine.execution._adapter import pandas_column_to_kernel_input
 from decoy_engine.execution._errors import ExecutionError
@@ -560,7 +561,7 @@ class SeqNativeRun:
             raise ExecutionError(
                 code=reasons.runtime.SEQUENTIAL_FPE_KEY_INTEGER_NOT_PRESERVED,
                 message=(
-                    f"fpe key column {column!r} was admitted as {decision.pinned_type} but its "
+                    f"fpe key column {name_repr(column)} was admitted as {decision.pinned_type} but its "
                     "frame column is no longer integer; the run is aborted."
                 ),
             )
@@ -592,7 +593,7 @@ class SeqNativeRun:
             raise ExecutionError(
                 code=reasons.runtime.SEQUENTIAL_INPUT_TYPE_DRIFT_BY_STRATEGY[decision.strategy],
                 message=(
-                    f"{decision.strategy} column {decision.column!r} of table {decision.table!r} was pinned as "
+                    f"{decision.strategy} column {name_repr(decision.column)} of table {name_repr(decision.table)} was pinned as "
                     f"{decision.pinned_type} but its frame column no longer converts to it; the "
                     "run is aborted rather than changing path mid-column."
                 ),

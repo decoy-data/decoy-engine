@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._memory_estimate import memory_limit_for
 from decoy_engine.execution.out_of_core._reorder_budget import (
@@ -188,7 +189,7 @@ def validate_outgoing_parent_columns(
             if parent_col not in names:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_PARENT_COLUMN_MISSING,
-                    message=f"parent source table has no column {parent_col!r}.",
+                    message=f"parent source table has no column {name_repr(parent_col)}.",
                 )
 
 

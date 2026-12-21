@@ -7,6 +7,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._ner_config import enforce_ner_model_version
 from decoy_engine.execution._strategies._text_mask import TextMaskHandler
@@ -82,7 +83,9 @@ def test_the_text_is_the_helpers_text() -> None:
 
 
 def test_the_text_names_the_column_and_versions_not_cell_values() -> None:
+    # The column, model and versions are not public text: the message is the catalog summary of
+    # the code, and no cell value reaches it.
     message = _out_of_core().message
-    for name in (_COLUMN, _MODEL, "2.0.0", "1.0.0"):
-        assert name in message
-    assert "Jane" not in message
+    assert message == reasons.get("runtime", "ner_model_version_mismatch").summary
+    for name in (_COLUMN, _MODEL, "2.0.0", "1.0.0", "Jane"):
+        assert name not in message

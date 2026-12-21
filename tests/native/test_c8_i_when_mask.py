@@ -18,7 +18,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from decoy_engine.execution._errors import ExecutionError, StrategyError
+from decoy_engine import reasons
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._fk_keys import to_pandas_fk_safe
 from decoy_engine.execution._when_gate import _eval_predicate
 from decoy_engine.execution.native._when_mask import WhenSpec, when_mask
@@ -31,7 +32,14 @@ from tests.native._c8_i_support import (
     run_native,
     run_oracle_leg,
 )
-from tests.native._chunked_entry_support import make_config, passthrough, redact
+from tests.native._chunked_entry_support import (
+    TABLE,
+    assert_carry_diagnosis,
+    make_config,
+    passthrough,
+    record_carry_diagnosis,
+    redact,
+)
 from tests.native._rev9_support import BY_NAME
 
 _N = 7
@@ -184,7 +192,7 @@ def test_a_drifting_stream_masks_each_chunk_like_the_chunked_oracle_leg(
 # ---------------------------------------------------------------------------
 
 _T64 = BY_NAME["time64ns_unaligned"]
-_CODE = "chunked_passthrough_value_unrepresentable"
+_CODE = reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE
 
 
 def _drain(gen: Any) -> tuple[list[pa.Table], BaseException | None]:
@@ -204,7 +212,7 @@ def _t64_stream() -> list[pa.Table]:
 
 def _leg_error(config: dict[str, Any], chunks: list[pa.Table], *, forced: bool, mp: Any) -> Any:
     from tests.native._c8_i_support import companion_missing
-    from tests.native._chunked_entry_support import ENGINE_VERSION, TABLE, hash_col, key_provider
+    from tests.native._chunked_entry_support import ENGINE_VERSION, hash_col, key_provider
 
     if forced:
         config = make_config(
@@ -234,13 +242,16 @@ def test_a_conversion_error_in_a_referenced_column_matches_the_oracle_leg(
         [{**redact("s"), "when": "t != 1"}], global_settings=UNDECLARED_ON_PURPOSE_SETTINGS
     )
     chunks = _t64_stream()
+    diagnosed = record_carry_diagnosis(monkeypatch)
     native_out, native_exc = _leg_error(config, chunks, forced=False, mp=monkeypatch)
+    assert native_exc is not None
+    assert_carry_diagnosis(diagnosed, native_exc, "t", 1)
+    # The oracle leg is checked only against diagnoses it made itself, so a re-raise of the
+    # native refusal cannot stand in for its own.
+    native_seen = len(diagnosed)
     oracle_out, oracle_exc = _leg_error(config, chunks, forced=True, mp=monkeypatch)
-    for exc in (native_exc, oracle_exc):
-        assert isinstance(exc, ExecutionError) and exc.code == _CODE, repr(exc)
-        assert exc.__cause__ is not None
-        assert "'t'" in exc.message and "chunk 1" in exc.message
-    assert native_exc is not None and oracle_exc is not None
+    assert oracle_exc is not None and oracle_exc is not native_exc
+    assert_carry_diagnosis(diagnosed[native_seen:], oracle_exc, "t", 1)
     assert native_exc.message == oracle_exc.message
     assert type(native_exc.__cause__) is type(oracle_exc.__cause__)
     assert str(native_exc.__cause__) == str(oracle_exc.__cause__)

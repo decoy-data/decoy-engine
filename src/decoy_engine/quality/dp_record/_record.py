@@ -68,6 +68,15 @@ _RECORD_KEYS = ("platform", "cpython", "fingerprint")
 _PLATFORM_KEYS = ("system", "machine", "implementation", "libc")
 
 
+def malformed_record() -> ProvenanceError:
+    """The fixed refusal for a recorded provenance the checks above did not classify."""
+    return ProvenanceError(
+        code=reasons.quality.DP_PROVENANCE_RECORD_MALFORMED,
+        message="the recorded provenance is malformed.",
+    )
+
+
+@reasons.refusal_boundary(malformed_record, entry="coerce_recorded")
 def coerce_recorded(recorded: object) -> Provenance:
     """Narrow a recorded provenance (a ``Provenance``, or a mapping with
     ``platform`` / ``cpython`` / ``fingerprint`` keys where ``platform`` is a

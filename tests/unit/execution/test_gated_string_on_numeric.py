@@ -18,6 +18,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import PandasExecutionAdapter
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import selected_positions
@@ -135,7 +136,9 @@ class TestGuardIsGeneralised:
         with pytest.raises(ExecutionError) as exc:
             _run(tmp_path, _INTS, col)
         assert exc.value.code == _CODE
-        assert "bucketize" in str(exc.value)
+        assert str(exc.value) == str(
+            reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code)
+        )
         assert "c > 20" not in str(exc.value)
 
     def test_numeric_output_partial_gate_on_numeric_not_guarded(self, tmp_path: Path) -> None:

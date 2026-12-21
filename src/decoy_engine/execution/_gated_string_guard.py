@@ -40,6 +40,7 @@ from decoy_engine._arrow_types import (
     type_kind,
     type_nodes,
 )
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.contracts.value_kind import (
     FLOAT,
     INTEGER,
@@ -65,7 +66,7 @@ def _refusal(
     return ExecutionError(
         code=reasons.runtime.GATED_STRING_OUTPUT_ON_NUMERIC_UNSUPPORTED,
         message=(
-            f"Column {table}.{column} is masked under {strategy!r} with a `when:` row gate, and "
+            f"Column {name_text(table)}.{name_text(column)} is masked under {strategy!r} with a `when:` row gate, and "
             f"the result would hold {produced} values beside retained {retained} values. One "
             "column cannot hold both. Mask the whole column (drop `when:`), convert the column "
             "upstream, or use a strategy that returns the column's own kind."
@@ -459,7 +460,7 @@ def require_same_rows(
     """
     if after.index is before or after.index.equals(before):
         return
-    where = f"table {table!r} " if table else ""
+    where = f"table {name_repr(table)} " if table else ""
     detail = (
         f"returned {len(after)} rows for {len(before)} given"
         if len(after) != len(before)
@@ -467,5 +468,5 @@ def require_same_rows(
     )
     raise ExecutionError(
         code=reasons.runtime.HANDLER_ROW_COUNT_CHANGED,
-        message=f"the {strategy!r} handler on {where}column {column!r} {detail}.",
+        message=f"the {strategy!r} handler on {where}column {name_repr(column)} {detail}.",
     )

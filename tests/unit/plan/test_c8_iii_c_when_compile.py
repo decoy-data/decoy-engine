@@ -16,6 +16,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import compile_plan, run_config_only_checks
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.profile import profile_source
+from tests._refusal_text import assert_summary_text
 from tests.unit.execution import _c8_iii_c_support as sup
 
 CODE = "when_outside_closed_grammar"
@@ -190,5 +191,6 @@ def test_the_message_carries_the_parsers_reason(
     config, _profile = job
     with pytest.raises(PlanCompileError) as info:
         run_config_only_checks(sup.with_when(config, "t", "s", predicate))
-    assert "outside the closed grammar" in info.value.message
-    assert reason in info.value.message
+    # The parser's reason left the text with the summary-only change.
+    assert_summary_text(info.value)
+    assert reason not in info.value.message

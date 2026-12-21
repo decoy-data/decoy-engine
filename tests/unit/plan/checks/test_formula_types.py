@@ -6,19 +6,14 @@ from typing import Any
 
 import pytest
 
-from decoy_engine import run_config_only_checks
+from decoy_engine import reasons, run_config_only_checks
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan
+from tests._refusal_text import assert_summary_text, summary_text
 from tests.unit._dps_helpers import empty_profile
 
-COMPARE = (
-    "A formula uses a number reference as text. At table 't', column 'f', option 'formula', "
-    "reference 'a'. Hint: compare with a number."
-)
-OTHER = (
-    "A formula uses a number reference as text. At table 't', column 'f', option 'formula', "
-    "reference 'a'. Hint: wrap the reference in str()."
-)
+# Both hints left the text: a plan refusal carries only the summary of its code.
+COMPARE = OTHER = summary_text(reasons.plan.GENERATE_FORMULA_NUMBER_USED_AS_TEXT)
 
 
 def _cfg(expr: str, a: dict[str, Any] | None = None, refs: list[str] | None = None) -> dict:
@@ -107,7 +102,7 @@ def test_alias_to_a_sequence_parent_is_refused() -> None:
         with pytest.raises(PlanCompileError) as info:
             site(config)
         assert info.value.code == "generate_formula_number_used_as_text"
-        assert "reference 'r'" in info.value.message
+        assert_summary_text(info.value)
 
 
 @pytest.mark.parametrize(

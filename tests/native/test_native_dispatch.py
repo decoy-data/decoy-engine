@@ -14,6 +14,7 @@ from datetime import datetime
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._chunked_fk_runtime import fk_passthrough_columns_for_table
@@ -30,6 +31,7 @@ from decoy_engine.keyprovider import SecretKeyProvider, key_provider_from_ref
 from decoy_engine.profile import ColumnProfile, Profile, Relationship, TableProfile
 from decoy_engine.providers_v2 import get_default_registry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._refusal_text import assert_summary_only
 from tests.native._b8_support import run_native_or_oracle_chunked_below_gate
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -1237,17 +1239,12 @@ def test_second_chunk_introducing_an_unconfigured_column_fails_coded_after_first
     assert first_out.column("p").to_pylist() == [1, 2]
     with pytest.raises(NativeChunkSchemaDriftError) as exc_info:
         next(it)
-    assert exc_info.value.code == "native_chunk_schema_drift"
+    assert_summary_only(exc_info.value, reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT)
     assert exc_info.value.table == "w"
     assert exc_info.value.chunk_index == 1
-    assert "extra:['surprise']" in exc_info.value.detail
-    # The exception's own message (not just its structured fields) must carry
-    # real content: `super().__init__(message)` feeds `str(exc)`, so a raise
-    # site that dropped the message to None would still pass the structured
-    # assertions above but read as "None" everywhere the exception is logged.
-    assert "schema drift" in str(exc_info.value)
-    assert "missing=[]" in str(exc_info.value)
-    assert "extra=['surprise']" in str(exc_info.value)
+    # The drift is reported as a fixed kind; the added column's name is physical data and stays
+    # out of the error, so only the kind (a column-set change) is observable.
+    assert exc_info.value.detail == "columns"
 
 
 def test_second_chunk_missing_a_configured_column_fails_coded_not_silently_dropped() -> None:
@@ -1302,12 +1299,11 @@ def test_second_chunk_column_type_change_fails_coded() -> None:
     next(it)
     with pytest.raises(NativeChunkSchemaDriftError) as exc_info:
         next(it)
-    assert exc_info.value.code == "native_chunk_schema_drift"
+    assert_summary_only(exc_info.value, reasons.runtime.NATIVE_CHUNK_SCHEMA_DRIFT)
     assert exc_info.value.table == "w"
     assert exc_info.value.chunk_index == 1
-    assert exc_info.value.detail == "type_changed:p:int64->double"
-    assert "column 'p' type changed" in str(exc_info.value)
-    assert "int64 -> double" in str(exc_info.value)
+    # A fixed kind: the column and the two types are physical data and stay out of the error.
+    assert exc_info.value.detail == "type_changed"
 
 
 def test_stable_schema_across_many_chunks_never_trips_the_drift_sentry() -> None:

@@ -33,6 +33,7 @@ from decoy_engine._arrow_types import (
     unify_text_widths,
     widen_text_columns,
 )
+from decoy_engine._execution_error import name_repr
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _chunked_input
 from decoy_engine.execution import _chunked_output_sink as _output_sink
@@ -146,7 +147,7 @@ def join_dispatcher_chunks(
 def _mismatch(table: str, detail: str) -> ExecutionError:
     return ExecutionError(
         code=reasons.runtime.CHUNKED_SCHEMA_MISMATCH,
-        message=f"cannot join the chunks of table {table!r}: {detail}.",
+        message=f"cannot join the chunks of table {name_repr(table)}: {detail}.",
     )
 
 

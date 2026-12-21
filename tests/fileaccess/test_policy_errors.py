@@ -311,7 +311,7 @@ def test_text_matched_memory_gets_a_fixed_text_rebuild_of_the_outer_type(make) -
 
 
 def test_an_unrebuildable_text_failure_has_no_fresh_error() -> None:
-    from decoy_engine.fileaccess._errors import resurface_scrubbed
+    from decoy_engine._safe_text._resource import resurface_scrubbed
 
     class OddError(Exception):
         def __init__(self, a: int, b: int) -> None:
@@ -453,7 +453,7 @@ def test_an_ordinary_outer_error_with_chained_memory_stays_ineligible_for_strict
     """The strict rebuild decision is on the OUTER exception only, as on the base: a chained
     MemoryError never makes the outer error keep its class, and `_load_txt` still returns []."""
     from decoy_engine import fileaccess
-    from decoy_engine.fileaccess._errors import resurface_scrubbed
+    from decoy_engine._safe_text._resource import resurface_scrubbed
     from decoy_engine.internal import faker_setup
 
     outer = RuntimeError(f"outer {MARK}")
@@ -471,7 +471,7 @@ def test_an_ordinary_outer_error_with_chained_memory_stays_ineligible_for_strict
 
 def test_strict_eligibility_is_unchanged_for_the_documented_shapes(rooted) -> None:  # type: ignore[no-untyped-def]
     from decoy_engine import fileaccess
-    from decoy_engine.fileaccess._errors import resurface_scrubbed
+    from decoy_engine._safe_text._resource import resurface_scrubbed
 
     class OddError(Exception):
         def __init__(self, a: int, b: int) -> None:

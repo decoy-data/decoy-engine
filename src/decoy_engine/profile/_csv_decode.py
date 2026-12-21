@@ -22,7 +22,7 @@ import pandas as pd
 from pandas.io.common import get_handle, infer_compression
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError
+from decoy_engine._execution_error import ExecutionError, name_repr
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -57,7 +57,7 @@ def _decode_refusal(table: str) -> ExecutionError:
     the `except` that caught the decoder error closes, so nothing is chained."""
     return ExecutionError(
         code=reasons.runtime.CHUNKED_PASSTHROUGH_VALUE_UNREPRESENTABLE,
-        message=f"the source of table {table!r} could not be decoded.",
+        message=f"the source of table {name_repr(table)} could not be decoded.",
     )
 
 

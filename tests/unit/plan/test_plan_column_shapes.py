@@ -14,6 +14,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES, ColumnShape
 from decoy_engine.plan import PlanCompileError, compile_plan, plan_from_yaml, plan_to_yaml
 from decoy_engine.plan._compile import PLAN_VERSION
 from decoy_engine.profile._source import profile_source
+from tests._refusal_text import assert_summary_text
 from tests.acceptance._f06_support import INT64, ISO_DATE, column, config, validate, write_csv
 
 S = ColumnShape
@@ -163,7 +164,7 @@ def test_newer_plan_version_refused(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError) as exc:
         plan_from_yaml(yaml.safe_dump(data, sort_keys=False))
     assert exc.value.code == reasons.plan.PLAN_VERSION_UNSUPPORTED
-    assert "newer engine" in exc.value.message
+    assert_summary_text(exc.value)
     assert str(PLAN_VERSION + 1) not in exc.value.message
 
 
@@ -177,7 +178,7 @@ def test_malformed_plan_version_refused(tmp_path: Path, bad: object) -> None:
     with pytest.raises(PlanCompileError) as exc:
         plan_from_yaml(yaml.safe_dump(data, sort_keys=False))
     assert exc.value.code == reasons.plan.PLAN_VERSION_UNSUPPORTED
-    assert "no valid plan_version" in exc.value.message
+    assert_summary_text(exc.value)
     assert "5" not in exc.value.message.replace("plan_version", "")
     assert exc.value.__cause__ is None and exc.value.__context__ is None
 
@@ -199,7 +200,7 @@ def test_unknown_stored_shape_refused(tmp_path: Path, token: object) -> None:
     with pytest.raises(PlanCompileError) as exc:
         plan_from_yaml(yaml.safe_dump(marker, sort_keys=False))
     assert exc.value.code == reasons.plan.STORED_SHAPE_UNKNOWN
-    assert "'d'" not in exc.value.message and "column d in table people" in exc.value.message
+    assert_summary_text(exc.value)
     assert "bogus" not in exc.value.message and "TEXT" not in exc.value.message
     assert exc.value.__cause__ is None and exc.value.__context__ is None
 

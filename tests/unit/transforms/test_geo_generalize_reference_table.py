@@ -18,6 +18,7 @@ from decoy_engine.errors import DecoyError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.reference_tables import load_table as real_load_table
 from decoy_engine.transforms import geo_generalize
+from tests._refusal_text import assert_summary_text
 
 _ZIP5 = "us_zip5_city_state"
 _MARKER = "CANARY-PATH-5E1F"
@@ -53,7 +54,7 @@ def test_a_failed_zip5_load_raises_a_coded_execution_error(
     assert exc.code == str(reasons.runtime.REFERENCE_TABLE_UNAVAILABLE)
     assert exc.code == "reference_table_unavailable"
     assert reasons.find("runtime", exc.code) is not None
-    assert _ZIP5 in str(exc)
+    assert_summary_text(exc)
     assert _MARKER not in str(exc) and _MARKER not in repr(exc.args)
     assert exc.__cause__ is None and exc.__context__ is None
     assert isinstance(exc, DecoyError)

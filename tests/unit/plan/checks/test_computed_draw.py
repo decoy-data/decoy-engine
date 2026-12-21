@@ -12,6 +12,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.plan import PlanCompileError, compile_plan, run_config_only_checks
 from decoy_engine.plan.checks import check_computed_draws
 from decoy_engine.profile import profile_source
+from tests._refusal_text import assert_summary_text
 from tests.native._chunked_entry_support import make_config
 
 
@@ -170,7 +171,7 @@ class TestMessagesCarryNoValues:
         found = _refusal(column)
         assert self.CANARY not in found.message
         assert "123456789" not in found.message
-        assert "t" in found.message and "c" in found.message
+        assert_summary_text(found)
 
 
 class TestWiring:

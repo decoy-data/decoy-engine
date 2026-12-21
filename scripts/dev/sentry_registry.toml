@@ -198,6 +198,7 @@ id = "swallowed-broad-except"
 baseline = "tests/sentry/baselines/swallowed-broad-except.json"
 approved_growth = [
   { key = "src/decoy_engine/safe_output/_render.py", decision = "owner 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
+  { key = "src/decoy_engine/_safe_text/_resource.py", decision = "owner 2026-11-24 standing: re-home after the resource classifier moved out of fileaccess/_errors.py; same two sites, max 2 (file key: moved_from needs a git rename)" },
 ]
 
 [[sentry]]
@@ -428,7 +429,6 @@ approved_growth = [
 id = "engine-exception-text-copies"
 baseline = "tests/sentry/baselines/engine-exception-text-copies.json"
 approved_growth = [
-  { key = "audit::fileaccess/_errors.py::is_memory_failure::str(exc)::assign", decision = "owner 2026-11-24 re-home of is_memory_failure after #792 moved it; same site, max 1" },
   { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.context_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
   { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
 ]
@@ -456,6 +456,7 @@ approved_growth = [
   { key = "explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline is the plan-only twin of run_pipeline, exported from the engine root" },
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
   { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
+  { key = "CodedRefusal", decision = "owner 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
 ]
 
 [[sentry]]
@@ -480,6 +481,9 @@ baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
 [[sentry]]
 id = "closed-sources"
 baseline = "tests/sentry/baselines/closed-sources.json"
+approved_growth = [
+  { key = "decoy_engine.reasons._registry:safe_reason_summary::541985a144dada35", decision = "owner 2026-11-24 standing: re-home after safe_reason_summary moved from safe_output._closed_text to reasons; same body hash (key has no site shape, so moved_from does not apply)" },
+]
 
 [[sentry]]
 id = "reason-summary-literals"

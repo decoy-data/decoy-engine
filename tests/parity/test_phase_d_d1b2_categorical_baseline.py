@@ -15,6 +15,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests.parity._d1a_hash_data import SECRET, run_chain
@@ -89,9 +90,7 @@ def test_a_non_string_source_is_refused_out_of_core(name: str, mode: str, tmp_pa
     with pytest.raises(ExecutionError) as caught:
         run_chain(pa.table({name: column}), seeds, batch_rows=2, **mode_kwargs(mode, tmp_path))
     assert caught.value.code == "out_of_core_strategy_unsupported"
-    assert f"t.{name}: out-of-core categorical does not take a {column.type} source" in str(
-        caught.value
-    )
+    assert str(caught.value) == reasons.get("runtime", "out_of_core_strategy_unsupported").summary
 
 
 def test_an_unbuildable_weight_config_raises_the_oracle_error_not_a_native_one() -> None:
@@ -107,7 +106,5 @@ def test_non_finite_weights_raise_the_oracle_strategy_error(weights: tuple[float
     with pytest.raises(StrategyError) as caught:
         run_chain(pa.table({"c": pa.array(["a", "b"], pa.string())}), seeds)
     assert caught.value.code == "categorical_weights_nonpositive"
-    assert caught.value.message == (
-        "strategy='categorical': categorical weight at index 0 is NaN or infinite; "
-        "cannot normalize."
-    )
+    assert caught.value.strategy == "categorical"
+    assert caught.value.message == reasons.get("runtime", "categorical_weights_nonpositive").summary

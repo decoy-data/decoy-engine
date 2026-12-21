@@ -34,6 +34,7 @@ from decoy_engine.plan._checks_dp import check_dp_generate_contract
 from decoy_engine.plan._serialize import plan_from_yaml, plan_to_yaml
 from decoy_engine.profile import Profile
 from decoy_engine.quality.snapshot import compute_distribution_snapshot
+from tests._refusal_text import assert_summary_text
 
 CODE = "dp_generate_fitted_fanout_unsupported"
 SYMBOL = CODE.upper()
@@ -83,7 +84,7 @@ def test_contract_refuses_fitted_reference_under_dp() -> None:
     with pytest.raises(PlanCompileError) as exc:
         check_dp_generate_contract(_config("fitted"))
     assert exc.value.code == CODE
-    assert "random" in str(exc.value)
+    assert_summary_text(exc.value)
     assert "tables.child.generate_columns.r" in exc.value.path
 
 
@@ -333,7 +334,7 @@ def test_valid_fitted_reference_compiles_and_pins_the_snapshot(tmp_path: Path) -
 def test_refuses_without_snapshot_file() -> None:
     err = _refusal(_fitted_config(None))
     assert err.code == "reference_fanout_missing"
-    assert "snapshot_file" in err.message
+    assert_summary_text(err)
 
 
 def test_refuses_unreadable_snapshot(tmp_path: Path) -> None:
@@ -350,7 +351,7 @@ def test_refuses_absent_source_column(tmp_path: Path) -> None:
 def test_refuses_snapshot_without_fanout(tmp_path: Path, snapshot: dict[str, Any]) -> None:
     err = _refusal(_fitted_config(_write(tmp_path, snapshot)))
     assert err.code == "reference_fanout_missing"
-    assert "--fanout" in err.message
+    assert_summary_text(err)
 
 
 def _with_block(block: Any) -> dict[str, Any]:
@@ -515,10 +516,7 @@ def test_plan_load_refuses_unknown_schema_version_value_free(tmp_path: Path, act
         plan_from_yaml(yaml.safe_dump(data, sort_keys=False))
     assert exc.value.code == "statistical_snapshot_schema_mismatch"
     assert exc.value.path == "generation.snapshots[0].schema_version"
-    assert str(exc.value) == (
-        "[statistical_snapshot_schema_mismatch] generation.snapshots[0].schema_version: "
-        "does not match; expected an accepted schema version. This engine consumes only the accepted schema versions"
-    )
+    assert_summary_text(exc.value)
     assert SCHEMA_CANARY not in str(exc.value) and SCHEMA_CANARY not in exc.value.message
 
 

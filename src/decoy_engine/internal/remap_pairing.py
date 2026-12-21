@@ -16,7 +16,7 @@ from typing import Protocol
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError
+from decoy_engine._execution_error import ExecutionError, name_text
 from decoy_engine.internal.key_domain import remap_key_class
 
 
@@ -105,9 +105,9 @@ def remap_key_classes(
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FK_KEY_DTYPE_UNSUPPORTED,
                 message=(
-                    f"REMAP cannot mint orphans of {edge.child_table}."
-                    f"{edge.child_columns[index]} ({_key_class_label(child_type)}) in the key of "
-                    f"{table}.{parent_col} ({_key_class_label(parent_type)}): "
+                    f"REMAP cannot mint orphans of {name_text(edge.child_table)}."
+                    f"{name_text(edge.child_columns[index])} ({_key_class_label(child_type)}) in the key of "
+                    f"{name_text(table)}.{name_text(parent_col)} ({_key_class_label(parent_type)}): "
                     "the two key types are not a declared pair."
                 ),
             )

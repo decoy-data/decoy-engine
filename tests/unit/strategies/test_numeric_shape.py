@@ -31,6 +31,7 @@ from decoy_engine.plan.checks import check_required_strategy_settings
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.profile._source import profile_source
 from tests._declared_schema import declare_rest
+from tests._refusal_text import assert_summary_text
 from tests.acceptance._f06_support import (
     DEC_5_2,
     INT64,
@@ -580,7 +581,7 @@ def test_messages_value_free(strategy: str, pc: dict[str, Any], arrow: pa.DataTy
     with pytest.raises(PlanCompileError) as exc:
         check_required_strategy_settings(cfg, sources=NO_SOURCES, shapes=shapes)
     assert MARKER not in exc.value.message and MARKER not in exc.value.path
-    assert "people" in exc.value.message and "'n'" in exc.value.message
+    assert_summary_text(exc.value)
 
 
 # -- the plan records the shape, and F06 proves the widened strategies -------------------------

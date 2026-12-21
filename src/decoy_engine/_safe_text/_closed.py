@@ -18,7 +18,7 @@ from decoy_engine._safe_text import _mint
 
 CLOSED_SOURCES: Final = frozenset(
     {
-        "decoy_engine.safe_output._closed_text:safe_reason_summary",
+        "decoy_engine.reasons._registry:safe_reason_summary",
         "decoy_engine.safe_output._closed_text:safe_error_label",
     }
 )

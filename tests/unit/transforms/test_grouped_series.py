@@ -38,7 +38,9 @@ from __future__ import annotations
 
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
+from tests._refusal_text import summary_match
 
 
 class TestGroupedSeriesConfig:
@@ -71,13 +73,17 @@ class TestGroupedSeriesConfig:
     def test_missing_group_by_raises(self) -> None:
         from decoy_engine.transforms.grouped_series import GroupedSeriesConfig
 
-        with pytest.raises(PlanCompileError, match="group_by"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_GROUP_BY_MISSING)
+        ):
             GroupedSeriesConfig.from_dict({"order_by": "date"})
 
     def test_missing_order_by_raises(self) -> None:
         from decoy_engine.transforms.grouped_series import GroupedSeriesConfig
 
-        with pytest.raises(PlanCompileError, match="order_by"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_ORDER_BY_MISSING)
+        ):
             GroupedSeriesConfig.from_dict({"group_by": "customer_id"})
 
     def test_invalid_generator_raises(self) -> None:
@@ -336,7 +342,9 @@ class TestGroupedSeriesCompileVocab:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="exponential"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_GENERATOR_INVALID)
+        ):
             check_grouped_series_refs(cfg)
 
     def test_valid_generators_pass_compile(self) -> None:
@@ -459,7 +467,9 @@ class TestGroupedSeriesPlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="missing_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_MISSING_GROUP_BY_REF)
+        ):
             self._check(cfg)
 
     def test_missing_order_by_column_raises(self) -> None:
@@ -479,7 +489,9 @@ class TestGroupedSeriesPlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="missing_ord"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_MISSING_ORDER_BY_REF)
+        ):
             self._check(cfg)
 
     def test_mask_column_bad_group_by_raises(self) -> None:
@@ -502,7 +514,9 @@ class TestGroupedSeriesPlanCheck:
                 }
             ]
         }
-        with pytest.raises(PlanCompileError, match="no_such_col"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GROUPED_SERIES_MISSING_GROUP_BY_REF)
+        ):
             self._check(cfg)
 
 

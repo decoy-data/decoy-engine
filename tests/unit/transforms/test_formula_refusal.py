@@ -18,6 +18,7 @@ import pytest
 from decoy_engine import reasons
 from decoy_engine.execution import ExecutionError
 from decoy_engine.transforms.formula import FormulaStrategy
+from tests._refusal_text import assert_summary_text
 from tests.unit.execution import _c5c_a_support as sup
 
 CANARY = "CANARY-7731"
@@ -38,7 +39,7 @@ def _chain(exc: BaseException) -> Iterator[BaseException]:
 
 def _assert_value_free(exc: ExecutionError, caplog: pytest.LogCaptureFixture, row: int) -> None:
     assert exc.code == reasons.runtime.MASK_FORMULA_EVALUATION_FAILED
-    assert exc.message == _EXPECTED.format(row=row)
+    assert_summary_text(exc)
     assert CANARY not in str(exc)
     assert exc.__cause__ is None
     assert exc.__context__ is None

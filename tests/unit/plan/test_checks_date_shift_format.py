@@ -16,6 +16,7 @@ from decoy_engine.execution._strategies import _date_shift
 from decoy_engine.plan import PlanCompileError, run_config_only_checks
 from decoy_engine.transforms import bucket_perturb
 from decoy_engine.transforms.dates import _format_rule
+from tests._refusal_text import assert_summary_text
 
 CODE = "date_shift_date_format_unsupported"
 REFUSED = ["mixed", "ISO8601", "foo", "%H:%M:%S"]
@@ -55,7 +56,7 @@ def test_a_top_level_column_is_refused(fmt: str) -> None:
         run_config_only_checks(cfg)
     assert exc.value.code == CODE
     assert exc.value.path.endswith("seen_on.provider_config.date_format")
-    assert "%Y-%m-%d" in exc.value.message
+    assert_summary_text(exc.value)
     assert fmt not in exc.value.message.replace("date_format", "")  # value-free
 
 

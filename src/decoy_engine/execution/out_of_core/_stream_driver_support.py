@@ -19,6 +19,7 @@ import pyarrow as pa
 
 from decoy_engine import fileaccess, reasons
 from decoy_engine._arrow_types import TextWidthState, split_wide_batch
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._compat import _column_seed
@@ -205,7 +206,7 @@ def open_joiner(
             if child_col not in source_schema.names:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_CHILD_COLUMN_MISSING,
-                    message=f"child source table has no column {child_col!r}.",
+                    message=f"child source table has no column {name_repr(child_col)}.",
                 )
         remap_seeds: tuple[ColumnSeed, ...] | None = None
         if edge.orphan_policy is OrphanPolicy.REMAP:
@@ -215,7 +216,7 @@ def open_joiner(
                 if seed is None:
                     raise ExecutionError(
                         code=reasons.runtime.OUT_OF_CORE_PARENT_SEED_MISSING,
-                        message=f"parent key {edge.parent_table}.{parent_col} is not in the plan.",
+                        message=f"parent key {name_text(edge.parent_table)}.{name_text(parent_col)} is not in the plan.",
                     )
                 seeds.append(seed)
             remap_seeds = tuple(seeds)

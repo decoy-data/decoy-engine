@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import resolve_code
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._guards import check_ingest_dates
@@ -94,10 +95,12 @@ def run_preflight(
         code_set_facts=facts,
     )
     if not compat.accepted:
-        raise ExecutionError(
-            code=compat.primary_code or reasons.runtime.OUT_OF_CORE_REJECTED,
-            message=compat.message(),
-        )
+        # The rejection codes are route evidence; most are not registered reasons. One that is not
+        # becomes the registered out-of-core refusal, not the unregistered fallback.
+        code = resolve_code(ExecutionError, compat.primary_code)
+        if code == reasons.decoy.UNREGISTERED_REASON:
+            code = reasons.runtime.OUT_OF_CORE_REJECTED
+        raise ExecutionError(code=code)
     _mask_group_c.preflight_group_c(work)
     for edge in relationship_graph.edges:
         if edge.parent_table not in sources or edge.child_table not in sources:

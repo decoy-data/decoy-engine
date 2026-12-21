@@ -25,7 +25,7 @@ from decoy_engine.config import PipelineConfig, classify_table_kinds
 from decoy_engine.execution import _pipeline_routing as routing
 from decoy_engine.execution import _pipeline_routing_signals as signals
 from decoy_engine.execution import _pipeline_sources, run_pipeline
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, sequential_fit_counts
 from decoy_engine.execution.pipeline import _lazy_input, _routing_facts
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.profile import _lazy_csv, _lazy_identity
@@ -33,6 +33,7 @@ from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import LazySource
 from decoy_engine.progress import CallbackSink, PhaseEvent, WarningEvent, event_to_dict
 from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.reason_adapter import captured_record
 from tests._declared_schema import declare_rest
 from tests.unit.execution import _sample_run_support as sr
 
@@ -226,11 +227,12 @@ def _go(
     return out
 
 
-def _refusal_text(bound: int, budget: int, kill: int) -> str:
-    return (
-        f"The lower bound is {bound} bytes, the budget is {budget} bytes and the host limit "
-        f"is {kill} bytes."
-    )
+def _assert_figures(err: ExecutionError, bound: int, budget: int, kill: int) -> None:
+    """The refusal text is the catalog summary; the three byte figures ride on the tagged record."""
+    assert err.message == str(reasons.safe_reason_summary(err.code.namespace, err.code))
+    record = captured_record(err)
+    assert record is not None
+    assert dict(record.context.counts) == sequential_fit_counts(bound, budget, kill)
 
 
 def _assert_refused(out: _Out, cfg: dict[str, Any], *, bound: int, kill: int) -> None:
@@ -238,7 +240,7 @@ def _assert_refused(out: _Out, cfg: dict[str, Any], *, bound: int, kill: int) ->
     assert err is not None, "the run was not refused"
     assert err.code == REFUSED
     assert err.code in errors.CAPACITY_REASON_CODES
-    assert _refusal_text(bound, BUDGET, kill) in err.message
+    _assert_figures(err, bound, BUDGET, kill)
     assert err.__cause__ is None
     assert err.__context__ is None
     assert out.reads == [], "a whole read ran before the refusal"
@@ -369,7 +371,8 @@ def test_at_5c_a_mixed_chain_prices_only_the_parquet_tables(
     monkeypatch.setattr(rf, "kill_ceiling", lambda: PARQUET_FLOOR - 1)
     with pytest.raises(ExecutionError) as caught:
         run_pipeline(cfg, dict(sources), out_of_core_budget_bytes=BUDGET, **KW)
-    assert _refusal_text(PARQUET_FLOOR, BUDGET, PARQUET_FLOOR - 1) in caught.value.message
+    assert caught.value.code == REFUSED
+    _assert_figures(caught.value, PARQUET_FLOOR, BUDGET, PARQUET_FLOOR - 1)
     assert inside == [0]
     assert spy_out.count_passes == 0
     assert spy_out.reads == []

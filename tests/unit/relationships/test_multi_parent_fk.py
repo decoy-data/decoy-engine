@@ -27,6 +27,7 @@ from decoy_engine.relationships import (
     build_relationship_graph,
 )
 from decoy_engine.relationships._graph import OrphanPolicy
+from tests._refusal_text import assert_summary_text
 
 
 def _rels(ns_a: str = "shared_ns", ns_b: str = "shared_ns") -> tuple[Relationship, ...]:
@@ -92,7 +93,7 @@ class TestOrphanPolicyConflict:
         assert exc.value.code == "orphan_policy_conflict"
         assert exc.value.path == "relationships[child.('id',)]"
         # GEN-REL AT-6r: the two ends are named, the conflicting policy tokens are not.
-        assert "child.id" in exc.value.message
+        assert_summary_text(exc.value)
         for token in ("remap", "fail"):
             assert token not in str(exc.value)
         assert exc.value.__cause__ is None and exc.value.__context__ is None

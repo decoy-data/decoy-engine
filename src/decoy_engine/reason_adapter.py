@@ -34,6 +34,7 @@ from decoy_engine._capacity.adapter_tables import (
     _CODED,
     _FIXED,
     _IDENTIFIED,
+    resolve_coded_identity,
 )
 from decoy_engine._capacity.adapter_tables import FILE_ACCESS_FIXED as FILE_ACCESS_FIXED
 from decoy_engine.reasons import Operation, Phase, ReasonCode, ReasonContext, ReasonRecord
@@ -184,14 +185,11 @@ def _classify(exc: BaseException, phase: Phase, context: ReasonContext | None) -
     coded, fixed = _loaded_families()
     namespace = _first_in_mro(exc, coded)
     if namespace is not None:
-        code = _read_code(exc)
-        if code is not None and reasons.find(namespace, code) is not None:
-            return _record((namespace, code), phase, context)
-        # The family record wins for a code registered in both namespaces. On a miss, a registry
-        # symbol re-wrapped by another family (a plan check wrapping a refusal) keeps its namespace.
-        own = getattr(code, "namespace", None)
-        if isinstance(code, ReasonCode) and reasons.find(str(own), code) is not None:
-            return _record((str(own), str(code)), phase, context)
+        # One rule with the exception constructor: an explicitly tagged registry symbol keeps its
+        # namespace, a plain string resolves in the family's namespace.
+        found = resolve_coded_identity(namespace, _read_code(exc))
+        if found is not None:
+            return _record(found, phase, context)
         return _record(reasons.decoy.UNREGISTERED_REASON, phase, context)
     identity = _first_in_mro(exc, fixed)
     if identity is not None:
@@ -389,6 +387,25 @@ def _remember(exc: BaseException, record: ReasonRecord) -> None:
         raise
     except Exception:
         pass
+
+
+def captured_record(exc: BaseException) -> ReasonRecord | None:
+    """The record this module captured or tagged on ``exc``, else ``None``. A copied exception
+    loses its capture (``_Captured`` drops it); a family reducer reads it here to carry it."""
+    return _lookup_captured(exc)
+
+
+def restore_capture(exc: BaseException, record: object) -> None:
+    """Put a record read by `captured_record` back on a rebuilt copy. Anything that is not a valid
+    ``ReasonRecord`` is ignored, so a crafted pickle cannot plant a lookalike."""
+    if type(record) is not ReasonRecord:
+        return
+    try:
+        record.validate()
+    except (ValueError, TypeError, AttributeError, LookupError):
+        # `validate` raises ValueError; a forged field can also fail a comparison or a lookup.
+        return
+    _remember(exc, record)
 
 
 def tag_exception(

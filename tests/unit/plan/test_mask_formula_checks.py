@@ -85,6 +85,8 @@ def test_compile_plan_refuses(config: dict[str, Any], code: str) -> None:
     with pytest.raises(PlanCompileError) as caught:
         compile_plan(config, _profile(), decoy_engine_version="0.1.0", sources=NO_SOURCES)
     assert caught.value.code == code
+    if code == _INVALID:  # a config reason raised by a plan error keeps its namespace
+        assert caught.value.code.namespace == "config"
 
 
 @pytest.mark.parametrize(("config", "code"), _CASES)
@@ -92,6 +94,16 @@ def test_validate_entry_refuses_the_same_code(config: dict[str, Any], code: str)
     with pytest.raises(PlanCompileError) as caught:
         run_config_only_checks(config)
     assert caught.value.code == code
+    if code == _INVALID:
+        assert caught.value.code.namespace == "config"
+
+
+def test_a_mask_formula_refusal_keeps_the_config_symbol() -> None:
+    """The mask-side check forwards `reasons.config.MASK_FORMULA_INVALID` through `_located`; the
+    wire code also exists under `runtime` and not under `plan`, so a `str()` would lose it."""
+    with pytest.raises(PlanCompileError) as caught:
+        run_config_only_checks(_formula_column({"formula": "value +"}))
+    assert (caught.value.code.namespace, str(caught.value.code)) == ("config", _INVALID)
 
 
 def test_a_working_draw_formula_is_not_refused() -> None:

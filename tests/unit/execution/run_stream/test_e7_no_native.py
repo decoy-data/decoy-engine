@@ -203,4 +203,5 @@ def test_a_non_bool_flag_is_refused_coded_before_an_adapter_is_chosen(
     with pytest.raises(ExecutionError) as run:
         support.run_full_frame(cfg, table, unified_slice_enabled=bad)
     assert run.value.code == "invalid_execution_knob"
-    assert "unified_slice_enabled" in str(run.value)
+    # The knob name rode in the old prose; the text is now the catalog summary alone.
+    assert str(run.value) == reasons.get("runtime", run.value.code).summary

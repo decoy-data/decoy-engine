@@ -56,7 +56,7 @@ class _UnreadChunks:
 
 def _assert_refused(exc: pytest.ExceptionInfo[ExecutionError]) -> None:
     assert exc.value.code == CODE
-    assert str(exc.value) == f"[{CODE}] {reasons.get('runtime', CODE).summary}"
+    assert str(exc.value) == reasons.get("runtime", CODE).summary
     assert exc.value.__cause__ is None and exc.value.__context__ is None
 
 

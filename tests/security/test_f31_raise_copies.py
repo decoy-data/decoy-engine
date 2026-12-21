@@ -21,6 +21,7 @@ from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._strategies._bucket_perturb import _validated_config
 from decoy_engine.execution.native._chunked_schema_rule import _safe_cast
 from decoy_engine.expressions._lark_parser import compile_expr
+from tests._refusal_text import assert_summary_only
 
 CANARY = "DECOY_CANARY_F31_7Q4Z"
 
@@ -34,8 +35,7 @@ def test_chunked_cast_names_the_types_not_the_cell() -> None:
     column = pa.chunked_array([[CANARY]])
     with pytest.raises(ExecutionError) as info:
         _safe_cast(column, pa.int64(), table="t", name="c", chunk_index=0)
-    assert info.value.code == reasons.runtime.CHUNKED_SCHEMA_MISMATCH
-    assert "cannot be converted without loss" in str(info.value)
+    assert_summary_only(info.value, reasons.runtime.CHUNKED_SCHEMA_MISMATCH)
     _assert_value_free(info.value)
 
 

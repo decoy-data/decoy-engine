@@ -14,6 +14,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.generation.pool import GenerationError
 
@@ -107,7 +108,7 @@ def context_draw_identity(ctx: Any, column: str, *, strategy: str) -> str:
             code=reasons.runtime.FAKER_POSITIONAL_TABLE_UNKNOWN,
             strategy=strategy,
             message=(
-                f"column {column!r}: {strategy} keys its draw on the table and column, but the "
+                f"column {name_repr(column)}: {strategy} keys its draw on the table and column, but the "
                 "strategy context carries no current table. Every dispatch path stamps it; a "
                 "caller that does not must set it."
             ),

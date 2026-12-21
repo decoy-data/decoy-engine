@@ -232,7 +232,7 @@ def sampling_source(
     Every keyed candidate that is an integer column with a null must be the same-width nullable
     integer dtype, with the source's row count and null positions. A selection that dropped a
     column from the exact set, or a conversion that moved a null, fails here, before any
-    handler reads the frame. The error names the column, never a value."""
+    handler reads the frame. The error names no table, column or value."""
     for column in candidates:
         if column not in source.schema.names or column not in frame.columns:
             continue
@@ -250,8 +250,8 @@ def sampling_source(
             raise GenerationError(
                 code=reasons.runtime.EXACT_INT_NULL_MASK_MISMATCH,
                 message=(
-                    f"exact integer column {column!r} of table {table!r} does not line up with "
-                    "its source (dtype, row count or null positions differ); refusing to key "
-                    "from it."
+                    "an exact integer column does not line up with its source (dtype, row "
+                    "count or null positions differ); refusing to key from it. No table or "
+                    "column name is given."
                 ),
             )

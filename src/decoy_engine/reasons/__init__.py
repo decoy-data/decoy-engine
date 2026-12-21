@@ -54,6 +54,10 @@ from decoy_engine.reasons._record import (
     approve_ref,
 )
 from decoy_engine.reasons._record import _is_count as is_count
+from decoy_engine.reasons._refusal import (
+    CodedRefusal,
+    refusal_boundary,
+)
 from decoy_engine.reasons._registry import (
     EVENT_SCHEMA_VERSION,
     REASON_SCHEMA_VERSION,
@@ -68,6 +72,7 @@ from decoy_engine.reasons._registry import (
     manifest,
     namespaces,
     pending_summary_edits,
+    safe_reason_summary,
     specs,
 )
 from decoy_engine.reasons._types import (
@@ -95,6 +100,7 @@ __all__ = [
     "REMOTE_LOCATION",
     "UNRELEASED",
     "CleanupState",
+    "CodedRefusal",
     "Kind",
     "Operation",
     "Outcome",
@@ -136,10 +142,12 @@ __all__ = [
     "provider",
     "quality",
     "reason_ref_payload",
+    "refusal_boundary",
     "require_known",
     "route",
     "runtime",
     "safe_output",
+    "safe_reason_summary",
     "specs",
     "subset",
     "verification",

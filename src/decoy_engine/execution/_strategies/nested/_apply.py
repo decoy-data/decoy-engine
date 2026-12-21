@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._row_errors import RowError
 from decoy_engine.generation.pool._events import QualityWarning
@@ -58,7 +59,7 @@ def refuse_rule_overlap(column: str, per_rule: list[tuple[int, list[tuple[Any, .
             code=reasons.runtime.NESTED_RULES_OVERLAP,
             strategy="nested",
             message=(
-                f"rules {clash[0]} and {clash[1]} of nested column {column!r} select the same "
+                f"rules {clash[0]} and {clash[1]} of nested column {name_repr(column)} select the same "
                 "position or an ancestor and its descendant. Failing closed so one rule cannot "
                 "overwrite the other."
             ),
@@ -92,7 +93,7 @@ def refuse_corrupting_write(match: Any, root: Any, column: str) -> None:
             strategy="nested",
             message=(
                 f"nested target resolved to a match whose masked value "
-                f"cannot be written back reliably for column {column!r} "
+                f"cannot be written back reliably for column {name_repr(column)} "
                 f"(an array/index selector applied to a JSON object; "
                 f"the write would not replace the object). Failing closed to "
                 f"avoid leaking the source value. Use `$.*` or a member name "
@@ -131,7 +132,7 @@ def remap_row_errors(
                 message=(
                     f"nested child recorded a RowError at leaf position "
                     f"{e.row_index}, outside the collected-leaf range "
-                    f"[0, {len(leaf_outer_pos)}) for column {column!r}; it "
+                    f"[0, {len(leaf_outer_pos)}) for column {name_repr(column)}; it "
                     "cannot be mapped to an outer row. Failing closed."
                 ),
             )

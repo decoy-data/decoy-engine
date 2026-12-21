@@ -14,7 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_pipeline
+from decoy_engine import reasons, run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._output_projection import enforce_output_projection
 from decoy_engine.execution._transforms_gate import transform_declared_outputs
@@ -59,10 +59,15 @@ def test_a_dropped_derive_target_is_not_declared() -> None:
     with pytest.raises(ExecutionError) as refused:
         enforce_output_projection("t", ["s", "d"], plan, extra_known=declared)
     assert refused.value.code == CODE
-    assert "'d'" in refused.value.message
+    assert refused.value.message == reasons.catalog_summary("runtime", CODE)
+    # The refusal text names no column; the warn policy reports the same undeclared set.
+    (dropped,) = enforce_output_projection("t", ["s", "d"], plan, "warn", extra_known=declared)
+    assert sorted(dropped.detail["undeclared_columns"]) == ["d"]
     with pytest.raises(ExecutionError) as other:
         enforce_output_projection("t", ["s", "e", "z"], plan, extra_known=declared)
-    assert "'z'" in other.value.message and "'e'" not in other.value.message
+    assert other.value.code == CODE
+    (extra,) = enforce_output_projection("t", ["s", "e", "z"], plan, "warn", extra_known=declared)
+    assert sorted(extra.detail["undeclared_columns"]) == ["z"]
 
 
 def _indexed(**columns: list[Any]) -> pa.Table:
@@ -82,7 +87,7 @@ def test_the_sequential_route_still_refuses_an_undeclared_data_column_beside_an_
     with pytest.raises(ExecutionError) as refused:
         ws.run_sequential(ws.plan([("a", ws.seed("redact"))]), table, bound=(("a",),))
     assert refused.value.code == CODE
-    assert "'extra'" in refused.value.message and "'g'" not in refused.value.message
+    assert refused.value.message == reasons.catalog_summary("runtime", CODE)
 
 
 def test_an_ordinary_column_named_like_the_index_field_is_refused() -> None:
@@ -90,7 +95,7 @@ def test_an_ordinary_column_named_like_the_index_field_is_refused() -> None:
     with pytest.raises(ExecutionError) as refused:
         ws.run_sequential(ws.plan([("a", ws.seed("redact"))]), table, bound=(("a",),))
     assert refused.value.code == CODE
-    assert "__index_level_0__" in refused.value.message
+    assert refused.value.message == reasons.catalog_summary("runtime", CODE)
 
 
 def test_under_explicit_warn_the_sequential_route_still_carries_the_stored_index() -> None:

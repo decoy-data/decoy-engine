@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import decoy_engine
-from decoy_engine import run_pipeline
+from decoy_engine import reasons, run_pipeline
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import PandasExecutionAdapter, _transforms
 from decoy_engine.execution._sequential import run_sequential
@@ -325,7 +325,7 @@ class TestDirectChunkedEntryPointsReject:
             run_mask_chunked(cfg, _poisoned_iterable(), table="t", engine_version=ENGINE_VERSION)
         assert exc.value.code == _NEEDS_TRANSFORMS
         assert exc.value.path == "tables.t.transforms"
-        assert "chunked execution would skip them" in str(exc.value)
+        assert str(exc.value) == reasons.catalog_summary("plan", _NEEDS_TRANSFORMS)
 
     def test_physical_mask_and_native_adapters(self, tmp_path):
         from decoy_engine.execution.physical.drivers._chunked import (

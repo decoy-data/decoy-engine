@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._unified_slice_evidence import reconstruct_source_shaped_output
@@ -209,7 +210,8 @@ def test_u8_frame_one_row_short_raises_with_counts_only() -> None:
     with pytest.raises(ExecutionError) as exc:
         table_from_pandas_keeping_source_types(frame, source, {"c"})
     assert exc.value.code == "output_assembly_rows_changed"
-    assert "2 rows" in str(exc.value) and "has 3" in str(exc.value)
+    # The row counts the old text carried are gone; only the summary remains.
+    assert str(exc.value) == reasons.get("runtime", "output_assembly_rows_changed").summary
     assert "secret" not in str(exc.value)
 
 

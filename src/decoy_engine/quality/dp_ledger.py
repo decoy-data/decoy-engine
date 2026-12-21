@@ -20,12 +20,18 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from decoy_engine import reasons
+
 
 @dataclass(frozen=True)
 class _LedgerCharge:
     label: str
     epsilon: float
     delta: float
+
+
+def _bad_charge() -> ValueError:
+    return ValueError("a ledger charge needs epsilon >= 0 and delta >= 0")
 
 
 @dataclass
@@ -35,6 +41,7 @@ class ReleaseLedger:
 
     _charges: list[_LedgerCharge] = field(default_factory=list)
 
+    @reasons.refusal_boundary(_bad_charge, entry="ReleaseLedger.charge")
     def charge(self, label: str, *, epsilon: float, delta: float = 0.0) -> None:
         # Accept a COMPOSED epsilon_total of exactly 0 (guide section 4,
         # zero-epsilon finding): `dp_accounting` legitimately composes to
@@ -45,9 +52,9 @@ class ReleaseLedger:
         # fit-wide epsilon ceiling stays STRICTLY positive; that check lives at
         # the fit's config parse, not in this post-composition sum.)
         if epsilon < 0:
-            raise ValueError(f"epsilon must be >= 0, got {epsilon!r}")
+            raise _bad_charge()
         if delta < 0:
-            raise ValueError(f"delta must be >= 0, got {delta!r}")
+            raise _bad_charge()
         self._charges.append(_LedgerCharge(label, float(epsilon), float(delta)))
 
     def total_epsilon(self) -> float:

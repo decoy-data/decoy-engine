@@ -22,6 +22,7 @@ from __future__ import annotations
 import pandas as pd
 
 from decoy_engine import fileaccess, reasons
+from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._adapter import StrategyContext, StrategyOption, provider_config_to_dict
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution.work_order.rows import snapshot_rows
@@ -85,8 +86,8 @@ class JointMaskHandler:
                     code=reasons.runtime.JOINT_MASK_KEY_BY_SNAPSHOT_MISSING,
                     strategy="joint_mask",
                     message=(
-                        f"joint_mask on {','.join(joint_cfg.columns)!r} reads key_by "
-                        f"{joint_cfg.key_by!r} but no pre-mask source snapshot was provided; "
+                        f"joint_mask on {names_text(','.join(joint_cfg.columns))} reads key_by "
+                        f"{name_repr(joint_cfg.key_by)} but no pre-mask source snapshot was provided; "
                         "the run cannot select the reference tuple off the source key "
                         "deterministically. Check that key_by names a source column the "
                         "adapter snapshots pre-mask."

@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._execution_error import name_repr
 from decoy_engine.execution._adapter import provider_config_to_dict
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._operator_registry import (
@@ -194,7 +195,7 @@ class TableTextMaskPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_TEXT_MASK_COLUMN_MISSING,
                     message=(
-                        f"text_mask column {column!r} of table {decision.table!r} is missing "
+                        f"text_mask column {name_repr(column)} of table {name_repr(decision.table)} is missing "
                         "from a streamed batch; the run is aborted rather than skipping it."
                     ),
                 )
@@ -202,7 +203,7 @@ class TableTextMaskPlan:
                 raise ExecutionError(
                     code=reasons.runtime.OUT_OF_CORE_TEXT_MASK_SOURCE_TYPE_DRIFT,
                     message=(
-                        f"text_mask column {column!r} of table {decision.table!r} was pinned "
+                        f"text_mask column {name_repr(column)} of table {name_repr(decision.table)} was pinned "
                         f"as {decision.pinned_type} but a batch carries "
                         f"{batch.schema.field(idx).type}; the run is aborted rather than "
                         "changing path mid-column."

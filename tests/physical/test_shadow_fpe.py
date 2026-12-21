@@ -435,8 +435,9 @@ def test_pre_fallback_assertion_kills_error_mapping_mutations(
     assert handler.code == "fpe_unencryptable_domain"
     # The mutation is observable pre-fallback: the native code no longer equals the handler's.
     assert native.code != handler.code
+    # An unregistered code leaves the coordinator as the fallback reason, never as its own text.
     assert native.code == (
-        "fpe_wrong_code_mutant" if mutation == "wrong_code" else "fpe_unencryptable_value"
+        "unregistered_reason" if mutation == "wrong_code" else "fpe_unencryptable_value"
     )
 
 

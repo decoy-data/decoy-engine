@@ -23,11 +23,13 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.transforms.geo_generalize import (
     GeoGeneralizeConfig,
     validate_geo_generalize_config,
 )
+from tests._refusal_text import summary_match
 
 # Seattle Space Needle coordinates.
 _SEA_LAT = 47.6205
@@ -254,7 +256,9 @@ class TestH3ConfigValidation:
 class TestH3InvalidCascadeLevel:
     def test_invalid_h3_level_raises(self):
         """h3_resolution_99 is not a valid level; must raise PlanCompileError."""
-        with pytest.raises(PlanCompileError, match="h3_resolution_99"):
+        with pytest.raises(
+            PlanCompileError, match=summary_match(reasons.plan.GEO_GENERALIZE_INVALID_CASCADE_LEVEL)
+        ):
             validate_geo_generalize_config(
                 {
                     "type": "lat_lng",

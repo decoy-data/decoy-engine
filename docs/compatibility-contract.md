@@ -1806,6 +1806,20 @@ is unchanged and keeps taking the column's `provider`.
   exit, also after an exception. `strict_checks_enabled()` is false in a forked or spawned child.
   No code under `src/` calls it. The CLI mint registrar module is now `decoy._safe_slots` (was
   `decoy.cli._mint_callers`); no CLI release registered under the old name.
+- **Summary-only coded refusals (F31 V1, 2026-12-20, pre-GA break):** the text of `ExecutionError`
+  and its subclasses (`StrategyError`, `DeclaredCastRouteError`, `DeclaredCastValueError`,
+  `QuarantineError`, `NativeChunkSchemaDriftError`, `CgroupMappingError`) and of `PlanCompileError`
+  (with `NamespaceConfigError` and `DateShiftWindowError`) is the reason registry summary of the
+  code, with no `[code]` prefix. `str(exc)`, `args[0]` and `.message` are that one text. A
+  `message=` or positional message is accepted and dropped. `.code` is the registered
+  `ReasonCode`: a registered symbol keeps its namespace, a plain string is looked up under the
+  raising family, and an unknown code becomes `decoy/unregistered_reason`. Fields keep only
+  checked values: `.column` and the drift `table` pass `approve_name`, `PlanCompileError.path`
+  only when every dotted segment does, `StrategyError.strategy` and `QuarantineError.cleanup_state`
+  only from a fixed set, `chunk_index` only as an exact `int`, and drift `detail` is one of
+  `columns`, `stored_index` or `type_changed`. A pickled copy keeps the code, text, fields, the
+  capacity seal and the tagged reason record. `validate_plan` reports `PlanCheckError.message` as
+  the same checked text. Read `.code`, never the message.
 
 ### 3.5 Disguises
 
