@@ -64,11 +64,26 @@ class ValuePool:
     # for the keyed and bundle paths that gather one value at a time.
     # Keyword-only so a subclass's positional field (`BundlePool.output_columns`) keeps its place.
     arrow: pa.Array[Any] | None = field(default=None, repr=False, compare=False, kw_only=True)
+    # The keyed draw's value set over `values` (NO-OWN-VALUE). Derived state, built once where the
+    # pool enters a byte budget (`own_value_ready`) and counted by `measured_pool_bytes`. It is not
+    # an init argument, so `dataclasses.replace` always starts a copy without it: a copy may hold
+    # other values, and only the caller that knows the slots are unchanged may attach the original.
+    own_value_set: _OwnValueIndex | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     @property
     def identity(self) -> tuple[str, str, str, bytes, int]:
         """The cache key per S5 spec §2 + cross-sprint contracts §2.5."""
         return (self.provider, self.locale, self.config_hash, self.seed, self.size)
+
+
+class _OwnValueIndex(Protocol):
+    """What the byte budgets read of a pool's own-value set (`_own_value.SlotSet`): its size.
+
+    A protocol, so this module needs no import of the module that builds the set."""
+
+    def retained_bytes(self) -> int: ...
 
 
 def _freeze_array(values: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
@@ -103,18 +118,29 @@ BUILD_HELD_BYTES_PER_VALUE = MIN_BYTES_PER_VALUE + _HELD_OVERHEAD_BYTES
 BUILD_HELD_BYTES_PER_VALUE_ANY = _POINTER_BYTES + _HELD_OVERHEAD_BYTES
 
 
+# What `SlotSet` keeps for every slot of any pool, however its values repeat: one pointer in the
+# slot-value column, one int64 in the slot-key array, one int64 in the per-key slot arrays (each
+# slot sits in exactly one of them). Labels, keys and dictionary entries are per distinct value,
+# so they add no per-slot minimum. The fixed part is one int64 array's header (the slot-key array).
+INDEX_BYTES_PER_VALUE = _POINTER_BYTES + 8 + 8
+INDEX_FIXED_BYTES = sys.getsizeof(np.empty(0, dtype=np.int64))
+
+
 def measured_pool_bytes(pool: ValuePool) -> int:
     """Resident bytes of a built pool: each string object's own size plus its 8-byte array slot.
 
     The one pool-byte function: `PoolCache` budgets with it and the out-of-core run reserves
     with it, so a pool that fits one ledger fits the other. A character-count estimate measured
     from 0.5x to 2.6x off the real size depending on string length, which let the two ledgers
-    disagree. A pool that retains its Arrow form counts the root buffers it keeps alive."""
+    disagree. A pool that retains its Arrow form counts the root buffers it keeps alive. A pool
+    that holds its own-value index counts the storage that index keeps (not the value objects,
+    which the pool already counts)."""
     values = pool.values
     arrow_bytes = 0 if pool.arrow is None else _arrow_retained_bytes(pool.arrow)
+    index_bytes = 0 if pool.own_value_set is None else pool.own_value_set.retained_bytes()
     if values.dtype != object:
-        return int(values.nbytes) + arrow_bytes
-    return sum(sys.getsizeof(v) for v in values) + 8 * len(values) + arrow_bytes
+        return int(values.nbytes) + arrow_bytes + index_bytes
+    return sum(sys.getsizeof(v) for v in values) + 8 * len(values) + arrow_bytes + index_bytes
 
 
 def _arrow_retained_bytes(array: pa.Array[Any]) -> int:
@@ -187,8 +213,20 @@ def construction_floor(size: int, *, strings: bool) -> int:
     the values until it returns. Used to refuse a pool before building it, so it is a floor:
     a pool whose floor exceeds the budget cannot fit however small its values are. `strings`
     is True only when the provider is known to return strings; any other pool uses the
-    smaller type-free floor so a pool of ints that fits is never refused."""
-    return size * (BUILD_HELD_BYTES_PER_VALUE if strings else BUILD_HELD_BYTES_PER_VALUE_ANY)
+    smaller type-free floor so a pool of ints that fits is never refused.
+
+    Two phases, and the floor is the larger. The build phase is the one above. The retained phase
+    is the finished pool plus its own-value index: the cheapest value storage for the provider
+    type (`MIN_BYTES_PER_VALUE` for a string, one slot for anything else) and the index storage
+    that exists for every pool (`INDEX_BYTES_PER_VALUE`), plus the index's fixed array header. The
+    two phases never hold their peaks together (the builder's scratch is gone before the index is
+    built), so they are compared, never added. Only a small pool is decided by the retained
+    phase."""
+    build = size * (BUILD_HELD_BYTES_PER_VALUE if strings else BUILD_HELD_BYTES_PER_VALUE_ANY)
+    if size <= 0:
+        return build
+    value_bytes = MIN_BYTES_PER_VALUE if strings else _POINTER_BYTES
+    return max(build, size * (value_bytes + INDEX_BYTES_PER_VALUE) + INDEX_FIXED_BYTES)
 
 
 def pool_take(pool: pa.Array[Any], indices: np.ndarray[Any, Any]) -> pa.Array[Any]:
@@ -228,6 +266,8 @@ def pool_pick(pool: ValuePool, indices: np.ndarray[Any, Any]) -> np.ndarray[Any,
 __all__ = [
     "BUILD_HELD_BYTES_PER_VALUE",
     "BUILD_HELD_BYTES_PER_VALUE_ANY",
+    "INDEX_BYTES_PER_VALUE",
+    "INDEX_FIXED_BYTES",
     "MIN_BYTES_PER_VALUE",
     "ValuePool",
     "_freeze_array",

@@ -37,7 +37,9 @@ from decoy_engine.execution.native._dispatch import (
     run_native_or_oracle_chunked,
 )
 from decoy_engine.execution.native._route_diagnostics import PoolOwner, RouteDiagnostics
+from decoy_engine.generation.pool import own_value_ready
 from decoy_engine.generation.pool._cache import PoolCache
+from decoy_engine.generation.pool._value_pool import measured_pool_bytes
 from decoy_engine.keyprovider import SecretKeyProvider
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -256,9 +258,16 @@ def test_collector_view_stays_bounded_under_same_identity_rebuild_churn() -> Non
     # follow-up). What Task 3.4 owns and MUST keep bounded is the COLLECTOR's
     # per-invocation view: one invocation's deduped output is bounded by the
     # distinct dominating pools it saw, never by the re-put count.
-    cache = PoolCache(max_bytes=1000)  # dominate threshold = 250 bytes
-    pool_a = _dom_pool("A", size=40)  # 320 bytes > 250 -> dominates
-    pool_b = _dom_pool("B", size=100)  # 800 bytes -> dominates AND evicts A
+    pool_a = _dom_pool("A", size=40)  # dominates the budget below
+    pool_b = _dom_pool("B", size=100)  # dominates AND evicts A
+    # The cache charges each pool's own-value index on top of its 8 bytes per value. The budget is
+    # B plus half of A, as the original 1000 bytes were against 800 and 320: each pool is over a
+    # quarter of it, B fits alone, A and B do not fit together.
+    charge = {}
+    for pool in (pool_a, pool_b):
+        own_value_ready(pool)
+        charge[pool.provider] = measured_pool_bytes(pool)
+    cache = PoolCache(max_bytes=charge["B"] + charge["A"] // 2)
 
     diag = RouteDiagnostics(cache)
     for _ in range(50):

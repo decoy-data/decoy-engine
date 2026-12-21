@@ -17,17 +17,18 @@ array), and `IntRange`, an integer range that is never expanded.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, TypeAlias, overload
+from typing import TYPE_CHECKING, Any, TypeAlias, overload
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
-from decoy_engine.generation.pool._computed_draw import COMPUTED_NAMESPACE_MARKER
+from decoy_engine.generation.pool._computed_draw import COMPUTED_NAMESPACE_MARKER, ComputedDrawSpec
 from decoy_engine.generation.pool._errors import raise_own_value_refusal
 from decoy_engine.generation.pool._own_range import IntRange
 from decoy_engine.generation.pool._own_runs import (
@@ -54,6 +55,9 @@ from decoy_engine.internal.own_value import (
 )
 from decoy_engine.internal.row_select import take_rows
 
+if TYPE_CHECKING:
+    from decoy_engine.generation.pool._value_pool import SelectableValues, ValuePool
+
 __all__ = [
     "OWN_SUFFIX",
     "Draw",
@@ -62,6 +66,8 @@ __all__ = [
     "keyed_slots",
     "nth_allowed_run",
     "nth_allowed_slot",
+    "own_value_ready",
+    "value_set_of",
 ]
 
 Column: TypeAlias = pd.Series | pa.Array | pa.ChunkedArray
@@ -119,6 +125,39 @@ class SlotSet:
         for i, key in enumerate(self.domain.keys):
             out[self.domain.slots[key]] = i
         return out
+
+    def retained_bytes(self) -> int:
+        """Bytes this set keeps alive once `key_order` and `slot_key` are built.
+
+        Counts each container, array and key object once. The cell objects of an object-dtype
+        slot column belong to whoever owns that column (a pool already counts them), so they are
+        left out wherever they reappear as a label or a key. An Arrow or numeric column has no
+        such owner and counts in full. Call `own_value_ready` first: this reads the two cached
+        properties, so a lazy build would grow the number later."""
+        header = sys.getsizeof(np.empty(0, dtype=np.int64))
+        column = self.slot_values
+        if isinstance(column, pd.Series):
+            total = int(column.memory_usage(index=True, deep=False))
+            owned = {id(cell) for cell in column.array}
+        else:
+            total = int(column.nbytes)
+            owned = set()
+        total += sys.getsizeof(self) + sys.getsizeof(self.domain)
+        seen: set[int] = set()
+
+        def count(obj: object) -> int:
+            if id(obj) in owned or id(obj) in seen:
+                return 0
+            seen.add(id(obj))
+            return sys.getsizeof(obj)
+
+        total += sys.getsizeof(self.labels) + sum(count(label) for label in self.labels)
+        total += sys.getsizeof(self.domain.keys) + sum(count(key) for key in self.domain.keys)
+        total += sys.getsizeof(self.domain.slots) + sum(
+            int(found.nbytes) + header for found in self.domain.slots.values()
+        )
+        total += sys.getsizeof(self.key_order) + int(self.slot_key.nbytes) + header
+        return total
 
     def analyze(self, cells: list[object]) -> Analysis:
         return _SlotAnalysis(self, cells)
@@ -215,6 +254,36 @@ class _CellIndex:
 # -- the keyed draw ---------------------------------------------------------------------------
 
 ValueSet: TypeAlias = SlotSet | IntRange
+
+
+def own_value_ready(pool: ValuePool) -> None:
+    """Attach the pool's value set in place, built once, with its lazy parts forced.
+
+    The set is derived state of the pool, so it lives on the pool object: four production paths
+    keep the object they built, and a copy would be built again and charged twice. Idempotent. A
+    pool that already holds a set is left as it is, so its retained size never changes after the
+    first call. Call it where the pool enters a byte budget, before it is measured."""
+    if pool.own_value_set is not None:
+        return
+    prepared = SlotSet.of(pool.values)
+    # Force the cached properties now: a build left for the first draw would grow the set after
+    # the ledger charged it.
+    _ = (prepared.key_order, prepared.slot_key)
+    object.__setattr__(pool, "own_value_set", prepared)
+
+
+def value_set_of(selectable: SelectableValues) -> ValueSet:
+    """The value set of whatever a keyed draw selects from.
+
+    A computed choice or range answers with the set its spec holds. A pool that went through
+    `own_value_ready` answers with its attached set. Any other pool-like caller (an uncached pool,
+    the native selector protocol) gets a set built from its current values and attaches nothing."""
+    if isinstance(selectable, ComputedDrawSpec):
+        return selectable.value_set
+    attached = getattr(selectable, "own_value_set", None)
+    if isinstance(attached, SlotSet):
+        return attached
+    return SlotSet.of(selectable.values)
 
 
 def _checked(raw: Any, n: int, size: int) -> Ints:

@@ -14,11 +14,12 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.generation.pool._own_value import own_value_ready
 from decoy_engine.generation.pool._value_pool import ValuePool, measured_pool_bytes
 
 if TYPE_CHECKING:
@@ -31,6 +32,17 @@ if TYPE_CHECKING:
 
 _DEFAULT_MAX_BYTES = 256 * 1024 * 1024  # 256 MB per S5 spec §4
 _DOMINATE_THRESHOLD = 0.25  # warn at 25% per operating model
+
+
+class _Entry(NamedTuple):
+    """A cached pool and the bytes the cache charged for it when it was admitted.
+
+    The charge is stored, never measured again: a pool's measured size can change between its
+    admission and its removal (a value set attached later, a lazy property built), and a debit
+    that differs from the credit would leave the ledger wrong for good."""
+
+    pool: ValuePool | BundlePool
+    charged: int
 
 
 @dataclass(frozen=True)
@@ -67,9 +79,7 @@ class PoolCache:
         self._lock = threading.Lock()
         # OrderedDict preserves insertion + access order; LRU is
         # implemented by `move_to_end` on access.
-        self._entries: OrderedDict[tuple[str, str, str, bytes, int], ValuePool | BundlePool] = (
-            OrderedDict()
-        )
+        self._entries: OrderedDict[tuple[str, str, str, bytes, int], _Entry] = OrderedDict()
         self._bytes_used = 0
         self._hits = 0
         self._misses = 0
@@ -84,21 +94,26 @@ class PoolCache:
     def get(self, identity: tuple[str, str, str, bytes, int]) -> ValuePool | BundlePool | None:
         """Return the pool for `identity` or None on miss. Touches LRU on hit."""
         with self._lock:
-            pool = self._entries.get(identity)
-            if pool is None:
+            entry = self._entries.get(identity)
+            if entry is None:
                 self._misses += 1
                 return None
             self._hits += 1
             self._entries.move_to_end(identity)
-            return pool
+            return entry.pool
 
     def put(self, pool: ValuePool) -> None:
         """Insert `pool`, evicting LRU entries to make room.
 
+        The pool's own-value index is built first (`own_value_ready`), then the pool is measured
+        once, index included. That measurement is the charge: it is stored with the entry and is
+        the number given back on replacement and eviction.
+
         Raises:
             PoolCapacityError(code='pool_exceeds_cache_budget') if `pool`
-            alone is larger than `max_bytes`.
+            alone is larger than `max_bytes`. Nothing in the cache changes then.
         """
+        own_value_ready(pool)
         pool_bytes = measured_pool_bytes(pool)
         if pool_bytes > self._max_bytes:
             raise PoolCapacityError(
@@ -121,13 +136,13 @@ class PoolCache:
             # byte-identical.
             existing = self._entries.pop(pool.identity, None)
             if existing is not None:
-                self._bytes_used -= measured_pool_bytes(existing)
+                self._bytes_used -= existing.charged
             # Evict LRU until the new pool fits.
             while self._bytes_used + pool_bytes > self._max_bytes and self._entries:
                 _, evicted = self._entries.popitem(last=False)
-                self._bytes_used -= measured_pool_bytes(evicted)
+                self._bytes_used -= evicted.charged
                 self._evictions += 1
-            self._entries[pool.identity] = pool
+            self._entries[pool.identity] = _Entry(pool, pool_bytes)
             self._bytes_used += pool_bytes
             # NF5: a single pool occupying more than the dominate threshold of
             # the budget is a quality signal (cache thrash risk). Emit it; do

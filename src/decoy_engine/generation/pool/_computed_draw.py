@@ -11,9 +11,11 @@ bits `10`), laid over keyed pseudorandom bits.
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from functools import cached_property, lru_cache
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -25,6 +27,9 @@ from decoy_engine.providers_v2 import (
     FakerDrawContract,
     faker_draw_contract,
 )
+
+if TYPE_CHECKING:
+    from decoy_engine.generation.pool._own_value import ValueSet
 
 __all__ = [
     "COMPUTED_NAMESPACE_MARKER",
@@ -104,6 +109,22 @@ class ComputedDrawSpec:
         """The elements of a `random_choice` draw, in order; empty for a uuid or integer draw."""
         return _object_array(self.elements)
 
+    @cached_property
+    def value_set(self) -> ValueSet:
+        """The set a keyed draw selects from, built once per spec (NO-OWN-VALUE).
+
+        A choice holds its elements as one typed Arrow array, so every route clears rows against
+        the same cells it delivers. An integer range is never expanded. A uuid draw has no set:
+        its output is not selected from a set."""
+        from decoy_engine.generation.pool._own_range import IntRange
+        from decoy_engine.generation.pool._own_value import SlotSet
+
+        if self.family == FAMILY_INT:
+            return IntRange(self.lo, self.step, self.count)
+        if self.family == FAMILY_UUID:
+            raise ValueError("a uuid draw has no value set")
+        return SlotSet.of(pa.array(self.elements, type=self.output_type))
+
 
 def _object_array(items: Sequence[Any]) -> np.ndarray[Any, Any]:
     table = np.empty(len(items), dtype=object)
@@ -172,15 +193,12 @@ def _parse_elements(
     return tuple(elements), natural
 
 
-def parse_computed_draw(
+def _parse_core(
     caller: Caller,
     name: str,
     kwargs: Mapping[str, Any] | None,
-    *,
-    planned_output_type: pa.DataType | None = None,
+    planned_output_type: pa.DataType | None,
 ) -> ComputedDrawSpec | DrawRefusal | None:
-    """Build the spec for a computed draw, a refusal if its arguments are out of contract, or
-    `None` when `name` is not a computed draw. Messages never carry argument values."""
     contract = faker_draw_contract(name)
     if contract is None:
         return None
@@ -210,6 +228,70 @@ def parse_computed_draw(
     if caller == "faker_type" and planned_output_type is not None:
         out = planned_output_type
     return ComputedDrawSpec(contract, caller, out, count=len(elements), elements=elements)
+
+
+# -- the parse memo ----------------------------------------------------------------------------
+# The pandas handler parses one spec on every batch, and the spec owns a value set that is costly
+# to build, so equal calls share one spec. The key holds every fact that can change the answer and
+# never formats a value: an exact scalar keys as `(type, value)` (`1`, `True` and `1.0` stay three
+# keys), a float as its 8 binary64 bytes (signed zeros and NaN payloads stay apart), a list or
+# tuple as its type and its scalar keys. Any other argument shape skips the memo.
+
+_KEYED_SCALARS = (str, int, bool, type(None))
+
+
+def _key_of(value: object, *, inner: bool = False) -> tuple[Any, ...] | None:
+    kind = type(value)
+    if kind is float:
+        return (float, struct.pack(">d", value))
+    if kind in _KEYED_SCALARS:
+        return (kind, value)
+    if kind in (list, tuple) and not inner:
+        parts = tuple(_key_of(item, inner=True) for item in value)  # type: ignore[attr-defined]
+        return None if any(part is None for part in parts) else (kind, parts)
+    return None
+
+
+def _from_key(key: tuple[Any, ...]) -> Any:
+    kind, payload = key
+    if kind is float:
+        return struct.unpack(">d", payload)[0]
+    return kind(_from_key(part) for part in payload) if kind in (list, tuple) else payload
+
+
+@lru_cache(maxsize=256)
+def _parse_memoized(
+    caller: Caller,
+    name: str,
+    items: tuple[tuple[str, tuple[Any, ...]], ...],
+    planned_output_type: pa.DataType | None,
+) -> ComputedDrawSpec | DrawRefusal | None:
+    kwargs = {arg: _from_key(key) for arg, key in items}
+    return _parse_core(caller, name, kwargs, planned_output_type)
+
+
+def parse_computed_draw(
+    caller: Caller,
+    name: str,
+    kwargs: Mapping[str, Any] | None,
+    *,
+    planned_output_type: pa.DataType | None = None,
+) -> ComputedDrawSpec | DrawRefusal | None:
+    """Build the spec for a computed draw, a refusal if its arguments are out of contract, or
+    `None` when `name` is not a computed draw. Messages never carry argument values.
+
+    Equal calls whose arguments are exact scalars or lists of them share one spec (a bounded
+    memo); any other argument shape is parsed on each call."""
+    args = {} if kwargs is None else kwargs
+    cacheable = (
+        type(args) is dict
+        and all(type(arg) is str for arg in args)
+        and (planned_output_type is None or isinstance(planned_output_type, pa.DataType))
+    )
+    keys = [(arg, _key_of(args[arg])) for arg in sorted(args)] if cacheable else None
+    if keys is None or any(key is None for _, key in keys):
+        return _parse_core(caller, name, kwargs, planned_output_type)
+    return _parse_memoized(caller, name, tuple(keys), planned_output_type)
 
 
 def computed_draw_spec(

@@ -29,8 +29,9 @@ from decoy_engine.execution.native._route_diagnostics import (
     PoolOwner,
     RouteDiagnostics,
 )
+from decoy_engine.generation.pool import own_value_ready
 from decoy_engine.generation.pool._cache import PoolCache
-from decoy_engine.generation.pool._value_pool import ValuePool
+from decoy_engine.generation.pool._value_pool import ValuePool, measured_pool_bytes
 from decoy_engine.keyprovider import SecretKeyProvider
 
 _COMPANION_PRESENT = importlib.util.find_spec("decoy_engine_native") is not None
@@ -61,13 +62,26 @@ def _pool(provider: str, *, size: int, seed: bytes, locale: str = "default") -> 
     )
 
 
+def _prepared_charge(size: int) -> int:
+    """What `PoolCache` charges for `_pool(size=...)`: the 8 bytes per value and its own-value index."""
+    pool = _pool("probe", size=size, seed=b"probeseed")
+    own_value_ready(pool)
+    return measured_pool_bytes(pool)
+
+
+# These tests were written for a 1000 byte budget against pools charged 8 bytes per value
+# (320 bytes for 40 values, over the 250 byte dominate threshold). The cache now also charges each
+# pool's index, so the budget grows by the same factor and every ratio the tests rely on is kept.
+_BUDGET = _prepared_charge(40) * 1000 // 320
+
+
 # ---------------------------------------------------------------------------
 # Isolation: a shared cache's prior-invocation warnings never leak in.
 # ---------------------------------------------------------------------------
 
 
 def test_isolation_excludes_prior_invocation_warnings() -> None:
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
     # A prior invocation already left a warning in this shared cache.
     cache.put(_pool("prior_provider", size=40, seed=b"priorseed"))  # 320 bytes > 250 threshold
     assert len(cache.warnings()) == 1
@@ -86,7 +100,7 @@ def test_diagnostics_constructed_before_any_prior_warning_sees_everything_after(
     # A collector only excludes what predates its OWN construction, not
     # everything ever put -- constructing it first and then observing two
     # builds should report both.
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
     diag = RouteDiagnostics(cache)
     cache.put(_pool("a", size=40, seed=b"seed0001"))
     cache.put(_pool("b", size=40, seed=b"seed0002"))
@@ -100,7 +114,7 @@ def test_diagnostics_constructed_before_any_prior_warning_sees_everything_after(
 
 
 def test_repeated_identical_warning_dedupes_to_one_first_emission_order() -> None:
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
     diag = RouteDiagnostics(cache)
 
     cache.put(_pool("p1", size=40, seed=b"seed0001"))  # emits W(p1)
@@ -150,7 +164,7 @@ def test_parity_with_oracle_aggregate_chunk_warnings() -> None:
 
 def test_same_input_same_order_deterministic() -> None:
     def _drive() -> tuple[str, ...]:
-        cache = PoolCache(max_bytes=1000)
+        cache = PoolCache(max_bytes=_BUDGET)
         diag = RouteDiagnostics(cache)
         cache.put(_pool("a", size=40, seed=b"seed0001"))
         cache.put(_pool("c", size=40, seed=b"seed0002"))
@@ -170,7 +184,7 @@ def test_attribution_fans_out_across_columns_sharing_one_provider() -> None:
     # namespaces (PHASE3-C1-BASELINE.md): QualityWarning carries only
     # provider, so a warning on a shared provider cannot be disambiguated
     # further -- every registered owner for that provider is attached.
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
     diag = RouteDiagnostics(cache)
     cache.put(_pool("person_last_name", size=40, seed=b"lastseed1"))
 
@@ -192,7 +206,7 @@ def test_multi_table_attribution_and_cross_invocation_isolation() -> None:
     """Two invocation-scoped collectors sharing one cache: each must
     attribute only its own table's provider and never see the other's
     warnings -- both halves of the Task 3.4 contract in one drive."""
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
 
     diag_patients = RouteDiagnostics(cache)
     cache.put(_pool("person_first_name", size=40, seed=b"firstseed"))
@@ -254,7 +268,7 @@ def test_evidence_snapshot_carries_pool_warnings_alongside_row_errors() -> None:
     # `evidence()` bundles BOTH halves of the invocation-scoped snapshot; the
     # row-error test above never puts a pool, so it cannot tell a real
     # `.pool_warnings` tuple apart from a dropped/None one.
-    cache = PoolCache(max_bytes=1000)
+    cache = PoolCache(max_bytes=_BUDGET)
     diag = RouteDiagnostics(cache)
     cache.put(_pool("evidence_provider", size=40, seed=b"snapshot1"))
 
