@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import pyarrow as pa
@@ -175,7 +175,7 @@ class PandasExecutionAdapter:
         pin_degenerate_faker: bool = False,
         token_vault_writer: TokenVaultWriter | None = None,
         lossless_plan: Plan | None = None,
-        _failed_cells: FailedCells | None = None,
+        _failed_cells: Any = None,  # a `FailedCells`, kept off the public type closure
     ) -> ExecutionResult:
         """Mask every table in `sources`; inputs must already be transformed (a Plan has none).
 
@@ -189,7 +189,7 @@ class PandasExecutionAdapter:
         `_failed_cells` is private to the pipeline: its store receives the exact failed cells, for
         the validators and quarantine. A direct caller passes none, and every recorded failed
         position is cleared from the returned tables."""
-        failed = _failed_cells if _failed_cells is not None else FailedCells()
+        failed: FailedCells = _failed_cells if _failed_cells is not None else FailedCells()
         # Every seed's `when`, before a handler, provider or sink runs: a bad predicate on a
         # later table would otherwise surface after earlier output was written.
         validate_plan_when(plan)

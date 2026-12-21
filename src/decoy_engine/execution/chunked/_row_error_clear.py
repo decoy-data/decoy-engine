@@ -25,7 +25,8 @@ def failed_positions(records: Iterable[RowErrorRecord], *, table: str) -> dict[s
 
 
 def clear_failed_cells(table: pa.Table, positions: Mapping[str, Iterable[int]]) -> pa.Table:
-    """`table` with each listed cell set to null. A column the table lacks is skipped."""
+    """`table` with each listed cell set to null, its bytes included for an integer column. A
+    column the table lacks is skipped."""
     for column, rows in positions.items():
         index = table.schema.get_field_index(column)
         bad = set(rows)
@@ -36,5 +37,9 @@ def clear_failed_cells(table: pa.Table, positions: Mapping[str, Iterable[int]]) 
         cleared = pc.if_else(  # type: ignore[attr-defined, unused-ignore]
             failed, pa.scalar(None, field.type), table.column(index)
         )
+        if pa.types.is_integer(field.type):
+            # A null slot keeps its old bytes in the value buffer, and a pickle or IPC copy carries
+            # them; rebuilding writes zeros there.
+            cleared = pa.chunked_array([pa.array(cleared.to_pylist(), field.type)])
         table = table.set_column(index, field.with_nullable(True), cleared)
     return table
