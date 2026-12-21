@@ -41,8 +41,6 @@ def _mask_strategies() -> list[tuple[str, str]]:
 
     rows = []
     for name in sorted(SCALAR_HANDLERS):
-        if name == "nested":
-            continue  # wrapper, not a user-facing strategy
         gdpr = str(TECHNIQUE_CLASS_BY_STRATEGY.get(name, "-"))
         rows.append((name, gdpr))
     return rows
@@ -168,7 +166,6 @@ def render() -> str:
     w("| --- | --- |\n")
     for name, gdpr in mask:
         w(f"| `{name}` | {gdpr} |\n")
-    w("\n`nested` is an internal wrapper, not a user-facing strategy.\n")
 
     gen = _generation_strategies()
     w(f"\n## Generation strategies ({len(gen)})\n\n")

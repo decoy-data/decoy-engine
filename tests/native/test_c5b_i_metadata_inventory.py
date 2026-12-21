@@ -31,8 +31,8 @@ from decoy_engine.execution.native._draw_site_providers import (
 from tests.native.test_draw_site_inventory_coverage import (
     call_site_function_source,
     call_site_token_count,
-    parse_call_site,
 )
+from tests.sentry._call_site import parse_call_site
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / "docs" / "native" / "draw-site-inventory.md"
@@ -76,7 +76,8 @@ class TestSiteIsSeededAndPositionKeyed:
     def test_the_deterministic_site_no_longer_claims_to_cover_the_numpy_draw(self) -> None:
         site = draw_site_by_id("mask.faker")
         text = (site.seed_derivation + site.api_operation + site.notes).lower()
-        assert SITE in text
+        # The site is the value-keyed draw now; the position-keyed lanes are its siblings.
+        assert "faker_key_bytes" in text
         assert "default_rng off job_seed" not in text
         # The call site names a function, not a line; its body must hold the sampler call.
         ref = parse_call_site(site.call_site)
@@ -185,10 +186,11 @@ def _section(path: str, heading: str) -> str:
     return text[start : start + len(heading) + nxt.start()] if nxt else text[start:]
 
 
-def test_public_docs_describe_nondeterministic_faker_as_position_keyed() -> None:
+def test_public_docs_describe_the_refused_nondeterministic_faker() -> None:
     strategies = _section("docs/strategies.md", "### faker").lower()
     assert "differs run to run" not in strategies
-    assert "row position" in strategies
+    # `deterministic: false` on faker is refused, so the guide names the refusal.
+    assert "faker_requires_value_key" in strategies
     determinism = (ROOT / "docs" / "determinism.md").read_text(encoding="utf-8")
     not_det = determinism[determinism.index("## What is NOT deterministic") :]
     bullet = not_det[: not_det.index("\n## ")]
