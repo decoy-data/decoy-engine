@@ -32,6 +32,66 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.19", "A `nested` child now takes its scope in this order: its own "): (
+        "the Breaking bullet on nested namespace_ambiguity and nested_rule_namespace_invalid covers it"
+    ),
+    ("0.28.19", "A text key that holds a lone surrogate (for example a nested"): (
+        "a text key with a lone surrogate used to fail with a raw encode error that held the character; it now fails with a coded refusal that names no value, so no job that ran before fails"
+    ),
+    ("0.28.19", "- A failed `filter` or `derive` expression, or a `filter` th"): (
+        "a failed expression already failed the call with TransformError; only the text changed, and the Breaking bullet on the four coded refusals covers it"
+    ),
+    ("0.28.19", "- `check_dp_fit_request` and `fit_dp_snapshot` refusals for "): (
+        "the refusal already existed; it now names the column and the allowed choices instead of the rejected value, and the Breaking bullet on the four coded refusals covers the signature change"
+    ),
+    ("0.28.19", "- `CarrierError` now builds its message from the reason code"): (
+        "the Breaking bullet on the four coded refusals covers the CarrierError text and signature"
+    ),
+    ("0.28.19", "- The four coded public refusals (`CarrierError`, `Transform"): (
+        "the Breaking bullet on the four coded refusals covers it"
+    ),
+    ("0.28.19", "- A public refusal boundary no longer reads the exception it"): (
+        "a fix: the refusal boundary no longer takes its type from a surrounding exception handler; no working call changes"
+    ),
+    ("0.28.19", "A gated write of a nested integer column (`formula` with a `"): (
+        "the Breaking bullet on exact integer types and the Breaking bullet on masked_output_not_convertible cover it; the job was refused or rounded before"
+    ),
+    ("0.28.19", "Each cell is checked against the proven type before Arrow bu"): (
+        "the Breaking bullet on masked_output_not_convertible covers it"
+    ),
+    ("0.28.19", "1. Every `code_set` gen job changes once, even a column with"): (
+        "the Breaking bullet on masked output changing once covers it"
+    ),
+    ("0.28.19", "`redact` (a nested child, or the fallback for a column Arrow"): (
+        "the refusal of a redact_with integer outside int64 is unchanged; the output type change is in the Breaking bullet on exact integer types"
+    ),
+    ("0.28.19", "A composite group is value-keyed as a whole. Each member is "): (
+        "the Breaking bullets on composite masked output and on the mask secret for composite groups cover it"
+    ),
+    ("0.28.19", "A group with no `namespace` and no binding takes the kind sc"): (
+        "the Breaking bullet on masked output changing once covers the new composite scope"
+    ),
+    ("0.28.19", "A null-bearing integer column that a deterministic Faker, an"): (
+        "a gated write into such a column follows the gated write rule of the 0.28.18 Breaking bullet on gated redact; the Breaking bullet on exact integer types covers the type"
+    ),
+    ("0.28.19", "A source column such as `list<int64>` that held a null insid"): (
+        "the Breaking bullet on exact integer types covers it; the gated write that refused or returned a rounded integer is now exact"
+    ),
+    ("0.28.19", "A whole-frame run no longer refuses a `when`-gated `categori"): (
+        "a relaxation: a gated categorical over a large_string source now runs; the numeric-source refusal is unchanged"
+    ),
+    ("0.28.19", "The column type of a `when`-gated text categorical no longer"): (
+        "the output type of the column is in the Breaking bullet on exact integer types; the 2 GiB refusal applies only to one text value that no string array can hold"
+    ),
+    ("0.28.19", "The final conversion to Arrow now checks object columns firs"): (
+        "the Breaking bullet on masked_output_not_convertible covers it"
+    ),
+    ("0.28.19", "Bounds are parsed once and clipped exactly. A quoted integer"): (
+        "the Breaking bullet on the derived expression changes covers the bounds refusal"
+    ),
+    ("0.28.19", "A derived column in generation keeps exact integers: `int64`"): (
+        "the Breaking bullet on masked_output_not_convertible covers generation_value_type_mismatch"
+    ),
     ("0.28.18", "A `when:`-gated `faker` (`random_int_range`) or `formula` ov"): (
         "a 0.28.17 job in this case already failed with a raw ArrowInvalid; it now fails with a coded "
         "refusal that names no value. The gated numeric mixes that used to be written are in the new Breaking bullet"
