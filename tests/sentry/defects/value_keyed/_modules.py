@@ -2,8 +2,8 @@
 
 `VALUE_REPLACING_DRAW_MODULES` is the scan scope of `test_one_key_encoder.py` and
 `test_value_replacing_draws_are_value_keyed.py`: the modules whose code replaces a source value
-with a draw. A module added here is checked by both. `named_calls` is the one call matcher: it
-sees a call by its bare name, as a module attribute, or through an import alias.
+with a draw. A module added here is checked by both. `named_calls` finds calls through the one
+sentry resolver (`tests/sentry/_call_resolution.py`) and adds each call's qualified function.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import ast
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+from tests.sentry._call_resolution import resolved_calls
 
 ROOT = Path(__file__).resolve().parents[4] / "src" / "decoy_engine"
 
@@ -50,31 +52,9 @@ class NamedCall:
     node: ast.Call
 
 
-def _aliases(tree: ast.AST, names: Collection[str]) -> dict[str, str]:
-    """`import x as alias` and `from m import name as alias` spellings of a wanted name."""
-    out = {name: name for name in names}
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                leaf = alias.name.split(".")[-1]
-                if alias.asname and leaf in names:
-                    out[alias.asname] = leaf
-    return out
-
-
-def _callee(func: ast.expr) -> str | None:
-    if isinstance(func, ast.Name):
-        return func.id
-    if isinstance(func, ast.Attribute):
-        return func.attr
-    return None
-
-
-def named_calls(source: str, names: Collection[str]) -> list[NamedCall]:
-    """Every call to one of `names`: bare, as an attribute of anything, or through an alias."""
-    tree = ast.parse(source)
-    aliases = _aliases(tree, names)
-    found: list[NamedCall] = []
+def _qualified_scopes(tree: ast.AST) -> dict[int, str]:
+    """`id(call)` -> the enclosing `Class.method` or function of each call, "" at module level."""
+    scope_of: dict[int, str] = {}
 
     def walk(node: ast.AST, scope: tuple[str, ...]) -> None:
         for child in ast.iter_child_nodes(node):
@@ -82,10 +62,21 @@ def named_calls(source: str, names: Collection[str]) -> list[NamedCall]:
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 inner = (*scope, child.name)
             if isinstance(child, ast.Call):
-                callee = _callee(child.func)
-                if callee in aliases:
-                    found.append(NamedCall(aliases[callee], child.lineno, ".".join(scope), child))
+                scope_of[id(child)] = ".".join(scope)
             walk(child, inner)
 
     walk(tree, ())
-    return found
+    return scope_of
+
+
+def named_calls(source: str, names: Collection[str]) -> list[NamedCall]:
+    """Every call to one of `names`, as the one sentry resolver sees it (`_call_resolution`): the
+    bare name, an import alias, a plain re-binding (`pick = module.target`) or an attribute."""
+    tree = ast.parse(source)
+    scope_of = _qualified_scopes(tree)
+    found = [
+        NamedCall(name, call.lineno, scope_of[id(call)], call)
+        for name in names
+        for call in resolved_calls(tree, name)
+    ]
+    return sorted(found, key=lambda c: (c.line, c.node.col_offset))

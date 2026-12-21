@@ -47,6 +47,7 @@ def test_the_scan_sees_a_seeded_bypass_in_every_spelling():
     assert strict_calls("_canonicalize_source(v)") == [1]
     assert strict_calls("m.hash_array(k)") == [1]
     assert strict_calls("from x import canonicalize_derive_source as c\nc(v)") == [2]
+    assert strict_calls("enc = m.hash_array\nenc(v)") == [2]  # an assigned alias
     assert strict_calls("faker_key_bytes(v)") == []
 
 

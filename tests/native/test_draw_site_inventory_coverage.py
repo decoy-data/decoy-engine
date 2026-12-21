@@ -15,7 +15,6 @@ import shutil
 from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
 
 import pytest
 
@@ -45,6 +44,7 @@ from decoy_engine.providers_v2.identifiers import (
     PanAdapter,
     SsnAdapter,
 )
+from tests.sentry._call_site import CallSite, parse_call_site
 
 _IDENTIFIER_ADAPTERS = (
     SsnAdapter,
@@ -364,26 +364,6 @@ ENTRY_DRAW_TOKEN = re.compile(
     + r"\bpositional_pool_indices\(|\bderive_validated_indices\(|\.sample\(|\.integers\(|\.random\(|"
     + r"\bderive_pool_indices\(|\bhash_array\(|\.random_raw\("
 )
-
-_CALL_SITE = re.compile(r"(?P<path>[\w/]+\.py)::(?P<qual>\w+(?:\.\w+)*)(?:#(?P<n>[1-9]\d*))?\Z")
-
-
-class CallSite(NamedTuple):
-    path: str
-    qualified: str
-    ordinal: int | None
-
-    @property
-    def base(self) -> str:
-        return f"{self.path}::{self.qualified}"
-
-
-def parse_call_site(reference: str) -> CallSite:
-    match = _CALL_SITE.match(reference)
-    if match is None:
-        raise ValueError(f"call site {reference!r} is not path::function[#n]")
-    n = match.group("n")
-    return CallSite(match.group("path"), match.group("qual"), int(n) if n else None)
 
 
 def _is_overload_stub(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:

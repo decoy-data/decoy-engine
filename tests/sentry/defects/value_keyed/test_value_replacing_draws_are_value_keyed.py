@@ -25,10 +25,11 @@ from pathlib import Path
 
 import pytest
 
+from decoy_engine._nested_json import nested_children
 from decoy_engine.determinism import POSITIONAL_SITES
 from decoy_engine.execution.native import DRAW_SITES, MASK_STRATEGY_TO_SITE, DrawSite
 from tests.acceptance.mask_value_keyed._cases import CASES
-from tests.native.test_draw_site_inventory_coverage import parse_call_site
+from tests.sentry._call_site import parse_call_site
 from tests.sentry.defects.value_keyed._modules import (
     ROOT,
     VALUE_REPLACING_DRAW_MODULES,
@@ -189,6 +190,8 @@ def forbidden_draw_calls(rel: str, source: str) -> list[tuple[int, str]]:
         "derive_index_batch(k, namespace=ns, row_numbers=n)",
         'derive_source(label, r.to_bytes(8, "big"))',
         "value_seeds(key, ns, [encode(i) for i in row_index])",
+        # An assigned alias of a key call is still that call.
+        "pick = module.derive_index\npick(k, ns, row_index)",
     ],
 )
 def test_the_scan_sees_a_row_identity_in_every_spelling(source: str):
@@ -241,9 +244,25 @@ def _strategies(columns: list[dict]) -> set[str]:
         provider = column.get("provider") or ""
         if provider.startswith("composite_"):
             found.add("composite")
-        for rule in column.get("provider_config", {}).get("rules", []):
-            found.add(f"nested:{rule['strategy']}")
+        if column["strategy"] == "nested":
+            # The one reader of a nested column's children, so the single and indexed forms agree.
+            for child in nested_children(column.get("provider_config", {})):
+                found.add(f"nested:{child.strategy}")
     return found
+
+
+_CHILD = {"target": "$.a", "strategy": "faker", "strategy_config": {"provider": "x"}}
+
+
+def test_nested_coverage_is_the_same_for_the_single_and_the_indexed_form():
+    single = {"name": "p", "strategy": "nested", "provider_config": dict(_CHILD)}
+    indexed = {"name": "p", "strategy": "nested", "provider_config": {"rules": [dict(_CHILD)]}}
+    assert _strategies([single]) == _strategies([indexed]) == {"nested", "nested:faker"}
+
+
+def test_a_rules_key_on_a_column_that_is_not_nested_covers_nothing():
+    column = {"name": "p", "strategy": "faker", "provider_config": {"rules": [dict(_CHILD)]}}
+    assert _strategies([column]) == {"faker"}
 
 
 def test_the_registered_acceptance_cases_cover_every_value_replacing_strategy(tmp_path: Path):
