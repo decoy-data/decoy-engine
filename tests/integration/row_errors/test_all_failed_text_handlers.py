@@ -77,11 +77,14 @@ def test_sequential_binary_code_set_cells_keep_their_bytes_in_quarantine(tmp_pat
     assert [e["code"] for e in jsonl(tmp_path / "seq-q.jsonl")] == [str(b) for b in _BYTES]
 
 
+@pytest.mark.parametrize("kind", [pa.string(), pa.large_string()], ids=["string", "large"])
 @pytest.mark.parametrize("value", [b"zzz", "zzz"], ids=["bytes", "text"])
-def test_the_overlay_keeps_a_repaired_columns_cell_as_captured(value: Any) -> None:
+def test_the_overlay_keeps_a_failed_cell_in_a_text_field_as_captured(
+    value: Any, kind: pa.DataType
+) -> None:
     from decoy_engine.execution._row_errors import FailedCells
 
     cells = FailedCells()
     cells.keep("t", 0, "code", value)
-    cells.repaired["t"].add("code")
-    assert cells.overlay("t", 0, pa.schema([("code", pa.string())]))["code"] == value
+    got = cells.overlay("t", 0, pa.schema([("code", kind)]))["code"]
+    assert (type(got), got) == (type(value), value)

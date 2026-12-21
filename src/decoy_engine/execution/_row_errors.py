@@ -34,6 +34,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from decoy_engine._arrow_types import is_text
 from decoy_engine.internal.pandas_missing import is_null_cell
 
 if TYPE_CHECKING:
@@ -338,8 +339,13 @@ def _at_field_type(value: Any, kind: pa.DataType) -> Any:
     """`value` as the assembler would have written it into a `kind` column, else `value` itself.
 
     A value Arrow cannot build at `kind` (an integer in a string field), a null-typed field and an
-    integer a floating or decimal field cannot hold exactly all keep the captured value."""
+    integer a floating or decimal field cannot hold exactly all keep the captured value. So do
+    bytes in a text field: Arrow would decode them, and quarantine could no longer tell a failed
+    bytes cell from a failed text one (a field typed text from its strategy's declaration when
+    every cell failed, `repair_all_missing_types`)."""
     if pa.types.is_null(kind):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)) and is_text(kind):
         return value
     caught: Exception | None = None
     built: Any = None
@@ -366,9 +372,9 @@ StrategyOf = tuple[str | None, Sequence[tuple[str, Any]]]
 
 def repair_all_missing_types(
     table: pa.Table, strategies: Mapping[str, StrategyOf], source: pa.Schema
-) -> tuple[pa.Table, frozenset[str]]:
+) -> pa.Table:
     """`table` with each column of `strategies` that holds no cell given its strategy's declared
-    output type, and the names it changed.
+    output type.
 
     A column whose every cell failed to mask is all missing, so its Arrow type no longer says what
     a populated column of the same strategy holds (text for a text strategy over any source). The
@@ -377,7 +383,6 @@ def repair_all_missing_types(
     handler declares nothing (`_strategies.output_arrow_type`), stays as it is."""
     from decoy_engine.execution._strategies import output_arrow_type  # late: handlers import here
 
-    repaired: set[str] = set()
     for name, (strategy, config) in strategies.items():
         if name not in table.column_names or name not in source.names:
             continue
@@ -385,14 +390,13 @@ def repair_all_missing_types(
         declared = output_arrow_type(strategy, config, source.field(name).type)
         if declared is not None and held.type != declared and held.null_count == len(held):
             table = table.set_column(table.schema.get_field_index(name), name, held.cast(declared))
-            repaired.add(name)
-    return table, frozenset(repaired)
+    return table
 
 
 class FailedCells:
     """Exact failed cells of one run: `{table: {row: {column: value}}}`, plus the columns the drain
-    vacated per table and those of them whose type came from a declaration (`repaired`). Never part
-    of a public result, record or error (the default object repr prints no value).
+    vacated per table. Never part of a public result, record or error (the default object repr
+    prints no value).
 
     A cell is kept from the point it is set aside to the quarantine entry that finally carries it,
     at its row of the live table; the rows follow the table when declared rendering drops some."""
@@ -400,7 +404,6 @@ class FailedCells:
     def __init__(self) -> None:
         self._cells: dict[str, dict[int, dict[str, Any]]] = {}
         self.vacated: defaultdict[str, set[str]] = defaultdict(set)
-        self.repaired: defaultdict[str, set[str]] = defaultdict(set)
 
     def keep(self, table: str, row: int, column: str, value: Any) -> None:
         self._cells.setdefault(table, {}).setdefault(row, {})[column] = value
@@ -414,24 +417,18 @@ class FailedCells:
     def release(self, table: str) -> None:
         self._cells.pop(table, None)
         self.vacated.pop(table, None)
-        self.repaired.pop(table, None)
 
     def overlay(self, table: str, row: int, schema: pa.Schema) -> dict[str, Any]:
         """The kept cells of (`table`, `row`) for the columns of `schema` only, each as the output
-        field's type would write it (`_at_field_type`).
-
-        A `repaired` column's type was never written by a cell (every cell failed), so each value
-        keeps the form it was captured in: a failed bytes cell stays bytes in a text field."""
+        field's type would write it (`_at_field_type`)."""
         cells = self._cells.get(table, {}).get(row)
         if not cells:
             return {}
-        declared = self.repaired.get(table, ())
         out: dict[str, Any] = {}
         for column, value in cells.items():
             position = schema.get_field_index(column)
             if position >= 0:
-                kind = schema.field(position).type
-                out[column] = value if column in declared else _at_field_type(value, kind)
+                out[column] = _at_field_type(value, schema.field(position).type)
         return out
 
 

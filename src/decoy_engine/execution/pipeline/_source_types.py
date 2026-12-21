@@ -278,7 +278,6 @@ def table_from_pandas_keeping_source_types(
     legacy_columns: Collection[str] = (),
     vacated_columns: Collection[str] = (),
     vacated_nodes: Iterable[Any] = (),
-    repaired: set[str] | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -314,8 +313,7 @@ def table_from_pandas_keeping_source_types(
     null a vacated column converts to keeps its type where `keep_types` restores it (a date
     column) or where its node's handler declares an output type (`vacated_nodes`, repaired only
     when every cell is missing, by `repair_all_missing_types`); every other all-missing column
-    stays null, as it always did. The names of the columns typed from a declaration are added to
-    `repaired`, so quarantine keeps their failed cells as captured (`FailedCells.overlay`)."""
+    stays null, as it always did."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
     if vacated_columns:
@@ -417,11 +415,9 @@ def table_from_pandas_keeping_source_types(
     part = frame[from_frame]
     built = _converted(part, lambda: pa.Table.from_pandas(part, preserve_index=False))
     built = _with_source_types(built, source.schema, keep_types)
-    built, declared = repair_all_missing_types(
+    built = repair_all_missing_types(
         built, _vacated_strategies(vacated_columns, vacated_nodes, keep_types), source.schema
     )
-    if repaired is not None:
-        repaired |= declared
     fields: list[pa.Field] = []
     columns: list[pa.Array | pa.ChunkedArray] = []
     for name in order:

@@ -68,6 +68,7 @@ import pandas as pd
 import pyarrow as pa
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_text
 from decoy_engine._canonical import StrictJsonError, strict_json_plain, strict_json_write
 from decoy_engine._execution_error import name_repr
 from decoy_engine._nested_json import (
@@ -203,9 +204,7 @@ class NestedStrategyHandler:
     def output_arrow_type(self, provider_config: Any, source_type: Any) -> pa.DataType | None:
         """Text over a text source, where every written cell is JSON text. Another source type
         (a struct or list column) is not stated here."""
-        text = isinstance(source_type, pa.DataType) and (
-            pa.types.is_string(source_type) or pa.types.is_large_string(source_type)
-        )
+        text = isinstance(source_type, pa.DataType) and is_text(source_type)
         return pa.string() if text else None
 
     def _resolve_child(

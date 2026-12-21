@@ -61,4 +61,4 @@ def null_failed(
         for column in attributed
         if (seed := seeds.get(column)) is not None
     }
-    return repair_all_missing_types(out, strategies, source)[0]
+    return repair_all_missing_types(out, strategies, source)
