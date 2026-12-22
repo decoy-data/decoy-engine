@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from decoy_engine import reasons
 from decoy_engine.generation.pool._errors import PoolCapacityError
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.generation.pool._own_value import own_value_ready
 from decoy_engine.generation.pool._value_pool import ValuePool, measured_pool_bytes
 
 if TYPE_CHECKING:
@@ -70,6 +71,9 @@ class PoolCache:
         self._entries: OrderedDict[tuple[str, str, str, bytes, int], ValuePool | BundlePool] = (
             OrderedDict()
         )
+        # The bytes charged for each entry when it was admitted. A pool's measured size can change
+        # after admission, so a debit is always this stored number, never a fresh measurement.
+        self._charged: dict[tuple[str, str, str, bytes, int], int] = {}
         self._bytes_used = 0
         self._hits = 0
         self._misses = 0
@@ -95,10 +99,15 @@ class PoolCache:
     def put(self, pool: ValuePool) -> None:
         """Insert `pool`, evicting LRU entries to make room.
 
+        The pool's own-value index is built first (`own_value_ready`), then the pool is measured
+        once, index included. That measurement is the charge: it is stored with the entry and is
+        the number given back on replacement and eviction.
+
         Raises:
             PoolCapacityError(code='pool_exceeds_cache_budget') if `pool`
-            alone is larger than `max_bytes`.
+            alone is larger than `max_bytes`. Nothing in the cache changes then.
         """
+        own_value_ready(pool)
         pool_bytes = measured_pool_bytes(pool)
         if pool_bytes > self._max_bytes:
             raise PoolCapacityError(
@@ -119,15 +128,15 @@ class PoolCache:
             # re-insert also refreshes recency (re-put moves the entry to MRU);
             # this is output-neutral since an evicted-then-rebuilt pool is
             # byte-identical.
-            existing = self._entries.pop(pool.identity, None)
-            if existing is not None:
-                self._bytes_used -= measured_pool_bytes(existing)
+            if self._entries.pop(pool.identity, None) is not None:
+                self._bytes_used -= self._charged.pop(pool.identity)
             # Evict LRU until the new pool fits.
             while self._bytes_used + pool_bytes > self._max_bytes and self._entries:
-                _, evicted = self._entries.popitem(last=False)
-                self._bytes_used -= measured_pool_bytes(evicted)
+                evicted, _ = self._entries.popitem(last=False)
+                self._bytes_used -= self._charged.pop(evicted)
                 self._evictions += 1
             self._entries[pool.identity] = pool
+            self._charged[pool.identity] = pool_bytes
             self._bytes_used += pool_bytes
             # NF5: a single pool occupying more than the dominate threshold of
             # the budget is a quality signal (cache thrash risk). Emit it; do
@@ -179,6 +188,7 @@ class PoolCache:
         """Reset state. Test-only; never called in production."""
         with self._lock:
             self._entries.clear()
+            self._charged.clear()
             self._bytes_used = 0
             self._hits = 0
             self._misses = 0

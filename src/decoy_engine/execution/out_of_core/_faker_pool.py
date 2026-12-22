@@ -33,8 +33,8 @@ from decoy_engine import reasons
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
+from decoy_engine.generation.pool import PoolCache, own_value_ready
 from decoy_engine.generation.pool._builder import PoolBuilder
-from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._identity import PoolIdentity, resolve_faker_pool_identity
 from decoy_engine.generation.pool._value_pool import (
     ValuePool,
@@ -185,10 +185,11 @@ class OocFakerPoolContext:
 
         On a cache hit the stored pool is returned with no rebuild. On a miss the
         pool is refused before any build when the construction-peak floor
-        (``construction_floor``: the value objects, counted only for a string-allowlisted
-        provider, plus the builder's four pointer copies and its distinct-count set) cannot fit; otherwise it is built (bounded by its
-        ``pool_size``), measured with ``measured_pool_bytes`` and reserved against the
-        run allowance. A pool that does not fit raises ``out_of_core_faker_pool_budget_exceeded``, is dropped
+        (``construction_floor``: the larger of the build phase, with the value objects counted only
+        for a string-allowlisted provider plus the builder's four pointer copies and its
+        distinct-count set, and the retained phase, the cheapest pool plus its index) cannot fit; otherwise it is built (bounded by its
+        ``pool_size``), given its own-value index, measured with ``measured_pool_bytes`` (index
+        included) and reserved against the run allowance. A pool that does not fit raises ``out_of_core_faker_pool_budget_exceeded``, is dropped
         and never enters the cache. The reservation never depends on a batch or
         source row count.
 
@@ -222,6 +223,9 @@ class OocFakerPoolContext:
             config=prepared.build_config,
             namespace=prepared.namespace,
         )
+        # The index is part of what the pool keeps, so it is built before the measurement that
+        # reserves the bytes; the cache's own admission then finds it already attached.
+        own_value_ready(pool)
         reservation = measured_pool_bytes(pool)
         self._check_fits(reservation)
         self._cache.put(pool)

@@ -93,10 +93,12 @@ class TestConstructionPeakFloor:
         assert construction_floor(n, strings=True) > measured_pool_bytes(pool)
 
     def test_floor_is_linear_in_size(self) -> None:
+        # Linear where the build phase decides. A tiny pool is decided by the retained phase
+        # (the finished pool plus the fixed header of its own-value index), which is not linear.
         for strings in (True, False):
             assert construction_floor(0, strings=strings) == 0
-            assert construction_floor(10, strings=strings) == 10 * construction_floor(
-                1, strings=strings
+            assert construction_floor(1_000, strings=strings) == 10 * construction_floor(
+                100, strings=strings
             )
 
     def test_the_type_free_floor_is_below_the_string_floor_and_above_an_int_pool(self) -> None:

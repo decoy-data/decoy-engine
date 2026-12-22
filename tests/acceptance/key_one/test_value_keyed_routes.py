@@ -117,6 +117,10 @@ def test_out_of_core_gate_admits_the_default(tmp_path: Path) -> None:
 NAME_POOL = [f"n{i}" for i in range(12)]
 
 
+# 25 examples, each two full pipeline runs that build the faker pool: about 205 s alone, the same on
+# main. Under gate load it reached 321 s and the 300 s hang guard cut it off inside a pool build,
+# which Hypothesis reports as a flaky failure. The test carries its own limit, as other heavy tests do.
+@pytest.mark.timeout(900)
 @settings(
     derandomize=True,
     database=None,

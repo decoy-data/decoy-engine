@@ -7,35 +7,65 @@ placement module as an input.
 
 from __future__ import annotations
 
+from unittest import mock
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from decoy_engine.generation.pool import CardinalityMode as M
-from decoy_engine.generation.pool import faker_key_bytes
+from decoy_engine.generation.pool import PoolSampler, ValuePool, faker_key_bytes
+from decoy_engine.generation.pool import _sampler as sampler_module
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._modes._one_to_one import _insertion_order
-from decoy_engine.generation.pool._modes._value_keyed_modes import sample_keyed
 
 KEY = bytes(range(32))
 NS = "t.c|faker|name"
 
 
-def _run(pool: list[str], source: list, pins: dict, mode: M, scale: float = 2.0) -> pd.Series:
+def _pool(values: list[str]) -> ValuePool:
+    return ValuePool(
+        values=np.array(values, dtype=object),
+        provider="p",
+        locale="en_US",
+        config_hash="pinned",
+        seed=b"\x00" * 8,
+        size=len(values),
+        build_time_ms=0.0,
+        backend_type="stub",
+        backend_version="0",
+        distinct_count=len(set(values)),
+    )
+
+
+def _run(
+    pool: list[str],
+    source: list,
+    pins: dict,
+    mode: M,
+    scale: float = 2.0,
+) -> pd.Series:
+    """The public sampler over a real pool, with its index lookup replaced by the pin table.
+
+    The lookup is the module name the sampler hands to the placement code, so the case does not
+    depend on how that code takes the draw."""
+
     def homes(values: pd.Series, **_: object) -> np.ndarray:
         return np.array([pins[v] for v in values.tolist()], dtype=np.int64)
 
-    return sample_keyed(
-        np.array(pool, dtype=object),
-        pd.Series(source),
-        mode,
-        mask_key=KEY,
-        namespace=NS,
-        scale=scale,
-        derive_homes=homes,
-        table="t",
-        column="c",
-    )
+    with mock.patch.object(sampler_module, "derive_pool_indices", homes):
+        return PoolSampler().sample(
+            _pool(pool),
+            len(source),
+            mode=mode,
+            seed=KEY,
+            source=pd.Series(source),
+            namespace=NS,
+            deterministic=True,
+            scale=scale,
+            table="t",
+            column="c",
+        )
 
 
 def _oracle(pool: list[str], order_keys: list, pins: dict) -> dict:

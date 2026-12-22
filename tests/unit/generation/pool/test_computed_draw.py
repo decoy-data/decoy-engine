@@ -24,6 +24,7 @@ from decoy_engine.generation.pool import (
     parse_computed_draw,
     uuid_from_bits,
     uuid_from_hex,
+    value_set_of,
 )
 
 UUID_V4 = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
@@ -222,6 +223,63 @@ class TestParseComputedDraw:
     def test_provider_caller_keeps_text_for_mixed_scalars(self) -> None:
         spec = computed_draw_spec("provider", "random_choice", {"elements": [1, "a", 2.5]})
         assert spec is not None and spec.output_type == pa.string()
+        # The value set indexes the cells the draw delivers: every element as text.
+        assert value_set_of(spec).slot_values.to_pylist() == ["1", "a", "2.5"]
+        from decoy_engine.generation.pool import choice_array
+
+        assert choice_array(spec.elements, pa.string()).to_pylist() == ["1", "a", "2.5"]
+
+    def test_mask_choice_value_set_keeps_the_natural_type(self) -> None:
+        spec = computed_draw_spec("mask", "random_choice", {"elements": [1, 2, 3]})
+        assert spec is not None
+        assert value_set_of(spec).slot_values.to_pylist() == [1, 2, 3]
+        planned = computed_draw_spec(
+            "faker_type", "random_choice", {"elements": [1, 2]}, planned_output_type=pa.string()
+        )
+        assert planned is not None
+        assert value_set_of(planned).slot_values.to_pylist() == ["1", "2"]
+
+    @pytest.mark.parametrize(
+        ("caller", "elements", "planned"),
+        [
+            ("faker_type", [1.0], pa.int64()),  # "1.0" is not an integer: the cast must fail
+            ("faker_type", [1, 2, 3], pa.int32()),
+            ("faker_type", [1.5, 2.5], pa.float64()),
+            ("faker_type", [True, False], pa.bool_()),
+            ("provider", [1, "a", 2.5], pa.string()),
+        ],
+    )
+    def test_the_stream_and_the_value_set_convert_a_choice_the_same_way(
+        self, caller, elements, planned
+    ) -> None:
+        from decoy_engine.generation.stream._computed_draw import ComputedDrawStream
+        from decoy_engine.generators.derivation import GenDeriveContext
+
+        spec = computed_draw_spec(
+            caller,
+            "random_choice",
+            {"elements": elements},
+            planned_output_type=planned if caller == "faker_type" else None,
+        )
+        assert spec is not None and spec.output_type == planned
+
+        def indexed() -> pa.Array:
+            return value_set_of(spec).slot_values
+
+        def streamed() -> pa.Array:
+            return ComputedDrawStream(spec, GenDeriveContext(bytes(32))).next_array(0, 64)
+
+        try:
+            table = indexed()
+        except pa.ArrowException as refused:
+            # A cast that fails fails the same way on the stream.
+            with pytest.raises(type(refused)):
+                streamed()
+            return
+        rows = streamed()
+        assert rows.type == table.type == planned
+        # Every streamed row is a cell of the indexed table, in the same type.
+        assert set(rows.to_pylist()) <= set(table.to_pylist())
 
     def test_provider_caller_int_is_text(self) -> None:
         spec = computed_draw_spec("provider", "random_int_range", {})
