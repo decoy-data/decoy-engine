@@ -66,13 +66,17 @@ def _sample(values: list, source: list, mode: M, scale: float = 2.0, key: bytes 
 
 
 def test_distinct_sources_merges_equal_keys_and_keeps_nulls_positional():
-    composed, decomposed = "é", "é"  # one NFC key
+    composed, decomposed = "\u00e9", "e\u0301"  # one NFC key
     d = distinct_sources(pd.Series([composed, None, decomposed, "x", "x"]))
     assert len(d.key_bytes) == 2
     assert d.positions.tolist() == [0, 2, 3, 4]
-    assert d.value_of_row.tolist() == [0, 0, 1, 1]
+    assert d.key_bytes == sorted(d.key_bytes)  # a fixed order, whatever the row order
+    accent, plain = d.value_of_row.tolist()[0], d.value_of_row.tolist()[2]
+    assert d.value_of_row.tolist() == [accent, accent, plain, plain] and accent != plain
+    assert [len(x) for x in d.spellings] == [1 if i == accent else 0 for i in range(2)]
     out = d.gather(np.array(["A", "B"], dtype=object))
-    assert out.tolist()[0] == "A" and out[1] is pd.NA and out.tolist()[2:] == ["A", "B", "B"]
+    assert out.tolist()[0] == "AB"[accent] and out[1] is pd.NA
+    assert out.tolist()[2] == "AB"[accent] and out.tolist()[3:] == ["AB"[plain]] * 2
 
 
 def test_distinct_sources_of_an_empty_or_all_null_column_is_empty():
@@ -272,6 +276,27 @@ def test_both_spellings_of_one_key_get_the_same_allowed_name():
     for rows in ([composed, decomposed], [decomposed, composed]):
         out = _sample(pool, rows, M.UNIQUE, key=key)
         assert out.iloc[0] == out.iloc[1] and out.iloc[0] != composed
+
+
+def test_one_key_with_two_own_value_spellings_is_cleared_against_both_in_any_row_order():
+    utc = pd.Timestamp("2020-01-01 00:00", tz="UTC")
+    paris = pd.Timestamp("2020-01-01 01:00", tz="Europe/Paris")  # the same instant
+    assert utc == paris and faker_key_bytes(utc) == faker_key_bytes(paris)
+    label = "2020-01-01 01:00:00+01:00"
+    pool = ["x", "y", label]
+    # A key whose first pick is the Paris text: allowed for the UTC cell, own for the Paris cell.
+    key = next(
+        _key(i)
+        for i in range(256)
+        if pool[derive_index(_key(i), NS, faker_key_bytes(utc), pool_size=3)] == label
+    )
+    for mode in (M.UNIQUE, M.MATCH_SOURCE_CARDINALITY):
+        got = []
+        for rows in ([utc, paris], [paris, utc]):
+            out = _sample(pool, rows, mode, key=key)
+            assert label not in out.tolist() and len(set(out)) == 1
+            got.append(out.iloc[0])
+        assert got[0] == got[1]
 
 
 def test_set_modes_count_sources_by_faker_key_not_by_equality():

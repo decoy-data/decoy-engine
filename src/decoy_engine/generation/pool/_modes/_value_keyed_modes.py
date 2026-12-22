@@ -38,6 +38,7 @@ from decoy_engine.generation.pool._errors import (
 from decoy_engine.generation.pool._keyed_draw import refuse_mixed_key_column
 from decoy_engine.generation.pool._modes._one_to_one import place_one_to_one
 from decoy_engine.generation.pool._own_value import SlotSet, keyed_slots, value_set_of
+from decoy_engine.internal.cell_codes import cell_key
 from decoy_engine.internal.own_value import object_series, own_value_rows
 
 if TYPE_CHECKING:
@@ -75,42 +76,53 @@ def distinct_sources(source: pd.Series) -> DistinctSources:
     """The distinct non-null values of `source`, counted by their `faker_key_bytes`.
 
     The count is over the keys the draw uses, never over Python equality: `Decimal("1.0")` and
-    `Decimal("1.00")` are equal but keyed apart, and a composed and a decomposed accent are
-    unequal but keyed together. An object column is therefore grouped by key from the start. A
-    typed column cannot hold two equal values with different keys, so it takes the cheap pass of
-    merging equal values first. The first typed cell of a key is its representative and the other
-    unequal cells of that key are its spellings.
+    `Decimal("1.00")` are equal but keyed apart. One key gets one draw, so that draw must be
+    cleared against every form of the key that the own-value check tells apart (a UTC and a Paris
+    timestamp of one instant, a composed and a decomposed accent). Those are the cells whose
+    `cell_key` differs, or that have none (`cell_key` is None: never merged). The forms of a key are
+    put in a fixed order and the first is its representative, so the row order cannot change the
+    set. A typed column holds one declared type, so merging its equal values first changes no
+    spelling; it feeds the same loop.
     """
     positions = np.flatnonzero(source.notna().to_numpy())
     nonnull = source.iloc[positions]
     if nonnull.dtype == object:
         cells = nonnull.tolist()
-        value_of_row = np.empty(len(cells), dtype=np.intp)
+        back: NDArray[np.intp] | None = None
     else:
         codes, uniques = pd.factorize(nonnull)
-        cells = uniques.tolist()
-        value_of_row = codes
+        cells, back = uniques.tolist(), codes
     key_of: dict[bytes, int] = {}
-    first: list[object] = []
-    spellings: list[list[object]] = []
+    forms: list[list[object]] = []
+    seen: list[set[object]] = []
     index_of_cell = np.empty(len(cells), dtype=np.intp)
     for at, cell in enumerate(cells):
         index = key_of.setdefault(faker_key_bytes(cell), len(key_of))
-        if index == len(first):
-            first.append(cell)
-            spellings.append([])
-        elif cell != first[index] and cell not in spellings[index]:
-            spellings[index].append(cell)
+        form = cell_key(cell)
+        if index == len(forms):
+            forms.append([cell])
+            seen.append(set() if form is None else {form})
+        elif form is None or form not in seen[index]:
+            forms[index].append(cell)
+            if form is not None:
+                seen[index].add(form)
         index_of_cell[at] = index
-    if nonnull.dtype == object:
-        value_of_row = index_of_cell
-    else:
-        value_of_row = index_of_cell[value_of_row]
+    # The draw must be a function of the set of keys and of the forms of each key, never of the
+    # order the rows came in: the own-value comparison reads the cells as one column, and a column
+    # of mixed forms is typed by its first cell. So keys go in byte order and the forms of a key in
+    # a fixed text order, and the first form is the representative.
+    keys = list(key_of)
+    by_key = sorted(range(len(forms)), key=lambda i: keys[i])
+    rank = np.empty(len(forms), dtype=np.intp)
+    rank[by_key] = np.arange(len(forms), dtype=np.intp)
+    ordered = [sorted(forms[i], key=lambda c: (type(c).__name__, repr(c))) for i in by_key]
+    first = [group[0] for group in ordered]
+    index_of_cell = rank[index_of_cell]
     return DistinctSources(
-        key_bytes=list(key_of),
-        representatives=object_series(first) if nonnull.dtype == object else pd.Series(first),
-        spellings=spellings,
-        value_of_row=value_of_row,
+        key_bytes=[keys[i] for i in by_key],
+        representatives=object_series(first) if back is None else pd.Series(first),
+        spellings=[group[1:] for group in ordered],
+        value_of_row=index_of_cell if back is None else index_of_cell[back],
         positions=positions,
         rows=len(source),
     )
