@@ -1916,6 +1916,7 @@ explain_pipeline
 load_custom_providers
 register_faker_list_provider
 register_faker_provider
+table_to_pandas_exact
 unregister_faker_provider
 widened_columns
 ```
