@@ -147,15 +147,16 @@ class CompositeHandler:
             frames=frames,
             member_sources=dict(zip(order, members, strict=True)),
         )
-        # A member the bundle never writes keeps its raw source value in the output. Refused before
-        # any write; no config declares a key-only member, so none is accepted.
-        unwritten = set(node.columns) - set(bundle) - set(kept)
-        if unwritten:
+        # The column the provider is declared on must be written: an unwritten one keeps its raw
+        # source value. A `coherent_with` member the bundle does not write is the declared key-only
+        # shape (it has its own strategy), so only the head is held to this.
+        head = set(node.columns) - set(col_seed.coherent_with)
+        if head - set(bundle) - set(kept):
             raise ExecutionError(
                 code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
                 message=(
-                    f"composite {node.provider!r} does not write {len(unwritten)} of its "
-                    f"members; columns={names_text(node.columns)}."
+                    f"composite {node.provider!r} does not write its own column; "
+                    f"columns={names_text(node.columns)}."
                 ),
             )
         # Counted before any write: the sources must be the values the draw saw.

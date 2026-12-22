@@ -65,9 +65,19 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
         }
         for col_name, col_entry in columns.items():
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
-            # A column with no coherent_with is a group of one. A fixed composite writes its
-            # whole output set, so a lone column is refused below; any other column is no group.
-            if not coherent and col_entry.get("provider") not in _COMPOSITE_OUTPUT_COLUMNS:
+            if not coherent:
+                # A lone column on a fixed composite is a group of one: the bundle must write it.
+                lone = _COMPOSITE_OUTPUT_COLUMNS.get(str(col_entry.get("provider")))
+                if lone is not None and col_name not in lone:
+                    raise PlanCompileError(
+                        code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
+                        path=f"tables.{table_name}.columns.{col_name}.provider",
+                        message=(
+                            f"Column {table_name}.{col_name} declares provider "
+                            f"{col_entry.get('provider')!r}, which does not write it; a column "
+                            "that only joins the key is declared in coherent_with."
+                        ),
+                    )
                 continue
             path = f"tables.{table_name}.columns.{col_name}.coherent_with"
 
