@@ -476,6 +476,9 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [[sentry]]
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
+approved_growth = [
+  { key = "text_mask|c_struct|null|full", decision = "owner 2026-12-22 EXACT-READ E0 sign-off: a nullable struct with an integer field now reads exactly, so text_mask refuses it with fpe_unencryptable_domain, the same as the non-null cell" },
+]
 
 [[sentry]]
 id = "closed-sources"
