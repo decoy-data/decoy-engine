@@ -10,6 +10,7 @@ interval ordering is never changed by rounding. A cell that cannot be read is No
 
 from __future__ import annotations
 
+import calendar
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -62,12 +63,18 @@ _EPOCH_NAIVE = datetime(1970, 1, 1)
 # The calendar the engine admits (day numbers from `_arrow_types`). A number outside it is a bad
 # cell, so a huge finite value can neither overflow nor sit inside a window by accident.
 _MIN_NS = CALENDAR_FIRST_DAY_NUMBER * _NS_PER_UNIT["day"]
-_MAX_NS = (CALENDAR_LAST_DAY_NUMBER + 1) * _NS_PER_UNIT["day"] - 1
+# Half open: the first nanosecond of year 10000 is the first one out, so a fractional count just
+# below it is still in.
+_END_NS = (CALENDAR_LAST_DAY_NUMBER + 1) * _NS_PER_UNIT["day"]
 
-# Directives whose text is the same in every locale and zone. The rest (`%Z`, `%a`, `%b`, `%c`,
-# `%p`, ...) read the host locale or zone, so one cell could give two instants on two hosts.
-_DETERMINISTIC = frozenset("YymdHMSfzj%")
+# Directives whose text is the same in every locale and zone, each capturing one field. The rest
+# (`%Z`, `%a`, `%b`, `%c`, `%p`, ...) read the host locale or zone, so one cell could give two
+# instants on two hosts. A directive may appear once: `%Y-%Y` is no layout CPython can compile.
+_CAPTURES = frozenset("YymdHMSfzj")
 _DIRECTIVE = re.compile(r"%(.?)", re.DOTALL)
+# What each capture matches in the cell, used only to read back the year and the ordinal day.
+_OWN_PATTERN = {"Y": r"(?P<Y>\d{4})", "y": r"(?P<y>\d{2})", "j": r"(?P<j>\d{1,3})"}
+_ANY_FIELD = r"[^\s]+?"
 _FORMAT_HINT = "use a numeric layout built from %Y %y %m %d %H %M %S %f %z %j"
 
 
@@ -84,7 +91,7 @@ def require_columns(span: RowSpan, table: str, columns: list[str]) -> None:
 
 def to_instant(exact_ns: Instant) -> Instant | None:
     """The one range decision, on an exact UTC nanosecond count from any reader."""
-    return exact_ns if _MIN_NS <= exact_ns <= _MAX_NS else None
+    return exact_ns if _MIN_NS <= exact_ns < _END_NS else None
 
 
 def _native_reader(arrow_type: pa.DataType) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
@@ -104,20 +111,73 @@ def _native_reader(arrow_type: pa.DataType) -> Callable[[pa.Array | pa.ChunkedAr
     return read
 
 
-def _ordinal_round_trips(cell: str, layout: str, stamp: datetime) -> bool:
+class _Layout(NamedTuple):
+    """A declared layout split once into literals and directives (`%%` is a literal `%`)."""
+
+    tokens: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def of(cls, layout: str) -> _Layout:
+        tokens: list[tuple[str, str]] = []
+        end = 0
+        for found in _DIRECTIVE.finditer(layout):
+            if found.start() > end:
+                tokens.append(("lit", layout[end : found.start()]))
+            char = found.group(1)
+            tokens.append(("lit", "%") if char == "%" else ("dir", char))
+            end = found.end()
+        if end < len(layout):
+            tokens.append(("lit", layout[end:]))
+        return cls(tuple(tokens))
+
+    def problem(self) -> str | None:
+        """Why this layout cannot be read the same on every host, or None."""
+        chars = [text for kind, text in self.tokens if kind == "dir"]
+        if any(char not in _CAPTURES for char in chars):
+            return "has a text layout that depends on the host locale or zone"
+        if len(set(chars)) != len(chars):
+            return "has a text layout that repeats a directive"
+        return None
+
+    def ordinal_check(self) -> re.Pattern[str] | None:
+        """A pattern that reads the cell's own year and ordinal day, or None without `%j`."""
+        if not any(kind == "dir" and text == "j" for kind, text in self.tokens):
+            return None
+        parts: list[str] = []
+        for kind, text in self.tokens:
+            if kind == "dir":
+                parts.append(_OWN_PATTERN.get(text, _ANY_FIELD))
+            else:
+                parts.append(r"\s+".join(re.escape(piece) for piece in re.split(r"\s+", text)))
+        return re.compile("".join(parts))
+
+
+def _ordinal_in_year(pattern: re.Pattern[str], cell: str) -> bool:
     """`strptime` rolls an ordinal past the year's last day into the next year (2021-366 reads as
-    2022-01-01). A layout with `%j` therefore needs the text to be what its own value prints as."""
-    return "%j" not in layout or stamp.strftime(layout) == cell
+    2022-01-01), so the ordinal is checked against the year the cell itself names."""
+    found = pattern.fullmatch(cell)
+    if found is None:
+        return False
+    fields = found.groupdict()
+    if fields.get("Y") is not None:
+        year = int(fields["Y"])
+    elif fields.get("y") is not None:
+        year = int(fields["y"]) + (2000 if int(fields["y"]) <= 68 else 1900)
+    else:
+        year = 1900  # the year `strptime` assumes when the layout names none
+    return 1 <= int(fields["j"]) <= (366 if calendar.isleap(year) else 365)
 
 
-def _text_reader(layout: str) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
+def _text_reader(
+    layout: str, ordinal: re.Pattern[str] | None
+) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
     """Parse text with the declared layout by Python's calendar-checking ``strptime``. A cell
     that does not parse is None, and the parser's own message is dropped."""
 
     def parse(cell: str) -> Instant | None:
         try:
             stamp = datetime.strptime(cell, layout)
-            if not _ordinal_round_trips(cell, layout, stamp):
+            if ordinal is not None and not _ordinal_in_year(ordinal, cell):
                 return None
             delta = stamp - (_EPOCH_NAIVE if stamp.tzinfo is None else _EPOCH_UTC)
         except (ValueError, OverflowError):
@@ -201,18 +261,6 @@ class DateColumn:
             ),
         )
 
-    def _refuse_layout(self) -> ValidatorStateError:
-        return ValidatorStateError(
-            code=reasons.runtime.VALIDATOR_DATE_BINDING_UNDECLARED,
-            message=_refusal_text(
-                self._table,
-                self._column,
-                f"has a text layout that depends on the host locale or zone; {_FORMAT_HINT}",
-                self._format_key,
-                self._unit_key,
-            ),
-        )
-
     def bind(self, field_type: pa.DataType) -> Reader:
         """The reader for a field of this Arrow type, or a refusal. Reads no cell.
 
@@ -227,9 +275,11 @@ class DateColumn:
         elif kind == STRING:
             if self._layout is None:
                 raise self._refuse("is text and has no declared layout")
-            if any(m.group(1) not in _DETERMINISTIC for m in _DIRECTIVE.finditer(self._layout)):
-                raise self._refuse_layout()
-            inner = _text_reader(self._layout)
+            parsed = _Layout.of(self._layout)
+            problem = parsed.problem()
+            if problem is not None:
+                raise self._refuse(f"{problem}; {_FORMAT_HINT}")
+            inner = _text_reader(self._layout, parsed.ordinal_check())
             if not is_text(value_type):
                 value_type = pa.large_string()
         elif family(kind) == "number":

@@ -215,12 +215,16 @@ class ParentWindowFold:
         )
 
     def _bind_child(self, span: RowSpan) -> Reader | None:
+        """Bind the child date whenever its column exists, so a missing foreign key column can
+        never hide an undeclared date. The reader is returned only when the child can be checked."""
         self._child_seen = True
         gap = _first_missing(span.output, [self._child_column, *self._child_fk_cols])
         if gap is not None:
             self._child_gap = self._child_gap or gap
+        if self._child_column not in span.output.schema.names:
             return None
-        return self._children.bind(span.output.schema.field(self._child_column).type)
+        reader = self._children.bind(span.output.schema.field(self._child_column).type)
+        return reader if gap is None else None
 
     def _add_parent(self, span: RowSpan, read_start: Reader, read_end: Reader) -> None:
         out = span.output

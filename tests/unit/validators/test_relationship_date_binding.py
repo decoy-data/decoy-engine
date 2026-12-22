@@ -519,3 +519,81 @@ def test_an_instant_past_year_9999_after_its_offset_is_a_bad_cell() -> None:
     assert _failing(outputs, layout) == (0,)
     ok = "9999-12-31T23:59:59+0000"
     assert _failing(_outputs(pa.array([ok]), pa.array([ok]), pa.array([ok])), layout) == ()
+
+
+# --- one layout tokenizer: literals, directives and a doubled percent -------------------------
+
+
+def test_an_escaped_percent_before_j_is_a_literal_not_an_ordinal() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%m-%d%%j" for r in ROLES}
+    outputs = _outputs(
+        pa.array(["2020-1-1%j"]), pa.array(["2020-12-31%j"]), pa.array(["2020-6-1%j", "2021-6-1%j"])
+    )
+    assert _failing(outputs, layout) == (1,)
+
+
+def test_an_ordinal_in_the_first_year_reads_the_same_on_every_host() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%j" for r in ROLES}
+    one = pa.array(["0001-001"])
+    assert _failing(_outputs(one, one, one), layout) == ()
+
+
+def test_an_ordinal_day_does_not_depend_on_host_padding() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%j" for r in ROLES}
+    outputs = _outputs(
+        pa.array(["2020-1"]), pa.array(["2020-366"]), pa.array(["2020-60", "2020-5"])
+    )
+    assert _failing(outputs, layout) == ()
+
+
+@pytest.mark.parametrize("values", [[], ["2020-2020"]])
+def test_a_repeated_directive_is_refused_on_empty_and_populated_columns(values: list[str]) -> None:
+    child = pa.array(values, type=pa.string())
+    outputs = _outputs(pa.array([1]), pa.array([1]), child)
+    declared = {"window_start_unit": "day", "window_end_unit": "day", "child_format": "%Y-%Y"}
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config(declared))
+    assert exc.value.code == _refusal_code()
+    assert "child_format" in str(exc.value)
+
+
+def test_a_repeated_escaped_percent_is_valid() -> None:
+    layout = {FORMAT_KEY[r]: "%Y%%%%" for r in ROLES}
+    outputs = _outputs(pa.array(["2020%%"]), pa.array(["2020%%"]), pa.array(["2020%%"]))
+    assert _failing(outputs, layout) == ()
+
+
+# --- a missing foreign key column never hides an undeclared child date ------------------------
+
+
+def test_on_a_self_edge_a_missing_fk_column_does_not_hide_an_undeclared_child() -> None:
+    outputs = _self_edge_outputs(pa.array([1]))
+    outputs["t"] = outputs["t"].drop(["pid"])
+    declared = {"window_start_unit": "day", "window_end_unit": "day"}
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _self_edge_config(declared))
+    assert exc.value.code == _refusal_code()
+    assert "child_unit" in str(exc.value)
+
+
+def test_a_declared_child_with_a_missing_fk_column_is_still_skipped() -> None:
+    one = pa.array([1])
+    outputs = _outputs(one, one, one)
+    outputs["child"] = outputs["child"].drop(["pid"])
+    report = validate(outputs, _config({UNIT_KEY[r]: "day" for r in ROLES}))
+    assert report.passed is True
+
+
+# --- the range is half open at the first nanosecond of year 10000 -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("253402300799999999999.5", ()), ("253402300800000000000.0", (0,))],
+)
+def test_the_upper_bound_is_half_open(value: str, expected: tuple[int, ...]) -> None:
+    import decimal
+
+    cell = pa.array([decimal.Decimal(value)], type=pa.decimal128(22, 1))
+    declared = {UNIT_KEY[r]: "ns" for r in ROLES}
+    assert _failing(_outputs(cell, cell, cell), declared) == expected
