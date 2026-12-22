@@ -12,7 +12,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._pandas_meta._effective import effective_meta
+from decoy_engine._pandas_meta._effective import checked_meta
 from decoy_engine._pandas_meta._source_meta import decode_pandas_blob
 
 _PANDAS_NULLABLE_DTYPES = frozenset(
@@ -28,7 +28,7 @@ _PANDAS_NULLABLE_DTYPES = frozenset(
 
 def stored_index_fields(schema: pa.Schema) -> set[str]:
     """Physical fields the `pandas` metadata marks as index columns, as conversion reads it."""
-    return set(effective_meta(schema).index_names)
+    return set(checked_meta(schema).index_names)
 
 
 def arrow_columns(schema: pa.Schema) -> tuple[str, ...]:

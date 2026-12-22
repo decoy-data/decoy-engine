@@ -22,7 +22,7 @@ from decoy_engine._pandas_meta._descriptors import (
     column_metadata,
     pairs_for,
 )
-from decoy_engine._pandas_meta._effective import EffectiveMeta, effective_meta
+from decoy_engine._pandas_meta._effective import EffectiveMeta, checked_meta, effective_meta
 from decoy_engine._pandas_meta._source_meta import (
     MalformedMeta,
     SourceMeta,
@@ -40,6 +40,7 @@ __all__ = [
     "MalformedMeta",
     "SourceMeta",
     "arrow_columns",
+    "checked_meta",
     "column_metadata",
     "decode_pandas_blob",
     "effective_meta",

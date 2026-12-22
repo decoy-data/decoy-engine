@@ -147,10 +147,10 @@ def _arrow_backed_columns(table: pa.Table) -> frozenset[str]:
     `ArrowDtype` over the same chunks, so it adds no bytes. An integer column with nulls is the
     exception: the transform frame maps it to a nullable numpy-backed dtype, which copies.
     """
-    from decoy_engine._pandas_meta import effective_meta
+    from decoy_engine._pandas_meta import checked_meta
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
 
-    meta = effective_meta(table.schema)
+    meta = checked_meta(table.schema)
     if meta.blob is None:
         return frozenset()
     null_copied = set(null_bearing_int_columns(table))
