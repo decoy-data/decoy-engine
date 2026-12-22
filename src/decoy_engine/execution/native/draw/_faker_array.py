@@ -138,7 +138,8 @@ def sample_faker_array_positional(
     `code` is the registered runtime code raised for a row number outside the unsigned
     64-bit domain; a computed draw passes its own, as `positional_pool_indices` does.
 
-    `kernel_calls` takes one 1 for the completed kernel invocation, as in `sample_faker_array`.
+    `kernel_calls` takes one 1 for the completed, validated kernel invocation, as in
+    `sample_faker_array`.
     """
     try:
         if job_seed is None:  # pragma: no cover - the chunked adapter always passes the job seed
@@ -163,6 +164,9 @@ def sample_faker_array_positional(
                 code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
                 message="the positional kernel returned null indices for non-null positions",
             )
+        # The whole result is validated, including the indices of rows restored to null below, so
+        # a completed call is only counted for a result the pool could actually be indexed with.
+        validated_index_array(idx, expected_len=n, pool_size=pool.size)
         if kernel_calls is not None:
             kernel_calls.append(1)
         if missing_mask is None:

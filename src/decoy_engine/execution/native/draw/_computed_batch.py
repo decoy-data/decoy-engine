@@ -76,9 +76,11 @@ def keyed_uuid_array(
             truncate=UUID_HEX_DIGITS,
             native_threads=native_threads,
         )
+    # The call counts only once its tokens decode: a malformed token is a kernel fault, not a call.
+    uuids = uuid_from_hex(digits)
     if kernel_calls is not None:
         kernel_calls.append(1)
-    return uuid_from_hex(digits)
+    return uuids
 
 
 def deterministic_computed_array(

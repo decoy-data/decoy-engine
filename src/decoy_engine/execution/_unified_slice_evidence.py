@@ -61,11 +61,12 @@ def _is_positional_faker(binding: Any) -> bool:
     return isinstance(binding.params, FakerParams) and binding.params.positional
 
 
-def _all_batches_idle_faker(binding: Any, evidence: Any) -> bool:
-    # A keyed faker draws only for non-null rows, so a node that saw nothing but nulls makes no
-    # kernel call; its steps say so (`idle`), and that is not a missing kernel.
+def _every_batch_owed_nothing_faker(binding: Any, evidence: Any) -> bool:
+    # The kernel boundary decides per batch, from the input the draw was handed, whether a call
+    # was owed, and raises when an owed draw made none. A batch that owed nothing is booked in
+    # `nothing_owed_batches`; a bare idle count proves nothing, so it is not read here.
     params = getattr(binding, "params", None)
-    return isinstance(params, FakerParams) and evidence.idle_batches == evidence.batches_run
+    return isinstance(params, FakerParams) and evidence.nothing_owed_batches == evidence.batches_run
 
 
 def _timing_by_node(
@@ -133,7 +134,7 @@ def assemble_node_evidence(
             binding.operator_id in _POSITIVE_KERNEL_EVIDENCE_OPERATOR_IDS
             and not evidence.compiled_kernel_executed
             and not (evidence.rows_seen == 0 and _is_positional_faker(binding))
-            and not _all_batches_idle_faker(binding, evidence)
+            and not _every_batch_owed_nothing_faker(binding, evidence)
             # A `when:` node whose mask selected nothing never calls its kernel.
             and evidence.rows_selected != 0
         ):
