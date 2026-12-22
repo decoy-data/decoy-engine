@@ -169,7 +169,9 @@ class FormulaStrategy:
             def run_cell(position: int | None, v: Any) -> Any:
                 if is_null_cell(v):
                     return v
-                if cell_seeds is not None:
+                # Seeds exist only on the row-by-row path, where every call has a position; the
+                # categorical path (position None for an unused category) runs without seeds.
+                if cell_seeds is not None and position is not None:
                     rng.seed(cell_seeds[position])
                 reason: str | None = None
                 try:
