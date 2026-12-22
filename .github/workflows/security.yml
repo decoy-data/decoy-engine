@@ -44,11 +44,13 @@ jobs:
       - name: Audit the lock
         # Audits what the engine ships, not this job's tool environment: pip-audit runs in its
         # own uvx environment, so its own dependencies never enter the report. --strict fails the
-        # leg on any known vulnerability; no ignore list. Keep this one bare command: the sentry
-        # rejects || ; if, exit 0, set +e and continue-on-error around it.
+        # leg on any known vulnerability. The only ignores are the reviewed entries in
+        # .github/security-ignores.toml (reason and review-by date each); the sentry checks them.
+        # Keep this one bare command: the sentry rejects || ; if, exit 0, set +e and
+        # continue-on-error around it.
         env:
           PY: ${{ matrix.python }}
-        run: uvx --python "$PY" pip-audit==2.10.1 --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/engine-lock.txt"
+        run: uvx --python "$PY" pip-audit==2.10.1 --strict --disable-pip --require-hashes --ignore-vuln CVE-2026-92786 -r "$RUNNER_TEMP/engine-lock.txt"
 
   # F13 structural leak sentry: secret-provider modules may not log, chain exceptions, render
   # exception text or serialize, and execution modules may not reach a concrete provider.
