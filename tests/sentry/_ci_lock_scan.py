@@ -487,6 +487,19 @@ def load_ignores(path: Path = IGNORES) -> list[dict[str, Any]]:
         return list(tomllib.load(fh).get("ignore") or [])
 
 
+# One whole-string rule for an advisory id, applied to the workflow and the file alike, so a shell
+# variable can never stand in for an id the file names.
+ADVISORY_ID = re.compile(r"CVE-\d{4}-\d{4,}|PYSEC-\d{4}-\d+|GHSA(-[0-9a-z]{4}){3}")
+
+
+def _is_advisory_id(value: object) -> bool:
+    return isinstance(value, str) and ADVISORY_ID.fullmatch(value) is not None
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def ignore_findings(used: set[str], entries: list[dict[str, Any]], today: date) -> list[str]:
     """--ignore-vuln is allowed only for ids in the reviewed file, and the file may hold nothing else.
 
@@ -496,15 +509,25 @@ def ignore_findings(used: set[str], entries: list[dict[str, Any]], today: date) 
     findings: list[str] = []
     listed: set[str] = set()
     for entry in entries:
-        name = str(entry.get("id") or "?")
+        raw_id = entry.get("id")
+        name = raw_id if isinstance(raw_id, str) else "?"
         listed.add(name)
-        findings += [f"ignore entry {name} lacks {f}" for f in IGNORE_FIELDS if not entry.get(f)]
+        if not _is_advisory_id(raw_id):
+            findings.append(f"ignore entry id {name!r} is not a literal advisory id")
+        for f in IGNORE_FIELDS[1:4]:
+            if not _is_text(entry.get(f)):
+                findings.append(f"ignore entry {name} {f} lacks a non-blank string")
         for f in ("owner_decision", "review_by"):
-            if entry.get(f) and not isinstance(entry[f], date):
-                findings.append(f"ignore entry {name} {f} is not a date")
+            if type(entry.get(f)) is not date:
+                findings.append(f"ignore entry {name} {f} lacks a date")
         review_by = entry.get("review_by")
-        if isinstance(review_by, date) and review_by < today:
+        if type(review_by) is date and review_by < today:
             findings.append(f"ignore entry {name} review_by {review_by} has passed")
+    findings += [
+        f"the audit ignores {i!r}, which is not a literal advisory id"
+        for i in sorted(used)
+        if not _is_advisory_id(i)
+    ]
     findings += [
         f"the audit ignores {i}, which is not in security-ignores.toml"
         for i in sorted(used - listed)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -423,7 +423,7 @@ def test_an_ignore_entry_needs_every_field() -> None:
         found = _ignore_findings(IGNORING, entry)
         assert found, field
         if field != "id":
-            assert any(f"lacks {field}" in f for f in found), (field, found)
+            assert any(f" {field} lacks" in f for f in found), (field, found)
     assert _ignore_findings(IGNORING, {**ENTRY, "reason": ""})
 
 
@@ -445,6 +445,31 @@ def test_the_file_may_not_list_an_id_the_workflow_does_not_ignore() -> None:
 def test_an_ignore_flag_without_an_id_or_in_a_prefix_form_fails() -> None:
     for run in (AUDIT + " --ignore-vuln", AUDIT + f" --ignore {CVE}", AUDIT + " --ignore-vuln="):
         assert _ignore_findings(run, ENTRY), run
+
+
+def test_an_ignore_id_must_be_a_literal_advisory_id() -> None:
+    for bad in ("$ADVISORY", "${ADVISORY}", "CVE-2026-92786x", "cve-2026-92786", "CVE-26-1"):
+        entry = {**ENTRY, "id": bad}
+        found = _ignore_findings(AUDIT + f' --ignore-vuln "{bad}"', entry)
+        assert any("not a literal advisory id" in f for f in found), (bad, found)
+        found = _ignore_findings(AUDIT + f" --ignore-vuln {bad}", entry)
+        assert any("not a literal advisory id" in f for f in found), (bad, found)
+    for good in ("CVE-2026-92786", "PYSEC-2026-12", "GHSA-fhjh-xqqj-cjf5"):
+        assert _ignore_findings(AUDIT + f" --ignore-vuln {good}", {**ENTRY, "id": good}) == []
+
+
+def test_an_ignore_entry_fields_must_have_the_right_type() -> None:
+    wrong: dict[str, list[Any]] = {
+        "package": [True, 5, " ", "\t"],
+        "affected": [True, 5, " "],
+        "reason": [True, 5, " ", "\n"],
+        "owner_decision": ["2026-12-22", True, 20261222, datetime(2026, 12, 22)],
+        "review_by": ["2027-02-01", True, 20270201, datetime(2027, 2, 1)],
+    }
+    for field, values in wrong.items():
+        for value in values:
+            found = _ignore_findings(IGNORING, {**ENTRY, field: value})
+            assert any(field in f for f in found), (field, value, found)
 
 
 def test_the_real_ignore_file_matches_the_real_workflow() -> None:
