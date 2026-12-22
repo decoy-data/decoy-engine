@@ -514,7 +514,13 @@ def assert_route_evidence_matches_plan(run: ShadowRun) -> None:
                 # 1 extends it to faker's derive_index_batch call): the
                 # node must show the compiled kernel actually ran, never
                 # inferred from success alone.
-                assert evidence.compiled_kernel_executed is True
+                # A faker draws only for non-null rows, so a node that saw nothing but nulls (or
+                # no rows) makes no compiled call and every one of its steps was idle.
+                idle_faker = (
+                    node.execution.operator_id == "native_faker_select"
+                    and evidence.idle_batches == evidence.batches_run
+                )
+                assert evidence.compiled_kernel_executed is True or idle_faker
 
 
 def assert_every_node_bound(plan: PhysicalPlan) -> None:
