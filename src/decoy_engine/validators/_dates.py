@@ -10,10 +10,10 @@ interval ordering is never changed by rounding. A cell that cannot be read is No
 
 from __future__ import annotations
 
-import calendar
 import re
+import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -72,9 +72,6 @@ _END_NS = (CALENDAR_LAST_DAY_NUMBER + 1) * _NS_PER_UNIT["day"]
 # instants on two hosts. A directive may appear once: `%Y-%Y` is no layout CPython can compile.
 _CAPTURES = frozenset("YymdHMSfzj")
 _DIRECTIVE = re.compile(r"%(.?)", re.DOTALL)
-# What each capture matches in the cell, used only to read back the year and the ordinal day.
-_OWN_PATTERN = {"Y": r"(?P<Y>\d{4})", "y": r"(?P<y>\d{2})", "j": r"(?P<j>\d{1,3})"}
-_ANY_FIELD = r"[^\s]+?"
 _FORMAT_HINT = "use a numeric layout built from %Y %y %m %d %H %M %S %f %z %j"
 
 
@@ -137,47 +134,33 @@ class _Layout(NamedTuple):
             return "has a text layout that depends on the host locale or zone"
         if len(set(chars)) != len(chars):
             return "has a text layout that repeats a directive"
+        if "Y" in chars and "y" in chars:
+            return "has a text layout with two year directives"
+        if "j" in chars and ("m" in chars or "d" in chars):
+            return "has a text layout that gives the day twice (%j with %m or %d)"
         return None
 
-    def ordinal_check(self) -> re.Pattern[str] | None:
-        """A pattern that reads the cell's own year and ordinal day, or None without `%j`."""
-        if not any(kind == "dir" and text == "j" for kind, text in self.tokens):
-            return None
-        parts: list[str] = []
-        for kind, text in self.tokens:
-            if kind == "dir":
-                parts.append(_OWN_PATTERN.get(text, _ANY_FIELD))
-            else:
-                parts.append(r"\s+".join(re.escape(piece) for piece in re.split(r"\s+", text)))
-        return re.compile("".join(parts))
+    def has_ordinal(self) -> bool:
+        return any(kind == "dir" and text == "j" for kind, text in self.tokens)
 
 
-def _ordinal_in_year(pattern: re.Pattern[str], cell: str) -> bool:
-    """`strptime` rolls an ordinal past the year's last day into the next year (2021-366 reads as
-    2022-01-01), so the ordinal is checked against the year the cell itself names."""
-    found = pattern.fullmatch(cell)
-    if found is None:
-        return False
-    fields = found.groupdict()
-    if fields.get("Y") is not None:
-        year = int(fields["Y"])
-    elif fields.get("y") is not None:
-        year = int(fields["y"]) + (2000 if int(fields["y"]) <= 68 else 1900)
-    else:
-        year = 1900  # the year `strptime` assumes when the layout names none
-    return 1 <= int(fields["j"]) <= (366 if calendar.isleap(year) else 365)
+def _ordinal_rolled(cell: str, layout: str) -> bool:
+    """True when `strptime` moved the date off the ordinal day the cell names. It rolls an
+    ordinal past the year's last day into the next year (2021-366 reads as 2022-01-01), but its
+    own struct keeps the day it captured. One grammar answers both: no second reading of the cell
+    with other field boundaries."""
+    parsed = time.strptime(cell, layout)
+    return date(parsed.tm_year, parsed.tm_mon, parsed.tm_mday).timetuple().tm_yday != parsed.tm_yday
 
 
-def _text_reader(
-    layout: str, ordinal: re.Pattern[str] | None
-) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
+def _text_reader(layout: str, ordinal: bool) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
     """Parse text with the declared layout by Python's calendar-checking ``strptime``. A cell
     that does not parse is None, and the parser's own message is dropped."""
 
     def parse(cell: str) -> Instant | None:
         try:
             stamp = datetime.strptime(cell, layout)
-            if ordinal is not None and not _ordinal_in_year(ordinal, cell):
+            if ordinal and _ordinal_rolled(cell, layout):
                 return None
             delta = stamp - (_EPOCH_NAIVE if stamp.tzinfo is None else _EPOCH_UTC)
         except (ValueError, OverflowError):
@@ -279,7 +262,7 @@ class DateColumn:
             problem = parsed.problem()
             if problem is not None:
                 raise self._refuse(f"{problem}; {_FORMAT_HINT}")
-            inner = _text_reader(self._layout, parsed.ordinal_check())
+            inner = _text_reader(self._layout, parsed.has_ordinal())
             if not is_text(value_type):
                 value_type = pa.large_string()
         elif family(kind) == "number":

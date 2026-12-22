@@ -597,3 +597,42 @@ def test_the_upper_bound_is_half_open(value: str, expected: tuple[int, ...]) -> 
     cell = pa.array([decimal.Decimal(value)], type=pa.decimal128(22, 1))
     declared = {UNIT_KEY[r]: "ns" for r in ROLES}
     assert _failing(_outputs(cell, cell, cell), declared) == expected
+
+
+# --- one parse decides the ordinal: adjacent fields and one source per calendar quantity ------
+
+_NATIVE_START = pa.array([dt.datetime(2020, 1, 1)])
+_NATIVE_END = pa.array([dt.datetime(2022, 12, 31)])
+
+
+@pytest.mark.parametrize(
+    ("layout", "cell", "expected"),
+    [
+        ("%Y-%H%j", "2021-1366", ()),  # hour 13, day 66: no 366 to roll
+        ("%Y-%H%j%M", "2021-1236612", (0,)),  # hour 12, day 366, minute 12: rolls past 2021
+        ("%Y-%H%j%M", "2020-1236612", ()),  # the same digits in a leap year
+        ("%y-%j", "21-365", ()),
+        ("%y-%j", "21-366", (0,)),
+        ("%Y-%j", "2020-366", ()),
+    ],
+)
+def test_the_ordinal_comes_from_the_one_parse(
+    layout: str, cell: str, expected: tuple[int, ...]
+) -> None:
+    outputs = _outputs(_NATIVE_START, _NATIVE_END, pa.array([cell]))
+    assert _failing(outputs, {"child_format": layout}) == expected
+
+
+@pytest.mark.parametrize(
+    "layout",
+    ["%Y-%m-%d-%j", "%Y-%y-%j", "%Y-%y", "%Y-%j-%d", "%Y-%m-%j", "%y-%Y"],
+)
+@pytest.mark.parametrize("values", [[], ["2020-02-31-060"]])
+def test_a_layout_with_two_sources_for_one_quantity_is_refused(
+    layout: str, values: list[str]
+) -> None:
+    outputs = _outputs(_NATIVE_START, _NATIVE_END, pa.array(values, type=pa.string()))
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config({"child_format": layout}))
+    assert exc.value.code == _refusal_code()
+    assert "child_format" in str(exc.value)
