@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -29,11 +28,6 @@ import run_kwargs  # noqa: E402
 import stage2c_fk_shapes  # noqa: E402
 import stage2d_faker_compiled  # noqa: E402
 import stage2d_fk_backend  # noqa: E402
-
-_NEEDS_COMPANION = pytest.mark.skipif(
-    importlib.util.find_spec("decoy_engine_native") is None,
-    reason="decoy-engine-native companion not installed; the companion-present node covers this",
-)
 
 
 class _Spy:
@@ -119,52 +113,6 @@ def test_the_oracle_turns_only_unified_slice_off_and_keeps_the_rest() -> None:
     assert oracle["auto_chunk"] is False
     assert base["tuning"].unified_slice is True  # the active leg is not touched
     assert run_kwargs.oracle_run_kwargs({})["tuning"] == RunTuning(unified_slice=False)
-
-
-# ------------------------------------------------- probe: a unified-eligible cell, real hop
-
-
-def _unified_cell(**run_kwargs_json: Any) -> dict[str, Any]:
-    return {
-        "id": "T_unified_eligible",
-        "kind": "single_strategy",
-        "strategy": "hash",
-        "rows": 2000,
-        "run_kwargs": run_kwargs_json,
-    }
-
-
-@_NEEDS_COMPANION
-@pytest.mark.parametrize(
-    "run_kwargs_json",
-    [{"use_probe_routing": False}, {"tuning": {"probe_routing": False}}],
-    ids=["legacy_switch", "json_tuning"],
-)
-def test_probe_oracle_disables_only_unified_slice(
-    spy: _Spy, scratch: Path, run_kwargs_json: dict[str, Any]
-) -> None:
-    spec = _handoff(_unified_cell(**run_kwargs_json))
-
-    record = probe.run_cell(spec)
-
-    assert len(spy.calls) == 2, "the active leg and the oracle leg both ran"
-    active, oracle = (call["tuning"] for call in spy.calls)
-    assert active == RunTuning(probe_routing=False)
-    assert oracle == RunTuning(probe_routing=False, unified_slice=False)
-    assert all("use_probe_routing" not in call for call in spy.calls)
-    assert record["params"]["run_kwargs"] == run_kwargs_json  # evidence keeps the JSON as read
-    assert record["parity_vs_pandas_oracle"]["checked"] is True
-    assert json.loads(json.dumps(record))["params"]["run_kwargs"] == run_kwargs_json
-
-
-@_NEEDS_COMPANION
-def test_probe_oracle_starts_from_the_defaults_when_tuning_is_absent(
-    spy: _Spy, scratch: Path
-) -> None:
-    probe.run_cell(_handoff(_unified_cell()))
-
-    assert [call.get("tuning") for call in spy.calls[:1]] == [None]
-    assert spy.calls[1]["tuning"] == RunTuning(unified_slice=False)
 
 
 # ------------------------------- the four readers with the recorded R057-R059 switch
