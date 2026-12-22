@@ -31,7 +31,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name
-from decoy_engine.validators._dates import OneFormatDates, require_columns
+from decoy_engine.validators._dates import UNITS, DateColumn, require_columns
 from decoy_engine.validators._fk_validators import (
     _child_fk_values,
     _extract_relationships,
@@ -100,6 +100,26 @@ def _first_missing(out: Any, columns: list[str]) -> str | None:
     return next((c for c in columns if c not in out.schema.names), None)
 
 
+def _date_column(params: dict[str, Any], table: str, column: str, role: str) -> DateColumn:
+    """The binding of one date field, from its ``<role>_format`` and ``<role>_unit`` params."""
+    format_key, unit_key = f"{role}_format", f"{role}_unit"
+    layout, unit = params.get(format_key), params.get(unit_key)
+    if layout is not None and not (isinstance(layout, str) and layout.strip()):
+        raise ValueError(f"parent_window_respected: params.{format_key} must be a strptime layout.")
+    if unit is not None and unit not in UNITS:
+        raise ValueError(
+            f"parent_window_respected: params.{unit_key} must be one of {', '.join(UNITS)}."
+        )
+    return DateColumn(
+        table=table,
+        column=column,
+        layout=layout,
+        unit=unit,
+        format_key=format_key,
+        unit_key=unit_key,
+    )
+
+
 class ParentWindowFold:
     """parent_window_respected: every child date falls within its parent's window.
 
@@ -158,9 +178,9 @@ class ParentWindowFold:
         self._child_fk_cols: list[str] = child_info.get("columns") or []
         self._budget = budget
         self._failing = CappedIndices(cap)
-        self._starts = OneFormatDates()
-        self._ends = OneFormatDates()
-        self._children = OneFormatDates()
+        self._starts = _date_column(params, self._parent_table, self._start_col, "window_start")
+        self._ends = _date_column(params, self._parent_table, self._end_col, "window_end")
+        self._children = _date_column(params, self._child_table, self._child_column, "child")
         self._windows: dict[tuple[Any, ...], tuple[int | None, int | None]] = {}
         # key -> (row_index, parsed microseconds or None, raw cell was null), in arrival order.
         self._pending: dict[tuple[Any, ...], list[tuple[int, int | None, bool]]] = {}
@@ -186,8 +206,8 @@ class ParentWindowFold:
             span, self._parent_table, [*self._parent_cols, self._start_col, self._end_col]
         )
         pk_lists = [out.column(c).to_pylist() for c in self._parent_cols]
-        starts = self._starts.parse(out.column(self._start_col).to_pylist())
-        ends = self._ends.parse(out.column(self._end_col).to_pylist())
+        starts = self._starts.parse(out.column(self._start_col))
+        ends = self._ends.parse(out.column(self._end_col))
         for i in range(out.num_rows):
             key = tuple(col[i] for col in pk_lists)
             if any(v is None for v in key):
@@ -208,12 +228,13 @@ class ParentWindowFold:
             self._child_gap = self._child_gap or gap
             return
         self._child_checked = True
-        raw = out.column(self._child_column).to_pylist()
-        dates = self._children.parse(raw)
+        cells = out.column(self._child_column)
+        dates = self._children.parse(cells)
+        raw_null = cells.is_null().to_pylist()
         for i, fk in enumerate(_child_fk_values(out, self._child_fk_cols)):
             if fk is None:
                 continue  # null FK: not this validator's concern (see no_orphan_children)
-            observation = (span.offset + i, dates[i], raw[i] is None)
+            observation = (span.offset + i, dates[i], raw_null[i])
             if self._parent_complete:
                 self._judge(observation, self._windows.get(fk))
                 continue

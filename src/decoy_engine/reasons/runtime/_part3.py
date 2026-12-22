@@ -98,6 +98,7 @@ __all__ = [
     "UNKNOWN_TRANSFORM_OP",
     "VALIDATOR_COLUMN_MISSING",
     "VALIDATOR_CONFIG_NOT_OWNED",
+    "VALIDATOR_DATE_BINDING_UNDECLARED",
     "VALIDATOR_KEY_STATE_OVER_BUDGET",
     "VALIDATOR_SESSION_UNAVAILABLE",
     "VALIDATOR_SOURCE_PAIRING_MISMATCH",
@@ -558,6 +559,10 @@ VALIDATOR_COLUMN_MISSING = _d(
     "validator_column_missing",
     "A validator needs a parent key or window column that the parent table does not have.",
     since="1.35.0",
+)
+VALIDATOR_DATE_BINDING_UNDECLARED = _d(
+    "validator_date_binding_undeclared",
+    "A validator date field is text or a number with no declared layout or unit, or has no date type.",
 )
 VALIDATOR_CONFIG_NOT_OWNED = _d(
     "validator_config_not_owned",

@@ -1,16 +1,18 @@
-"""Date parsing and column checks shared by the relationship validators.
+"""Date binding and column checks shared by the relationship validators.
 
-``OneFormatDates`` parses a date column with one format for every batch, so a column that is
-split into chunks gets the verdict it gets whole. ``require_columns`` refuses a parent table that
-lacks a key or window column.
+``DateColumn`` turns one date field of a table into integer microseconds. It binds from the
+field's own Arrow type, before any cell is read, and never guesses from a cell: a native date or
+timestamp is read as it is, text needs its declared strptime layout and a number needs its
+declared unit. ``require_columns`` refuses a parent table that lacks a key or window column.
 """
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
-from pandas.tseries.api import guess_datetime_format
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
@@ -18,18 +20,11 @@ from decoy_engine.errors import ValidatorStateError
 if TYPE_CHECKING:
     from decoy_engine.validators._types import RowSpan
 
-_UNSET: Any = object()
+_pc: Any = pc  # pc.* funcs are generated at import; the stubs miss them.
 
-# The strings pandas passes over when it looks for the first value of a column to guess a format
-# from (`pandas._libs.tslib.first_non_null` skips these and every null object). A guard test
-# compares this set with pandas itself.
-PANDAS_BLANK_STRINGS = frozenset({"", "NAT", "NaT", "nat", "NAN", "NaN", "nan"})
-
-
-def is_blank(value: Any) -> bool:
-    if isinstance(value, str):
-        return value in PANDAS_BLANK_STRINGS
-    return value is None or bool(pd.isna(value))
+# Microseconds per declared unit. "ns" divides instead, so it is handled apart.
+_UNIT_US = {"day": 86_400_000_000, "s": 1_000_000, "ms": 1_000, "us": 1}
+UNITS = (*_UNIT_US, "ns")
 
 
 def require_columns(span: RowSpan, table: str, columns: list[str]) -> None:
@@ -43,38 +38,91 @@ def require_columns(span: RowSpan, table: str, columns: list[str]) -> None:
         )
 
 
-class OneFormatDates:
-    """Parses one date column with one format for every span, to integer microseconds.
+def _is_text(arrow_type: pa.DataType) -> bool:
+    return bool(pa.types.is_string(arrow_type) or pa.types.is_large_string(arrow_type))
 
-    pandas 2 infers the format from the first value of whatever it is given that is not null or
-    a null string, so the same rows parse differently when split into chunks. This takes the
-    first such value of the column (by pandas' own rule, `is_blank`), guesses its format once
-    (`guess_datetime_format`, the guess `to_datetime` makes), and passes it as ``format`` to every
-    span, with ``format="mixed"`` when the guess is None, which is what `to_datetime` does for a
-    whole column then. Non-string values (dates, timestamps) need no format. The format stays
-    unset while every value seen so far is blank. A cell that does not parse comes back as None.
+
+def _is_number(arrow_type: pa.DataType) -> bool:
+    return bool(pa.types.is_integer(arrow_type) or pa.types.is_floating(arrow_type))
+
+
+def _is_native(arrow_type: pa.DataType) -> bool:
+    return bool(pa.types.is_date(arrow_type) or pa.types.is_timestamp(arrow_type))
+
+
+class DateColumn:
+    """One date field of one table: its declared layout and unit, applied by Arrow type.
+
+    ``format_key`` and ``unit_key`` name the validator params that declare them, so a refusal can
+    tell the user what to add. A cell that does not parse comes back as None, as does a null.
     """
 
-    def __init__(self) -> None:
-        self._format: Any = _UNSET
+    def __init__(
+        self,
+        *,
+        table: str,
+        column: str,
+        layout: str | None,
+        unit: str | None,
+        format_key: str,
+        unit_key: str,
+    ) -> None:
+        self._table = table
+        self._column = column
+        self._layout = layout
+        self._unit = unit
+        self._format_key = format_key
+        self._unit_key = unit_key
 
-    def parse(self, values: list[Any]) -> list[int | None]:
-        series = pd.Series(values, dtype=object) if not values else pd.Series(values)
-        if self._format is _UNSET:
-            first = next((v for v in values if not is_blank(v)), _UNSET)
-            if first is not _UNSET:
-                if isinstance(first, str):
-                    self._format = guess_datetime_format(first) or "mixed"
-                else:
-                    self._format = None
-        if self._format is _UNSET or self._format is None:
-            parsed = pd.to_datetime(series, errors="coerce")
-        else:
-            parsed = pd.to_datetime(series, format=self._format, errors="coerce")
-        if parsed.dtype == object:
-            parsed = pd.to_datetime(parsed, errors="coerce", utc=True)
-        index = pd.DatetimeIndex(parsed).as_unit("us")
-        return [
-            None if missing else int(value)
-            for value, missing in zip(index.asi8.tolist(), index.isna().tolist(), strict=True)
-        ]
+    def _refuse(self, what: str) -> ValidatorStateError:
+        return ValidatorStateError(
+            code=reasons.runtime.VALIDATOR_DATE_BINDING_UNDECLARED,
+            message=(
+                f"column {self._column!r} of table {self._table!r} {what}. "
+                f"Declare it in the validator params: {self._format_key} (the strptime layout "
+                f"of a text column) or {self._unit_key} (the unit of a number, one of "
+                f"{', '.join(UNITS)})."
+            ),
+        )
+
+    def parse(self, values: pa.ChunkedArray | pa.Array) -> list[int | None]:
+        """Integer microseconds per cell, bound by the Arrow type of ``values``."""
+        arrow_type = values.type
+        if pa.types.is_null(arrow_type):
+            return [None] * len(values)
+        if _is_native(arrow_type):
+            return self._native(values)
+        if _is_text(arrow_type):
+            if self._layout is None:
+                raise self._refuse("is text and has no declared layout")
+            return self._text(values, self._layout)
+        if _is_number(arrow_type):
+            if self._unit is None:
+                raise self._refuse("is a number and has no declared unit")
+            return self._number(values, self._unit)
+        raise self._refuse("has a type that is not a date, text or number")
+
+    @staticmethod
+    def _micros(values: pa.ChunkedArray | pa.Array) -> list[int | None]:
+        return list(_pc.cast(values, pa.int64()).to_pylist())
+
+    def _native(self, values: pa.ChunkedArray | pa.Array) -> list[int | None]:
+        tz = values.type.tz if pa.types.is_timestamp(values.type) else None
+        stamps = _pc.cast(values, pa.timestamp("us", tz=tz), safe=False)
+        return self._micros(stamps)
+
+    def _text(self, values: pa.ChunkedArray | pa.Array, layout: str) -> list[int | None]:
+        stamps = _pc.strptime(values, format=layout, unit="us", error_is_null=True)
+        return self._micros(stamps)
+
+    @staticmethod
+    def _number(values: pa.ChunkedArray | pa.Array, unit: str) -> list[int | None]:
+        out: list[int | None] = []
+        for cell in values.to_pylist():
+            if cell is None or (isinstance(cell, float) and not math.isfinite(cell)):
+                out.append(None)
+            elif unit == "ns":
+                out.append(int(cell) // 1_000)
+            else:
+                out.append(int(cell * _UNIT_US[unit]))
+        return out
