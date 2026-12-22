@@ -43,7 +43,7 @@ Public API
 
 from __future__ import annotations
 
-from decoy_engine.reference_tables._loader import load_table
+from decoy_engine.reference_tables._loader import load_shipped_table, load_table
 from decoy_engine.reference_tables._types import ReferenceTable
 
-__all__ = ["ReferenceTable", "load_table"]
+__all__ = ["ReferenceTable", "load_shipped_table", "load_table"]

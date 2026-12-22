@@ -51,6 +51,10 @@ _SHIPPED_VERSIONS: dict[str, str] = {t.name: t.version for t in SHIPPED_TABLES.v
 
 _CUSTOMER_PREFIX = "customer:"
 
+# A shipped file never changes within a process and a ReferenceTable is immutable, so every
+# reader (the composites, joint_mask, geo_generalize) shares one load. Customer files are not cached.
+_SHIPPED_CACHE: dict[str, ReferenceTable] = {}
+
 
 @fileaccess.entry_point
 def load_table(
@@ -91,27 +95,41 @@ def load_table(
         # Use the basename (without extension) as the logical name for version checking.
         name = path.stem
 
-    handle: FileHandle
     if path is None:
-        if name not in SHIPPED_TABLES:
-            # A rejected name may be a path or URL a caller handed in as the lookup key, so the
-            # message names nothing under any policy (X4). Membership is checked before any file
-            # access, so this is a lookup miss, never an existence oracle.
-            raise FileNotFoundError(
-                "no shipped reference table of that name. Provide a path= override or a "
-                "'customer:' reference."
-            )
-        handle = fileaccess.engine_handle(shipped_path(name))
-    else:
-        handle = fileaccess.current().open_read(
-            FileRequest(
-                FileRole.REFERENCE,
-                "read",
-                str(path),
-                fileaccess.position_key("joint_mask.reference"),
-            )
+        return load_shipped_table(name)
+    handle = fileaccess.current().open_read(
+        FileRequest(
+            FileRole.REFERENCE,
+            "read",
+            str(path),
+            fileaccess.position_key("joint_mask.reference"),
         )
+    )
+    return _read_table(handle, name)
 
+
+def load_shipped_table(name: str) -> ReferenceTable:
+    """Load a shipped table by name, once per process. It never consults the file policy.
+
+    A shipped file is engine package data read through `engine_handle`, so callers inside the
+    engine (the composites, `geo_generalize`) use this and need no policy. A name outside the
+    registry is refused without touching the filesystem.
+    """
+    if name not in SHIPPED_TABLES:
+        # A rejected name may be a path or URL a caller handed in as the lookup key, so the
+        # message names nothing under any policy (X4). Membership is checked before any file
+        # access, so this is a lookup miss, never an existence oracle.
+        raise FileNotFoundError(
+            "no shipped reference table of that name. Provide a path= override or a "
+            "'customer:' reference."
+        )
+    if name not in _SHIPPED_CACHE:
+        _SHIPPED_CACHE[name] = _read_table(fileaccess.engine_handle(shipped_path(name)), name)
+    return _SHIPPED_CACHE[name]
+
+
+def _read_table(handle: FileHandle, name: str) -> ReferenceTable:
+    """Read, validate and wrap one reference table file; always closes the handle."""
     try:
         # The route's own typed file-access errors pass unchanged under either policy.
         arrow_table = read_config(

@@ -15,10 +15,6 @@ logs/
 mappings/
 data/
 
-# The composite locality table is packaged source data, not runtime/test data;
-# re-include it past the broad data/ rule above (S8 us_localities starter).
-!src/decoy_engine/generation/composite/data/
-!src/decoy_engine/generation/composite/data/us_localities.csv
 
 # SP-06 / P5.INFRA.3: reference table Parquet files are packaged source data.
 !src/decoy_engine/reference_tables/data/
