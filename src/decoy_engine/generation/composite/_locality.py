@@ -23,6 +23,7 @@ import pandas as pd
 from decoy_engine.generation.pool import nth_allowed_slot
 from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
+from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.reference_tables import load_shipped_table
 
 _SHIPPED_TABLE = "us_zip5_city_state"
@@ -159,7 +160,7 @@ class Locality:
         if isinstance(city, str):
             rows = self.city_rows.get(city_key(city), np.empty(0, dtype=np.int64))
             found.append(rows[(rows >= scope.start) & (rows < scope.stop)])
-        if zip_code is not None and not pd.isna(zip_code):
+        if not is_null_cell(zip_code):
             found.append(self._zip_rows(scope, zip_code))
         if not found:
             return np.empty(0, dtype=np.int64)
@@ -295,7 +296,7 @@ def _memo_key(value: object) -> object:
     if isinstance(value, str):
         return value
     try:
-        if pd.isna(value):
+        if is_null_cell(value):
             return _NULL_KEY
         hash(value)
     except (TypeError, ValueError):

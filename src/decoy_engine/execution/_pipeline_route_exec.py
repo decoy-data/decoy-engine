@@ -35,6 +35,7 @@ from decoy_engine.execution._residency_warning import (
 from decoy_engine.execution._sequential import run_sequential
 from decoy_engine.execution.out_of_core import resolve_temp_disk_budget
 from decoy_engine.fileaccess import scratch_root
+from decoy_engine.plan.checks import keep_role_types
 
 if TYPE_CHECKING:
     from decoy_engine.execution._output_projection import UnconfiguredColumnPolicy
@@ -147,7 +148,9 @@ def run_sequential_route(
     """
     declared_route_guard("sequential", plan=plan, raise_on_decline=True)
     seq_result = run_sequential(
-        PandasExecutionAdapter(fpe_chunk_count=fpe_chunk_count),
+        PandasExecutionAdapter(
+            fpe_chunk_count=fpe_chunk_count, declared_text_types=keep_role_types(config)
+        ),
         plan,
         loader,
         config=config,

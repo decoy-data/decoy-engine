@@ -40,7 +40,15 @@ def test_k1_kept_state_is_delivered_with_its_value_and_type(
     assert out.schema.field("state").type == text
     assert out.column("state").to_pylist() == states
     # An ordinary passthrough of the same width still narrows to `string`.
-    plain = [{"name": "note", "dtype": "string", "strategy": "passthrough"}]
+    # An unrelated seed may carry a free-form `keep`: it keeps nothing and changes no output.
+    plain = [
+        {
+            "name": "note",
+            "dtype": "string",
+            "strategy": "passthrough",
+            "provider_config": {"keep": ["note"]},
+        }
+    ]
     noted = table.append_column("note", pa.array(["x"] * n, type=text))
     out = deliver(
         group_columns(dtype=dtype) + plain, noted, tmp_path / "plain", route=route

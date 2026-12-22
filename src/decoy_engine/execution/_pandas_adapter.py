@@ -109,8 +109,14 @@ class PandasExecutionAdapter:
     adapter_name: str = "pandas"
     adapter_version: str = pd.__version__
 
-    def __init__(self, *, fpe_chunk_count: int = 4) -> None:
+    def __init__(
+        self,
+        *,
+        fpe_chunk_count: int = 4,
+        declared_text_types: Mapping[tuple[str, str], pa.DataType] | None = None,
+    ) -> None:
         self._fpe_chunk_count = fpe_chunk_count
+        self._declared_text_types = dict(declared_text_types or {})
         self._composite_handler = CompositeHandler()
         # Per-adapter handler table so the `fpe_chunk_count` knob is live: the
         # FPE handler is reconstructed with the configured chunk count (the
@@ -251,6 +257,7 @@ class PandasExecutionAdapter:
             column_shapes=plan_column_shapes(plan),
             exact_outputs=exact,
             source_schemas={t: x.schema for t, x in sources.items()},
+            declared_text_types=self._declared_text_types,
             legacy_int_columns=legacy,
         )
 

@@ -234,11 +234,11 @@ def build_run_context(
     )
     from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-    from decoy_engine.plan.checks import check_composite_keep, check_required_strategy_settings
+    from decoy_engine.plan.checks import admit_composite_keep, check_required_strategy_settings
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    check_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
+    keep_types = admit_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(
@@ -250,7 +250,9 @@ def build_run_context(
 
     resolved_substrate = SUBSTRATE
     adapter = select_execution_adapter(
-        fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled is not False
+        fpe_chunk_count=fpe_chunk_count,
+        native_enabled=unified_slice_enabled is not False,
+        declared_text_types=keep_types,
     )
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
     require_bool("auto_chunk", auto_chunk)
@@ -291,11 +293,9 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
-    from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
+    from decoy_engine.contracts.column_shape import source_facts_of as facts_of
 
-    table_facts = facts_of_tables(sources, source_loader_schemas)
-    check_required_strategy_settings(config, sources=table_facts)
-    check_composite_keep(config, registry=registry, schemas=table_facts.schemas)
+    check_required_strategy_settings(config, sources=facts_of(sources, source_loader_schemas))
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 

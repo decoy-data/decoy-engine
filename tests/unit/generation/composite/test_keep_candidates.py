@@ -235,3 +235,43 @@ def test_the_generator_returns_no_key_for_the_kept_state(name: str, masked: set[
         _spec({"keep": ["state"]}), n, deterministic=True, frames=frames, member_sources=members
     )
     assert set(out) == masked
+
+
+@pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
+@pytest.mark.parametrize("cell", [["77001", "77002"], np.array([77001, 77002])])
+def test_a_multi_element_zip_cell_is_a_container_not_a_scalar(name: str, cell: Any) -> None:
+    """`pd.isna` of a two-element cell is two booleans and raises in a branch; the engine's own
+    null predicate treats it as a value that excludes nothing."""
+    n = 3
+    members = {
+        "city": pd.Series([None] * n, dtype=object),
+        "state": pd.Series([None] * n, dtype=object),
+        "zip": pd.Series([cell] * n, dtype=object),
+    }
+    if name == "composite_address":
+        members["street_address"] = pd.Series(["1 Main Street"] * n, dtype=object)
+        gen: Any = CompositeAddress(coherent_namespace="n", pool_size=300)
+    else:
+        gen = CompositeCityStateZip(coherent_namespace="n")
+    frames = frame_members([members[c] for c in sorted(members)])
+    out = gen.generate_bundle(
+        _spec({}), n, deterministic=True, frames=frames, member_sources=members
+    )
+    assert all(len(series) == n for series in out.values())
+
+
+@pytest.mark.parametrize("street", [["1 Main Street", "2 Oak Road"], np.array(["a", "b"])])
+def test_a_multi_element_street_cell_is_a_container_not_a_scalar(street: Any) -> None:
+    n = 3
+    members = {
+        "city": pd.Series([None] * n, dtype=object),
+        "state": pd.Series([None] * n, dtype=object),
+        "zip": pd.Series(["77001"] * n, dtype=object),
+        "street_address": pd.Series([street] * n, dtype=object),
+    }
+    gen = CompositeAddress(coherent_namespace="n", pool_size=300)
+    frames = frame_members([members[c] for c in sorted(members)])
+    out = gen.generate_bundle(
+        _spec({}), n, deterministic=True, frames=frames, member_sources=members
+    )
+    assert all(len(series) == n for series in out.values())

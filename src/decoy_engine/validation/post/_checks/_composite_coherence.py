@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from decoy_engine.generation.composite import COMPOSITES, kept_roles, locality
+from decoy_engine.generation.composite import COMPOSITES, admitted_kept_roles, locality
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome, column_values
 from decoy_engine.validation.post._types import CompositeCoherenceReport
 
@@ -41,6 +41,7 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
     groups: dict[tuple[str, str], set[str]] = {}
     kept: dict[tuple[str, str], set[str]] = {}
     for table_name, table_seed in ctx.plan.seed_envelope.per_table:
+        strategies = {name: seed.strategy for name, seed in table_seed.per_column}
         for col_name, seed in table_seed.per_column:
             provider = seed.provider
             if provider is None or not ctx.registry.has(provider):
@@ -48,12 +49,7 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
             if ctx.registry.get_capabilities(provider).backend_type == "composite":
                 groups.setdefault((table_name, provider), set()).add(col_name)
                 roles = kept.setdefault((table_name, provider), set())
-                roles |= set(kept_roles(seed.provider_config))
-        strategies = {name: seed.strategy for name, seed in table_seed.per_column}
-        for (table, _provider), asked in kept.items():
-            if table == table_name:
-                # A role is kept only when its own column is declared passthrough.
-                asked &= {r for r in asked if strategies.get(r) == "passthrough"}
+                roles |= set(admitted_kept_roles(provider, seed.provider_config, strategies))
 
     for (table_name, provider), _cols in sorted(groups.items()):
         out_table = ctx.outputs.get(table_name)

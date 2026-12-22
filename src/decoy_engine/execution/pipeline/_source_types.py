@@ -462,16 +462,17 @@ def table_from_pandas_keeping_source_types(
 
 
 def kept_columns_of(plan: Any, table: str) -> frozenset[str]:
-    """The columns of `table` that an address group keeps, from the compiled column seeds."""
-    from decoy_engine.generation.composite import kept_roles
+    """The columns of `table` that an admitted address group keeps, from the compiled seeds."""
+    from decoy_engine.generation.composite import admitted_kept_roles
 
-    return frozenset(
-        role
-        for name, seeds in plan.seed_envelope.per_table
-        if name == table
-        for _column, seed in seeds.per_column
-        for role in kept_roles(seed.provider_config)
-    )
+    kept: set[str] = set()
+    for name, seeds in plan.seed_envelope.per_table:
+        if name != table:
+            continue
+        strategies = {column: seed.strategy for column, seed in seeds.per_column}
+        for _column, seed in seeds.per_column:
+            kept.update(admitted_kept_roles(seed.provider, seed.provider_config, strategies))
+    return frozenset(kept)
 
 
 __all__ = ["empty_frame_for", "kept_columns_of", "table_from_pandas_keeping_source_types"]

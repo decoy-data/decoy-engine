@@ -25,7 +25,7 @@ from __future__ import annotations
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine.generation.composite import frame_members, kept_roles
+from decoy_engine.generation.composite import admitted_kept_roles, frame_members
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome
 
@@ -65,10 +65,12 @@ def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
         if out_table is None or src_table is None:
             continue
         audited: set[tuple[str, ...]] = set()
+        strategies = {name: seed.strategy for name, seed in table_seed.per_column}
         for col_name, seed in table_seed.per_column:
             if not seed.deterministic:
                 continue
-            group = _audited_group(col_name, seed.coherent_with, kept_roles(seed.provider_config))
+            kept = admitted_kept_roles(seed.provider, seed.provider_config, strategies)
+            group = _audited_group(col_name, seed.coherent_with, kept)
             if group in audited:
                 continue
             audited.add(group)

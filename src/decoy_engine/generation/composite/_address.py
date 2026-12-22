@@ -45,6 +45,7 @@ from decoy_engine.generation.composite._locality import (
     source_cells,
 )
 from decoy_engine.generation.pool import SlotSet, keyed_slots, raise_own_value_refusal
+from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -194,7 +195,7 @@ class CompositeAddress:
         if member_sources is None:
             return slots
         source = member_sources["street_address"]
-        at = [i for i, f in enumerate(frames) if f is not None and not pd.isna(source.iloc[i])]
+        at = [i for i, f in enumerate(frames) if f is not None and not is_null_cell(source.iloc[i])]
         if not at:
             return slots
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle

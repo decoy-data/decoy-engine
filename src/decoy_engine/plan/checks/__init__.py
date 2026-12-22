@@ -1,7 +1,11 @@
 """Plan-time checks grouped by the config they read (CODEMAP: new plan checks land here)."""
 
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
-from decoy_engine.plan.checks._composite_keep import check_composite_keep
+from decoy_engine.plan.checks._composite_keep import (
+    admit_composite_keep,
+    check_composite_keep,
+    keep_role_types,
+)
 from decoy_engine.plan.checks._computed_draw import check_computed_draws, check_pool_routing
 from decoy_engine.plan.checks._generate_columns import (
     DEFERRED,
@@ -23,6 +27,7 @@ __all__ = [
     "REQUIREMENTS_BY_STRATEGY",
     "ReadLookup",
     "StrategyRequirement",
+    "admit_composite_keep",
     "build_column_shapes",
     "check_composite_keep",
     "check_computed_draws",
@@ -33,6 +38,7 @@ __all__ = [
     "check_pool_routing",
     "check_required_strategy_settings",
     "column_shape_warnings",
+    "keep_role_types",
     "lookup_columns",
     "requirements_for",
 ]

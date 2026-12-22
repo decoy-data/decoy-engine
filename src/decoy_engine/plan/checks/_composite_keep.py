@@ -41,7 +41,7 @@ from decoy_engine.plan.column_access import (
     written_columns_by_table,
 )
 
-__all__ = ["check_composite_keep"]
+__all__ = ["admit_composite_keep", "check_composite_keep", "keep_role_types"]
 
 # The one-to-one cardinality modes a keep group does not support (K6).
 _ONE_TO_ONE_MODES = frozenset({"unique", "match_source_cardinality"})
@@ -184,38 +184,30 @@ def _check_group(
                 raise _refuse(table, member, "relationships")
 
 
-def _check_source_types(
-    table: str,
-    entries: Mapping[str, Mapping[str, Any]],
-    members: list[str],
-    schemas: Mapping[str, pa.Schema],
-) -> None:
-    """K3 at source time: each role's own declaration equals the type its source column has.
+def keep_role_types(config: Mapping[str, Any]) -> dict[tuple[str, str], pa.DataType]:
+    """(table, role) -> the Arrow type each role of a keep group declares.
 
-    The comparison is per role, so `string` city and zip beside a `large_string` kept state is
-    valid, and a table whose arrays are all wider than their declarations is refused. A table or
-    role the caller gave no schema for is judged by the node when it reads its arrays."""
-    schema = schemas.get(table)
-    if schema is None:
-        return
-    from decoy_engine.profile._csv_reader import source_refusal
-
-    for role in COMPOSITES[entries[members[0]]["provider"]].output_columns:
-        declared = declared_arrow_type(entries[role]["dtype"])
-        if role in schema.names and not schema.field(role).type.equals(declared):
-            raise source_refusal(
-                reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
-                table,
-                "has an address group member whose type differs from its declaration",
-            )
+    Run on a config `check_composite_keep` admitted, so every role of such a group has an exact
+    text declaration. The composite node compares each bound column with its own entry when it
+    reads its arrays: K3 judges the arrays the transforms produced, not the ones before them."""
+    declared: dict[tuple[str, str], pa.DataType] = {}
+    tables = config.get("tables")
+    for table in tables if isinstance(tables, list) else []:
+        if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
+            continue
+        entries = _entries(table)
+        for _group, members in _groups(entries).items():
+            if not any(_declares_keep(entries[m]) for m in members):
+                continue
+            for role in COMPOSITES[entries[members[0]]["provider"]].output_columns:
+                dtype = entries.get(role, {}).get("dtype")
+                resolved = declared_arrow_type(dtype) if isinstance(dtype, str) else None
+                if resolved is not None:
+                    declared[(table["name"], role)] = resolved
+    return declared
 
 
-def check_composite_keep(
-    config: Mapping[str, Any],
-    *,
-    registry: Any = None,
-    schemas: Mapping[str, pa.Schema] | None = None,
-) -> None:
+def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> None:
     """Refuse the first group of the config that keeps a column in a way K1 to K6 do not allow.
 
     Config-only: nothing here reads a source. `registry` is the provider registry the run builds
@@ -244,5 +236,11 @@ def check_composite_keep(
     )
     for table, entries, group, members in pending:
         _check_group(table, entries, group, members, writes, edges)
-        if schemas is not None:
-            _check_source_types(table, entries, members, schemas)
+
+
+def admit_composite_keep(
+    config: Mapping[str, Any], *, registry: Any = None
+) -> dict[tuple[str, str], pa.DataType]:
+    """`check_composite_keep`, then the declared type of each role of the groups it admitted."""
+    check_composite_keep(config, registry=registry)
+    return keep_role_types(config)
