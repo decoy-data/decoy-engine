@@ -47,7 +47,8 @@ class CompositeDescriptor:
     `output_columns` is the sorted canonical set the wiring check compares a coherent group
     against; it is empty for a composite whose outputs the config declares
     (`variable_output`). `optional_columns` are extra slots a caller may request; the wiring check
-    never counts them, so masking is unchanged by their existence.
+    never counts them, so masking is unchanged by their existence. `keep_roles` are the roles a
+    group may keep from its source (`keep` in the column config); empty means none.
     """
 
     name: str
@@ -55,6 +56,7 @@ class CompositeDescriptor:
     output_columns: tuple[str, ...]
     optional_columns: tuple[str, ...] = ()
     variable_output: bool = False
+    keep_roles: tuple[str, ...] = ()
 
 
 def _name_email(
@@ -115,6 +117,7 @@ COMPOSITES: Mapping[str, CompositeDescriptor] = {
             "composite_city_state_zip",
             _city_state_zip,
             _canonical(CompositeCityStateZip.output_columns),
+            keep_roles=("state",),
         ),
         CompositeDescriptor("composite_custom", _custom, output_columns=(), variable_output=True),
         CompositeDescriptor(
@@ -124,7 +127,10 @@ COMPOSITES: Mapping[str, CompositeDescriptor] = {
             optional_columns=_canonical(CompositePerson.optional_columns),
         ),
         CompositeDescriptor(
-            "composite_address", _address, _canonical(CompositeAddress.output_columns)
+            "composite_address",
+            _address,
+            _canonical(CompositeAddress.output_columns),
+            keep_roles=("state",),
         ),
         CompositeDescriptor(
             "composite_provider", _provider, _canonical(CompositeProvider.output_columns)
