@@ -295,14 +295,16 @@ def _run_file_job(tmp_path: Path, columns: list[dict[str, Any]], fmt: str) -> pa
 
     raw = raw_config(columns, tmp_path)
     raw["sources"][TABLE] = {"type": "file", "format": fmt, "path": str(tmp_path / f"t.{fmt}")}
-    run_pipeline(
+    if fmt == "csv":
+        raw["sources"][TABLE]["has_header"] = True
+    result = run_pipeline(
         PipelineConfig.model_validate(raw).model_dump(),
         engine_version="geo-keep",
         key_provider=THROWAWAY_KEY_PROVIDER,
         execution_mode="full_frame",
         post_validation=False,
     )
-    return pq.read_table(tmp_path / "t.out.parquet")
+    return result.outputs[TABLE]
 
 
 def test_k3_a_parquet_large_string_file_under_a_string_declaration_draws(tmp_path: Path) -> None:
