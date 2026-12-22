@@ -144,8 +144,9 @@ class TestSelector:
         assert _selected(pa.array([[1.5, None]], pa.list_(pa.float64()))) == []
         assert _selected(pa.array([["a", None]], pa.list_(pa.string()))) == []
 
-    def test_an_integer_leaf_with_no_list_above_is_not_selected(self) -> None:
-        assert _selected(pa.array([{"a": 1}, {"a": None}])) == []
+    def test_a_struct_integer_leaf_with_a_null_is_selected(self) -> None:
+        assert _selected(pa.array([{"a": BIG}, {"a": None}])) == ["c"]
+        assert _selected(pa.array([{"a": 1}, {"a": 2}])) == []
 
     def test_a_scalar_integer_column_is_not_selected(self) -> None:
         assert _selected(pa.array([1, None], pa.int64())) == []

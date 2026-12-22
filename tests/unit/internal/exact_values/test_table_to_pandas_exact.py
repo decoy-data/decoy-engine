@@ -412,3 +412,111 @@ def test_the_converted_table_carries_no_index_descriptor(
     (blob,) = seen
     assert blob["index_columns"] == []
     assert [c["field_name"] for c in blob["columns"]] == ["x"]
+
+
+@READERS
+def test_a_struct_integer_beside_a_null_stays_exact(read: Reader) -> None:
+    column = pa.array([{"id": BIG}, {"id": None}], pa.struct([("id", pa.int64())]))
+    frame = read(pa.table({"s": column}))
+    assert frame["s"].iloc[0]["id"] == BIG and frame["s"].iloc[1]["id"] is None
+
+
+@READERS
+def test_a_stale_string_descriptor_over_a_physical_integer_keeps_the_digits(read: Reader) -> None:
+    donor = pa.Table.from_pandas(
+        pd.DataFrame({"x": pd.array(["a", None], dtype="string")}), preserve_index=False
+    )
+    table = pa.table({"x": _ints(BIG, None)}).replace_schema_metadata(donor.schema.metadata)
+    frame = read(table)
+    assert frame["x"].iloc[0] == BIG and pd.isna(frame["x"].iloc[1])
+
+
+@READERS
+def test_a_column_appended_without_a_descriptor_is_read(read: Reader) -> None:
+    table = _stored({"x": _ints(1, 2)}, pd.Index([5, 6], name="row_id"))
+    table = table.append_column("extra", _ints(BIG, None))
+    frame = read(table)
+    assert list(frame.columns) == ["x", "extra"]
+    assert frame["extra"].iloc[0] == BIG and pd.isna(frame["extra"].iloc[1])
+
+
+@READERS
+def test_two_fields_named_like_the_stored_index_are_refused(read: Reader) -> None:
+    base = _stored({"x": _ints(1, 2)}, pd.Index([5, 6], name="row_id"))
+    doubled = pa.Table.from_arrays(
+        [base["x"], base["row_id"], base["row_id"]],
+        names=["x", "row_id", "row_id"],
+        metadata=base.schema.metadata,
+    )
+    _refused(read, doubled)
+
+
+@READERS
+def test_a_nested_reread_refusal_names_the_physical_column(
+    read: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(array: Any, *, on_unrepresentable: Callable[[str], Any], **kw: Any) -> Any:
+        on_unrepresentable(kw["name"])
+
+    monkeypatch.setattr(pandas_compat, "arrow_to_series", failing)
+    table = pa.table({"nest": pa.array([[BIG, None]], pa.list_(pa.int64()))})
+    exc = _refused(read, table)
+    assert exc.column == "nest" and str(BIG) not in str(exc)
+
+
+def _installed(kind: pa.DataType) -> pa.Array | None:
+    """Physical Arrow values with a valid edge value and a null, built directly."""
+    if pa.types.is_integer(kind):
+        top = int(2 ** (kind.bit_width - (0 if pa.types.is_unsigned_integer(kind) else 1)) - 1)
+        return pa.array([top, None, 0], kind)
+    if pa.types.is_floating(kind):
+        return pa.array([float("nan"), 4.0, None], kind)
+    if pa.types.is_boolean(kind):
+        return pa.array([True, None, False])
+    if pa.types.is_string(kind) or pa.types.is_large_string(kind):
+        return pa.array(["a", None, ""], kind)
+    if pa.types.is_timestamp(kind) or pa.types.is_duration(kind):
+        return pa.array([-(2**63), 0, None], pa.int64()).cast(kind)
+    if pa.types.is_date32(kind):
+        return pa.array([0, None, 1], pa.int32()).cast(kind)
+    return None
+
+
+_KINDS = [
+    pa.int8(), pa.int16(), pa.int32(), pa.int64(),
+    pa.uint8(), pa.uint16(), pa.uint32(), pa.uint64(),
+    pa.float32(), pa.float64(), pa.bool_(), pa.string(), pa.large_string(),
+    pa.timestamp("ns"), pa.timestamp("us"), pa.timestamp("ns", "UTC"),
+    pa.duration("ns"), pa.date32(),
+]  # fmt: skip
+
+
+@READERS
+def test_every_registry_pair_reads_as_a_plain_read_does(read: Reader) -> None:
+    """E-AT21: each registry descriptor over physical values, after a stored index."""
+    from decoy_engine._pandas_meta import column_metadata, pairs_for
+
+    checked = 0
+    for kind in _KINDS:
+        values = _installed(kind)
+        assert values is not None, kind
+        for pandas_type, numpy_type in pairs_for(kind):
+            entry = {
+                "name": "v", "field_name": "v", "pandas_type": pandas_type,
+                "numpy_type": numpy_type, "metadata": column_metadata(kind),
+            }  # fmt: skip
+            base = _stored({"v": values}, pd.Index([5, 6, 7], name="row_id"))
+            table = _footer(base, lambda b, e=entry: b["columns"].__setitem__(0, e))
+            try:
+                oracle = table.to_pandas().reset_index(drop=True)
+            except Exception:  # a pair this pyarrow cannot read is not a read to compare
+                continue
+            oracle = oracle.rename_axis(None, axis=1)
+            frame = read(table)
+            checked += 1
+            plain_int = pa.types.is_integer(kind) and numpy_type == str(kind)
+            if plain_int:
+                assert frame["v"].tolist() == values.to_pylist(), (kind, numpy_type)
+            else:
+                pd.testing.assert_frame_equal(frame, oracle, check_column_type=False)
+    assert checked > 40
