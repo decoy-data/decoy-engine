@@ -32,6 +32,7 @@ from decoy_engine.safe_output._file_metadata import (
     attach_output_metadata,
     output_schema,
     output_table,
+    read_projection,
     sanitized_schema_metadata,
 )
 from decoy_engine.safe_output._log_filter import SafeRecordFilter
@@ -56,6 +57,7 @@ __all__ = [
     "attach_output_metadata",
     "output_schema",
     "output_table",
+    "read_projection",
     "register_mint_callers",
     "render_failure",
     "safe_error_label",

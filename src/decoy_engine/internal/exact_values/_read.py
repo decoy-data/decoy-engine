@@ -23,8 +23,8 @@ from decoy_engine._pandas_meta import (
     parse_source_meta,
     present_fields_meta,
 )
-from decoy_engine.internal.arrow_meta_prep import _label_free_meta, _projected_meta
-from decoy_engine.safe_output import attach_output_metadata
+from decoy_engine.internal.arrow_meta_prep import descriptors_usable
+from decoy_engine.safe_output import read_projection
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -50,6 +50,10 @@ def _data_table(
         return table, list(names)
     schema = present_fields_meta(table.schema)
     blob = _checked_blob(schema, refuse)
+    # The shape of every descriptor is judged before any early return, so a table with only an
+    # index field, or with no field, is held to the same rule as one with data.
+    if not descriptors_usable(blob):
+        refuse(None)
     columns = blob["columns"]
     bound = [c.get("field_name") for c in columns]
     if not names:  # every descriptor was projected away; the row count is the whole table
@@ -62,19 +66,12 @@ def _data_table(
     kept = [n for n in names if n not in owned]
     if not kept:
         return table, []
-    # The conversion's own function judges usability of the stored footer: one it would drop
-    # converts as plain Arrow and silently changes dtypes.
-    if b"pandas" not in (_label_free_meta(_projected_meta(table)).schema.metadata or {}):
-        refuse(None)
     labels = _labels(schema, kept, refuse)
     if len(set(labels)) != len(labels):
         refuse(None)
-    # Source metadata reaches the kept schema only through the one carrier. It rebuilds the
-    # descriptors from the kept fields' Arrow types, which drops the index descriptors.
-    target = attach_output_metadata(
-        pa.schema([table.schema.field(n) for n in kept]), schema.metadata, carried=kept
-    )
-    result = table.select(kept).cast(target)
+    # The footer of the kept fields comes from the carrier's one read entry, from the descriptors
+    # judged above; it never re-parses them.
+    result = table.select(kept).cast(read_projection(table.schema, blob, kept, refuse))
     return result, labels
 
 

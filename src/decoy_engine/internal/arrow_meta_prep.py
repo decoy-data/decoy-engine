@@ -43,6 +43,17 @@ def _is_column_entry(entry: object) -> bool:
     )
 
 
+def descriptors_usable(blob: dict[str, Any]) -> bool:
+    """True when every `columns` entry, index descriptors included, carries the two type keys
+    pyarrow reads, and `columns` and `index_columns` are lists. The one shape rule of the read."""
+    columns, index = blob.get("columns"), blob.get("index_columns")
+    return (
+        isinstance(columns, list)
+        and isinstance(index, list)
+        and all(_is_column_entry(c) for c in columns)
+    )
+
+
 def _drop_pandas_meta(table: pa.Table) -> pa.Table:
     """`table` converted as plain Arrow: the pandas blob is not a usable descriptor."""
     kept = {k: v for k, v in (table.schema.metadata or {}).items() if k != b"pandas"}
@@ -62,15 +73,9 @@ def _label_free_meta(table: pa.Table) -> pa.Table:
     if table.num_columns == 0:
         return table
     blob = decode_pandas_blob(table.schema)
-    columns = blob.get("columns") if isinstance(blob, dict) else None
-    index = blob.get("index_columns") if isinstance(blob, dict) else None
-    if (
-        not isinstance(blob, dict)
-        or not isinstance(columns, list)
-        or not isinstance(index, list)
-        or not all(_is_column_entry(c) for c in columns)
-    ):
+    if not isinstance(blob, dict) or not descriptors_usable(blob):
         return _drop_pandas_meta(table)
+    columns, index = blob["columns"], blob["index_columns"]
     plain = [
         {**c, "name": c["field_name"]}
         if isinstance(c, dict)

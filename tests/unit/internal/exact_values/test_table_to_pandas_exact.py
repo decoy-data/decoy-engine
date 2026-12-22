@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 import pandas as pd
 import pyarrow as pa
@@ -22,6 +22,7 @@ from decoy_engine import (
 )
 from decoy_engine._pandas_meta import WIDENED_ATTR
 from decoy_engine.internal import pandas_compat
+from decoy_engine.safe_output import read_projection
 
 BIG = 2**53 + 1
 CODE = reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
@@ -326,6 +327,78 @@ def test_a_bad_entry_for_a_dropped_index_field_is_refused(read: Reader) -> None:
     _refused(read, only_index)
     # No field is left, so the descriptors are all that is read: an unreadable one is still refused.
     _refused(read, _footer(stored.select([]), lambda b: b["columns"][0].pop("name")))
+
+
+def _bad_index_type(blob: dict[str, Any]) -> None:
+    """The stored index descriptor names no usable `numpy_type`."""
+    for entry in blob["columns"]:
+        if entry["field_name"] == "sentinel_id":
+            entry["numpy_type"] = []
+
+
+@READERS
+@pytest.mark.parametrize("shape", [["x", "sentinel_id"], ["sentinel_id"], []])
+def test_a_malformed_index_descriptor_is_refused_in_every_shape(
+    read: Reader, shape: list[str]
+) -> None:
+    """Data and index, the index alone, and no field at all: one rule for the footer shape."""
+    stored = _stored({"x": _ints(BIG, None)}, pd.Index([1, 2], name="sentinel_id"))
+    _refused(read, _footer(stored.select(shape), _bad_index_type))
+
+
+@READERS
+def test_a_valid_zero_field_footer_keeps_its_row_count(read: Reader) -> None:
+    stored = _stored({"x": _ints(BIG, None)}, pd.Index([1, 2], name="sentinel_id"))
+    frame = read(stored.select([]))
+    assert len(frame) == 2 and list(frame.columns) == []
+
+
+@READERS
+def test_a_footer_extension_dtype_outside_the_registry_is_kept(read: Reader) -> None:
+    """`binary[pyarrow]` is a descriptor the footer states and no registry pair offers."""
+    frame = pd.DataFrame(
+        {"b": pd.array([b"ab", None, b"c"], dtype=pd.ArrowDtype(pa.binary()))},
+        index=pd.Index([4, 5, 6], name="sentinel_id"),
+    )
+    table = pa.Table.from_pandas(frame)
+    expected = table.to_pandas().reset_index(drop=True)
+    assert expected["b"].dtype == pd.ArrowDtype(pa.binary())
+    pd.testing.assert_frame_equal(read(table), expected)
+
+
+@READERS
+def test_a_non_finite_number_in_an_unrelated_footer_key_keeps_the_dtypes(read: Reader) -> None:
+    frame = pd.DataFrame(
+        {"flag": pd.array([True, None, False], dtype="boolean")},
+        index=pd.Index([4, 5, 6], name="sentinel_id"),
+    )
+    table = _footer(
+        pa.Table.from_pandas(frame),
+        lambda b: b.update(attributes={"note": float("nan")}),
+    )
+    expected = table.to_pandas().reset_index(drop=True)
+    assert str(expected["flag"].dtype) == "boolean"
+    pd.testing.assert_frame_equal(read(table), expected)
+
+
+class _RefusedError(Exception):
+    pass
+
+
+def _raise(_column: str | None) -> NoReturn:
+    raise _RefusedError
+
+
+def test_the_read_projection_refuses_what_it_cannot_build_and_never_returns_empty() -> None:
+    schema = pa.schema([pa.field("x", pa.int64()), pa.field("i", pa.int64())])
+    entry = {"name": "x", "field_name": "x", "pandas_type": "int64", "numpy_type": "Int64"}
+    blob = {"columns": [entry], "index_columns": ["i"], "attributes": {"k": float("nan")}}
+    out = read_projection(schema, blob, ["x"], _raise)
+    footer = json.loads(out.metadata[b"pandas"])
+    assert out.names == ["x"] and footer["index_columns"] == [] and footer["columns"] == [entry]
+    for broken in ({"index_columns": []}, {"columns": [{"name": "x"}], "index_columns": []}):
+        with pytest.raises(_RefusedError):
+            read_projection(schema, broken, ["x"], _raise)
 
 
 @READERS
