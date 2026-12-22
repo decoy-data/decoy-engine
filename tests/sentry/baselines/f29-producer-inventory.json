@@ -2099,9 +2099,6 @@
   "generation/pool/_pool_adapter.py::PoolAdapter.generate::kw::'deterministic_requires_source_value'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },
-  "generation/pool/_sampler.py::PoolSampler._deterministic::kw::'source_length_mismatch'": {
-   "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
-  },
   "generation/pool/_sampler.py::PoolSampler._match_source_cardinality::kw::'cardinality_target_exceeds_pool'": {
    "reason": "initial X0a inventory of tests/fixtures/f29/producer-inventory.json; existing entry, reviewed by its own sentry"
   },

@@ -45,7 +45,7 @@ approved_growth = [
   { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
-  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::keyed_slots::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed._draw::mask_key", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the pooled reuse and set-mode index draw handed to keyed_slots; sample_keyed already wipes mask_key" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
   { key = "decoy_engine/signed_evidence/_trust.py::TrustPolicy.lookup::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read in pre-existing main code (F33 signed-evidence verifier, not S2) that the census missed" },
   { key = "decoy_engine/validation/post/_checks/_cardinality.py::mode_verdict::source_keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: S2 cardinality check takes source keys" },
