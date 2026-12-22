@@ -383,7 +383,7 @@ def test_real_dispatch_isolates_pool_warning_from_a_prior_invocation() -> None:
     # A prior invocation already left an unrelated warning here: sized to
     # clear the new cache's own 25% dominate threshold (0.75x measured_bytes)
     # with margin, while staying well under its 3x capacity.
-    prior_size = int(measured_bytes * 0.75 / 8) + 100
+    prior_size = int(measured_bytes * 0.9 * 100 / _prepared_charge(100))
     cache.put(_pool("prior_provider", size=prior_size, seed=b"priorseed"))
     assert len(cache.warnings()) == 1
 

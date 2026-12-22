@@ -202,9 +202,13 @@ def test_pool_cache_evicts_at_byte_bound_under_many_distinct_identities() -> Non
     `RouteDiagnostics` stays isolated from every other invocation's warnings
     even under this eviction churn (Task 3.4's dual contract in one drive)."""
     pool_size = 500
-    max_bytes = 40_000  # fits a handful of ~500-value pools, not all 30
-    cache = PoolCache(max_bytes=max_bytes)
     source = _high_cardinality_source(2_000, 500)
+    # Size the budget from what the cache charges for one pool (own-value index included): four
+    # pools fit, not all 30.
+    measuring_cache = PoolCache()
+    _run(_faker_config(pool_size=pool_size, namespace="adv_ns_probe"), source, 500, measuring_cache)
+    max_bytes = measuring_cache.stats().bytes_used * 4
+    cache = PoolCache(max_bytes=max_bytes)
 
     per_invocation_warning_counts = []
     for i in range(30):
