@@ -41,12 +41,11 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.config import generate_columns_of, generated_arrow_type, reference_root
 from decoy_engine.generation._numeric_derived import derived_uses_as_numbers
 from decoy_engine.generation.kinds import output_arrow_type
 from decoy_engine.generation.pool import INT64_MAX, INT64_MIN
-from decoy_engine.internal.pandas_compat import table_to_pandas_exact_ints
+from decoy_engine.internal.exact_values import table_to_pandas_exact
 from decoy_engine.providers_v2 import FAKER_DRAW_CONTRACTS
 
 # Stock Faker providers with a bounded integer result; kwarg names and defaults per provider.
@@ -410,11 +409,7 @@ def restore_declared(
 def generated_table_to_pandas(table: pa.Table) -> Any:
     """Convert a generated table to pandas without widening nullable ints to float64.
 
-    ``Table.to_pandas()`` turns an int64 column that holds any null into float64, which prints
-    ``1.0`` where the cell text was ``1``. Every integer column goes through pandas' nullable
-    integer dtypes instead, so the text written from the frame matches the generated values.
+    The frozen name of `table_to_pandas_exact`: ``Table.to_pandas()`` turns an int64 column that
+    holds any null into float64, which prints ``1.0`` where the cell text was ``1``.
     """
-    ints = {f.name for f in table.schema if pa.types.is_integer(f.type)}
-    return table_to_pandas_exact_ints(
-        table, ints, on_unrepresentable=source_column_unrepresentable()
-    )
+    return table_to_pandas_exact(table)

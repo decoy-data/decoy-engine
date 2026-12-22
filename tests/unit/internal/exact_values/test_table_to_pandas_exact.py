@@ -283,7 +283,7 @@ _BAD_FOOTERS: dict[str, Callable[[dict[str, Any]], None]] = {
     "index_columns_missing": lambda b: b.pop("index_columns"),
     "empty_numpy_type": lambda b: b["columns"][0].update(numpy_type=[]),
     "unbound_descriptor": lambda b: b["columns"][0].pop("field_name"),
-    "foreign_index_member": lambda b: b.update(index_columns=["nowhere"]),
+    "unparsable_index_member": lambda b: b.update(index_columns=[5]),
 }
 
 

@@ -255,6 +255,11 @@ def source_column_unrepresentable(table: str | None = None) -> Callable[[str | N
     return raise_coded
 
 
+def source_column_fallback() -> ExecutionError:
+    """The refusal of a public read that failed with no single column to name."""
+    return _unrepresentable_refusal(reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE, None, None)
+
+
 def full_frame_unrepresentable(table: str | None, note: str) -> Callable[[str | None], NoReturn]:
     """The callback of the pandas execution routes, which convert every source column."""
 
