@@ -12,6 +12,7 @@ from decoy_engine.config import DeriveOp, LimitOp, SortOp
 from decoy_engine.execution import _transforms, _transforms_table
 from decoy_engine.execution._guards import refuse_duplicate_field_names
 from decoy_engine.execution._transforms import TransformError
+from decoy_engine.internal import arrow_widening
 from tests.unit.execution._transform_testkit import single_table_config
 
 _MARK = "F31MARKER-https://u:F31PASSWORD@example.invalid/x"
@@ -77,7 +78,7 @@ def test_the_frame_conversion_entries_refuse_a_foreign_failure(monkeypatch):
         _transforms_table.to_transform_frame(_table())
     assert exc.value.code == reasons.runtime.TRANSFORM_FAILED
     _clean(exc.value)
-    monkeypatch.setattr(_transforms_table, "stored_index_fields", _boom)
+    monkeypatch.setattr(arrow_widening, "stored_index_fields", _boom)
     with pytest.raises(TransformError):
         _transforms_table.null_bearing_int_columns(_table())
 

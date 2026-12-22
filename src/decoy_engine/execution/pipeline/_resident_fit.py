@@ -433,7 +433,9 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
     `input_proven=False`. A caller table's reread is charged where the conversion shape is proven.
     Its static estimate comes from the profile and stays exact, so it is still a complete table. A
     lazy table is priced from its footer with no reread term: nothing is read."""
-    # The full-frame adapter rereads exactly `lossless.for_table`, so that is what is priced.
+    # The full-frame adapter rereads `lossless.for_table` plus every null-bearing integer.
+    from decoy_engine.execution._fk_keys import exact_read_columns
+
     lossless = ctx_lossless(ctx)
     specs: list[TableBytesSpec] = []
     complete = True
@@ -441,7 +443,9 @@ def _priced_tables(ctx: PipelineRunContext, names: tuple[str, ...]) -> _PricedTa
         source = ctx.caller_sources.get(name)
         proven = conversion_shape_proven(ctx, name)
         if isinstance(source, pa.Table):
-            selected = lossless.for_table(name, source) if proven else ()
+            selected = (
+                exact_read_columns(source, lossless.for_table(name, source)) if proven else ()
+            )
             specs.append(caller_table_spec(source, exact_ints=selected))
         elif isinstance(source, LazySource):
             footer = footer_or_none(source)

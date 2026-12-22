@@ -261,13 +261,18 @@ def test_a4_a_bound_at_or_under_the_ceiling_runs_and_returns_what_main_does(
 
 
 def test_a4_opaque_pandas_metadata_is_priced_without_a_pandas_conversion() -> None:
+    from decoy_engine import reasons
+    from decoy_engine.execution._errors import ExecutionError
     from decoy_engine.execution._isolated_commit import _priced
-    from decoy_engine.execution._transforms import TransformError
     from decoy_engine.execution._transforms_table import null_bearing_int_columns
 
     table = pa.table({"s": ["a", "b"]}).replace_schema_metadata({"pandas": "{not json"})
-    with pytest.raises(TransformError):  # non-vacuity: the unstripped schema cannot be parsed
+    # Non-vacuity: the unstripped schema is refused by the checked accessor with a fixed engine
+    # error (the refusal boundary passes it through), and no footer text rides along.
+    with pytest.raises(ExecutionError) as refused:
         null_bearing_int_columns(table)
+    assert refused.value.code == reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE
+    assert "not json" not in str(refused.value)
     priced = _priced(table)
     plain = resident_spec(pa.table({"s": ["a", "b"]}), charge_pandas=False)
     assert priced.resident_input_bytes == plain.resident_input_bytes
