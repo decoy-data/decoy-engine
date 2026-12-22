@@ -226,7 +226,7 @@ class CompositeAddress:
         frames: Sequence[bytes | None] | None = None,
         member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if not member_inputs_complete(frames, member_sources, count) or (
+        if not member_inputs_complete(frames, member_sources, count, kept_roles(spec.extra)) or (
             deterministic and ((source is None) == (frames is None) or spec.seed is None)
         ):
             raise CompositeError(

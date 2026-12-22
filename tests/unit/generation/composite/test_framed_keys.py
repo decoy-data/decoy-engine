@@ -406,3 +406,26 @@ def test_frames_without_member_sources_are_refused_before_any_draw(
             _spec(), 1, frames=[b"k"], deterministic=deterministic, member_sources=partial
         )
     assert exc.value.code == "deterministic_requires_source_and_seed"
+
+
+@pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
+def test_a_kept_state_without_its_typed_source_is_refused_missing_kept_state(name: str) -> None:
+    """A kept role with no typed source would be read as null, and the draw could leave the
+    state. The refusal comes before any draw and names no value."""
+    gen = _generator(name)
+    spec = ProviderSpec(
+        locale=None, deterministic=True, namespace=NS, seed=SEED, extra={"keep": ["state"]}
+    )
+    frame = CANARY.encode()
+    member_sources = {"city": pd.Series(["Austin"], dtype=object)}
+    for deterministic in (True, False):
+        with pytest.raises(CompositeError) as exc:
+            gen.generate_bundle(
+                spec,
+                1,
+                frames=[frame],
+                deterministic=deterministic,
+                member_sources=member_sources,
+            )
+        assert exc.value.code == "deterministic_requires_source_and_seed"
+        _assert_value_free(exc.value)

@@ -59,13 +59,19 @@ def member_inputs_complete(
     frames: Sequence[bytes | None] | None,
     member_sources: Mapping[str, pd.Series] | None,
     count: int,
+    kept: Sequence[str] = (),
 ) -> bool:
     """Whether a framed call carries its typed member inputs: one value per row for each source.
 
     A keyed draw that excludes the row's own city, zip or street reads the typed source of each
     declared role it is given, never the opaque frame bytes, and leaves out nothing for a role it
-    is not given. A call with `frames` and no sources cannot draw; a call with `source` (one
-    scalar column) has no frames and is not asked."""
+    is not given. A role in `kept` must be given: an absent one would read as null and the draw
+    could leave the kept value. A call with `frames` and no sources cannot draw; a call with
+    `source` (one scalar column) has no frames and is not asked."""
     if frames is None:
         return True
-    return member_sources is not None and all(len(s) == count for s in member_sources.values())
+    return (
+        member_sources is not None
+        and all(role in member_sources for role in kept)
+        and all(len(s) == count for s in member_sources.values())
+    )
