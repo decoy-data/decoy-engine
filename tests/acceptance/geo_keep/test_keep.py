@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.generation.composite import locality
@@ -201,7 +202,9 @@ def test_k1_default_csv_delivers_tx_and_reads_na_as_null(tmp_path: Path) -> None
         key_provider=THROWAWAY_KEY_PROVIDER,
         execution_mode="full_frame",
     )
-    assert [r["state"] for r in rows(result)] == ["TX", None]
+    assert result.outputs == {}  # a file target is written, not returned
+    written = pq.read_table(tmp_path / "t.out.parquet").to_pylist()
+    assert [r["state"] for r in sorted(written, key=lambda r: r["rid"])] == ["TX", None]
 
 
 def test_k3_a_changed_global_seed_gives_the_same_tuples(tmp_path: Path) -> None:
@@ -214,8 +217,6 @@ def test_k3_a_changed_global_seed_gives_the_same_tuples(tmp_path: Path) -> None:
 
 
 def test_k3_two_tables_give_the_same_output_for_the_same_tuple(tmp_path: Path) -> None:
-    import pyarrow.parquet as pq
-
     from decoy_engine.config import PipelineConfig
     from decoy_engine.execution import run_pipeline
     from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
