@@ -293,9 +293,9 @@ def build_run_context(
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
     from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
 
-    facts = facts_of_tables(sources, source_loader_schemas)
-    check_required_strategy_settings(config, sources=facts)
-    check_composite_keep(config, registry=registry, schemas=facts.schemas)
+    table_facts = facts_of_tables(sources, source_loader_schemas)
+    check_required_strategy_settings(config, sources=table_facts)
+    check_composite_keep(config, registry=registry, schemas=table_facts.schemas)
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 
