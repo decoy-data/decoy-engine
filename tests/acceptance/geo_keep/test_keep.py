@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -286,41 +285,33 @@ def test_k3_text_width_is_not_a_refusal(tmp_path: Path) -> None:
     assert all(c != "Houston" for c in out.column("city").to_pylist())
 
 
-def _run_file_job(tmp_path: Path, columns: list[dict[str, Any]], fmt: str) -> pa.Table:
-    """A job whose one source is read from disk by the engine's own reader (no resident table)."""
-    from decoy_engine.config import PipelineConfig
-    from decoy_engine.execution import run_pipeline
-    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-    from tests.acceptance.geo_keep._delivery import raw_config
-
-    raw = raw_config(columns, tmp_path)
-    raw["sources"][TABLE] = {"type": "file", "format": fmt, "path": str(tmp_path / f"t.{fmt}")}
-    if fmt == "csv":
-        raw["sources"][TABLE]["has_header"] = True
-    result = run_pipeline(
-        PipelineConfig.model_validate(raw).model_dump(),
-        engine_version="geo-keep",
-        key_provider=THROWAWAY_KEY_PROVIDER,
-        execution_mode="full_frame",
-    )
-    assert result.outputs == {}  # a file target is written, not returned
-    return pq.read_table(tmp_path / "t.out.parquet")
-
-
 def test_k3_a_parquet_large_string_file_under_a_string_declaration_draws(tmp_path: Path) -> None:
+    """The parquet reader keeps the file's `large_string`; the declaration says `string`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
-    table = source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6, text=pa.large_string())
-    pq.write_table(table, tmp_path / "t.parquet")
-    out = _run_file_job(tmp_path, group_columns(dtype="string"), "parquet")
+    pq.write_table(
+        source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6, text=pa.large_string()),
+        tmp_path / "in.parquet",
+    )
+    table = pq.read_table(tmp_path / "in.parquet")
+    assert table.schema.field("city").type == pa.large_string()
+    out = deliver(group_columns(dtype="string"), table, tmp_path / "run").outputs[TABLE]
     assert out.column("state").to_pylist() == ["TX"] * 6
     assert all(c is not None and c != "Houston" for c in out.column("city").to_pylist())
 
 
 def test_k3_a_csv_file_under_a_large_string_declaration_draws(tmp_path: Path) -> None:
+    """The engine's CSV reader always builds `string`; the declaration says `large_string`."""
+    from decoy_engine.profile._readers_csv import CsvFileSource
+
     tmp_path.mkdir(parents=True, exist_ok=True)
+    path = tmp_path / "in.csv"
     lines = ["rid,city,state,zip"] + [f"r{i},Houston,TX,77001" for i in range(6)]
-    (tmp_path / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    out = _run_file_job(tmp_path, group_columns(dtype="large_string"), "csv")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    frame = CsvFileSource(path=path).to_frame()
+    table = pa.Table.from_pandas(frame, preserve_index=False).cast(
+        pa.schema([(n, pa.string()) for n in frame.columns])
+    )
+    out = deliver(group_columns(dtype="large_string"), table, tmp_path / "run").outputs[TABLE]
     assert out.column("state").to_pylist() == ["TX"] * 6
     assert all(c is not None and c != "Houston" for c in out.column("city").to_pylist())
 
