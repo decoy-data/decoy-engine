@@ -278,7 +278,8 @@ def table_from_pandas_keeping_source_types(
     legacy_columns: Collection[str] = (),
     vacated_columns: Collection[str] = (),
     vacated_nodes: Iterable[Any] = (),
-    kept_columns: Collection[str] = (),
+    plan: Any = None,
+    table: str | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -316,11 +317,12 @@ def table_from_pandas_keeping_source_types(
     when every cell is missing, by `repair_all_missing_types`); every other all-missing column
     stays null, as it always did.
 
-    `kept_columns` are the roles an address group keeps (`kept_columns_of`). Each is delivered as
-    the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
+    `plan` and `table` name the table whose address groups keep a role (`kept_columns_of`). Each
+    kept role is delivered as the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
     carried text and never touches them."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
+    kept_columns = kept_columns_of(plan, table) if plan is not None and table is not None else ()
     if vacated_columns:
         untouched = [c for c in untouched if c not in vacated_columns]
     # A kept type for a column the frame no longer holds is dropped, as a proof for one is.

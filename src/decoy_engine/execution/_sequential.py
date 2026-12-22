@@ -171,10 +171,7 @@ from decoy_engine.execution._transactional_sink import (
     _CallableSinkAdapter,
 )
 from decoy_engine.execution._transforms_gate import surviving_derived_targets
-from decoy_engine.execution.pipeline._source_types import (
-    kept_columns_of,
-    table_from_pandas_keeping_source_types,
-)
+from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.pipeline._validation_point import judge_table, judge_then_seal
 from decoy_engine.execution.pipeline.post_scan import note_quarantined, publish_after_gate
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
@@ -520,7 +517,8 @@ def run_sequential(
                         legacy_columns=ctx.legacy_int_columns.get(table, ()),
                         vacated_columns=exact.failed_cells.vacated[table],
                         vacated_nodes=nodes_by_table.get(table, ()),
-                        kept_columns=kept_columns_of(plan, table),
+                        plan=plan,
+                        table=table,
                     ),
                     faker_pin,
                 )

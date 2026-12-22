@@ -44,15 +44,19 @@ from decoy_engine.providers_v2._adapter import ProviderSpec
 
 
 def _member_order(
-    node: WorkNode, bundle_columns: Sequence[str], descriptor: CompositeDescriptor
+    node: WorkNode,
+    bundle_columns: Sequence[str],
+    descriptor: CompositeDescriptor,
+    kept: Sequence[str] = (),
 ) -> list[str]:
     """The group's members in provider-role order: the bundle's slots first, then the rest.
 
-    A fixed provider has no bundle, so its roles are the descriptor's canonical (sorted) output
-    columns. That is `node.columns` for a group that keeps nothing; a group that keeps a role
-    also reads the kept role, which is a column of the table but not a member of the group. A
-    member a custom bundle does not name follows the slots in the head's `coherent_with` order,
-    then sorted.
+    A fixed provider has no bundle, so its members keep their canonical (sorted) order: the
+    group's own columns, which may be fewer than the provider's roles, so the key of a group that
+    keeps nothing is the one main builds. A group that keeps a role also reads it, in the
+    provider's canonical order; the kept role is a column of the table but not a member of the
+    group. A member a custom bundle does not name follows the slots in the
+    head's `coherent_with` order, then sorted.
     """
     group = set(node.columns)
     ordered = [c for c in bundle_columns if c in group]
@@ -60,7 +64,7 @@ def _member_order(
     rest = [c for c in (*declared, *node.columns) if c in group and c not in ordered]
     if bundle_columns:
         return [*ordered, *dict.fromkeys(rest)]
-    return list(node.columns) if descriptor.variable_output else list(descriptor.output_columns)
+    return [c for c in descriptor.output_columns if c in group or c in kept]
 
 
 class CompositeHandler:
@@ -119,10 +123,10 @@ class CompositeHandler:
 
         # Every role is read before any output is written, so a bundle that overwrites one
         # member cannot change the key of the rows after it. A kept role is read, never written.
-        order = _member_order(node, bundle_columns, descriptor)
+        kept = kept_roles(col_seed.provider_config)
+        order = _member_order(node, bundle_columns, descriptor, kept)
         if [c for c in order if c not in df.columns]:
             raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
-        kept = kept_roles(col_seed.provider_config)
         if kept:
             _require_text_members(ctx, node, order, df)
         members = [df[c] for c in order]
@@ -142,7 +146,7 @@ class CompositeHandler:
             len(df),
             deterministic=True,
             frames=frames,
-            member_sources=dict(zip(order, members, strict=True)),
+            member_sources=_member_sources(descriptor, order, members, df),
         )
         # Counted before any write: the sources must be the values the draw saw.
         warnings = _keep_warnings(node, provider_config, order, members, frames)
@@ -168,6 +172,22 @@ class CompositeHandler:
                 written = [pd.NA if own_nulls[i] else v for i, v in enumerate(written)]
             df[out_col] = written
         return df, warnings
+
+
+def _member_sources(
+    descriptor: CompositeDescriptor,
+    order: Sequence[str],
+    members: Sequence[pd.Series],
+    df: pd.DataFrame,
+) -> dict[str, pd.Series]:
+    """The typed source of every role the draw may read, by role name.
+
+    The key frames cover `order` only. A keyed address draw also leaves out the row's own city,
+    zip and street, so it reads every role of its provider that the frame holds. Those extra
+    roles feed no key, so a group that names fewer roles keeps the key main builds."""
+    sources = {c: df[c] for c in descriptor.output_columns if c in df.columns}
+    sources.update(zip(order, members, strict=True))
+    return sources
 
 
 def _require_text_members(

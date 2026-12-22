@@ -72,10 +72,7 @@ from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
 from decoy_engine.execution._strategies._orphan import make_remap_fn
 from decoy_engine.execution._transactional_sink import TransactionalSink
 from decoy_engine.execution._when_gate import run_with_when_gate
-from decoy_engine.execution.pipeline._source_types import (
-    kept_columns_of,
-    table_from_pandas_keeping_source_types,
-)
+from decoy_engine.execution.pipeline._source_types import table_from_pandas_keeping_source_types
 from decoy_engine.execution.sequential._when_reads import source_snapshot_columns
 from decoy_engine.execution.work_order import ExactOutputs, WorkOrderRun, compile_work_order
 from decoy_engine.execution.work_order.rows import take_source_snapshots
@@ -334,7 +331,8 @@ class PandasExecutionAdapter:
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
                     vacated_columns=exact.failed_cells.vacated[t],
                     vacated_nodes=[n for n in ordered if n.table == t],
-                    kept_columns=kept_columns_of(plan, t),
+                    plan=plan,
+                    table=t,
                 )
                 for t, f in frames.items()
             },
