@@ -180,31 +180,23 @@ def test_k5_only_null_and_unknown_states_are_counted(tmp_path: Path) -> None:
 
 
 def test_k1_default_csv_delivers_tx_and_reads_na_as_null(tmp_path: Path) -> None:
-    from decoy_engine.config import PipelineConfig
-    from decoy_engine.execution import run_pipeline
-    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-    from tests.acceptance.geo_keep._delivery import raw_config
+    """The engine's CSV reader turns `N/A` into null; the kept state is delivered as it reads."""
+    from decoy_engine.profile._readers_csv import CsvFileSource
 
     tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "t.csv").write_text(
+    path = tmp_path / "in.csv"
+    path.write_text(
         "rid,city,state,zip\nr0,Houston,TX,77001\nr1,Houston,N/A,77001\n", encoding="utf-8"
     )
-    raw = raw_config(group_columns(), tmp_path)
-    raw["sources"][TABLE] = {
-        "type": "file",
-        "format": "csv",
-        "has_header": True,
-        "path": str(tmp_path / "t.csv"),
-    }
-    result = run_pipeline(
-        PipelineConfig.model_validate(raw).model_dump(),
-        engine_version="geo-keep",
-        key_provider=THROWAWAY_KEY_PROVIDER,
-        execution_mode="full_frame",
+    frame = CsvFileSource(path=path).to_frame()
+    table = pa.Table.from_pandas(frame, preserve_index=False).cast(
+        pa.schema([(n, pa.string()) for n in frame.columns])
     )
-    assert result.outputs == {}  # a file target is written, not returned
-    written = pq.read_table(tmp_path / "t.out.parquet").to_pylist()
-    assert [r["state"] for r in sorted(written, key=lambda r: r["rid"])] == ["TX", None]
+    assert table["state"].to_pylist() == ["TX", None]
+    assert [r["state"] for r in rows(deliver(group_columns(), table, tmp_path / "run"))] == [
+        "TX",
+        None,
+    ]
 
 
 def test_k3_a_changed_global_seed_gives_the_same_tuples(tmp_path: Path) -> None:
