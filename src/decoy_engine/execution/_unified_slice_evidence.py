@@ -64,7 +64,8 @@ def _is_positional_faker(binding: Any) -> bool:
 def _all_batches_idle_faker(binding: Any, evidence: Any) -> bool:
     # A keyed faker draws only for non-null rows, so a node that saw nothing but nulls makes no
     # kernel call; its steps say so (`idle`), and that is not a missing kernel.
-    return isinstance(binding.params, FakerParams) and evidence.idle_batches == evidence.batches_run
+    params = getattr(binding, "params", None)
+    return isinstance(params, FakerParams) and evidence.idle_batches == evidence.batches_run
 
 
 def _timing_by_node(

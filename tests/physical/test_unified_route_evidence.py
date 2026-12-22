@@ -395,7 +395,8 @@ def test_empty_table_hash_categorical_faker_claim_no_executed_backend(
     assert_exact_evidence(
         _evidence_for(nodes, operator),
         operator=operator,
-        compiled=True,
+        # A faker draws only for the rows it has, so an empty table makes no compiled call.
+        compiled=operator != "native_faker_select",
         planned=planned,
         executed=None,
         calls=1,

@@ -147,7 +147,7 @@ class OperatorCallEvidence:
     batches_run: int = 0
     # Batches whose step made no compiled call because it had no row to draw for (a faker over
     # nulls only), so a node whose every batch was idle is not a kernel that failed to run.
-    idle_batches: int = 0
+    idle_batches: int = field(default=0, kw_only=True)
     # Rows the operator was handed, summed per batch. `None` until a batch is recorded, so a
     # hand-built record that never counted reads as non-empty and keeps the strict check.
     rows_seen: int | None = None
