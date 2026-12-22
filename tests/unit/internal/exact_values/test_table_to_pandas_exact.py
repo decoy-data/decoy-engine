@@ -303,6 +303,31 @@ def test_an_unusable_footer_is_refused_before_conversion(
     assert calls == []
 
 
+def _bad_index_entry(blob: dict[str, Any]) -> None:
+    """The index field's own descriptor lacks `pandas_type`, which pyarrow cannot read."""
+    for entry in blob["columns"]:
+        if entry["field_name"] == "sentinel_id":
+            entry.pop("pandas_type")
+
+
+@READERS
+@pytest.mark.parametrize("raw", [b"[]", b'"text"', b"5"])
+def test_a_non_dict_footer_is_refused(read: Reader, raw: bytes) -> None:
+    _refused(read, pa.table({"x": _ints(BIG, None)}).replace_schema_metadata({b"pandas": raw}))
+
+
+@READERS
+def test_a_bad_entry_for_a_dropped_index_field_is_refused(read: Reader) -> None:
+    """The refusal comes from the footer check, not from the kept columns: it also holds when
+    the index field is the only field, where nothing else would look at the footer."""
+    stored = _stored({"x": _ints(BIG, None)}, pd.Index([1, 2], name="sentinel_id"))
+    _refused(read, _footer(stored, _bad_index_entry))
+    only_index = _footer(stored.select(["sentinel_id"]), _bad_index_entry)
+    _refused(read, only_index)
+    # No field is left, so the descriptors are all that is read: an unreadable one is still refused.
+    _refused(read, _footer(stored.select([]), lambda b: b["columns"][0].pop("name")))
+
+
 @READERS
 @pytest.mark.parametrize("raw", [b"{not json", b"", b"null", b"[]"])
 def test_undecodable_footer_bytes_are_refused(read: Reader, raw: bytes) -> None:

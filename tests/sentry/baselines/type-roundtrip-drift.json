@@ -3636,7 +3636,7 @@
    "reason": "observed refused:strategy_not_chunk_safe; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_struct|null|full": {
-   "reason": "observed struct<a: double>!values; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed struct<a: int64>; expected struct<a: int16>; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "shuffle|c_str|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
