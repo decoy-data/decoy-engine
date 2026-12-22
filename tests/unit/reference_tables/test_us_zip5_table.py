@@ -18,6 +18,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.generation.composite import city_key
+from decoy_engine.generation.pool import GenerationError
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.reference_tables import load_table
 from decoy_engine.reference_tables._registry import DATA_DIR, SHIPPED_TABLES, shipped_path
@@ -186,3 +187,24 @@ def test_a_dictionary_column_with_nulls_reads_as_its_values() -> None:
     table = ReferenceTable(pa.table({"state": pa.chunked_array([first, second])}), "dictionary")
     assert table.repeated_column("state") == ["TX", None, "CA", None, None]
     assert sorted(table.distinct_rows("state"), key=str) == [("CA",), ("TX",), (None,)]
+
+
+def test_at_l10_a_row_with_no_candidate_left_is_refused_before_the_parquet_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Two rows of one city: each source row blocks both, so a kept draw has no row left.
+    rows = [(0, "11111", "Alpha", "XX", "Xland"), (1, "22222", "Alpha", "XX", "Xland")]
+    with pytest.raises(GenerationError) as caught:
+        BUILD.check_candidates(rows)
+    assert caught.value.code == reasons.runtime.OWN_VALUE_NO_ALTERNATIVE
+
+    monkeypatch.setattr(BUILD, "build_rows", lambda raw: rows)
+    out = tmp_path / "out.parquet"
+    assert BUILD.main([str(SNAPSHOT), "--out", str(out)]) == 1
+    assert not out.exists()
+
+
+def test_at_l10_a_table_with_a_second_city_in_the_state_passes() -> None:
+    BUILD.check_candidates(
+        [(0, "11111", "Alpha", "XX", "Xland"), (1, "22222", "Beta", "XX", "Xland")]
+    )
