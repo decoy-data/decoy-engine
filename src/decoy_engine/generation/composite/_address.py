@@ -198,13 +198,13 @@ class CompositeAddress:
         if not at:
             return slots
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
-        seed, namespace = spec.seed, self.coherent_namespace
+        namespace = self.coherent_namespace
 
         def draw(positions: Any, suffix: str, size: int) -> Any:
             keyed = [frames[at[int(p)]] for p in positions]
             return np.fromiter(
                 (
-                    int.from_bytes(derive(seed, namespace + suffix, frame)[0:8], "big") % size  # type: ignore[arg-type]
+                    int.from_bytes(derive(spec.seed, namespace + suffix, frame)[0:8], "big") % size  # type: ignore[arg-type]
                     for frame in keyed
                 ),
                 dtype=np.int64,

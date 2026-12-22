@@ -209,17 +209,25 @@ def _keep_warnings(
     unknown, small = keep_warning_counts(
         dict(zip(order, members, strict=True)), kept, [f is not None for f in frames]
     )
-    found = (
-        (reasons.warning.LOCALITY_KEEP_UNKNOWN_VALUE, unknown),
-        (reasons.warning.LOCALITY_SMALL_CANDIDATE_SET, small),
-    )
-    return [
-        QualityWarning(
-            code=code,
-            provider=node.provider or "composite",
-            column=node.columns[0],
-            detail={"table": node.table, "rows": count},
+    where = {"table": node.table}
+    column, provider = node.columns[0], node.provider or "composite"
+    warnings: list[QualityWarning] = []
+    if unknown:
+        warnings.append(
+            QualityWarning(
+                code=reasons.warning.LOCALITY_KEEP_UNKNOWN_VALUE,
+                provider=provider,
+                column=column,
+                detail={**where, "rows": unknown},
+            )
         )
-        for code, count in found
-        if count
-    ]
+    if small:
+        warnings.append(
+            QualityWarning(
+                code=reasons.warning.LOCALITY_SMALL_CANDIDATE_SET,
+                provider=provider,
+                column=column,
+                detail={**where, "rows": small},
+            )
+        )
+    return warnings
