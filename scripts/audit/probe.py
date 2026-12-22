@@ -32,6 +32,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from run_kwargs import normalize_run_kwargs, oracle_run_kwargs
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_RECORD = REPO_ROOT / "docs" / "records" / "audit-2026-09-30" / "environment.json"
 
@@ -445,10 +447,10 @@ def _outputs_match(off_outputs: dict, on_outputs: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _run_pipeline_call(config: dict, sources: dict, *, run_kwargs: dict):
+def _run_pipeline_call(config: dict, sources: dict, *, call_kwargs: dict):
     from decoy_engine.execution import run_pipeline
 
-    kwargs = dict(run_kwargs)
+    kwargs = dict(call_kwargs)
     kwargs.setdefault("explain_plan", True)
     return run_pipeline(
         config,
@@ -465,7 +467,8 @@ def run_cell(spec: dict) -> dict:
     kind = spec["kind"]
     rows = spec.get("rows", 10_000)
     source_format = spec.get("source_format", "parquet")
-    run_kwargs = dict(spec.get("run_kwargs", {}))
+    run_kwargs = dict(spec.get("run_kwargs", {}))  # as recorded; the evidence keeps this form
+    call_kwargs = normalize_run_kwargs(run_kwargs)
     table = "t"
 
     columns: list[dict]
@@ -530,7 +533,7 @@ def run_cell(spec: dict) -> dict:
     sources = {table: resident}
 
     t0 = time.time()
-    result = _run_pipeline_call(config, sources, run_kwargs=run_kwargs)
+    result = _run_pipeline_call(config, sources, call_kwargs=call_kwargs)
     wall_seconds = time.time() - t0
 
     quality_metrics = result.quality_metrics
@@ -562,11 +565,9 @@ def run_cell(spec: dict) -> dict:
 
     parity = {"checked": False, "match": None, "reason": "backend already pandas or n/a"}
     if unified_activated:
-        from decoy_engine import RunTuning
-
-        oracle_kwargs = dict(run_kwargs)
-        oracle_kwargs["tuning"] = RunTuning(unified_slice=False)
-        oracle_result = _run_pipeline_call(config, dict(sources), run_kwargs=oracle_kwargs)
+        oracle_result = _run_pipeline_call(
+            config, dict(sources), call_kwargs=oracle_run_kwargs(call_kwargs)
+        )
         cmp = _outputs_match(oracle_result.outputs, result.outputs)
         parity = {"checked": True, "match": cmp["match"], "reason": cmp["reason"]}
 
@@ -640,7 +641,9 @@ def run_generate_only(spec: dict) -> dict:
     }
     config = _validate_config(raw_config)
     t0 = time.time()
-    result = _run_pipeline_call(config, {}, run_kwargs=spec.get("run_kwargs", {}))
+    result = _run_pipeline_call(
+        config, {}, call_kwargs=normalize_run_kwargs(spec.get("run_kwargs", {}))
+    )
     wall_seconds = time.time() - t0
     vmhwm_kb = _vmhwm_kb()
     env_record = _read_environment_record()
@@ -707,7 +710,9 @@ def run_mask_generate(spec: dict) -> dict:
     config = _validate_config(raw_config)
     sources = {mask_table: resident}
     t0 = time.time()
-    result = _run_pipeline_call(config, sources, run_kwargs=spec.get("run_kwargs", {}))
+    result = _run_pipeline_call(
+        config, sources, call_kwargs=normalize_run_kwargs(spec.get("run_kwargs", {}))
+    )
     wall_seconds = time.time() - t0
     quality_metrics = result.quality_metrics
     unified_leaf = quality_metrics.get("unified_slice_activation")

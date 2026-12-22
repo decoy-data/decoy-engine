@@ -24,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from run_kwargs import normalize_run_kwargs
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_RECORD = REPO_ROOT / "docs" / "records" / "audit-2026-09-30" / "environment.json"
 SCRATCH = Path("/dev/shm/audit-2026-09-30/scratch")  # noqa: S108
@@ -464,7 +466,7 @@ def run_cell(spec: dict) -> dict:
             engine_version="stage2c-probe",
             key_provider=_key_provider(),
             explain_plan=True,
-            **run_kwargs,
+            **normalize_run_kwargs(run_kwargs),
         )
     except (ConfigError, ExecutionError) as exc:
         status = "rejected"

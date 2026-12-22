@@ -204,7 +204,11 @@ def test_stage2c_reader_hands_the_engine_the_recorded_false_switch(spy: _Spy, pr
     assert _records_digest() == before
 
 
-def test_stage2d_fk_backend_reader_hands_the_engine_the_false_switch(spy: _Spy) -> None:
+def test_stage2d_fk_backend_reader_hands_the_engine_the_false_switch(
+    spy: _Spy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner's call counters patch engine internals that moved; they are not under test here.
+    monkeypatch.setattr(stage2d_fk_backend, "_install_counters", lambda: {})
     kwargs_json = {"use_byte_estimate_routing": False}
     spec = _handoff({"id": "T_fk", "sizes": [200, 800], "run_kwargs": kwargs_json})
 
