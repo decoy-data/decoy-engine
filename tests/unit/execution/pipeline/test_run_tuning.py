@@ -8,6 +8,7 @@ AT-E2c: the stability census places `RunTuning` in the experimental tier.
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,12 @@ import pytest
 import decoy_engine
 from decoy_engine import reasons
 from decoy_engine.contracts import stability
-from decoy_engine.execution import ExecutionError, _pipeline_context, run_pipeline
+from decoy_engine.execution import (
+    ExecutionError,
+    _pipeline_context,
+    explain_pipeline,
+    run_pipeline,
+)
 from decoy_engine.execution.pipeline import RunTuning, route_summary
 from tests.unit.execution import _auto_chunk_support as support
 
@@ -196,3 +202,16 @@ def test_at_e2c_run_tuning_is_in_the_experimental_tier() -> None:
     )
     assert decoy_engine.RunTuning is RunTuning
     assert (RunTuning.__doc__ or "").startswith("Experimental:")
+
+
+REMOVED_KEYWORDS = tuple(row[1] for row in SWITCHES)
+
+
+def test_at_e2d_run_pipeline_has_none_of_the_six_keywords() -> None:
+    assert not set(REMOVED_KEYWORDS) & set(inspect.signature(run_pipeline).parameters)
+    assert "tuning" in inspect.signature(run_pipeline).parameters
+
+
+def test_at_e2d_explain_pipeline_has_none_of_the_six_keywords() -> None:
+    assert not set(REMOVED_KEYWORDS) & set(inspect.signature(explain_pipeline).parameters)
+    assert "tuning" in inspect.signature(explain_pipeline).parameters
