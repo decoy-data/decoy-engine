@@ -278,7 +278,7 @@ def _nothing(_entry: Mapping[str, Any]) -> ColumnAccess:
     return _NOTHING
 
 
-def _composite_group(entry: Mapping[str, Any]) -> tuple[str, ...]:
+def composite_group(entry: Mapping[str, Any]) -> tuple[str, ...]:
     name = entry.get("name")
     members = _strings(entry.get("coherent_with")) | (
         frozenset({name}) if isinstance(name, str) else frozenset()
@@ -294,7 +294,7 @@ def _composite(outputs: Callable[[Mapping[str, Any]], frozenset[str] | None]) ->
         # identity but never written. A kept role is a column of the table, outside the group:
         # it joins the key, so it is read, and it is never written.
         kept = frozenset(kept_roles(_provider_config(entry)))
-        reads = frozenset(_composite_group(entry)) | kept
+        reads = frozenset(composite_group(entry)) | kept
         if written is None:
             return ColumnAccess(reads=reads, writes_unknown=True)
         return ColumnAccess(reads=reads, writes=written - kept)

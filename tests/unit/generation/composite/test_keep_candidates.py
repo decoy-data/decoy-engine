@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -119,3 +120,81 @@ def test_a_framed_draw_split_across_calls_equals_one_call(name: str) -> None:
     for column, series in whole.items():
         joined = pd.concat([first[column], second[column]], ignore_index=True)
         assert joined.tolist() == series.tolist(), column
+
+
+def test_a_binary_city_is_blocked_like_its_text() -> None:
+    loc = locality()
+    text = loc.row_candidates(keep=False, state="ZZ", city="Washington", zip_code=None)
+    binary = loc.row_candidates(keep=False, state="ZZ", city=b"Washington", zip_code=None)
+    assert text.block.size > 0
+    assert (binary.scope, binary.block.tolist()) == (text.scope, text.block.tolist())
+    for form in (bytearray(b"Washington"), memoryview(b"Washington")):
+        got = loc.row_candidates(keep=False, state="ZZ", city=form, zip_code=None)
+        assert got.block.tolist() == text.block.tolist()
+
+
+def test_a_binary_state_and_zip_read_as_their_text() -> None:
+    loc = locality()
+    text = loc.row_candidates(keep=False, state="TX", city=None, zip_code="77001")
+    binary = loc.row_candidates(keep=False, state=b"TX", city=None, zip_code=b"77001")
+    assert binary.block.tolist() == text.block.tolist()
+
+
+def test_undecodable_bytes_block_nothing() -> None:
+    loc = locality()
+    got = loc.row_candidates(keep=False, state=None, city=b"\xff\xfe", zip_code=None)
+    assert got.block.size == 0
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_an_int_and_a_float16_zip_never_share_a_memo_entry(order: tuple[int, int]) -> None:
+    """Python holds `10000 == np.float16(10000)` as one dict key, but float16 reads "10001" as
+    its own ZIP and an int does not. Each answers as a direct call would, in either order."""
+    loc = locality()
+    cells = [10000, np.float16(10000)]
+    memo = CandidateMemo(loc, keep=False)
+    for i in order:
+        got = memo.get(None, None, cells[i])
+        direct = loc.row_candidates(keep=False, state=None, city=None, zip_code=cells[i])
+        assert got.block.tolist() == direct.block.tolist()
+    ints = loc.row_candidates(keep=False, state=None, city=None, zip_code=10000).block
+    halves = loc.row_candidates(keep=False, state=None, city=None, zip_code=cells[1]).block
+    assert ints.tolist() != halves.tolist()
+
+
+def test_a_cell_with_no_safe_key_bypasses_the_memo(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    real = Locality.row_candidates
+
+    def counted(self: Locality, **kw: Any) -> Any:
+        calls.append(1)
+        return real(self, **kw)
+
+    monkeypatch.setattr(Locality, "row_candidates", counted)
+    memo = CandidateMemo(locality(), keep=False)
+    unhashable = ["77001"]
+    memo.get(None, None, unhashable)
+    memo.get(None, None, unhashable)
+    assert len(calls) == 2
+
+
+def test_a_framed_draw_with_mixed_typed_zips_blocks_each_rows_own_zip() -> None:
+    """One call holding an int and a float16 ZIP of the same number, in both orders."""
+    from decoy_engine.internal.own_value import own_value_rows
+
+    zips = [10000, np.float16(10000)]
+    for ordering in (zips, zips[::-1]):
+        n = len(ordering)
+        members = {
+            "city": pd.Series([None] * n, dtype=object),
+            "state": pd.Series([None] * n, dtype=object),
+            "zip": pd.Series(ordering, dtype=object),
+        }
+        frames = frame_members([members[c] for c in sorted(members)])
+        gen = CompositeCityStateZip(coherent_namespace="n")
+        out = gen.generate_bundle(
+            _spec({}), n, deterministic=True, frames=frames, member_sources=members
+        )
+        for i, source_zip in enumerate(ordering):
+            drawn = pd.Series([out["zip"].iloc[i]], dtype=object)
+            assert not own_value_rows(pd.Series([source_zip], dtype=object), drawn).any()

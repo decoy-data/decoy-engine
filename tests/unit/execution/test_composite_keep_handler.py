@@ -98,7 +98,6 @@ def test_a_projected_away_kept_state_is_refused_as_a_missing_column() -> None:
     [
         {"city": pa.binary(), "state": pa.string(), "zip": pa.string()},
         {"city": pa.int64(), "state": pa.string(), "zip": pa.string()},
-        {"city": pa.large_string(), "state": pa.string(), "zip": pa.string()},
         {"city": pa.null(), "state": pa.string(), "zip": pa.string()},
     ],
 )
@@ -109,6 +108,23 @@ def test_bound_columns_that_are_not_one_text_type_are_refused_before_a_draw(
         CompositeHandler().run(_frame(), _node(), _ctx(types))
     assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
     assert "Houston" not in str(err.value)
+
+
+def test_each_role_may_have_its_own_text_width() -> None:
+    mixed = {"city": pa.string(), "state": pa.large_string(), "zip": pa.string()}
+    frame, _ = CompositeHandler().run(_frame(), _node(), _ctx(mixed))
+    assert list(frame["state"]) == ["TX"] * 3
+
+
+def test_a_text_schema_with_a_non_text_array_is_refused_before_a_draw() -> None:
+    """A transform rebinds `city` to integers after the source schema said text."""
+    text = {"city": pa.string(), "state": pa.string(), "zip": pa.string()}
+    frame = _frame()
+    frame["city"] = [100, 200, 300]
+    with pytest.raises(Exception) as err:
+        CompositeHandler().run(frame, _node(), _ctx(text))
+    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
+    assert frame["city"].tolist() == [100, 200, 300]
 
 
 def test_a_keep_group_with_no_schema_is_refused() -> None:

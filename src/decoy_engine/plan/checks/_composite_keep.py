@@ -22,17 +22,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import pyarrow as pa
+
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
-from decoy_engine.generation.composite import COMPOSITES, keep_declaration, kept_roles
+from decoy_engine.generation.composite import COMPOSITES, keep_declaration
 from decoy_engine.generation.composite._locality import KEEP_KEY
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
     ChildKey,
     TableWrites,
+    composite_group,
     config_child_keys,
     may_write,
     written_columns_by_table,
@@ -82,11 +85,6 @@ def _declares_keep(entry: Mapping[str, Any]) -> bool:
     return keep_declaration(_provider_config(entry))[0]
 
 
-def _coherent(entry: Mapping[str, Any]) -> list[str]:
-    value = entry.get("coherent_with")
-    return [c for c in value if isinstance(c, str)] if isinstance(value, (list, tuple)) else []
-
-
 def _groups(entries: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, ...], list[str]]:
     """The composite groups of a table by their sorted masked members, each with its member names.
 
@@ -96,7 +94,7 @@ def _groups(entries: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, ...], l
     for name, entry in entries.items():
         if entry.get("provider") not in COMPOSITES:
             continue
-        group = tuple(sorted({name, *_coherent(entry)}))
+        group = composite_group(entry)
         if len(group) == 1 and not _declares_keep(entry):
             continue
         members = groups.setdefault(group, [])
@@ -138,13 +136,19 @@ def _check_group(
     edges: tuple[ChildKey, ...] | None,
 ) -> None:
     head = members[0]
-    first = next(m for m in members if _declares_keep(entries[m]))
     descriptor = COMPOSITES[entries[head]["provider"]]
-    # K1 and K2.
+    declaring = [m for m in members if _declares_keep(entries[m])]
+    # K1 and K2, for every member that declares a list, in column order: a malformed list is
+    # refused at its own member whichever column comes first.
     if not descriptor.keep_roles:
-        raise _refuse_keep_list(table, first)
-    value = keep_declaration(_provider_config(entries[first]))[1]
-    kept = tuple(_keep_list(table, first, value, descriptor.keep_roles))
+        raise _refuse_keep_list(table, declaring[0])
+    lists = {
+        m: _keep_list(
+            table, m, keep_declaration(_provider_config(entries[m]))[1], descriptor.keep_roles
+        )
+        for m in declaring
+    }
+    kept = tuple(lists[declaring[0]])
     # K4: the masked group and the kept roles are the provider's output columns, and a kept
     # role is never also a masked member.
     if set(kept) & set(group) or tuple(sorted({*group, *kept})) != descriptor.output_columns:
@@ -155,8 +159,7 @@ def _check_group(
             raise _refuse(table, head, "coherent_with")
     # K5: every masked member of the group carries the same list.
     for member in group:
-        entry = entries[member]
-        if not _declares_keep(entry) or kept_roles(_provider_config(entry)) != kept:
+        if tuple(lists.get(member, ())) != kept:
             raise _refuse_keep_list(table, member)
     # K6: ordinary reuse only.
     for member in group:
@@ -181,7 +184,38 @@ def _check_group(
                 raise _refuse(table, member, "relationships")
 
 
-def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> None:
+def _check_source_types(
+    table: str,
+    entries: Mapping[str, Mapping[str, Any]],
+    members: list[str],
+    schemas: Mapping[str, pa.Schema],
+) -> None:
+    """K3 at source time: each role's own declaration equals the type its source column has.
+
+    The comparison is per role, so `string` city and zip beside a `large_string` kept state is
+    valid, and a table whose arrays are all wider than their declarations is refused. A table or
+    role the caller gave no schema for is judged by the node when it reads its arrays."""
+    schema = schemas.get(table)
+    if schema is None:
+        return
+    from decoy_engine.profile._csv_reader import source_refusal
+
+    for role in COMPOSITES[entries[members[0]]["provider"]].output_columns:
+        declared = declared_arrow_type(entries[role]["dtype"])
+        if role in schema.names and not schema.field(role).type.equals(declared):
+            raise source_refusal(
+                reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
+                table,
+                "has an address group member whose type differs from its declaration",
+            )
+
+
+def check_composite_keep(
+    config: Mapping[str, Any],
+    *,
+    registry: Any = None,
+    schemas: Mapping[str, pa.Schema] | None = None,
+) -> None:
     """Refuse the first group of the config that keeps a column in a way K1 to K6 do not allow.
 
     Config-only: nothing here reads a source. `registry` is the provider registry the run builds
@@ -210,3 +244,5 @@ def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> 
     )
     for table, entries, group, members in pending:
         _check_group(table, entries, group, members, writes, edges)
+        if schemas is not None:
+            _check_source_types(table, entries, members, schemas)

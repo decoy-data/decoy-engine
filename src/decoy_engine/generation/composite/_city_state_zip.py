@@ -29,7 +29,12 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
-from decoy_engine.generation.composite._locality import CandidateMemo, kept_roles, locality
+from decoy_engine.generation.composite._locality import (
+    CandidateMemo,
+    kept_roles,
+    locality,
+    source_cells,
+)
 from decoy_engine.generation.pool import raise_own_value_refusal
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
@@ -104,7 +109,9 @@ class CompositeCityStateZip:
             kept = kept_roles(spec.extra)
             written = [c for c in self.output_columns if c not in kept]
             memo = CandidateMemo(locality(), keep="state" in kept)
-            states, cities, zips = (member_sources[c].tolist() for c in ("state", "city", "zip"))
+            states, cities, zips = (
+                source_cells(member_sources[c]) for c in ("state", "city", "zip")
+            )
             per_col: dict[str, list[Any]] = {c: [] for c in written}
             for i, frame in enumerate(frames):
                 if frame is None:

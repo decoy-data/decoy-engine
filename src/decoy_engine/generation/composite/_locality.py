@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.generation.pool import nth_allowed_slot
+from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
 from decoy_engine.reference_tables import load_shipped_table
 
@@ -192,6 +193,7 @@ class Locality:
 
         With `keep` the scope is the kept state's run (the whole table for a null or unknown
         state); on a full mask it is the whole table and the source state's run is blocked."""
+        state, city, zip_code = source_cell(state), source_cell(city), source_cell(zip_code)
         scope = self.scope(state) if keep else self.scope()
         block = self.block(scope, state=state, city=city, zip_code=zip_code, keep=keep)
         return self.candidates(scope, block)
@@ -256,23 +258,74 @@ def locality() -> Locality:
     return build_locality(triples, state_aliases(table.distinct_rows("state", "state_name")))
 
 
-class CandidateMemo:
-    """`Locality.row_candidates` remembered per distinct (state, city, zip) of one call.
+_BYTES = (bytes, bytearray, memoryview)
 
-    The candidates depend on those three values alone, so a table of repeated addresses scans
-    each distinct source tuple once. The draw and both keep warnings read through one memo."""
+
+def source_cell(value: object) -> object:
+    """A source cell as the exclusion reads it: bytes by their decoded text, as the engine's own
+    value equality does, so a binary `b"Washington"` is the city `Washington`. Any other value
+    is unchanged, and so are bytes that do not decode (no table text can equal them).
+
+    `Locality.row_candidates` and `CandidateMemo` call this first, so the block and the memo
+    always see the same cell."""
+    if isinstance(value, _BYTES):
+        try:
+            return cell_text(value)
+        except UnreadableCellError:
+            return value
+    return value
+
+
+def source_cells(series: pd.Series) -> list[object]:
+    """The cells of one member as stored. A numpy scalar keeps its type: `Series.tolist` would
+    widen a float16 to a float, and the zip rule depends on the stored type."""
+    return list(series.to_numpy())
+
+
+_NULL_KEY = object()
+_UNSAFE = object()
+
+
+def _memo_key(value: object) -> object:
+    """What two cells must share for the exclusion to treat them alike, or `_UNSAFE`.
+
+    Text keys by its value. Any other cell keys by its type and value, so an int and a float16
+    with the same number stay apart (they judge a ZIP differently). Every null is one key.
+    A cell that cannot be keyed is never remembered."""
+    if isinstance(value, str):
+        return value
+    try:
+        if pd.isna(value):
+            return _NULL_KEY
+        hash(value)
+    except (TypeError, ValueError):
+        return _UNSAFE
+    return (type(value), value)
+
+
+class CandidateMemo:
+    """`Locality.row_candidates` remembered per distinct source tuple of one call.
+
+    The candidates depend on the normalized (state, city, zip) alone, so a table of repeated
+    addresses scans each distinct tuple once. The key keeps the type of a non-text cell, so equal
+    keys always mean equal exclusion sets. The draw and both keep warnings read through a memo."""
 
     def __init__(self, loc: Locality, *, keep: bool) -> None:
         self._loc = loc
         self._keep = keep
-        self._seen: dict[tuple[object, object, object], Candidates] = {}
+        self._seen: dict[tuple[object, ...], Candidates] = {}
 
     def get(self, state: object, city: object, zip_code: object) -> Candidates:
-        key = (state, city, zip_code)
+        cells = (source_cell(state), source_cell(city), source_cell(zip_code))
+        key = tuple(_memo_key(c) for c in cells)
+        if any(k is _UNSAFE for k in key):
+            return self._loc.row_candidates(
+                keep=self._keep, state=cells[0], city=cells[1], zip_code=cells[2]
+            )
         found = self._seen.get(key)
         if found is None:
             found = self._seen[key] = self._loc.row_candidates(
-                keep=self._keep, state=state, city=city, zip_code=zip_code
+                keep=self._keep, state=cells[0], city=cells[1], zip_code=cells[2]
             )
         return found
 
@@ -293,9 +346,9 @@ def keep_warning_counts(
         return 0, 0
     loc = locality()
     memo = memo or CandidateMemo(loc, keep=True)
-    states = member_sources["state"].tolist()
-    cities = member_sources["city"].tolist()
-    zips = member_sources["zip"].tolist()
+    states = source_cells(member_sources["state"])
+    cities = source_cells(member_sources["city"])
+    zips = source_cells(member_sources["zip"])
     masked = [member_sources[c].isna().to_numpy() for c in member_sources if c not in kept]
     unknown = small = 0
     for i, drawn in enumerate(rows):

@@ -34,14 +34,17 @@ def test_k1_kept_state_is_delivered_with_its_value_and_type(
     states = ["TX", "tx", "Texas ", "Tex", "N/A", "", None]
     n = len(states)
     table = source_table(["Houston"] * n, states, ["77001"] * n, text=text)
-    result = deliver(group_columns(), table, tmp_path, route=route)
+    dtype = "large_string" if text == pa.large_string() else "string"
+    result = deliver(group_columns(dtype=dtype), table, tmp_path, route=route)
     out = result.outputs[TABLE]
     assert out.schema.field("state").type == text
     assert out.column("state").to_pylist() == states
     # An ordinary passthrough of the same width still narrows to `string`.
     plain = [{"name": "note", "dtype": "string", "strategy": "passthrough"}]
     noted = table.append_column("note", pa.array(["x"] * n, type=text))
-    out = deliver(group_columns() + plain, noted, tmp_path / "plain", route=route).outputs[TABLE]
+    out = deliver(
+        group_columns(dtype=dtype) + plain, noted, tmp_path / "plain", route=route
+    ).outputs[TABLE]
     assert out.schema.field("note").type == pa.string()
     assert out.schema.field("state").type == text
 
@@ -248,3 +251,39 @@ def test_k3_forced_chunking_is_refused(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError) as err:
         check_chunked_compatibility(config, table=TABLE, registry=get_default_registry())
     assert err.value.code == "strategy_not_chunk_safe"
+
+
+def test_k3_each_role_is_judged_by_its_own_declaration(tmp_path: Path) -> None:
+    """`string` city and zip beside a `large_string` kept state is valid and keeps its widths."""
+    table = source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6)
+    table = table.set_column(2, "state", pa.array(["TX"] * 6, type=pa.large_string()))
+    columns = group_columns()
+    for column in columns:
+        if column["name"] == "state":
+            column["dtype"] = "large_string"
+    out = deliver(columns, table, tmp_path).outputs[TABLE]
+    assert out.schema.field("state").type == pa.large_string()
+    assert out.schema.field("city").type == pa.string()
+    assert out.column("state").to_pylist() == ["TX"] * 6
+
+
+def test_k3_arrays_wider_than_every_declaration_are_refused(tmp_path: Path) -> None:
+    """Every role declared `string`, every array `large_string`: refused before any draw."""
+    from decoy_engine.generation.composite import _city_state_zip
+
+    table = source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6, text=pa.large_string())
+    draws: list[int] = []
+    real = _city_state_zip.CompositeCityStateZip._sample_framed
+
+    def counted(self: object, *args: object, **kw: object) -> object:
+        draws.append(1)
+        return real(self, *args, **kw)  # type: ignore[arg-type]
+
+    _city_state_zip.CompositeCityStateZip._sample_framed = counted  # type: ignore[method-assign]
+    try:
+        with pytest.raises(Exception) as err:
+            deliver(group_columns(), table, tmp_path)
+    finally:
+        _city_state_zip.CompositeCityStateZip._sample_framed = real  # type: ignore[method-assign]
+    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
+    assert draws == []

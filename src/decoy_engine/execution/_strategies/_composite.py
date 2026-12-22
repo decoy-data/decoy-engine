@@ -124,7 +124,7 @@ class CompositeHandler:
             raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
         kept = kept_roles(col_seed.provider_config)
         if kept:
-            _require_text_members(ctx, node, order)
+            _require_text_members(ctx, node, order, df)
         members = [df[c] for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
         frames = frame_members(members)
@@ -170,26 +170,28 @@ class CompositeHandler:
         return df, warnings
 
 
-def _require_text_members(ctx: StrategyContext, node: WorkNode, roles: Sequence[str]) -> None:
-    """Refuse a keep group whose bound columns are not one text type, before any draw.
+def _require_text_members(
+    ctx: StrategyContext, node: WorkNode, roles: Sequence[str], df: pd.DataFrame
+) -> None:
+    """Refuse a keep group whose bound columns are not text, before any draw.
 
-    The plan rule (K3) admits a keep group from its declarations. A transform can still bind a
-    declared name to another array (drop, then derive), and a loader can hand over another type
-    than it declared, so the arrays the node reads are checked against the Arrow schema the run
-    holds for the table. Every role must be text of one width. The refusal is the source-declaration
-    one and carries the table only: no column name, type or value."""
+    The plan rule (K3) admits a keep group from its declarations, and the source-time check
+    compares each role with its own declaration. A transform can still bind a declared name to
+    another array (drop, then derive), and a loader can hand over another type than it
+    declared. So every role the node reads must be a text column of the run's Arrow schema and
+    hold text now. Each role is judged on its own: widths may differ between roles. The refusal
+    is the source-declaration one and carries the table only: no column name, type or value."""
     schema = ctx.source_schemas.get(node.table)
-    types = [schema.field(c).type for c in roles if schema is not None and c in schema.names]
-    if (
-        schema is None
-        or len(types) != len(roles)
-        or not all(is_text(t) for t in types)
-        or any(not t.equals(types[0]) for t in types)
+    if schema is None or not all(
+        c in schema.names
+        and is_text(schema.field(c).type)
+        and pd.api.types.is_string_dtype(df[c].dtype)
+        for c in roles
     ):
         raise source_refusal(
             reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
             node.table,
-            "has an address group member that is not one text column",
+            "has an address group member that is not a text column",
         )
 
 

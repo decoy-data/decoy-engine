@@ -46,6 +46,14 @@ def _no_block(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Locality, "block", lambda self, scope, **kw: np.empty(0, dtype=np.int64))
 
 
+def _no_city_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave the source city out of the block: only the ZIP (and, on a full mask, the state) stay."""
+    real = Locality.block
+    monkeypatch.setattr(
+        Locality, "block", lambda self, scope, **kw: real(self, scope, **{**kw, "city": None})
+    )
+
+
 def _no_street_exclusion(monkeypatch: pytest.MonkeyPatch) -> None:
     """Switch the street exclusion off: the first keyed draw is delivered as drawn."""
 
@@ -249,3 +257,79 @@ def test_k11_sequential_matches_whole_frame(
     assert [{k: r[k] for k in keys} for r in rows(whole)] == [
         {k: r[k] for k in keys} for r in rows(sequential)
     ]
+
+
+# ---- the city exclusion on its own (AT-K4) and for a binary city --------------------------------
+
+# With the city block off, this Houston tuple's ZIP-only exclusion still leaves a Houston draw.
+PIN_K4 = ("Houston", "TX", "77003")
+# A binary city on a full mask. The state is unknown, so nothing else blocks Washington rows.
+PIN_BINARY = (b"Washington", "ZZ", "00113")
+
+
+def test_k4_pin_is_live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_city_block(monkeypatch)
+    city, state, zip_ = PIN_K4
+    table = source_table([city] * ROWS, [state] * ROWS, [zip_] * ROWS)
+    out = rows(deliver(group_columns(), table, tmp_path, post_validation=False))
+    assert {r["city"] for r in out} == {city}
+    assert all(r["zip"] != zip_ for r in out)
+
+
+def test_k4_the_city_block_alone_keeps_the_own_city_out(tmp_path: Path) -> None:
+    city, state, zip_ = PIN_K4
+    table = source_table([city] * ROWS, [state] * ROWS, [zip_] * ROWS)
+    out = rows(deliver(group_columns(), table, tmp_path))
+    assert all(r["city"] != city and r["state"] == state for r in out)
+
+
+def _binary_columns(provider: str) -> list[dict[str, Any]]:
+    columns = group_columns(provider, keep=False)
+    for column in columns:
+        column.pop("dtype")  # a full mask needs no declaration
+    return columns
+
+
+def _binary_table(provider: str) -> pa.Table:
+    city, state, zip_ = PIN_BINARY
+    data: dict[str, pa.Array] = {
+        "rid": pa.array([f"r{i:04d}" for i in range(ROWS)]),
+        "city": pa.array([city] * ROWS, type=pa.binary()),
+        "state": pa.array([state] * ROWS),
+        "zip": pa.array([zip_] * ROWS),
+    }
+    if provider == "composite_address":
+        data["street_address"] = pa.array(["1 Main Street"] * ROWS)
+    return pa.table(data)
+
+
+@pytest.mark.parametrize("provider", ["composite_city_state_zip", "composite_address"])
+def test_binary_city_pin_is_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    _no_city_block(monkeypatch)
+    out = rows(
+        deliver(_binary_columns(provider), _binary_table(provider), tmp_path, post_validation=False)
+    )
+    assert {r["city"] for r in out} == {"Washington"}
+
+
+@pytest.mark.parametrize("provider", ["composite_city_state_zip", "composite_address"])
+def test_a_binary_city_on_a_full_mask_never_returns_its_own_text(
+    tmp_path: Path, provider: str
+) -> None:
+    columns, table = _binary_columns(provider), _binary_table(provider)
+    result = deliver(columns, table, tmp_path)
+    assert all(r["city"] != "Washington" for r in rows(result))
+    assert leak_report(columns, tmp_path / "v", result.outputs[TABLE], table).passed
+
+
+@pytest.mark.parametrize("provider", ["composite_city_state_zip", "composite_address"])
+def test_both_checks_catch_the_binary_city_when_the_block_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    _no_city_block(monkeypatch)
+    columns, table = _binary_columns(provider), _binary_table(provider)
+    result = deliver(columns, table, tmp_path, strict=False)
+    assert "leakage" in failed_checks(result)
+    assert not leak_report(columns, tmp_path / "v", result.outputs[TABLE], table).passed

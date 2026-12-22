@@ -97,6 +97,22 @@ def _drop_dtype(columns: list[dict[str, Any]]) -> None:
     del _col(columns, "city")["dtype"]
 
 
+def _zip_first(columns: list[dict[str, Any]]) -> None:
+    columns.sort(key=lambda c: c["name"] != "zip")
+
+
+def _zip_only_duplicate(columns: list[dict[str, Any]]) -> None:
+    _col(columns, "zip")["provider_config"]["keep"] = ["state", "state"]
+
+
+def _both(*edits: Callable[[list[dict[str, Any]]], None]) -> Callable[[list[dict[str, Any]]], None]:
+    def edit(columns: list[dict[str, Any]]) -> None:
+        for each in edits:
+            each(columns)
+
+    return edit
+
+
 def _drop(name: str) -> Callable[[list[dict[str, Any]]], None]:
     def edit(columns: list[dict[str, Any]]) -> None:
         columns[:] = [c for c in columns if c["name"] != name]
@@ -134,6 +150,11 @@ CASES: dict[str, tuple[Callable[[list[dict[str, Any]]], None], str]] = {
             output_format={"id": "string/exact/v1", "width": 6, "width_unit": "code_points"},
         ),
         f"{ZIP}.output_format",
+    ),
+    "k2_zip_only_duplicate": (_zip_only_duplicate, f"{ZIP}.provider_config.keep"),
+    "k2_zip_only_duplicate_zip_first": (
+        _both(_zip_only_duplicate, _zip_first),
+        f"{ZIP}.provider_config.keep",
     ),
     "k4_member_is_not_a_column": (_drop("zip"), f"{CITY}.coherent_with"),
     "k3_kept_column_missing": (_drop("state"), f"{CITY}.strategy"),
@@ -289,7 +310,6 @@ def test_k8_a_binary_city_from_a_loader_is_refused_before_a_draw(tmp_path: Path)
             execution_mode="sequential",
         )
     assert "Washington" not in str(err.value)
-    assert getattr(err.value, "code", None) in {
-        "source_file.declared_column_missing",
-        "source_loader.schema_mismatch",
-    }, repr(err.value)
+    assert getattr(err.value, "code", None) == "source_file.declared_column_missing", repr(
+        err.value
+    )

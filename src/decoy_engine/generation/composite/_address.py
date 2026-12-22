@@ -38,7 +38,12 @@ from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
-from decoy_engine.generation.composite._locality import CandidateMemo, kept_roles, locality
+from decoy_engine.generation.composite._locality import (
+    CandidateMemo,
+    kept_roles,
+    locality,
+    source_cells,
+)
 from decoy_engine.generation.pool import SlotSet, keyed_slots, raise_own_value_refusal
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
@@ -142,7 +147,7 @@ class CompositeAddress:
         kept = kept_roles(spec.extra)
         memo = CandidateMemo(locality(), keep="state" in kept)
         states, cities, zips = (
-            member_sources[c].tolist() if member_sources is not None else []
+            source_cells(member_sources[c]) if member_sources is not None else []
             for c in ("state", "city", "zip")
         )
         latents = [
