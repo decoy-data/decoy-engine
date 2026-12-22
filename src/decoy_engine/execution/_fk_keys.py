@@ -58,7 +58,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import full_frame_unrepresentable, name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.internal.arrow_widening import nullable_scalar_int_targets
+from decoy_engine.internal.arrow_widening import null_bearing_int_fields
 from decoy_engine.internal.exact_values import (
     IntRangeError,
     NotRepresentableError,
@@ -496,13 +496,14 @@ _FULL_FRAME_NOTE = (
 )
 
 
-def _exact_read_columns(table: pa.Table, fk_columns: Collection[str]) -> list[str]:
-    """The named FK columns plus every nullable scalar integer field, each once, in table order.
+def exact_read_columns(table: pa.Table, fk_columns: Collection[str]) -> list[str]:
+    """The named FK columns plus every null-bearing integer field, each once, in table order.
 
     The union is taken from the table in hand, so it holds when no column is named. A null-free
-    integer that is not named keeps pandas' own int64 read, with no second pass over it."""
+    integer that is not named keeps pandas' own int64 read, with no second pass over it. The
+    conversion and the memory pricing of it both take this selection."""
     wanted = {col for col in fk_columns if col in table.column_names}
-    wanted.update(nullable_scalar_int_targets(table))
+    wanted.update(null_bearing_int_fields(table))
     return [name for name in table.column_names if name in wanted]
 
 
@@ -562,7 +563,7 @@ def to_pandas_fk_safe(
 
     return table_to_pandas_exact_ints(
         table,
-        _exact_read_columns(table, fk_columns),
+        exact_read_columns(table, fk_columns),
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
         on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
@@ -575,6 +576,7 @@ __all__ = [
     "NULL_FK_KEY",
     "LosslessInts",
     "RemapPairing",
+    "exact_read_columns",
     "fk_all_null_array",
     "fk_child_keys",
     "fk_columns_for_table",

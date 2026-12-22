@@ -605,7 +605,7 @@ def test_exact_redesign_ingest_check_refuses_a_dropped_keyed_selection(entry: st
     # switch that ingress off so this test still reaches the check it names.
     with (
         patch.object(LosslessInts, "for_table", without_keyed),
-        patch("decoy_engine.execution._fk_keys.nullable_scalar_int_targets", lambda _t: []),
+        patch("decoy_engine.execution._fk_keys.null_bearing_int_fields", lambda _t: []),
     ):
         with pytest.raises(Exception) as exc:
             run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)

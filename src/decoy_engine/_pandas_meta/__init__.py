@@ -13,8 +13,10 @@ from __future__ import annotations
 from decoy_engine._pandas_meta._attrs import WIDENED_ATTR, stored_attrs
 from decoy_engine._pandas_meta._columns import (
     arrow_columns,
+    index_entries,
     pandas_nullable_columns,
     stored_index_fields,
+    stored_index_names,
 )
 from decoy_engine._pandas_meta._descriptors import (
     COLUMN_INDEX_ENTRY,
@@ -40,6 +42,7 @@ __all__ = [
     "arrow_columns",
     "column_metadata",
     "decode_pandas_blob",
+    "index_entries",
     "pairs_for",
     "pandas_nullable_columns",
     "parse_source_meta",
@@ -47,4 +50,5 @@ __all__ = [
     "source_meta_from",
     "stored_attrs",
     "stored_index_fields",
+    "stored_index_names",
 ]

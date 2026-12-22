@@ -11,13 +11,16 @@ All values are synthetic.
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution._fk_keys import to_pandas_fk_safe
+from decoy_engine.execution._fk_keys import LosslessInts, to_pandas_fk_safe
+from decoy_engine.execution.pipeline import _sequential_fit
 from tests.unit.execution import _c5c_a_support as sup
 
 BIG = 2**53 + 1
@@ -128,3 +131,44 @@ class TestIngress:
         table = pa.table({"a": pa.array([1, None], pa.int64()), "b": pa.array([1, 2], pa.int64())})
         frame = to_pandas_fk_safe(table, [])
         assert (str(frame["a"].dtype), str(frame["b"].dtype)) == ("Int64", "int64")
+
+
+def _with_footer(table: pa.Table, blob: dict[str, Any]) -> pa.Table:
+    return table.replace_schema_metadata({b"pandas": json.dumps(blob).encode()})
+
+
+class TestFooterAgreesWithConverter:
+    """The selector reads the footer as the converter does: a footer it discards names no index."""
+
+    def test_an_index_footer_without_columns_leaves_the_field_a_data_column(self) -> None:
+        table = _with_footer(_table([BIG, None, 7]), {"index_columns": ["c"]})
+        out = _run(table, c=("formula", {"formula": "str(value)", "column": "c"}))
+        assert out.column("c").to_pylist() == [str(BIG), None, "7"]
+
+    def test_a_null_index_columns_footer_does_not_raise(self) -> None:
+        table = _with_footer(_table([BIG, None, 7]), {"columns": [], "index_columns": None})
+        out = _run(table, c=("formula", {"formula": "str(value)", "column": "c"}))
+        assert out.column("c").to_pylist() == [str(BIG), None, "7"]
+
+
+class TestPricingIncludesTheReread:
+    """The resident floor is pinned in test_full_frame_pricing_selector.py."""
+
+    def test_the_sequential_floor_prices_every_null_bearing_integer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        table = pa.table({"c": pa.array([BIG, None, 7], pa.int64()), "k": [1, 2, 3]})
+        seen: list[Any] = []
+        real = _sequential_fit.caller_table_spec
+
+        def spy(t: pa.Table, **kw: Any) -> Any:
+            seen.append(set(kw["exact_ints"]))
+            return real(t, **kw)
+
+        monkeypatch.setattr(_sequential_fit.rf, "kill_ceiling", lambda: 1 << 40)
+        monkeypatch.setattr(_sequential_fit.rf, "ctx_lossless", lambda _c: LosslessInts({}, {}, {}))
+        monkeypatch.setattr(_sequential_fit, "caller_table_spec", spy)
+        monkeypatch.setattr(_sequential_fit, "_targets", lambda _c: ())
+        ctx = SimpleNamespace(caller_sources={"t": table})
+        _sequential_fit.gather_sequential_fit(ctx)  # type: ignore[arg-type]
+        assert seen == [{"c"}]

@@ -8,6 +8,7 @@ from typing import Any
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, decode_pandas_blob, present_fields_meta
+from decoy_engine._pandas_meta._columns import is_column_entry
 
 
 def _projected_meta(table: pa.Table) -> pa.Table:
@@ -27,15 +28,6 @@ def _projected_meta(table: pa.Table) -> pa.Table:
 def _plain_level() -> dict[str, Any]:
     """One `column_indexes` entry for an unnamed string label level, from the descriptor owner."""
     return {**COLUMN_INDEX_ENTRY, "metadata": dict(COLUMN_INDEX_ENTRY["metadata"])}
-
-
-def _is_column_entry(entry: object) -> bool:
-    """A `columns` member carrying the two type keys pyarrow reads from every entry."""
-    return (
-        isinstance(entry, dict)
-        and isinstance(entry.get("pandas_type"), str)
-        and isinstance(entry.get("numpy_type"), str)
-    )
 
 
 def _drop_pandas_meta(table: pa.Table) -> pa.Table:
@@ -63,7 +55,7 @@ def _label_free_meta(table: pa.Table) -> pa.Table:
         not isinstance(blob, dict)
         or not isinstance(columns, list)
         or not isinstance(index, list)
-        or not all(_is_column_entry(c) for c in columns)
+        or not all(is_column_entry(c) for c in columns)
     ):
         return _drop_pandas_meta(table)
     plain = [

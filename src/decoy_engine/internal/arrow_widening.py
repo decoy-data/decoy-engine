@@ -15,6 +15,7 @@ import numpy as np
 import pyarrow as pa
 
 from decoy_engine._arrow_types import type_kind, type_nodes
+from decoy_engine._pandas_meta import stored_index_fields
 
 # Typed as Any: the compute kernels are registered at runtime, so stubs miss them.
 pc: Any = importlib.import_module("pyarrow.compute")
@@ -99,19 +100,18 @@ def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> l
     return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
 
 
-def nullable_scalar_int_targets(table: pa.Table) -> list[str]:
-    """The scalar integer fields with a null: the ones plain `to_pandas()` turns into float64.
+def null_bearing_int_fields(table: pa.Table) -> list[str]:
+    """Integer data fields with a null: the ones plain `to_pandas()` turns into float64.
 
-    That default rounds past 2**53 before any strategy runs, so a masking read re-reads each of
-    them through the per-type nullable dtype. A null-free field is exact already and is skipped,
-    as is a stored index field (it is not a data column in the frame)."""
-    meta = table.schema.pandas_metadata or {}
-    stored_index = {i for i in meta.get("index_columns", ()) if isinstance(i, str)}
+    That default rounds past 2**53 before any strategy runs, so a masking or transform read
+    re-reads each of them through the per-type nullable dtype. A null-free field is exact already.
+    A stored index field is not a data column of the frame and is skipped."""
+    stored_index = stored_index_fields(table.schema)
     return [
         field.name
         for field in table.schema
-        if pa.types.is_integer(field.type)
-        and field.name not in stored_index
+        if field.name not in stored_index
+        and pa.types.is_integer(field.type)
         and table.column(field.name).null_count > 0
     ]
 
