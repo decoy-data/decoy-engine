@@ -249,17 +249,15 @@ def test_k8_a_group_without_keep_is_not_read_by_the_keep_rules(tmp_path: Path) -
     run_config_only_checks(_config(tmp_path, columns))
 
 
-@pytest.mark.parametrize("kind", ["binary", "integer", "mixed_width"])
+@pytest.mark.parametrize("kind", ["binary", "integer"])
 def test_k8_runtime_type_mismatch_is_refused_before_a_draw(tmp_path: Path, kind: str) -> None:
     columns = group_columns()
     n = 4
     table = source_table(["Washington"] * n, ["DC"] * n, ["20001"] * n)
     if kind == "binary":
         table = table.set_column(1, "city", pa.array([b"Washington"] * n, type=pa.binary()))
-    elif kind == "integer":
-        table = table.set_column(1, "city", pa.array([1, 2, 3, 4], type=pa.int64()))
     else:
-        table = table.set_column(1, "city", pa.array(["Washington"] * n, type=pa.large_string()))
+        table = table.set_column(1, "city", pa.array([1, 2, 3, 4], type=pa.int64()))
     pq.write_table(table, tmp_path / "t.parquet")
     cfg = _config(tmp_path, columns)
     with pytest.raises(Exception) as err:

@@ -54,14 +54,7 @@ def _node(*, keep: bool = True) -> WorkNode:
     )
 
 
-_ROLES = ("city", "state", "zip")
-
-
-def _ctx(
-    schema: dict[str, pa.DataType] | None, declared: dict[str, pa.DataType] | None = None
-) -> StrategyContext:
-    """`declared` is each role's declared type; by default every role declares `string`."""
-    declared = {r: pa.string() for r in _ROLES} if declared is None else declared
+def _ctx(schema: dict[str, pa.DataType] | None) -> StrategyContext:
     registry = NamespaceRegistry(
         bindings=(NamespaceBinding(namespace="ns", declared_by=(("t", _MASKED),)),)
     )
@@ -71,7 +64,6 @@ def _ctx(
         relationship_graph=RelationshipGraph(edges=(), ordering=()),
         namespace_registry=registry,
         job_seed=_SEED,
-        declared_text_types={("t", r): t for r, t in declared.items()},
     )
     if schema is not None:
         ctx.source_schemas["t"] = pa.schema(list(schema.items()))
@@ -120,7 +112,7 @@ def test_bound_columns_that_are_not_one_text_type_are_refused_before_a_draw(
 
 def test_each_role_may_have_its_own_text_width() -> None:
     mixed = {"city": pa.string(), "state": pa.large_string(), "zip": pa.string()}
-    frame, _ = CompositeHandler().run(_frame(), _node(), _ctx(mixed, mixed))
+    frame, _ = CompositeHandler().run(_frame(), _node(), _ctx(mixed))
     assert list(frame["state"]) == ["TX"] * 3
 
 
@@ -224,30 +216,3 @@ def test_a_group_with_no_keep_builds_the_frames_main_builds(
     expected = frame_members([data[c] for c in sorted(node.columns)])
     CompositeHandler().run(data, node, ctx)
     assert seen == [expected]
-
-
-def test_a_role_is_judged_by_its_own_declaration() -> None:
-    schema = {"city": pa.large_string(), "state": pa.string(), "zip": pa.string()}
-    declared = {"city": pa.large_string(), "state": pa.string(), "zip": pa.string()}
-    frame, _ = CompositeHandler().run(_frame(), _node(), _ctx(schema, declared))
-    assert list(frame["state"]) == ["TX"] * 3
-
-
-@pytest.mark.parametrize(
-    "declared",
-    [
-        {"city": pa.large_string(), "state": pa.string(), "zip": pa.string()},  # array is narrower
-        {"city": pa.string(), "state": pa.large_string(), "zip": pa.string()},
-        {"city": pa.string(), "state": pa.string()},  # no declaration for zip
-        {},
-    ],
-)
-def test_a_bound_column_that_differs_from_its_declaration_is_refused(
-    declared: dict[str, pa.DataType],
-) -> None:
-    text = {"city": pa.string(), "state": pa.string(), "zip": pa.string()}
-    frame = _frame()
-    with pytest.raises(Exception) as err:
-        CompositeHandler().run(frame, _node(), _ctx(text, declared))
-    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
-    assert list(frame["city"]) == ["Houston"] * 3

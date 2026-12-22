@@ -310,11 +310,6 @@ class StrategyContext:
     # table -> the schema it is joined under (after any declared cast); REMAP judges its key
     # pairs from it (`remap_pairing_of`). Keyword-only so no positional caller shifts.
     source_schemas: dict[str, pa.Schema] = field(default_factory=dict, kw_only=True)
-    # (table, role) -> the Arrow type an address group that keeps a column declares for the role.
-    # The composite node compares each bound column with it before it draws (GEO-KEEP K3).
-    declared_text_types: Mapping[tuple[str, str], pa.DataType] = field(
-        default_factory=dict, kw_only=True
-    )
     # table -> the integer columns the frame holds as exact nullable integers only so value keying
     # can read them. Every other handler, and the output assembler, still read them as float64
     # (`_exact_int_sources.legacy_view`) until a write makes the column's own dtype the truth.

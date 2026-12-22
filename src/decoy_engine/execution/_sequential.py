@@ -166,7 +166,10 @@ from decoy_engine.execution._runner import WorkNode, build_work_list
 from decoy_engine.execution._sequential_composite_chain import decline_composite_chain
 from decoy_engine.execution._sequential_native import SeqNativeRun
 from decoy_engine.execution._sequential_order import table_topo_order
-from decoy_engine.execution._transactional_sink import TransactionalSink, _CallableSinkAdapter
+from decoy_engine.execution._transactional_sink import (
+    TransactionalSink,
+    _CallableSinkAdapter,
+)
 from decoy_engine.execution._transforms_gate import surviving_derived_targets
 from decoy_engine.execution.pipeline._source_types import (
     kept_columns_of,
@@ -183,7 +186,6 @@ from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.instrumentation.timing import TimingCollector, use_collector
 from decoy_engine.keyprovider import require_mask_key
-from decoy_engine.plan.checks import keep_role_types
 from decoy_engine.progress import get_active_channel
 from decoy_engine.quarantine import (
     compute_quarantine,
@@ -330,7 +332,6 @@ def run_sequential(
         column_shapes=plan_column_shapes(plan),
         source_snapshot_columns=group_anchor_cols,
         exact_outputs=exact,
-        declared_text_types=keep_role_types(config),
     )
     run_state = WorkOrderRun(order, exact)
 

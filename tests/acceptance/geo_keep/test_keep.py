@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -275,23 +276,84 @@ def test_k3_each_role_is_judged_by_its_own_declaration(tmp_path: Path) -> None:
     assert out.column("state").to_pylist() == ["TX"] * 6
 
 
-def test_k3_arrays_wider_than_every_declaration_are_refused(tmp_path: Path) -> None:
-    """Every role declared `string`, every array `large_string`: refused before any draw."""
-    from decoy_engine.generation.composite import _city_state_zip
-
+def test_k3_text_width_is_not_a_refusal(tmp_path: Path) -> None:
+    """`string` and `large_string` are one text family: arrays wider than the declaration draw,
+    and the kept state keeps the reader's array."""
     table = source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6, text=pa.large_string())
-    draws: list[int] = []
-    real = _city_state_zip.CompositeCityStateZip._sample_framed
+    out = deliver(group_columns(), table, tmp_path).outputs[TABLE]
+    assert out.schema.field("state").type == pa.large_string()
+    assert out.column("state").to_pylist() == ["TX"] * 6
+    assert all(c != "Houston" for c in out.column("city").to_pylist())
 
-    def counted(self: object, *args: object, **kw: object) -> object:
-        draws.append(1)
-        return real(self, *args, **kw)  # type: ignore[arg-type]
 
-    _city_state_zip.CompositeCityStateZip._sample_framed = counted  # type: ignore[method-assign]
-    try:
-        with pytest.raises(Exception) as err:
-            deliver(group_columns(), table, tmp_path)
-    finally:
-        _city_state_zip.CompositeCityStateZip._sample_framed = real  # type: ignore[method-assign]
-    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
-    assert draws == []
+def _run_file_job(tmp_path: Path, columns: list[dict[str, Any]], fmt: str) -> pa.Table:
+    """A job whose one source is read from disk by the engine's own reader (no resident table)."""
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.execution import run_pipeline
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    raw = raw_config(columns, tmp_path)
+    raw["sources"][TABLE] = {"type": "file", "format": fmt, "path": str(tmp_path / f"t.{fmt}")}
+    run_pipeline(
+        PipelineConfig.model_validate(raw).model_dump(),
+        engine_version="geo-keep",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        execution_mode="full_frame",
+        post_validation=False,
+    )
+    return pq.read_table(tmp_path / "t.out.parquet")
+
+
+def test_k3_a_parquet_large_string_file_under_a_string_declaration_draws(tmp_path: Path) -> None:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    table = source_table(["Houston"] * 6, ["TX"] * 6, ["77001"] * 6, text=pa.large_string())
+    pq.write_table(table, tmp_path / "t.parquet")
+    out = _run_file_job(tmp_path, group_columns(dtype="string"), "parquet")
+    assert out.column("state").to_pylist() == ["TX"] * 6
+    assert all(c is not None and c != "Houston" for c in out.column("city").to_pylist())
+
+
+def test_k3_a_csv_file_under_a_large_string_declaration_draws(tmp_path: Path) -> None:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    lines = ["rid,city,state,zip"] + [f"r{i},Houston,TX,77001" for i in range(6)]
+    (tmp_path / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out = _run_file_job(tmp_path, group_columns(dtype="large_string"), "csv")
+    assert out.column("state").to_pylist() == ["TX"] * 6
+    assert all(c is not None and c != "Houston" for c in out.column("city").to_pylist())
+
+
+def test_k3_the_public_adapter_runs_a_keep_plan_and_is_reusable(tmp_path: Path) -> None:
+    """`select_execution_adapter().run(plan, source)` holds no job state: a matching keep plan
+    draws, and the same adapter runs a second plan."""
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.contracts.column_shape import NO_SOURCES
+    from decoy_engine.execution._chunked_profile import first_chunk_profile
+    from decoy_engine.execution._substrate import select_execution_adapter
+    from decoy_engine.plan import compile_plan
+    from decoy_engine.providers_v2 import get_default_registry
+    from decoy_engine.relationships import RelationshipGraph, build_namespace_registry
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    adapter = select_execution_adapter()
+    for n, text in ((6, pa.string()), (9, pa.large_string())):
+        table = source_table(["Houston"] * n, ["TX"] * n, ["77001"] * n, text=text)
+        config = PipelineConfig.model_validate(
+            raw_config(group_columns(), tmp_path / str(n))
+        ).model_dump()
+        profile = first_chunk_profile(table, table=TABLE, engine_version="geo-keep")
+        plan = compile_plan(
+            config, profile, decoy_engine_version="geo-keep", no_profile=True, sources=NO_SOURCES
+        )
+        result = adapter.run(
+            plan,
+            {TABLE: table},
+            registry=get_default_registry(),
+            relationship_graph=RelationshipGraph(edges=(), ordering=()),
+            namespace_registry=build_namespace_registry(config, profile),
+            key_provider=THROWAWAY_KEY_PROVIDER,
+        )
+        out = result.outputs[TABLE]
+        assert out.column("state").to_pylist() == ["TX"] * n
+        assert all(c != "Houston" for c in out.column("city").to_pylist())

@@ -234,11 +234,11 @@ def build_run_context(
     )
     from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-    from decoy_engine.plan.checks import admit_composite_keep, check_required_strategy_settings
+    from decoy_engine.plan.checks import check_composite_keep, check_required_strategy_settings
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    keep_types = admit_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
+    check_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(
@@ -250,9 +250,7 @@ def build_run_context(
 
     resolved_substrate = SUBSTRATE
     adapter = select_execution_adapter(
-        fpe_chunk_count=fpe_chunk_count,
-        native_enabled=unified_slice_enabled is not False,
-        declared_text_types=keep_types,
+        fpe_chunk_count=fpe_chunk_count, native_enabled=unified_slice_enabled is not False
     )
     # Auto-chunk knobs share the substrate knobs' fail-early contract.
     require_bool("auto_chunk", auto_chunk)

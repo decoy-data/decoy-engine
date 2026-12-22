@@ -173,33 +173,25 @@ class CompositeHandler:
 def _require_text_members(
     ctx: StrategyContext, node: WorkNode, roles: Sequence[str], df: pd.DataFrame
 ) -> None:
-    """Refuse a keep group whose bound columns differ from their declarations, before any draw.
+    """Refuse a keep group whose bound columns are not text, before any draw.
 
     The plan rule (K3) admits a keep group from its declarations. A transform can still bind a
-    declared name to another array (drop, then derive), and a loader can hand over another type
-    than it declared, so this is where the declaration is judged: each role's Arrow field in the
-    schema the run holds for the table, after every transform, must equal that role's own
-    declared type and hold text now. Widths may differ between roles. A role with no declaration
-    is refused. The refusal is the source-declaration one and carries the table only: no column
-    name, type or value."""
+    declared name to another array (a derive creating the column), and a loader can hand over
+    another type than it declared. So every role the node reads must be a text column of the
+    schema the run holds for the table (after every transform) and hold text now. `string` and
+    `large_string` are one text family: a reader's width is never a refusal. The refusal is the
+    source-declaration one and carries the table only: no column name, type or value."""
     schema = ctx.source_schemas.get(node.table)
-
-    def bound(role: str) -> bool:
-        declared = ctx.declared_text_types.get((node.table, role))
-        return (
-            schema is not None
-            and declared is not None
-            and role in schema.names
-            and is_text(declared)
-            and schema.field(role).type.equals(declared)
-            and pd.api.types.is_string_dtype(df[role].dtype)
-        )
-
-    if not all(bound(role) for role in roles):
+    if schema is None or not all(
+        role in schema.names
+        and is_text(schema.field(role).type)
+        and pd.api.types.is_string_dtype(df[role].dtype)
+        for role in roles
+    ):
         raise source_refusal(
             reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
             node.table,
-            "has an address group member that is not its declared text column",
+            "has an address group member that is not a text column",
         )
 
 

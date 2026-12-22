@@ -62,10 +62,7 @@ def require_optional_nonempty_str(name: str, value: object) -> None:
 
 
 def select_execution_adapter(
-    *,
-    fpe_chunk_count: int = 4,
-    native_enabled: bool = True,
-    declared_text_types: Mapping[tuple[str, str], Any] | None = None,
+    *, fpe_chunk_count: int = 4, native_enabled: bool = True
 ) -> ExecutionAdapter:
     """Construct the pandas execution adapter.
 
@@ -85,7 +82,7 @@ def select_execution_adapter(
     )
 
     cls = PandasExecutionAdapter if native_enabled else NativeOffPandasAdapter
-    return cls(fpe_chunk_count=fpe_chunk_count, declared_text_types=declared_text_types)
+    return cls(fpe_chunk_count=fpe_chunk_count)
 
 
 def run_resident(

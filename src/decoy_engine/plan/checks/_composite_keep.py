@@ -22,8 +22,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import pyarrow as pa
-
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
 from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
@@ -41,7 +39,7 @@ from decoy_engine.plan.column_access import (
     written_columns_by_table,
 )
 
-__all__ = ["admit_composite_keep", "check_composite_keep", "keep_role_types"]
+__all__ = ["check_composite_keep"]
 
 # The one-to-one cardinality modes a keep group does not support (K6).
 _ONE_TO_ONE_MODES = frozenset({"unique", "match_source_cardinality"})
@@ -184,29 +182,6 @@ def _check_group(
                 raise _refuse(table, member, "relationships")
 
 
-def keep_role_types(config: Mapping[str, Any]) -> dict[tuple[str, str], pa.DataType]:
-    """(table, role) -> the Arrow type each role of a keep group declares.
-
-    Run on a config `check_composite_keep` admitted, so every role of such a group has an exact
-    text declaration. The composite node compares each bound column with its own entry when it
-    reads its arrays: K3 judges the arrays the transforms produced, not the ones before them."""
-    declared: dict[tuple[str, str], pa.DataType] = {}
-    tables = config.get("tables")
-    for table in tables if isinstance(tables, list) else []:
-        if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
-            continue
-        entries = _entries(table)
-        for _group, members in _groups(entries).items():
-            if not any(_declares_keep(entries[m]) for m in members):
-                continue
-            for role in COMPOSITES[entries[members[0]]["provider"]].output_columns:
-                dtype = entries.get(role, {}).get("dtype")
-                resolved = declared_arrow_type(dtype) if isinstance(dtype, str) else None
-                if resolved is not None:
-                    declared[(table["name"], role)] = resolved
-    return declared
-
-
 def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> None:
     """Refuse the first group of the config that keeps a column in a way K1 to K6 do not allow.
 
@@ -236,11 +211,3 @@ def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> 
     )
     for table, entries, group, members in pending:
         _check_group(table, entries, group, members, writes, edges)
-
-
-def admit_composite_keep(
-    config: Mapping[str, Any], *, registry: Any = None
-) -> dict[tuple[str, str], pa.DataType]:
-    """`check_composite_keep`, then the declared type of each role of the groups it admitted."""
-    check_composite_keep(config, registry=registry)
-    return keep_role_types(config)
