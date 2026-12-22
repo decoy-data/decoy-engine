@@ -50,7 +50,7 @@ def test_float_max_ranges_chart_ten_finite_bins(cells: list[float]) -> None:
 
 
 def test_fallback_counts_match_pd_cut_right_closed() -> None:
-    from decoy_engine.internal.histogram import histogram_for_range
+    from decoy_engine.internal.pandas_compat import histogram_for_range
 
     values = np.arange(11.0)
     expected = pd.cut(pd.Series(values), bins=10, include_lowest=True).value_counts().sort_index()
@@ -60,7 +60,7 @@ def test_fallback_counts_match_pd_cut_right_closed() -> None:
 
 def test_fallback_counts_match_pd_cut_on_a_float_boundary() -> None:
     """A value one ULP from an edge must land in the bin pandas picks."""
-    from decoy_engine.internal.histogram import histogram_for_range
+    from decoy_engine.internal.pandas_compat import histogram_for_range
 
     lo, hi = -0.25593567343955326, 0.2580577921582976
     values = np.array([lo, -0.15313698031998307, hi])

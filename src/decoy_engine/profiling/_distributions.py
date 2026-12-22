@@ -20,7 +20,7 @@ import pandas as pd
 from decoy_engine.contracts.calendar_dates import day_parts, holds_calendar_dates
 from decoy_engine.contracts.distribution_snapshot import MAX_SAMPLED_YEAR
 from decoy_engine.detection.types import DetectorMatch
-from decoy_engine.internal.histogram import histogram_for_range
+from decoy_engine.internal.pandas_compat import histogram_for_range
 from decoy_engine.profiling._value_redaction import MIN_RELEASE_COUNT, Rule
 from decoy_engine.profiling.types import Distribution
 
