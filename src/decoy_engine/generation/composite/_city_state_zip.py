@@ -33,7 +33,7 @@ from decoy_engine.generation.composite._locality import (
     CandidateMemo,
     kept_roles,
     locality,
-    source_cells,
+    supplied_cells,
 )
 from decoy_engine.generation.pool import raise_own_value_refusal
 from decoy_engine.generation.pool._cardinality import CardinalityMode
@@ -110,7 +110,7 @@ class CompositeCityStateZip:
             written = [c for c in self.output_columns if c not in kept]
             memo = CandidateMemo(locality(), keep="state" in kept)
             states, cities, zips = (
-                source_cells(member_sources[c]) for c in ("state", "city", "zip")
+                supplied_cells(member_sources, c, len(frames)) for c in ("state", "city", "zip")
             )
             per_col: dict[str, list[Any]] = {c: [] for c in written}
             for i, frame in enumerate(frames):
@@ -142,7 +142,7 @@ class CompositeCityStateZip:
         frames: Sequence[bytes | None] | None = None,
         member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if not member_inputs_complete(frames, member_sources, self.output_columns, count) or (
+        if not member_inputs_complete(frames, member_sources, count) or (
             deterministic
             and (
                 (source is None) == (frames is None)

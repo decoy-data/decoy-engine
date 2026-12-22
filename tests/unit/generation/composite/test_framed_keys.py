@@ -400,7 +400,7 @@ def test_frames_without_member_sources_are_refused_before_any_draw(
         gen.generate_bundle(_spec(), 1, frames=[CANARY.encode()], deterministic=deterministic)
     assert exc.value.code == "deterministic_requires_source_and_seed"
     _assert_value_free(exc.value)
-    partial = {"city": pd.Series(["x"], dtype=object)}
+    partial = {"city": pd.Series(["x", "y"], dtype=object)}
     with pytest.raises(CompositeError) as exc:
         gen.generate_bundle(
             _spec(), 1, frames=[b"k"], deterministic=deterministic, member_sources=partial

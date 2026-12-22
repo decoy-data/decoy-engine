@@ -283,6 +283,18 @@ def source_cells(series: pd.Series) -> list[object]:
     return list(series.to_numpy())
 
 
+def supplied_cells(
+    member_sources: Mapping[str, pd.Series] | None, role: str, count: int
+) -> list[object]:
+    """The cells of one role, or `count` nulls when the role was not supplied.
+
+    A null part adds nothing to a row's own-value exclusion, so a role the group does not declare
+    never changes which rows a draw may return."""
+    if member_sources is None or role not in member_sources:
+        return [None] * count
+    return source_cells(member_sources[role])
+
+
 _NULL_KEY = object()
 _UNSAFE = object()
 
@@ -347,9 +359,8 @@ def keep_warning_counts(
         return 0, 0
     loc = locality()
     memo = memo or CandidateMemo(loc, keep=True)
-    states = source_cells(member_sources["state"])
-    cities = source_cells(member_sources["city"])
-    zips = source_cells(member_sources["zip"])
+    n = len(rows)
+    states, cities, zips = (supplied_cells(member_sources, c, n) for c in ("state", "city", "zip"))
     masked = [member_sources[c].isna().to_numpy() for c in member_sources if c not in kept]
     unknown = small = 0
     for i, drawn in enumerate(rows):

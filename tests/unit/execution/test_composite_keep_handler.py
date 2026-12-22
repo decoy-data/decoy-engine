@@ -190,7 +190,7 @@ def test_a_group_with_no_keep_builds_the_frames_main_builds(
     monkeypatch.setattr(CompositeCityStateZip, "generate_bundle", record)
     node = WorkNode(
         table="t",
-        columns=("zip", "city", "state"),
+        columns=("city", "state", "zip"),
         kind="composite",
         strategy="<composite>",
         provider="composite_city_state_zip",
@@ -216,3 +216,85 @@ def test_a_group_with_no_keep_builds_the_frames_main_builds(
     expected = frame_members([data[c] for c in sorted(node.columns)])
     CompositeHandler().run(data, node, ctx)
     assert seen == [expected]
+
+
+def _declared_run(provider: str, columns: tuple[str, ...], data: pd.DataFrame) -> pd.DataFrame:
+    """One handler run of `provider` over a group that declares only `columns`."""
+    seed = ColumnSeed(
+        namespace=None,
+        strategy="<composite>",
+        provider=provider,
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        deterministic=True,
+        provider_config=(),
+        coherent_with=(),
+    )
+    node = WorkNode(
+        table="t",
+        columns=columns,
+        kind="composite",
+        strategy="<composite>",
+        provider=provider,
+        plan_slice=seed,
+    )
+    registry = NamespaceRegistry(
+        bindings=(NamespaceBinding(namespace="ns", declared_by=(("t", columns),)),)
+    )
+    ctx = StrategyContext(
+        registry=get_default_registry(),
+        pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=registry,
+        job_seed=_SEED,
+    )
+    out, _ = CompositeHandler().run(data.copy(), node, ctx)
+    return out
+
+
+def test_a_declared_member_that_is_no_provider_role_is_still_the_key() -> None:
+    """A singleton keyed on `person_key` frames that column, as main does."""
+    data = pd.DataFrame(
+        {
+            "person_key": ["k1", "k2", "k3"],
+            "first_name": ["a", "b", "c"],
+            "last_name": ["d", "e", "f"],
+            "email": ["g@x.test", "h@x.test", "i@x.test"],
+        }
+    )
+    out = _declared_run("composite_name_email", ("person_key",), data)
+    assert len(out) == 3
+    again = _declared_run("composite_name_email", ("person_key",), data)
+    assert out.equals(again)
+    other = data.assign(person_key=["k1", "k2", "k9"])
+    changed = _declared_run("composite_name_email", ("person_key",), other)
+    assert changed.iloc[:2].equals(out.iloc[:2])
+
+
+@pytest.mark.parametrize(
+    ("provider", "declared", "undeclared"),
+    [
+        ("composite_city_state_zip", "city", "state"),
+        ("composite_city_state_zip", "city", "zip"),
+        ("composite_address", "city", "street_address"),
+        ("composite_address", "city", "state"),
+    ],
+)
+def test_an_undeclared_source_role_never_changes_the_draw(
+    provider: str, declared: str, undeclared: str
+) -> None:
+    """Masking is deterministic in the declared members only: put the value just emitted for an
+    undeclared role into that role's source and the same row draws the same output."""
+    cols = {"city": "Houston", "state": "TX", "zip": "77001", "street_address": "1 Main St"}
+    data = pd.DataFrame(
+        {
+            c: [v]
+            for c, v in cols.items()
+            if provider == "composite_address" or c != "street_address"
+        }
+    )
+    first = _declared_run(provider, (declared,), data)
+    emitted = first.iloc[0][undeclared]
+    second = _declared_run(provider, (declared,), data.assign(**{undeclared: [emitted]}))
+    assert second.iloc[0].to_dict() == first.iloc[0].to_dict()

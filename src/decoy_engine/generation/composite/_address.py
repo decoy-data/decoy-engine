@@ -42,7 +42,7 @@ from decoy_engine.generation.composite._locality import (
     CandidateMemo,
     kept_roles,
     locality,
-    source_cells,
+    supplied_cells,
 )
 from decoy_engine.generation.pool import SlotSet, keyed_slots, raise_own_value_refusal
 from decoy_engine.internal.pandas_missing import is_null_cell
@@ -148,8 +148,7 @@ class CompositeAddress:
         kept = kept_roles(spec.extra)
         memo = CandidateMemo(locality(), keep="state" in kept)
         states, cities, zips = (
-            source_cells(member_sources[c]) if member_sources is not None else []
-            for c in ("state", "city", "zip")
+            supplied_cells(member_sources, c, len(frames)) for c in ("state", "city", "zip")
         )
         latents = [
             None if f is None else derive(spec.seed, self.coherent_namespace, f) for f in frames
@@ -192,7 +191,7 @@ class CompositeAddress:
             0 if latent is None else int.from_bytes(latent[0:8], "big") % len(streets)
             for latent in latents
         ]
-        if member_sources is None:
+        if member_sources is None or "street_address" not in member_sources:
             return slots
         source = member_sources["street_address"]
         at = [i for i, f in enumerate(frames) if f is not None and not is_null_cell(source.iloc[i])]
@@ -227,7 +226,7 @@ class CompositeAddress:
         frames: Sequence[bytes | None] | None = None,
         member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if not member_inputs_complete(frames, member_sources, self.output_columns, count) or (
+        if not member_inputs_complete(frames, member_sources, count) or (
             deterministic and ((source is None) == (frames is None) or spec.seed is None)
         ):
             raise CompositeError(
