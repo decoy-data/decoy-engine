@@ -7,7 +7,8 @@ the scan audits the row-level coherence contract over the masked output:
 - `composite_name_email`: the `email` local-part equals `first_name.last_name`
   (lowercased) for every non-null row.
 - `composite_city_state_zip`: the `(city, state, zip)` triple is a verbatim row of
-  the locality table.
+  the locality table. With `keep: [state]` the state is the kept source value and the
+  check follows `Locality.is_table_row`.
 
 Any incoherent row is a hard job failure (composite contract violation). One
 `CompositeCoherenceReport` per (table, generator). Closes the post-mask half of
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from decoy_engine.generation.composite import load_locality_table
+from decoy_engine.generation.composite import COMPOSITES, kept_roles, locality
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome, column_values
 from decoy_engine.validation.post._types import CompositeCoherenceReport
 
@@ -38,6 +39,7 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
     reports: dict[str, CompositeCoherenceReport] = {}
     failed = False
     groups: dict[tuple[str, str], set[str]] = {}
+    kept: dict[tuple[str, str], set[str]] = {}
     for table_name, table_seed in ctx.plan.seed_envelope.per_table:
         for col_name, seed in table_seed.per_column:
             provider = seed.provider
@@ -45,12 +47,15 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
                 continue
             if ctx.registry.get_capabilities(provider).backend_type == "composite":
                 groups.setdefault((table_name, provider), set()).add(col_name)
+                kept.setdefault((table_name, provider), set()).update(
+                    kept_roles(seed.provider_config)
+                )
 
     for (table_name, provider), _cols in sorted(groups.items()):
         out_table = ctx.outputs.get(table_name)
         if out_table is None:
             continue
-        report = _audit(provider, out_table)
+        report = _audit(provider, out_table, kept[(table_name, provider)])
         if report is None:
             continue
         reports[f"{table_name}:{provider}"] = report
@@ -60,11 +65,13 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
     return ScanOutcome(name=_NAME, failed=failed, composite_coherence=reports)
 
 
-def _audit(provider: str, out_table: pa.Table) -> CompositeCoherenceReport | None:
+def _audit(
+    provider: str, out_table: pa.Table, kept: set[str] | frozenset[str] = frozenset()
+) -> CompositeCoherenceReport | None:
     if provider == _NAME_EMAIL:
         return _audit_name_email(out_table)
     if provider == _CITY_STATE_ZIP:
-        return _audit_city_state_zip(out_table)
+        return _audit_city_state_zip(out_table, _keeps(provider, kept))
     # MG-4 (2026-05-31): per-composite audits for the 3 new fixed-output
     # composites. composite_custom is variable-length + its coherence
     # contract is identity-stability (not statistical), so it has no
@@ -72,10 +79,33 @@ def _audit(provider: str, out_table: pa.Table) -> CompositeCoherenceReport | Non
     if provider == _PERSON:
         return _audit_person(out_table)
     if provider == _ADDRESS:
-        return _audit_address(out_table)
+        return _audit_address(out_table, _keeps(provider, kept))
     if provider == _PROVIDER:
         return _audit_provider(out_table)
     return None  # unknown composite: no coherence contract to audit here
+
+
+def _keeps(provider: str, kept: set[str] | frozenset[str]) -> bool:
+    """Whether the group keeps its source state: some member asks for a role the provider allows."""
+    return bool(kept & set(COMPOSITES[provider].keep_roles))
+
+
+def _locality_rows(
+    cities: list[object], states: list[object], zips: list[object], keep: bool
+) -> tuple[int, int]:
+    """(rows checked, rows that are table rows). A null city or zip skips the row, and a null
+    state does too unless the state is kept."""
+    index = locality()
+    total = coherent = 0
+    for city, state, zip_code in zip(cities, states, zips, strict=False):
+        if city is None or zip_code is None or (state is None and not keep):
+            continue
+        total += 1
+        if index.is_table_row(
+            str(city), None if state is None else str(state), str(zip_code), keep=keep
+        ):
+            coherent += 1
+    return total, coherent
 
 
 def _audit_name_email(out_table: pa.Table) -> CompositeCoherenceReport:
@@ -99,18 +129,10 @@ def _audit_name_email(out_table: pa.Table) -> CompositeCoherenceReport:
     )
 
 
-def _audit_city_state_zip(out_table: pa.Table) -> CompositeCoherenceReport:
+def _audit_city_state_zip(out_table: pa.Table, keep: bool = False) -> CompositeCoherenceReport:
     cols = ("city", "state", "zip")
     cities, states, zips = (column_values(out_table, c) for c in cols)
-    table = set(load_locality_table())
-    total = 0
-    coherent = 0
-    for city, state, zip_code in zip(cities, states, zips, strict=False):
-        if city is None or state is None or zip_code is None:
-            continue
-        total += 1
-        if (city, state, zip_code) in table:
-            coherent += 1
+    total, coherent = _locality_rows(cities, states, zips, keep)
     return CompositeCoherenceReport(
         generator=_CITY_STATE_ZIP,
         columns=cols,
@@ -149,7 +171,7 @@ def _audit_person(out_table: pa.Table) -> CompositeCoherenceReport:
     )
 
 
-def _audit_address(out_table: pa.Table) -> CompositeCoherenceReport:
+def _audit_address(out_table: pa.Table, keep: bool = False) -> CompositeCoherenceReport:
     """MG-4 (2026-05-31): composite_address coherence audit.
 
     The (city, state, zip) triple must be a verbatim locality-table row.
@@ -158,15 +180,7 @@ def _audit_address(out_table: pa.Table) -> CompositeCoherenceReport:
     """
     cols = ("street_address", "city", "state", "zip")
     _streets, cities, states, zips = (column_values(out_table, c) for c in cols)
-    table = set(load_locality_table())
-    total = 0
-    coherent = 0
-    for city, state, zip_code in zip(cities, states, zips, strict=False):
-        if city is None or state is None or zip_code is None:
-            continue
-        total += 1
-        if (city, state, zip_code) in table:
-            coherent += 1
+    total, coherent = _locality_rows(cities, states, zips, keep)
     return CompositeCoherenceReport(
         generator=_ADDRESS,
         columns=cols,

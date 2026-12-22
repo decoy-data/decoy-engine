@@ -67,6 +67,7 @@ from decoy_engine.generation.pool._errors import (
     GenerationError,
     PoolCapacityError,
     native_type_not_admitted_error,
+    raise_own_value_refusal,
     raise_uniqueness_impossible,
 )
 from decoy_engine.generation.pool._events import (
@@ -151,6 +152,7 @@ __all__ = [
     "pool_take",
     "provider_init_bound",
     "provider_init_bytes",
+    "raise_own_value_refusal",
     "raise_uniqueness_impossible",
     "run_faker_footprint",
     "text_cell_bytes",

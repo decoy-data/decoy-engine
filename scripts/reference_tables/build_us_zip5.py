@@ -28,7 +28,15 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from decoy_engine.generation.composite import city_key, state_aliases, state_code
+from decoy_engine import reasons
+from decoy_engine.generation.composite import (
+    LOCALITY_FLOOR,
+    build_locality,
+    city_key,
+    state_aliases,
+    state_code,
+)
+from decoy_engine.generation.pool import GenerationError, raise_own_value_refusal
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
@@ -37,7 +45,6 @@ SNAPSHOT_SHA256 = "ca3e88c1276938fceb2a7f84fff40c69480fffacca1485a7cf79fb4e28bcb
 SNAPSHOT_DATE = "2026-12-21"
 TABLE_VERSION = "2.0"
 TABLE_PATH = "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
-MIN_STATE_ROWS = 20
 MIN_PLACE_NAMES = 3
 
 # GeoNames postal-code columns: country, postal code, place, state name, state code, ...
@@ -92,7 +99,7 @@ def build_rows(raw: list[list[str]]) -> list[tuple[int, str, str, str, str]]:
     """Filter, check and order the GeoNames rows; return (id, zip, city, state, state_name)."""
     two_letter = [r for r in raw if len(r[_STATE]) == 2]
     per_state = Counter(r[_STATE] for r in two_letter)
-    kept = [r for r in two_letter if per_state[r[_STATE]] >= MIN_STATE_ROWS]
+    kept = [r for r in two_letter if per_state[r[_STATE]] >= LOCALITY_FLOOR]
     triples = {(r[_CITY], r[_STATE], r[_ZIP]) for r in kept}
     if len(triples) != len(kept):
         raise SnapshotError("duplicate (city, state, zip) rows")
@@ -111,8 +118,27 @@ def build_rows(raw: list[list[str]]) -> list[tuple[int, str, str, str, str]]:
     return [(i, r[_ZIP], r[_CITY], r[_STATE], r[_STATE_NAME]) for i, r in enumerate(ordered)]
 
 
+def check_candidates(rows: list[tuple[int, str, str, str, str]]) -> None:
+    """Refuse a table in which a source row, kept by its state, has no row left to draw.
+
+    This runs the runtime keep-mode calculation (`Locality.block` and `candidates`) over every
+    proposed row, so a table the draw would refuse at run time never ships.
+    """
+    triples = [(city, state, zip_code) for _id, zip_code, city, state, _name in rows]
+    aliases = state_aliases(sorted({(r[3], r[4]) for r in rows}))
+    index = build_locality(triples, aliases)
+    for city, state, zip_code in triples:
+        scope = index.scope(state)
+        block = index.block(scope, city=city, zip_code=zip_code, keep=True)
+        if index.candidates(scope, block).size < 1:
+            raise_own_value_refusal(
+                reasons.runtime.OWN_VALUE_NO_ALTERNATIVE, table="us_zip5_city_state", column="city"
+            )
+
+
 def build_table(zip_path: Path) -> pa.Table:
     rows = build_rows(_read_rows(zip_path))
+    check_candidates(rows)
     columns = list(zip(*rows, strict=True))
     table = pa.table(dict(zip(SCHEMA.names, columns, strict=True)), schema=SCHEMA)
     credit = _credit()
@@ -134,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         table = build_table(args.snapshot)
-    except SnapshotError as exc:
+    except (SnapshotError, GenerationError) as exc:
         print(f"build_us_zip5 FAIL: {exc}", file=sys.stderr)
         return 1
     pq.write_table(table, args.out, compression="zstd")
