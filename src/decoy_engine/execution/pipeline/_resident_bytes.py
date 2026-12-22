@@ -159,7 +159,7 @@ def _arrow_backed_columns(table: pa.Table) -> frozenset[str]:
         name = entry.get("field_name")
         if not str(entry.get("numpy_type", "")).endswith("[pyarrow]"):
             continue
-        if name not in table.column_names:
+        if not isinstance(name, str) or name not in table.column_names:
             continue
         if name in null_copied:
             continue
