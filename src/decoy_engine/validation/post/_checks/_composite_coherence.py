@@ -50,6 +50,11 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
                 kept.setdefault((table_name, provider), set()).update(
                     kept_roles(seed.provider_config)
                 )
+        strategies = {name: seed.strategy for name, seed in table_seed.per_column}
+        for (table, _provider), asked in kept.items():
+            if table == table_name:
+                # A role is kept only when its own column is declared passthrough.
+                asked &= {r for r in asked if strategies.get(r) == "passthrough"}
 
     for (table_name, provider), _cols in sorted(groups.items()):
         out_table = ctx.outputs.get(table_name)
@@ -94,16 +99,15 @@ def _locality_rows(
     cities: list[object], states: list[object], zips: list[object], keep: bool
 ) -> tuple[int, int]:
     """(rows checked, rows that are table rows). A null city or zip skips the row, and a null
-    state does too unless the state is kept."""
+    state does too unless the state is kept. The cells go to the predicate as they are, so a
+    non-text cell is incoherent."""
     index = locality()
     total = coherent = 0
     for city, state, zip_code in zip(cities, states, zips, strict=False):
         if city is None or zip_code is None or (state is None and not keep):
             continue
         total += 1
-        if index.is_table_row(
-            str(city), None if state is None else str(state), str(zip_code), keep=keep
-        ):
+        if index.is_table_row(city, state, zip_code, keep=keep):
             coherent += 1
     return total, coherent
 

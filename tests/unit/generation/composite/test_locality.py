@@ -11,6 +11,7 @@ second table, a 50-row CSV, apart from the `us_zip5_city_state` reference table.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -24,6 +25,7 @@ from decoy_engine.generation.composite import (
     state_aliases,
     state_code,
 )
+from decoy_engine.internal.own_value import own_value_rows
 from decoy_engine.reference_tables import load_table
 
 
@@ -234,3 +236,51 @@ def test_at_l9_kept_roles_reads_the_keep_key() -> None:
     assert kept_roles((("keep", ["state"]),)) == ("state",)
     assert kept_roles({"keep": ("state", "state", 3)}) == ("state",)
     assert kept_roles({"keep": "state"}) == ()
+
+
+def test_is_table_row_requires_text_cells() -> None:
+    index = locality()
+    city, state, zip_code = _TRIPLES[0]
+    assert index.is_table_row(city, state, zip_code)
+    for keep in (False, True):
+        assert not index.is_table_row(city, state, int(zip_code), keep=keep)
+        assert not index.is_table_row(city, 5, zip_code, keep=keep)
+        assert not index.is_table_row(1, state, zip_code, keep=keep)
+
+
+def test_the_cached_index_arrays_are_read_only() -> None:
+    index = locality()
+    arrays = [index.zips, *index.city_rows.values(), *index.zip_rows.values()]
+    assert all(not a.flags.writeable for a in arrays)
+
+
+def test_a_float16_source_blocks_the_zip_it_rounds_to() -> None:
+    index = build_locality([("A", "NY", "10001")], {"ny": "NY"})
+    source = np.float16(10000)
+    own = own_value_rows(pd.Series([source], dtype=object), pd.Series(["10001"], dtype=object))
+    assert bool(own[0]) is True
+    assert index.block(index.scope(), zip_code=source).tolist() == [0]
+
+
+_RI = locality().scope("RI")
+_RI_ZIPS = [t[2] for t in _TRIPLES[_RI.start : _RI.stop]]
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    base=st.sampled_from(_RI_ZIPS) | st.integers(0, 99999).map(lambda n: f"{n:05d}"),
+    kind=st.sampled_from(["int", "float16", "float", "padded", "text", "bytes"]),
+)
+def test_the_zip_block_equals_a_full_own_value_scan(base: str, kind: str) -> None:
+    source = {
+        "int": int(base),
+        "float16": np.float16(int(base)),
+        "float": float(base),
+        "padded": f"  {base} ",
+        "text": base,
+        "bytes": base.encode(),
+    }[kind]
+    drawn = pd.Series(_RI_ZIPS, dtype=object)
+    full = own_value_rows(pd.Series([source] * len(drawn), dtype=object), drawn)
+    got = locality().block(_RI, zip_code=source, keep=True)
+    assert got.tolist() == np.flatnonzero(full).tolist()

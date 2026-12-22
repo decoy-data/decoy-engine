@@ -21,7 +21,6 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.generation.pool import nth_allowed_slot
-from decoy_engine.internal.cell_text import UnreadableCellError
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
 from decoy_engine.reference_tables import load_shipped_table
 
@@ -154,13 +153,15 @@ class Locality:
     def _zip_rows(self, scope: Scope, zip_code: object) -> np.ndarray:
         """Rows of the scope whose zip is the source zip under `own_value_rows`.
 
-        Every pair rule that `own_value_rows` applies to a digit string reads two cells as the
-        same when their canonical keys agree, so only the rows that share the key are asked."""
-        try:
+        For a plain string source every pair rule reads two digit strings as the same only when
+        their canonical keys agree, so the index narrows the rows. Any other source type
+        converts the table zip into its own type (float16 rounds `"10001"` to 10000), so keys
+        can differ for a pair that is own: all in-scope zips are asked, with the scalar kept."""
+        if type(zip_code) is str:
             rows = self.zip_rows.get(canonical_key(zip_code), np.empty(0, dtype=np.int64))
-        except UnreadableCellError:
+            rows = rows[(rows >= scope.start) & (rows < scope.stop)]
+        else:
             rows = np.arange(scope.start, scope.stop)
-        rows = rows[(rows >= scope.start) & (rows < scope.stop)]
         if rows.size == 0:
             return rows
         drawn = pd.Series(self.zips[rows], dtype=object)
@@ -171,18 +172,30 @@ class Locality:
         return Candidates(scope, block)
 
     def is_table_row(
-        self, city: str, state: str | None, zip_code: str, *, keep: bool = False
+        self, city: object, state: object, zip_code: object, *, keep: bool = False
     ) -> bool:
         """Whether an output row is a table row. `state` is the output state, kept or masked.
 
-        Without `keep` the triple must be a verbatim table row. With `keep` a known kept state
-        is read as its code, and an unknown or null one leaves the (city, zip) pair to check."""
+        City and zip must be text, and so must a present state. Without `keep` the triple must
+        be a verbatim table row. With `keep` a known kept state is read as its code, and a null
+        or unknown one leaves the (city, zip) pair to check."""
+        if not isinstance(city, str) or not isinstance(zip_code, str):
+            return False
+        if state is not None and not isinstance(state, str):
+            return False
         if not keep:
             return state is not None and (city, state, zip_code) in self.triple_set
         code = state_code(state, self.state_aliases)
         if code is not None:
             return (city, code, zip_code) in self.triple_set
         return (city, zip_code) in self.city_zip_set
+
+
+def _frozen(values: Sequence[Any], dtype: Any = np.int64) -> np.ndarray:
+    """A read-only array, so the cached index cannot be changed by a caller."""
+    out = np.array(values, dtype=dtype)
+    out.setflags(write=False)
+    return out
 
 
 def build_locality(triples: Sequence[tuple[str, str, str]], aliases: Mapping[str, str]) -> Locality:
@@ -200,9 +213,9 @@ def build_locality(triples: Sequence[tuple[str, str, str]], aliases: Mapping[str
         triples=tuple(triples),
         state_aliases=aliases,
         state_runs=runs,
-        city_rows={k: np.asarray(v, dtype=np.int64) for k, v in cities.items()},
-        zips=np.array([t[2] for t in triples], dtype=object),
-        zip_rows={k: np.asarray(v, dtype=np.int64) for k, v in zips.items()},
+        city_rows={k: _frozen(v) for k, v in cities.items()},
+        zips=_frozen([t[2] for t in triples], object),
+        zip_rows={k: _frozen(v) for k, v in zips.items()},
         triple_set=frozenset(triples),
         city_zip_set=frozenset((t[0], t[2]) for t in triples),
     )

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
+from typing import Any
 
 import pyarrow as pa
 
@@ -150,8 +152,15 @@ class TestLocalityKeep:
     """AT-L6: the coherence scan reads a kept state as its code."""
 
     @staticmethod
-    def _run(provider: str, rows: dict[str, list[str | None]], keep: bool):
-        ctx = _ctx("t", tuple((c, _seed(provider, keep)) for c in rows), pa.table(rows))
+    def _run(provider: str, rows: dict[str, list[Any]], keep: bool, passthrough: bool = True):
+        """`keep` asks for the state on the masked members. The state column is passthrough
+        unless `passthrough` is false (then it is a masked member like the others)."""
+        passed = dataclasses.replace(_seed(provider), strategy="passthrough", provider=None)
+        cols = tuple(
+            (c, passed if keep and passthrough and c == "state" else _seed(provider, keep))
+            for c in rows
+        )
+        ctx = _ctx("t", cols, pa.table(rows))
         outcome = run_composite_coherence(ctx)
         return outcome, outcome.composite_coherence[f"t:{provider}"]
 
@@ -208,3 +217,22 @@ class TestLocalityKeep:
             assert kept.failed is False and kept_report.total_rows == 1
             broken, broken_report = self._run(provider, bad, keep=True)
             assert broken.failed is True and broken_report.incoherent_rows == 1
+
+    def test_a_masked_state_is_not_relaxed_by_keep_on_its_peers(self) -> None:
+        city, _state, zip_code = self._row("TX")
+        for provider in ("composite_city_state_zip", "composite_address"):
+            extra = {"street_address": ["1 Main St"]} if provider == "composite_address" else {}
+            named = {**extra, "city": [city], "state": ["Texas"], "zip": [zip_code]}
+            unknown = {**extra, "city": [city], "state": ["N/A"], "zip": [zip_code]}
+            for rows in (named, unknown):
+                outcome, report = self._run(provider, rows, keep=True, passthrough=False)
+                assert outcome.failed is True and report.incoherent_rows == 1
+
+    def test_an_integer_zip_is_incoherent_for_both_providers(self) -> None:
+        city, state, zip_code = self._row("TX")
+        for provider in ("composite_city_state_zip", "composite_address"):
+            extra = {"street_address": ["1 Main St"]} if provider == "composite_address" else {}
+            rows = {**extra, "city": [city], "state": [state], "zip": [int(zip_code)]}
+            for keep in (False, True):
+                outcome, report = self._run(provider, rows, keep=keep)
+                assert outcome.failed is True and report.incoherent_rows == 1
