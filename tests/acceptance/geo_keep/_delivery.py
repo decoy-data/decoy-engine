@@ -137,9 +137,12 @@ def deliver(
     post_validation: bool | None = None,
     extras: dict[str, Any] | None = None,
     key_provider: Any = THROWAWAY_KEY_PROVIDER,
+    strict: bool = True,
     **run_kwargs: Any,
 ) -> Any:
-    """Run the job and return the `ExecutionResult`. Raises whatever the product raises."""
+    """Run the job and return the `ExecutionResult`. Raises whatever the product raises.
+
+    With `strict` (the default) a failed product validation check fails the call."""
     tmp.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, tmp / "t.parquet")
     sources: dict[str, pa.Table] = {TABLE: table}
@@ -163,8 +166,12 @@ def deliver(
         **{**ROUTES[route], **run_kwargs},
     )
     failed = [c["code"] for c in result.quality_metrics.get("failed_checks", [])]
-    assert not failed, f"product validation failed: {failed}"
+    assert not strict or not failed, f"product validation failed: {failed}"
     return result
+
+
+def failed_checks(result: Any) -> list[str]:
+    return [c["code"] for c in result.quality_metrics.get("failed_checks", [])]
 
 
 def rows(result: Any) -> list[dict[str, Any]]:
@@ -175,3 +182,53 @@ def warning_counts(result: Any) -> dict[str, int]:
     return {
         w.code: int(w.detail["rows"]) for w in result.warnings if w.code.startswith("locality_")
     }
+
+
+def validated_config(columns: list[dict[str, Any]], tmp: Path, **extras: Any) -> dict[str, Any]:
+    """The compiled config dict of one keep or full-mask table, with `leak_check` enabled."""
+    raw = raw_config(columns, tmp, extras={"validators": [{"name": "leak_check"}], **extras})
+    return PipelineConfig.model_validate(raw).model_dump()
+
+
+def leak_report(
+    columns: list[dict[str, Any]], tmp: Path, outputs: pa.Table, source: pa.Table
+) -> Any:
+    """The `leak_check` validator over the delivered table and its source."""
+    from decoy_engine.validators import validate
+
+    return validate({TABLE: outputs}, validated_config(columns, tmp), sources={TABLE: source})
+
+
+def tamper_leakage(monkeypatch: Any, column: str, source: pa.Table, *, share: float = 0.05) -> None:
+    """Make the post-validation `leakage` scan see `column` restored to its source in `share` of rows.
+
+    This stands in for a later writer that puts source cells back. It rewrites what the scan
+    reads and runs the real scan, so the verdict is the product's."""
+    import dataclasses
+
+    from decoy_engine.validation.post import _runner
+
+    real = dict(_runner.SCANS)["leakage"]
+
+    def scan(ctx: Any) -> Any:
+        out = ctx.outputs[TABLE]
+        k = max(1, round(out.num_rows * share))
+        cells = source[column].combine_chunks().cast(out.schema.field(column).type)
+        mixed = pa.concat_arrays([cells.slice(0, k), out[column].combine_chunks().slice(k)])
+        index = out.schema.get_field_index(column)
+        tampered = out.set_column(index, column, mixed)
+        return real(dataclasses.replace(ctx, outputs={**ctx.outputs, TABLE: tampered}))
+
+    monkeypatch.setattr(
+        _runner, "SCANS", tuple((n, scan if n == "leakage" else f) for n, f in _runner.SCANS)
+    )
+
+
+def restore_cells(
+    outputs: pa.Table, column: str, source: pa.Table, *, share: float = 0.05
+) -> pa.Table:
+    """`outputs` with the first `share` of `column` put back to the source cells."""
+    k = max(1, round(outputs.num_rows * share))
+    cells = source[column].combine_chunks().cast(outputs.schema.field(column).type)
+    mixed = pa.concat_arrays([cells.slice(0, k), outputs[column].combine_chunks().slice(k)])
+    return outputs.set_column(outputs.schema.get_field_index(column), column, mixed)

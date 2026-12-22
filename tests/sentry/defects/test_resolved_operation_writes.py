@@ -172,3 +172,23 @@ def _callers(name: str) -> set[tuple[str, str]]:
 def test_raw_write_declaration_lookups_are_pinned(name: str) -> None:
     """A new caller of a raw declaration reader fails here until it is pinned with its reason."""
     assert _callers(name) <= _PINNED_CALLERS[name]
+
+
+def test_the_compiled_record_of_a_keep_group_never_writes_the_kept_role() -> None:
+    def member(other: str) -> Any:
+        return ws.seed(
+            "faker",
+            provider="composite_city_state_zip",
+            namespace="nm",
+            backend_type="composite",
+            coherent_with=(other,),
+            provider_config=(("keep", ["state"]),),
+        )
+
+    plan = ws.plan([("city", member("zip")), ("zip", member("city"))])
+    order = compile_work_order(build_work_list(plan, ws.REG), ws.NO_GRAPH)
+    (op,) = order.ops.values()
+    assert "state" not in op.writes
+    assert op.writes == frozenset({"city", "zip"})
+    # The snapshot set reads the kept column, so a gated or later node sees it unwritten.
+    assert "state" in op.masked_reads

@@ -29,7 +29,7 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
-from decoy_engine.generation.composite._locality import kept_roles, locality
+from decoy_engine.generation.composite._locality import CandidateMemo, kept_roles, locality
 from decoy_engine.generation.pool import raise_own_value_refusal
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
@@ -103,16 +103,14 @@ class CompositeCityStateZip:
             assert spec.seed is not None  # noqa: S101 -- resolved by generate_bundle
             kept = kept_roles(spec.extra)
             written = [c for c in self.output_columns if c not in kept]
-            loc = locality()
+            memo = CandidateMemo(locality(), keep="state" in kept)
             states, cities, zips = (member_sources[c].tolist() for c in ("state", "city", "zip"))
             per_col: dict[str, list[Any]] = {c: [] for c in written}
             for i, frame in enumerate(frames):
                 if frame is None:
                     drawn: tuple[Any, ...] = (pd.NA,) * len(self.output_columns)
                 else:
-                    cands = loc.row_candidates(
-                        keep="state" in kept, state=states[i], city=cities[i], zip_code=zips[i]
-                    )
+                    cands = memo.get(states[i], cities[i], zips[i])
                     if cands.size < 1:
                         raise_own_value_refusal(reasons.runtime.OWN_VALUE_NO_ALTERNATIVE)
                     slot = derive_index(

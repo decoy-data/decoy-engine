@@ -38,7 +38,7 @@ from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
-from decoy_engine.generation.composite._locality import kept_roles, locality
+from decoy_engine.generation.composite._locality import CandidateMemo, kept_roles, locality
 from decoy_engine.generation.pool import SlotSet, keyed_slots, raise_own_value_refusal
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
@@ -140,7 +140,11 @@ class CompositeAddress:
         self._check_pool_size(len(streets))
         self._check_pool_size(len(self._locality))
         kept = kept_roles(spec.extra)
-        loc = locality()
+        memo = CandidateMemo(locality(), keep="state" in kept)
+        states, cities, zips = (
+            member_sources[c].tolist() if member_sources is not None else []
+            for c in ("state", "city", "zip")
+        )
         latents = [
             None if f is None else derive(spec.seed, self.coherent_namespace, f) for f in frames
         ]
@@ -155,12 +159,7 @@ class CompositeAddress:
                 city, state, zip_ = self._locality[locality_idx]
                 row = (city, state, streets[street_slots[i]], zip_)
             else:
-                cands = loc.row_candidates(
-                    keep="state" in kept,
-                    state=member_sources["state"].iloc[i],
-                    city=member_sources["city"].iloc[i],
-                    zip_code=member_sources["zip"].iloc[i],
-                )
+                cands = memo.get(states[i], cities[i], zips[i])
                 if cands.size < 1:
                     raise_own_value_refusal(reasons.runtime.OWN_VALUE_NO_ALTERNATIVE)
                 pick = int.from_bytes(latent[8:16], "big") % cands.size

@@ -97,6 +97,13 @@ def _drop_dtype(columns: list[dict[str, Any]]) -> None:
     del _col(columns, "city")["dtype"]
 
 
+def _drop(name: str) -> Callable[[list[dict[str, Any]]], None]:
+    def edit(columns: list[dict[str, Any]]) -> None:
+        columns[:] = [c for c in columns if c["name"] != name]
+
+    return edit
+
+
 CASES: dict[str, tuple[Callable[[list[dict[str, Any]]], None], str]] = {
     "k1_provider_without_keep_roles": (_provider, f"{CITY}.provider_config.keep"),
     "k2_not_a_list": (_bad_list("state"), f"{CITY}.provider_config.keep"),
@@ -128,6 +135,8 @@ CASES: dict[str, tuple[Callable[[list[dict[str, Any]]], None], str]] = {
         ),
         f"{ZIP}.output_format",
     ),
+    "k4_member_is_not_a_column": (_drop("zip"), f"{CITY}.coherent_with"),
+    "k3_kept_column_missing": (_drop("state"), f"{CITY}.strategy"),
     "k4_kept_name_in_coherent_with": (_kept_in_group, f"{CITY}.coherent_with"),
     "k5_member_without_keep": (_no_keep_on_zip, f"{ZIP}.provider_config.keep"),
     "k6_unique": (_on("city", cardinality_mode="unique"), f"{CITY}.cardinality_mode"),
@@ -251,3 +260,36 @@ def test_k8_matching_text_reaches_the_draw(tmp_path: Path) -> None:
     table = source_table(["Washington"] * n, ["DC"] * n, ["20001"] * n)
     out = deliver(group_columns(), table, tmp_path).outputs["t"].to_pylist()
     assert all(r["city"] != "Washington" for r in out)
+
+
+def test_k8_a_binary_city_from_a_loader_is_refused_before_a_draw(tmp_path: Path) -> None:
+    """The loader declares text, then serves a binary city: the draw is refused, value-free."""
+    n = 4
+    text = source_table(["Washington"] * n, ["DC"] * n, ["20001"] * n)
+    served = text.set_column(1, "city", pa.array([b"Washington"] * n, type=pa.binary()))
+    served = served.append_column("fk", pa.array(["1"] * n))
+    declared = text.append_column("fk", pa.array(["1"] * n))
+    dim = pa.table({"k": pa.array(["1"])})
+    for name, table in (("t", served), ("dim", dim)):
+        pq.write_table(table, tmp_path / f"{name}.parquet")
+    cfg = PipelineConfig.model_validate(
+        raw_config(group_columns(), tmp_path, route="sequential")
+    ).model_dump()
+
+    def loader(name: str) -> pa.Table:
+        return {"t": served, "dim": dim}[name]
+
+    with pytest.raises(Exception) as err:
+        run_pipeline(
+            cfg,
+            source_loader=loader,
+            source_loader_schemas={"t": declared.schema, "dim": dim.schema},
+            engine_version="geo-keep",
+            key_provider=THROWAWAY_KEY_PROVIDER,
+            execution_mode="sequential",
+        )
+    assert "Washington" not in str(err.value)
+    assert getattr(err.value, "code", None) in {
+        "source_file.declared_column_missing",
+        "source_loader.schema_mismatch",
+    }, repr(err.value)

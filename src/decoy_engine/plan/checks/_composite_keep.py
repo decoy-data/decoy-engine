@@ -28,6 +28,7 @@ from decoy_engine._config_text import Name, Problem, config_refusal, config_root
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
 from decoy_engine.generation.composite import COMPOSITES, keep_declaration, kept_roles
+from decoy_engine.generation.composite._locality import KEEP_KEY
 from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
     ChildKey,
@@ -58,7 +59,7 @@ def _refuse(table: str, column: str, rule: str) -> PlanCompileError:
 
 def _refuse_keep_list(table: str, column: str) -> PlanCompileError:
     at = config_root_position(
-        "tables", Name(table), "columns", Name(column), "provider_config", "keep"
+        "tables", Name(table), "columns", Name(column), "provider_config", Name(KEEP_KEY)
     )
     refusal = config_refusal(at, Problem.NOT_ALLOWED)
     return refusal_error(reasons.plan.COMPOSITE_KEEP_INVALID, refusal)
@@ -148,12 +149,14 @@ def _check_group(
     # role is never also a masked member.
     if set(kept) & set(group) or tuple(sorted({*group, *kept})) != descriptor.output_columns:
         raise _refuse(table, head, "coherent_with")
+    # A member `coherent_with` names must be a column of the table.
+    for member in group:
+        if member not in entries:
+            raise _refuse(table, head, "coherent_with")
     # K5: every masked member of the group carries the same list.
     for member in group:
-        entry = entries.get(member)
-        if entry is not None and (
-            not _declares_keep(entry) or kept_roles(_provider_config(entry)) != kept
-        ):
+        entry = entries[member]
+        if not _declares_keep(entry) or kept_roles(_provider_config(entry)) != kept:
             raise _refuse_keep_list(table, member)
     # K6: ordinary reuse only.
     for member in group:

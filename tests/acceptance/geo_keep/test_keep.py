@@ -176,3 +176,82 @@ def test_k5_only_null_and_unknown_states_are_counted(tmp_path: Path) -> None:
     table = source_table(["Houston"] * n, states, ["77001"] * n)
     counts = warning_counts(deliver(group_columns(), table, tmp_path))
     assert counts["locality_keep_unknown_value"] == 3
+
+
+def test_k1_default_csv_delivers_tx_and_reads_na_as_null(tmp_path: Path) -> None:
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.execution import run_pipeline
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "t.csv").write_text(
+        "rid,city,state,zip\nr0,Houston,TX,77001\nr1,Houston,N/A,77001\n", encoding="utf-8"
+    )
+    raw = raw_config(group_columns(), tmp_path)
+    raw["sources"][TABLE] = {
+        "type": "file",
+        "format": "csv",
+        "has_header": True,
+        "path": str(tmp_path / "t.csv"),
+    }
+    result = run_pipeline(
+        PipelineConfig.model_validate(raw).model_dump(),
+        engine_version="geo-keep",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        execution_mode="full_frame",
+    )
+    assert [r["state"] for r in rows(result)] == ["TX", None]
+
+
+def test_k3_a_changed_global_seed_gives_the_same_tuples(tmp_path: Path) -> None:
+    table = _houston(30)
+    a = rows(deliver(group_columns(), table, tmp_path / "a"))
+    b = rows(
+        deliver(group_columns(), table, tmp_path / "b", extras={"global_settings": {"seed": 4242}})
+    )
+    assert a == b
+
+
+def test_k3_two_tables_give_the_same_output_for_the_same_tuple(tmp_path: Path) -> None:
+    import pyarrow.parquet as pq
+
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.execution import run_pipeline
+    from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    table = _houston(30)
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    raw = raw_config(group_columns(), tmp_path)
+    second = {**raw["tables"][0], "name": "u"}
+    raw["tables"].append(second)
+    raw["sources"]["u"] = {"type": "file", "format": "parquet", "path": str(tmp_path / "u.parquet")}
+    raw["targets"]["u"] = {
+        "type": "file",
+        "format": "parquet",
+        "path": str(tmp_path / "u.out.parquet"),
+    }
+    pq.write_table(table, tmp_path / "t.parquet")
+    pq.write_table(table, tmp_path / "u.parquet")
+    result = run_pipeline(
+        PipelineConfig.model_validate(raw).model_dump(),
+        sources={"t": table, "u": table},
+        engine_version="geo-keep",
+        key_provider=THROWAWAY_KEY_PROVIDER,
+        execution_mode="full_frame",
+    )
+    assert result.outputs["t"].to_pylist() == result.outputs["u"].to_pylist()
+
+
+def test_k3_forced_chunking_is_refused(tmp_path: Path) -> None:
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.execution._chunked import check_chunked_compatibility
+    from decoy_engine.plan import PlanCompileError
+    from decoy_engine.providers_v2 import get_default_registry
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    config = PipelineConfig.model_validate(raw_config(group_columns(), tmp_path)).model_dump()
+    with pytest.raises(PlanCompileError) as err:
+        check_chunked_compatibility(config, table=TABLE, registry=get_default_registry())
+    assert err.value.code == "strategy_not_chunk_safe"

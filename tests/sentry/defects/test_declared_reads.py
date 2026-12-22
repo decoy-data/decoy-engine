@@ -168,3 +168,29 @@ def test_a_when_predicates_columns_are_gate_reads_not_masked_reads() -> None:
     assert op.masked_reads == frozenset({"d_one", "d_two"})
     plain = _resolve(ws.seed("redact", when="status == 'x'"))
     assert plain.masked_reads == frozenset()
+
+
+def _keep_group_op() -> ResolvedOperation:
+    """The resolved operation of a `composite_city_state_zip` group that keeps `state`."""
+
+    def member(other: str) -> Any:
+        return ws.seed(
+            "faker",
+            provider="composite_city_state_zip",
+            namespace="nm",
+            backend_type="composite",
+            coherent_with=(other,),
+            provider_config=(("keep", ["state"]),),
+        )
+
+    plan = ws.plan([("city", member("zip")), ("zip", member("city"))])
+    order = compile_work_order(build_work_list(plan, ws.REG), ws.NO_GRAPH)
+    (op,) = order.ops.values()
+    return op
+
+
+def test_a_kept_role_is_a_masked_read_of_the_group_and_never_a_write() -> None:
+    op = _keep_group_op()
+    assert not op.reads_unknown
+    assert op.masked_reads == frozenset({"city", "zip", "state"})
+    assert op.writes == frozenset({"city", "zip"})

@@ -256,8 +256,32 @@ def locality() -> Locality:
     return build_locality(triples, state_aliases(table.distinct_rows("state", "state_name")))
 
 
+class CandidateMemo:
+    """`Locality.row_candidates` remembered per distinct (state, city, zip) of one call.
+
+    The candidates depend on those three values alone, so a table of repeated addresses scans
+    each distinct source tuple once. The draw and both keep warnings read through one memo."""
+
+    def __init__(self, loc: Locality, *, keep: bool) -> None:
+        self._loc = loc
+        self._keep = keep
+        self._seen: dict[tuple[object, object, object], Candidates] = {}
+
+    def get(self, state: object, city: object, zip_code: object) -> Candidates:
+        key = (state, city, zip_code)
+        found = self._seen.get(key)
+        if found is None:
+            found = self._seen[key] = self._loc.row_candidates(
+                keep=self._keep, state=state, city=city, zip_code=zip_code
+            )
+        return found
+
+
 def keep_warning_counts(
-    member_sources: Mapping[str, pd.Series], kept: Sequence[str], rows: Sequence[bool]
+    member_sources: Mapping[str, pd.Series],
+    kept: Sequence[str],
+    rows: Sequence[bool],
+    memo: CandidateMemo | None = None,
 ) -> tuple[int, int]:
     """Counts for the two keep warnings over the rows that get a draw (`rows[i]` is True).
 
@@ -268,6 +292,7 @@ def keep_warning_counts(
     if "state" not in kept:
         return 0, 0
     loc = locality()
+    memo = memo or CandidateMemo(loc, keep=True)
     states = member_sources["state"].tolist()
     cities = member_sources["city"].tolist()
     zips = member_sources["zip"].tolist()
@@ -278,6 +303,5 @@ def keep_warning_counts(
             continue
         if state_code(states[i], loc.state_aliases) is None and not all(m[i] for m in masked):
             unknown += 1
-        cands = loc.row_candidates(keep=True, state=states[i], city=cities[i], zip_code=zips[i])
-        small += cands.size < LOCALITY_FLOOR
+        small += memo.get(states[i], cities[i], zips[i]).size < LOCALITY_FLOOR
     return unknown, small

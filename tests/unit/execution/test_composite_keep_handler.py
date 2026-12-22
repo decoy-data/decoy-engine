@@ -7,6 +7,8 @@ before any draw.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -153,3 +155,48 @@ def test_the_declared_access_of_a_keep_member_reads_the_kept_state_and_never_wri
     assert column_access(plain, get_default_registry()).writes == frozenset(
         {"city", "state", "zip"}
     )
+
+
+def test_a_group_with_no_keep_builds_the_frames_main_builds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AT-K10: with no `keep` the frame members are `node.columns` in sorted order, as on main."""
+    from decoy_engine.generation.composite import frame_members
+    from decoy_engine.generation.composite._city_state_zip import CompositeCityStateZip
+
+    seen: list[list[bytes | None]] = []
+    real = CompositeCityStateZip.generate_bundle
+
+    def record(self: Any, spec: Any, count: int, **kw: Any) -> Any:
+        seen.append(list(kw["frames"]))
+        return real(self, spec, count, **kw)
+
+    monkeypatch.setattr(CompositeCityStateZip, "generate_bundle", record)
+    node = WorkNode(
+        table="t",
+        columns=("zip", "city", "state"),
+        kind="composite",
+        strategy="<composite>",
+        provider="composite_city_state_zip",
+        plan_slice=_seed(keep=False),
+    )
+    registry = NamespaceRegistry(
+        bindings=(NamespaceBinding(namespace="ns", declared_by=(("t", node.columns),)),)
+    )
+    ctx = StrategyContext(
+        registry=get_default_registry(),
+        pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=registry,
+        job_seed=_SEED,
+    )
+    data = pd.DataFrame(
+        {
+            "city": ["Houston", None, "Dallas"],
+            "state": ["TX", "TX", None],
+            "zip": ["77001", "x", "75201"],
+        }
+    )
+    expected = frame_members([data[c] for c in sorted(node.columns)])
+    CompositeHandler().run(data, node, ctx)
+    assert seen == [expected]
