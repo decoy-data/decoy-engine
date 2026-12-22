@@ -178,23 +178,60 @@ def test_a_cell_with_no_safe_key_bypasses_the_memo(monkeypatch: pytest.MonkeyPat
     assert len(calls) == 2
 
 
-def test_a_framed_draw_with_mixed_typed_zips_blocks_each_rows_own_zip() -> None:
-    """One call holding an int and a float16 ZIP of the same number, in both orders."""
-    from decoy_engine.internal.own_value import own_value_rows
+@pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
+def test_a_float16_zip_reaches_the_exclusion_as_a_float16(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`Series.tolist` widens a float16 to a float, and the zip rule judges the two differently
+    ("10001" is a float16 10000's own ZIP). The draw hands the memo the stored scalar."""
+    seen: list[type] = []
+    real = CandidateMemo.get
 
-    zips = [10000, np.float16(10000)]
-    for ordering in (zips, zips[::-1]):
-        n = len(ordering)
-        members = {
-            "city": pd.Series([None] * n, dtype=object),
-            "state": pd.Series([None] * n, dtype=object),
-            "zip": pd.Series(ordering, dtype=object),
-        }
-        frames = frame_members([members[c] for c in sorted(members)])
+    def spy(self: CandidateMemo, state: object, city: object, zip_code: object) -> Any:
+        seen.append(type(zip_code))
+        return real(self, state, city, zip_code)
+
+    monkeypatch.setattr(CandidateMemo, "get", spy)
+    n = 4
+    members = {
+        "city": pd.Series([None] * n, dtype=object),
+        "state": pd.Series([None] * n, dtype=object),
+        "zip": pd.Series([10000] * n, dtype="float16"),
+    }
+    if name == "composite_address":
+        members["street_address"] = pd.Series(["1 Main Street"] * n, dtype=object)
+        gen: Any = CompositeAddress(coherent_namespace="n", pool_size=300)
+    else:
         gen = CompositeCityStateZip(coherent_namespace="n")
-        out = gen.generate_bundle(
-            _spec({}), n, deterministic=True, frames=frames, member_sources=members
-        )
-        for i, source_zip in enumerate(ordering):
-            drawn = pd.Series([out["zip"].iloc[i]], dtype=object)
-            assert not own_value_rows(pd.Series([source_zip], dtype=object), drawn).any()
+    frames = frame_members([members[c] for c in sorted(members)])
+    gen.generate_bundle(_spec({}), n, deterministic=True, frames=frames, member_sources=members)
+    assert seen
+    assert set(seen) == {np.float16}
+
+
+@pytest.mark.parametrize(
+    ("name", "masked"),
+    [
+        ("composite_city_state_zip", {"city", "zip"}),
+        ("composite_address", {"street_address", "city", "zip"}),
+    ],
+)
+def test_the_generator_returns_no_key_for_the_kept_state(name: str, masked: set[str]) -> None:
+    """The Arrow assembler restores the source array of an untouched column, so a `state` key
+    here would never show in delivery. This pins the generator's own contract."""
+    n = 6
+    members = {
+        "city": pd.Series(["Houston"] * n, dtype=object),
+        "state": pd.Series(["TX"] * n, dtype=object),
+        "zip": pd.Series(["77001"] * n, dtype=object),
+    }
+    if name == "composite_address":
+        members["street_address"] = pd.Series(["1 Main Street"] * n, dtype=object)
+        gen: Any = CompositeAddress(coherent_namespace="n", pool_size=300)
+    else:
+        gen = CompositeCityStateZip(coherent_namespace="n")
+    frames = frame_members([members[c] for c in sorted(members)])
+    out = gen.generate_bundle(
+        _spec({"keep": ["state"]}), n, deterministic=True, frames=frames, member_sources=members
+    )
+    assert set(out) == masked
