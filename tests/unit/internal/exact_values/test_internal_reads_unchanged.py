@@ -114,3 +114,15 @@ def test_arrow_to_frame_still_propagates_a_raw_error() -> None:
 
     with pytest.raises(KeyError):
         arrow_to_frame(table, on_unrepresentable=refuse)
+
+
+def test_a_stored_struct_index_never_becomes_a_data_column() -> None:
+    """The nested reread repairs data columns only; a stored index keeps pandas' own read."""
+    base = pa.Table.from_pandas(pd.DataFrame({"x": [1, 2]}, index=pd.Index([0, 0], name="row_id")))
+    struct = pa.array([{"id": BIG}, {"id": None}], pa.struct([("id", pa.int64())]))
+    position = base.schema.get_field_index("row_id")
+    table = base.set_column(position, base.schema.field("row_id").with_type(struct.type), struct)
+    plain_index = table.to_pandas().index.tolist()
+    for frame in (to_pandas_fk_safe(table, set()), to_transform_frame(table)):
+        assert list(frame.columns) == ["x"]
+    assert to_pandas_fk_safe(table, set()).index.tolist() == plain_index
