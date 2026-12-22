@@ -51,10 +51,17 @@ _CONTRACT_ORDER = (
 
 
 def _refuse(table: str, column: str, rule: str) -> PlanCompileError:
-    at = config_root_position("tables", Name(table), "columns", Name(column), *rule.split("."))
-    return refusal_error(
-        reasons.plan.COMPOSITE_KEEP_INVALID, config_refusal(at, Problem.NOT_ALLOWED)
+    at = config_root_position("tables", Name(table), "columns", Name(column), Name(rule))
+    refusal = config_refusal(at, Problem.NOT_ALLOWED)
+    return refusal_error(reasons.plan.COMPOSITE_KEEP_INVALID, refusal)
+
+
+def _refuse_keep_list(table: str, column: str) -> PlanCompileError:
+    at = config_root_position(
+        "tables", Name(table), "columns", Name(column), "provider_config", "keep"
     )
+    refusal = config_refusal(at, Problem.NOT_ALLOWED)
+    return refusal_error(reasons.plan.COMPOSITE_KEEP_INVALID, refusal)
 
 
 def _entries(table: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -106,7 +113,7 @@ def _keep_list(table: str, column: str, value: object, allowed: tuple[str, ...])
         or len(set(value)) != len(value)
         or not set(value) <= set(allowed)
     ):
-        raise _refuse(table, column, "provider_config.keep")
+        raise _refuse_keep_list(table, column)
     return list(value)
 
 
@@ -134,7 +141,7 @@ def _check_group(
     descriptor = COMPOSITES[entries[head]["provider"]]
     # K1 and K2.
     if not descriptor.keep_roles:
-        raise _refuse(table, first, "provider_config.keep")
+        raise _refuse_keep_list(table, first)
     value = keep_declaration(_provider_config(entries[first]))[1]
     kept = tuple(_keep_list(table, first, value, descriptor.keep_roles))
     # K4: the masked group and the kept roles are the provider's output columns, and a kept
@@ -147,7 +154,7 @@ def _check_group(
         if entry is not None and (
             not _declares_keep(entry) or kept_roles(_provider_config(entry)) != kept
         ):
-            raise _refuse(table, member, "provider_config.keep")
+            raise _refuse_keep_list(table, member)
     # K6: ordinary reuse only.
     for member in group:
         if entries[member].get("cardinality_mode") in _ONE_TO_ONE_MODES:
