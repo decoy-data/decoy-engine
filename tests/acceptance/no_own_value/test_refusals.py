@@ -21,9 +21,8 @@ from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native.draw._faker_array import sample_faker_array
 from decoy_engine.generation.pool import computed_draw_spec, computed_selection_namespace
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
-from decoy_engine.internal.own_value import own_value_rows
 from tests.acceptance.no_own_value._cases import own_cells, scalar_first
-from tests.native._b8_support import run_one
+from tests.native._b8_support import run_mask_pipeline_chunked_below_gate, run_one
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -195,6 +194,7 @@ def test_at_n15_an_all_null_batch_delivers_all_null_on_the_native_funnel() -> No
 def test_at_n15_an_all_null_column_delivers_all_null_on_the_native_chunked_route() -> None:
     table = _all_null_table()
     run = run_one(make_config([_choice_column(["only"])]), split(table, 3))
+    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
     assert pa.concat_tables(run.out).column("v").to_pylist() == [None] * 9
 
 
@@ -202,10 +202,7 @@ def test_at_n15_an_all_null_column_delivers_all_null_on_the_native_chunked_route
 
 LABELS = [f"w{i}" for i in range(300)]  # large enough that no small-set comparison proof is asked
 UNREADABLE = b"\xff"  # not UTF-8: the identity authority cannot read it, the validator can
-
-
-def _own(cell: object, delivered: str) -> bool:
-    return bool(own_value_rows(_series([cell]), _series([delivered]))[0])
+SELF_ROWS = (0, 4)  # one pinned self-pick in each four-row batch
 
 
 def _first(key: bytes, namespace: str, cell: bytes) -> str:
@@ -213,18 +210,19 @@ def _first(key: bytes, namespace: str, cell: bytes) -> str:
 
 
 def _expected(key: bytes, namespace: str, cell: bytes) -> str:
-    """The scalar oracle: the first pick, or the suffixed pick over the labels that are not own."""
+    """The scalar oracle, with a plain text comparison: a readable cell is its own value when its
+    text is the label. The unreadable cell is never own, so it keeps its first pick."""
     first = _first(key, namespace, cell)
-    if cell == UNREADABLE or not _own(cell, first):
+    if cell == UNREADABLE or cell.decode("ascii") != first:
         return first
-    allowed = [v for v in LABELS if not _own(cell, v)]
+    allowed = [v for v in LABELS if v != cell.decode("ascii")]
     return allowed[scalar_first(key, namespace + OWN_SUFFIX, cell, len(allowed))]
 
 
 def _self_picks(key: bytes, column_namespace: str) -> list[bytes]:
     namespace = computed_selection_namespace(column_namespace, CHOICE)
     cells = [label.encode() for label in LABELS]
-    return [c for c in cells if _first(key, namespace, c) == c.decode()]
+    return [c for c in cells if _first(key, namespace, c) == c.decode("ascii")]
 
 
 def _pinned_namespace(key: bytes) -> tuple[str, list[bytes]]:
@@ -237,15 +235,10 @@ def _pinned_namespace(key: bytes) -> tuple[str, list[bytes]]:
     raise AssertionError("no candidate namespace gives two self-picks")
 
 
-@pytest.mark.parametrize("route", [WHOLE, CHUNKED], ids=["whole", "chunked"])
-def test_at_n17_an_unreadable_cell_in_one_chunk_changes_no_readable_answer(
-    route: dict[str, Any], tmp_path: Path
-) -> None:
+def _n17_fixture() -> tuple[bytes, str, str, list[bytes], pa.Table]:
     key = vault_key()
     column_namespace, selfs = _pinned_namespace(key)
-    namespace = computed_selection_namespace(column_namespace, CHOICE)
     fillers = [c for c in (label.encode() for label in LABELS) if c not in selfs[:2]][:4]
-    # Two chunks of four rows: one self-pick in each, and the unreadable cell in the first.
     cells = [
         selfs[0],
         UNREADABLE,
@@ -256,12 +249,54 @@ def test_at_n17_an_unreadable_cell_in_one_chunk_changes_no_readable_answer(
         selfs[0],
         fillers[3],
     ]
-    table = pa.table({"v": pa.array(cells, pa.binary())})
+    namespace = computed_selection_namespace(column_namespace, CHOICE)
+    return key, column_namespace, namespace, cells, pa.table({"v": pa.array(cells, pa.binary())})
+
+
+def _assert_rule_over_the_batches(
+    out: list[Any], key: bytes, namespace: str, cells: list[bytes]
+) -> None:
+    assert out == [_expected(key, namespace, c) for c in cells]
+    # Both pinned rows drew themselves first and now hold another label.
+    for row in SELF_ROWS:
+        assert _first(key, namespace, cells[row]) == cells[row].decode("ascii")
+        assert out[row] != cells[row].decode("ascii")
+    # The unreadable row is checked on its own: it keeps its first pick.
+    assert out[1] == _first(key, namespace, UNREADABLE)
+
+
+@pytest.mark.parametrize("route", [WHOLE, CHUNKED], ids=["whole", "auto_chunked_fallback"])
+def test_at_n17_the_public_job_entry_delivers_the_unreadable_cell_and_the_pinned_rows(
+    route: dict[str, Any], tmp_path: Path
+) -> None:
+    key, column_namespace, namespace, cells, table = _n17_fixture()
     column = _choice_column(LABELS, namespace=column_namespace)
     out = _cells(_deliver([column], table, tmp_path, **route))
-    assert out == [_expected(key, namespace, c) for c in cells]
-    for cell, got in zip(cells, out, strict=True):
-        if cell != UNREADABLE:
-            assert not _own(cell, got)
-    # The unreadable cell kept its first pick: the authority never calls it own.
-    assert not _own(UNREADABLE, out[1])
+    _assert_rule_over_the_batches(out, key, namespace, cells)
+
+
+def test_at_n17_two_explicit_four_row_batches_through_the_chunk_processor(
+    tmp_path: Path,
+) -> None:
+    key, column_namespace, namespace, cells, table = _n17_fixture()
+    column = _choice_column(LABELS, namespace=column_namespace)
+    sink: list[Any] = []
+    batches = [table.slice(0, 4), table.slice(4, 4)]
+    chunks = list(
+        run_mask_pipeline_chunked_below_gate(
+            make_config([column]),
+            batches,
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            source_schema=table.schema,
+            key_provider=key_provider(),
+            chunk_result_sink=sink,
+        )
+    )
+    # The route is the chunk processor itself: one result per batch, four rows each, in order.
+    assert [c.num_rows for c in chunks] == [4, 4]
+    assert len(sink) == 2
+    out = [v for c in chunks for v in c.column("v").to_pylist()]
+    _assert_rule_over_the_batches(out, key, namespace, cells)
+    whole = _cells(_deliver([column], table, tmp_path, **WHOLE))
+    assert out == whole

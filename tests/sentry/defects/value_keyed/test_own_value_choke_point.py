@@ -89,18 +89,30 @@ def _draw_names(root: Function) -> set[str]:
 
 
 def findings(source: str, qualified: str) -> list[str]:
-    """What is wrong with the keyed index calls of one site function, as `line: call` lines."""
-    site = _functions(ast.parse(source)).get(qualified)
+    """What is wrong with the keyed index calls of one site function, as `line: call` lines.
+
+    Names are resolved from the whole module (so a module-level import alias or re-binding of a
+    keyed call is still that call), and only calls inside the selected function are judged."""
+    tree = ast.parse(source)
+    site = _functions(tree).get(qualified)
     if site is None:
         return [f"{qualified}: no such function"]
     owner = _enclosing(site)
     draws = _draw_names(site)
     problems: list[str] = []
     for name in KEYED_INDEX_CALLS:
-        for call in resolved_calls(site, name):
+        for call in resolved_calls(tree, name):
+            if id(call) not in owner:
+                continue
             inside = owner[id(call)]
             if inside is site or inside.name not in draws:
                 problems.append(f"line {call.lineno}: {name} outside a `draw=` function")
+    # The draw callback is the choke point's to call: a direct call returns unchecked picks.
+    for call in ast.walk(site):
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in draws:
+            problems.append(
+                f"line {call.lineno}: the draw function {call.func.id} is called directly"
+            )
     return sorted(problems)
 
 
@@ -192,6 +204,43 @@ def test_the_scan_refuses_a_keyed_call_outside_the_draw_function(call: str):
     assert findings(source, "site") != []
 
 
+def test_the_scan_sees_a_module_level_import_alias_of_a_keyed_call():
+    source = (
+        "from m import derive_pool_indices as pick\n"
+        "def site(src):\n"
+        "    slots = pick(src)\n"
+        "    def _draw(pos, suffix, size):\n"
+        "        return slots\n"
+        "    return keyed_slots(src, values, draw=_draw)\n"
+    )
+    assert len(findings(source, "site")) == 1
+
+
+def test_the_scan_judges_only_the_selected_function():
+    source = (
+        "from m import derive_pool_indices as pick\n"
+        "def other(src):\n"
+        "    return pick(src)\n"
+        "def site(src):\n"
+        "    def _draw(pos, suffix, size):\n"
+        "        return pick(src)\n"
+        "    return keyed_slots(src, values, draw=_draw)\n"
+    )
+    assert findings(source, "site") == []
+
+
+def test_the_scan_refuses_a_direct_call_of_the_draw_function():
+    source = (
+        "def site(src, derive_slots, reuse):\n"
+        "    def _draw(pos, suffix, size):\n"
+        "        return derive_slots(src, seed=k)\n"
+        "    if reuse:\n"
+        "        return _draw(0, '', 3)\n"
+        "    return keyed_slots(src, values, draw=_draw)\n"
+    )
+    assert len(findings(source, "site")) == 1
+
+
 def test_the_scan_refuses_a_nested_function_that_is_not_passed_to_the_choke_point():
     source = (
         "def site(src, derive_slots):\n"
@@ -219,8 +268,39 @@ LIVE_CELLS: dict[str, tuple[str, str]] = {
 }
 
 
-def _is_skipped(function: Function) -> bool:
-    return any("skip" in ast.unparse(d) for d in function.decorator_list)
+def _skip_marker_names(tree: ast.Module) -> set[str]:
+    """Module-level names bound to a `pytest.mark.skip*` marker, here or in a `tests.` module the
+    file imports them from (`NEEDS_COMPANION` is imported, not defined, in most test modules)."""
+
+    def bound_here(module: ast.Module) -> dict[str, bool]:
+        return {
+            target.id: "mark.skip" in ast.unparse(node.value)
+            for node in module.body
+            if isinstance(node, ast.Assign)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+        }
+
+    names = {n for n, skipping in bound_here(tree).items() if skipping}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("tests."):
+            path = TESTS.parent / (node.module.replace(".", "/") + ".py")
+            if not path.exists():
+                continue
+            defined = bound_here(ast.parse(path.read_text(encoding="utf-8")))
+            names |= {a.asname or a.name for a in node.names if defined.get(a.name)}
+    return names
+
+
+def _is_skipped(function: Function, markers: set[str]) -> bool:
+    for decorator in function.decorator_list:
+        text = ast.unparse(decorator)
+        if "mark.skip" in text or "mark.xfail" in text:
+            return True
+        root = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(root, ast.Name) and root.id in markers:
+            return True
+    return False
 
 
 def live_cell_problems(cells: dict[str, tuple[str, str]], wanted: tuple[str, ...]) -> list[str]:
@@ -230,8 +310,9 @@ def live_cell_problems(cells: dict[str, tuple[str, str]], wanted: tuple[str, ...
             problems.append(f"{site_id}: no acceptance cell")
             continue
         rel, name = cells[site_id]
-        functions = _functions(ast.parse((TESTS / rel).read_text(encoding="utf-8")))
-        if name not in functions or _is_skipped(functions[name]):
+        tree = ast.parse((TESTS / rel).read_text(encoding="utf-8"))
+        functions = _functions(tree)
+        if name not in functions or _is_skipped(functions[name], _skip_marker_names(tree)):
             problems.append(f"{site_id}: {rel}::{name} is missing or skipped")
     return problems
 
@@ -247,3 +328,28 @@ def test_a_site_without_a_cell_is_reported():
     ]
     gone = {**LIVE_CELLS, "mask.faker": (LIVE_CELLS["mask.faker"][0], "test_no_such_cell")}
     assert len(live_cell_problems(gone, SITE_IDS)) == 1
+
+
+def test_a_decorator_bound_to_a_skip_marker_makes_a_cell_not_live():
+    tree = ast.parse(
+        "import pytest\n"
+        "GATED = pytest.mark.skipif(True, reason='x')\n"
+        "@GATED\n"
+        "def test_a(): pass\n"
+        "@pytest.mark.skip\n"
+        "def test_b(): pass\n"
+        "def test_c(): pass\n"
+    )
+    markers = _skip_marker_names(tree)
+    found = _functions(tree)
+    assert markers == {"GATED"}
+    assert [_is_skipped(found[n], markers) for n in ("test_a", "test_b", "test_c")] == [
+        True,
+        True,
+        False,
+    ]
+
+
+def test_an_imported_companion_marker_is_a_skip_marker():
+    tree = ast.parse("from tests.native._chunked_entry_support import NEEDS_COMPANION\n")
+    assert _skip_marker_names(tree) == {"NEEDS_COMPANION"}

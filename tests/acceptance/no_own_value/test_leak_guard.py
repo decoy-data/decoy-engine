@@ -23,9 +23,26 @@ from decoy_engine.determinism import seed_bytes_to_int
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
-from decoy_engine.generation.pool import CardinalityMode, PoolSampler
+from decoy_engine.generation.pool import CardinalityMode, PoolSampler, computed_selection_namespace
+from tests import _route_ledger
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
-from tests.acceptance.no_own_value._cases import COLUMN, TABLE, real_pool
+from tests.acceptance.no_own_value._cases import (
+    CANDIDATE_KEYS,
+    COLUMN,
+    TABLE,
+    own_cells,
+    real_pool,
+    scalar_first,
+)
+from tests.native._b8_support import run_one
+from tests.native._chunked_entry_support import (
+    ENGINE_VERSION,
+    NEEDS_COMPANION,
+    key_provider,
+    make_config,
+    split,
+    vault_key,
+)
 
 ELEMENTS = ["alpha", "bravo", "charlie", "delta", "echo"]
 ROWS = 200
@@ -156,12 +173,187 @@ def test_at_n16_the_unkeyed_draw_ignores_the_source_values() -> None:
     assert with_source.tolist() == plain.tolist()
 
 
-def test_at_n18_the_delivered_column_is_clear_of_its_source_under_the_product_rule(
-    tmp_path: Path,
-) -> None:
-    from tests.acceptance.no_own_value._cases import own_cells
+# -- AT-N18 ----------------------------------------------------------------------------------
+# The rule clears cells on the slots it picks. Delivery converts those slots to a column, so each
+# cell below asks the product's own comparison about the REAL typed output, with an overlapping
+# source pinned so a self-pick would be delivered without the rule.
 
-    result = _run(tmp_path, post_validation=False, validators=False)
-    delivered = pd.Series(result.outputs[TABLE].column(COLUMN).to_pylist(), dtype=object)
-    source = pd.Series(_source().column(COLUMN).to_pylist(), dtype=object)
-    assert own_cells(source, delivered) == 0
+ZIP_SCOPES = range(6)
+
+
+def _own_rows(source: pd.Series, delivered: list[Any]) -> int:
+    return own_cells(source, pd.Series(delivered, dtype=object))
+
+
+def _job(
+    column: dict[str, Any], table: pa.Table, tmp_path: Path, **run_kwargs: Any
+) -> tuple[pa.Table, list[dict[str, Any]]]:
+    """One pipeline run on `table`, with its routing records."""
+    cfg = make_config([column])
+    src, dst = str(tmp_path / "in.parquet"), str(tmp_path / "out.parquet")
+    pq.write_table(table, src)
+    cfg["sources"][TABLE] = {"type": "file", "format": "parquet", "path": src}
+    cfg["targets"][TABLE] = {"type": "file", "format": "parquet", "path": dst}
+    with _route_ledger.capture(tmp_path / "ledger") as records:
+        run = run_pipeline(
+            cfg,
+            {TABLE: table},
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            **run_kwargs,
+        )
+    out = run.outputs[TABLE]
+    assert isinstance(out, pa.Table)
+    return out, records
+
+
+def _has_record(records: list[dict[str, Any]], **want: Any) -> bool:
+    return any(all(r.get(k) == v for k, v in want.items()) for r in records)
+
+
+def _choice_column(namespace: str) -> dict[str, Any]:
+    return {
+        "name": COLUMN,
+        "strategy": "faker",
+        "provider": "random_choice",
+        "deterministic": True,
+        "namespace": namespace,
+        "provider_config": {"elements": ELEMENTS},
+    }
+
+
+def _self_picking_namespace() -> str:
+    for i in range(500):
+        name = f"n18_{i}"
+        scope = computed_selection_namespace(name, "random_choice")
+        picks = [ELEMENTS[scalar_first(vault_key(), scope, e, len(ELEMENTS))] for e in ELEMENTS]
+        if sum(p == e for p, e in zip(picks, ELEMENTS, strict=True)) >= 3:
+            return name
+    raise AssertionError("no candidate namespace gives three self-picks")
+
+
+@pytest.mark.parametrize(
+    ("route", "record"),
+    [
+        ({"execution_mode": "full_frame"}, {"route": "full_frame"}),
+        ({"auto_chunk_threshold_rows": 1, "chunk_size_rows": 5}, {"chunked": True}),
+    ],
+    ids=["whole", "chunked"],
+)
+def test_at_n18_a_string_choice_delivers_no_own_cell_on_the_python_routes(
+    route: dict[str, Any], record: dict[str, Any], tmp_path: Path
+) -> None:
+    cells = [None if i % 7 == 3 else ELEMENTS[i % 5] for i in range(60)]
+    table = pa.table({COLUMN: pa.array(cells, pa.string())})
+    out, records = _job(_choice_column(_self_picking_namespace()), table, tmp_path, **route)
+    assert _has_record(records, **record), records
+    delivered = out.column(COLUMN).to_pylist()
+    assert pa.types.is_string(out.schema.field(COLUMN).type)
+    assert [d is None for d in delivered] == [c is None for c in cells]
+    assert _own_rows(pd.Series(cells, dtype=object), delivered) == 0
+
+
+def _zip_column(scope: int) -> dict[str, Any]:
+    return {
+        "name": COLUMN,
+        "strategy": "faker",
+        "provider": "address_zip",
+        "deterministic": True,
+        "namespace": f"zip{scope}",
+        "pool_size": 6,
+    }
+
+
+def _zip_pool(scope: int, tmp_path: Path) -> list[str]:
+    """The ZIP pool of one scope: every value a run delivers over sources that are not in it."""
+    table = pa.table({COLUMN: pa.array([f"src_{j}" for j in range(80)], pa.string())})
+    out, _ = _job(_zip_column(scope), table, tmp_path / "learn", execution_mode="full_frame")
+    return sorted(set(out.column(COLUMN).to_pylist()))
+
+
+@pytest.mark.parametrize("scope", ZIP_SCOPES)
+@pytest.mark.parametrize("nulls", [False, True], ids=["int64", "int64_with_nulls"])
+def test_at_n18_a_zip_pool_over_integer_sources_delivers_no_own_cell(
+    scope: int, nulls: bool, tmp_path: Path
+) -> None:
+    (tmp_path / "learn").mkdir()
+    pool = _zip_pool(scope, tmp_path)
+    ints = [int(z) for z in pool]
+    cells: list[int | None] = [
+        None if nulls and j % 5 == 2 else ints[j % len(ints)] for j in range(len(ints) * 5)
+    ]
+    table = pa.table({COLUMN: pa.array(cells, pa.int64())})
+    out, records = _job(_zip_column(scope), table, tmp_path, execution_mode="full_frame")
+    assert _has_record(records, route="full_frame"), records
+    delivered = out.column(COLUMN).to_pylist()
+    assert [d is None for d in delivered] == [c is None for c in cells]
+    typed = pd.Series(cells, dtype="Int64" if nulls else "int64")
+    assert _own_rows(typed, delivered) == 0
+
+
+def _python_sampler_cell(values: list[Any], source: pd.Series, dtype: Any = object) -> None:
+    """The Python pool route, over 40 mask keys: no delivered cell is its source cell, and a null
+    source cell stays null."""
+    pool = real_pool(values, dtype=dtype)
+    for key in CANDIDATE_KEYS[:40]:
+        got = PoolSampler().sample(
+            pool,
+            len(source),
+            mode=CardinalityMode.REUSE,
+            seed=key,
+            source=source,
+            namespace="ns",
+            deterministic=True,
+        )
+        assert [pd.isna(g) for g in got] == [pd.isna(s) for s in source]
+        assert _own_rows(source, got.tolist()) == 0
+
+
+def test_at_n18_a_python_timestamp_pool_delivers_no_own_cell() -> None:
+    stamps = [pd.Timestamp("2020-01-01") + pd.Timedelta(days=i) for i in range(8)]
+    source = pd.Series([stamps[i % 8] if i % 6 != 4 else pd.NaT for i in range(32)])
+    _python_sampler_cell(stamps, source)
+
+
+def test_at_n18_an_exact_integer_pool_delivers_no_own_cell() -> None:
+    values = list(range(2015, 2023))
+    _python_sampler_cell(
+        values, pd.Series([values[i % 8] for i in range(32)], dtype="int64"), np.int64
+    )
+
+
+def test_at_n18_a_nullable_integer_source_over_an_integer_pool_delivers_no_own_cell() -> None:
+    values = list(range(2015, 2023))
+    source = pd.Series([None if i % 6 == 4 else values[i % 8] for i in range(32)], dtype="Int64")
+    _python_sampler_cell(values, source, np.int64)
+
+
+def _native(column: dict[str, Any], table: pa.Table) -> pa.Table:
+    run = run_one(make_config([column]), split(table, 7))
+    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
+    assert {n.route for n in run.ev[0].node_routes} == {"native_pool"}
+    return pa.concat_tables(run.out)
+
+
+@NEEDS_COMPANION
+def test_at_n18_the_native_chunked_string_choice_delivers_no_own_cell() -> None:
+    cells = [None if i % 7 == 3 else ELEMENTS[i % 5] for i in range(60)]
+    table = pa.table({COLUMN: pa.array(cells, pa.string())})
+    out = _native(_choice_column(_self_picking_namespace()), table).column(COLUMN).to_pylist()
+    assert [d is None for d in out] == [c is None for c in cells]
+    assert _own_rows(pd.Series(cells, dtype=object), out) == 0
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("scope", ZIP_SCOPES)
+def test_at_n18_the_native_chunked_zip_pool_over_integer_sources_delivers_no_own_cell(
+    scope: int, tmp_path: Path
+) -> None:
+    (tmp_path / "learn").mkdir()
+    pool = _zip_pool(scope, tmp_path)
+    ints = [int(z) for z in pool]
+    cells: list[int | None] = [None if j % 5 == 2 else ints[j % len(ints)] for j in range(30)]
+    out = _native(_zip_column(scope), pa.table({COLUMN: pa.array(cells, pa.int64())}))
+    delivered = out.column(COLUMN).to_pylist()
+    assert [d is None for d in delivered] == [c is None for c in cells]
+    assert _own_rows(pd.Series(cells, dtype="Int64"), delivered) == 0
