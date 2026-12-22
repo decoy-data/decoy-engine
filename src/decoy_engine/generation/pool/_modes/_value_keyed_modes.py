@@ -49,7 +49,7 @@ __all__ = ["DistinctSources", "distinct_sources", "mode_slots", "sample_keyed", 
 
 @dataclass(frozen=True)
 class DistinctSources:
-    """The distinct non-null source values of one column, in first-seen order.
+    """The distinct non-null source values of one column, in byte order of their keys.
 
     `key_bytes[i]` and `representatives.iloc[i]` describe distinct value `i`. `value_of_row[j]` is
     the distinct value of the `j`-th non-null row, which sits at `positions[j]` of the column.
@@ -72,6 +72,11 @@ class DistinctSources:
         return pd.Series(out)
 
 
+# Dtype kinds whose factorize hash table is exact for the faker key: integer, unsigned, float,
+# bool, timedelta and datetime. Every other dtype (object, string, categorical) is grouped by key.
+_EXACT_HASH_KINDS = "iufbmM"
+
+
 def distinct_sources(source: pd.Series) -> DistinctSources:
     """The distinct non-null values of `source`, counted by their `faker_key_bytes`.
 
@@ -81,17 +86,18 @@ def distinct_sources(source: pd.Series) -> DistinctSources:
     timestamp of one instant, a composed and a decomposed accent). Those are the cells whose
     `cell_key` differs, or that have none (`cell_key` is None: never merged). The forms of a key are
     put in a fixed order and the first is its representative, so the row order cannot change the
-    set. A typed column holds one declared type, so merging its equal values first changes no
-    spelling; it feeds the same loop.
+    set. A column of an exact-hash dtype holds one declared type, so merging its equal values first
+    changes no spelling; it feeds the same loop. Text columns never take that pass: a string hash
+    table can merge strings with an embedded NUL.
     """
     positions = np.flatnonzero(source.notna().to_numpy())
     nonnull = source.iloc[positions]
-    if nonnull.dtype == object:
-        cells = nonnull.tolist()
-        back: NDArray[np.intp] | None = None
-    else:
+    if getattr(nonnull.dtype, "kind", "O") in _EXACT_HASH_KINDS:
         codes, uniques = pd.factorize(nonnull)
         cells, back = uniques.tolist(), codes
+    else:
+        cells = nonnull.tolist()
+        back = None
     key_of: dict[bytes, int] = {}
     forms: list[list[object]] = []
     seen: list[set[object]] = []

@@ -299,6 +299,26 @@ def test_one_key_with_two_own_value_spellings_is_cleared_against_both_in_any_row
         assert got[0] == got[1]
 
 
+@pytest.mark.parametrize("mode", [M.UNIQUE, M.MATCH_SOURCE_CARDINALITY])
+def test_text_columns_with_an_embedded_nul_keep_two_keys(mode):
+    a, b = "a\x00x", "a\x00y"
+    pool = [f"n{i}" for i in range(20)]
+    column = pd.Series([a, b], dtype="string[python]")
+    out = PoolSampler().sample(
+        _real_pool(pool),
+        2,
+        mode=mode,
+        seed=KEY,
+        source=column,
+        namespace=NS,
+        deterministic=True,
+        table="t",
+        column="c",
+    )
+    assert len(set(out)) == 2
+    assert len(distinct_sources(column).key_bytes) == 2
+
+
 def test_set_modes_count_sources_by_faker_key_not_by_equality():
     one, two = Decimal("1.0"), Decimal("1.00")
     assert one == two and faker_key_bytes(one) != faker_key_bytes(two)
