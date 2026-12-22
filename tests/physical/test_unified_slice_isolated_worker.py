@@ -23,13 +23,24 @@ Two shapes are exercised over a REAL spawned child (not the in-process
 
 from __future__ import annotations
 
+import dataclasses
+import json
+from pathlib import Path
+from typing import Any
+
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
-from decoy_engine.execution import IsolatedRunResult, run_pipeline_isolated
+from decoy_engine.execution import (
+    IsolatedRunResult,
+    _isolated_run,
+    _isolated_worker,
+    run_pipeline_isolated,
+)
 
 ENGINE_VERSION = "unified-slice-isolated-worker-test"
 
@@ -173,3 +184,92 @@ def test_isolated_worker_parquet_activates_and_matches_legacy(tmp_path) -> None:
         k: v for k, v in on.quality_metrics.items() if k != "unified_slice_activation"
     }
     assert on_without_leaf == off.quality_metrics
+
+
+# ----------------------------------------------------------------- tuning= over the worker hop
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _TunedWithExtra(RunTuning):
+    """A caller subclass: only the base fields may cross the process boundary."""
+
+    extra_note: str = "caller-only"
+
+
+def test_isolated_worker_honours_tuning_over_the_real_hop(tmp_path) -> None:
+    cfg = _parquet_config(tmp_path)
+    sources = _parquet_sources(tmp_path)
+
+    default = run_pipeline_isolated(cfg, sources, engine_version=ENGINE_VERSION)
+    tuned = run_pipeline_isolated(
+        cfg,
+        sources,
+        engine_version=ENGINE_VERSION,
+        tuning=_TunedWithExtra(unified_slice=False),
+    )
+
+    assert default.outcome == "completed"
+    assert tuned.outcome == "completed"
+    assert default.outputs["t"].equals(tuned.outputs["t"])
+    assert "unified_slice_activation" in default.quality_metrics
+    assert "unified_slice_activation" not in tuned.quality_metrics
+
+
+def _payload_kwargs(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
+    work_root = tmp_path / f"work{len(list(tmp_path.glob('work*')))}"
+    work_root.mkdir()
+    path = _isolated_run._write_payload(
+        work_root, _parquet_config(tmp_path), None, kwargs, None, "data", work_root / "out"
+    )
+    payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return payload
+
+
+def test_payload_tells_a_missing_tuning_from_an_explicit_none(tmp_path) -> None:
+    assert "tuning" not in _payload_kwargs(tmp_path)["kwargs"]
+    assert _payload_kwargs(tmp_path, tuning=None)["kwargs"] == {"tuning": None}
+
+
+def test_payload_carries_the_base_fields_of_a_run_tuning_only(tmp_path) -> None:
+    kwargs = _payload_kwargs(tmp_path, tuning=_TunedWithExtra(unified_slice=False))["kwargs"]
+
+    assert kwargs["tuning"] == {
+        "chunked_dispatcher": True,
+        "multi_table_dispatch": True,
+        "unified_slice": False,
+        "byte_estimate_routing": True,
+        "probe_routing": True,
+        "resident_fallback": False,
+    }
+
+
+def test_a_caller_dict_for_tuning_is_refused_before_any_spawn(tmp_path) -> None:
+    with pytest.raises(ValueError):
+        run_pipeline_isolated(
+            _parquet_config(tmp_path),
+            _parquet_sources(tmp_path),
+            engine_version=ENGINE_VERSION,
+            tuning={"unified_slice": False},
+        )
+
+
+_SENTINEL = "SENTINEL-value-7f3a"
+
+
+@pytest.mark.parametrize(
+    "bad_tuning",
+    [{"unified_slice": _SENTINEL}, {_SENTINEL: True}, [True], _SENTINEL, 1],
+    ids=["non_boolean", "unknown_field", "list", "string", "number"],
+)
+def test_the_worker_fails_closed_on_a_bad_tuning_payload_without_the_value(
+    tmp_path, bad_tuning: Any
+) -> None:
+    _parquet_sources(tmp_path)
+    payload = _payload_kwargs(tmp_path, tuning=RunTuning())
+    payload["kwargs"]["tuning"] = bad_tuning
+    payload["staging_output_dir"] = str(tmp_path / "staged")
+
+    envelope = _isolated_worker._run(payload)
+
+    assert envelope["outcome"] == "crashed"
+    assert _SENTINEL not in json.dumps(envelope)
