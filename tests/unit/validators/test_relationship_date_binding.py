@@ -236,3 +236,176 @@ def test_an_all_null_untyped_child_needs_no_declaration() -> None:
         pa.array([dt.date(2020, 1, 1)]), pa.array([dt.date(2020, 12, 31)]), pa.array([None])
     )
     assert _failing(outputs) == ()
+
+
+# --- refusal text renders names through the one name renderer --------------------------------
+
+_URL_NAME = "https://svc-user:CANARY-PW-5521@db.example/x"
+
+
+def test_an_ordinary_table_and_column_name_appear_in_the_refusal() -> None:
+    outputs = _outputs(pa.array([1000]), pa.array([3000]), pa.array([2000]))
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config())
+    assert "column start of table parent" in str(exc.value)
+
+
+@pytest.mark.parametrize("where", ["column", "table"])
+def test_a_credential_url_used_as_a_name_is_not_shown(where: str) -> None:
+    config = _config()
+    outputs = _outputs(pa.array([1000]), pa.array([3000]), pa.array([2000]))
+    if where == "column":
+        outputs["child"] = outputs["child"].rename_columns(["pid", _URL_NAME])
+        config["validators"][0]["params"]["child_column"] = _URL_NAME
+        declared = {UNIT_KEY["start"]: "s", UNIT_KEY["end"]: "s"}
+    else:
+        outputs["parent"], outputs["child"] = outputs["parent"], outputs["child"]
+        outputs[_URL_NAME] = outputs.pop("parent")
+        config["validators"][0]["params"]["parent_table"] = _URL_NAME
+        config["relationships"][0]["parent"]["table"] = _URL_NAME
+        declared = {}
+    config["validators"][0]["params"].update(declared)
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, config)
+    assert exc.value.code == _refusal_code()
+    assert "CANARY-PW-5521" not in str(exc.value)
+    assert "CANARY-PW-5521" not in repr(exc.value)
+
+
+# --- a declared layout is checked against the calendar and keeps fractions and offsets -------
+
+ISO = {FORMAT_KEY[r]: "%Y-%m-%d" for r in ROLES}
+
+
+def test_an_impossible_calendar_day_is_a_finding() -> None:
+    outputs = _outputs(
+        pa.array(["2020-01-01"]),
+        pa.array(["2020-12-31"]),
+        pa.array(["2020-02-29", "2020-02-30", "2021-02-29", "2020-04-31"]),
+    )
+    assert _failing(outputs, ISO) == (1, 2, 3)
+
+
+def test_fractional_seconds_are_kept() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%m-%d %H:%M:%S.%f" for r in ROLES}
+    outputs = _outputs(
+        pa.array(["2020-01-01 00:00:00.000000"]),
+        pa.array(["2020-01-01 00:00:00.500000"]),
+        pa.array(["2020-01-01 00:00:00.499999", "2020-01-01 00:00:00.500000"]),
+    )
+    assert _failing(outputs, layout) == ()
+    over = _outputs(
+        pa.array(["2020-01-01 00:00:00.000000"]),
+        pa.array(["2020-01-01 00:00:00.500000"]),
+        pa.array(["2020-01-01 00:00:00.500001"]),
+    )
+    assert _failing(over, layout) == (0,)
+
+
+def test_offsets_are_kept() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%m-%dT%H:%M:%S%z" for r in ROLES}
+    outputs = _outputs(
+        pa.array(["2020-01-01T00:00:00+0000"]),
+        pa.array(["2020-01-02T00:00:00+0000"]),
+        pa.array(["2020-01-01T01:00:00+0100", "2020-01-01T00:30:00+0100"]),
+    )
+    assert _failing(outputs, layout) == (1,)
+
+
+def test_the_parser_message_is_not_shown() -> None:
+    outputs = _outputs(pa.array(["2020-01-01"]), pa.array(["2020-12-31"]), pa.array([MARK]))
+    report = validate(outputs, _config(ISO))
+    assert MARK not in repr(report)
+
+
+# --- exact comparison: no rounding at a bound, no abort on a bad number --------------------
+
+
+def _ns(*values: int) -> pa.Array:
+    return pa.array(list(values), type=pa.int64()).cast(pa.timestamp("ns"))
+
+
+def test_one_nanosecond_past_an_inclusive_bound_fails() -> None:
+    assert _failing(_outputs(_ns(0), _ns(0), _ns(0, 1, -1))) == (1, 2)
+
+
+def test_equivalent_instants_agree_on_both_sides_of_the_epoch() -> None:
+    for instant in (-1500, 1500):
+        start = end = _ns(instant)
+        declared = {UNIT_KEY["child"]: "ns"}
+        assert _failing(
+            _outputs(start, end, pa.array([instant, instant - 1, instant + 1])), declared
+        ) == (
+            1,
+            2,
+        )
+        micros = {UNIT_KEY["child"]: "us"}
+        child = pa.array([instant / 1000, (instant - 1) / 1000])
+        assert _failing(_outputs(start, end, child), micros) == (1,)
+
+
+def test_a_native_and_a_numeric_bound_agree() -> None:
+    declared = {UNIT_KEY["start"]: "us", UNIT_KEY["end"]: "us"}
+    outputs = _outputs(pa.array([-1]), pa.array([-1]), _ns(-1000, -1001, -999))
+    assert _failing(outputs, declared) == (1, 2)
+
+
+@pytest.mark.parametrize("bad", [1e308, float("nan"), float("inf"), -float("inf"), 5e300])
+def test_a_number_out_of_range_or_not_finite_is_a_finding_not_an_abort(bad: float) -> None:
+    declared = {UNIT_KEY[r]: "day" for r in ROLES}
+    outputs = _outputs(pa.array([18000.0]), pa.array([19000.0]), pa.array([18500.0, bad, None]))
+    assert _failing(outputs, declared) == (1,)
+
+
+def test_a_huge_integer_is_a_finding_not_an_abort() -> None:
+    declared = {UNIT_KEY[r]: "day" for r in ROLES}
+    outputs = _outputs(pa.array([18000]), pa.array([19000]), pa.array([18500, 2**62]))
+    assert _failing(outputs, declared) == (1,)
+
+
+# --- the engine's type rules decide what is a date, text or number ----------------------------
+
+
+def test_a_dictionary_of_text_reads_by_its_value_type() -> None:
+    child = pa.array(["2020-06-01", "2021-06-01", "2020-06-01"]).dictionary_encode()
+    outputs = _outputs(pa.array(["2020-01-01"]), pa.array(["2020-12-31"]), child)
+    assert _failing(outputs, ISO) == (1,)
+
+
+def test_a_dictionary_of_dates_needs_no_layout() -> None:
+    child = pa.array([dt.date(2020, 6, 1), dt.date(2021, 6, 1)]).dictionary_encode()
+    outputs = _outputs(pa.array([dt.date(2020, 1, 1)]), pa.array([dt.date(2020, 12, 31)]), child)
+    assert _failing(outputs) == (1,)
+
+
+def test_a_decimal_reads_as_a_number_with_a_unit() -> None:
+    import decimal
+
+    d = decimal.Decimal
+    arr = pa.array([d("18500.5"), d("20000.0")], pa.decimal128(10, 1))
+    start = pa.array([d("18000.0")], pa.decimal128(10, 1))
+    end = pa.array([d("19000.0")], pa.decimal128(10, 1))
+    declared = {UNIT_KEY[r]: "day" for r in ROLES}
+    assert _failing(_outputs(start, end, arr), declared) == (1,)
+    with pytest.raises(ValidatorStateError):
+        validate(_outputs(start, end, arr), _config())
+
+
+@pytest.mark.parametrize("bad", [pa.array([1], pa.time32("s")), pa.array([1], pa.duration("s"))])
+def test_a_time_of_day_or_duration_is_refused_even_with_a_unit(bad: pa.Array) -> None:
+    declared = {UNIT_KEY[r]: "s" for r in ROLES}
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(_outputs(bad, bad, bad), _config(declared))
+    assert exc.value.code == _refusal_code()
+
+
+# --- every role binds before any cell is read ----------------------------------------------
+
+
+def test_an_undeclared_end_is_refused_before_a_start_conversion_can_fail() -> None:
+    declared = {UNIT_KEY["start"]: "day", UNIT_KEY["child"]: "day"}
+    outputs = _outputs(pa.array([1e308]), pa.array([3000.0]), pa.array([2000.0]))
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config(declared))
+    assert exc.value.code == _refusal_code()
+    assert UNIT_KEY["end"] in str(exc.value)

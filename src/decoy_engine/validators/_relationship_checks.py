@@ -31,7 +31,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name
-from decoy_engine.validators._dates import UNITS, DateColumn, require_columns
+from decoy_engine.validators._dates import UNITS, DateColumn, Instant, require_columns
 from decoy_engine.validators._fk_validators import (
     _child_fk_values,
     _extract_relationships,
@@ -181,9 +181,9 @@ class ParentWindowFold:
         self._starts = _date_column(params, self._parent_table, self._start_col, "window_start")
         self._ends = _date_column(params, self._parent_table, self._end_col, "window_end")
         self._children = _date_column(params, self._child_table, self._child_column, "child")
-        self._windows: dict[tuple[Any, ...], tuple[int | None, int | None]] = {}
-        # key -> (row_index, parsed microseconds or None, raw cell was null), in arrival order.
-        self._pending: dict[tuple[Any, ...], list[tuple[int, int | None, bool]]] = {}
+        self._windows: dict[tuple[Any, ...], tuple[Instant | None, Instant | None]] = {}
+        # key -> (row_index, exact epoch nanoseconds or None, raw cell was null), in arrival order.
+        self._pending: dict[tuple[Any, ...], list[tuple[int, Instant | None, bool]]] = {}
         self._parent_seen = False
         self._parent_complete = False
         self._child_seen = False
@@ -205,9 +205,13 @@ class ParentWindowFold:
         require_columns(
             span, self._parent_table, [*self._parent_cols, self._start_col, self._end_col]
         )
+        # Both window fields bind from the schema before any cell is read, so an undeclared
+        # field is refused before a conversion can fail on another one.
+        read_start = self._starts.bind(out.schema.field(self._start_col).type)
+        read_end = self._ends.bind(out.schema.field(self._end_col).type)
         pk_lists = [out.column(c).to_pylist() for c in self._parent_cols]
-        starts = self._starts.parse(out.column(self._start_col))
-        ends = self._ends.parse(out.column(self._end_col))
+        starts = read_start(out.column(self._start_col))
+        ends = read_end(out.column(self._end_col))
         for i in range(out.num_rows):
             key = tuple(col[i] for col in pk_lists)
             if any(v is None for v in key):
@@ -227,9 +231,10 @@ class ParentWindowFold:
         if gap is not None:
             self._child_gap = self._child_gap or gap
             return
+        read_child = self._children.bind(out.schema.field(self._child_column).type)
         self._child_checked = True
         cells = out.column(self._child_column)
-        dates = self._children.parse(cells)
+        dates = read_child(cells)
         raw_null = cells.is_null().to_pylist()
         for i, fk in enumerate(_child_fk_values(out, self._child_fk_cols)):
             if fk is None:
@@ -253,8 +258,8 @@ class ParentWindowFold:
 
     def _judge(
         self,
-        observation: tuple[int, int | None, bool],
-        window: tuple[int | None, int | None] | None,
+        observation: tuple[int, Instant | None, bool],
+        window: tuple[Instant | None, Instant | None] | None,
     ) -> None:
         index, date, raw_is_null = observation
         if raw_is_null:
