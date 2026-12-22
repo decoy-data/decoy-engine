@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,9 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CONSTRAINTS = ROOT / ".github" / "build-constraints.txt"
 ACTIONS = ROOT / ".github" / "actions"
+# The one reviewed list of advisories the audit may ignore; see ignore_findings.
+IGNORES = ROOT / ".github" / "security-ignores.toml"
+IGNORE_FIELDS = ("id", "package", "affected", "reason", "owner_decision", "review_by")
 LOCK_ENV_USES = "./.github/actions/lock-env"
 SETUP_UV_USES = "./.github/actions/setup-uv"
 # `uv pip sync` installs a requirements file just as `uv sync` installs the project.
@@ -451,8 +455,87 @@ def _audit_command_findings(cmd: list[str]) -> list[str]:
         findings.append("a pip-audit call lacks --strict")
     if not any(re.fullmatch(r"pip-audit==\d+(\.\d+)*", t) for t in cmd):
         findings.append("pip-audit is not pinned to an exact version")
-    if any(t.startswith("--ignore-vuln") for t in cmd):
-        findings.append("a pip-audit call ignores vulnerabilities")
+    return findings
+
+
+def ignored_ids(cmd: list[str]) -> tuple[list[str], list[str]]:
+    """(advisory ids a pip-audit call ignores, findings for flag forms that name no id).
+
+    argparse accepts any prefix of a long flag, so every token starting `--ig` counts."""
+    ids: list[str] = []
+    bad: list[str] = []
+    for i, tok in enumerate(cmd):
+        if not tok.startswith("--ig"):
+            continue
+        flag, eq, value = tok.partition("=")
+        if flag != "--ignore-vuln":
+            bad.append(f"unrecognised ignore flag {tok!r}")
+            continue
+        value = value if eq else (cmd[i + 1] if i + 1 < len(cmd) else "")
+        if value:
+            ids.append(value)
+        else:
+            bad.append("--ignore-vuln names no advisory id")
+    return ids, bad
+
+
+def load_ignores(path: Path = IGNORES) -> list[dict[str, Any]]:
+    """The reviewed ignore entries; an absent file is an empty list."""
+    if not path.is_file():
+        return []
+    with path.open("rb") as fh:
+        return list(tomllib.load(fh).get("ignore") or [])
+
+
+# One whole-string rule for an advisory id, applied to the workflow and the file alike, so a shell
+# variable can never stand in for an id the file names.
+ADVISORY_ID = re.compile(r"CVE-\d{4}-\d{4,}|PYSEC-\d{4}-\d+|GHSA(-[0-9a-z]{4}){3}")
+
+
+def _is_advisory_id(value: object) -> bool:
+    return isinstance(value, str) and ADVISORY_ID.fullmatch(value) is not None
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def ignore_findings(used: set[str], entries: list[dict[str, Any]], today: date) -> list[str]:
+    """--ignore-vuln is allowed only for ids in the reviewed file, and the file may hold nothing else.
+
+    Each entry carries every IGNORE_FIELDS value, its dates are real dates, and review_by has not
+    passed (an expired exception goes red until someone re-reviews it). An id in the file that the
+    workflow does not ignore is a finding too, so the file cannot drift from the workflow."""
+    findings: list[str] = []
+    listed: set[str] = set()
+    for entry in entries:
+        raw_id = entry.get("id")
+        name = raw_id if isinstance(raw_id, str) else "?"
+        listed.add(name)
+        if not _is_advisory_id(raw_id):
+            findings.append(f"ignore entry id {name!r} is not a literal advisory id")
+        for f in IGNORE_FIELDS[1:4]:
+            if not _is_text(entry.get(f)):
+                findings.append(f"ignore entry {name} {f} lacks a non-blank string")
+        for f in ("owner_decision", "review_by"):
+            if type(entry.get(f)) is not date:
+                findings.append(f"ignore entry {name} {f} lacks a date")
+        review_by = entry.get("review_by")
+        if type(review_by) is date and review_by < today:
+            findings.append(f"ignore entry {name} review_by {review_by} has passed")
+    findings += [
+        f"the audit ignores {i!r}, which is not a literal advisory id"
+        for i in sorted(used)
+        if not _is_advisory_id(i)
+    ]
+    findings += [
+        f"the audit ignores {i}, which is not in security-ignores.toml"
+        for i in sorted(used - listed)
+    ]
+    findings += [
+        f"security-ignores.toml lists {i}, which the audit does not ignore"
+        for i in sorted(listed - used)
+    ]
     return findings
 
 
@@ -519,7 +602,11 @@ def hiding_findings(job: dict[str, Any], target: int | None, noun: str, what: st
     return findings
 
 
-def audit_findings(job: dict[str, Any]) -> list[str]:
+def audit_findings(
+    job: dict[str, Any],
+    entries: list[dict[str, Any]] | None = None,
+    today: date | None = None,
+) -> list[str]:
     """pip-audit reads an exported lock, with hashes, once per supported Python, and cannot be hidden.
 
     One bare command per matrix leg: a wrapper (`||`, `;`, `&&`, a pipe, `if`), `exit 0`,
@@ -545,6 +632,13 @@ def audit_findings(job: dict[str, Any]) -> list[str]:
             findings.append("the audit command must start with uvx, uv or pip-audit")
         if len(cmds) == 1:
             findings += _audit_legs(job, steps[target], cmds[0])
+    used: set[str] = set()
     for c in audits:
         findings += _audit_command_findings(c)
+        ids, bad = ignored_ids(c)
+        used.update(ids)
+        findings += bad
+    findings += ignore_findings(
+        used, load_ignores() if entries is None else entries, today or date.today()
+    )
     return sorted(set(findings))
