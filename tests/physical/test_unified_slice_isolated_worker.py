@@ -267,8 +267,8 @@ _SENTINEL = "SENTINEL-value-7f3a"
 
 @pytest.mark.parametrize(
     "bad_tuning",
-    [{"unified_slice": _SENTINEL}, {_SENTINEL: True}, [True], _SENTINEL, 1],
-    ids=["non_boolean", "unknown_field", "list", "string", "number"],
+    [{"unified_slice": _SENTINEL}, {"unified_slice": 0}, {_SENTINEL: True}, [True], _SENTINEL, 1],
+    ids=["non_boolean", "falsy_integer", "unknown_field", "list", "string", "number"],
 )
 def test_the_worker_fails_closed_on_a_bad_tuning_payload_without_the_value(
     tmp_path, bad_tuning: Any
