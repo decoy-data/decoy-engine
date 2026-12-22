@@ -238,8 +238,7 @@ def build_run_context(
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    # GEO-KEEP K1-K6, then the F06 preflight: config-only, so a bad config is refused first.
-    check_composite_keep(config, registry=registry)
+    check_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(

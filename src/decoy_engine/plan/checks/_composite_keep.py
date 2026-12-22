@@ -24,10 +24,11 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._arrow_types import is_text
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
 from decoy_engine.contracts.declared_dtype import declared_arrow_type
 from decoy_engine.generation.composite import COMPOSITES, keep_declaration, kept_roles
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan.column_access import (
     ChildKey,
     TableWrites,
@@ -50,8 +51,9 @@ _CONTRACT_ORDER = (
 
 
 def _refuse(table: str, column: str, rule: str) -> PlanCompileError:
-    return PlanCompileError(
-        code=reasons.plan.COMPOSITE_KEEP_INVALID, path=f"tables.{table}.columns.{column}.{rule}"
+    at = config_root_position("tables", Name(table), "columns", Name(column), *rule.split("."))
+    return refusal_error(
+        reasons.plan.COMPOSITE_KEEP_INVALID, config_refusal(at, Problem.NOT_ALLOWED)
     )
 
 
@@ -178,7 +180,7 @@ def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> 
     tables = config.get("tables")
     if not isinstance(tables, list):
         return
-    pending: list[tuple[str, Mapping[str, Mapping[str, Any]], tuple[str, ...], list[str]]] = []
+    pending: list[tuple[str, dict[str, Mapping[str, Any]], tuple[str, ...], list[str]]] = []
     for table in tables:
         if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
             continue

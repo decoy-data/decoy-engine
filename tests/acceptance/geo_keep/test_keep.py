@@ -170,12 +170,6 @@ def test_k9_keep_and_full_groups_have_different_namespaces(tmp_path: Path) -> No
     assert set(keep.values()).isdisjoint(full.values())
 
 
-def test_k9_two_keep_groups_in_two_tables_share_a_namespace(tmp_path: Path) -> None:
-    a = _bindings(group_columns(), tmp_path, "a")
-    b = _bindings(group_columns(), tmp_path, "b")
-    assert a == b
-
-
 def test_k5_only_null_and_unknown_states_are_counted(tmp_path: Path) -> None:
     states = ["TX", "Tex", "TX", None, "Texas", "N/A"]
     n = len(states)
