@@ -459,7 +459,7 @@ def test_a_nested_reread_refusal_names_the_physical_column(
         on_unrepresentable(kw["name"])
 
     monkeypatch.setattr(pandas_compat, "arrow_to_series", failing)
-    table = pa.table({"nest": pa.array([[BIG, None]], pa.list_(pa.int64()))})
+    table = pa.table({"nest": pa.array([{"id": BIG}, {"id": None}])})
     exc = _refused(read, table)
     assert exc.column == "nest" and str(BIG) not in str(exc)
 
@@ -516,7 +516,8 @@ def test_every_registry_pair_reads_as_a_plain_read_does(read: Reader) -> None:
             checked += 1
             plain_int = pa.types.is_integer(kind) and numpy_type == str(kind)
             if plain_int:
-                assert frame["v"].tolist() == values.to_pylist(), (kind, numpy_type)
+                got = [None if pd.isna(v) else v for v in frame["v"].tolist()]
+                assert got == values.to_pylist(), (kind, numpy_type)
             else:
                 pd.testing.assert_frame_equal(frame, oracle, check_column_type=False)
     assert checked > 40

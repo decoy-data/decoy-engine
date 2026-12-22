@@ -190,10 +190,11 @@ def _plain_array(array: pa.Array) -> pa.Array:
 
 
 def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
-    """True when `array` holds a null integer leaf under a list, which `to_pandas` reads as float.
+    """True when `array` holds a null integer leaf under a list or a struct, which `to_pandas` reads
+    through float (a struct's nullable integer field rounds past 2**53 like a list leaf does).
 
-    Reads `null_count` of the leaf arrays only, never a value. A leaf with no list above it is
-    left alone: pyarrow reads a struct's integer field as a Python int or None."""
+    Reads `null_count` of the leaf arrays only, never a value. A plain integer column, with no
+    list or struct above it, is left alone: it is a scalar column, not a nested cell."""
     arrow_type = array.type
     if pa.types.is_integer(arrow_type):
         return in_list and array.null_count > 0
@@ -201,7 +202,7 @@ def needs_exact_nested(array: pa.Array, *, in_list: bool = False) -> bool:
     if kind in _LIST_KINDS:
         return needs_exact_nested(list_values(array)[0], in_list=True)
     if kind == "struct":
-        return any(needs_exact_nested(child, in_list=in_list) for child in array.flatten())
+        return any(needs_exact_nested(child, in_list=True) for child in array.flatten())
     return False
 
 

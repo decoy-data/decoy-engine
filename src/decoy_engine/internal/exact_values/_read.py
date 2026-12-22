@@ -74,16 +74,30 @@ def _data_table(
     # Arrow and silently changes dtypes.
     if b"pandas" not in (_label_free_meta(_projected_meta(result)).schema.metadata or {}):
         refuse(None)
-    labels = [_label(footer["columns"], n) for n in kept]
+    labels = _labels(result.schema, kept, refuse)
     if len(set(labels)) != len(labels):
         refuse(None)
     return result, labels
 
 
-def _label(columns: list[dict[str, Any]], field: str) -> str:
-    """The `name` of the last descriptor of `field` when it is text, else the field name."""
-    name = [c for c in columns if c["field_name"] == field][-1].get("name", field)
-    return name if isinstance(name, str) else field
+def _reads_exact_integer(dtype: Any) -> bool:
+    """True for a pandas integer extension dtype (`Int64`, `int64[pyarrow]`), which holds nulls."""
+    return not isinstance(dtype, np.dtype) and pd.api.types.is_integer_dtype(dtype)
+
+
+def _labels(
+    schema: pa.Schema, kept: list[str], refuse: Callable[[str | None], NoReturn]
+) -> list[str]:
+    """The display label of each kept field: the stored `name` when it is text, else the field
+    name. A field with no descriptor keeps its field name. One owner reads the descriptors."""
+    meta = parse_source_meta(schema)
+    if isinstance(meta, MalformedMeta):
+        refuse(None)
+    try:
+        stored = meta.labels()
+    except TypeError:
+        refuse(None)
+    return [stored[n] if isinstance(stored.get(n), str) else n for n in kept]
 
 
 @reasons.refusal_boundary(source_column_fallback, entry="table_to_pandas_exact")
@@ -116,12 +130,11 @@ def table_to_pandas_exact(
     targets: list[str] = []
     if nulled:
         probe = arrow_to_frame(result.slice(0, 0), on_unrepresentable=refuse)
-        # The integers main would round: a null-bearing NumPy integer in the probe.
-        targets = [
-            n
-            for n in nulled
-            if isinstance(probe[n].dtype, np.dtype) and probe[n].dtype.kind in "iu"
-        ]
+        # The integers main would round: a null-bearing integer the probe reads as a NumPy
+        # dtype, or one a stale descriptor points at a non-integer dtype (a `string` footer
+        # over a physical int64 converts through float). Only a footer integer extension dtype
+        # keeps main's read.
+        targets = [n for n in nulled if not _reads_exact_integer(probe[n].dtype)]
     frame = table_to_pandas_exact_ints(result, targets, on_unrepresentable=refuse)
     if len(frame.columns) != len(labels) or len(frame) != num_rows:
         refuse(None)
