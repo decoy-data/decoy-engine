@@ -52,10 +52,10 @@ from decoy_engine.contracts.snapshot_columns import (
 )
 from decoy_engine.contracts.snapshot_columns import round_stat as _round
 from decoy_engine.errors import DecoyError
+from decoy_engine.internal.histogram import histogram_for_range
 from decoy_engine.internal.pandas_compat import (
     canonical_dtype_label,
     finite_numeric_cells,
-    histogram_for_range,
     numeric_cells,
     text_form,
 )

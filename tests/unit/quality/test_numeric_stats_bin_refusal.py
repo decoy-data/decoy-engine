@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from decoy_engine.internal.pandas_compat import histogram_for_range
+from decoy_engine.internal.histogram import histogram_for_range
 from decoy_engine.profiling import distribution_snapshot_document
 from decoy_engine.quality import snapshot as snapshot_module
 from decoy_engine.quality.snapshot import compute_distribution_snapshot, numeric_stats
