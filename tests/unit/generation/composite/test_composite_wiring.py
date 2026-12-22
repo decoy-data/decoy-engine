@@ -326,3 +326,19 @@ class TestGroupNamespaceResolution:
         bound, members = composite_bindings(_two_tables())
         assert set(bound) == {("t1", ("a", "b")), ("t2", ("x", "y"))}
         assert members == {("t1", "a"), ("t1", "b"), ("t2", "x"), ("t2", "y")}
+
+
+def test_a_lone_column_on_a_fixed_composite_is_refused() -> None:
+    """A fixed composite writes its whole output set, so a group of one is a wiring error."""
+    config = {
+        "tables": [
+            {
+                "name": "t",
+                "columns": [{"name": "person_key", "provider": "composite_name_email"}],
+            }
+        ]
+    }
+    reg = build_namespace_registry(config, _profile())
+    with pytest.raises(PlanCompileError) as exc:
+        composite_wiring_consistent(config, reg)
+    assert exc.value.code == "composite_wiring_inconsistent"

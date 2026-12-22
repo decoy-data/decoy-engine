@@ -253,23 +253,21 @@ def _declared_run(provider: str, columns: tuple[str, ...], data: pd.DataFrame) -
     return out
 
 
-def test_a_declared_member_that_is_no_provider_role_is_still_the_key() -> None:
-    """A singleton keyed on `person_key` frames that column, as main does."""
+def test_a_member_the_bundle_does_not_write_is_refused_and_never_reaches_output() -> None:
+    """A singleton on `person_key` is framed as on main, then refused: the bundle writes no
+    `person_key`, so its raw source value would stay in the output."""
     data = pd.DataFrame(
         {
-            "person_key": ["k1", "k2", "k3"],
-            "first_name": ["a", "b", "c"],
-            "last_name": ["d", "e", "f"],
-            "email": ["g@x.test", "h@x.test", "i@x.test"],
+            "person_key": ["RAW-1", "RAW-2"],
+            "first_name": ["a", "b"],
+            "last_name": ["d", "e"],
+            "email": ["g@x.test", "h@x.test"],
         }
     )
-    out = _declared_run("composite_name_email", ("person_key",), data)
-    assert len(out) == 3
-    again = _declared_run("composite_name_email", ("person_key",), data)
-    assert out.equals(again)
-    other = data.assign(person_key=["k1", "k2", "k9"])
-    changed = _declared_run("composite_name_email", ("person_key",), other)
-    assert changed.iloc[:2].equals(out.iloc[:2])
+    with pytest.raises(ExecutionError) as exc:
+        _declared_run("composite_name_email", ("person_key",), data)
+    assert exc.value.code == "composite_output_column_missing"
+    assert "RAW-1" not in str(exc.value)
 
 
 @pytest.mark.parametrize(

@@ -147,6 +147,17 @@ class CompositeHandler:
             frames=frames,
             member_sources=dict(zip(order, members, strict=True)),
         )
+        # A member the bundle never writes keeps its raw source value in the output. Refused before
+        # any write; no config declares a key-only member, so none is accepted.
+        unwritten = set(node.columns) - set(bundle) - set(kept)
+        if unwritten:
+            raise ExecutionError(
+                code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
+                message=(
+                    f"composite {node.provider!r} does not write {len(unwritten)} of its "
+                    f"members; columns={names_text(node.columns)}."
+                ),
+            )
         # Counted before any write: the sources must be the values the draw saw.
         warnings = _keep_warnings(node, provider_config, order, members, frames)
         op = ctx.current_operation  # the compiled operation, stamped by the dispatcher

@@ -65,7 +65,9 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
         }
         for col_name, col_entry in columns.items():
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
-            if not coherent:
+            # A column with no coherent_with is a group of one. A fixed composite writes its
+            # whole output set, so a lone column is refused below; any other column is no group.
+            if not coherent and col_entry.get("provider") not in _COMPOSITE_OUTPUT_COLUMNS:
                 continue
             path = f"tables.{table_name}.columns.{col_name}.coherent_with"
 
