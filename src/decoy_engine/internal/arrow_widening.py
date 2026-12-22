@@ -99,6 +99,23 @@ def exact_int_targets(source: pa.Table | pa.Schema, columns: Iterable[str]) -> l
     return [col for col in columns if col in fields and pa.types.is_integer(fields[col])]
 
 
+def nullable_scalar_int_targets(table: pa.Table) -> list[str]:
+    """The scalar integer fields with a null: the ones plain `to_pandas()` turns into float64.
+
+    That default rounds past 2**53 before any strategy runs, so a masking read re-reads each of
+    them through the per-type nullable dtype. A null-free field is exact already and is skipped,
+    as is a stored index field (it is not a data column in the frame)."""
+    meta = table.schema.pandas_metadata or {}
+    stored_index = {i for i in meta.get("index_columns", ()) if isinstance(i, str)}
+    return [
+        field.name
+        for field in table.schema
+        if pa.types.is_integer(field.type)
+        and field.name not in stored_index
+        and table.column(field.name).null_count > 0
+    ]
+
+
 # `type_kind` is the one owner of nested kinds. Each kind is read exactly here, or listed as left to
 # pyarrow; `tests/unit/internal/test_exact_nested_read.py` fails on a kind that is in neither.
 # The plain list family: one value child, no view or key. A proven nested type is kept only through

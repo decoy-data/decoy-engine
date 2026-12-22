@@ -58,6 +58,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import full_frame_unrepresentable, name_repr, name_text
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.internal.arrow_widening import nullable_scalar_int_targets
 from decoy_engine.internal.exact_values import (
     IntRangeError,
     NotRepresentableError,
@@ -495,6 +496,16 @@ _FULL_FRAME_NOTE = (
 )
 
 
+def _exact_read_columns(table: pa.Table, fk_columns: Collection[str]) -> list[str]:
+    """The named FK columns plus every nullable scalar integer field, each once, in table order.
+
+    The union is taken from the table in hand, so it holds when no column is named. A null-free
+    integer that is not named keeps pandas' own int64 read, with no second pass over it."""
+    wanted = {col for col in fk_columns if col in table.column_names}
+    wanted.update(nullable_scalar_int_targets(table))
+    return [name for name in table.column_names if name in wanted]
+
+
 def to_pandas_fk_safe(
     table: pa.Table,
     fk_columns: Collection[str],
@@ -528,10 +539,11 @@ def to_pandas_fk_safe(
     dtype round-trips to its OWN matching plain Arrow type on the way back
     out (`pa.Table.from_pandas`).
 
-    Every OTHER column -- anything not named in `fk_columns` -- is UNCHANGED
-    (still the pyarrow default). This is a targeted fix for FK
-    referential-integrity data, not a blanket dtype policy change for every
-    integer column the engine masks.
+    Every scalar integer column that holds a null is re-read the same way,
+    named or not (EXACT-PRODUCED-INTS E8): plain `to_pandas()` would make it
+    float64 and round it past 2**53 before any expression reads it. A
+    null-free integer column that is not named, and every non-integer column,
+    keep the pyarrow default.
 
     A `pyarrow.lib.ArrowInvalid` or `OverflowError` from the cast itself (a
     value that genuinely does not fit even its own Arrow type's matching
@@ -550,7 +562,7 @@ def to_pandas_fk_safe(
 
     return table_to_pandas_exact_ints(
         table,
-        [col for col in fk_columns if col in table.column_names],
+        _exact_read_columns(table, fk_columns),
         types_mapper=_exact_fk_types_mapper,
         on_unconvertible=unsupported,
         on_unrepresentable=full_frame_unrepresentable(table_name, _FULL_FRAME_NOTE),
