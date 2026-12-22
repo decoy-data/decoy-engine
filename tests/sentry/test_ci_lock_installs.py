@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 from tests.sentry._ci_lock_scan import (
     ACTIONS,
     CONSTRAINTS,
+    IGNORES,
     LOCK_ENV_USES,
     ROOT,
     SETUP_UV_USES,
@@ -330,7 +332,7 @@ def _audit_job(
 
 
 def test_audit_matrix_job_is_clean() -> None:
-    assert audit_findings(_audit_job()) == []
+    assert audit_findings(_audit_job(), []) == []
 
 
 def test_audit_cannot_be_hidden() -> None:
@@ -353,7 +355,7 @@ def test_audit_cannot_be_hidden() -> None:
         "hardcoded interpreter": AUDIT.replace('"$PY"', "3.12"),
     }
     for name, run in hidden.items():
-        assert audit_findings(_audit_job(run)), name
+        assert audit_findings(_audit_job(run), []), name
     elsewhere = {
         "exit 0 in an earlier step": _audit_job(before=("exit 0",)),
         "set +e in an earlier step": _audit_job(before=("set +e",)),
@@ -380,7 +382,100 @@ def test_audit_cannot_be_hidden() -> None:
         ),
     }
     for name, job in elsewhere.items():
-        assert audit_findings(job), name
+        assert audit_findings(job, []), name
+
+
+# --- the reviewed ignore list -------------------------------------------------
+
+CVE = "CVE-2026-92786"
+TODAY = date(2026, 12, 22)
+ENTRY: dict[str, Any] = {
+    "id": CVE,
+    "package": "lightgbm",
+    "affected": "<=4.7.0",
+    "reason": "the engine never calls pred_contrib or SHAP",
+    "owner_decision": date(2026, 12, 22),
+    "review_by": date(2027, 2, 1),
+}
+IGNORING = AUDIT + f" --ignore-vuln {CVE}"
+
+
+def _ignore_findings(
+    run: str = IGNORING, *entries: dict[str, Any], today: date = TODAY
+) -> list[str]:
+    return audit_findings(_audit_job(run), list(entries), today)
+
+
+def test_a_listed_ignore_is_allowed() -> None:
+    assert _ignore_findings(IGNORING, ENTRY) == []
+    assert _ignore_findings(AUDIT + f" --ignore-vuln={CVE}", ENTRY) == []
+
+
+def test_an_ignore_must_be_in_the_reviewed_file() -> None:
+    assert any("not in security-ignores.toml" in f for f in _ignore_findings(IGNORING))
+    other = {**ENTRY, "id": "CVE-2026-1"}
+    assert any("not in security-ignores.toml" in f for f in _ignore_findings(IGNORING, other))
+
+
+def test_an_ignore_entry_needs_every_field() -> None:
+    for field in ENTRY:
+        entry = {k: v for k, v in ENTRY.items() if k != field}
+        found = _ignore_findings(IGNORING, entry)
+        assert found, field
+        if field != "id":
+            assert any(f" {field} lacks" in f for f in found), (field, found)
+    assert _ignore_findings(IGNORING, {**ENTRY, "reason": ""})
+
+
+def test_an_ignore_entry_dates_must_be_dates() -> None:
+    assert _ignore_findings(IGNORING, {**ENTRY, "review_by": "2027-02-01"})
+
+
+def test_an_expired_review_by_fails() -> None:
+    assert _ignore_findings(IGNORING, ENTRY, today=date(2027, 2, 1)) == []
+    found = _ignore_findings(IGNORING, ENTRY, today=date(2027, 2, 2))
+    assert any("has passed" in f for f in found), found
+
+
+def test_the_file_may_not_list_an_id_the_workflow_does_not_ignore() -> None:
+    found = _ignore_findings(AUDIT, ENTRY)
+    assert any("does not ignore" in f for f in found), found
+
+
+def test_an_ignore_flag_without_an_id_or_in_a_prefix_form_fails() -> None:
+    for run in (AUDIT + " --ignore-vuln", AUDIT + f" --ignore {CVE}", AUDIT + " --ignore-vuln="):
+        assert _ignore_findings(run, ENTRY), run
+
+
+def test_an_ignore_id_must_be_a_literal_advisory_id() -> None:
+    for bad in ("$ADVISORY", "${ADVISORY}", "CVE-2026-92786x", "cve-2026-92786", "CVE-26-1"):
+        entry = {**ENTRY, "id": bad}
+        found = _ignore_findings(AUDIT + f' --ignore-vuln "{bad}"', entry)
+        assert any("not a literal advisory id" in f for f in found), (bad, found)
+        found = _ignore_findings(AUDIT + f" --ignore-vuln {bad}", entry)
+        assert any("not a literal advisory id" in f for f in found), (bad, found)
+    for good in ("CVE-2026-92786", "PYSEC-2026-12", "GHSA-fhjh-xqqj-cjf5"):
+        assert _ignore_findings(AUDIT + f" --ignore-vuln {good}", {**ENTRY, "id": good}) == []
+
+
+def test_an_ignore_entry_fields_must_have_the_right_type() -> None:
+    wrong: dict[str, list[Any]] = {
+        "package": [True, 5, " ", "\t"],
+        "affected": [True, 5, " "],
+        "reason": [True, 5, " ", "\n"],
+        "owner_decision": ["2026-12-22", True, 20261222, datetime(2026, 12, 22)],
+        "review_by": ["2027-02-01", True, 20270201, datetime(2027, 2, 1)],
+    }
+    for field, values in wrong.items():
+        for value in values:
+            found = _ignore_findings(IGNORING, {**ENTRY, field: value})
+            assert any(field in f for f in found), (field, value, found)
+
+
+def test_the_real_ignore_file_matches_the_real_workflow() -> None:
+    assert IGNORES.is_file()
+    job = _real_workflows()["security.yml"]["jobs"]["pip-audit"]
+    assert audit_findings(job) == []
 
 
 def _wf(
