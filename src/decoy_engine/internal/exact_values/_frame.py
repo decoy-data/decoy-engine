@@ -22,6 +22,7 @@ from decoy_engine.internal.exact_values._ints import (
     float_exact,
     inexact_object_cells,
     int_domain,
+    is_integer_cell,
     missing_mask,
     nullable_int_array,
     object_cells,
@@ -100,11 +101,7 @@ def _exact_series(
 
 def _floats_hold_every_int(cells: Sequence[Any] | np.ndarray) -> bool:
     arr = object_cells(cells)
-    return all(
-        float_exact(int(v))
-        for v in arr[~missing_mask(arr)]
-        if isinstance(v, (int, np.integer)) and not isinstance(v, bool)
-    )
+    return all(float_exact(int(v)) for v in arr[~missing_mask(arr)] if is_integer_cell(v))
 
 
 def _integer_series(cells: Sequence[Any] | np.ndarray, index: Any, name: Any) -> pd.Series:

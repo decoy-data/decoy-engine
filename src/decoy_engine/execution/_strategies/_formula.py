@@ -23,6 +23,7 @@ from decoy_engine.execution._adapter import StrategyContext, StrategyOption, pro
 from decoy_engine.execution._positional_keys import row_positions
 from decoy_engine.expressions import formula_draws
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.internal.exact_values import column_array
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.transforms.formula import FormulaStrategy, formula_namespace
 
@@ -65,12 +66,16 @@ class FormulaStrategyHandler:
         keyed: dict[str, Any] = {}
         if formula_draws(tree):
             keyed = {"draw_key": ctx.mask_key, "namespace": formula_namespace(plan.namespace)}
-        df[column] = _V1_FORMULA.apply(
-            df[column],
-            rule,
-            table=ctx.current_table,
-            row_numbers=numbers.tolist(),
-            prepared=prepared,
-            **keyed,
+        # Stored positionally from the built column: a Series would align on the label and the
+        # expression's integers could be re-inferred as floats beside a null.
+        df[column] = column_array(
+            _V1_FORMULA.apply(
+                df[column],
+                rule,
+                table=ctx.current_table,
+                row_numbers=numbers.tolist(),
+                prepared=prepared,
+                **keyed,
+            )
         )
         return df, []
