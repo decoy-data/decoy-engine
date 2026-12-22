@@ -292,3 +292,31 @@ def test_the_worker_completes_the_same_payload_with_a_valid_tuning(tmp_path) -> 
 
     assert envelope["outcome"] == "completed"
     assert "unified_slice_activation" not in envelope["quality_metrics"]
+
+
+@pytest.mark.parametrize(
+    "bad_tuning",
+    [{"unified_slice": _SENTINEL}, {"unified_slice": 0}, {_SENTINEL: True}, [True], _SENTINEL],
+    ids=["non_boolean", "falsy_integer", "unknown_field", "list", "string"],
+)
+def test_the_decoder_refuses_a_bad_tuning_before_the_run_starts(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, bad_tuning: Any
+) -> None:
+    # The engine's own strict-bool check would also refuse these later, so assert here that the
+    # decode step is what stops them: the decoder raises fixed text and `run_pipeline` is never
+    # entered.
+    with pytest.raises(ValueError) as caught:
+        _isolated_worker._decode_kwargs({"tuning": bad_tuning})
+    assert _SENTINEL not in str(caught.value)
+
+    entered: list[bool] = []
+    monkeypatch.setattr(_isolated_worker, "run_pipeline", lambda *a, **k: entered.append(True))
+    payload = _payload_kwargs(tmp_path, tuning=RunTuning())
+    payload["kwargs"]["tuning"] = bad_tuning
+    payload["staging_output_dir"] = str(tmp_path / "staged")
+
+    envelope = _isolated_worker._run(payload)
+
+    assert envelope["outcome"] == "crashed"
+    assert _SENTINEL not in json.dumps(envelope)
+    assert entered == []
