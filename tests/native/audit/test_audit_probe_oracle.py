@@ -8,8 +8,11 @@ only activates the unified slice with the companion present, so these cases live
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +20,11 @@ import pytest
 
 from decoy_engine import RunTuning
 
-_AUDIT = Path(__file__).resolve().parents[2] / "scripts" / "audit"
+_AUDIT = Path(__file__).resolve().parents[3] / "scripts" / "audit"
 sys.path.insert(0, str(_AUDIT))
 
 import probe  # noqa: E402
+import run_cells  # noqa: E402
 
 pytest.importorskip("decoy_engine_native")
 
@@ -97,3 +101,34 @@ def test_probe_oracle_starts_from_the_defaults_when_tuning_is_absent(
 
     assert [call.get("tuning") for call in spy.calls[:1]] == [None]
     assert spy.calls[1]["tuning"] == RunTuning(unified_slice=False)
+
+
+def test_the_launcher_hands_run_kwargs_to_the_probe_through_its_argv(
+    spy: _Spy, scratch: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One cell through `run_cells.main` into `probe.main`, the JSONL written under `tmp_path`.
+
+    The launcher's subprocess is replaced by an in-process call that reads the same argv slot the
+    real child reads, so a launcher that stopped passing `run_kwargs` fails here.
+    """
+    kwargs_json = {"use_probe_routing": False}
+    runs_log = scratch / "runs.jsonl"
+
+    def _in_process(argv: list[str], **_: Any) -> types.SimpleNamespace:
+        monkeypatch.setattr(sys, "argv", ["probe.py", argv[2]])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            probe.main()
+        return types.SimpleNamespace(returncode=0, stdout=out.getvalue(), stderr="")
+
+    monkeypatch.setattr(run_cells, "CELLS", [_unified_cell(**kwargs_json)])
+    monkeypatch.setattr(run_cells, "RUNS_LOG", runs_log)
+    monkeypatch.setattr(run_cells.subprocess, "run", _in_process)
+
+    run_cells.main()
+
+    active, oracle = (call["tuning"] for call in spy.calls)
+    assert active == RunTuning(probe_routing=False)
+    assert oracle == RunTuning(probe_routing=False, unified_slice=False)
+    (line,) = runs_log.read_text().splitlines()
+    assert json.loads(line)["params"]["run_kwargs"] == kwargs_json

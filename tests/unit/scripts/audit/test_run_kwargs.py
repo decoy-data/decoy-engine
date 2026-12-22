@@ -91,6 +91,44 @@ def test_a_switch_beside_a_tuning_object_is_refused() -> None:
         run_kwargs.normalize_run_kwargs({"tuning": {}, "use_probe_routing": False})
 
 
+def test_a_null_tuning_beside_legacy_switches_is_the_switches_alone() -> None:
+    call = run_kwargs.normalize_run_kwargs({"tuning": None, "use_probe_routing": False})
+    assert call == {"tuning": RunTuning(probe_routing=False)}
+
+
+def test_a_null_tuning_alone_is_dropped() -> None:
+    assert run_kwargs.normalize_run_kwargs({"tuning": None, "auto_chunk": 1}) == {"auto_chunk": 1}
+
+
+def test_the_null_tuning_replay_reaches_the_engine_and_the_evidence(
+    spy: _Spy, scratch: Path
+) -> None:
+    kwargs_json = {"tuning": None, "use_probe_routing": False}
+    spec = _handoff(
+        {"id": "T_null", "kind": "generate_only", "rows": 500, "run_kwargs": kwargs_json}
+    )
+
+    record = probe.run_generate_only(spec)
+
+    (call,) = spy.calls
+    assert call["tuning"] == RunTuning(probe_routing=False)
+    assert record["params"]["run_kwargs"] == kwargs_json  # evidence keeps the original null
+
+
+def test_the_fk_shapes_module_loads_without_the_tuning_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The platform runner imports this module for its fixture builders on an engine without
+    # RunTuning, so the adapter (which needs it) must load only inside the engine-direct run.
+    monkeypatch.setitem(sys.modules, "run_kwargs", None)  # a blocked import raises ImportError
+    monkeypatch.delitem(sys.modules, "stage2c_fk_shapes")
+    import importlib
+
+    module = importlib.import_module("stage2c_fk_shapes")
+    assert callable(module.run_cell)
+    monkeypatch.setitem(sys.modules, "stage2c_fk_shapes", stage2c_fk_shapes)
+
+
 @pytest.mark.parametrize(
     "bad", [{"no_such_field": True}, {"probe_routing": "no"}, [1], "x"], ids=repr
 )

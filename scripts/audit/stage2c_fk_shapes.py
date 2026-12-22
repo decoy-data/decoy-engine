@@ -24,8 +24,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from run_kwargs import normalize_run_kwargs
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ENV_RECORD = REPO_ROOT / "docs" / "records" / "audit-2026-09-30" / "environment.json"
 SCRATCH = Path("/dev/shm/audit-2026-09-30/scratch")  # noqa: S108
@@ -431,6 +429,8 @@ def _read_route_evidence(result) -> dict:
 
 
 def run_cell(spec: dict) -> dict:
+    from run_kwargs import normalize_run_kwargs  # engine-direct only: needs RunTuning
+
     from decoy_engine.errors import ConfigError
     from decoy_engine.execution import run_pipeline
     from decoy_engine.execution._errors import ExecutionError

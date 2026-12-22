@@ -196,3 +196,25 @@ def test_at_e2c_run_tuning_is_in_the_experimental_tier() -> None:
     )
     assert decoy_engine.RunTuning is RunTuning
     assert (RunTuning.__doc__ or "").startswith("Experimental:")
+
+
+def test_from_json_builds_a_run_tuning_from_known_boolean_fields() -> None:
+    assert RunTuning.from_json({}) == RunTuning()
+    assert RunTuning.from_json({"probe_routing": False}) == RunTuning(probe_routing=False)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"no-such-field": True},
+        {"probe_routing": 0},
+        {"probe_routing": "no-such-value"},
+        [True],
+        None,
+    ],
+    ids=repr,
+)
+def test_from_json_refuses_anything_else_without_echoing_it(bad: Any) -> None:
+    with pytest.raises(ValueError) as caught:
+        RunTuning.from_json(bad)
+    assert "no-such" not in str(caught.value)

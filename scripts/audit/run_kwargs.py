@@ -27,12 +27,7 @@ def _tuning_from_json(raw: object) -> RunTuning | None:
         return None
     if isinstance(raw, RunTuning):
         return raw
-    names = {f.name for f in dataclasses.fields(RunTuning)}
-    if not isinstance(raw, dict) or not set(raw) <= names:
-        raise ValueError("`tuning` must be an object of known RunTuning fields")
-    if any(type(value) is not bool for value in raw.values()):
-        raise ValueError("every `tuning` field must be a boolean")
-    return RunTuning(**raw)
+    return RunTuning.from_json(raw)
 
 
 def normalize_run_kwargs(raw: Mapping[str, Any]) -> dict[str, Any]:
@@ -43,7 +38,7 @@ def normalize_run_kwargs(raw: Mapping[str, Any]) -> dict[str, Any]:
     """
     call = {key: value for key, value in raw.items() if key not in _LEGACY_TO_FIELD}
     switches = {_LEGACY_TO_FIELD[key]: raw[key] for key in raw if key in _LEGACY_TO_FIELD}
-    if "tuning" in call and switches:
+    if call.get("tuning") is not None and switches:
         raise ValueError("pass either `tuning` or the legacy switches, not both")
     if switches:
         if any(type(value) is not bool for value in switches.values()):
