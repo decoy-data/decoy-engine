@@ -21,7 +21,6 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine._pandas_meta._source_meta import decode_pandas_footer, present_fields_meta
-from decoy_engine._safe_text import SafeText
 
 
 def _is_column_entry(entry: object) -> bool:
@@ -76,10 +75,7 @@ def effective_meta(schema: pa.Schema) -> EffectiveMeta:
 
 
 def _undecodable_refusal() -> ExecutionError:
-    return ExecutionError(
-        code=reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE,
-        text=SafeText.const("The pandas metadata stored with this source cannot be decoded."),
-    )
+    return ExecutionError(code=reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE)
 
 
 def checked_meta(schema: pa.Schema) -> EffectiveMeta:

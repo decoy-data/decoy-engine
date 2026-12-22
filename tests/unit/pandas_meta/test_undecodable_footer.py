@@ -12,6 +12,7 @@ import json
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine._pandas_meta import (
     arrow_columns,
@@ -25,7 +26,7 @@ from decoy_engine.internal.arrow_meta_prep import _label_free_meta
 from decoy_engine.profile._declared_columns import _admitted_columns
 
 _USABLE = {"columns": [], "index_columns": []}
-_FIXED_TEXT = "The pandas metadata stored with this source cannot be decoded."
+_FIXED_TEXT = reasons.get("runtime", reasons.runtime.SOURCE_COLUMN_UNREPRESENTABLE).summary
 UNDECODABLE = {
     "not_json": b"{not json",
     "utf16": json.dumps(_USABLE).encode("utf-16"),
