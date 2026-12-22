@@ -7,8 +7,7 @@ from typing import Any
 
 import pyarrow as pa
 
-from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, decode_pandas_blob, present_fields_meta
-from decoy_engine._pandas_meta._columns import is_column_entry
+from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, effective_meta
 
 
 def _projected_meta(table: pa.Table) -> pa.Table:
@@ -19,7 +18,7 @@ def _projected_meta(table: pa.Table) -> pa.Table:
     if not isinstance(table, pa.Table):
         return table
     schema = table.schema
-    reduced = present_fields_meta(schema)
+    reduced = effective_meta(schema).schema
     if reduced is schema:
         return table
     return table.replace_schema_metadata(reduced.metadata)
@@ -48,16 +47,10 @@ def _label_free_meta(table: pa.Table) -> pa.Table:
         return table
     if table.num_columns == 0:
         return table
-    blob = decode_pandas_blob(table.schema)
-    columns = blob.get("columns") if isinstance(blob, dict) else None
-    index = blob.get("index_columns") if isinstance(blob, dict) else None
-    if (
-        not isinstance(blob, dict)
-        or not isinstance(columns, list)
-        or not isinstance(index, list)
-        or not all(is_column_entry(c) for c in columns)
-    ):
+    blob = effective_meta(table.schema).blob
+    if blob is None:
         return _drop_pandas_meta(table)
+    columns, index = blob["columns"], blob["index_columns"]
     plain = [
         {**c, "name": c["field_name"]}
         if isinstance(c, dict)

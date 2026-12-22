@@ -117,15 +117,34 @@ class TestIngress:
         frame = to_pandas_fk_safe(pa.table({"c": pa.array([1, 2], pa.int64())}), {"c"})
         assert str(frame["c"].dtype) == "Int64"
 
-    def test_a_stored_index_field_does_not_come_back_as_a_column(self) -> None:
+    @pytest.mark.parametrize("projected_away_without_numpy_type", [False, True])
+    def test_a_stored_index_field_does_not_come_back_as_a_column(
+        self, projected_away_without_numpy_type: bool
+    ) -> None:
         source = pd.DataFrame(
-            {"c": pd.array([BIG, None], dtype="Int64")},
+            {"c": pd.array([BIG, None], dtype="Int64"), "x": [1, 2]},
             index=pd.Index(pd.array([5, None], dtype="Int64"), name="k"),
         )
-        frame = to_pandas_fk_safe(pa.Table.from_pandas(source), set())
+        table = pa.Table.from_pandas(source)
+        if projected_away_without_numpy_type:
+            # The footer keeps a descriptor for `x`, which the table no longer holds and which is
+            # malformed. Conversion drops it first, so the footer stays usable and `k` stays the index.
+            blob = json.loads(table.schema.metadata[b"pandas"])
+            del next(e for e in blob["columns"] if e["field_name"] == "x")["numpy_type"]
+            table = table.replace_schema_metadata({b"pandas": json.dumps(blob).encode()})
+            table = table.drop_columns(["x"])
+        else:
+            table = table.drop_columns(["x"])
+        frame = to_pandas_fk_safe(table, set())
         assert list(frame.columns) == ["c"]
         assert frame.index.name == "k"
         assert str(frame["c"].dtype) == "Int64"
+        assert int(frame["c"].iloc[0]) == BIG
+        out = _run(
+            table.select(["c"]).replace_schema_metadata(table.schema.metadata),
+            c=("passthrough", {}),
+        )
+        assert out.column("c").to_pylist() == [BIG, None]
 
     def test_the_union_is_computed_when_no_column_is_named(self) -> None:
         table = pa.table({"a": pa.array([1, None], pa.int64()), "b": pa.array([1, 2], pa.int64())})
