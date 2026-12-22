@@ -393,3 +393,22 @@ def test_an_out_of_range_date_names_its_physical_column(read: Reader) -> None:
     exc = _refused(read, _stored({"dob": bad, "x": _ints(1, 2)}, pd.Index([1, 2], name="row_id")))
     assert exc.column == "dob"
     assert "253402300800000" not in str(exc) and "2534023" not in str(exc)
+
+
+@READERS
+def test_the_converted_table_carries_no_index_descriptor(
+    read: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[dict[str, Any]] = []
+    real = pandas_compat.table_to_pandas_exact_ints
+
+    def spy(table: pa.Table, *args: Any, **kwargs: Any) -> Any:
+        seen.append(json.loads(table.schema.metadata[b"pandas"]))
+        assert "row_id" not in table.schema.names
+        return real(table, *args, **kwargs)
+
+    monkeypatch.setattr(pandas_compat, "table_to_pandas_exact_ints", spy)
+    read(_stored({"x": _ints(BIG, None)}, pd.Index([1, 2], name="row_id")))
+    (blob,) = seen
+    assert blob["index_columns"] == []
+    assert [c["field_name"] for c in blob["columns"]] == ["x"]
