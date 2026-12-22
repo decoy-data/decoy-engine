@@ -1,0 +1,16 @@
+# The one reviewed list of advisories the nightly pip-audit may ignore.
+# tests/sentry/test_ci_lock_installs.py allows `--ignore-vuln <id>` in security.yml only for an id
+# listed here, requires every field, and fails once review_by has passed. An entry the workflow
+# does not ignore fails too. To renew: re-check the advisory, then move review_by.
+
+[[ignore]]
+id = "CVE-2026-92786"
+package = "lightgbm"
+affected = "<=4.7.0 (no fixed release)"
+reason = """Out-of-bounds write that needs a crafted model file plus a SHAP prediction \
+(pred_contrib). The engine never calls pred_contrib or SHAP; it loads its bundled pack, or a \
+caller pack that must carry a valid HMAC signature (src/decoy_engine/profiling/model_pack/loader.py \
+_check_signature and joblib.load, src/decoy_engine/profiling/model_pack/classify.py classify_fields). \
+It only calls predict_proba. https://osv.dev/vulnerability/CVE-2026-92786"""
+owner_decision = 2026-12-22
+review_by = 2027-02-01
