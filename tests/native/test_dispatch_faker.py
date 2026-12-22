@@ -533,16 +533,19 @@ def test_forced_eviction_still_rebuilds_value_identical_pool() -> None:
             "LAST": pa.array(["a", "b", "c"], type=pa.string()),
         }
     )
-    # Each pool alone measures ~18.9 KB (`measured_pool_bytes`); a 28 KB budget fits one but not
-    # both, so inserting LAST's pool evicts FIRST's.
-    tiny_cache = PoolCache(max_bytes=28_000)
+    # Measure what the cache charges for the two pools (own-value index included), then size the
+    # budget at 3/4 of the pair: each pool is about half the pair, so one fits and both do not,
+    # and inserting LAST's pool evicts FIRST's.
+    fresh_cache = PoolCache()
+    result_fresh, _ = _run_native(config, source, batch_size=2, pool_cache=fresh_cache)
+    pair = fresh_cache.stats()
+    assert pair.entries == 2
+    tiny_cache = PoolCache(max_bytes=pair.bytes_used * 3 // 4)
     result, _ = _run_native(config, source, batch_size=2, pool_cache=tiny_cache)
     assert tiny_cache.stats().evictions >= 1
 
-    # Re-run against a fresh, unbounded cache: FIRST's selections must be
-    # byte-identical to the evicting run (rebuild is deterministic).
-    fresh_cache = PoolCache()
-    result_fresh, _ = _run_native(config, source, batch_size=2, pool_cache=fresh_cache)
+    # The unbounded run above is the reference: FIRST's selections must be byte-identical to the
+    # evicting run (rebuild is deterministic).
     assert result.column("FIRST").to_pylist() == result_fresh.column("FIRST").to_pylist()
 
 

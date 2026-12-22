@@ -136,14 +136,14 @@ class ReferenceTable:
 
         The distinct values become Python objects once and the rows share them, which is
         faster than building one object per row and keeps the repeated strings shared."""
-        encoded = pc.dictionary_encode(
-            pc.dictionary_decode(self._table.column(name))
-        ).combine_chunks()
+        decoded = pc.dictionary_decode(self._table.column(name))  # type: ignore[attr-defined, unused-ignore]
+        encoded = decoded.dictionary_encode().combine_chunks()
         values = encoded.dictionary.to_pylist()
         return [None if i is None else values[i] for i in encoded.indices.to_pylist()]
 
     def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
         """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
-        keys = pa.table({n: pc.dictionary_decode(self._table.column(n)) for n in names})
+        decode = pc.dictionary_decode  # type: ignore[attr-defined, unused-ignore]
+        keys = pa.table({n: decode(self._table.column(n)) for n in names})
         unique = keys.group_by(list(names)).aggregate([])
         return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))

@@ -23,13 +23,17 @@ The contract under test:
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native._real_type_admission import C1_PROVIDER_ALLOWLIST
 from decoy_engine.execution.out_of_core._faker_pool import OocFakerPoolContext
+from decoy_engine.generation.pool import own_value_ready
 from decoy_engine.generation.pool._builder import PoolBuilder
 from decoy_engine.generation.pool._value_pool import (
     BUILD_HELD_BYTES_PER_VALUE,
@@ -89,6 +93,34 @@ class _FixedWidthPoolBuilder(_CountingPoolBuilder):
             backend_type="stub",
             backend_version="0",
             distinct_count=size,
+        )
+
+
+class _RepeatingPoolBuilder(_CountingPoolBuilder):
+    """Returns `size` values drawn from two words (or two integers), so almost every slot repeats
+    a value."""
+
+    def __init__(self, registry, *, ints: bool = False) -> None:  # type: ignore[no-untyped-def]
+        super().__init__(registry)
+        self._ints = ints
+
+    def build(self, provider, **kwargs):  # type: ignore[no-untyped-def]
+        self.build_calls += 1
+        size = kwargs["size"]
+        words = (1000, 1001) if self._ints else ("even", "odd")
+        values = np.array([words[i % 2] for i in range(size)], dtype=object)
+        values.setflags(write=False)
+        return ValuePool(
+            values=values,
+            provider=provider,
+            locale=kwargs.get("locale") or "default",
+            config_hash=f"repeat|{kwargs.get('namespace')}",
+            seed=b"\x00" * 8,
+            size=size,
+            build_time_ms=0.0,
+            backend_type="stub",
+            backend_version="0",
+            distinct_count=2,
         )
 
 
@@ -273,13 +305,14 @@ def test_w1d_the_construction_peak_guard_runs_before_the_build(registry):
     size = _CFG["pool_size"]
     builder = _FixedWidthPoolBuilder(registry, width=6)
     probe = _context(registry, builder=builder)
-    measured = measured_pool_bytes(
-        probe.get_pool(
-            probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
-        )
+    probed = probe.get_pool(
+        probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
     )
+    measured = measured_pool_bytes(probed)
     floor = construction_floor(size, strings=True)
-    assert measured < floor
+    # The final pool alone (without its own-value index) is under the floor; the index is an
+    # extra charge made after the build.
+    assert sum(sys.getsizeof(v) for v in probed.values) + 8 * size < floor
     builder.build_calls = 0
 
     ctx = _context(registry, max_pool_bytes=floor - 1, builder=builder)
@@ -291,16 +324,25 @@ def test_w1d_the_construction_peak_guard_runs_before_the_build(registry):
     assert builder.build_calls == 0
     assert (ctx.builds, ctx.pool_count, ctx.reserved_bytes) == (0, 0, 0)
 
-    # At the floor itself the build is allowed.
+    # At the floor itself the build is allowed. The finished pool with its index measures above
+    # the floor, so the measured check then refuses it.
     ok = _context(registry, max_pool_bytes=floor, builder=builder)
-    ok.get_pool(ok.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG)))
+    with pytest.raises(ExecutionError) as late:
+        ok.get_pool(
+            ok.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
+    assert late.value.code == "out_of_core_faker_pool_budget_exceeded"
+    assert measured > floor
     assert builder.build_calls == 1
 
 
 def test_w1e_a_pool_of_ints_that_fits_is_admitted_and_a_string_pool_over_budget_is_not(registry):
     # An int costs less than an empty str, so the string floor must not refuse an int pool
     # that fits. The int provider is off the string allowlist, so it gets the type-free floor.
-    size = _CFG["pool_size"]
+    # The pool is large and repeats two values, so its own-value index (per distinct value) stays
+    # small beside the floors.
+    cfg = {"pool_size": 1_000}
+    size = cfg["pool_size"]
     int_provider = "person_dob"
     assert int_provider not in C1_PROVIDER_ALLOWLIST
     string_floor = construction_floor(size, strings=True)
@@ -308,10 +350,10 @@ def test_w1e_a_pool_of_ints_that_fits_is_admitted_and_a_string_pool_over_budget_
     assert any_floor < string_floor
     allowance = (any_floor + string_floor) // 2
 
-    ints = _FixedWidthPoolBuilder(registry, width=0, ints=True)
+    ints = _RepeatingPoolBuilder(registry, ints=True)
     ctx = _context(registry, max_pool_bytes=allowance, builder=ints)
     pool = ctx.get_pool(
-        ctx.prepare(deterministic=False, provider=int_provider, namespace="ns", cfg=dict(_CFG))
+        ctx.prepare(deterministic=False, provider=int_provider, namespace="ns", cfg=dict(cfg))
     )
     assert ints.build_calls == 1
     assert measured_pool_bytes(pool) <= allowance
@@ -320,7 +362,7 @@ def test_w1e_a_pool_of_ints_that_fits_is_admitted_and_a_string_pool_over_budget_
     sctx = _context(registry, max_pool_bytes=allowance, builder=strings)
     with pytest.raises(ExecutionError) as exc:
         sctx.get_pool(
-            sctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+            sctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(cfg))
         )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert strings.build_calls == 0
@@ -328,22 +370,24 @@ def test_w1e_a_pool_of_ints_that_fits_is_admitted_and_a_string_pool_over_budget_
 
 def test_w1f_the_floor_follows_the_resolved_adapter_not_the_provider_name(registry):
     # An allowlisted name rebound to an int adapter must get the type-free floor; the stock
-    # adapter under the same allowance is refused by the string floor before any build.
+    # adapter under the same allowance is refused by the string floor before any build. The
+    # adapter repeats two values so the own-value index stays small beside the floors.
     from tests.physical.test_unified_slice_faker import CountingAdapter
     from tests.physical.test_unified_slice_faker import rebound_registry as swap_adapter_registry
 
-    size = _CFG["pool_size"]
+    cfg = {"pool_size": 1_000}
+    size = cfg["pool_size"]
     assert _PROVIDER in C1_PROVIDER_ALLOWLIST
     allowance = (
         construction_floor(size, strings=False) + construction_floor(size, strings=True)
     ) // 2
 
-    swapped = swap_adapter_registry(CountingAdapter(lambda i: 1000 + i))
+    swapped = swap_adapter_registry(CountingAdapter(lambda i: 1000 + i % 2))
     ctx = OocFakerPoolContext(
         registry=swapped, job_seed=_JOB_SEED, key_box=OpaqueBox(_JOB_SEED), max_pool_bytes=allowance
     )
     pool = ctx.get_pool(
-        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(cfg))
     )
     assert ctx.builds == 1
     assert measured_pool_bytes(pool) <= allowance
@@ -352,7 +396,7 @@ def test_w1f_the_floor_follows_the_resolved_adapter_not_the_provider_name(regist
     stock = _context(registry, max_pool_bytes=allowance, builder=stock_builder)
     with pytest.raises(ExecutionError) as exc:
         stock.get_pool(
-            stock.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+            stock.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(cfg))
         )
     assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
     assert stock_builder.build_calls == 0
@@ -371,7 +415,14 @@ def test_the_ledger_and_the_cache_charge_the_same_bytes_for_long_strings(registr
     # so the inner cache refused a pool the ledger said fit. One function now serves both.
     size = _CFG["pool_size"]
     builder = _FixedWidthPoolBuilder(registry, width=30)
-    budget = construction_floor(size, strings=True)
+    probe = _context(registry, builder=builder)
+    charged = measured_pool_bytes(
+        probe.get_pool(
+            probe.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+        )
+    )
+    # The pool and its own-value index measure above the floor, so the floor is not the limit.
+    budget = max(construction_floor(size, strings=True), charged)
     ctx = _context(registry, max_pool_bytes=budget, builder=builder)
     pool = ctx.get_pool(
         ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
@@ -472,3 +523,143 @@ def test_distinct_job_seed_distinct_pool(registry):
     p2 = ctx2.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
     # job_seed enters the pool seed, so the identity differs across runs.
     assert p1.identity != p2.identity
+
+
+# -- NO-OWN-VALUE S2-cache: the floor and the reservation count the own-value index ----------------
+
+_STR_SLOT = sys.getsizeof("") + 8
+_HEADER = sys.getsizeof(np.empty(0, dtype=np.int64))
+_HELD = 3 * 8 + 16  # three more pointer copies and a set slot, per value, while building
+
+
+def _build_phase(n: int, *, strings: bool) -> int:
+    return n * ((_STR_SLOT if strings else 8) + _HELD)
+
+
+def _retained_phase(n: int, *, strings: bool) -> int:
+    """The cheapest finished pool, plus the index storage every pool has: a pointer in the slot
+    column, an int64 in the slot-key array and an int64 in the per-key slot arrays, per value,
+    and one int64 array header."""
+    return n * ((_STR_SLOT if strings else 8) + 8 + 8 + 8) + _HEADER
+
+
+def _charge_by_hand(pool: ValuePool) -> int:
+    """What the pool and its prepared index keep, summed object by object (not through
+    `retained_bytes`). The pool's own value objects are charged once, as part of the pool."""
+    prepared = pool.own_value_set
+    assert prepared is not None
+    n = len(pool.values)
+    seen = {id(v) for v in pool.values}
+
+    def new(obj: object) -> int:
+        if id(obj) in seen:
+            return 0
+        seen.add(id(obj))
+        return sys.getsizeof(obj)
+
+    total = sum(sys.getsizeof(v) for v in pool.values) + 8 * n
+    total += 8 * n + pd.RangeIndex(n).memory_usage(deep=False)
+    domain = prepared.domain
+    for shell in (prepared, domain, prepared.labels, domain.keys, domain.slots, prepared.key_order):
+        total += sys.getsizeof(shell)
+    total += sum(int(found.nbytes) + _HEADER for found in domain.slots.values())
+    ordinals = {id(at): at for at in prepared.key_order.values()}
+    total += sum(sys.getsizeof(at) for at in ordinals.values())
+    total += int(prepared.slot_key.nbytes) + _HEADER
+    total += sum(new(obj) for obj in (*prepared.labels, *domain.keys))
+    return int(total)
+
+
+@pytest.mark.parametrize("strings", [True, False])
+@pytest.mark.parametrize("n", [1, 2, 3, 16, 1_000])
+def test_the_floor_is_the_larger_of_the_build_and_retained_phases(n, strings):
+    assert construction_floor(n, strings=strings) == max(
+        _build_phase(n, strings=strings), _retained_phase(n, strings=strings)
+    )
+
+
+def test_a_small_pool_is_decided_by_the_retained_phase_and_a_large_one_by_the_build_phase():
+    for strings in (True, False):
+        assert _retained_phase(2, strings=strings) > _build_phase(2, strings=strings)
+        assert _retained_phase(1_000, strings=strings) < _build_phase(1_000, strings=strings)
+
+
+@pytest.mark.parametrize("strings", [True, False])
+def test_the_floor_refuses_one_byte_below_it_and_never_adds_the_two_phases(registry, strings):
+    n = 2
+    floor = max(_build_phase(n, strings=strings), _retained_phase(n, strings=strings))
+    summed = _build_phase(n, strings=strings) + _retained_phase(n, strings=strings)
+    assert floor < summed
+    provider = _PROVIDER if strings else "person_dob"
+    assert (provider in C1_PROVIDER_ALLOWLIST) is strings
+    cfg = {"pool_size": n}
+
+    def attempt(allowance: int) -> _FixedWidthPoolBuilder:
+        builder = _FixedWidthPoolBuilder(registry, width=6, ints=not strings)
+        ctx = _context(registry, max_pool_bytes=allowance, builder=builder)
+        with pytest.raises(ExecutionError) as exc:
+            ctx.get_pool(
+                ctx.prepare(deterministic=False, provider=provider, namespace="ns", cfg=dict(cfg))
+            )
+        assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
+        assert (ctx.builds, ctx.pool_count, ctx.reserved_bytes) == (0, 0, 0)
+        return builder
+
+    assert attempt(floor - 1).build_calls == 0
+    # At the floor, and between the floor and the sum of the phases, the build runs. The finished
+    # pool and its index measure above that allowance, so it is refused after the build.
+    assert attempt(floor).build_calls == 1
+    assert attempt((floor + summed) // 2).build_calls == 1
+
+
+def test_a_repeating_pool_fits_the_floor_without_per_slot_dictionary_charges(registry):
+    n = 200
+    cfg = {"pool_size": n}
+    builder = _RepeatingPoolBuilder(registry)
+    probe = builder.build(
+        _PROVIDER, size=n, job_seed=_JOB_SEED, locale=None, config={}, namespace="ns"
+    )
+    own_value_ready(probe)
+    charge = _charge_by_hand(probe)
+    assert measured_pool_bytes(probe) == charge
+    # Two distinct words: the index keeps two keys, not 200.
+    assert probe.own_value_set is not None and probe.own_value_set.distinct == 2
+    allowance = max(construction_floor(n, strings=True), charge)
+
+    builder.build_calls = 0
+    ctx = _context(registry, max_pool_bytes=allowance, builder=builder)
+    pool = ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(cfg))
+    )
+    assert measured_pool_bytes(pool) == charge
+    assert ctx.reserved_bytes == charge
+    assert (ctx.builds, builder.build_calls) == (1, 1)
+    assert ctx._cache.stats().bytes_used == charge
+
+
+def test_a_pool_one_byte_over_the_measured_reservation_is_refused_after_the_build(registry):
+    n = _CFG["pool_size"]
+    builder = _FixedWidthPoolBuilder(registry, width=30)
+    first_ctx = _context(registry, builder=builder)
+    first = first_ctx.get_pool(
+        first_ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )
+    one = measured_pool_bytes(first)
+    assert one == _charge_by_hand(first)
+    assert construction_floor(n, strings=True) < one  # the build is admitted, the bytes are not
+    # Room for the first pool and one byte less than the second needs.
+    builder.build_calls = 0
+    ctx = _context(registry, max_pool_bytes=2 * one - 1, builder=builder)
+    kept = ctx.get_pool(
+        ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns", cfg=dict(_CFG))
+    )
+    other = ctx.prepare(deterministic=False, provider=_PROVIDER, namespace="ns2", cfg=dict(_CFG))
+    with pytest.raises(ExecutionError) as exc:
+        ctx.get_pool(other)
+    assert exc.value.code == "out_of_core_faker_pool_budget_exceeded"
+    assert builder.build_calls == 2
+    assert (ctx.builds, ctx.pool_count, ctx.reserved_bytes) == (1, 1, one)
+    assert ctx._cache.stats().bytes_used == one
+    # The first pool is still cached, with its stored charge.
+    assert ctx._cache.get(kept.identity) is kept
+    assert builder.build_calls == 2

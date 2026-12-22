@@ -24,6 +24,8 @@ from decoy_engine import reasons
 from decoy_engine.generation._budget_ledger import GenerationBudgetExceeded
 from decoy_engine.generation.pool import (
     ComputedDrawSpec,
+    cast_choice,
+    choice_array,
     computed_draw_spec,
     int_from_index,
     uuid_from_bits,
@@ -61,7 +63,7 @@ class ComputedDrawStream:
         self._per_value = _UUID_WORDS if spec.family == FAMILY_UUID else 1
         self._start = np.random.PCG64(ctx.base_int("draw")).state
         # Every choice leaves as text, as the reflected provider str-coerces its result.
-        self._texts = pa.array([str(e) for e in spec.elements], type=pa.string())
+        self._texts = choice_array(spec.elements, pa.string())
         self._text_bytes = np.array([len(str(e).encode("utf-8")) for e in spec.elements], np.int64)
         if spec.family == FAMILY_UUID:
             self._width = _UUID_WIDTH
@@ -97,7 +99,7 @@ class ComputedDrawStream:
             else:
                 index = pa.array(words % np.uint64(spec.count), type=pa.uint64())
                 arr = pc.take(self._texts, index)  # type: ignore[no-untyped-call, unused-ignore]
-            yield arr if arr.type == spec.output_type else pc.cast(arr, spec.output_type)
+            yield cast_choice(arr, spec.output_type)
 
     def _payload_bytes(self, offset: int, size: int) -> int | None:
         """Exact text bytes of the rows, from the indexes alone; `None` for a numeric draw."""

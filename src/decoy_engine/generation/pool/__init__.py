@@ -53,6 +53,8 @@ from decoy_engine.generation.pool._computed_draw import (
     INT64_MIN,
     ComputedDrawSpec,
     DrawRefusal,
+    cast_choice,
+    choice_array,
     choice_from_index,
     computed_draw_spec,
     computed_selection_namespace,
@@ -77,7 +79,12 @@ from decoy_engine.generation.pool._events import (
 )
 from decoy_engine.generation.pool._identity import effective_pool_size
 from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
-from decoy_engine.generation.pool._own_value import keyed_slots, nth_allowed_slot
+from decoy_engine.generation.pool._own_value import (
+    keyed_slots,
+    nth_allowed_slot,
+    own_value_ready,
+    value_set_of,
+)
 from decoy_engine.generation.pool._pool_adapter import PoolAdapter
 from decoy_engine.generation.pool._resident import (
     STR_OBJECT_OVERHEAD_BYTES,
@@ -95,6 +102,7 @@ from decoy_engine.generation.pool._sampler import (
     derive_pool_indices,
     derive_positional_indices,
     derive_validated_indices,
+    validated_index_array,
 )
 from decoy_engine.generation.pool._validate import check_pool_capacity_pre_flight
 from decoy_engine.generation.pool._value_pool import (
@@ -128,7 +136,9 @@ __all__ = [
     "SelectableValues",
     "ValuePool",
     "canonicalize_date_days",
+    "cast_choice",
     "check_pool_capacity_pre_flight",
+    "choice_array",
     "choice_from_index",
     "computed_draw_spec",
     "computed_selection_namespace",
@@ -148,6 +158,7 @@ __all__ = [
     "mask_key_build_seed",
     "native_type_not_admitted_error",
     "nth_allowed_slot",
+    "own_value_ready",
     "parse_computed_draw",
     "pool_take",
     "provider_init_bound",
@@ -159,4 +170,6 @@ __all__ = [
     "unique_capacity_ok",
     "uuid_from_bits",
     "uuid_from_hex",
+    "validated_index_array",
+    "value_set_of",
 ]
