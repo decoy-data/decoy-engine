@@ -471,7 +471,7 @@ def kept_columns_of(plan: Any, table: str) -> frozenset[str]:
             continue
         strategies = {column: seed.strategy for column, seed in seeds.per_column}
         for _column, seed in seeds.per_column:
-            kept.update(admitted_kept_roles(seed.provider, seed.provider_config, strategies))
+            kept |= set(admitted_kept_roles(seed.provider, seed.provider_config, strategies))
     return frozenset(kept)
 
 
