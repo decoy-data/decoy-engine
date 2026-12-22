@@ -49,28 +49,30 @@ def _chain(node: ast.expr, aliases: Mapping[str, str]) -> str | None:
     return None
 
 
-def module_aliases(tree: ast.AST) -> dict[str, str]:
-    """Local name to qualified name, from every import and every ``name = chain`` assignment."""
+def _import_aliases(tree: ast.AST) -> dict[str, str]:
     aliases: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for item in node.names:
-                if item.asname:
-                    aliases[item.asname] = item.name
-                else:
-                    root = item.name.split(".")[0]
-                    aliases[root] = root
+                root = item.name.split(".")[0]
+                aliases[item.asname or root] = item.name if item.asname else root
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             for item in node.names:
                 aliases[item.asname or item.name] = f"{node.module}.{item.name}"
+    return aliases
+
+
+def module_aliases(tree: ast.AST) -> dict[str, str]:
+    """Local name to qualified name, from every import and every ``name = chain`` assignment."""
+    aliases = _import_aliases(tree)
     for _ in range(2):  # a rebinding of a rebinding
         for node in ast.walk(tree):
-            if isinstance(node, ast.Assign) and len(node.targets) == 1:
-                target = node.targets[0]
-                if isinstance(target, ast.Name):
-                    chain = _chain(node.value, aliases)
-                    if chain is not None and chain.split(".")[0] in aliases.values():
-                        aliases[target.id] = chain
+            if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+                continue
+            target = node.targets[0]
+            chain = _chain(node.value, aliases)
+            if isinstance(target, ast.Name) and chain and chain.split(".")[0] in aliases.values():
+                aliases[target.id] = chain
     return aliases
 
 
@@ -162,27 +164,46 @@ def _mixed_format(call: ast.Call) -> bool:
     )
 
 
+def _to_datetime_ops(call: ast.Call, qualified: str) -> list[str]:
+    declared = _keyword(call, "format") and not _mixed_format(call)
+    return [] if declared else ["to_datetime:no-format"]
+
+
+def _read_csv_ops(call: ast.Call, qualified: str) -> list[str]:
+    typed = _keyword(call, "dtype") or _keyword(call, "column_types")
+    return [] if typed else ["read_csv:no-dtype"]
+
+
+def _array_ops(call: ast.Call, qualified: str) -> list[str]:
+    if qualified.split(".")[0] != "pyarrow":
+        return []
+    return [] if _declared(call, "type", 1) else ["pyarrow.array:no-type"]
+
+
+def _from_pandas_ops(call: ast.Call, qualified: str) -> list[str]:
+    if qualified.endswith("Schema.from_pandas"):
+        return ["Schema.from_pandas"]
+    if qualified.endswith("Table.from_pandas"):
+        return [] if _declared(call, "schema", 1) else ["Table.from_pandas:no-schema"]
+    if qualified.endswith("Array.from_pandas"):
+        return [] if _declared(call, "type", 2) else ["Array.from_pandas:no-type"]
+    return ["from_pandas"]
+
+
+_CALL_RULES: dict[str, Callable[[ast.Call, str], list[str]]] = {
+    "to_datetime": _to_datetime_ops,
+    "read_csv": _read_csv_ops,
+    "array": _array_ops,
+    "from_pandas": _from_pandas_ops,
+}
+
+
 def _call_ops(call: ast.Call, tail: str, qualified: str) -> list[str]:
     """The inference operations one call performs; empty when the call declares its type."""
     if tail in ALWAYS_INFERS:
         return [tail]
-    if tail == "to_datetime":
-        declared = _keyword(call, "format") and not _mixed_format(call)
-        return [] if declared else ["to_datetime:no-format"]
-    if tail == "read_csv":
-        typed = _keyword(call, "dtype") or _keyword(call, "column_types")
-        return [] if typed else ["read_csv:no-dtype"]
-    if tail == "array" and qualified.split(".")[0] == "pyarrow":
-        return [] if _declared(call, "type", 1) else ["pyarrow.array:no-type"]
-    if tail == "from_pandas":
-        if qualified.endswith("Schema.from_pandas"):
-            return ["Schema.from_pandas"]
-        if qualified.endswith("Table.from_pandas"):
-            return [] if _declared(call, "schema", 1) else ["Table.from_pandas:no-schema"]
-        if qualified.endswith("Array.from_pandas"):
-            return [] if _declared(call, "type", 2) else ["Array.from_pandas:no-type"]
-        return ["from_pandas"]
-    return []
+    rule = _CALL_RULES.get(tail)
+    return rule(call, qualified) if rule else []
 
 
 class _InferenceSites(_Sites):
