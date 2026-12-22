@@ -85,7 +85,7 @@ def test_a_malformed_uuid_token_is_refused_and_not_counted() -> None:
             pa.array(["x"], type=pa.string()),
             key=OpaqueBox(CANDIDATE_KEYS[0]),
             namespace=NS,
-            hash_kernel=_ShortTokens(),  # type: ignore[arg-type]
+            hash_kernel=_ShortTokens(),
             native_threads=None,
             kernel_calls=calls,
         )
