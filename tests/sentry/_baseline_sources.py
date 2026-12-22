@@ -297,6 +297,12 @@ def _private_unrouted_keys() -> set[str]:
     }
 
 
+def _own_counts(sentry_id: str) -> dict[str, int]:
+    """``{site: max}`` read from the baseline: the sentry's only allowlist is that file."""
+    doc = json.loads((BASELINES / f"{sentry_id}.json").read_text(encoding="utf-8"))
+    return {k: e["max"] for k, e in doc["entries"].items()}
+
+
 SOURCES: tuple[Source, ...] = (
     Source(
         "closed-sources",
@@ -507,6 +513,18 @@ SOURCES: tuple[Source, ...] = (
         in_code("layout/_scoped_changes.py", "SCOPED_EXCEPTIONS"),
     ),
     Source("import-layers", ".importlinter", import_layer_keys(".importlinter")),
+    Source(  # counted sites of the baseline itself; the layout guard compares them with src
+        "pandas-imports",
+        "tests/sentry/baselines/pandas-imports.json",
+        lambda: set(_own_counts("pandas-imports")),
+        maxes=lambda: _own_counts("pandas-imports"),
+    ),
+    Source(  # counted sites of the baseline itself; the layout guard compares them with src
+        "runtime-inference",
+        "tests/sentry/baselines/runtime-inference.json",
+        lambda: set(_own_counts("runtime-inference")),
+        maxes=lambda: _own_counts("runtime-inference"),
+    ),
     Source(
         "public-import-boundary",
         "test_public_import_boundary.py",
