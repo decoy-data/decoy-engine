@@ -503,7 +503,7 @@ def exact_read_columns(table: pa.Table, fk_columns: Collection[str]) -> list[str
     integer that is not named keeps pandas' own int64 read, with no second pass over it. The
     conversion and the memory pricing of it both take this selection."""
     wanted = {col for col in fk_columns if col in table.column_names}
-    wanted.update(null_bearing_int_fields(table))
+    wanted |= set(null_bearing_int_fields(table))
     return [name for name in table.column_names if name in wanted]
 
 
