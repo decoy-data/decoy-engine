@@ -38,7 +38,7 @@ from decoy_engine.generation.pool._errors import (
 from decoy_engine.generation.pool._keyed_draw import refuse_mixed_key_column
 from decoy_engine.generation.pool._modes._one_to_one import place_one_to_one
 from decoy_engine.generation.pool._own_value import SlotSet, keyed_slots, value_set_of
-from decoy_engine.internal.own_value import own_value_rows
+from decoy_engine.internal.own_value import object_series, own_value_rows
 
 if TYPE_CHECKING:
     from decoy_engine.generation.pool._value_pool import ValuePool
@@ -74,31 +74,43 @@ class DistinctSources:
 def distinct_sources(source: pd.Series) -> DistinctSources:
     """The distinct non-null values of `source`, counted by their `faker_key_bytes`.
 
-    Equal values are merged first (the cheap pass); two values that share key bytes (a composed
-    and a decomposed accent, which Unicode normalization makes one key) are then merged by those
-    bytes, so the count is over keys, not over Python equality.
+    The count is over the keys the draw uses, never over Python equality: `Decimal("1.0")` and
+    `Decimal("1.00")` are equal but keyed apart, and a composed and a decomposed accent are
+    unequal but keyed together. An object column is therefore grouped by key from the start. A
+    typed column cannot hold two equal values with different keys, so it takes the cheap pass of
+    merging equal values first. The first typed cell of a key is its representative and the other
+    unequal cells of that key are its spellings.
     """
     positions = np.flatnonzero(source.notna().to_numpy())
     nonnull = source.iloc[positions]
-    codes, uniques = pd.factorize(nonnull)
+    if nonnull.dtype == object:
+        cells = nonnull.tolist()
+        value_of_row = np.empty(len(cells), dtype=np.intp)
+    else:
+        codes, uniques = pd.factorize(nonnull)
+        cells = uniques.tolist()
+        value_of_row = codes
     key_of: dict[bytes, int] = {}
-    first_unique: list[int] = []
-    distinct_of_unique: list[int] = []
+    first: list[object] = []
     spellings: list[list[object]] = []
-    for u, value in enumerate(uniques.tolist()):
-        index = key_of.setdefault(faker_key_bytes(value), len(key_of))
-        if index == len(first_unique):
-            first_unique.append(u)
+    index_of_cell = np.empty(len(cells), dtype=np.intp)
+    for at, cell in enumerate(cells):
+        index = key_of.setdefault(faker_key_bytes(cell), len(key_of))
+        if index == len(first):
+            first.append(cell)
             spellings.append([])
-        else:
-            spellings[index].append(value)
-        distinct_of_unique.append(index)
-    representatives = pd.Series(uniques[first_unique]).reset_index(drop=True)
+        elif cell != first[index] and cell not in spellings[index]:
+            spellings[index].append(cell)
+        index_of_cell[at] = index
+    if nonnull.dtype == object:
+        value_of_row = index_of_cell
+    else:
+        value_of_row = index_of_cell[value_of_row]
     return DistinctSources(
         key_bytes=list(key_of),
-        representatives=representatives,
+        representatives=object_series(first) if nonnull.dtype == object else pd.Series(first),
         spellings=spellings,
-        value_of_row=np.asarray(distinct_of_unique, dtype=np.intp)[codes],
+        value_of_row=value_of_row,
         positions=positions,
         rows=len(source),
     )
@@ -213,23 +225,14 @@ def sample_keyed(
                 draw_source.iloc[pos], seed=mask_key, namespace=namespace + suffix, pool_size=size
             )
 
-        out = np.full(len(source), pd.NA, dtype=object)
         if not len(draw_source):
-            return pd.Series(out)
+            return pd.Series(np.full(len(source), pd.NA, dtype=object))
         values = value_set_of(pool)
         if distinct is None:
             slots = keyed_slots(draw_source, values, draw=_draw, table=table, column=column)
         else:
             if not isinstance(values, SlotSet):
                 raise TypeError("a pooled draw needs the pool's slot set")
-            if not len(pool.values):
-                raise_uniqueness_impossible(
-                    needed=len(draw_source),
-                    available=0,
-                    table=table,
-                    column=column,
-                    kind=mode.value,
-                )
             homes, forbidden = keyed_slots(
                 draw_source,
                 values,
@@ -252,8 +255,12 @@ def sample_keyed(
             )
         selected = pool.values[slots]
         if distinct is None:
-            out[rows] = selected
-            return pd.Series(out)
+            # Built as a list, as the sampler always did, so a null-free integer or boolean pool
+            # gives a typed Series and a column with nulls stays object.
+            result: list[object] = [pd.NA] * len(source)
+            for at, value in zip(rows.tolist(), selected, strict=True):
+                result[at] = value
+            return pd.Series(result)
         # The last word on the real rows, in delivery order: placement moves values after the
         # draw, so the delivered column is asked about once more.
         delivered = pd.Series(selected[distinct.value_of_row], dtype=object)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -23,7 +25,7 @@ NS = "t.c|faker|name"
 M = CardinalityMode
 
 
-def _real_pool(values: list[str]) -> ValuePool:
+def _real_pool(values: list) -> ValuePool:
     return ValuePool(
         values=np.array(values, dtype=object),
         provider="p",
@@ -47,9 +49,7 @@ def _homes(source: pd.Series, size: int) -> np.ndarray:
     )
 
 
-def _sample(
-    values: list[str], source: list, mode: M, scale: float = 2.0, key: bytes = KEY
-) -> pd.Series:
+def _sample(values: list, source: list, mode: M, scale: float = 2.0, key: bytes = KEY) -> pd.Series:
     pool = _real_pool(values)
     return PoolSampler().sample(
         pool,
@@ -110,12 +110,13 @@ def test_a_pool_that_repeats_values_still_delivers_one_pool_value_per_source():
     assert len(set(out)) == 2 and set(out) <= {"a", "b", "c"}
 
 
-def test_empty_source_and_all_null_source_deliver_nulls_and_empty_pool_refuses():
+def test_empty_source_and_all_null_source_deliver_nulls_and_an_empty_pool_has_no_alternative():
     assert _sample(["a"], [], M.UNIQUE).empty
     assert _sample(["a"], [None, None], M.UNIQUE).isna().all()
-    with pytest.raises(GenerationError) as info:
-        _sample([], ["x"], M.UNIQUE)
-    assert info.value.code == "uniqueness_impossible"
+    for mode in ALL_MODES:
+        with pytest.raises(GenerationError) as info:
+            _sample([], ["x"], mode)
+        assert info.value.code == "own_value_no_alternative"
 
 
 def test_scale_at_or_above_one_uses_the_home_slot_and_refuses_a_shared_value():
@@ -265,11 +266,45 @@ def test_a_bad_placement_that_delivers_an_alias_is_refused_by_the_closing_check(
 
 def test_both_spellings_of_one_key_get_the_same_allowed_name():
     pool = ["José", "Ana", "Luis"]
-    composed, decomposed = "José", "José"
-    for i in range(40):
-        for rows in ([composed, decomposed], [decomposed, composed]):
-            out = _sample(pool, rows, M.UNIQUE, key=_key(i))
-            assert out.iloc[0] == out.iloc[1] and out.iloc[0] != "José"
+    composed, decomposed = "Jos\u00e9", "Jose\u0301"
+    assert composed != decomposed and faker_key_bytes(composed) == faker_key_bytes(decomposed)
+    key = _self_pick_key(pool, composed)  # the first pick is the composed spelling itself
+    for rows in ([composed, decomposed], [decomposed, composed]):
+        out = _sample(pool, rows, M.UNIQUE, key=key)
+        assert out.iloc[0] == out.iloc[1] and out.iloc[0] != composed
+
+
+def test_set_modes_count_sources_by_faker_key_not_by_equality():
+    one, two = Decimal("1.0"), Decimal("1.00")
+    assert one == two and faker_key_bytes(one) != faker_key_bytes(two)
+    pool = ["a", "b", "c"]
+    for mode in (M.UNIQUE, M.MATCH_SOURCE_CARDINALITY):
+        got = {}
+        for rows in ([one, two], [two, one]):
+            out = _sample(pool, rows, mode)
+            assert len(set(out)) == 2
+            got[tuple(map(str, rows))] = dict(zip(map(str, rows), out, strict=True))
+        a, b = got.values()
+        assert a == b  # the same output per key, whatever the row order
+
+
+@pytest.mark.parametrize("pool", [[10, 20, 30], [True, False, True]], ids=["integer", "boolean"])
+def test_keyed_reuse_keeps_the_dtype_the_sampler_always_returned(pool):
+    rows = ["u", "v", "w", "x"]
+    out = _sample(pool, rows, M.REUSE)
+    legacy = pd.Series(
+        [pool[derive_index(KEY, NS, faker_key_bytes(v), pool_size=len(pool))] for v in rows]
+    )
+    # Disjoint sources are never redrawn, so the picks equal the legacy oracle.
+    pd.testing.assert_series_equal(out, legacy, check_dtype=True)
+    with_null = _sample(pool, ["u", None], M.REUSE)
+    assert with_null.dtype == object and with_null.iloc[1] is pd.NA
+
+
+@pytest.mark.parametrize("mode", [M.UNIQUE, M.MATCH_SOURCE_CARDINALITY, M.SCALE_SOURCE_CARDINALITY])
+def test_set_modes_return_an_object_series_as_before(mode):
+    out = _sample([10, 20, 30, 40], ["u", "v"], mode)
+    assert out.dtype == object
 
 
 def test_a_one_value_pool_refuses_and_a_two_value_pool_that_holds_a_source_swaps_by_refusal():
