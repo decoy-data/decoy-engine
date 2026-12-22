@@ -527,6 +527,8 @@ def table_to_pandas_exact_ints(
             table.column(col), on_unrepresentable=refuse, types_mapper=types_mapper, name=col
         ).array  # `.array` has no index: the assignment is positional
     for col in exact_nested_int_targets(table):
+        if col not in df.columns:  # a stored index field is not a data column; pandas read it
+            continue
         df[col] = exact_nested_cells(table.column(col), arrow_to_series, refuse, col)
     return df
 
