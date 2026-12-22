@@ -1,0 +1,3 @@
+### Changed (keep the source state in address masking, GEO-KEEP G1, 2026-12-22)
+
+The address composites read the `us_zip5_city_state` table through one locality index (scope, candidates, block). When a value-keyed address composite keeps the source `state`, the masked city and ZIP are drawn only from rows of that state. The post-run coherence check now requires keep roles and a passthrough state column before it accepts a kept state, and it checks the original cells as typed text. A ZIP source that is not text no longer uses the ZIP prefilter; it gets a full own-value scan instead. Masked addresses for a kept-state composite change. No other output changes.
