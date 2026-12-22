@@ -47,6 +47,11 @@ class EffectiveMeta:
     def index_names(self) -> tuple[str, ...]:
         """The stored index fields, in footer order, each once. A name the schema does not hold is
         not one."""
+        if self.blob is None:
+            # An undecodable footer fails here as it always has: pyarrow's own read raises a
+            # decode error that names a position, never the text. A decodable but unusable
+            # footer returns and yields no index names.
+            self.schema.pandas_metadata  # noqa: B018
         held = set(self.schema.names)
         named = dict.fromkeys(x for x in self.index_entries if isinstance(x, str))
         return tuple(name for name in named if name in held)
