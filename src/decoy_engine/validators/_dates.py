@@ -10,16 +10,22 @@ interval ordering is never changed by rounding. A cell that cannot be read is No
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
 from decoy_engine import reasons
-from decoy_engine._arrow_types import is_date_leaf, is_text
+from decoy_engine._arrow_types import (
+    CALENDAR_FIRST_DAY_NUMBER,
+    CALENDAR_LAST_DAY_NUMBER,
+    is_date_leaf,
+    is_text,
+)
 from decoy_engine._config_text import Name
 from decoy_engine.contracts.value_kind import (
     NULL,
@@ -35,25 +41,34 @@ if TYPE_CHECKING:
 _pc: Any = pc  # pc.* funcs are generated at import; the stubs miss them.
 
 Instant = int | Fraction
-Reader = Callable[["pa.ChunkedArray | pa.Array"], list[Instant | None]]
 
-_NS_PER_UNIT = {
-    "day": 86_400_000_000_000,
-    "s": 1_000_000_000,
-    "ms": 1_000_000,
-    "us": 1_000,
-    "ns": 1,
-}
+
+class DateCells(NamedTuple):
+    """One decoded column: its exact instants and its null mask, from the same array."""
+
+    instants: list[Instant | None]
+    nulls: list[bool]
+
+
+Reader = Callable[["pa.ChunkedArray | pa.Array"], DateCells]
+
+# The one scale table. A date32 counts "day", a date64 "ms", a timestamp its own unit, and a
+# declared numeric unit reads from the same names.
+_NS_PER_UNIT = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}
+_NS_PER_UNIT = {"day": 86_400 * _NS_PER_UNIT["s"], **_NS_PER_UNIT}
 UNITS = tuple(_NS_PER_UNIT)
-_NS_PER_ARROW_UNIT = {"s": 1_000_000_000, "ms": 1_000_000, "us": 1_000, "ns": 1}
-_NS_PER_DAY = _NS_PER_UNIT["day"]
-_EPOCH_DAY = date(1970, 1, 1).toordinal()
 _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 _EPOCH_NAIVE = datetime(1970, 1, 1)
-# Years 1 to 9999, the range Python and the text layouts can hold. A number outside it is a bad
+# The calendar the engine admits (day numbers from `_arrow_types`). A number outside it is a bad
 # cell, so a huge finite value can neither overflow nor sit inside a window by accident.
-_MIN_NS = (date.min.toordinal() - _EPOCH_DAY) * _NS_PER_DAY
-_MAX_NS = (date.max.toordinal() - _EPOCH_DAY + 1) * _NS_PER_DAY - 1
+_MIN_NS = CALENDAR_FIRST_DAY_NUMBER * _NS_PER_UNIT["day"]
+_MAX_NS = (CALENDAR_LAST_DAY_NUMBER + 1) * _NS_PER_UNIT["day"] - 1
+
+# Directives whose text is the same in every locale and zone. The rest (`%Z`, `%a`, `%b`, `%c`,
+# `%p`, ...) read the host locale or zone, so one cell could give two instants on two hosts.
+_DETERMINISTIC = frozenset("YymdHMSfzj%")
+_DIRECTIVE = re.compile(r"%(.?)", re.DOTALL)
+_FORMAT_HINT = "use a numeric layout built from %Y %y %m %d %H %M %S %f %z %j"
 
 
 def require_columns(span: RowSpan, table: str, columns: list[str]) -> None:
@@ -67,45 +82,52 @@ def require_columns(span: RowSpan, table: str, columns: list[str]) -> None:
         )
 
 
-def _in_range(value: Instant) -> Instant | None:
-    return value if _MIN_NS <= value <= _MAX_NS else None
+def to_instant(exact_ns: Instant) -> Instant | None:
+    """The one range decision, on an exact UTC nanosecond count from any reader."""
+    return exact_ns if _MIN_NS <= exact_ns <= _MAX_NS else None
 
 
-def _native_reader(arrow_type: pa.DataType) -> Reader:
-    """Exact nanoseconds from the storage integer of a date or timestamp (a zoned timestamp's
-    storage is already the UTC instant). No unit conversion divides, so none rounds."""
+def _native_reader(arrow_type: pa.DataType) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
+    """Exact UTC nanoseconds from the storage integer of a date or timestamp (a zoned
+    timestamp's storage is already the UTC instant). No conversion divides, so none rounds."""
     if pa.types.is_date32(arrow_type):
-        factor, storage = _NS_PER_DAY, pa.int32()
+        factor, storage = _NS_PER_UNIT["day"], pa.int32()
     elif pa.types.is_date64(arrow_type):
-        factor, storage = _NS_PER_ARROW_UNIT["ms"], pa.int64()
+        factor, storage = _NS_PER_UNIT["ms"], pa.int64()
     else:
-        factor, storage = _NS_PER_ARROW_UNIT[arrow_type.unit], pa.int64()
+        factor, storage = _NS_PER_UNIT[arrow_type.unit], pa.int64()
 
-    def read(values: pa.ChunkedArray | pa.Array) -> list[Instant | None]:
+    def read(values: pa.ChunkedArray | pa.Array) -> list[Any]:
         cells = _pc.cast(values, storage).to_pylist()
-        return [None if c is None else _in_range(c * factor) for c in cells]
+        return [None if c is None else to_instant(c * factor) for c in cells]
 
     return read
 
 
-def _text_reader(layout: str) -> Reader:
+def _ordinal_round_trips(cell: str, layout: str, stamp: datetime) -> bool:
+    """`strptime` rolls an ordinal past the year's last day into the next year (2021-366 reads as
+    2022-01-01). A layout with `%j` therefore needs the text to be what its own value prints as."""
+    return "%j" not in layout or stamp.strftime(layout) == cell
+
+
+def _text_reader(layout: str) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
     """Parse text with the declared layout by Python's calendar-checking ``strptime``. A cell
     that does not parse is None, and the parser's own message is dropped."""
 
     def parse(cell: str) -> Instant | None:
         try:
             stamp = datetime.strptime(cell, layout)
-            if stamp.tzinfo is None:
-                delta = stamp - _EPOCH_NAIVE
-            else:
-                delta = stamp - _EPOCH_UTC
+            if not _ordinal_round_trips(cell, layout, stamp):
+                return None
+            delta = stamp - (_EPOCH_NAIVE if stamp.tzinfo is None else _EPOCH_UTC)
         except (ValueError, OverflowError):
             return None
-        return (delta.days * 86_400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
+        micros = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
+        return to_instant(micros * _NS_PER_UNIT["us"])
 
-    def read(values: pa.ChunkedArray | pa.Array) -> list[Instant | None]:
+    def read(values: pa.ChunkedArray | pa.Array) -> list[Any]:
         seen: dict[str, Instant | None] = {}
-        out: list[Instant | None] = []
+        out: list[Any] = []
         for cell in values.to_pylist():
             if cell is None:
                 out.append(None)
@@ -118,7 +140,7 @@ def _text_reader(layout: str) -> Reader:
     return read
 
 
-def _number_reader(unit: str) -> Reader:
+def _number_reader(unit: str) -> Callable[[pa.Array | pa.ChunkedArray], list[Any]]:
     factor = _NS_PER_UNIT[unit]
 
     def one(cell: Any) -> Instant | None:
@@ -131,9 +153,9 @@ def _number_reader(unit: str) -> Reader:
         value = exact * factor
         if isinstance(value, Fraction) and value.denominator == 1:
             value = value.numerator
-        return _in_range(value)
+        return to_instant(value)
 
-    def read(values: pa.ChunkedArray | pa.Array) -> list[Instant | None]:
+    def read(values: pa.ChunkedArray | pa.Array) -> list[Any]:
         return [one(cell) for cell in values.to_pylist()]
 
     return read
@@ -179,32 +201,47 @@ class DateColumn:
             ),
         )
 
+    def _refuse_layout(self) -> ValidatorStateError:
+        return ValidatorStateError(
+            code=reasons.runtime.VALIDATOR_DATE_BINDING_UNDECLARED,
+            message=_refusal_text(
+                self._table,
+                self._column,
+                f"has a text layout that depends on the host locale or zone; {_FORMAT_HINT}",
+                self._format_key,
+                self._unit_key,
+            ),
+        )
+
     def bind(self, field_type: pa.DataType) -> Reader:
-        """The reader for a field of this Arrow type, or a refusal. Reads no cell."""
-        arrow_type = field_type.value_type if pa.types.is_dictionary(field_type) else field_type
-        decode = pa.types.is_dictionary(field_type)
-        kind = kind_of_arrow_type(arrow_type)
+        """The reader for a field of this Arrow type, or a refusal. Reads no cell.
+
+        The reader decodes a dictionary once, takes the null mask and the instants from that
+        one decoded array, and returns both."""
+        value_type = field_type.value_type if pa.types.is_dictionary(field_type) else field_type
+        kind = kind_of_arrow_type(value_type)
         if kind == NULL:
-            return lambda values: [None] * len(values)
-        if is_date_leaf(arrow_type):
-            inner = _native_reader(arrow_type)
+            inner: Callable[[Any], list[Any]] = lambda values: [None] * len(values)
+        elif is_date_leaf(value_type):
+            inner = _native_reader(value_type)
         elif kind == STRING:
             if self._layout is None:
                 raise self._refuse("is text and has no declared layout")
+            if any(m.group(1) not in _DETERMINISTIC for m in _DIRECTIVE.finditer(self._layout)):
+                raise self._refuse_layout()
             inner = _text_reader(self._layout)
-            if not is_text(arrow_type):
-                decode, arrow_type = True, pa.large_string()
+            if not is_text(value_type):
+                value_type = pa.large_string()
         elif family(kind) == "number":
             if self._unit is None:
                 raise self._refuse("is a number and has no declared unit")
             inner = _number_reader(self._unit)
         else:
             raise self._refuse("has a type that is not a date, text or number")
-        if not decode:
-            return inner
-        target = arrow_type
+        decode = value_type != field_type
 
-        def read(values: pa.ChunkedArray | pa.Array) -> list[Instant | None]:
-            return inner(_pc.cast(values, target))
+        def read(values: pa.ChunkedArray | pa.Array) -> DateCells:
+            decoded = _pc.cast(values, value_type) if decode else values
+            return DateCells(inner(decoded), decoded.is_null().to_pylist())
 
         return read

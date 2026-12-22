@@ -409,3 +409,113 @@ def test_an_undeclared_end_is_refused_before_a_start_conversion_can_fail() -> No
         validate(outputs, _config(declared))
     assert exc.value.code == _refusal_code()
     assert UNIT_KEY["end"] in str(exc.value)
+
+
+# --- one decode: the null mask and the instants come from the same array --------------------
+
+
+def _dictionary(indices: list[int | None], entries: list[Any]) -> pa.Array:
+    return pa.DictionaryArray.from_arrays(pa.array(indices, pa.int8()), pa.array(entries))
+
+
+def test_a_null_index_and_an_index_to_a_null_entry_are_both_skipped() -> None:
+    child = _dictionary([0, None, 1, 2], ["2020-06-01", None, "garbage"])
+    outputs = _outputs(pa.array(["2020-01-01"]), pa.array(["2020-12-31"]), child)
+    assert _failing(outputs, ISO) == (3,)
+
+
+def test_a_dictionary_of_dates_with_a_null_entry_is_skipped() -> None:
+    entries = [dt.date(2020, 6, 1), None, dt.date(2021, 6, 1)]
+    child = _dictionary([0, None, 1, 2], entries)
+    outputs = _outputs(pa.array([dt.date(2020, 1, 1)]), pa.array([dt.date(2020, 12, 31)]), child)
+    assert _failing(outputs) == (3,)
+
+
+# --- one bind: every role the arriving schema supplies binds before any row is read ----------
+
+
+def _self_edge_outputs(child: pa.Array) -> dict[str, pa.Table]:
+    key = pa.array([2_932_897], type=pa.int32()).cast(pa.date32())  # day 10000: cannot be read
+    one = pa.array([1])
+    return {"t": pa.table({"id": key, "pid": key, "start": one, "end": one, "d": child})}
+
+
+def _self_edge_config(declared: dict[str, Any]) -> dict[str, Any]:
+    config = _config(declared)
+    params = config["validators"][0]["params"]
+    params.update(parent_table="t", child_table="t")
+    config["relationships"] = [
+        {
+            "parent": {"table": "t", "columns": ["id"]},
+            "children": [{"table": "t", "columns": ["pid"]}],
+        }
+    ]
+    return config
+
+
+def test_on_a_self_edge_an_undeclared_child_is_refused_before_a_key_is_read() -> None:
+    outputs = _self_edge_outputs(pa.array([1]))
+    declared = {"window_start_unit": "day", "window_end_unit": "day"}
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _self_edge_config(declared))
+    assert exc.value.code == _refusal_code()
+    assert "child_unit" in str(exc.value)
+
+
+def test_an_undeclared_end_is_refused_before_a_parent_key_is_read() -> None:
+    one = pa.array([1])
+    outputs = _outputs(one, one, one)
+    key = pa.array([2_932_897], type=pa.int32()).cast(pa.date32())
+    outputs["parent"] = outputs["parent"].set_column(0, "id", key)
+    declared = {"window_start_unit": "day", "child_unit": "day"}
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config(declared))
+    assert "window_end_unit" in str(exc.value)
+
+
+# --- a layout must read the same on every host ------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", ["%Y-%m-%d %Z", "%a %Y-%m-%d", "%d %b %Y", "%c", "%x", "%X"])
+def test_a_locale_or_zone_layout_is_refused(layout: str) -> None:
+    declared = {FORMAT_KEY[r]: layout for r in ROLES}
+    outputs = _outputs(pa.array(["a"]), pa.array(["a"]), pa.array(["a"]))
+    with pytest.raises(ValidatorStateError) as exc:
+        validate(outputs, _config(declared))
+    assert exc.value.code == _refusal_code()
+    assert "%Y %y %m %d" in str(exc.value)
+
+
+def test_a_percent_sign_in_a_layout_is_allowed() -> None:
+    declared = {FORMAT_KEY[r]: "%Y-%m-%d%%" for r in ROLES}
+    outputs = _outputs(
+        pa.array(["2020-01-01%"]), pa.array(["2020-12-31%"]), pa.array(["2020-06-01%"])
+    )
+    assert _failing(outputs, declared) == ()
+
+
+# --- an ordinal day is checked against its own year -------------------------------------------
+
+
+def test_an_ordinal_past_the_end_of_its_year_is_a_finding() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%j" for r in ROLES}
+    leap = _outputs(
+        pa.array(["2020-001"]), pa.array(["2020-366"]), pa.array(["2020-366", "2020-005"])
+    )
+    assert _failing(leap, layout) == ()
+    jan_first = _outputs(
+        pa.array(["2022-001"]), pa.array(["2022-001"]), pa.array(["2021-366", "2022-001"])
+    )
+    assert _failing(jan_first, layout) == (0,)
+
+
+# --- the range decision comes after the offset ------------------------------------------------
+
+
+def test_an_instant_past_year_9999_after_its_offset_is_a_bad_cell() -> None:
+    layout = {FORMAT_KEY[r]: "%Y-%m-%dT%H:%M:%S%z" for r in ROLES}
+    edge = "9999-12-31T23:59:59-0100"
+    outputs = _outputs(pa.array([edge]), pa.array([edge]), pa.array([edge]))
+    assert _failing(outputs, layout) == (0,)
+    ok = "9999-12-31T23:59:59+0000"
+    assert _failing(_outputs(pa.array([ok]), pa.array([ok]), pa.array([ok])), layout) == ()

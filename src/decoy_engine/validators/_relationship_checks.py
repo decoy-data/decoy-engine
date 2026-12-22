@@ -31,7 +31,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name
-from decoy_engine.validators._dates import UNITS, DateColumn, Instant, require_columns
+from decoy_engine.validators._dates import UNITS, DateColumn, Instant, Reader, require_columns
 from decoy_engine.validators._fk_validators import (
     _child_fk_values,
     _extract_relationships,
@@ -194,24 +194,39 @@ class ParentWindowFold:
         return frozenset()
 
     def add(self, table: str, span: RowSpan) -> None:
-        if table == self._parent_table:
-            self._add_parent(span)
+        # Every role this schema supplies binds first, so an undeclared field is refused before
+        # any key is read, any bound converted or any state reserved (one table can be both).
+        window_readers = self._bind_parent(span) if table == self._parent_table else None
+        child_reader = self._bind_child(span) if table == self._child_table else None
+        if window_readers is not None:
+            self._add_parent(span, *window_readers)
         if table == self._child_table:
-            self._add_child(span)
+            self._add_child(span, child_reader)
 
-    def _add_parent(self, span: RowSpan) -> None:
+    def _bind_parent(self, span: RowSpan) -> tuple[Reader, Reader]:
         self._parent_seen = True
-        out = span.output
         require_columns(
             span, self._parent_table, [*self._parent_cols, self._start_col, self._end_col]
         )
-        # Both window fields bind from the schema before any cell is read, so an undeclared
-        # field is refused before a conversion can fail on another one.
-        read_start = self._starts.bind(out.schema.field(self._start_col).type)
-        read_end = self._ends.bind(out.schema.field(self._end_col).type)
+        schema = span.output.schema
+        return (
+            self._starts.bind(schema.field(self._start_col).type),
+            self._ends.bind(schema.field(self._end_col).type),
+        )
+
+    def _bind_child(self, span: RowSpan) -> Reader | None:
+        self._child_seen = True
+        gap = _first_missing(span.output, [self._child_column, *self._child_fk_cols])
+        if gap is not None:
+            self._child_gap = self._child_gap or gap
+            return None
+        return self._children.bind(span.output.schema.field(self._child_column).type)
+
+    def _add_parent(self, span: RowSpan, read_start: Reader, read_end: Reader) -> None:
+        out = span.output
         pk_lists = [out.column(c).to_pylist() for c in self._parent_cols]
-        starts = read_start(out.column(self._start_col))
-        ends = read_end(out.column(self._end_col))
+        starts = read_start(out.column(self._start_col)).instants
+        ends = read_end(out.column(self._end_col)).instants
         for i in range(out.num_rows):
             key = tuple(col[i] for col in pk_lists)
             if any(v is None for v in key):
@@ -224,18 +239,12 @@ class ParentWindowFold:
                 )
             self._windows[key] = (starts[i], ends[i])
 
-    def _add_child(self, span: RowSpan) -> None:
-        out = span.output
-        self._child_seen = True
-        gap = _first_missing(out, [self._child_column, *self._child_fk_cols])
-        if gap is not None:
-            self._child_gap = self._child_gap or gap
+    def _add_child(self, span: RowSpan, read_child: Reader | None) -> None:
+        if read_child is None:
             return
-        read_child = self._children.bind(out.schema.field(self._child_column).type)
+        out = span.output
         self._child_checked = True
-        cells = out.column(self._child_column)
-        dates = read_child(cells)
-        raw_null = cells.is_null().to_pylist()
+        dates, raw_null = read_child(out.column(self._child_column))
         for i, fk in enumerate(_child_fk_values(out, self._child_fk_cols)):
             if fk is None:
                 continue  # null FK: not this validator's concern (see no_orphan_children)
