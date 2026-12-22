@@ -53,6 +53,21 @@ def _choice_column(elements: list[str], **extra: Any) -> dict[str, Any]:
     }
 
 
+def _self_picking_namespace() -> str:
+    """A column namespace under which several of the five labels draw themselves on first pick,
+    so a run without the rule keeps their rows."""
+    for i in range(500):
+        name = f"n15_{i}"
+        scope = computed_selection_namespace(name, CHOICE)
+        picks = [ELEMENTS[scalar_first(vault_key(), scope, e, len(ELEMENTS))] for e in ELEMENTS]
+        if sum(p == e for p, e in zip(picks, ELEMENTS, strict=True)) >= 3:
+            return name
+    raise AssertionError("no candidate namespace gives three self-picks")
+
+
+PINNED = _self_picking_namespace()
+
+
 def _deliver(
     columns: list[dict[str, Any]], table: pa.Table, tmp_path: Path, **run_kwargs: Any
 ) -> pa.Table:
@@ -94,7 +109,7 @@ def test_at_n15_no_delivered_row_is_its_source_and_nulls_stay_null(
 ) -> None:
     cells = _source_with_nulls()
     table = pa.table({"v": pa.array(cells, pa.string())})
-    out = _cells(_deliver([_choice_column(ELEMENTS)], table, tmp_path, **route))
+    out = _cells(_deliver([_choice_column(ELEMENTS, namespace=PINNED)], table, tmp_path, **route))
     assert [c is None for c in out] == [c is None for c in cells]
     assert own_cells(_series(cells), _series(out)) == 0
     assert all(o in ELEMENTS for o in out if o is not None)
@@ -105,7 +120,7 @@ def test_at_n15_dropping_a_null_row_moves_no_other_row(tmp_path: Path) -> None:
     kept = [c for c in cells if c is not None]
     full = _cells(
         _deliver(
-            [_choice_column(ELEMENTS)],
+            [_choice_column(ELEMENTS, namespace=PINNED)],
             pa.table({"v": pa.array(cells, pa.string())}),
             tmp_path,
             **WHOLE,
@@ -113,7 +128,7 @@ def test_at_n15_dropping_a_null_row_moves_no_other_row(tmp_path: Path) -> None:
     )
     without = _cells(
         _deliver(
-            [_choice_column(ELEMENTS)],
+            [_choice_column(ELEMENTS, namespace=PINNED)],
             pa.table({"v": pa.array(kept, pa.string())}),
             tmp_path,
             **WHOLE,
@@ -128,7 +143,7 @@ def test_at_n15_a_gated_column_follows_the_rule_and_other_rows_are_untouched(
     cells = [ELEMENTS[i % 5] for i in range(40)]
     gate = [i % 2 for i in range(40)]
     table = pa.table({"v": pa.array(cells, pa.string()), "g": pa.array(gate, pa.int64())})
-    columns = [_choice_column(ELEMENTS, when="g == 1"), passthrough("g")]
+    columns = [_choice_column(ELEMENTS, namespace=PINNED, when="g == 1"), passthrough("g")]
     out = _cells(_deliver(columns, table, tmp_path, **WHOLE))
     for cell, flag, got in zip(cells, gate, out, strict=True):
         if flag == 1:

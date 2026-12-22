@@ -91,7 +91,8 @@ def test_at_n14_each_nested_choice_leaf_is_its_own_list_and_not_its_source(
         assert out["keep"] == "KEEP"
 
 
-def test_at_n14_a_nested_pool_leaf_never_keeps_its_source(tmp_path: Path) -> None:
+@pytest.mark.parametrize("scope", range(8))
+def test_at_n14_a_nested_pool_leaf_never_keeps_its_source(scope: int, tmp_path: Path) -> None:
     rules = [
         {
             "target": "$.items[*].n",
@@ -105,10 +106,10 @@ def test_at_n14_a_nested_pool_leaf_never_keeps_its_source(tmp_path: Path) -> Non
 
     # The first run only learns the pool: every leaf it delivers is a value of the pool.
     seed_leaves = [f"src_{j}" for j in range(60)]
-    first = _deliver(rules, docs_of(seed_leaves), tmp_path, pool_size=6)
+    first = _deliver(rules, docs_of(seed_leaves), tmp_path, pool_size=6, namespace=f"leaf{scope}")
     pool_values = sorted({d["items"][0]["n"] for d in first})
     assert len(pool_values) >= 3
     leaves = [pool_values[j % len(pool_values)] for j in range(len(pool_values) * 4)]
-    delivered = _deliver(rules, docs_of(leaves), tmp_path, pool_size=6)
+    delivered = _deliver(rules, docs_of(leaves), tmp_path, pool_size=6, namespace=f"leaf{scope}")
     for leaf, out in zip(leaves, delivered, strict=True):
         assert out["items"][0]["n"] != leaf
