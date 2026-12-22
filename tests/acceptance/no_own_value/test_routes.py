@@ -154,7 +154,8 @@ def test_n7_a_batch_with_no_valid_row_draws_nothing_and_refuses_nothing() -> Non
 
 
 def test_the_count_is_zero_for_a_deterministic_batch_of_nulls() -> None:
-    kernel, calls = _Kernel(), []
+    kernel = _Kernel()
+    calls: list[int] = []
     sample_faker_array(
         pa.array([None, None, None], type=pa.string()),
         pool=real_pool(POOL),
@@ -175,7 +176,8 @@ def test_the_count_is_one_for_a_positional_batch_of_nulls() -> None:
             self.seen += 1
             return pa.array([0] * len(positions), type=pa.uint64())
 
-    kernel, calls = _Positional(), []
+    kernel = _Positional()
+    calls: list[int] = []
     out = sample_faker_array_positional(
         pa.array([None, None, None], type=pa.string()),
         pool=real_pool(POOL),
@@ -192,7 +194,8 @@ def test_the_count_is_one_for_a_positional_batch_of_nulls() -> None:
 
 
 def test_the_count_is_two_for_a_pinned_self_pick() -> None:
-    kernel, calls = _Kernel(), []
+    kernel = _Kernel()
+    calls: list[int] = []
     sample_faker_array(
         pa.array(["c", "a"], type=pa.string()),
         pool=real_pool(POOL),
@@ -206,7 +209,8 @@ def test_the_count_is_two_for_a_pinned_self_pick() -> None:
 
 
 def test_a_faulted_draw_is_not_counted_as_completed() -> None:
-    kernel, calls = _Kernel(lambda n, size: [0] * n), []
+    kernel = _Kernel(lambda n, size: [0] * n)
+    calls: list[int] = []
     with pytest.raises(GenerationError):
         sample_faker_array(
             pa.array(["c", "a"], type=pa.string()),
@@ -442,7 +446,7 @@ def _chunk_table(values: list[str | None]) -> pa.Table:
 def test_an_idle_chunk_books_no_selection_and_keeps_the_earlier_evidence(computed: bool) -> None:
     if computed:
         column = _column(0, CHOICE, {"elements": ELEMENTS})
-        words = ["x", "y", "z"]
+        words: list[str | None] = ["x", "y", "z"]
     else:
         column = _column(0, "person_first_name", None)
         column["pool_size"] = 6
