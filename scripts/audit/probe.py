@@ -562,8 +562,10 @@ def run_cell(spec: dict) -> dict:
 
     parity = {"checked": False, "match": None, "reason": "backend already pandas or n/a"}
     if unified_activated:
+        from decoy_engine import RunTuning
+
         oracle_kwargs = dict(run_kwargs)
-        oracle_kwargs["unified_slice_enabled"] = False
+        oracle_kwargs["tuning"] = RunTuning(unified_slice=False)
         oracle_result = _run_pipeline_call(config, dict(sources), run_kwargs=oracle_kwargs)
         cmp = _outputs_match(oracle_result.outputs, result.outputs)
         parity = {"checked": True, "match": cmp["match"], "reason": cmp["reason"]}
