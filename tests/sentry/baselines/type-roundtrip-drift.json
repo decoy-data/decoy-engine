@@ -3761,6 +3761,9 @@
   "text_mask|c_struct|null|chunked": {
    "reason": "observed refused:chunked_text_mask_source_dtype_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
+  "text_mask|c_struct|null|full": {
+   "reason": "observed refused:fpe_unencryptable_domain; expected string; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+  },
   "text_mask|c_ts_ms_utc|nonull|chunked": {
    "reason": "observed refused:chunked_text_mask_source_dtype_unsupported; expected string; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
