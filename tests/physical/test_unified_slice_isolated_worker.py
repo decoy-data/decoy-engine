@@ -220,7 +220,13 @@ def _payload_kwargs(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
     work_root = tmp_path / f"work{len(list(tmp_path.glob('work*')))}"
     work_root.mkdir()
     path = _isolated_run._write_payload(
-        work_root, _parquet_config(tmp_path), sources, kwargs, None, "data", work_root / "out"
+        work_root,
+        _parquet_config(tmp_path),
+        sources,
+        {"engine_version": ENGINE_VERSION, **kwargs},
+        None,
+        "data",
+        work_root / "out",
     )
     payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return payload
@@ -228,7 +234,9 @@ def _payload_kwargs(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
 
 def test_payload_tells_a_missing_tuning_from_an_explicit_none(tmp_path) -> None:
     assert "tuning" not in _payload_kwargs(tmp_path)["kwargs"]
-    assert _payload_kwargs(tmp_path, tuning=None)["kwargs"] == {"tuning": None}
+    explicit = _payload_kwargs(tmp_path, tuning=None)["kwargs"]
+    assert "tuning" in explicit
+    assert explicit["tuning"] is None
 
 
 def test_payload_carries_the_base_fields_of_a_run_tuning_only(tmp_path) -> None:
