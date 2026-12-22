@@ -216,10 +216,11 @@ def test_isolated_worker_honours_tuning_over_the_real_hop(tmp_path) -> None:
 
 
 def _payload_kwargs(tmp_path: Path, **kwargs: Any) -> dict[str, Any]:
+    sources = _parquet_sources(tmp_path)
     work_root = tmp_path / f"work{len(list(tmp_path.glob('work*')))}"
     work_root.mkdir()
     path = _isolated_run._write_payload(
-        work_root, _parquet_config(tmp_path), None, kwargs, None, "data", work_root / "out"
+        work_root, _parquet_config(tmp_path), sources, kwargs, None, "data", work_root / "out"
     )
     payload: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return payload
@@ -264,7 +265,6 @@ _SENTINEL = "SENTINEL-value-7f3a"
 def test_the_worker_fails_closed_on_a_bad_tuning_payload_without_the_value(
     tmp_path, bad_tuning: Any
 ) -> None:
-    _parquet_sources(tmp_path)
     payload = _payload_kwargs(tmp_path, tuning=RunTuning())
     payload["kwargs"]["tuning"] = bad_tuning
     payload["staging_output_dir"] = str(tmp_path / "staged")
@@ -273,3 +273,14 @@ def test_the_worker_fails_closed_on_a_bad_tuning_payload_without_the_value(
 
     assert envelope["outcome"] == "crashed"
     assert _SENTINEL not in json.dumps(envelope)
+
+
+def test_the_worker_completes_the_same_payload_with_a_valid_tuning(tmp_path) -> None:
+    # The control for the refusals above: the payload is sound, so only the tuning decides.
+    payload = _payload_kwargs(tmp_path, tuning=RunTuning(unified_slice=False))
+    payload["staging_output_dir"] = str(tmp_path / "staged")
+
+    envelope = _isolated_worker._run(payload)
+
+    assert envelope["outcome"] == "completed"
+    assert "unified_slice_activation" not in envelope["quality_metrics"]
