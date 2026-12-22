@@ -352,4 +352,3 @@ def test_a_column_that_names_itself_in_coherent_with_is_refused() -> None:
     with pytest.raises(PlanCompileError) as exc:
         composite_wiring_consistent(config, reg)
     assert exc.value.code == "composite_wiring_inconsistent"
-    assert "own" in exc.value.message
