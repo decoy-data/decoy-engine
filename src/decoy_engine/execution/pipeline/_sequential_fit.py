@@ -57,9 +57,13 @@ def gather_sequential_fit(ctx: PipelineRunContext) -> rf.ResidentFit | None:
     kill = rf.kill_ceiling()
     if kill is None:
         return None
+    from decoy_engine.execution._fk_keys import exact_read_columns
+
     lossless = rf.ctx_lossless(ctx)
     resident = {
-        n: caller_table_spec(t, charge_pandas=False, exact_ints=lossless.for_table(n, t))
+        n: caller_table_spec(
+            t, charge_pandas=False, exact_ints=exact_read_columns(t, lossless.for_table(n, t))
+        )
         for n, t in ctx.caller_sources.items()
         if isinstance(t, pa.Table)
     }
