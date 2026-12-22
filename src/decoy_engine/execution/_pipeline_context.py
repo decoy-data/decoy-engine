@@ -293,9 +293,9 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
-    from decoy_engine.contracts.column_shape import source_facts_of as facts_of
+    from decoy_engine.contracts.column_shape import source_facts_of as facts_of_src
 
-    check_required_strategy_settings(config, sources=facts_of(sources, source_loader_schemas))
+    check_required_strategy_settings(config, sources=facts_of_src(sources, source_loader_schemas))
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 

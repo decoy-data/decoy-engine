@@ -315,69 +315,36 @@ def test_k8_a_binary_city_from_a_loader_is_refused_before_a_draw(tmp_path: Path)
     )
 
 
-def _replaced_city_job(
-    tmp_path: Path, *, city: pa.Array, alt_name: str, alt: pa.Array
-) -> tuple[dict[str, Any], pa.Table]:
-    """A resident job whose raw `city` is dropped and derived again from `alt_name`."""
-    n = len(city)
+def _derived_city_job(tmp_path: Path, n: int) -> tuple[dict[str, Any], pa.Table]:
+    """A resident job whose source has no `city`: a transform derives it as an integer.
+
+    The raw schema and the config both pass, since the raw table never held the name. Only the
+    column the transform bound reaches the node, so only the node can judge it. (A transform
+    cannot drop a configured column, and a derive evaluates numbers, so an integer is the
+    replacement a config can express.)"""
     table = pa.table(
         {
             "rid": pa.array([f"r{i:04d}" for i in range(n)]),
-            "city": city,
             "state": pa.array(["TX"] * n),
             "zip": pa.array(["77001"] * n),
-            alt_name: alt,
+            "qty": pa.array(range(n), type=pa.int64()),
         }
     )
-    columns = [*group_columns(), {"name": alt_name, "strategy": "passthrough"}]
+    columns = [*group_columns(), {"name": "qty", "strategy": "passthrough"}]
     config = _config(tmp_path, columns)
     config["tables"][0]["transforms"] = [
-        {"op": "drop_column", "columns": ["city"]},
-        {"op": "derive", "column": "city", "expression": alt_name},
+        {"op": "derive", "column": "city", "expression": "qty * 100"}
     ]
     pq.write_table(table, tmp_path / "t.parquet")
     return config, table
 
 
-def _run_resident(config: dict[str, Any], table: pa.Table) -> Any:
-    return run_pipeline(
-        config,
-        sources={"t": table},
-        engine_version="geo-keep",
-        key_provider=THROWAWAY_KEY_PROVIDER,
-        execution_mode="full_frame",
-        post_validation=False,
-    )
-
-
-def test_k3_a_matching_derived_city_is_judged_after_the_transform(tmp_path: Path) -> None:
-    """The raw city is an integer; the transform replaces it with text, so the node's own bound
-    column matches its declaration and the group draws."""
-    n = 6
-    config, table = _replaced_city_job(
-        tmp_path,
-        city=pa.array(range(n), type=pa.int64()),
-        alt_name="alt",
-        alt=pa.array(["Houston"] * n),
-    )
-    out = _run_resident(config, table).outputs["t"].to_pylist()
-    assert len(out) == n
-    assert all(r["state"] == "TX" and r["city"] not in (None, "Houston") for r in out)
-
-
-def test_k3_a_mismatching_derived_city_is_refused_before_a_draw(
+def test_k3_a_derived_city_of_the_wrong_type_is_refused_before_a_draw(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The raw city is text, which the raw schema accepts; the replacement is an integer."""
     from decoy_engine.generation.composite import _city_state_zip
 
-    n = 6
-    config, table = _replaced_city_job(
-        tmp_path,
-        city=pa.array(["Houston"] * n),
-        alt_name="qty",
-        alt=pa.array(range(n), type=pa.int64()),
-    )
+    config, table = _derived_city_job(tmp_path, 6)
     draws: list[int] = []
     real = _city_state_zip.CompositeCityStateZip._sample_framed
 
@@ -387,7 +354,14 @@ def test_k3_a_mismatching_derived_city_is_refused_before_a_draw(
 
     monkeypatch.setattr(_city_state_zip.CompositeCityStateZip, "_sample_framed", counted)
     with pytest.raises(Exception) as err:
-        _run_resident(config, table)
+        run_pipeline(
+            config,
+            sources={"t": table},
+            engine_version="geo-keep",
+            key_provider=THROWAWAY_KEY_PROVIDER,
+            execution_mode="full_frame",
+            post_validation=False,
+        )
     assert getattr(err.value, "code", None) == "source_file.declared_column_missing", repr(
         err.value
     )
