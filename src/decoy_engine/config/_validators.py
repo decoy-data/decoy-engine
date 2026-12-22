@@ -56,6 +56,13 @@ class ValidatorEntry(BaseModel):
     release for every future validator (D5 rationale). Additive: existing
     configs with no ``params`` key are unaffected (default empty dict).
 
+    ``parent_window_respected`` never guesses a date type: native dates and
+    timestamps need nothing, text needs a layout and numbers need a unit.
+    ``window_start_format``, ``window_end_format`` and ``child_format`` give
+    the strptime layout of a text field. ``window_start_unit``,
+    ``window_end_unit`` and ``child_unit`` give the unit (day, s, ms, us, ns)
+    of a numeric field.
+
     Example YAML::
 
         validators:
