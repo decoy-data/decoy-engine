@@ -145,6 +145,9 @@ class OperatorCallEvidence:
     # The strongest backend any of the node's batches reported, copied from each step's result.
     observed: Observed | None = field(default=None, kw_only=True)
     batches_run: int = 0
+    # Batches whose step made no compiled call because it had no row to draw for (a faker over
+    # nulls only), so a node whose every batch was idle is not a kernel that failed to run.
+    idle_batches: int = 0
     # Rows the operator was handed, summed per batch. `None` until a batch is recorded, so a
     # hand-built record that never counted reads as non-empty and keeps the strict check.
     rows_seen: int | None = None
@@ -447,6 +450,8 @@ def run_operator(
     # Any compiled batch wins: the evidence object lives across all of a node's batches.
     if result.ran:
         evidence.compiled_kernel_executed = True
+    if result.idle:
+        evidence.idle_batches += 1
     evidence.observed = strongest(evidence.observed, Observed.from_step(result))
     row_errors: tuple[RowError, ...] = ()
     if result.format_error_positions:

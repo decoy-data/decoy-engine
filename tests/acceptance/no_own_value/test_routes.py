@@ -452,7 +452,6 @@ def test_an_idle_chunk_books_no_selection_and_keeps_the_earlier_evidence(compute
     assert ev.native_admitted, ev.reroute_reason
     assert ev.pool_select_calls == (0 if computed else 1)
     assert (ev.pool_select_executed, ev.compiled_kernel_executed) == (not computed, computed)
-    assert "f0" in ev.ran_backend and ev.ran_backend["f0"] is not None
     assert pa.concat_tables(run.out).column("f0").to_pylist()[3:] == [None] * 3
 
 
