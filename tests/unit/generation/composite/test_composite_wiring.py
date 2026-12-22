@@ -342,3 +342,14 @@ def test_a_lone_column_on_a_fixed_composite_is_refused() -> None:
     with pytest.raises(PlanCompileError) as exc:
         composite_wiring_consistent(config, reg)
     assert exc.value.code == "composite_wiring_inconsistent"
+
+
+def test_a_column_that_names_itself_in_coherent_with_is_refused() -> None:
+    """A self-reference would hide the head from the group, so it is a wiring error."""
+    config = _name_email_config()
+    config["tables"][0]["columns"][0]["coherent_with"] = ["first_name", "last_name", "email"]
+    reg = build_namespace_registry(config, _profile())
+    with pytest.raises(PlanCompileError) as exc:
+        composite_wiring_consistent(config, reg)
+    assert exc.value.code == "composite_wiring_inconsistent"
+    assert "own" in exc.value.message
