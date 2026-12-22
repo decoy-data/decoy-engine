@@ -75,7 +75,9 @@ class ColumnDecision:
         return self.backend == RUST_COMPANION
 
     def entry(self) -> dict[str, Any]:
-        calls_decide = self.strategy in (BUCKET_PERTURB, DATE_SHIFT, GROUP_KEY) and self.native
+        calls_decide = (
+            self.strategy in (BUCKET_PERTURB, DATE_SHIFT, GROUP_KEY, FAKER) and self.native
+        )
         ran = self.native_calls > 0 if calls_decide else self.rows > 0
         none_reason = (
             _NO_CALLS_REASON.get(self.strategy, _REASON_NO_ROWS) if self.rows else _REASON_NO_ROWS
@@ -93,7 +95,8 @@ class ColumnDecision:
         if reason is not None:
             entry["reason"] = reason
         if self.strategy in (FAKER, TEXT_REDACT, TEXT_MASK):
-            # The count tells an empty table (no call) from an all-null one (one call).
+            # The count is the completed kernel invocations: none for an empty table or a
+            # deterministic batch of nulls, two for a draw that needed a redraw.
             entry["native_calls"] = self.native_calls
         if self.counts_preserved:
             entry["preserved_rows"] = self.preserved_rows

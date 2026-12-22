@@ -1290,15 +1290,16 @@ def _recompute_expected(
     """The delivered column from the captured kernel call. The kernel sees the non-null rows
     only, so its indices are put back at the source's valid positions."""
     ref = reference_index_derivation()
-    picked = iter(
-        ref.derive_index_batch(
-            captured["values"],
-            mask_key=captured["mask_key"],  # type: ignore[arg-type]
-            namespace=captured["namespace"],  # type: ignore[arg-type]
-            pool_size=captured["pool_size"],  # type: ignore[arg-type]
-        ).to_pylist()
-    )
+    indices = ref.derive_index_batch(
+        captured["values"],
+        mask_key=captured["mask_key"],  # type: ignore[arg-type]
+        namespace=captured["namespace"],  # type: ignore[arg-type]
+        pool_size=captured["pool_size"],  # type: ignore[arg-type]
+    ).to_pylist()
     valid = source.column("FIRST").is_valid().to_pylist()
+    # One index per valid source row and no more: a trailing index would otherwise go unseen.
+    assert len(indices) == sum(valid)
+    picked = iter(indices)
     return [str(pool_values[next(picked)]) if ok else None for ok in valid]
 
 

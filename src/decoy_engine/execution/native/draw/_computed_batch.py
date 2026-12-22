@@ -59,11 +59,13 @@ def keyed_uuid_array(
     namespace: str,
     hash_kernel: KeyedDerivationKernel | None,
     native_threads: int | None,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """UUID strings from `values` keyed under the boxed `key` and the selection `namespace`.
 
     The key arrives in an `OpaqueBox` and is unpacked only inside the call that consumes it, so
-    no frame of this function holds the bytes. A null value stays null."""
+    no frame of this function holds the bytes. A null value stays null. `kernel_calls` takes one
+    1 for the batch call, as the index draws do."""
     if hash_kernel is None:
         digits = hash_array(values, seed=key.item(0), namespace=namespace, truncate=UUID_HEX_DIGITS)
     else:
@@ -74,6 +76,8 @@ def keyed_uuid_array(
             truncate=UUID_HEX_DIGITS,
             native_threads=native_threads,
         )
+    if kernel_calls is not None:
+        kernel_calls.append(1)
     return uuid_from_hex(digits)
 
 
@@ -86,8 +90,11 @@ def deterministic_computed_array(
     index_kernel: IndexDerivationKernel,
     hash_kernel: KeyedDerivationKernel | None,
     native_threads: int | None,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
-    """The exact-string computed values of one batch, each source value keyed under the boxed key."""
+    """The exact-string computed values of one batch, each source value keyed under the boxed key.
+
+    `kernel_calls` collects the completed kernel invocations (see `sample_faker_array`)."""
     namespace = computed_selection_namespace(column_namespace, spec.provider)
     if spec.family == FAMILY_UUID:
         return keyed_uuid_array(
@@ -96,6 +103,7 @@ def deterministic_computed_array(
             namespace=namespace,
             hash_kernel=hash_kernel,
             native_threads=native_threads,
+            kernel_calls=kernel_calls,
         )
     return sample_faker_array(
         values,
@@ -104,6 +112,7 @@ def deterministic_computed_array(
         mask_key=mask_key.item(0),
         index_kernel=index_kernel,
         native_threads=native_threads,
+        kernel_calls=kernel_calls,
     )
 
 
@@ -120,8 +129,11 @@ def computed_draw_array(
     index_kernel: IndexDerivationKernel,
     hash_kernel: KeyedDerivationKernel | None,
     native_threads: int | None,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """One batch's exact-string computed values, for every route that draws them natively.
+
+    `kernel_calls` collects the completed kernel invocations of the batch (none for an empty one).
 
     `keys` boxes `(mask_key, job_seed)`; each is unpacked only where it is consumed.
 
@@ -145,6 +157,7 @@ def computed_draw_array(
             index_kernel=index_kernel,
             hash_kernel=hash_kernel,
             native_threads=native_threads,
+            kernel_calls=kernel_calls,
         )
     if keys.item(1) is None:  # pragma: no cover - the chunked adapter always passes the job seed
         raise AssertionError("positional computed draw reached with job_seed=None.")
@@ -161,6 +174,7 @@ def computed_draw_array(
             gate_positions=gate_positions,
             site="mask.faker_computed_position",
             code=_POSITION_CODE,
+            kernel_calls=kernel_calls,
         )
     drawn = keyed_uuid_array(
         positional_key_array(
@@ -170,6 +184,7 @@ def computed_draw_array(
         namespace=selection_namespace,
         hash_kernel=hash_kernel,
         native_threads=native_threads,
+        kernel_calls=kernel_calls,
     )
     valid = pc.is_valid(values)  # type: ignore[attr-defined, unused-ignore]
     return pc.if_else(valid, drawn, pa.scalar(None, pa.string()))  # type: ignore[attr-defined, unused-ignore]
@@ -185,6 +200,7 @@ def computed_faker_step(
     gate_positions: np.ndarray[Any, Any] | None,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """`computed_draw_array` for a chunked faker column, with the key namespaces its params give.
 
@@ -204,4 +220,5 @@ def computed_faker_step(
         index_kernel=index_kernel,
         hash_kernel=drawn_from.hash_kernel,
         native_threads=native_threads,
+        kernel_calls=kernel_calls,
     )

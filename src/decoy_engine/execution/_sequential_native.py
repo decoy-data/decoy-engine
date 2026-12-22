@@ -426,7 +426,7 @@ class SeqNativeRun:
                 getattr(ctx, "gate_positions", None),
             )
         result = _OPS[FAKER].apply(bound, self._pinned_array(df[column], decision), call)
-        decision.native_calls += 1  # the helpers return no count; each makes one batch call
+        decision.native_calls += result.calls or 0  # counted at the draw boundary
         return result.values.to_pylist()
 
     def text_redact_column(

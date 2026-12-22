@@ -37,6 +37,7 @@ def sample_faker_array(
     mask_key: bytes | None,
     index_kernel: IndexDerivationKernel,
     native_threads: int | None,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """Select one batch's faker values from the already-built `pool` via the
     preflight-verified compiled index kernel (Task 2.3 Phase 3).
@@ -57,6 +58,10 @@ def sample_faker_array(
 
     No row receives its own source value: the slots come from `keyed_slots`, which redraws a
     self-pick under `OWN_SUFFIX` over the allowed slots. A batch with no valid row draws nothing.
+
+    `kernel_calls` is the one count of completed kernel invocations: each validated draw appends
+    a 1, so a null-only batch adds none and a batch with a redraw adds two. Every caller books
+    its `native_calls` and backend evidence from this list, never from a guess.
 
     One batch call derives every row's pool index; the gather is then a
     null-safe NumPy lookup into `pool.values`, never a per-row Python loop.
@@ -85,6 +90,8 @@ def sample_faker_array(
                     native_threads=native_threads,
                 )
                 checked = validated_index_array(raw, expected_len=len(pos), pool_size=size)
+                if kernel_calls is not None:
+                    kernel_calls.append(1)
                 return checked.astype(np.int64)
 
             slots[valid] = keyed_slots(nonnull, value_set_of(pool), draw=_draw)
@@ -107,6 +114,7 @@ def sample_faker_array_positional(
     missing_mask: pa.Array | None = None,
     gate_positions: np.ndarray[Any, Any] | None = None,
     code: str = reasons.runtime.FAKER_POSITION_OUT_OF_DOMAIN,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """Select one batch's non-deterministic REUSE faker values by global row position.
 
@@ -129,6 +137,8 @@ def sample_faker_array_positional(
 
     `code` is the registered runtime code raised for a row number outside the unsigned
     64-bit domain; a computed draw passes its own, as `positional_pool_indices` does.
+
+    `kernel_calls` takes one 1 for the completed kernel invocation, as in `sample_faker_array`.
     """
     try:
         if job_seed is None:  # pragma: no cover - the chunked adapter always passes the job seed
@@ -153,6 +163,8 @@ def sample_faker_array_positional(
                 code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
                 message="the positional kernel returned null indices for non-null positions",
             )
+        if kernel_calls is not None:
+            kernel_calls.append(1)
         if missing_mask is None:
             valid = col.is_valid().to_numpy(zero_copy_only=False)
         else:

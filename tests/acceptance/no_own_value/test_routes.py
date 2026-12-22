@@ -20,7 +20,10 @@ import pytest
 from decoy_engine import reasons, run_pipeline
 from decoy_engine.errors import DecoyError
 from decoy_engine.execution.native._index_ext import reference_index_derivation
-from decoy_engine.execution.native.draw._faker_array import sample_faker_array
+from decoy_engine.execution.native.draw._faker_array import (
+    sample_faker_array,
+    sample_faker_array_positional,
+)
 from decoy_engine.generation.pool import GenerationError, computed_draw_spec
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX, SlotSet
 from tests.acceptance.no_own_value._cases import (
@@ -145,6 +148,76 @@ def test_n7_a_batch_with_no_valid_row_draws_nothing_and_refuses_nothing() -> Non
     got = _run([None, None], real_pool(["only"]), CANDIDATE_KEYS[0], kernel)
     assert got == [None, None]
     assert kernel.calls == []
+
+
+# -- kernel invocation count (one source for every caller's native_calls and evidence) -------
+
+
+def test_the_count_is_zero_for_a_deterministic_batch_of_nulls() -> None:
+    kernel, calls = _Kernel(), []
+    sample_faker_array(
+        pa.array([None, None, None], type=pa.string()),
+        pool=real_pool(POOL),
+        namespace=NS,
+        mask_key=CANDIDATE_KEYS[0],
+        index_kernel=kernel,  # type: ignore[arg-type]
+        native_threads=None,
+        kernel_calls=calls,
+    )
+    assert calls == [] and kernel.calls == []
+
+
+def test_the_count_is_one_for_a_positional_batch_of_nulls() -> None:
+    class _Positional:
+        seen = 0
+
+        def derive_position_index_batch(self, positions: Any, **_kw: Any) -> pa.Array:
+            self.seen += 1
+            return pa.array([0] * len(positions), type=pa.uint64())
+
+    kernel, calls = _Positional(), []
+    out = sample_faker_array_positional(
+        pa.array([None, None, None], type=pa.string()),
+        pool=real_pool(POOL),
+        row_offset=0,
+        job_seed=b"\x01" * 8,
+        namespace=NS,
+        index_kernel=kernel,  # type: ignore[arg-type]
+        native_threads=None,
+        site="mask.faker_nondeterministic",
+        kernel_calls=calls,
+    )
+    assert out.to_pylist() == [None, None, None]
+    assert calls == [1] and kernel.seen == 1
+
+
+def test_the_count_is_two_for_a_pinned_self_pick() -> None:
+    kernel, calls = _Kernel(), []
+    sample_faker_array(
+        pa.array(["c", "a"], type=pa.string()),
+        pool=real_pool(POOL),
+        namespace=NS,
+        mask_key=_self_pick_key(),
+        index_kernel=kernel,  # type: ignore[arg-type]
+        native_threads=None,
+        kernel_calls=calls,
+    )
+    assert calls == [1, 1] and len(kernel.calls) == 2
+
+
+def test_a_faulted_draw_is_not_counted_as_completed() -> None:
+    kernel, calls = _Kernel(lambda n, size: [0] * n), []
+    with pytest.raises(GenerationError):
+        sample_faker_array(
+            pa.array(["c", "a"], type=pa.string()),
+            pool=real_pool(POOL),
+            namespace=NS,
+            mask_key=_self_pick_key(),
+            index_kernel=kernel,  # type: ignore[arg-type]
+            native_threads=None,
+            kernel_calls=calls,
+        )
+    assert calls == [1] and len(kernel.calls) == 2
 
 
 # -- redraw faults ----------------------------------------------------------------------------
@@ -358,6 +431,44 @@ def test_n12_the_native_chunked_forced_swap_is_refused_without_a_value() -> None
     text = f"{caught.value} {getattr(caught.value, 'code', '')}"
     assert reasons.runtime.OWN_VALUE_FORCED_SWAP in text
     assert "'Y'" not in text and '"Y"' not in text
+
+
+def _chunk_table(values: list[str | None]) -> pa.Table:
+    return pa.table({"f0": pa.array(values, pa.string())})
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("computed", [False, True], ids=["pooled", "computed_choice"])
+def test_an_idle_chunk_books_no_selection_and_keeps_the_earlier_evidence(computed: bool) -> None:
+    if computed:
+        column = _column(0, CHOICE, {"elements": ELEMENTS})
+        words = ["x", "y", "z"]
+    else:
+        column = _column(0, "person_first_name", None)
+        column["pool_size"] = 6
+        words = ["src_0", "src_1", "src_2"]
+    run = run_one(make_config([column]), [_chunk_table(words), _chunk_table([None] * 3)])
+    ev = run.ev[0]
+    assert ev.native_admitted, ev.reroute_reason
+    assert ev.pool_select_calls == (0 if computed else 1)
+    assert (ev.pool_select_executed, ev.compiled_kernel_executed) == (not computed, computed)
+    assert "f0" in ev.ran_backend and ev.ran_backend["f0"] is not None
+    assert pa.concat_tables(run.out).column("f0").to_pylist()[3:] == [None] * 3
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("computed", [False, True], ids=["pooled", "computed_choice"])
+def test_a_table_of_nulls_runs_no_kernel_and_claims_none(computed: bool) -> None:
+    if computed:
+        column = _column(0, CHOICE, {"elements": ELEMENTS})
+    else:
+        column = _column(0, "person_first_name", None)
+        column["pool_size"] = 6
+    run = run_one(make_config([column]), [_chunk_table([None] * 4), _chunk_table([None] * 2)])
+    ev = run.ev[0]
+    assert (ev.pool_select_calls, ev.pool_select_executed) == (0, False)
+    assert ev.compiled_kernel_executed is False
+    assert "f0" not in ev.ran_backend
 
 
 @NEEDS_COMPANION

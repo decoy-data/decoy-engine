@@ -299,17 +299,17 @@ def native_faker_array(
     There is no fallback: a kernel fault propagates and aborts the run, so a
     column never ends up half native and half something else. An empty slice is
     answered here as an empty string array without a kernel call and adds nothing
-    to the column's call count; an all-null slice still goes through the kernel so
-    its string typing and null restoration match the oracle exactly.
+    to the column's call count. A slice of nulls draws nothing either and returns nulls typed
+    as the oracle does; a slice that needed a redraw adds two calls.
     """
     try:
         n = len(values)
         if n == 0:
             return pa.array([], type=pa.string())
+        calls: list[int] = []
         spec = native.decision.spec
         if spec is not None:
-            native.decision.select_calls += 1
-            return deterministic_computed_array(
+            drawn = deterministic_computed_array(
                 values,
                 spec,
                 column_namespace=namespace,
@@ -317,22 +317,27 @@ def native_faker_array(
                 index_kernel=native.bound.kernel,
                 hash_kernel=native.bound.hash_kernel,
                 native_threads=native.bound.native_threads,
+                kernel_calls=calls,
             )
+            native.decision.select_calls += len(calls)
+            return drawn
         pool = native.decision.pool
         if pool is None:  # pragma: no cover - a native decision always carries its pool
             raise ExecutionError(
                 code=reasons.runtime.OUT_OF_CORE_FAKER_UNPREPARED,
                 message="a native faker column reached the kernel without a prepared pool.",
             )
-        native.decision.select_calls += 1
-        return sample_faker_array(
+        selected = sample_faker_array(
             values,
             pool=pool,
             namespace=namespace,
             mask_key=mask_key,
             index_kernel=native.bound.kernel,
             native_threads=native.bound.native_threads,
+            kernel_calls=calls,
         )
+        native.decision.select_calls += len(calls)
+        return selected
     except BaseException:
         del mask_key
         raise
