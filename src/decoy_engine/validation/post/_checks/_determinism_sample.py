@@ -25,16 +25,21 @@ from __future__ import annotations
 import pyarrow as pa
 
 from decoy_engine._execution_error import source_column_unrepresentable
-from decoy_engine.generation.composite import frame_members
+from decoy_engine.generation.composite import frame_members, kept_roles
 from decoy_engine.internal.pandas_compat import arrow_to_series, exact_int_types_mapper
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome
 
 _NAME = "determinism_sample"
 
 
-def _audited_group(col_name: str, coherent_with: tuple[str, ...]) -> tuple[str, ...]:
-    """The columns that are keyed together: the group of a composite member, else the column."""
-    return tuple(sorted({col_name, *coherent_with}))
+def _audited_group(
+    col_name: str, coherent_with: tuple[str, ...], kept: tuple[str, ...] = ()
+) -> tuple[str, ...]:
+    """The columns that are keyed together: the group of a composite member, else the column.
+
+    A role the group keeps is part of the draw's key, so the same masked pair under two kept
+    values is two source tuples."""
+    return tuple(sorted({col_name, *coherent_with, *kept}))
 
 
 def _frames(
@@ -63,7 +68,7 @@ def run_determinism_sample(ctx: ScanContext) -> ScanOutcome:
         for col_name, seed in table_seed.per_column:
             if not seed.deterministic:
                 continue
-            group = _audited_group(col_name, seed.coherent_with)
+            group = _audited_group(col_name, seed.coherent_with, kept_roles(seed.provider_config))
             if group in audited:
                 continue
             audited.add(group)

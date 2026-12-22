@@ -19,6 +19,7 @@ from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
 from decoy_engine.contracts.bucketize_width import resolve_bucketize_width
+from decoy_engine.contracts.declared_dtype import STRING_FAMILY_PREFIXES
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._types import DeclaredCastingPlan, PlanDeclaredColumn, freeze_json
@@ -29,7 +30,7 @@ _DTYPE_FAMILY = {
     "decimal": ("decimal",),
     "currency": ("decimal",),
     "date": ("date",),
-    "string": ("string", "str", "object", "utf8", "large_string"),
+    "string": STRING_FAMILY_PREFIXES,
 }
 # Strategies whose output type is proven for a declared column. Anything else is "unproven" and
 # is rejected for a non-string logical type, so a typed formatter never re-parses a guess.

@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
 from decoy_engine.generation.composite._factory import COMPOSITES
+from decoy_engine.generation.composite._locality import kept_roles
 from decoy_engine.plan._errors import PlanCompileError
 
 if TYPE_CHECKING:
@@ -118,7 +119,10 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
                     ),
                 )
             if provider in _COMPOSITE_OUTPUT_COLUMNS:
-                expected = _COMPOSITE_OUTPUT_COLUMNS[provider]
+                # A kept role is a column of the table the group reads and never writes, so the
+                # masked group is the provider's outputs less the roles it keeps.
+                kept = kept_roles(col_entry.get("provider_config") or {})
+                expected = tuple(c for c in _COMPOSITE_OUTPUT_COLUMNS[provider] if c not in kept)
                 if expected != group:
                     raise PlanCompileError(
                         code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,

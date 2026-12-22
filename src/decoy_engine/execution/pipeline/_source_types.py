@@ -278,6 +278,7 @@ def table_from_pandas_keeping_source_types(
     legacy_columns: Collection[str] = (),
     vacated_columns: Collection[str] = (),
     vacated_nodes: Iterable[Any] = (),
+    kept_columns: Collection[str] = (),
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -313,7 +314,11 @@ def table_from_pandas_keeping_source_types(
     null a vacated column converts to keeps its type where `keep_types` restores it (a date
     column) or where its node's handler declares an output type (`vacated_nodes`, repaired only
     when every cell is missing, by `repair_all_missing_types`); every other all-missing column
-    stays null, as it always did."""
+    stays null, as it always did.
+
+    `kept_columns` are the roles an address group keeps (`kept_columns_of`). Each is delivered as
+    the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
+    carried text and never touches them."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
     if vacated_columns:
@@ -429,7 +434,7 @@ def table_from_pandas_keeping_source_types(
                 column, field = given[name].array, given[name].field
             else:
                 column, field = source.column(name), source.schema.field(name)
-            if is_text(field.type):
+            if is_text(field.type) and name not in kept_columns:
                 # O3: text leaves as `string` while it fits 32-bit offsets.
                 column = TextWidthState().observe_column(column)
                 field = field.with_type(column.type)
@@ -456,4 +461,17 @@ def table_from_pandas_keeping_source_types(
     return pa.Table.from_arrays(columns, schema=schema)
 
 
-__all__ = ["empty_frame_for", "table_from_pandas_keeping_source_types"]
+def kept_columns_of(plan: Any, table: str) -> frozenset[str]:
+    """The columns of `table` that an address group keeps, from the compiled column seeds."""
+    from decoy_engine.generation.composite import kept_roles
+
+    return frozenset(
+        role
+        for name, seeds in plan.seed_envelope.per_table
+        if name == table
+        for _column, seed in seeds.per_column
+        for role in kept_roles(seed.provider_config)
+    )
+
+
+__all__ = ["empty_frame_for", "kept_columns_of", "table_from_pandas_keeping_source_types"]

@@ -1,0 +1,200 @@
+"""Plan check: an address group that keeps a column (GEO-KEEP rules K1 to K6).
+
+`keep: [state]` on the masked members of a `composite_city_state_zip` or `composite_address`
+group leaves that column as the source has it. The kept column is an ordinary `passthrough`
+column of the same table that the group reads and never writes. This check refuses a group that
+could not honor that, from the config alone: it reads no source, no schema and no profile, so
+`decoy validate`, `compile_plan` and `run_pipeline` refuse the same config the same way before
+any data is touched.
+
+Every refusal has the code `composite_keep_invalid`. Its text is the registry summary. Its `path`
+names the table, the column and the violated rule (`tables.t.columns.city.dtype`), and never a
+value. The one reader of the `keep` key is in `generation.composite._locality`.
+
+K1 the provider can keep a role. K2 the list is distinct role names. K3 each kept column is a
+plain `passthrough` column nothing else writes, and every member of the group has an admitted
+text declaration. K4 the masked group and the kept roles are the provider's output columns. K5
+every masked member carries the same list. K6 no one-to-one mode.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from decoy_engine import reasons
+from decoy_engine._arrow_types import is_text
+from decoy_engine.contracts.declared_casting import CONTRACT_FIELDS
+from decoy_engine.contracts.declared_dtype import declared_arrow_type
+from decoy_engine.generation.composite import COMPOSITES, keep_declaration, kept_roles
+from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import (
+    ChildKey,
+    TableWrites,
+    config_child_keys,
+    may_write,
+    written_columns_by_table,
+)
+
+__all__ = ["check_composite_keep"]
+
+# The one-to-one cardinality modes a keep group does not support (K6).
+_ONE_TO_ONE_MODES = frozenset({"unique", "match_source_cardinality"})
+# A specific contract field is named before the general ones, since a sentinel or an output
+# formatter usually needs a parse contract beside it and the refusal should name the directive.
+_DIRECTIVE_FIRST = ("sentinel_to_null", "output_format")
+_CONTRACT_ORDER = (
+    *_DIRECTIVE_FIRST,
+    *(f for f in CONTRACT_FIELDS if f not in _DIRECTIVE_FIRST),
+)
+
+
+def _refuse(table: str, column: str, rule: str) -> PlanCompileError:
+    return PlanCompileError(
+        code=reasons.plan.COMPOSITE_KEEP_INVALID, path=f"tables.{table}.columns.{column}.{rule}"
+    )
+
+
+def _entries(table: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {
+        c["name"]: c
+        for c in table.get("columns") or []
+        if isinstance(c, Mapping) and isinstance(c.get("name"), str)
+    }
+
+
+def _provider_config(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    config = entry.get("provider_config")
+    return config if isinstance(config, Mapping) else {}
+
+
+def _declares_keep(entry: Mapping[str, Any]) -> bool:
+    return keep_declaration(_provider_config(entry))[0]
+
+
+def _coherent(entry: Mapping[str, Any]) -> list[str]:
+    value = entry.get("coherent_with")
+    return [c for c in value if isinstance(c, str)] if isinstance(value, (list, tuple)) else []
+
+
+def _groups(entries: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, ...], list[str]]:
+    """The composite groups of a table by their sorted masked members, each with its member names.
+
+    Only a column whose provider is a known composite takes part. A column that names `keep`
+    forms a group on its own when it has no `coherent_with`, so K4 can refuse it."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for name, entry in entries.items():
+        if entry.get("provider") not in COMPOSITES:
+            continue
+        group = tuple(sorted({name, *_coherent(entry)}))
+        if len(group) == 1 and not _declares_keep(entry):
+            continue
+        members = groups.setdefault(group, [])
+        if name not in members:
+            members.append(name)
+    return groups
+
+
+def _keep_list(table: str, column: str, value: object, allowed: tuple[str, ...]) -> list[str]:
+    """K2: a list of distinct role names the provider can keep."""
+    if (
+        not isinstance(value, (list, tuple))
+        or not value
+        or not all(isinstance(v, str) for v in value)
+        or len(set(value)) != len(value)
+        or not set(value) <= set(allowed)
+    ):
+        raise _refuse(table, column, "provider_config.keep")
+    return list(value)
+
+
+def _check_member(table: str, column: str, entry: Mapping[str, Any]) -> None:
+    """K3 admission of one member: an exact text declaration and no parsing or output contract."""
+    dtype = entry.get("dtype")
+    declared = declared_arrow_type(dtype) if isinstance(dtype, str) else None
+    if declared is None or not is_text(declared):
+        raise _refuse(table, column, "dtype")
+    for field in _CONTRACT_ORDER:
+        if entry.get(field) is not None:
+            raise _refuse(table, column, field)
+
+
+def _check_group(
+    table: str,
+    entries: Mapping[str, Mapping[str, Any]],
+    group: tuple[str, ...],
+    members: list[str],
+    writes: Mapping[str, TableWrites],
+    edges: tuple[ChildKey, ...] | None,
+) -> None:
+    head = members[0]
+    first = next(m for m in members if _declares_keep(entries[m]))
+    descriptor = COMPOSITES[entries[head]["provider"]]
+    # K1 and K2.
+    if not descriptor.keep_roles:
+        raise _refuse(table, first, "provider_config.keep")
+    value = keep_declaration(_provider_config(entries[first]))[1]
+    kept = tuple(_keep_list(table, first, value, descriptor.keep_roles))
+    # K4: the masked group and the kept roles are the provider's output columns, and a kept
+    # role is never also a masked member.
+    if set(kept) & set(group) or tuple(sorted({*group, *kept})) != descriptor.output_columns:
+        raise _refuse(table, head, "coherent_with")
+    # K5: every masked member of the group carries the same list.
+    for member in group:
+        entry = entries.get(member)
+        if entry is not None and (
+            not _declares_keep(entry) or kept_roles(_provider_config(entry)) != kept
+        ):
+            raise _refuse(table, member, "provider_config.keep")
+    # K6: ordinary reuse only.
+    for member in group:
+        if entries[member].get("cardinality_mode") in _ONE_TO_ONE_MODES:
+            raise _refuse(table, member, "cardinality_mode")
+    # K3: each kept column is a plain passthrough column nothing else writes.
+    for name in kept:
+        entry = entries.get(name)
+        if entry is None or entry.get("strategy") != "passthrough":
+            raise _refuse(table, name if entry is not None else head, "strategy")
+        if entry.get("when") is not None:
+            raise _refuse(table, name, "when")
+        if edges is None or may_write(writes, table, name):
+            raise _refuse(table, name, "strategy")
+    # K3: every member, in role order, has an admitted declaration.
+    for role in descriptor.output_columns:
+        _check_member(table, role, entries[role])
+    # K3: a masked member is never the child of a relationship.
+    for edge in edges or ():
+        if edge.child_table == table:
+            for member in sorted(set(group) & set(edge.child_columns)):
+                raise _refuse(table, member, "relationships")
+
+
+def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> None:
+    """Refuse the first group of the config that keeps a column in a way K1 to K6 do not allow.
+
+    Config-only: nothing here reads a source. `registry` is the provider registry the run builds
+    its work list with (the default registry when none is given); it decides which entries are
+    composites for the writer query. A config with no `keep` is not read past the group scan."""
+    tables = config.get("tables")
+    if not isinstance(tables, list):
+        return
+    pending: list[tuple[str, Mapping[str, Mapping[str, Any]], tuple[str, ...], list[str]]] = []
+    for table in tables:
+        if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
+            continue
+        entries = _entries(table)
+        for group, members in _groups(entries).items():
+            if any(_declares_keep(entries[m]) for m in members):
+                pending.append((table["name"], entries, group, members))
+    if not pending:
+        return
+    if registry is None:
+        from decoy_engine.providers_v2 import get_default_registry
+
+        registry = get_default_registry()
+    edges = config_child_keys(config)
+    writes = written_columns_by_table(
+        config, schemas={}, edges=edges if edges is not None else (), registry=registry
+    )
+    for table, entries, group, members in pending:
+        _check_group(table, entries, group, members, writes, edges)

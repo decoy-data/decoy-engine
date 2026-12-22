@@ -105,6 +105,7 @@ from decoy_engine.plan._types import (
 )
 from decoy_engine.plan.checks import (
     DEFERRED,
+    check_composite_keep,
     check_generate_columns,
     check_nested_columns,
     check_pool_routing,
@@ -188,6 +189,7 @@ def compile_plan(
         check_orphan_fk_policy_completeness,
     )
 
+    check_composite_keep(config)  # GEO-KEEP K1-K6: config-only, before any other check
     refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
     namespace_registry = build_namespace_registry(config, profile)
@@ -520,6 +522,7 @@ def run_config_only_checks(
         deterministic_namespace_completeness,
     )
 
+    check_composite_keep(config)  # GEO-KEEP K1-K6, first so no other check masks it
     check_unknown_provider(config)
     check_when_with_coherent_with(config)
     check_when_grammar(config)

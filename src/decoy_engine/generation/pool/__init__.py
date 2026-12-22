@@ -80,6 +80,7 @@ from decoy_engine.generation.pool._events import (
 from decoy_engine.generation.pool._identity import effective_pool_size
 from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
 from decoy_engine.generation.pool._own_value import (
+    SlotSet,
     keyed_slots,
     nth_allowed_slot,
     own_value_ready,
@@ -134,6 +135,7 @@ __all__ = [
     "PoolSampler",
     "QualityWarning",
     "SelectableValues",
+    "SlotSet",
     "ValuePool",
     "canonicalize_date_days",
     "cast_choice",

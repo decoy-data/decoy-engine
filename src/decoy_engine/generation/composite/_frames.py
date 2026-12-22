@@ -10,14 +10,14 @@ frame is a null row.
 from __future__ import annotations
 
 import struct
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pandas as pd
 
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 
-__all__ = ["frame_members", "row_frames"]
+__all__ = ["frame_members", "member_inputs_complete", "row_frames"]
 
 _ABSENT = b"\x00"
 _PRESENT = b"\x01"
@@ -53,3 +53,23 @@ def row_frames(
     is_null = source.isna().to_numpy()
     values = source.tolist()
     return [None if null else faker_key_bytes(v) for v, null in zip(values, is_null, strict=True)]
+
+
+def member_inputs_complete(
+    frames: Sequence[bytes | None] | None,
+    member_sources: Mapping[str, pd.Series] | None,
+    roles: Sequence[str],
+    count: int,
+) -> bool:
+    """Whether a framed call carries its typed member inputs: every role, one value per row.
+
+    A keyed draw that excludes the row's own city, zip or street reads the typed source of each
+    role, not the opaque frame bytes. A call with `frames` and no such inputs cannot draw; a call
+    with `source` (one scalar column) has no frames and is not asked."""
+    if frames is None:
+        return True
+    return (
+        member_sources is not None
+        and all(role in member_sources for role in roles)
+        and all(len(member_sources[role]) == count for role in roles)
+    )

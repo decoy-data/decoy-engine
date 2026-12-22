@@ -27,7 +27,7 @@ requested the bundle is byte-identical to the four-slot bundle.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -276,6 +276,8 @@ class CompositePerson:
         source: pd.Series | None = None,
         deterministic: bool = False,
         frames: Sequence[bytes | None] | None = None,
+        member_sources: Mapping[str, pd.Series]
+        | None = None,  # read by the address generators only
     ) -> dict[str, pd.Series]:
         if not deterministic:
             self._refuse_optional_without_source()

@@ -1,0 +1,184 @@
+"""GEO-KEEP G2 acceptance: delivery of a kept state, the draw's scope and its determinism."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pyarrow as pa
+import pytest
+
+from decoy_engine.generation.composite import locality
+from decoy_engine.keyprovider import SecretKeyProvider
+from tests.acceptance.geo_keep._delivery import (
+    TABLE,
+    deliver,
+    group_columns,
+    rows,
+    source_table,
+    warning_counts,
+)
+
+TX = ("Houston", "TX", "77001")
+
+
+def _houston(n: int = 40, state: str = "TX") -> pa.Table:
+    return source_table(["Houston"] * n, [state] * n, ["77001"] * n)
+
+
+@pytest.mark.parametrize("route", ["whole", "sequential"])
+@pytest.mark.parametrize("text", [pa.string(), pa.large_string()])
+def test_k1_kept_state_is_delivered_with_its_value_and_type(
+    tmp_path: Path, route: str, text: pa.DataType
+) -> None:
+    states = ["TX", "tx", "Texas ", "Tex", "N/A", "", None]
+    n = len(states)
+    table = source_table(["Houston"] * n, states, ["77001"] * n, text=text)
+    result = deliver(group_columns(), table, tmp_path, route=route)
+    out = result.outputs[TABLE]
+    assert out.schema.field("state").type == text
+    assert out.column("state").to_pylist() == states
+    # An ordinary passthrough of the same width still narrows to `string`.
+    plain = [{"name": "note", "dtype": "string", "strategy": "passthrough"}]
+    noted = table.append_column("note", pa.array(["x"] * n, type=text))
+    out = deliver(group_columns() + plain, noted, tmp_path / "plain", route=route).outputs[TABLE]
+    assert out.schema.field("note").type == pa.string()
+    assert out.schema.field("state").type == text
+
+
+def test_k2_known_state_gives_a_row_of_that_state(tmp_path: Path) -> None:
+    loc = locality()
+    codes = sorted(loc.state_runs)
+    assert len(codes) == 51
+    table = source_table(["Zzzz"] * 51, codes, ["00000"] * 51)
+    out = rows(deliver(group_columns(), table, tmp_path))
+    for row in out:
+        assert (row["city"], row["state"], row["zip"]) in loc.triple_set
+
+
+def test_k3_same_tuple_same_output_and_the_kept_spelling_keys_the_draw(tmp_path: Path) -> None:
+    a = rows(deliver(group_columns(), _houston(40), tmp_path / "a"))
+    shuffled = source_table(["Houston", "Dallas"] * 20, ["TX"] * 40, ["77001", "75201"] * 20)
+    b = rows(deliver(group_columns(), shuffled, tmp_path / "b"))
+    by_source = {}
+    for src, out in zip(
+        zip(shuffled.column("city").to_pylist(), shuffled.column("zip").to_pylist(), strict=True),
+        b,
+        strict=True,
+    ):
+        by_source.setdefault(src, set()).add((out["city"], out["zip"]))
+    assert all(len(v) == 1 for v in by_source.values())
+    assert len({(r["city"], r["zip"]) for r in a}) == 1
+    tx = rows(deliver(group_columns(), _houston(1, "TX"), tmp_path / "c"))[0]
+    texas = rows(deliver(group_columns(), _houston(1, "Texas"), tmp_path / "d"))[0]
+    assert (tx["city"], tx["zip"]) != (texas["city"], texas["zip"])
+    for r in (tx, texas):
+        assert (r["city"], "TX", r["zip"]) in locality().triple_set
+
+
+def test_k3_sequential_route_matches_whole_frame(tmp_path: Path) -> None:
+    table = source_table(
+        ["Houston", "Dallas", "Austin"] * 6,
+        ["TX", "tx", "Texas"] * 6,
+        ["77001", "75201", "78701"] * 6,
+    )
+    whole = rows(deliver(group_columns(), table, tmp_path / "w"))
+    seq = rows(deliver(group_columns(), table, tmp_path / "s", route="sequential"))
+    assert [(r["city"], r["zip"]) for r in whole] == [(r["city"], r["zip"]) for r in seq]
+
+
+def test_k3_rotated_mask_key_changes_the_output(tmp_path: Path) -> None:
+    other = SecretKeyProvider(b"another-throwaway-secret-0123456789", key_version="v2")
+    table = source_table(["Houston"] * 12, ["TX"] * 12, [f"770{i:02d}" for i in range(12)])
+    a = rows(deliver(group_columns(), table, tmp_path / "a"))
+    b = rows(deliver(group_columns(), table, tmp_path / "b", key_provider=other))
+    assert [(r["city"], r["zip"]) for r in a] != [(r["city"], r["zip"]) for r in b]
+
+
+def test_k4_output_leaves_the_source_city_and_zip(tmp_path: Path) -> None:
+    out = rows(deliver(group_columns(), _houston(200), tmp_path))
+    assert all(r["city"] != "Houston" and r["zip"] != "77001" for r in out)
+    assert all(r["state"] == "TX" for r in out)
+
+
+def test_k5_unknown_state_draws_from_the_whole_table_and_is_counted(tmp_path: Path) -> None:
+    states = ["Tex", "N/A", "AE", None] * 5
+    n = len(states)
+    table = source_table(["Houston"] * n, states, ["77001"] * n)
+    result = deliver(group_columns(), table, tmp_path)
+    for r in rows(result):
+        assert (r["city"], r["zip"]) in locality().city_zip_set
+        assert r["city"] != "Houston" and r["zip"] != "77001"
+    assert warning_counts(result)["locality_keep_unknown_value"] == n
+    for w in result.warnings:
+        assert all(isinstance(v, (str, int)) for v in w.detail.values())
+
+
+def test_k6_null_members_stay_null(tmp_path: Path) -> None:
+    table = source_table([None, None, "Houston"], ["TX", None, "TX"], ["77001", None, None])
+    out = rows(deliver(group_columns(), table, tmp_path))
+    assert out[0]["city"] is None
+    assert out[0]["zip"] not in (None, "77001")
+    assert out[1]["city"] is None and out[1]["zip"] is None
+    assert out[2]["zip"] is None and out[2]["city"] is not None
+
+
+def test_k12_dc_candidates_are_counted(tmp_path: Path) -> None:
+    dc = [z for c, s, z in locality().triples if s == "DC"]
+    table = source_table(["Washington"] * 7, ["DC"] * 7, dc[:7])
+    result = deliver(group_columns(), table, tmp_path)
+    assert warning_counts(result)["locality_small_candidate_set"] == 7
+    out = rows(deliver(group_columns(), _houston(), tmp_path / "tx"))
+    assert out and "locality_small_candidate_set" not in warning_counts(
+        deliver(group_columns(), _houston(), tmp_path / "tx2")
+    )
+
+
+def test_t9_full_mask_never_returns_the_source_state(tmp_path: Path) -> None:
+    n = 400
+    loc = locality()
+    tx = [t for t in loc.triples if t[1] == "TX"][:n]
+    table = source_table([t[0] for t in tx], [t[1] for t in tx], [t[2] for t in tx])
+    out = rows(deliver(group_columns(keep=False), table, tmp_path))
+    assert all(r["state"] != "TX" for r in out)
+    assert all((r["city"], r["state"], r["zip"]) in loc.triple_set for r in out)
+
+
+def test_k11_address_street_never_repeats_the_source_street(tmp_path: Path) -> None:
+    n = 60
+    table = source_table(["Houston"] * n, ["TX"] * n, ["77001"] * n, streets=["1 Main St"] * n)
+    result = deliver(group_columns("composite_address"), table, tmp_path)
+    out = rows(result)
+    assert all(r["street_address"] not in (None, "1 Main St") for r in out)
+    assert all(r["city"] != "Houston" and r["state"] == "TX" for r in out)
+
+
+def _bindings(columns: list[dict[str, object]], tmp: Path, table: str = "t") -> dict[object, str]:
+    from decoy_engine.config import PipelineConfig
+    from decoy_engine.relationships import composite_bindings
+    from tests.acceptance.geo_keep._delivery import raw_config
+
+    raw = raw_config(columns, tmp)  # type: ignore[arg-type]
+    raw["tables"][0]["name"] = table
+    config = PipelineConfig.model_validate(raw).model_dump()
+    bound, _ = composite_bindings(config)
+    return {group: ns for (_t, group), ns in bound.items()}
+
+
+def test_k9_keep_and_full_groups_have_different_namespaces(tmp_path: Path) -> None:
+    keep = _bindings(group_columns(), tmp_path)
+    full = _bindings(group_columns(keep=False), tmp_path)
+    assert set(keep.values()).isdisjoint(full.values())
+
+
+def test_k9_two_keep_groups_in_two_tables_share_a_namespace(tmp_path: Path) -> None:
+    a = _bindings(group_columns(), tmp_path, "a")
+    b = _bindings(group_columns(), tmp_path, "b")
+    assert a == b
+
+
+def test_k5_only_null_and_unknown_states_are_counted(tmp_path: Path) -> None:
+    states = ["TX", "Tex", "TX", None, "Texas", "N/A"]
+    n = len(states)
+    table = source_table(["Houston"] * n, states, ["77001"] * n)
+    counts = warning_counts(deliver(group_columns(), table, tmp_path))
+    assert counts["locality_keep_unknown_value"] == 3

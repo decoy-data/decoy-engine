@@ -80,6 +80,20 @@ def kept_roles(provider_config: Mapping[str, Any] | Iterable[tuple[str, Any]]) -
     return ()
 
 
+def keep_declaration(
+    provider_config: Mapping[str, Any] | Iterable[tuple[str, Any]],
+) -> tuple[bool, Any]:
+    """Whether a column's `provider_config` names `keep`, and the value as written.
+
+    The plan rules need the raw value to tell a malformed list from an absent one, and they must
+    not spell the key themselves: this and `kept_roles` are the only readers."""
+    items = provider_config.items() if isinstance(provider_config, Mapping) else provider_config
+    for key, value in items:
+        if key == KEEP_KEY:
+            return True, value
+    return False, None
+
+
 @dataclass(frozen=True)
 class Scope:
     """A half-open run of table rows a draw is made from."""
@@ -171,6 +185,17 @@ class Locality:
     def candidates(self, scope: Scope, block: np.ndarray) -> Candidates:
         return Candidates(scope, block)
 
+    def row_candidates(
+        self, *, keep: bool, state: object, city: object, zip_code: object
+    ) -> Candidates:
+        """The rows one source row may draw from: the one scope, block and candidate path.
+
+        With `keep` the scope is the kept state's run (the whole table for a null or unknown
+        state); on a full mask it is the whole table and the source state's run is blocked."""
+        scope = self.scope(state) if keep else self.scope()
+        block = self.block(scope, state=state, city=city, zip_code=zip_code, keep=keep)
+        return self.candidates(scope, block)
+
     def is_table_row(
         self, city: object, state: object, zip_code: object, *, keep: bool = False
     ) -> bool:
@@ -229,3 +254,30 @@ def locality() -> Locality:
         zip(table.column("city"), table.repeated_column("state"), table.column("zip"), strict=True)
     )
     return build_locality(triples, state_aliases(table.distinct_rows("state", "state_name")))
+
+
+def keep_warning_counts(
+    member_sources: Mapping[str, pd.Series], kept: Sequence[str], rows: Sequence[bool]
+) -> tuple[int, int]:
+    """Counts for the two keep warnings over the rows that get a draw (`rows[i]` is True).
+
+    First: rows whose kept state is null or unknown while a masked member is present. Second:
+    rows with fewer than `LOCALITY_FLOOR` candidates. Both are counts of rows, never a value.
+    Only a group that keeps `state` has either. The scope and block come from `row_candidates`,
+    the same call the draw makes, so a count cannot disagree with what was drawn."""
+    if "state" not in kept:
+        return 0, 0
+    loc = locality()
+    states = member_sources["state"].tolist()
+    cities = member_sources["city"].tolist()
+    zips = member_sources["zip"].tolist()
+    masked = [member_sources[c].isna().to_numpy() for c in member_sources if c not in kept]
+    unknown = small = 0
+    for i, drawn in enumerate(rows):
+        if not drawn:
+            continue
+        if state_code(states[i], loc.state_aliases) is None and not all(m[i] for m in masked):
+            unknown += 1
+        cands = loc.row_candidates(keep=True, state=states[i], city=cities[i], zip_code=zips[i])
+        small += cands.size < LOCALITY_FLOOR
+    return unknown, small

@@ -36,7 +36,7 @@ from decoy_engine._nested_json import nested_children
 from decoy_engine.contracts.strategy_requirements import SIBLING_REFERENCE_KEYS
 from decoy_engine.errors import ValidationError
 from decoy_engine.expressions import parse_when, when_column_refs
-from decoy_engine.generation.composite import COMPOSITES
+from decoy_engine.generation.composite import COMPOSITES, kept_roles
 from decoy_engine.plan.column_access._anchors import source_anchor_sibling
 from decoy_engine.plan.column_access._transform_ops import transform_op_writes
 
@@ -291,11 +291,13 @@ def _composite(outputs: Callable[[Mapping[str, Any]], frozenset[str] | None]) ->
         written = outputs(entry)
         # The deterministic key is the whole source tuple of the group, so every member is read.
         # A `coherent_with` member the provider does not output is read as part of the group
-        # identity but never written.
-        reads = frozenset(_composite_group(entry))
+        # identity but never written. A kept role is a column of the table, outside the group:
+        # it joins the key, so it is read, and it is never written.
+        kept = frozenset(kept_roles(_provider_config(entry)))
+        reads = frozenset(_composite_group(entry)) | kept
         if written is None:
             return ColumnAccess(reads=reads, writes_unknown=True)
-        return ColumnAccess(reads=reads, writes=written)
+        return ColumnAccess(reads=reads, writes=written - kept)
 
     return declare
 

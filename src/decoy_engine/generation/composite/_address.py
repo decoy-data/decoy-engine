@@ -20,7 +20,7 @@ Methodology: identical pattern to composite_city_state_zip
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -37,7 +37,9 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import row_frames
+from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
+from decoy_engine.generation.composite._locality import kept_roles, locality
+from decoy_engine.generation.pool import SlotSet, keyed_slots, raise_own_value_refusal
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -124,38 +126,91 @@ class CompositeAddress:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self,
+        spec: ProviderSpec,
+        frames: list[bytes | None],
+        member_sources: Mapping[str, pd.Series] | None,
     ) -> dict[str, pd.Series]:
+        """One address per frame. With typed member sources the locality leaves out the row's own
+        city, zip and run (as `composite_city_state_zip`), and a present source street is never
+        delivered again (`keyed_slots`). With none (the scalar `source=` path) the whole table
+        and the whole pool are drawn from, as before."""
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         streets = self._street_pool(spec)
         self._check_pool_size(len(streets))
         self._check_pool_size(len(self._locality))
+        kept = kept_roles(spec.extra)
+        loc = locality()
+        latents = [
+            None if f is None else derive(spec.seed, self.coherent_namespace, f) for f in frames
+        ]
+        street_slots = self._street_slots(spec, frames, latents, streets, member_sources)
+        written = [c for c in self.output_columns if c not in kept]
+        per_col: dict[str, list[Any]] = {c: [] for c in written}
+        for i, latent in enumerate(latents):
+            if latent is None:
+                row: tuple[Any, ...] = (pd.NA,) * len(self.output_columns)
+            elif member_sources is None:
+                locality_idx = int.from_bytes(latent[8:16], "big") % len(self._locality)
+                city, state, zip_ = self._locality[locality_idx]
+                row = (city, state, streets[street_slots[i]], zip_)
+            else:
+                cands = loc.row_candidates(
+                    keep="state" in kept,
+                    state=member_sources["state"].iloc[i],
+                    city=member_sources["city"].iloc[i],
+                    zip_code=member_sources["zip"].iloc[i],
+                )
+                if cands.size < 1:
+                    raise_own_value_refusal(reasons.runtime.OWN_VALUE_NO_ALTERNATIVE)
+                pick = int.from_bytes(latent[8:16], "big") % cands.size
+                city, state, zip_ = self._locality[int(cands.rows(pick))]
+                row = (city, state, streets[street_slots[i]], zip_)
+            for column, value in zip(self.output_columns, row, strict=True):
+                if column in per_col:
+                    per_col[column].append(value)
+        return {c: pd.Series(v) for c, v in per_col.items()}
 
-        street_vals: list[Any] = []
-        city_vals: list[Any] = []
-        state_vals: list[Any] = []
-        zip_vals: list[Any] = []
-        for frame in frames:
-            if frame is None:
-                street_vals.append(pd.NA)
-                city_vals.append(pd.NA)
-                state_vals.append(pd.NA)
-                zip_vals.append(pd.NA)
-                continue
-            latent = derive(spec.seed, self.coherent_namespace, frame)
-            street_idx = int.from_bytes(latent[0:8], "big") % len(streets)
-            locality_idx = int.from_bytes(latent[8:16], "big") % len(self._locality)
-            street_vals.append(streets[street_idx])
-            city, state, zip_ = self._locality[locality_idx]
-            city_vals.append(city)
-            state_vals.append(state)
-            zip_vals.append(zip_)
-        return {
-            "street_address": pd.Series(street_vals),
-            "city": pd.Series(city_vals),
-            "state": pd.Series(state_vals),
-            "zip": pd.Series(zip_vals),
-        }
+    def _street_slots(
+        self,
+        spec: ProviderSpec,
+        frames: list[bytes | None],
+        latents: list[bytes | None],
+        streets: np.ndarray,
+        member_sources: Mapping[str, pd.Series] | None,
+    ) -> list[int]:
+        """The street slot of every frame. The first pick is `latent[0:8]` modulo the pool; a row
+        whose source street is present goes through `keyed_slots`, which redraws a pick that is
+        the source street (or an equal one) from the other slots. A null source street keeps the
+        first pick: the handler writes that row's own null."""
+        slots = [
+            0 if latent is None else int.from_bytes(latent[0:8], "big") % len(streets)
+            for latent in latents
+        ]
+        if member_sources is None:
+            return slots
+        source = member_sources["street_address"]
+        at = [i for i, f in enumerate(frames) if f is not None and not pd.isna(source.iloc[i])]
+        if not at:
+            return slots
+        assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
+        seed, namespace = spec.seed, self.coherent_namespace
+
+        def draw(positions: Any, suffix: str, size: int) -> Any:
+            keyed = [frames[at[int(p)]] for p in positions]
+            return np.fromiter(
+                (
+                    int.from_bytes(derive(seed, namespace + suffix, frame)[0:8], "big") % size  # type: ignore[arg-type]
+                    for frame in keyed
+                ),
+                dtype=np.int64,
+                count=len(keyed),
+            )
+
+        picked = keyed_slots(source.iloc[at], SlotSet.of(streets), draw=draw)
+        for row_index, slot in zip(at, picked.tolist(), strict=True):
+            slots[row_index] = slot
+        return slots
 
     def generate_bundle(
         self,
@@ -165,11 +220,17 @@ class CompositeAddress:
         source: pd.Series | None = None,
         deterministic: bool = False,
         frames: Sequence[bytes | None] | None = None,
+        member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
+        if not member_inputs_complete(frames, member_sources, self.output_columns, count) or (
+            deterministic and ((source is None) == (frames is None) or spec.seed is None)
+        ):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_address requires exactly one of source or frames, and a seed.",
+                message=(
+                    "composite_address requires exactly one of source or frames "
+                    "(with every member's typed source), and a seed."
+                ),
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
@@ -181,7 +242,7 @@ class CompositeAddress:
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_frames(source, frames))
+            return self._generate_deterministic(spec, row_frames(source, frames), member_sources)
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

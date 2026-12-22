@@ -25,27 +25,42 @@ from collections.abc import Sequence
 import pandas as pd
 
 from decoy_engine import reasons
+from decoy_engine._arrow_types import is_text
 from decoy_engine._execution_error import name_repr, names_text
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._runner import WorkNode
-from decoy_engine.generation.composite import COMPOSITES, frame_members
+from decoy_engine.generation.composite import (
+    COMPOSITES,
+    CompositeDescriptor,
+    frame_members,
+    keep_warning_counts,
+    kept_roles,
+)
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.profile._csv_reader import source_refusal
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 
-def _member_order(node: WorkNode, bundle_columns: Sequence[str]) -> list[str]:
+def _member_order(
+    node: WorkNode, bundle_columns: Sequence[str], descriptor: CompositeDescriptor
+) -> list[str]:
     """The group's members in provider-role order: the bundle's slots first, then the rest.
 
-    A fixed provider has no bundle, so its members keep their canonical (sorted) order. A member a
-    custom bundle does not name follows the slots in the head's `coherent_with` order, then sorted.
+    A fixed provider has no bundle, so its roles are the descriptor's canonical (sorted) output
+    columns. That is `node.columns` for a group that keeps nothing; a group that keeps a role
+    also reads the kept role, which is a column of the table but not a member of the group. A
+    member a custom bundle does not name follows the slots in the head's `coherent_with` order,
+    then sorted.
     """
     group = set(node.columns)
     ordered = [c for c in bundle_columns if c in group]
     declared = node.plan_slice.coherent_with if isinstance(node.plan_slice, ColumnSeed) else ()
     rest = [c for c in (*declared, *node.columns) if c in group and c not in ordered]
-    return [*ordered, *dict.fromkeys(rest)] if bundle_columns else list(node.columns)
+    if bundle_columns:
+        return [*ordered, *dict.fromkeys(rest)]
+    return list(node.columns) if descriptor.variable_output else list(descriptor.output_columns)
 
 
 class CompositeHandler:
@@ -102,12 +117,14 @@ class CompositeHandler:
             # The generator's constructor has accepted the bundle, so every item is a dict.
             bundle_columns = [item["column"] for item in provider_config.get("bundle") or []]
 
-        # Every member is read before any output is written, so a bundle that overwrites one
-        # member cannot change the key of the rows after it.
-        missing = [c for c in node.columns if c not in df.columns]
-        if missing:
+        # Every role is read before any output is written, so a bundle that overwrites one
+        # member cannot change the key of the rows after it. A kept role is read, never written.
+        order = _member_order(node, bundle_columns, descriptor)
+        if [c for c in order if c not in df.columns]:
             raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
-        order = _member_order(node, bundle_columns)
+        kept = kept_roles(col_seed.provider_config)
+        if kept:
+            _require_text_members(ctx, node, order)
         members = [df[c] for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
         frames = frame_members(members)
@@ -120,7 +137,15 @@ class CompositeHandler:
             seed=ctx.mask_key,
             extra=dict(col_seed.provider_config),
         )
-        bundle = generator.generate_bundle(spec, len(df), deterministic=True, frames=frames)
+        bundle = generator.generate_bundle(
+            spec,
+            len(df),
+            deterministic=True,
+            frames=frames,
+            member_sources=dict(zip(order, members, strict=True)),
+        )
+        # Counted before any write: the sources must be the values the draw saw.
+        warnings = _keep_warnings(node, provider_config, order, members, frames)
         op = ctx.current_operation  # the compiled operation, stamped by the dispatcher
         declared = None if op is None or op.wildcard else op.writes
         for out_col in bundle:
@@ -142,4 +167,57 @@ class CompositeHandler:
                 # A member keeps its own null: the bundle was drawn from the rest of the tuple.
                 written = [pd.NA if own_nulls[i] else v for i, v in enumerate(written)]
             df[out_col] = written
-        return df, []
+        return df, warnings
+
+
+def _require_text_members(ctx: StrategyContext, node: WorkNode, roles: Sequence[str]) -> None:
+    """Refuse a keep group whose bound columns are not one text type, before any draw.
+
+    The plan rule (K3) admits a keep group from its declarations. A transform can still bind a
+    declared name to another array (drop, then derive), and a loader can hand over another type
+    than it declared, so the arrays the node reads are checked against the Arrow schema the run
+    holds for the table. Every role must be text of one width. The refusal is the source-declaration
+    one and carries the table only: no column name, type or value."""
+    schema = ctx.source_schemas.get(node.table)
+    types = [schema.field(c).type for c in roles if schema is not None and c in schema.names]
+    if (
+        schema is None
+        or len(types) != len(roles)
+        or not all(is_text(t) for t in types)
+        or any(not t.equals(types[0]) for t in types)
+    ):
+        raise source_refusal(
+            reasons.config.SOURCE_FILE_DECLARED_COLUMN_MISSING,
+            node.table,
+            "has an address group member that is not one text column",
+        )
+
+
+def _keep_warnings(
+    node: WorkNode,
+    provider_config: dict[str, object],
+    order: Sequence[str],
+    members: Sequence[pd.Series],
+    frames: Sequence[bytes | None],
+) -> list[QualityWarning]:
+    """The two value-free counts of a group that keeps a role (empty for any other group)."""
+    kept = kept_roles(provider_config)
+    if not kept:
+        return []
+    unknown, small = keep_warning_counts(
+        dict(zip(order, members, strict=True)), kept, [f is not None for f in frames]
+    )
+    found = (
+        (reasons.warning.LOCALITY_KEEP_UNKNOWN_VALUE, unknown),
+        (reasons.warning.LOCALITY_SMALL_CANDIDATE_SET, small),
+    )
+    return [
+        QualityWarning(
+            code=code,
+            provider=node.provider or "composite",
+            column=node.columns[0],
+            detail={"table": node.table, "rows": count},
+        )
+        for code, count in found
+        if count
+    ]

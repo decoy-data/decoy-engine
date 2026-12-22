@@ -68,7 +68,7 @@
   },
   "src/decoy_engine/execution/_chunked_fk_dtype_safety.py": {
    "reason": "fail closed: the handler returns the refusing value",
-   "max": 4
+   "max": 1
   },
   "src/decoy_engine/execution/_isolated_commit.py": {
    "reason": "returns the caught exception as a value for the caller to report",

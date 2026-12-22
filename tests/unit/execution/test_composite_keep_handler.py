@@ -1,0 +1,155 @@
+"""GEO-KEEP G2: the composite handler for a group that keeps a role.
+
+The kept role is read into the frame and never written. A frame that lacks it is refused with
+the existing coded error, and a keep group whose bound columns are not one text type is refused
+before any draw.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import pyarrow as pa
+import pytest
+
+from decoy_engine.execution import ExecutionError
+from decoy_engine.execution._adapter import StrategyContext
+from decoy_engine.execution._runner import WorkNode
+from decoy_engine.execution._strategies._composite import CompositeHandler
+from decoy_engine.generation.composite import locality
+from decoy_engine.generation.pool._cache import PoolCache
+from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan.column_access import column_access
+from decoy_engine.providers_v2 import get_default_registry
+from decoy_engine.relationships._graph import RelationshipGraph
+from decoy_engine.relationships._namespace import NamespaceBinding, NamespaceRegistry
+
+_SEED = (0xABCDEF).to_bytes(8, "big")
+_MASKED = ("city", "zip")
+
+
+def _seed(*, keep: bool) -> ColumnSeed:
+    return ColumnSeed(
+        namespace=None,
+        strategy="<composite>",
+        provider="composite_city_state_zip",
+        backend_type="faker",
+        backend_version="v",
+        cardinality_mode="reuse",
+        deterministic=True,
+        provider_config=(("keep", ["state"]),) if keep else (),
+        coherent_with=("zip",),
+    )
+
+
+def _node(*, keep: bool = True) -> WorkNode:
+    return WorkNode(
+        table="t",
+        columns=_MASKED,
+        kind="composite",
+        strategy="<composite>",
+        provider="composite_city_state_zip",
+        plan_slice=_seed(keep=keep),
+    )
+
+
+def _ctx(schema: dict[str, pa.DataType] | None) -> StrategyContext:
+    registry = NamespaceRegistry(
+        bindings=(NamespaceBinding(namespace="ns", declared_by=(("t", _MASKED),)),)
+    )
+    ctx = StrategyContext(
+        registry=get_default_registry(),
+        pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=registry,
+        job_seed=_SEED,
+    )
+    if schema is not None:
+        ctx.source_schemas["t"] = pa.schema(list(schema.items()))
+    return ctx
+
+
+def _frame() -> pd.DataFrame:
+    return pd.DataFrame({"city": ["Houston"] * 3, "state": ["TX"] * 3, "zip": ["77001"] * 3})
+
+
+def test_a_kept_state_is_read_and_not_written() -> None:
+    text = {"city": pa.string(), "state": pa.string(), "zip": pa.string()}
+    frame, warnings = CompositeHandler().run(_frame(), _node(), _ctx(text))
+    assert list(frame["state"]) == ["TX"] * 3
+    assert all(c != "Houston" for c in frame["city"])
+    assert all(
+        (c, "TX", z) in locality().triple_set
+        for c, z in zip(frame["city"], frame["zip"], strict=True)
+    )
+    assert warnings == []
+
+
+def test_a_projected_away_kept_state_is_refused_as_a_missing_column() -> None:
+    text = {"city": pa.string(), "zip": pa.string()}
+    with pytest.raises(ExecutionError) as err:
+        CompositeHandler().run(_frame().drop(columns=["state"]), _node(), _ctx(text))
+    assert err.value.code == "composite_output_column_missing"
+
+
+@pytest.mark.parametrize(
+    "types",
+    [
+        {"city": pa.binary(), "state": pa.string(), "zip": pa.string()},
+        {"city": pa.int64(), "state": pa.string(), "zip": pa.string()},
+        {"city": pa.large_string(), "state": pa.string(), "zip": pa.string()},
+        {"city": pa.null(), "state": pa.string(), "zip": pa.string()},
+    ],
+)
+def test_bound_columns_that_are_not_one_text_type_are_refused_before_a_draw(
+    types: dict[str, pa.DataType],
+) -> None:
+    with pytest.raises(Exception) as err:
+        CompositeHandler().run(_frame(), _node(), _ctx(types))
+    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
+    assert "Houston" not in str(err.value)
+
+
+def test_a_keep_group_with_no_schema_is_refused() -> None:
+    with pytest.raises(Exception) as err:
+        CompositeHandler().run(_frame(), _node(), _ctx(None))
+    assert getattr(err.value, "code", None) == "source_file.declared_column_missing"
+
+
+def test_a_group_that_keeps_nothing_needs_no_schema_and_masks_the_state() -> None:
+    node = WorkNode(
+        table="t",
+        columns=("city", "state", "zip"),
+        kind="composite",
+        strategy="<composite>",
+        provider="composite_city_state_zip",
+        plan_slice=_seed(keep=False),
+    )
+    registry = NamespaceRegistry(
+        bindings=(NamespaceBinding(namespace="ns", declared_by=(("t", node.columns),)),)
+    )
+    ctx = StrategyContext(
+        registry=get_default_registry(),
+        pool_cache=PoolCache(),
+        relationship_graph=RelationshipGraph(edges=(), ordering=()),
+        namespace_registry=registry,
+        job_seed=_SEED,
+    )
+    frame, _ = CompositeHandler().run(_frame(), node, ctx)
+    assert all(s != "TX" for s in frame["state"])
+
+
+def test_the_declared_access_of_a_keep_member_reads_the_kept_state_and_never_writes_it() -> None:
+    entry = {
+        "name": "city",
+        "strategy": "faker",
+        "provider": "composite_city_state_zip",
+        "coherent_with": ["zip"],
+        "provider_config": {"keep": ["state"]},
+    }
+    access = column_access(entry, get_default_registry())
+    assert {"city", "zip", "state"} <= access.reads
+    assert access.writes == frozenset({"city", "zip"})
+    plain = dict(entry, provider_config={}, coherent_with=["zip", "state"])
+    assert column_access(plain, get_default_registry()).writes == frozenset(
+        {"city", "state", "zip"}
+    )
