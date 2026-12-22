@@ -2139,6 +2139,23 @@ when every draw is missing. Float `categorical` labels are built with the Arrow 
 names. Text and float pools are unchanged, and the picked slots do not change. Pre-GA, this is the
 dated entry for these output-type changes. No golden baseline or artifact shape changes.
 
+**Formula results stay exact (EXACT-PRODUCED-INTS E7, 2026-12-21).** A `formula` column without
+draws over a categorical source runs pandas' own category mapping (each category once, in
+category order, unused ones included); any other column is evaluated once per physical row, in
+order, from the original Python value. The results are built through the shared exact-value entry. A signed integer result beside a null is `Int64` and one past int64 is
+`UInt64`; before, pandas read it as `float64` and rounded integers above 2**53. A null-free integer
+result is `int64`, and one of 2**63 or more is `uint64`. An integer too large for a float, beside a float, stays an exact object cell in the frame
+instead of rounding there; if that mixture is still present when the output table is built, the job
+stops with `masked_output_not_convertible` (the delivered column is never a rounded one);
+a small integer beside a float is unchanged (`float64` without draws, object
+with draws). A list-valued source cell is a value, not a missing cell, and a categorical source is
+mapped per category as before, and a one-to-one mapping stays categorical with the same dtype and
+category order unless a label would round an integer result (then the recorded results are
+expanded to the rows and built exactly). An
+empty nullable integer source keeps its object dtype. The per-value draw schedule of MASK-VALUE-KEYED S5 is unchanged, so no seed or
+draw vector moves. Pre-GA, this is the dated entry for these output-type changes. No golden
+baseline or artifact shape changes.
+
 **Code set failed rows keep their integer (EXACT-PRODUCED-INTS E6, 2026-12-21).** A `code_set`
 row whose lookup fails keeps its original cell until quarantine. The handler now builds the column
 through the shared exact-value entry, so a failed integer beside a null stays an exact `Int64` (or
