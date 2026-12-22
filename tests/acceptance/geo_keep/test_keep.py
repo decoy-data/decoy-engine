@@ -302,9 +302,9 @@ def _run_file_job(tmp_path: Path, columns: list[dict[str, Any]], fmt: str) -> pa
         engine_version="geo-keep",
         key_provider=THROWAWAY_KEY_PROVIDER,
         execution_mode="full_frame",
-        post_validation=False,
     )
-    return result.outputs[TABLE]
+    assert result.outputs == {}  # a file target is written, not returned
+    return pq.read_table(tmp_path / "t.out.parquet")
 
 
 def test_k3_a_parquet_large_string_file_under_a_string_declaration_draws(tmp_path: Path) -> None:
