@@ -455,6 +455,7 @@ approved_growth = [
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
   { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
   { key = "CodedRefusal", decision = "owner 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
+  { key = "table_to_pandas_exact", decision = "owner 2026-12-22 EXACT-READ-SIGNOFF-R19 approved one new public name, table_to_pandas_exact, the experimental exact Arrow-to-pandas read" },
 ]
 
 [[sentry]]
