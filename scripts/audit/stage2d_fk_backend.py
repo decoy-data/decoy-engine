@@ -22,6 +22,8 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -70,84 +72,46 @@ def _write_parquet(name: str, table) -> str:
     return str(path)
 
 
-def _install_counters() -> dict[str, int]:
-    counts: dict[str, int] = {
-        "pandas_execution_adapter_run": 0,
-        "pandas_execution_adapter_dispatch_mask_node": 0,
-        "ooc_mask_batch_runner": 0,
-        "ooc_mask_batch_stream_driver": 0,
-        "ooc_mask_column_runner": 0,
-        "ooc_mask_column_batch_join": 0,
-        "ooc_mask_column_relation": 0,
-        "ooc_mask_column_stream_join": 0,
-        "ooc_mask_table_emit": 0,
-        "ooc_hash_array_relation": 0,
-        "ooc_hash_array_mask": 0,
-    }
+@contextmanager
+def _counting_calls() -> Iterator[dict[str, int]]:
+    """Count the live backend call sites for the duration of one run, then restore every binding.
 
-    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+    Each entry is (module, bound name, counter key). A name the module no longer binds is an
+    error, not a silent zero, so a stale entry cannot hide behind an empty count.
+    """
+    from decoy_engine.execution import _pandas_adapter
+    from decoy_engine.execution.out_of_core import _emit, _mask, _relation, _runner, _stream_driver
 
-    original_run = PandasExecutionAdapter.run
+    adapter = _pandas_adapter.PandasExecutionAdapter
+    sites = [
+        (adapter, "run", "pandas_execution_adapter_run"),
+        (adapter, "_dispatch_mask_node", "pandas_execution_adapter_dispatch_mask_node"),
+        (_runner, "mask_batch", "ooc_mask_batch_runner"),
+        (_stream_driver, "mask_batch", "ooc_mask_batch_stream_driver"),
+        (_relation, "mask_column", "ooc_mask_column_relation"),
+        (_emit, "mask_table", "ooc_mask_table_emit"),
+        # `_relation` dispatches an FK parent hash key to `hash_array` itself; `_mask` calls the
+        # same kernel for a payload hash column. Counting both shows which one ran.
+        (_relation, "hash_array", "ooc_hash_array_relation"),
+        (_mask, "hash_array", "ooc_hash_array_mask"),
+    ]
+    counts = {key: 0 for _, _, key in sites}
+    originals = [(owner, name, getattr(owner, name)) for owner, name, _ in sites]
 
-    def counting_run(self, *args, **kwargs):
-        counts["pandas_execution_adapter_run"] += 1
-        return original_run(self, *args, **kwargs)
-
-    PandasExecutionAdapter.run = counting_run
-
-    # `run_sequential` (execution/_sequential.py) does not call `.run()` at
-    # all -- it calls the adapter's own per-node dispatch helper directly
-    # (`adapter._dispatch_mask_node(...)`), the same helper `.run()` uses
-    # internally for a full-frame job. Counting both makes that finding
-    # visible in the record instead of a silent 0 for `.run()`.
-    original_dispatch = PandasExecutionAdapter._dispatch_mask_node
-
-    def counting_dispatch(self, *args, **kwargs):
-        counts["pandas_execution_adapter_dispatch_mask_node"] += 1
-        return original_dispatch(self, *args, **kwargs)
-
-    PandasExecutionAdapter._dispatch_mask_node = counting_dispatch
-
-    def _wrap(mod, name: str, key: str) -> None:
-        original = getattr(mod, name)
-
+    def counting(original, key):
         def wrapper(*args, **kwargs):
             counts[key] += 1
             return original(*args, **kwargs)
 
-        setattr(mod, name, wrapper)
+        return wrapper
 
-    from decoy_engine.execution.out_of_core import (
-        _batch_join,
-        _emit,
-        _relation,
-        _runner,
-        _stream_driver,
-        _stream_join,
-    )
-
-    _wrap(_runner, "mask_batch", "ooc_mask_batch_runner")
-    _wrap(_runner, "mask_column", "ooc_mask_column_runner")
-    _wrap(_stream_driver, "mask_batch", "ooc_mask_batch_stream_driver")
-    _wrap(_batch_join, "mask_column", "ooc_mask_column_batch_join")
-    _wrap(_relation, "mask_column", "ooc_mask_column_relation")
-    _wrap(_stream_join, "mask_column", "ooc_mask_column_stream_join")
-    _wrap(_emit, "mask_table", "ooc_mask_table_emit")
-
-    # `_relation.py` dispatches a `hash`-strategy FK PARENT key straight to
-    # `decoy_engine.kernel.hash_array`, bypassing `mask_column` entirely (its
-    # own comment: "Dispatched through this module's own hash_array binding
-    # so the hash path's per-batch residency stays observable here").
-    # `_mask.py`'s `mask_column` ALSO calls the same `hash_array` internally
-    # for a payload hash column. Both are the real leaf-level hash kernel for
-    # every OOC hash column, key or payload; counting both bound names shows
-    # which one(s) actually ran, not just that "hash happened somewhere."
-    from decoy_engine.execution.out_of_core import _mask
-
-    _wrap(_relation, "hash_array", "ooc_hash_array_relation")
-    _wrap(_mask, "hash_array", "ooc_hash_array_mask")
-
-    return counts
+    try:
+        for (owner, name, key), (_, _, original) in zip(sites, originals, strict=True):
+            setattr(owner, name, counting(original, key))
+        yield counts
+    finally:
+        for owner, name, original in originals:
+            setattr(owner, name, original)
 
 
 # ---------------------------------------------------------------------------
@@ -223,8 +187,6 @@ def _build_fk_tree(n_parent: int, n_child: int) -> tuple[dict, dict]:
 
 
 def run_cell(spec: dict) -> dict:
-    counts = _install_counters()
-
     from decoy_engine.execution import run_pipeline
 
     n_parent, n_child = spec.get("sizes", [2_000, 8_000])
@@ -233,14 +195,15 @@ def run_cell(spec: dict) -> dict:
     run_kwargs = dict(spec.get("run_kwargs", {}))
 
     t0 = time.time()
-    result = run_pipeline(
-        config,
-        sources,
-        engine_version="stage2d-fk-backend-probe",
-        key_provider=_key_provider(),
-        explain_plan=True,
-        **normalize_run_kwargs(run_kwargs),
-    )
+    with _counting_calls() as counts:
+        result = run_pipeline(
+            config,
+            sources,
+            engine_version="stage2d-fk-backend-probe",
+            key_provider=_key_provider(),
+            explain_plan=True,
+            **normalize_run_kwargs(run_kwargs),
+        )
     wall = time.time() - t0
 
     qm = result.quality_metrics

@@ -29,6 +29,8 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -86,34 +88,38 @@ def _write_parquet(name: str, table) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _install_compiled_call_counter() -> dict:
+@contextmanager
+def _compiled_call_counter() -> Iterator[dict[str, int]]:
+    """Count compiled-kernel calls for one run, then put the original selector back."""
     import decoy_engine.generation.pool._sampler as sampler_mod
 
     counters = {"derive_index_batch_calls": 0, "kernel_was_none_calls": 0}
     original = sampler_mod.compiled_index_kernel
-    wrapped_cache: dict[int, Any] = {}
+    proxies: dict[int, Any] = {}
+
+    class _CountingKernelProxy:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def derive_index_batch(self, *args, **kwargs):
+            counters["derive_index_batch_calls"] += 1
+            return self._inner.derive_index_batch(*args, **kwargs)
+
+        def __getattr__(self, name):  # every other kernel entry point passes straight through
+            return getattr(self._inner, name)
 
     def counting_selector():
         kernel = original()
         if kernel is None:
             counters["kernel_was_none_calls"] += 1
             return None
-        key = id(kernel)
-        if key not in wrapped_cache:
-
-            class _CountingKernelProxy:
-                def __init__(self, inner):
-                    self._inner = inner
-
-                def derive_index_batch(self, *args, **kwargs):
-                    counters["derive_index_batch_calls"] += 1
-                    return self._inner.derive_index_batch(*args, **kwargs)
-
-            wrapped_cache[key] = _CountingKernelProxy(kernel)
-        return wrapped_cache[key]
+        return proxies.setdefault(id(kernel), _CountingKernelProxy(kernel))
 
     sampler_mod.compiled_index_kernel = counting_selector
-    return counters
+    try:
+        yield counters
+    finally:
+        sampler_mod.compiled_index_kernel = original
 
 
 # ---------------------------------------------------------------------------
@@ -294,22 +300,21 @@ _CELLS = {
 def run_cell(spec: dict) -> dict:
     from decoy_engine.execution import run_pipeline
 
-    counters = _install_compiled_call_counter()
-
     kind = spec["variant"]
     raw_config, sources = _CELLS[kind](spec)
     config = _validate_config(raw_config)
     run_kwargs = dict(spec.get("run_kwargs", {}))
 
     t0 = time.time()
-    result = run_pipeline(
-        config,
-        sources,
-        engine_version="stage2d-probe",
-        key_provider=_key_provider(),
-        explain_plan=True,
-        **normalize_run_kwargs(run_kwargs),
-    )
+    with _compiled_call_counter() as counters:
+        result = run_pipeline(
+            config,
+            sources,
+            engine_version="stage2d-probe",
+            key_provider=_key_provider(),
+            explain_plan=True,
+            **normalize_run_kwargs(run_kwargs),
+        )
     wall = time.time() - t0
 
     qm = result.quality_metrics

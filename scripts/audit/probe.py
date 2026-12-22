@@ -72,6 +72,25 @@ def _read_environment_record() -> dict[str, Any]:
         return json.load(fh)
 
 
+def _env_evidence(env_record: dict[str, Any]) -> dict[str, Any]:
+    """The commit and companion identity every record carries."""
+    native = env_record.get("native_companion", {})
+    return {
+        "commits": {
+            f"{name}_commit": env_record.get(name, {}).get("commit")
+            for name in ("engine", "platform", "cli")
+        },
+        "native_companion_status": native.get("native_companion_status", {}),
+        "native_companion_sha256": native.get("module_sha256"),
+        "python_version": env_record.get("python", {}).get("version"),
+    }
+
+
+def _replay_params(kw: dict, rows: int) -> dict[str, Any]:
+    """Generate-record `params`: the original JSON kwargs let a reader replay the run."""
+    return {"rows": rows, "run_kwargs": dict(kw), "entry_point": "engine_direct"}
+
+
 def _mk_tmp_dir() -> Path:
     # Fixed, non-guessable-attack-surface path by design: this is an audit
     # tool's own scratch space (never shipped in src/), scoped to a single
@@ -574,8 +593,6 @@ def run_cell(spec: dict) -> dict:
     vmhwm_kb = _vmhwm_kb()
 
     env_record = _read_environment_record()
-    native_status = env_record.get("native_companion", {}).get("native_companion_status", {})
-    companion_sha = env_record.get("native_companion", {}).get("module_sha256")
 
     record = {
         "cell_id": cell_id,
@@ -605,19 +622,13 @@ def run_cell(spec: dict) -> dict:
         "row_count_in": rows,
         "row_counts_out": {k: v.num_rows for k, v in result.outputs.items()},
         "table_kinds": result.table_kinds,
-        "commits": {
-            "engine_commit": env_record.get("engine", {}).get("commit"),
-            "platform_commit": env_record.get("platform", {}).get("commit"),
-            "cli_commit": env_record.get("cli", {}).get("commit"),
-        },
-        "native_companion_status": native_status,
-        "native_companion_sha256": companion_sha,
-        "python_version": env_record.get("python", {}).get("version"),
+        **_env_evidence(env_record),
     }
     return record
 
 
 def run_generate_only(spec: dict) -> dict:
+    tmp_dir = _mk_tmp_dir()
     rows = spec.get("rows", 10_000)
     table = "g"
     raw_config = {
@@ -628,7 +639,7 @@ def run_generate_only(spec: dict) -> dict:
             table: {
                 "type": "file",
                 "format": "parquet",
-                "path": "/dev/shm/audit-2026-09-30/scratch/gen.out.parquet",  # noqa: S108
+                "path": str(tmp_dir / "gen.out.parquet"),
             }
         },
         "tables": [
@@ -652,7 +663,7 @@ def run_generate_only(spec: dict) -> dict:
         "description": spec.get("description"),
         "kind": "generate_only",
         "ledger_ids": spec.get("ledger_ids", []),
-        "params": {"rows": rows, "entry_point": "engine_direct"},
+        "params": _replay_params(spec.get("run_kwargs", {}), rows),
         "route_evidence": {
             "execution": result.quality_metrics.get("execution"),
             "execution_plan": result.quality_metrics.get("execution_plan"),
@@ -664,16 +675,7 @@ def run_generate_only(spec: dict) -> dict:
         "row_count_in": 0,
         "row_counts_out": {k: v.num_rows for k, v in result.outputs.items()},
         "table_kinds": result.table_kinds,
-        "commits": {
-            "engine_commit": env_record.get("engine", {}).get("commit"),
-            "platform_commit": env_record.get("platform", {}).get("commit"),
-            "cli_commit": env_record.get("cli", {}).get("commit"),
-        },
-        "native_companion_status": env_record.get("native_companion", {}).get(
-            "native_companion_status", {}
-        ),
-        "native_companion_sha256": env_record.get("native_companion", {}).get("module_sha256"),
-        "python_version": env_record.get("python", {}).get("version"),
+        **_env_evidence(env_record),
     }
 
 
@@ -726,7 +728,7 @@ def run_mask_generate(spec: dict) -> dict:
         "description": spec.get("description"),
         "kind": "mask_generate",
         "ledger_ids": spec.get("ledger_ids", []),
-        "params": {"rows": rows, "entry_point": "engine_direct"},
+        "params": _replay_params(spec.get("run_kwargs", {}), rows),
         "route_evidence": {
             "execution": quality_metrics.get("execution"),
             "execution_plan": quality_metrics.get("execution_plan"),
@@ -744,16 +746,7 @@ def run_mask_generate(spec: dict) -> dict:
         "row_count_in": rows,
         "row_counts_out": {k: v.num_rows for k, v in result.outputs.items()},
         "table_kinds": result.table_kinds,
-        "commits": {
-            "engine_commit": env_record.get("engine", {}).get("commit"),
-            "platform_commit": env_record.get("platform", {}).get("commit"),
-            "cli_commit": env_record.get("cli", {}).get("commit"),
-        },
-        "native_companion_status": env_record.get("native_companion", {}).get(
-            "native_companion_status", {}
-        ),
-        "native_companion_sha256": env_record.get("native_companion", {}).get("module_sha256"),
-        "python_version": env_record.get("python", {}).get("version"),
+        **_env_evidence(env_record),
     }
 
 

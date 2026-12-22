@@ -59,7 +59,10 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> _Spy:
 
 @pytest.fixture
 def scratch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Every runner writes under the test's own directory, never the audit's /dev/shm scratch."""
     monkeypatch.setattr(probe, "_mk_tmp_dir", lambda: tmp_path)
+    for module in (stage2c_fk_shapes, stage2d_fk_backend, stage2d_faker_compiled):
+        monkeypatch.setattr(module, "SCRATCH", tmp_path)
     return tmp_path
 
 
@@ -180,7 +183,9 @@ def _records_digest() -> str:
 
 
 @pytest.mark.parametrize("prefix", ["R057", "R058", "R059"])
-def test_stage2c_reader_hands_the_engine_the_recorded_false_switch(spy: _Spy, prefix: str) -> None:
+def test_stage2c_reader_hands_the_engine_the_recorded_false_switch(
+    spy: _Spy, scratch: Path, prefix: str
+) -> None:
     before = _records_digest()
     row = _recorded(prefix)
     kwargs_json = row["params"]["run_kwargs"]
@@ -205,23 +210,29 @@ def test_stage2c_reader_hands_the_engine_the_recorded_false_switch(spy: _Spy, pr
 
 
 def test_stage2d_fk_backend_reader_hands_the_engine_the_false_switch(
-    spy: _Spy, monkeypatch: pytest.MonkeyPatch
+    spy: _Spy, scratch: Path
 ) -> None:
-    # The runner's call counters patch engine internals that moved; they are not under test here.
-    monkeypatch.setattr(stage2d_fk_backend, "_install_counters", lambda: {})
+    from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+
+    adapter_run = PandasExecutionAdapter.run
     kwargs_json = {"use_byte_estimate_routing": False}
     spec = _handoff({"id": "T_fk", "sizes": [200, 800], "run_kwargs": kwargs_json})
 
-    record = stage2d_fk_backend.run_cell(spec)
+    record = stage2d_fk_backend.run_cell(spec)  # the real runner, its call counters installed
 
     (call,) = spy.calls
     assert call["tuning"] == RunTuning(byte_estimate_routing=False)
     assert "use_byte_estimate_routing" not in call
     assert record["params"]["run_kwargs"] == kwargs_json
+    assert sum(record["adapter_call_counts"].values()) > 0, "the counters saw the run"
+    assert PandasExecutionAdapter.run is adapter_run, "the counters are removed after the run"
     json.dumps(record)
 
 
-def test_stage2d_faker_reader_hands_the_engine_the_false_switch(spy: _Spy) -> None:
+def test_stage2d_faker_reader_hands_the_engine_the_false_switch(spy: _Spy, scratch: Path) -> None:
+    import decoy_engine.generation.pool._sampler as sampler
+
+    selector = sampler.compiled_index_kernel
     kwargs_json = {"use_byte_estimate_routing": False}
     spec = _handoff(
         {"id": "T_faker", "variant": "r023_generate_only", "rows": 500, "run_kwargs": kwargs_json}
@@ -233,4 +244,19 @@ def test_stage2d_faker_reader_hands_the_engine_the_false_switch(spy: _Spy) -> No
     assert call["tuning"] == RunTuning(byte_estimate_routing=False)
     assert "use_byte_estimate_routing" not in call
     assert record["params"]["run_kwargs"] == kwargs_json
+    assert sampler.compiled_index_kernel is selector, "the kernel counter is removed after the run"
     json.dumps(record)
+
+
+@pytest.mark.parametrize("kind", ["generate_only", "mask_generate"])
+def test_probe_generate_records_keep_the_replay_kwargs(spy: _Spy, scratch: Path, kind: str) -> None:
+    kwargs_json = {"use_probe_routing": False}
+    spec = _handoff({"id": f"T_{kind}", "kind": kind, "rows": 500, "run_kwargs": kwargs_json})
+
+    runner = probe.run_generate_only if kind == "generate_only" else probe.run_mask_generate
+    record = runner(spec)
+
+    (call,) = spy.calls
+    assert call["tuning"] == RunTuning(probe_routing=False)
+    assert record["params"]["run_kwargs"] == kwargs_json
+    assert json.loads(json.dumps(record))["params"]["run_kwargs"] == kwargs_json

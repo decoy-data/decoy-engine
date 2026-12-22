@@ -430,12 +430,10 @@ def _run_isolated(
 
 
 def _encode_tuning(run_pipeline_kwargs: dict[str, Any]) -> dict[str, Any]:
-    """The kwargs as they cross to the worker: a `RunTuning` becomes a plain object of its fields.
+    """The kwargs as they cross to the worker: a `RunTuning` becomes an object of its own fields.
 
-    Only `RunTuning`'s own fields cross, so a caller subclass cannot add keys the worker would
-    refuse. A missing `tuning` stays missing and an explicit `None` stays `None`: the worker
-    must tell "use the default" from "the caller said nothing". A dict is refused, as
-    `run_pipeline` refuses it.
+    A subclass sends only its base fields. A missing `tuning` stays missing and an explicit
+    `None` stays `None`, so the worker can tell them apart. A dict is refused.
     """
     if "tuning" not in run_pipeline_kwargs:
         return run_pipeline_kwargs
