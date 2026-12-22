@@ -55,7 +55,7 @@ def _refusal(source: pd.Series, provider: str, config: dict) -> str:
     text = str(caught.value)
     for cell in source.dropna().tolist():
         assert f"'{cell}'" not in text and f'"{cell}"' not in text
-    return str(caught.value.code)
+    return str(getattr(caught.value, "code", ""))
 
 
 def test_at_n2_a_choice_never_returns_the_source_over_two_hundred_keys() -> None:

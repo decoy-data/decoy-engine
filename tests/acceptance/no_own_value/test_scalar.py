@@ -13,8 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from decoy_engine.execution._strategies import _faker
-from decoy_engine.generation.pool import CardinalityMode, PoolSampler, own_value_ready
+from decoy_engine.generation.pool import CardinalityMode, PoolBuilder, PoolSampler, own_value_ready
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
 from tests.acceptance.no_own_value._cases import (
@@ -131,7 +130,7 @@ def _run_with_pool(
 ) -> tuple[_Capture, pd.Series]:
     capture = _Capture()
     capture.install(monkeypatch)
-    monkeypatch.setattr(_faker.PoolBuilder, "build", lambda *_a, **_k: built)
+    monkeypatch.setattr(PoolBuilder, "build", lambda *_a, **_k: built)
     return capture, run_handler(source, provider, None, key, PoolCache())
 
 
