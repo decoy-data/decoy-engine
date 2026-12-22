@@ -2,6 +2,10 @@
  "sentry_id": "runtime-inference",
  "created_in": "NO-INFER-SENTRY",
  "entries": {
+  "decoy_engine/anonymize/hierarchies/_base.py::distinct_values::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
   "decoy_engine/contracts/snapshot_columns.py::_wall_clock::to_datetime:no-format": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
@@ -142,6 +146,18 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 3
   },
+  "decoy_engine/fileaccess/adapters/arrow.py::table_from_pandas::from_pandas:by-reference": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/fileaccess/adapters/pandas.py::read_csv::read_csv:by-reference": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/fileaccess/adapters/pandas.py::read_csv_parser_errors::read_csv:by-reference": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
   "decoy_engine/generation/_admission.py::lookup_arrow_type::pyarrow.array:no-type": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
@@ -242,6 +258,26 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
   },
+  "decoy_engine/kernel/_bucket.py::_apply_exceptional::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/kernel/_bucket.py::bucketize_array::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/kernel/_bucket.py::top_code_array::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/kernel/_scalar.py::_redact_array_reference::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_generate_columns.py::_check_categories::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
   "decoy_engine/quality/_dcr.py::_build_gower_normalizer::to_numeric": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
@@ -257,6 +293,10 @@
   "decoy_engine/transforms/windowed_date.py::_vector_parse::to_datetime:no-format": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 3
+  },
+  "decoy_engine/validation/post/_checks/_leakage.py::_positional_counts::pyarrow.array:no-type": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
   },
   "decoy_engine/validators/_dates.py::OneFormatDates.parse::guess_datetime_format": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",

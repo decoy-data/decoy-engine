@@ -8,7 +8,7 @@ The scan reads every module under ``src/decoy_engine`` and counts, per enclosing
 - ``.to_pandas`` and ``.from_pandas`` (``Table.to_pandas()``, ``Schema.from_pandas(frame)``).
 
 ``tests/sentry/baselines/pandas-imports.json`` is the only allowlist. Each entry is
-``path::function::operation`` with its occurrence ``max``. A new site, an added occurrence in a
+``path::function::operation`` (``None`` for module level) with its occurrence ``max``. A new site, an added occurrence in a
 listed function and a stale entry or count are all red. Shrink the baseline in the same diff that
 removes a use.
 """
@@ -17,13 +17,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.sentry.layout._no_infer_scan import load_counts, pandas_sites, scan_tree, verdict
+from tests.sentry._allowlist import load_allowlist
+from tests.sentry.layout._no_infer_scan import pandas_sites, scan_tree, verdict
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
-BASELINE = ROOT / "tests" / "sentry" / "baselines" / "pandas-imports.json"
 
 SITE = "decoy_engine/execution/run.py::run::"
+
+
+def baseline() -> dict[str, int]:
+    return {k: e["max"] for k, e in load_allowlist("pandas-imports").items()}
 
 
 def live_sites() -> dict[str, int]:
@@ -31,7 +35,7 @@ def live_sites() -> dict[str, int]:
 
 
 def test_pandas_use_matches_the_baseline() -> None:
-    assert verdict(live_sites(), load_counts(BASELINE)) == []
+    assert verdict(live_sites(), baseline()) == []
 
 
 # --- meta-tests: the guard sees seeded violations --------------------------------------------
@@ -90,8 +94,8 @@ def test_every_import_spelling_is_counted() -> None:
         "    return table.to_pandas()\n"
     )
     assert dict(pandas_sites(source)) == {
-        "<module>::import pandas": 1,
-        "<module>::from pandas.api.types": 1,
+        "None::import pandas": 1,
+        "None::from pandas.api.types": 1,
         "f::import pandas": 1,
         "f::import_module(pandas)": 2,
         "f::.to_pandas": 1,

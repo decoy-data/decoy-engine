@@ -299,8 +299,11 @@ def _private_unrouted_keys() -> set[str]:
 
 def _own_counts(sentry_id: str) -> dict[str, int]:
     """``{site: max}`` read from the baseline: the sentry's only allowlist is that file."""
-    doc = json.loads((BASELINES / f"{sentry_id}.json").read_text(encoding="utf-8"))
-    return {k: e["max"] for k, e in doc["entries"].items()}
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tests.sentry._allowlist import load_allowlist
+
+    return {key: entry["max"] for key, entry in load_allowlist(sentry_id).items()}
 
 
 SOURCES: tuple[Source, ...] = (

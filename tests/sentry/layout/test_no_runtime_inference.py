@@ -1,7 +1,8 @@
-"""Sentry: no new run-time type inference lands in the run-time packages (1.x NO-INFER-SENTRY).
+"""Sentry: no new run-time type inference lands outside the setup-time paths (1.x NO-INFER-SENTRY).
 
 A column type is declared, never guessed from cells. This guard freezes the calls that guess, so
-the count can only shrink. In the packages named by ``SCOPE`` it counts, per enclosing function:
+the count can only shrink. It scans all of ``src/`` except ``SETUP_TIME`` (deny by default: a new
+package is scanned) and counts, per enclosing function:
 
 - ``to_numeric``, ``infer_dtype``, ``guess_datetime_format``, ``infer_objects``,
   ``convert_dtypes`` and ``csv.Sniffer``;
@@ -9,49 +10,56 @@ the count can only shrink. In the packages named by ``SCOPE`` it counts, per enc
   ``"ISO8601"``;
 - ``read_csv`` without ``dtype=`` or ``column_types=``;
 - ``pyarrow.array`` without a type, ``Array.from_pandas`` without ``type``, ``Table.from_pandas``
-  without a schema, and every ``Schema.from_pandas`` (a schema built from a frame is inference).
+  without a schema, and every ``Schema.from_pandas`` (a schema built from a frame is inference);
+- any of those names passed as a value (``frame.apply(pd.to_numeric)``), as ``<name>:by-reference``;
+- a call to, or reference to, a ``SETUP_TIME`` function that holds a counted site, as
+  ``via:<module.qualname>`` (one hop, exact resolved identity). Run-time code cannot borrow a
+  setup-time sampler through a helper; a configured detector verdict is not a sniffer call and
+  is not counted.
 
 An explicit ``None`` counts as missing, and so does an argument hidden behind ``*args``.
 ``tests/sentry/baselines/runtime-inference.json`` is the only allowlist: ``path::function::call``
-with the occurrence ``max``. A new site, an added occurrence in a listed function and a stale entry
-or count are red. Setup-time detectors (scan, init) live outside ``SCOPE`` on purpose.
+(``None`` for module level) with the occurrence ``max``. A new site, an added occurrence in a
+listed function and a stale entry or count are red.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from tests.sentry.layout._no_infer_scan import inference_sites, load_counts, scan_tree, verdict
+from tests.sentry._allowlist import load_allowlist
+from tests.sentry.layout._no_infer_scan import (
+    inference_sites,
+    inference_tree,
+    skipped_forwarders,
+    verdict,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
-BASELINE = ROOT / "tests" / "sentry" / "baselines" / "runtime-inference.json"
 
-SCOPE: tuple[str, ...] = tuple(
-    f"decoy_engine/{package}/"
-    for package in (
-        "execution",
-        "generation",
-        "generators",
-        "transforms",
-        "internal",
-        "validators",
-        "verification",
-        "quality",
-        "io",
-        "contracts",
-    )
+# Setup-time code: scan, profile and detect tooling that reads cells to propose a config for a
+# person to review. Run-time packages are everything else.
+SETUP_TIME: tuple[str, ...] = (
+    "decoy_engine/profile/",
+    "decoy_engine/profiling/",
+    "decoy_engine/detection/",
+    "decoy_engine/data_discovery.py",
 )
 
 SITE = "decoy_engine/execution/run.py::run::"
 
 
+def baseline() -> dict[str, int]:
+    return {k: e["max"] for k, e in load_allowlist("runtime-inference").items()}
+
+
 def live_sites() -> dict[str, int]:
-    return scan_tree(SRC, inference_sites, SCOPE)
+    return inference_tree(SRC, SETUP_TIME)
 
 
 def test_runtime_inference_matches_the_baseline() -> None:
-    assert verdict(live_sites(), load_counts(BASELINE)) == []
+    assert verdict(live_sites(), baseline()) == []
 
 
 # --- meta-tests: the guard sees seeded violations --------------------------------------------
@@ -158,11 +166,123 @@ def test_a_bare_name_bound_by_an_import_is_counted_but_a_local_def_is_not() -> N
     assert not inference_sites(local)
 
 
-def test_only_the_run_time_packages_are_scanned(tmp_path: Path) -> None:
-    for rel in ("execution/a.py", "profile/b.py", "config/c.py"):
-        path = tmp_path / "decoy_engine" / rel
+def _tree(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("def f(x):\n    return x.convert_dtypes()\n", encoding="utf-8")
-    assert scan_tree(tmp_path, inference_sites, SCOPE) == {
-        "decoy_engine/execution/a.py::f::convert_dtypes": 1
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+CONVERT = "def f(x):\n    return x.convert_dtypes()\n"
+
+
+def test_a_new_package_is_scanned_and_the_setup_time_paths_are_not(tmp_path: Path) -> None:
+    rels = (
+        "decoy_engine/execution/a.py",
+        "decoy_engine/brand_new_pkg/b.py",
+        "decoy_engine/config/c.py",
+        "decoy_engine/profile/d.py",
+        "decoy_engine/profiling/e.py",
+        "decoy_engine/detection/f.py",
+        "decoy_engine/data_discovery.py",
+    )
+    _tree(tmp_path, dict.fromkeys(rels, CONVERT))
+    assert sorted(inference_tree(tmp_path, SETUP_TIME)) == [
+        "decoy_engine/brand_new_pkg/b.py::f::convert_dtypes",
+        "decoy_engine/config/c.py::f::convert_dtypes",
+        "decoy_engine/execution/a.py::f::convert_dtypes",
+    ]
+
+
+def test_module_level_sites_are_keyed_none() -> None:
+    assert dict(inference_sites("import pandas as pd\nX = pd.to_numeric(y)\n")) == {
+        "None::to_numeric": 1
     }
+
+
+def test_a_function_passed_as_a_value_is_counted_as_a_reference() -> None:
+    assert _seed("frame.apply(pd.to_numeric)") == {SITE + "to_numeric:by-reference": 1}
+    assert _seed("list(map(pd.to_datetime, cols))") == {SITE + "to_datetime:by-reference": 1}
+    assert _seed("functools.partial(pd.to_datetime, format='%Y')") == {
+        SITE + "to_datetime:by-reference": 1
+    }
+    assert _seed("frame.apply(pa.Table.from_pandas)") == {SITE + "from_pandas:by-reference": 1}
+
+
+def test_a_reference_through_an_imported_bare_name_is_counted() -> None:
+    source = "from pandas import to_numeric as n\ndef run(x):\n    return x.apply(n)\n"
+    assert dict(inference_sites(source)) == {"run::to_numeric:by-reference": 1}
+
+
+def test_a_call_is_not_also_a_reference() -> None:
+    assert _seed("pd.to_datetime(frame.a, format='%Y-%m-%d')") == {}
+    assert _seed("frame.convert_dtypes()") == {SITE + "convert_dtypes": 1}
+    assert _seed("frame.a.b.convert_dtypes().c") == {SITE + "convert_dtypes": 1}
+
+
+def test_an_assignment_target_named_like_an_inference_call_is_not_a_reference() -> None:
+    assert _seed("self.read_csv = None") == {}
+
+
+SAMPLER = (
+    "import csv\n\n\ndef sniff(text):\n    return csv.Sniffer().sniff(text)\n\n\n"
+    "def verdict(text):\n    return text\n"
+)
+
+
+def test_a_setup_time_function_that_holds_a_counted_site_is_a_forwarder(tmp_path: Path) -> None:
+    _tree(tmp_path, {"decoy_engine/profile/_sample.py": SAMPLER})
+    assert skipped_forwarders(tmp_path, SETUP_TIME) == {"decoy_engine.profile._sample.sniff"}
+
+
+def test_run_routing_and_pre_scan_calls_into_a_setup_sampler_are_red(tmp_path: Path) -> None:
+    """The plan's seed: run-time callers reach a setup sniffer by absolute, aliased and relative import."""
+    files = {
+        "decoy_engine/profile/_sample.py": SAMPLER,
+        "decoy_engine/execution/_route.py": (
+            "from decoy_engine.profile._sample import sniff\n\n\n"
+            "def route(text):\n    return sniff(text)\n"
+        ),
+        "decoy_engine/execution/_pre_scan.py": (
+            "from decoy_engine.profile import _sample\n\n\n"
+            "def pre_scan(text):\n    return _sample.sniff(text)\n"
+        ),
+        "decoy_engine/execution/_rel.py": (
+            "from ..profile._sample import sniff as s\n\n\ndef rel(text):\n    return s(text)\n"
+        ),
+        "decoy_engine/execution/_ref.py": (
+            "from decoy_engine.profile._sample import sniff\n\n\n"
+            "def ref(rows):\n    return list(map(sniff, rows))\n"
+        ),
+    }
+    live = inference_tree(_tree(tmp_path, files), SETUP_TIME)
+    via = "via:decoy_engine.profile._sample.sniff"
+    assert live == {
+        f"decoy_engine/execution/_route.py::route::{via}": 1,
+        f"decoy_engine/execution/_pre_scan.py::pre_scan::{via}": 1,
+        f"decoy_engine/execution/_rel.py::rel::{via}": 1,
+        f"decoy_engine/execution/_ref.py::ref::{via}": 1,
+    }
+    assert len(verdict(live, {})) == 4
+
+
+def test_calling_a_setup_time_function_with_no_counted_site_is_not_counted(tmp_path: Path) -> None:
+    files = {
+        "decoy_engine/profile/_sample.py": SAMPLER,
+        "decoy_engine/execution/_route.py": (
+            "from decoy_engine.profile._sample import verdict\n\n\n"
+            "def route(text):\n    return verdict(text)\n"
+        ),
+    }
+    assert inference_tree(_tree(tmp_path, files), SETUP_TIME) == {}
+
+
+def test_an_annotated_alias_of_the_schema_class_is_still_seen() -> None:
+    source = "import pyarrow as pa\nS: type = pa.Schema\ndef run(f):\n    return S.from_pandas(f)\n"
+    assert dict(inference_sites(source)) == {"run::Schema.from_pandas": 1}
+
+
+def test_the_setup_time_set_names_real_paths() -> None:
+    for rel in SETUP_TIME:
+        assert (SRC / rel).exists(), rel

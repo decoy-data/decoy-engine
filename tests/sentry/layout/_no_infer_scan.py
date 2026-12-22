@@ -11,13 +11,20 @@ Aliases are resolved per module: ``import pandas as pd``, ``from pandas import t
 form (``frame.convert_dtypes()``) is matched by its attribute name because the receiver has no
 static type. Named limit of a syntax walk: a call through ``getattr`` or a runtime-built name.
 
-The module is repo-neutral: each sentry passes its own source root and scope.
+Scope is deny-by-default: the inference scan covers all of ``src`` except a named set of
+setup-time paths (``skip``). A call from scanned code into a skipped function that holds a counted
+site is counted as ``via:<module.qualname>`` (one hop, exact resolved identity), so run-time code
+cannot reach a setup-time sampler through a helper. A function passed as a value
+(``frame.apply(pd.to_numeric)``) is counted as ``<name>:by-reference``, because a reference
+cannot carry ``format=`` or ``dtype=``.
+
+The module is repo-neutral and byte-identical in the engine and the CLI: each sentry passes its
+own source root and skip set.
 """
 
 from __future__ import annotations
 
 import ast
-import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -49,30 +56,59 @@ def _chain(node: ast.expr, aliases: Mapping[str, str]) -> str | None:
     return None
 
 
-def _import_aliases(tree: ast.AST) -> dict[str, str]:
+def _names(rel: str) -> tuple[str, str]:
+    """``(module, package)`` dotted names of a path under ``src``; relative imports start at the package."""
+    parts = rel.removesuffix(".py").split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+        return ".".join(parts), ".".join(parts)
+    return ".".join(parts), ".".join(parts[:-1])
+
+
+def _import_from_base(node: ast.ImportFrom, package: str) -> str | None:
+    """Dotted module an ``ImportFrom`` reads from, with relative levels resolved; None if unknown."""
+    if node.level == 0:
+        return node.module
+    base = package.split(".") if package else []
+    if node.level - 1 > len(base) or not base:
+        return None
+    base = base[: len(base) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def _import_aliases(tree: ast.AST, package: str) -> dict[str, str]:
     aliases: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for item in node.names:
                 root = item.name.split(".")[0]
                 aliases[item.asname or root] = item.name if item.asname else root
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            for item in node.names:
-                aliases[item.asname or item.name] = f"{node.module}.{item.name}"
+        elif isinstance(node, ast.ImportFrom):
+            module = _import_from_base(node, package)
+            for item in node.names if module else ():
+                aliases[item.asname or item.name] = f"{module}.{item.name}"
     return aliases
 
 
-def module_aliases(tree: ast.AST) -> dict[str, str]:
+def _assigned(node: ast.AST) -> tuple[list[ast.expr], ast.expr | None]:
+    if isinstance(node, ast.Assign):
+        return node.targets, node.value
+    if isinstance(node, ast.AnnAssign):
+        return [node.target], node.value
+    return [], None
+
+
+def module_aliases(tree: ast.AST, package: str = "") -> dict[str, str]:
     """Local name to qualified name, from every import and every ``name = chain`` assignment."""
-    aliases = _import_aliases(tree)
+    aliases = _import_aliases(tree, package)
     for _ in range(2):  # a rebinding of a rebinding
         for node in ast.walk(tree):
-            if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
-                continue
-            target = node.targets[0]
-            chain = _chain(node.value, aliases)
-            if isinstance(target, ast.Name) and chain and chain.split(".")[0] in aliases.values():
-                aliases[target.id] = chain
+            targets, value = _assigned(node)
+            chain = _chain(value, aliases) if value is not None else None
+            if chain and chain.split(".")[0] in aliases.values():
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        aliases[target.id] = chain
     return aliases
 
 
@@ -85,7 +121,7 @@ class _Sites(ast.NodeVisitor):
         self.found: Counts = Counter()
 
     def add(self, op: str) -> None:
-        self.found[f"{'.'.join(self.scope) or '<module>'}::{op}"] += 1
+        self.found[f"{'.'.join(self.scope) or 'None'}::{op}"] += 1
 
     def _enter(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> None:
         self.scope.append(node.name)
@@ -164,12 +200,12 @@ def _mixed_format(call: ast.Call) -> bool:
     )
 
 
-def _to_datetime_ops(call: ast.Call, qualified: str) -> list[str]:
+def _to_datetime_ops(call: ast.Call, _: str) -> list[str]:
     declared = _keyword(call, "format") and not _mixed_format(call)
     return [] if declared else ["to_datetime:no-format"]
 
 
-def _read_csv_ops(call: ast.Call, qualified: str) -> list[str]:
+def _read_csv_ops(call: ast.Call, _: str) -> list[str]:
     typed = _keyword(call, "dtype") or _keyword(call, "column_types")
     return [] if typed else ["read_csv:no-dtype"]
 
@@ -196,6 +232,8 @@ _CALL_RULES: dict[str, Callable[[ast.Call, str], list[str]]] = {
     "array": _array_ops,
     "from_pandas": _from_pandas_ops,
 }
+# Names that infer or can infer. Passed as a value they carry no ``format=`` or ``dtype=``.
+REFERENCE_NAMES = ALWAYS_INFERS | {"to_datetime", "read_csv", "from_pandas"}
 
 
 def _call_ops(call: ast.Call, tail: str, qualified: str) -> list[str]:
@@ -207,6 +245,15 @@ def _call_ops(call: ast.Call, tail: str, qualified: str) -> list[str]:
 
 
 class _InferenceSites(_Sites):
+    def __init__(self, aliases: Mapping[str, str], forwarders: frozenset[str]) -> None:
+        super().__init__(aliases)
+        self.forwarders = forwarders
+
+    def _via(self, node: ast.expr) -> None:
+        chain = _chain(node, self.aliases)
+        if chain in self.forwarders:
+            self.add(f"via:{chain}")
+
     def visit_Call(self, node: ast.Call) -> None:
         func = node.func
         qualified = _chain(func, self.aliases) or ""
@@ -220,50 +267,89 @@ class _InferenceSites(_Sites):
             self.add(op)
         if _mixed_format(node):
             self.add("format=mixed")
+        self._via(func)
+        # The callee is not a reference: visit what it hangs off, then the arguments.
+        if isinstance(func, ast.Attribute):
+            self.visit(func.value)
+        for child in (*node.args, *node.keywords):
+            self.visit(child)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.ctx, ast.Load):
+            if node.attr in REFERENCE_NAMES:
+                self.add(f"{node.attr}:by-reference")
+            self._via(node)
         self.generic_visit(node)
 
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, ast.Load):
+            qualified = self.aliases.get(node.id, node.id)
+            if "." in qualified and qualified.rsplit(".", 1)[-1] in REFERENCE_NAMES:
+                self.add(f"{qualified.rsplit('.', 1)[-1]}:by-reference")
+            self._via(node)
 
-def pandas_sites(source: str) -> Counts:
+
+def pandas_sites(source: str, rel: str = "x.py") -> Counts:
     """``function::operation`` counts of every pandas import and pandas conversion."""
     tree = ast.parse(source)
-    walker = _PandasSites(module_aliases(tree))
+    walker = _PandasSites(module_aliases(tree, _names(rel)[1]))
     walker.visit(tree)
     return walker.found
 
 
-def inference_sites(source: str) -> Counts:
-    """``function::operation`` counts of every call that infers a type from cell values."""
+def inference_sites(
+    source: str, rel: str = "x.py", forwarders: frozenset[str] = frozenset()
+) -> Counts:
+    """``function::operation`` counts of every call or reference that infers a type from cells.
+
+    ``forwarders`` holds ``module.qualname`` of skipped functions that hold a counted site; a
+    call to one, or a reference to one, is counted as ``via:<module.qualname>``.
+    """
     tree = ast.parse(source)
-    walker = _InferenceSites(module_aliases(tree))
+    walker = _InferenceSites(module_aliases(tree, _names(rel)[1]), forwarders)
     walker.visit(tree)
     return walker.found
 
 
 def scan_tree(
-    src: Path, scan: Callable[[str], Counts], scope: Iterable[str] = ("",)
+    src: Path, scan: Callable[[str, str], Counts], skip: Iterable[str] = ()
 ) -> dict[str, int]:
-    """``path::function::operation`` counts over ``src``; ``scope`` lists path prefixes to scan."""
-    prefixes = tuple(scope)
+    """``path::function::operation`` counts over every module under ``src`` not under ``skip``.
+
+    ``scan`` gets the source text and the path relative to ``src``. ``skip`` lists path prefixes
+    (a folder ending in ``/`` or one file) that are left out.
+    """
+    skipped = tuple(skip)
     found: Counts = Counter()
     for path in sorted(src.rglob("*.py")):
         rel = path.relative_to(src).as_posix()
-        if not rel.startswith(prefixes):
+        if rel.startswith(skipped):
             continue
-        for site, count in scan(path.read_text(encoding="utf-8")).items():
+        for site, count in scan(path.read_text(encoding="utf-8"), rel).items():
             found[f"{rel}::{site}"] += count
     return dict(found)
 
 
-def load_counts(path: Path) -> dict[str, int]:
-    """``{site: max}`` from a baseline JSON; a missing or non-integer ``max`` raises."""
-    entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
-    counts: dict[str, int] = {}
-    for key, entry in entries.items():
-        value = entry["max"]
-        if type(value) is not int or value < 1:
-            raise ValueError(f"{key}: max must be a positive integer")
-        counts[key] = value
-    return counts
+def skipped_forwarders(src: Path, skip: Iterable[str]) -> frozenset[str]:
+    """``module.qualname`` of each function under ``skip`` that holds a counted inference site."""
+    skipped = tuple(skip)
+    out: set[str] = set()
+    for path in sorted(src.rglob("*.py")):
+        rel = path.relative_to(src).as_posix()
+        if not rel.startswith(skipped):
+            continue
+        module = _names(rel)[0]
+        for site in inference_sites(path.read_text(encoding="utf-8"), rel):
+            scope = site.split("::")[0]
+            if scope != "None":
+                out.add(f"{module}.{scope}")
+    return frozenset(out)
+
+
+def inference_tree(src: Path, skip: Iterable[str]) -> dict[str, int]:
+    """The inference sites of every scanned module, with calls into skipped helpers traced."""
+    forwarders = skipped_forwarders(src, skip)
+    return scan_tree(src, lambda text, rel: inference_sites(text, rel, forwarders), skip)
 
 
 def verdict(live: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
