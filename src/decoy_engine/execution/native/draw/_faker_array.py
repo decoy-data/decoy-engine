@@ -15,7 +15,12 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._positional_keys import row_positions
-from decoy_engine.generation.pool import GenerationError
+from decoy_engine.generation.pool import (
+    GenerationError,
+    keyed_slots,
+    validated_index_array,
+    value_set_of,
+)
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._index_ext import IndexDerivationKernel
@@ -48,7 +53,10 @@ def sample_faker_array(
     (the DE-02 seam re-keys selection onto the keyed IKM; pool BUILD stays on job_seed,
     resolved once before the chunk loop by `_resolve_faker_pools`).
     `pool_size` is `pool.size`, the pool as actually BUILT, never the compiled config's own
-    pool-size value (the build may differ), matching the oracle's `PoolSampler._deterministic`.
+    pool-size value (the build may differ).
+
+    No row receives its own source value: the slots come from `keyed_slots`, which redraws a
+    self-pick under `OWN_SUFFIX` over the allowed slots. A batch with no valid row draws nothing.
 
     One batch call derives every row's pool index; the gather is then a
     null-safe NumPy lookup into `pool.values`, never a per-row Python loop.
@@ -63,25 +71,24 @@ def sample_faker_array(
                 "always resolves a concrete key before the native route dispatches."
             )
         col = source.combine_chunks() if isinstance(source, pa.ChunkedArray) else source
-        n = len(col)
-        idx = _checked_batch(
-            index_kernel.derive_index_batch(
-                col,
-                mask_key=mask_key,
-                namespace=namespace,
-                pool_size=pool.size,
-                native_threads=native_threads,
-            ),
-            n=n,
-        )
-        idx_valid = idx.is_valid().to_numpy(zero_copy_only=False)
-        col_valid = col.is_valid().to_numpy(zero_copy_only=False)
-        if not np.array_equal(idx_valid, col_valid):
-            raise GenerationError(
-                code=reasons.runtime.INDEX_BATCH_NULL_MASK_MISMATCH,
-                message="derive_index_batch's null positions do not match the source column's",
-            )
-        return _gather_pool_values(pool, idx, idx_valid)
+        valid = col.is_valid().to_numpy(zero_copy_only=False)
+        slots = np.zeros(len(col), dtype=np.int64)
+        if valid.any():
+            nonnull = col.filter(col.is_valid())
+
+            def _draw(pos: np.ndarray[Any, Any], suffix: str, size: int) -> np.ndarray[Any, Any]:
+                raw = index_kernel.derive_index_batch(
+                    nonnull.take(pa.array(pos)),
+                    mask_key=mask_key,
+                    namespace=namespace + suffix,
+                    pool_size=size,
+                    native_threads=native_threads,
+                )
+                checked = validated_index_array(raw, expected_len=len(pos), pool_size=size)
+                return checked.astype(np.int64)
+
+            slots[valid] = keyed_slots(nonnull, value_set_of(pool), draw=_draw)
+        return _gather_pool_values(pool, pa.array(slots.astype(np.uint64)), valid)
     except BaseException:
         del mask_key
         raise
