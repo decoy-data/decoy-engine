@@ -47,9 +47,8 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
                 continue
             if ctx.registry.get_capabilities(provider).backend_type == "composite":
                 groups.setdefault((table_name, provider), set()).add(col_name)
-                kept.setdefault((table_name, provider), set()).update(
-                    kept_roles(seed.provider_config)
-                )
+                roles = kept.setdefault((table_name, provider), set())
+                roles |= set(kept_roles(seed.provider_config))
         strategies = {name: seed.strategy for name, seed in table_seed.per_column}
         for (table, _provider), asked in kept.items():
             if table == table_name:
