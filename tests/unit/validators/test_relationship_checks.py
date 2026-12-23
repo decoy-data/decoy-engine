@@ -13,7 +13,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.validators import validate
-from decoy_engine.validators._relationship_checks import validate_reconciliation_holds
+from decoy_engine.validators._reconciliation_checks import validate_reconciliation_holds
 
 
 def _rel(
@@ -46,6 +46,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
@@ -71,6 +74,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
@@ -97,6 +103,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
@@ -122,6 +131,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
@@ -147,6 +159,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
@@ -172,6 +187,9 @@ class TestParentWindowRespected:
                         "parent_table": "parents",
                         "window_start_column": "window_start",
                         "window_end_column": "window_end",
+                        "window_start_format": "%Y-%m-%d",
+                        "window_end_format": "%Y-%m-%d",
+                        "child_format": "%Y-%m-%d",
                     },
                 }
             ],
