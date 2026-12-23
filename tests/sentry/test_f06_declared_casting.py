@@ -195,7 +195,7 @@ def test_a_capable_route_without_a_wired_applier_fails_the_inventory() -> None:
 
 # -- forbidden constructs in the casting package ----------------------------------------------
 
-FORBIDDEN_NAMES = {"float", "round"}
+FORBIDDEN_NAMES = {"float", "round", "strptime", "strftime"}
 FORBIDDEN_ATTRS = {
     "to_numeric",
     "to_datetime",
@@ -204,11 +204,17 @@ FORBIDDEN_ATTRS = {
     "nl_langinfo",
     "parse",
     "isoparse",
+    "strptime",
+    "strftime",
 }
 FORBIDDEN_IMPORTS = {"locale", "dateutil", "babel"}
+# The date kernels read a declared layout only; `fromisoformat` accepts more spellings than it.
+STRICT_DATE_KERNELS = {"_date.py", "_timestamp.py"}
 
 
-def casting_violations(source: str, *, allow_quantize: bool = False) -> list[str]:
+def casting_violations(
+    source: str, *, allow_quantize: bool = False, strict_dates: bool = False
+) -> list[str]:
     out: list[str] = []
     tree = ast.parse(source)
     for node in ast.walk(tree):
@@ -223,6 +229,8 @@ def casting_violations(source: str, *, allow_quantize: bool = False) -> list[str
                 node.attr == "parse" and not _is_dateutil(node)
             ):
                 out.append(f"attr:{node.attr}")
+            if node.attr == "fromisoformat" and strict_dates:
+                out.append("attr:fromisoformat")
             if node.attr == "quantize" and not allow_quantize:
                 out.append("attr:quantize")
             if node.attr == "cast":  # Arrow's unchecked/unsafe cast has no place in the boundary
@@ -236,6 +244,8 @@ def casting_violations(source: str, *, allow_quantize: bool = False) -> list[str
             and (node.module or "").split(".")[0] in FORBIDDEN_IMPORTS
         ):
             out.append(f"import:{node.module}")
+        elif isinstance(node, ast.ImportFrom):
+            out += [f"name:{a.name}" for a in node.names if a.name in ("strptime", "strftime")]
         elif (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -263,7 +273,11 @@ def test_casting_package_has_no_float_locale_inference_or_unchecked_arithmetic()
     problems: dict[str, list[str]] = {}
     for path in files:
         # `quantize` is the exactness oracle and may only live in the numeric kernel.
-        found = casting_violations(path.read_text(), allow_quantize=path.name == "_numeric.py")
+        found = casting_violations(
+            path.read_text(),
+            allow_quantize=path.name == "_numeric.py",
+            strict_dates=path.name in STRICT_DATE_KERNELS,
+        )
         if found:
             problems[path.name] = found
     assert problems == {}
@@ -281,10 +295,23 @@ def test_casting_package_has_no_float_locale_inference_or_unchecked_arithmetic()
         ("x = s.astype('float64')", "attr:astype"),
         ("import locale as l\nl.setlocale(0, '')", "attr:setlocale"),
         ("import pyarrow.compute as pc\nx = pc.cast(a, 'float64')", "attr:arrow-cast"),
+        ("from datetime import datetime\nx = datetime.strptime(raw, fmt)", "attr:strptime"),
+        ("import time\nx = time.strptime(raw, fmt)", "attr:strptime"),
+        ("x = value.strftime(fmt)", "attr:strftime"),
+        ("from time import strptime\nx = strptime(raw, fmt)", "name:strptime"),
+        ("from datetime import datetime as d\nx = d.strptime(raw, fmt)", "attr:strptime"),
+        ("from time import strftime as f\nx = f(fmt)", "name:strftime"),
     ],
 )
 def test_seeded_mutants_trip_the_casting_scanner(snippet: str, expected: str) -> None:
     assert expected in casting_violations(snippet)
+
+
+def test_fromisoformat_is_refused_in_the_date_kernels_only() -> None:
+    snippet = "x = datetime.fromisoformat(raw)"
+    assert casting_violations(snippet, strict_dates=True) == ["attr:fromisoformat"]
+    assert casting_violations(snippet) == []
+    assert all((CASTING / name).is_file() for name in STRICT_DATE_KERNELS)
 
 
 def test_docstring_mentions_are_not_violations() -> None:
@@ -304,7 +331,7 @@ def test_no_module_in_the_casting_package_imports_locale() -> None:
 # -- single catalog source ---------------------------------------------------------------------
 
 FORMAT_ID = re.compile(
-    r"""["'](?:string|integer|decimal|date|currency|cobol|sentinel)/[a-z0-9\-]+/v1["']"""
+    r"""["'](?:string|integer|decimal|date|timestamp|currency|cobol|sentinel)/[a-z0-9\-]+/v1["']"""
 )
 CATALOG_HOMES = {
     "contracts/_declared_base.py",
@@ -324,6 +351,10 @@ def test_format_ids_live_only_in_the_catalog_and_contract() -> None:
         if FORMAT_ID.search(path.read_text()):
             stray.append(rel)
     assert stray == [], f"format-name allowlists copied outside the catalog: {stray}"
+
+
+def test_the_stray_id_pattern_sees_a_timestamp_id() -> None:
+    assert FORMAT_ID.search('x = "timestamp/iso8601/v1"')
 
 
 def test_every_descriptor_declares_an_inverse_width_kind_and_vectors() -> None:
@@ -494,6 +525,15 @@ GUARDS = {
     ),
     "_cobol.py": ("cobol", {"cobol_length", "cobol_digit", "cobol_sign", "comp3_pad_nibble"}),
     "_date.py": ("date", {"date_shape"}),
+    "_timestamp.py": (
+        "timestamp",
+        {
+            "timestamp_shape",
+            "timestamp_utc_range",
+            "timestamp_zero_offset_sign",
+            "timestamp_whole_hour_offset",
+        },
+    ),
 }
 
 

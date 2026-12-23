@@ -8,7 +8,7 @@ guard must make some vector fail (or crash), otherwise the guard is untested.
 from __future__ import annotations
 
 import types
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -98,7 +98,29 @@ def _date(m: types.ModuleType) -> bool:
     return all(checks)
 
 
-_BATTERIES = {"numeric": _numeric, "cobol": _cobol, "date": _date}
+def _timestamp(m: types.ModuleType) -> bool:
+    iso = _spec(id="timestamp/iso8601/v1")
+    pg = _spec(id="timestamp/strptime/v1", format="%Y-%m-%d %H:%M%#z")
+    colon = _spec(id="timestamp/strptime/v1", format="%Y-%m-%d %H:%M%:z")
+    bad = "declared_timestamp_invalid"
+    east = timezone(timedelta(hours=5, minutes=30))
+    checks = [
+        m.parse_timestamp(iso, "2026-02-01T13:45:00").value == datetime(2026, 2, 1, 13, 45),
+        _code(m.parse_timestamp(iso, "2026-02-01 13:45:00")) == bad,
+        _code(m.parse_timestamp(iso, "2026-02-01T13:45:0x")) == bad,
+        _code(m.parse_timestamp(iso, "2026-02-30T00:00:00")) == bad,
+        m.parse_timestamp(pg, "2026-02-01 13:45+05:30").value.utcoffset() == east.utcoffset(None),
+        _code(m.parse_timestamp(pg, "2026-02-01 13:45+05:00")) == bad,
+        _code(m.parse_timestamp(pg, "2026-02-01 13:45-00")) == bad,
+        _code(m.parse_timestamp(colon, "2026-02-01 13:45-00:00")) == bad,
+        _code(m.parse_timestamp(pg, "0001-01-01 00:00+01")) == bad,
+        _code(m.parse_timestamp(pg, "9999-12-31 23:59-01")) == bad,
+        _code(m.format_timestamp(pg, datetime(1, 1, 1, tzinfo=east))) == bad,
+    ]
+    return all(checks)
+
+
+_BATTERIES = {"numeric": _numeric, "cobol": _cobol, "date": _date, "timestamp": _timestamp}
 
 
 def run_battery(source: str, kind: str) -> bool:
