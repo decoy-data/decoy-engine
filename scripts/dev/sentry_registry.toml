@@ -226,10 +226,18 @@ approved_growth = [
 [[sentry]]
 id = "pandas-imports"
 baseline = "tests/sentry/baselines/pandas-imports.json"
+approved_growth = [
+  { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+]
 
 [[sentry]]
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
+approved_growth = [
+  { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.arrow_to_frame", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
+]
 
 [[sentry]]
 id = "table-kind-truth-tests"
