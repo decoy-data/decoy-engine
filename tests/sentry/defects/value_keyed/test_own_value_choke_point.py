@@ -108,10 +108,10 @@ def findings(source: str, qualified: str) -> list[str]:
             if inside is site or inside.name not in draws:
                 problems.append(f"line {call.lineno}: {name} outside a `draw=` function")
     # The draw callback is the choke point's to call: a direct call returns unchecked picks.
-    for call in ast.walk(site):
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in draws:
+    for node in ast.walk(site):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in draws:
             problems.append(
-                f"line {call.lineno}: the draw function {call.func.id} is called directly"
+                f"line {node.lineno}: the draw function {node.func.id} is called directly"
             )
     return sorted(problems)
 

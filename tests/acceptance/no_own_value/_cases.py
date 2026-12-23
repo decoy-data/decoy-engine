@@ -8,12 +8,14 @@ no-own-value rule is red for a certain reason.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
+from decoy_engine import run_mask_chunked
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
@@ -24,6 +26,9 @@ from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests.acceptance.no_own_value._delivery import Spelling, text_spelling
+from tests.native._b8_support import Run
+from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider
 
 CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 200))
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -42,6 +47,60 @@ def first_key(draws_self: Callable[[bytes], bool]) -> bytes:
 
 def scalar_first(key: bytes, namespace: str, cell: object, size: int) -> int:
     return derive_index(key, namespace, faker_key_bytes(cell), pool_size=size)
+
+
+def self_picking_namespace(
+    prefix: str,
+    pool: Sequence[Any],
+    cells: Sequence[Any],
+    *,
+    key: bytes,
+    at_least: int,
+    scope: Callable[[str], str] = lambda name: name,
+    spelling: Spelling = text_spelling,
+) -> tuple[str, list[Any]]:
+    """The first column namespace `prefix_<i>` under which at least `at_least` of `cells` draw
+    their own value on the first pick, with those cells. `scope` maps the column namespace to the
+    one the draw keys on (a computed provider adds its own part)."""
+    for i in range(500):
+        name = f"{prefix}_{i}"
+        namespace = scope(name)
+        found = [
+            c
+            for c in cells
+            if spelling(pool[scalar_first(key, namespace, c, len(pool))]) == spelling(c)
+        ]
+        if len(found) >= at_least:
+            return name, found
+    raise AssertionError(f"no candidate namespace gives {at_least} self-picks")
+
+
+def native_pool_output(run: Run) -> pa.Table:
+    """The delivered table of a native chunked run, after checking the run stayed native and drew
+    every node on the native pool. The caller picks the producer, so a trusted one stays trusted."""
+    evidence = run.ev[0]
+    assert evidence.native_admitted, evidence.reroute_reason
+    assert {n.route for n in evidence.node_routes} == {"native_pool"}
+    return pa.concat_tables(run.out)
+
+
+def run_chunked(config: dict[str, Any], producer: Iterable[pa.Table]) -> Run:
+    """`run_mask_chunked` over `producer` as given. It is not copied to a list, so a trusted
+    producer keeps its schema guarantee."""
+    sink: list[Any] = []
+    evidence: list[Any] = []
+    out = list(
+        run_mask_chunked(
+            config,
+            producer,
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            chunk_result_sink=sink,
+            route_evidence_sink=evidence,
+        )
+    )
+    return Run(out, sink, evidence, frozenset())
 
 
 def scalar_pick(values: Sequence[Any], cell: Any, key: bytes, namespace: str) -> Any:

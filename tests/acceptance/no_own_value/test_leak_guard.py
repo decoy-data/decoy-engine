@@ -1,8 +1,9 @@
 """NO-OWN-VALUE S2-cover: the two leak checks still bite, and the unkeyed draw is unchanged.
 
-AT-N13 and AT-N18 guard the checks the rule relies on (the post-validation scan and the
-`leak_check` validator): they must pass a correct run and fail a run that writes nothing or that
-restores source values later. AT-N16 guards `PoolSampler.sample(deterministic=False)`, which the
+AT-N13 guards the checks the rule relies on (the post-validation scan and the `leak_check`
+validator): they must pass a correct run and fail a run that writes nothing or that restores
+source values later. AT-N18 reads the delivered column on every route and pool kind and finds no
+row holding its own source value. AT-N16 guards `PoolSampler.sample(deterministic=False)`, which the
 rule does not touch.
 """
 
@@ -22,17 +23,32 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism import seed_bytes_to_int
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._chunked_input import fixed_schema_chunks_from_resident
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
-from decoy_engine.generation.pool import CardinalityMode, PoolSampler, computed_selection_namespace
+from decoy_engine.generation.pool import (
+    CardinalityMode,
+    PoolBuilder,
+    PoolSampler,
+    computed_selection_namespace,
+)
 from tests import _route_ledger
+from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._cases import (
-    CANDIDATE_KEYS,
     COLUMN,
     TABLE,
-    own_cells,
+    native_pool_output,
     real_pool,
+    run_chunked,
     scalar_first,
+    self_picking_namespace,
+)
+from tests.acceptance.no_own_value._delivery import (
+    assert_delivered_clean,
+    integer_spelling,
+    text_spelling,
+    timestamp_spelling,
+    zip_spelling,
 )
 from tests.native._b8_support import run_one
 from tests.native._chunked_entry_support import (
@@ -174,15 +190,17 @@ def test_at_n16_the_unkeyed_draw_ignores_the_source_values() -> None:
 
 
 # -- AT-N18 ----------------------------------------------------------------------------------
-# The rule clears cells on the slots it picks. Delivery converts those slots to a column, so each
-# cell below asks the product's own comparison about the REAL typed output, with an overlapping
-# source pinned so a self-pick would be delivered without the rule.
+# Every cell reads the delivered column through the delivery oracle (`_delivery.py`), so a
+# conversion after the draw that brought a source value back fails it. Each fixture is pinned so
+# at least one row's first pick is its own value. The route, and on the native route the chunk
+# producer, is named at each call site.
 
-ZIP_SCOPES = range(6)
-
-
-def _own_rows(source: pd.Series, delivered: list[Any]) -> int:
-    return own_cells(source, pd.Series(delivered, dtype=object))
+WHOLE = {"execution_mode": "full_frame"}
+CHUNKED = {"auto_chunk_threshold_rows": 1, "chunk_size_rows": 5}
+GS = dict(UNDECLARED_ON_PURPOSE_SETTINGS)
+# Under this namespace the pool's leading-zero ZIP 09212 is the first pick of the integer 9212.
+ZIP_NAMESPACE = "zip_14"
+ZIP_POOL_SIZE = 40
 
 
 def _job(
@@ -190,6 +208,7 @@ def _job(
 ) -> tuple[pa.Table, list[dict[str, Any]]]:
     """One pipeline run on `table`, with its routing records."""
     cfg = make_config([column])
+    tmp_path.mkdir(parents=True, exist_ok=True)
     src, dst = str(tmp_path / "in.parquet"), str(tmp_path / "out.parquet")
     pq.write_table(table, src)
     cfg["sources"][TABLE] = {"type": "file", "format": "parquet", "path": src}
@@ -211,150 +230,180 @@ def _has_record(records: list[dict[str, Any]], **want: Any) -> bool:
     return any(all(r.get(k) == v for k, v in want.items()) for r in records)
 
 
-def _choice_column(namespace: str) -> dict[str, Any]:
+def _choice_scope(name: str) -> str:
+    return computed_selection_namespace(name, "random_choice")
+
+
+CHOICE_NAMESPACE, CHOICE_SELF_PICKS = self_picking_namespace(
+    "n18", ELEMENTS, ELEMENTS, key=vault_key(), at_least=3, scope=_choice_scope
+)
+
+
+def _choice_column() -> dict[str, Any]:
     return {
         "name": COLUMN,
         "strategy": "faker",
         "provider": "random_choice",
         "deterministic": True,
-        "namespace": namespace,
+        "namespace": CHOICE_NAMESPACE,
         "provider_config": {"elements": ELEMENTS},
     }
 
 
-def _self_picking_namespace() -> str:
-    for i in range(500):
-        name = f"n18_{i}"
-        scope = computed_selection_namespace(name, "random_choice")
-        picks = [ELEMENTS[scalar_first(vault_key(), scope, e, len(ELEMENTS))] for e in ELEMENTS]
-        if sum(p == e for p, e in zip(picks, ELEMENTS, strict=True)) >= 3:
-            return name
-    raise AssertionError("no candidate namespace gives three self-picks")
+def _choice_cells() -> list[str | None]:
+    cells = [None if i % 7 == 3 else ELEMENTS[i % 5] for i in range(60)]
+    assert set(CHOICE_SELF_PICKS) <= set(cells)
+    return cells
 
 
 @pytest.mark.parametrize(
     ("route", "record"),
-    [
-        ({"execution_mode": "full_frame"}, {"route": "full_frame"}),
-        ({"auto_chunk_threshold_rows": 1, "chunk_size_rows": 5}, {"chunked": True}),
-    ],
+    [(WHOLE, {"route": "full_frame"}), (CHUNKED, {"chunked": True})],
     ids=["whole", "chunked"],
 )
 def test_at_n18_a_string_choice_delivers_no_own_cell_on_the_python_routes(
     route: dict[str, Any], record: dict[str, Any], tmp_path: Path
 ) -> None:
-    cells = [None if i % 7 == 3 else ELEMENTS[i % 5] for i in range(60)]
+    cells = _choice_cells()
     table = pa.table({COLUMN: pa.array(cells, pa.string())})
-    out, records = _job(_choice_column(_self_picking_namespace()), table, tmp_path, **route)
+    out, records = _job(_choice_column(), table, tmp_path, **route)
     assert _has_record(records, **record), records
-    delivered = out.column(COLUMN).to_pylist()
     assert pa.types.is_string(out.schema.field(COLUMN).type)
-    assert [d is None for d in delivered] == [c is None for c in cells]
-    assert _own_rows(pd.Series(cells, dtype=object), delivered) == 0
+    assert_delivered_clean(cells, out, COLUMN, text_spelling)
 
 
-def _zip_column(scope: int) -> dict[str, Any]:
+@NEEDS_COMPANION
+def test_at_n18_the_native_chunked_string_choice_delivers_no_own_cell() -> None:
+    cells = _choice_cells()
+    table = pa.table({COLUMN: pa.array(cells, pa.string())})
+    # An ordinary list producer: a string source needs no schema guarantee to stay native.
+    out = native_pool_output(run_one(make_config([_choice_column()]), split(table, 7)))
+    assert_delivered_clean(cells, out, COLUMN, text_spelling)
+
+
+def _zip_column() -> dict[str, Any]:
     return {
         "name": COLUMN,
         "strategy": "faker",
         "provider": "address_zip",
         "deterministic": True,
-        "namespace": f"zip{scope}",
-        "pool_size": 6,
+        "namespace": ZIP_NAMESPACE,
+        "pool_size": ZIP_POOL_SIZE,
     }
 
 
-def _zip_pool(scope: int, tmp_path: Path) -> list[str]:
-    """The ZIP pool of one scope: every value a run delivers over sources that are not in it."""
-    table = pa.table({COLUMN: pa.array([f"src_{j}" for j in range(80)], pa.string())})
-    out, _ = _job(_zip_column(scope), table, tmp_path / "learn", execution_mode="full_frame")
-    return sorted(set(out.column(COLUMN).to_pylist()))
+def _ordered_zip_pool(tmp_path: Path) -> list[str]:
+    """The ZIP pool in slot order, read off a delivery: a source in no pool keeps its plain first
+    pick, so each delivered value sits at that pick's slot."""
+    sources = [f"src_{j}" for j in range(400)]
+    table = pa.table({COLUMN: pa.array(sources, pa.string())})
+    out, _ = _job(_zip_column(), table, tmp_path / "learn", **WHOLE)
+    slots: dict[int, str] = {}
+    for source, delivered in zip(sources, out.column(COLUMN).to_pylist(), strict=True):
+        at = scalar_first(vault_key(), ZIP_NAMESPACE, source, ZIP_POOL_SIZE)
+        assert slots.setdefault(at, delivered) == delivered, (at, slots[at], delivered)
+    assert sorted(slots) == list(range(ZIP_POOL_SIZE))
+    return [slots[i] for i in range(ZIP_POOL_SIZE)]
 
 
-@pytest.mark.parametrize("scope", ZIP_SCOPES)
-@pytest.mark.parametrize("nulls", [False, True], ids=["int64", "int64_with_nulls"])
-def test_at_n18_a_zip_pool_over_integer_sources_delivers_no_own_cell(
-    scope: int, nulls: bool, tmp_path: Path
-) -> None:
-    (tmp_path / "learn").mkdir()
-    pool = _zip_pool(scope, tmp_path)
+def _zip_int_cells(pool: list[str], nulls: bool) -> list[int | None]:
+    """Every pool ZIP as an integer source, three times over. At least one row holds a
+    leading-zero ZIP whose integer first-picks that same ZIP."""
     ints = [int(z) for z in pool]
     cells: list[int | None] = [
-        None if nulls and j % 5 == 2 else ints[j % len(ints)] for j in range(len(ints) * 5)
+        None if nulls and j % 5 == 2 else ints[j % len(ints)] for j in range(len(ints) * 3)
     ]
-    table = pa.table({COLUMN: pa.array(cells, pa.int64())})
-    out, records = _job(_zip_column(scope), table, tmp_path, execution_mode="full_frame")
-    assert _has_record(records, route="full_frame"), records
-    delivered = out.column(COLUMN).to_pylist()
-    assert [d is None for d in delivered] == [c is None for c in cells]
-    typed = pd.Series(cells, dtype="Int64" if nulls else "int64")
-    assert _own_rows(typed, delivered) == 0
+    leading = [
+        c
+        for c in cells
+        if c is not None
+        and (first := pool[scalar_first(vault_key(), ZIP_NAMESPACE, c, len(pool))]).startswith("0")
+        and zip_spelling(first) == c
+    ]
+    assert leading, "the pinned namespace no longer gives a leading-zero self-pick"
+    return cells
 
 
-def _python_sampler_cell(values: list[Any], source: pd.Series, dtype: Any = object) -> None:
-    """The Python pool route, over 40 mask keys: no delivered cell is its source cell, and a null
-    source cell stays null."""
-    pool = real_pool(values, dtype=dtype)
-    for key in CANDIDATE_KEYS[:40]:
-        got = PoolSampler().sample(
-            pool,
-            len(source),
-            mode=CardinalityMode.REUSE,
-            seed=key,
-            source=source,
-            namespace="ns",
-            deterministic=True,
-        )
-        assert [pd.isna(g) for g in got] == [pd.isna(s) for s in source]
-        assert _own_rows(source, got.tolist()) == 0
-
-
-def test_at_n18_a_python_timestamp_pool_delivers_no_own_cell() -> None:
-    stamps = [pd.Timestamp("2020-01-01") + pd.Timedelta(days=i) for i in range(8)]
-    source = pd.Series([stamps[i % 8] if i % 6 != 4 else pd.NaT for i in range(32)])
-    _python_sampler_cell(stamps, source)
-
-
-def test_at_n18_an_exact_integer_pool_delivers_no_own_cell() -> None:
-    values = list(range(2015, 2023))
-    _python_sampler_cell(
-        values, pd.Series([values[i % 8] for i in range(32)], dtype="int64"), np.int64
-    )
-
-
-def test_at_n18_a_nullable_integer_source_over_an_integer_pool_delivers_no_own_cell() -> None:
-    values = list(range(2015, 2023))
-    source = pd.Series([None if i % 6 == 4 else values[i % 8] for i in range(32)], dtype="Int64")
-    _python_sampler_cell(values, source, np.int64)
-
-
-def _native(column: dict[str, Any], table: pa.Table) -> pa.Table:
-    run = run_one(make_config([column]), split(table, 7))
-    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
-    assert {n.route for n in run.ev[0].node_routes} == {"native_pool"}
-    return pa.concat_tables(run.out)
-
-
-@NEEDS_COMPANION
-def test_at_n18_the_native_chunked_string_choice_delivers_no_own_cell() -> None:
-    cells = [None if i % 7 == 3 else ELEMENTS[i % 5] for i in range(60)]
-    table = pa.table({COLUMN: pa.array(cells, pa.string())})
-    out = _native(_choice_column(_self_picking_namespace()), table).column(COLUMN).to_pylist()
-    assert [d is None for d in out] == [c is None for c in cells]
-    assert _own_rows(pd.Series(cells, dtype=object), out) == 0
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("scope", ZIP_SCOPES)
-def test_at_n18_the_native_chunked_zip_pool_over_string_sources_delivers_no_own_cell(
-    scope: int, tmp_path: Path
+@pytest.mark.parametrize("nulls", [False, True], ids=["int64", "int64_with_nulls"])
+def test_at_n18_a_zip_pool_over_integer_sources_delivers_no_own_cell(
+    nulls: bool, tmp_path: Path
 ) -> None:
-    # The native route declines an integer ZIP source (faker_conversion_schema_not_guaranteed), so
-    # its ZIP cell is the string spelling; the integer delivery conversion is the full-frame cell.
-    (tmp_path / "learn").mkdir()
-    pool = _zip_pool(scope, tmp_path)
-    cells: list[str | None] = [None if j % 5 == 2 else pool[j % len(pool)] for j in range(30)]
-    out = _native(_zip_column(scope), pa.table({COLUMN: pa.array(cells, pa.string())}))
-    delivered = out.column(COLUMN).to_pylist()
-    assert [d is None for d in delivered] == [c is None for c in cells]
-    assert _own_rows(pd.Series(cells, dtype=object), delivered) == 0
+    cells = _zip_int_cells(_ordered_zip_pool(tmp_path), nulls)
+    table = pa.table({COLUMN: pa.array(cells, pa.int64())})
+    out, records = _job(_zip_column(), table, tmp_path / "run", **WHOLE)
+    assert _has_record(records, route="full_frame"), records
+    assert_delivered_clean(cells, out, COLUMN, zip_spelling)
+
+
+@NEEDS_COMPANION
+@pytest.mark.parametrize("nulls", [False, True], ids=["int64", "int64_with_nulls"])
+def test_at_n18_the_native_route_admits_an_integer_zip_and_delivers_no_own_cell(
+    nulls: bool, tmp_path: Path
+) -> None:
+    cells = _zip_int_cells(_ordered_zip_pool(tmp_path), nulls)
+    table = pa.table({COLUMN: pa.array(cells, pa.int64())})
+    config = make_config([_zip_column()], global_settings=GS)
+    # A trusted resident-slice producer: it guarantees the stream schema, so native admits.
+    trusted = run_chunked(config, fixed_schema_chunks_from_resident(table, 7))
+    admitted = native_pool_output(trusted)
+    delivered = assert_delivered_clean(cells, admitted, COLUMN, zip_spelling)
+    # The same data from an ordinary list carries no guarantee and declines to the oracle.
+    listed = run_one(config, split(table, 7))
+    assert listed.ev[0].native_admitted is False
+    assert "faker_conversion_schema_not_guaranteed" in (listed.ev[0].reroute_reason or "")
+    whole, _ = _job(_zip_column(), table, tmp_path / "whole", **WHOLE)
+    assert pa.concat_tables(listed.out).column(COLUMN).to_pylist() == delivered
+    assert whole.column(COLUMN).to_pylist() == delivered
+
+
+STAMPS = [pd.Timestamp("2020-01-01") + pd.Timedelta(days=i) for i in range(8)]
+YEARS = list(range(2015, 2023))
+TYPED_POOLS = {
+    "timestamp": (
+        STAMPS,
+        object,
+        pa.array([None if i % 6 == 4 else STAMPS[i % 8] for i in range(32)], pa.timestamp("us")),
+        timestamp_spelling,
+    ),
+    "exact_int": (YEARS, np.int64, pa.array([YEARS[i % 8] for i in range(32)]), integer_spelling),
+    "nullable_int": (
+        YEARS,
+        np.int64,
+        pa.array([None if i % 6 == 4 else YEARS[i % 8] for i in range(32)], pa.int64()),
+        integer_spelling,
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(TYPED_POOLS))
+def test_at_n18_a_typed_python_pool_delivers_no_own_cell(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    values, dtype, source, spelling = TYPED_POOLS[kind]
+    pool = real_pool(values, dtype=dtype)
+    monkeypatch.setattr(PoolBuilder, "build", lambda *_a, **_k: pool)
+    cells = source.to_pylist()
+    namespace, _ = self_picking_namespace(
+        f"n18_{kind}",
+        values,
+        [c for c in cells if c is not None],
+        key=vault_key(),
+        at_least=1,
+        spelling=spelling,
+    )
+    column = {
+        "name": COLUMN,
+        "strategy": "faker",
+        "provider": "address_zip",
+        "deterministic": True,
+        "namespace": namespace,
+        "pool_size": len(values),
+    }
+    out, records = _job(column, pa.table({COLUMN: source}), tmp_path, **WHOLE)
+    assert _has_record(records, route="full_frame"), records
+    delivered_type = out.schema.field(COLUMN).type
+    if kind == "timestamp":
+        assert pa.types.is_timestamp(delivered_type) and delivered_type.tz is None
+    else:
+        assert delivered_type == pa.int64()
+    assert_delivered_clean(cells, out, COLUMN, spelling)

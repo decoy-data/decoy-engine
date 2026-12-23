@@ -21,7 +21,8 @@ from decoy_engine.execution.native._index_ext import reference_index_derivation
 from decoy_engine.execution.native.draw._faker_array import sample_faker_array
 from decoy_engine.generation.pool import computed_draw_spec, computed_selection_namespace
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
-from tests.acceptance.no_own_value._cases import own_cells, scalar_first
+from tests.acceptance.no_own_value._cases import own_cells, scalar_first, self_picking_namespace
+from tests.acceptance.no_own_value._delivery import self_rows, text_spelling
 from tests.native._b8_support import run_mask_pipeline_chunked_below_gate, run_one
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
@@ -52,19 +53,14 @@ def _choice_column(elements: list[str], **extra: Any) -> dict[str, Any]:
     }
 
 
-def _self_picking_namespace() -> str:
-    """A column namespace under which several of the five labels draw themselves on first pick,
-    so a run without the rule keeps their rows."""
-    for i in range(500):
-        name = f"n15_{i}"
-        scope = computed_selection_namespace(name, CHOICE)
-        picks = [ELEMENTS[scalar_first(vault_key(), scope, e, len(ELEMENTS))] for e in ELEMENTS]
-        if sum(p == e for p, e in zip(picks, ELEMENTS, strict=True)) >= 3:
-            return name
-    raise AssertionError("no candidate namespace gives three self-picks")
+def _choice_scope(name: str) -> str:
+    return computed_selection_namespace(name, CHOICE)
 
 
-PINNED = _self_picking_namespace()
+# Several of the five labels draw themselves on first pick, so a run without the rule keeps them.
+PINNED, _ = self_picking_namespace(
+    "n15", ELEMENTS, ELEMENTS, key=vault_key(), at_least=3, scope=_choice_scope
+)
 
 
 def _deliver(
@@ -184,7 +180,7 @@ def test_at_n15_an_all_null_batch_delivers_all_null_on_the_native_funnel() -> No
         pool=spec,
         namespace="ns",
         mask_key=vault_key(),
-        index_kernel=reference_index_derivation(),  # type: ignore[arg-type]
+        index_kernel=reference_index_derivation(),
         native_threads=None,
     )
     assert got.to_pylist() == [None, None]
@@ -219,25 +215,16 @@ def _expected(key: bytes, namespace: str, cell: bytes) -> str:
     return allowed[scalar_first(key, namespace + OWN_SUFFIX, cell, len(allowed))]
 
 
-def _self_picks(key: bytes, column_namespace: str) -> list[bytes]:
-    namespace = computed_selection_namespace(column_namespace, CHOICE)
-    cells = [label.encode() for label in LABELS]
-    return [c for c in cells if _first(key, namespace, c) == c.decode("ascii")]
-
-
-def _pinned_namespace(key: bytes) -> tuple[str, list[bytes]]:
-    """The first column namespace under which at least two readable cells draw themselves."""
-    for i in range(400):
-        name = f"n17_{i}"
-        found = _self_picks(key, name)
-        if len(found) >= 2:
-            return name, found
-    raise AssertionError("no candidate namespace gives two self-picks")
-
-
 def _n17_fixture() -> tuple[bytes, str, str, list[bytes], pa.Table]:
     key = vault_key()
-    column_namespace, selfs = _pinned_namespace(key)
+    column_namespace, selfs = self_picking_namespace(
+        "n17",
+        LABELS,
+        [label.encode() for label in LABELS],
+        key=key,
+        at_least=2,
+        scope=_choice_scope,
+    )
     fillers = [c for c in (label.encode() for label in LABELS) if c not in selfs[:2]][:4]
     cells = [
         selfs[0],
@@ -257,6 +244,7 @@ def _assert_rule_over_the_batches(
     out: list[Any], key: bytes, namespace: str, cells: list[bytes]
 ) -> None:
     assert out == [_expected(key, namespace, c) for c in cells]
+    assert not self_rows(cells, out, text_spelling)
     # Both pinned rows drew themselves first and now hold another label.
     for row in SELF_ROWS:
         assert _first(key, namespace, cells[row]) == cells[row].decode("ascii")
