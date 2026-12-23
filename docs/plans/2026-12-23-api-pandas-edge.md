@@ -85,7 +85,7 @@ Measured on the scratch copy with the fixed table applied: the sentry reports 15
 - the four direct callers: `execution/_chunked_fk_dtype.py::reject_mismatched_chunked_fk_declared_dtype`, `execution/_chunked_fk_dtype_safety.py::declared_fk_hash_dtype_is_safe`, `execution/_chunked_fk_edge_checks.py::_remap_pair_undeclared`, `plan/checks/_composite_keep.py::_check_member`
 - ten rows further up the call graph: `execution/_chunked_oracle.py::_oracle_masked._masked`, `execution/_pipeline_context.py::build_run_context`, `execution/chunked/_oracle_step.py::oracle_chunk_step`, `execution/native/chunked/_mixed_route.py::MixedHalf.assemble`, `plan/_compile.py::compile_plan`, `plan/_compile.py::run_config_only_checks`, `plan/checks/_composite_keep.py::_check_group`, `plan/checks/_composite_keep.py::check_composite_keep`, `plan/checks/_provider_bindings.py::admit_provider_bindings`, `plan/checks/_provider_bindings.py::config_bindings`
 
-Four of these keys also have an `approved_growth` row in `scripts/dev/sentry_registry.toml` (lines 234 to 237). The ratchet refuses a growth row whose key left the baseline (`tests/sentry/ratchet/_bounds.py:101`), so S0 removes those four rows in the same diff. With the table in place, a stub resolver that calls `declared_arrow_type` and `build_contract` adds no site (measured). Without it, the same stub is one new `via:` site (measured).
+Eleven of these keys also have an `approved_growth` row in `scripts/dev/sentry_registry.toml` (lines 234 to 237 and 251 to 257). The ratchet refuses a growth row whose key left the baseline (`tests/sentry/ratchet/_bounds.py:101`), so S0 removes those eleven rows in the same diff (`scripts/dev/ratchet_check.py` names any that are left). With the table in place, a stub resolver that calls `declared_arrow_type` and `build_contract` adds no site (measured). Without it, the same stub is one new `via:` site (measured).
 
 S0 is its own slice. It is a refactor of a resolver the chunked FK gate reads, it ships and is reviewed alone, and it makes S1 a diff with no baseline change at all.
 
@@ -218,7 +218,7 @@ That ticket may add the code under the current registry rule. `CONTRIBUTING.md:5
 
 | Slice | What | Risk | Contract bucket | Depends on | Tests | Docs | Sentry baselines |
 |---|---|---|---|---|---|---|---|
-| S0 (engine) | Fixed decimal lookup in `declared_arrow_type` | R2 (a resolver the FK gate reads) | 1.x patch: no visible change | nothing | characterization test, written first | none | `runtime-inference.json`: 15 rows removed, none added (947 to 932). `sentry_registry.toml`: 4 `approved_growth` rows removed. `pandas-imports.json`: no change |
+| S0 (engine) | Fixed decimal lookup in `declared_arrow_type` | R2 (a resolver the FK gate reads) | 1.x patch: no visible change | nothing | characterization test, written first | none | `runtime-inference.json`: 15 rows removed, none added (947 to 932). `sentry_registry.toml`: 11 `approved_growth` rows removed. `pandas-imports.json`: no change |
 | S1 (engine) | `contracts/source_schema.py` | R2 | 1.x minor: adds names beside the old ones | S0 | section 10 | changelog fragment, `_MAP.md` contracts row | none change, measured on top of S0 |
 | S2 (CLI) | Additive Arrow path: a function that takes `pa.Table` data and returns Arrow, as a new function beside `decoy.mask`. `decoy.mask` keeps its result. pandas imported lazily | R2 | 1.x minor | V1 released; an engine release with S1; CLI minimum pin | new API tests; `decoy.mask` goldens unchanged | CLI API page, `versioning.md` list | CLI pandas baseline: `api.py::None::import pandas` moves into a function |
 | S3 (engine, then CLI) | Engine: the reason code and the helper that raises it (5.5). CLI: the one converter (5.3) with its loss check, `decoy[pandas]` extra. An undeclared `object` column is refused; the timing and form of that refusal are a product decision | R2 | Changes an experimental surface (`2.0-holding.md`, "Not frozen in 1.x"); the code is an additive registry entry | S2 | frame cases of section 10 moved to the CLI; refusal text; loss cases | "Experimental:" changelog line, API page | CLI inference baseline shrinks: `_to_pa_table::Table.from_pandas:no-schema` and its `via:` rows go |
@@ -308,7 +308,7 @@ S0:
 | `src/decoy_engine/contracts/declared_dtype.py` | 120 | about 130 |
 | `tests/unit/contracts/test_declared_dtype.py` | 91 | about 160 |
 | `tests/sentry/baselines/runtime-inference.json` | 947 entries | 932 entries |
-| `scripts/dev/sentry_registry.toml` | 4 `approved_growth` rows for these keys | 0 |
+| `scripts/dev/sentry_registry.toml` | 11 `approved_growth` rows for these keys | 0 |
 
 About 80 hand-written lines. No public name added or changed.
 
