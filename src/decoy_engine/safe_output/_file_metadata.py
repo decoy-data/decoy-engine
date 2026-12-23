@@ -11,6 +11,10 @@ free text or a number into the output. A blob that is not a JSON object is dropp
 `output_table` applies the rule to a table and `attach_output_metadata` to a schema that is built
 elsewhere; the output writers of `fileaccess/adapters/arrow.py` call them, so a published file is
 written from the sanitized schema whatever the batches carry.
+
+`read_projection` is the one read-side entry: the in-memory schema of a source table that is read
+into pandas and never written. It keeps the descriptors the reader already validated for the kept
+fields, verbatim, and never re-parses them.
 """
 
 from __future__ import annotations
@@ -19,9 +23,9 @@ import importlib.metadata
 import json
 import re
 import warnings
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from functools import lru_cache
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -34,6 +38,7 @@ __all__ = [
     "attach_output_metadata",
     "output_schema",
     "output_table",
+    "read_projection",
     "sanitized_schema_metadata",
 ]
 
@@ -353,3 +358,27 @@ def output_table(table: pa.Table) -> pa.Table:
     table that already conforms is returned as is."""
     target = output_schema(table.schema)
     return table if table.schema.equals(target, check_metadata=True) else table.cast(target)
+
+
+def read_projection(
+    schema: pa.Schema,
+    blob: Mapping[str, Any],
+    kept: Sequence[str],
+    refuse: Callable[[str | None], NoReturn],
+) -> pa.Schema:
+    """The schema of the `kept` fields of `schema` for a pandas read, with no stored index.
+
+    `blob` is the decoded pandas footer of `schema`, already validated by the caller. Its entries
+    for the kept fields are carried verbatim (a footer dtype such as `binary[pyarrow]` is not a
+    registry pair), the index list is emptied and every other key rides along. The footer is
+    built here and never parsed again, so nothing is dropped on a stricter reading. When it cannot
+    be built, `refuse(None)` raises; an empty or footer-less schema is never returned.
+    """
+    wanted = frozenset(kept)
+    try:
+        columns = [c for c in blob["columns"] if c["field_name"] in wanted]
+        raw = json.dumps({**blob, "columns": columns, "index_columns": []}).encode()
+        fields = [schema.field(name) for name in kept]
+    except (KeyError, TypeError, ValueError):
+        refuse(None)
+    return pa.schema(fields, metadata={**(schema.metadata or {}), _PANDAS: raw})

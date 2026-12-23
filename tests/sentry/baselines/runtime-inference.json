@@ -2190,7 +2190,7 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
-  "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints": {
+  "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.exact_values._read.table_to_pandas_exact": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
@@ -2650,6 +2650,11 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 2
   },
+  "decoy_engine/internal/arrow_meta_prep.py::signed_dictionary_indices::via:decoy_engine.internal.arrow_widening.plain_views": {
+   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1,
+   "moved_from": "decoy_engine/internal/pandas_compat.py::_signed_dictionary_indices::via:decoy_engine.internal.arrow_widening.plain_views"
+  },
   "decoy_engine/internal/arrow_widening.py::_plain_array::pyarrow.array:no-type": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 3
@@ -2794,6 +2799,14 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.arrow_to_frame": {
+   "reason": "EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints": {
+   "reason": "EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/internal/identical_rows.py::_cell_rows::via:decoy_engine.internal.cell_identity.read_cells": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 2
@@ -2862,19 +2875,15 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
+   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
   "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.pandas_compat._first_failing_column": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
-  "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices": {
-   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1
-  },
-  "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices": {
-   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1
-  },
-  "decoy_engine/internal/pandas_compat.py::_signed_dictionary_indices::via:decoy_engine.internal.arrow_widening.plain_views": {
+  "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
@@ -2886,7 +2895,7 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 2
   },
-  "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices": {
+  "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 2
   },

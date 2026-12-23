@@ -1106,6 +1106,13 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   It also includes `generated_table_to_pandas(table)` (2026-11-08): converts a generated
   Arrow table to pandas with every integer column kept as a pandas nullable integer, so
   output written from the frame prints `1` where a plain `to_pandas()` prints `1.0`.
+  From 2026-12-22 (EXACT-READ E0) it delegates to the new experimental `table_to_pandas_exact(table)`,
+  which drops a stored pandas index for a fresh unnamed `RangeIndex`, labels columns with the stored
+  text display labels (the field name otherwise), keeps the pandas dtypes the footer describes, and
+  refuses an unusable footer, repeated field names or repeated labels with the coded
+  `source_column_unrepresentable` error. Only an integer column with nulls that `to_pandas()` would
+  widen to float64 changes: it becomes a matching-width nullable integer. A null-free integer
+  column with no footer dtype is NumPy (it was a nullable integer before).
   It also includes `decoy_engine.profile.profile_relationships_from_config(relationships_config)
   -> tuple[Relationship, ...]` (CLI-QA1 E-b): the config's `relationships:` block as one
   `Relationship` per child, skipping malformed entries; an unequal composite column count, or an
@@ -1917,6 +1924,7 @@ explain_pipeline
 load_custom_providers
 register_faker_list_provider
 register_faker_provider
+table_to_pandas_exact
 unregister_faker_provider
 widened_columns
 ```

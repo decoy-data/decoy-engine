@@ -265,15 +265,15 @@ def _nested(kind: str) -> pa.Array:
 
 @pytest.mark.parametrize("kind", ["list", "struct"])
 def test_c2_a_nested_uint64_dictionary_is_not_touched(kind: str) -> None:
-    from decoy_engine.internal.pandas_compat import _signed_dictionary_indices
+    from decoy_engine.internal.arrow_meta_prep import signed_dictionary_indices
 
     table = pa.table({"x": _nested(kind)})
-    assert _signed_dictionary_indices(table) is table
+    assert signed_dictionary_indices(table) is table
     assert arrow_to_frame(table, on_unrepresentable=_refuse)["x"].shape == (3,)
 
 
 def test_c3_a_table_without_a_uint64_dictionary_is_returned_as_is() -> None:
-    from decoy_engine.internal.pandas_compat import _signed_dictionary_indices
+    from decoy_engine.internal.arrow_meta_prep import signed_dictionary_indices
 
     table = pa.table(
         {
@@ -281,7 +281,7 @@ def test_c3_a_table_without_a_uint64_dictionary_is_returned_as_is() -> None:
             "x": pa.DictionaryArray.from_arrays(pa.array([0, 1], pa.int8()), pa.array(["a", "b"])),
         }
     )
-    assert _signed_dictionary_indices(table) is table
+    assert signed_dictionary_indices(table) is table
 
 
 @pytest.mark.parametrize("source", ["table", "batch"])
