@@ -450,6 +450,10 @@
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
   },
+  "decoy_engine/internal/arrow_meta_prep.py::None::import pandas": {
+   "reason": "EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/internal/cell_atoms.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
@@ -492,6 +496,10 @@
   },
   "decoy_engine/internal/exact_values/_pool.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_read.py::None::import pandas": {
+   "reason": "EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows",
    "max": 1
   },
   "decoy_engine/internal/exact_values/_typed.py::None::import pandas": {

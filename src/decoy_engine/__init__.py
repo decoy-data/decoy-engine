@@ -16,6 +16,8 @@ Public API (the contract CLI and platform code depend on):
                       `select_execution_adapter().run(plan, source) -> ExecutionResult`.
     generated_table_to_pandas  (decoy_engine.generation) Arrow table to pandas,
                       nullable integers stay integer (a CSV prints `1`, not `1.0`).
+    table_to_pandas_exact  (decoy_engine.arrow_frames) the same exact read without the stored
+                      index, with display labels (experimental).
     read_fixed_width  (decoy_engine.profile._fixed_width_reader) parse a fixed-width
                       file into a DataFrame per a FixedWidthLayout or `FileSource.layout`
                       dict; raises FixedWidthParseError or ConfigError.
@@ -50,6 +52,7 @@ from decoy_engine.arrow_frames import (
     arrow_to_frame,
     arrow_to_frame_pair,
     arrow_to_series,
+    table_to_pandas_exact,
     widened_columns,
 )
 from decoy_engine.config import (
@@ -449,6 +452,7 @@ __all__ = [
     "select_execution_adapter",
     "snapshot_joint_warnings",
     "strategy_catalog",
+    "table_to_pandas_exact",
     "unmask_pipeline",
     "vault_writer_for_config",
     "widened_columns",
