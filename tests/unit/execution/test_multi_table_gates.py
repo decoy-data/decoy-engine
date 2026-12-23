@@ -21,6 +21,7 @@ from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import RowErrorsFailedError, ValidatorFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.generation.pool import PoolCache
+from tests._run_switch_spy import spy_run_switches
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
 from tests.unit.vault._support import vault_writer
@@ -84,7 +85,7 @@ def _assert_golden(
 ) -> Any:
     """No split: the executor is never entered and every observable equals the split-off run."""
     calls = mt.spy_split(monkeypatch)
-    seen = support.spy_run_switches(monkeypatch)
+    seen = spy_run_switches(monkeypatch)
     got = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**extra)))
     assert calls == []
     seen.clear()
@@ -244,7 +245,7 @@ def test_kill_switches_keep_the_full_frame_call(
     assert reference.get("tuning") == dataclasses.replace(
         knob.get("tuning", RunTuning()), multi_table_dispatch=False
     )
-    seen = support.spy_run_switches(monkeypatch)
+    seen = spy_run_switches(monkeypatch)
     off = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**reference)))
     assert seen
     assert all(s["multi_table_dispatch_enabled"] is False for s in seen)

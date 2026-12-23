@@ -25,6 +25,7 @@ from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from tests._routing_overrides import override_routing
+from tests._run_switch_spy import spy_run_switches
 from tests.native._chunked_entry_support import force_oracle
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.test_auto_chunk_routing import (
@@ -132,7 +133,7 @@ def test_the_legacy_lane_helper_turns_only_the_dispatcher_off(
 ) -> None:
     monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
     cfg, src = _hash_redact_job(tmp_path)
-    seen = support.spy_run_switches(monkeypatch)
+    seen = spy_run_switches(monkeypatch)
     support.run_default(cfg, src)
     support.run_legacy(cfg, src, tuning=RunTuning(unified_slice=False))
     on, off = seen[0], seen[-1]
