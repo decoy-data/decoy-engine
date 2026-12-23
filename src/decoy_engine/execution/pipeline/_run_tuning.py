@@ -7,7 +7,7 @@ until E2c removes those; `resolve_run_tuning` is the single point that turns eit
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 
 __all__ = ["RunTuning", "resolve_run_tuning", "tuning_keywords"]
 
@@ -24,23 +24,38 @@ class RunTuning:
     whole each lazy source it cannot keep lazy). The defaults are the keyword defaults.
     """
 
-    chunked_dispatcher: bool = True
-    multi_table_dispatch: bool = True
-    unified_slice: bool = True
-    byte_estimate_routing: bool = True
-    probe_routing: bool = True
-    resident_fallback: bool = False
+    chunked_dispatcher: bool = field(
+        default=True, metadata={"run_keyword": "chunked_dispatcher_enabled"}
+    )
+    multi_table_dispatch: bool = field(
+        default=True, metadata={"run_keyword": "multi_table_dispatch_enabled"}
+    )
+    unified_slice: bool = field(default=True, metadata={"run_keyword": "unified_slice_enabled"})
+    byte_estimate_routing: bool = field(
+        default=True, metadata={"run_keyword": "use_byte_estimate_routing"}
+    )
+    probe_routing: bool = field(default=True, metadata={"run_keyword": "use_probe_routing"})
+    resident_fallback: bool = field(default=False, metadata={"run_keyword": "resident_fallback"})
+
+    @classmethod
+    def from_json(cls, raw: object) -> RunTuning:
+        """Build a `RunTuning` from a decoded JSON object, refusing anything but known boolean fields.
+
+        The one checked path for a tuning that crossed a JSON boundary (the isolated worker's
+        payload, the audit specs). The errors are fixed text: a key or value in `raw` may be
+        caller data, so none is echoed.
+        """
+        if not isinstance(raw, dict) or not set(raw) <= {f.name for f in fields(cls)}:
+            raise ValueError("`tuning` must be an object of RunTuning fields")
+        if any(type(value) is not bool for value in raw.values()):
+            raise ValueError("every `tuning` field must be a boolean")
+        return cls(**raw)
 
 
-# RunTuning field -> the `run_pipeline` keyword it replaces. E2c deletes this table with the keywords.
-_OLD_KEYWORDS: dict[str, str] = {
-    "chunked_dispatcher": "chunked_dispatcher_enabled",
-    "multi_table_dispatch": "multi_table_dispatch_enabled",
-    "unified_slice": "unified_slice_enabled",
-    "byte_estimate_routing": "use_byte_estimate_routing",
-    "probe_routing": "use_probe_routing",
-    "resident_fallback": "resident_fallback",
-}
+# RunTuning field -> the `run_pipeline` keyword it replaces, read from each field's `run_keyword`
+# metadata so the field list is the one source. The audit scripts read the same metadata. E2c
+# removes the keywords and this table with them.
+_OLD_KEYWORDS: dict[str, str] = {f.name: f.metadata["run_keyword"] for f in fields(RunTuning)}
 _DEFAULTS = RunTuning()
 
 

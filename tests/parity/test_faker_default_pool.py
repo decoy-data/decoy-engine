@@ -648,6 +648,7 @@ def test_w1_distinct_default_pools_run_under_the_measured_reservation(
 
 @NEEDS_COMPANION
 def test_w1_reserved_bytes_are_the_sum_of_the_measured_pools(tmp_path: Path) -> None:
+    from decoy_engine.generation.pool import own_value_ready
     from decoy_engine.generation.pool._builder import PoolBuilder
     from decoy_engine.generation.pool._value_pool import measured_pool_bytes
 
@@ -656,6 +657,9 @@ def test_w1_reserved_bytes_are_the_sum_of_the_measured_pools(tmp_path: Path) -> 
     class Measuring(PoolBuilder):
         def build(self, provider: str, **kwargs: Any) -> Any:
             pool = super().build(provider, **kwargs)
+            # The context reserves the pool with its own-value index (NO-OWN-VALUE S2-cache), so
+            # the measurement here includes the index too. The call is idempotent.
+            own_value_ready(pool)
             built.append(measured_pool_bytes(pool))
             return pool
 

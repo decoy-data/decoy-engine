@@ -305,8 +305,10 @@ def test_public_surface() -> None:
         "frame_values",
         "generated_column",
         "inexact_object_cells",
+        "is_integer_cell",
         "keep_width",
         "keeps_proven_type",
+        "labels_keep_integers",
         "parse_bound",
         "pool_picks",
         "produced_array",
@@ -314,3 +316,30 @@ def test_public_surface() -> None:
         "strip_text",
         "typed_cells",
     }
+
+
+def test_labels_keep_integers_compares_each_result_with_its_own_label() -> None:
+    big = 2**53 + 1
+    assert exact_values.labels_keep_integers([7, 0.5], [7.0, 0.5])
+    assert not exact_values.labels_keep_integers([big, 0.5], [float(big), 0.5])
+    assert not exact_values.labels_keep_integers([np.int64(big), 0.5], [float(big), 0.5])
+    # An exact integer label elsewhere does not excuse a rounded one at its own position.
+    assert not exact_values.labels_keep_integers([big, 1], [float(big), 1.0])
+    assert exact_values.labels_keep_integers([True, "x"], [1.0, "x"])
+    assert not exact_values.labels_keep_integers([1, 2], [1.0])
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (7, True),
+        (np.int64(7), True),
+        (np.uint64(2**64 - 1), True),
+        (True, False),
+        (np.bool_(True), False),
+        (np.timedelta64(7, "s"), False),
+        (7.0, False),
+    ],
+)
+def test_is_integer_cell_counts_only_integer_kinds(value: object, expected: bool) -> None:
+    assert exact_values.is_integer_cell(value) is expected

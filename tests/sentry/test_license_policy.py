@@ -222,7 +222,67 @@ def test_lock_bump_makes_notice_stale():
 
 def test_policy_json_shape():
     raw = json.loads((ROOT / L.POLICY_PATH).read_text())
-    assert set(raw) == {"allowed", "exceptions", "overrides", "extras"}
+    assert set(raw) == {"allowed", "exceptions", "overrides", "bundled_data", "extras"}
+
+
+# --- bundled data (AT-T7) ---------------------------------------------------------------
+
+GEONAMES_PARQUET = "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet"
+
+
+def test_notice_holds_the_bundled_data_block():
+    assert "THIRD-PARTY DATA" in NOTICE
+    for item in POLICY["bundled_data"]:
+        assert L.bundled_attribution(item) in " ".join(NOTICE.split())
+
+
+def test_bundled_data_entry_with_no_file_fails():
+    pol = copy.deepcopy(POLICY)
+    pol["bundled_data"][0]["path"] = "src/decoy_engine/reference_tables/data/gone.parquet"
+    assert any("names no file" in p for p in L.bundled_data_problems(pol))
+    assert L.bundled_data_problems(POLICY) == []
+
+
+def test_a_notice_without_the_rendered_credit_fails():
+    stripped = NOTICE.replace("THIRD-PARTY DATA", "THIRD-PARTY STUFF", 1)
+    assert L.notice_problems(LOCK, PYPROJECT, stripped, POLICY)
+    dropped = copy.deepcopy(POLICY)
+    dropped["bundled_data"] = []
+    assert L.notice_problems(LOCK, PYPROJECT, NOTICE, dropped)
+
+
+def _geonames_meta():
+    import pyarrow.parquet as pq
+
+    return {
+        k.decode(): v.decode()
+        for k, v in (pq.read_schema(ROOT / GEONAMES_PARQUET).metadata or {}).items()
+    }
+
+
+def test_the_geonames_parquet_declares_its_licence_and_has_one_matching_entry():
+    # Scoped to the file path, not to the list, so deleting the list entry fails here.
+    meta = _geonames_meta()
+    entries = [e for e in POLICY["bundled_data"] if e["path"] == GEONAMES_PARQUET]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert meta["decoy_table_license"] == entry["license"] == "CC-BY-4.0"
+    assert meta["decoy_table_source"] == entry["source_url"]
+    assert meta["decoy_table_attribution"] == L.bundled_attribution(entry)
+
+
+def test_notice_and_parquet_carry_the_same_credit_text():
+    entry = next(e for e in POLICY["bundled_data"] if e["path"] == GEONAMES_PARQUET)
+    credit = L.bundled_attribution(entry)
+    assert " ".join(NOTICE.split()).count(credit) == 1
+    assert _geonames_meta()["decoy_table_attribution"] == credit
+
+
+def test_a_changed_policy_credit_no_longer_matches_the_parquet():
+    entry = copy.deepcopy(next(e for e in POLICY["bundled_data"] if e["path"] == GEONAMES_PARQUET))
+    entry["credit"] = "Contains data from GeoNames"
+    assert L.bundled_attribution(entry) != _geonames_meta()["decoy_table_attribution"]
+    assert " ".join(NOTICE.split()).count(L.bundled_attribution(entry)) == 0
 
 
 # --- installed metadata ---------------------------------------------------------------

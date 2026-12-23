@@ -1027,7 +1027,7 @@ reason = "locating the repository lockfile for the DP certification check"
 
 [[entry]]
 module = "decoy_engine/reference_tables/_loader.py"
-function = "load_table"
+function = "load_shipped_table"
 sink = "engine_handle"
 ordinal = 0
 rule = "`shipped_path(name)` for a name in the shipped-table registry"

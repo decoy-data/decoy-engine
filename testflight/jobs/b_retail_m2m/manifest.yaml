@@ -408,38 +408,34 @@ invariants:
         text_redact replaces all email values with "[REDACTED]" (constant output);
         no meaningful correlation joint can be declared for a constant column.
 
-    # customers.city: coarsen class (joint_mask; reference table has 10 distinct cities
-    # vs 49 in the fixture source). joint_mask is exempted from the kind_drift diagnostic
-    # because the output kind shifts from freetext to categorical (expected SP-08 coarsening).
-    # The SP-08 consistency invariant is the authoritative check (each output (city, state)
-    # tuple must be a real row in us_zip5_city_state).
+    # customers.city and customers.state: synthetic class (joint_mask). The output is a row of
+    # the 40,977-row GeoNames table, so the output set is larger than the source set and the
+    # real-coarsening guard no longer applies. joint_mask is exempted from the kind_drift
+    # diagnostic. The SP-08 consistency invariant is the authoritative check (each output
+    # (city, state) tuple must be a real row in us_zip5_city_state).
     - table: customers
       column: city
-      distribution_class: coarsen
+      distribution_class: synthetic
       strategy: joint_mask
       tolerance: 0.10
       null_pp: 2.0
-      expected_coarsening: true
       joints_waived: true
       joints_waived_reason: >-
-        city and state are joint_mask-coarsened to a 10-city/8-state reference
-        subset; the output marginal is a much smaller value set and no
-        meaningful correlation with other customers columns exists post-mask.
-        SP-08 consistency invariant is the primary assertion for this column group.
+        city and state are replaced by one reference-table row each; the output marginal
+        follows the table, not the source, and no meaningful correlation with other
+        customers columns exists post-mask. SP-08 consistency invariant is the primary
+        assertion for this column group.
 
-    # customers.state: coarsen class (joint_mask; reference table has 8 distinct states
-    # vs ~50 in the fixture source). Same SP-08 coarsening rationale as city above.
     - table: customers
       column: state
-      distribution_class: coarsen
+      distribution_class: synthetic
       strategy: joint_mask
       tolerance: 0.10
       null_pp: 2.0
-      expected_coarsening: true
       joints_waived: true
       joints_waived_reason: >-
-        state is coarsened by joint_mask to 8 US states from the reference table;
-        see city entry above for the full SP-08 joint_mask coarsening rationale.
+        state is replaced together with city by one reference-table row; see the city entry
+        above for the joint_mask rationale.
 
     # customers.zip5: coarsen class (geo_generalize; cardinality must drop).
     - table: customers

@@ -44,13 +44,14 @@ CASES: dict[str, tuple[tuple[str, ...], tuple[tuple[str, Any], ...]]] = {
     "composite_provider": (("npi", "practice_address", "provider_name"), ()),
     "composite_custom": (("a", "b"), (("bundle", CUSTOM_BUNDLE),)),
 }
-# Recorded on the S3 handler: provider -> table digest.
+# Recorded on the S3 handler: provider -> table digest. The address, city_state_zip and provider
+# digests were re-recorded by GEO-KEEP G0 (2026-12-21), when the locality table grew to GeoNames.
 EXPECTED: dict[str, str] = {
     "composite_name_email": "9640098bf24769d8f89ce9170b5967c2026e743a029033eb3bf061ffa7577667",
-    "composite_city_state_zip": "468cd424fa28ea0f03abeed74dd8d3b1c0aa6ca82abf13076635f85ea481bed5",
+    "composite_city_state_zip": "d763268832299d82270b1115ede1f0521bfac8a295dab591cafa978714ac7d93",
     "composite_person": "c565c6cf0f7144c101a0f01ba3c46ac9e22ef33051c9c7db98294e684fa8792f",
-    "composite_address": "10900e50cf83284d409eca05445de765e29a6a9e934f26816be26b871c2313e1",
-    "composite_provider": "4eca9f9f728c50e80f3e4fc072066fc1cc8a7c89b886e345aab0fcae7585ab5c",
+    "composite_address": "209fc03cbda520fafb4cad7a9d5fc3d2f3d8c067b38e57b1412fdc7e5177d295",
+    "composite_provider": "d4866166467e1d43c144ae79945c6a227d670b6de5ebdda9824bdd6d6232635b",
     "composite_custom": "39bf23624555dd2051ddc49183a7cc1f6e77fe78441ddc64a8553bd6bf844c7e",
 }
 

@@ -84,6 +84,10 @@ class ReferenceTable:
             )
         return {col: self._table.column(col)[index].as_py() for col in self.column_names}
 
+    def column(self, name: str) -> list[Any]:
+        """Return one column as a list of Python values, in id order."""
+        return self._table.column(name).to_pylist()  # type: ignore[no-any-return]
+
     def keyed_row(self, key_value: str, *, hmac_key: bytes = _KEYED_ACCESS_SALT) -> dict[str, Any]:
         """Return a deterministic row selected by HMAC-keyed modular index.
 
@@ -126,3 +130,20 @@ class ReferenceTable:
         except BaseException:
             del hmac_key
             raise
+
+    def repeated_column(self, name: str) -> list[Any]:
+        """Like `column`, for a column with few distinct values (a state code).
+
+        The distinct values become Python objects once and the rows share them, which is
+        faster than building one object per row and keeps the repeated strings shared."""
+        decoded = pc.dictionary_decode(self._table.column(name))  # type: ignore[attr-defined, unused-ignore]
+        encoded = decoded.dictionary_encode().combine_chunks()
+        values = encoded.dictionary.to_pylist()
+        return [None if i is None else values[i] for i in encoded.indices.to_pylist()]
+
+    def distinct_rows(self, *names: str) -> list[tuple[Any, ...]]:
+        """The distinct value tuples of the named columns, deduplicated in Arrow before Python."""
+        decode = pc.dictionary_decode  # type: ignore[attr-defined, unused-ignore]
+        keys = pa.table({n: decode(self._table.column(n)) for n in names})
+        unique = keys.group_by(list(names)).aggregate([])
+        return list(zip(*(unique.column(n).to_pylist() for n in names), strict=True))

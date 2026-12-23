@@ -110,10 +110,9 @@ def test_data_digest_covers_the_shipped_files_found_by_resource_discovery() -> N
             p.relative_to(root).as_posix()
             for p in (root / "reference_tables" / "data").glob("*.parquet")
         ]
-        + ["generation/composite/data/us_localities.csv"]
     )
     assert [name for name, _ in _runtime_lock._data_files()] == expected
-    assert len(expected) == 10
+    assert len(expected) == 9
 
 
 # AT-78-E2 --------------------------------------------------------------------------------------
