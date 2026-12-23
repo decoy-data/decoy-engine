@@ -19,7 +19,12 @@ import pytest
 
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig
-from decoy_engine.contracts.source_schema import SourceSchemaResolution, resolve_source_schema
+from decoy_engine.contracts.source_schema import (
+    SourceSchemaResolution,
+    resolve_source_schema,
+    typed_source_table,
+)
+from tests.acceptance._f06_support import INT64, column, config, run, write_csv
 
 _BIG = 2**53 + 1
 _WHEN = [datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC)] * 2 + [datetime(2021, 6, 7, tzinfo=UTC)]
@@ -94,6 +99,12 @@ def _ipc_bytes(table: pa.Table) -> bytes:
     return sink.getvalue().to_pybytes()
 
 
+def _parquet_bytes(table: pa.Table) -> bytes:
+    sink = pa.BufferOutputStream()
+    pq.write_table(table.combine_chunks(), sink)
+    return sink.getvalue().to_pybytes()
+
+
 @pytest.mark.parametrize(
     "cells",
     [["a", "b"], [1, 2], ["a", 2.5], [None, None]],
@@ -163,8 +174,9 @@ def test_frame_built_and_hand_built_tables_agree(
 def test_a_null_timestamp_agrees_by_value(
     tmp_path: Path, mode: Literal["auto", "full_frame"]
 ) -> None:
-    # Values only: Arrow leaves a null slot's bytes undefined, and pandas' missing-time
-    # sentinel survives there in the converted frame, so the stream bytes can differ.
+    # No IPC byte check: Arrow leaves a null slot's bytes undefined, and a converted frame can
+    # keep pandas' filler there. The same holds for timedelta64, float32/64, nullable Int64 and
+    # Float64, and category columns. The written file bytes do not depend on it.
     from_frame, by_hand = _both_builds([_WHEN[0], None, _WHEN[2]])
 
     assert from_frame.equals(by_hand, check_metadata=True)
@@ -173,6 +185,7 @@ def test_a_null_timestamp_agrees_by_value(
 
     assert first.equals(second, check_metadata=True)
     assert first.column("at").null_count == 1
+    assert _parquet_bytes(first) == _parquet_bytes(second)
 
 
 def test_mixed_object_column_fails_closed_under_a_declared_type() -> None:
@@ -181,6 +194,25 @@ def test_mixed_object_column_fails_closed_under_a_declared_type() -> None:
 
     with pytest.raises(pa.ArrowTypeError):
         _converted(frame, resolved)
+
+
+@pytest.mark.parametrize("mode", ["auto", "full_frame"])
+def test_a_contracted_column_with_a_dtype_runs_and_parses(
+    tmp_path: Path, mode: Literal["auto", "full_frame"]
+) -> None:
+    entry = column("n", logical_type="integer", parse_format=INT64, dtype="int64")
+    source = write_csv(tmp_path / "people.csv", ["n"], [["5"], ["6"]])
+    frame = pd.DataFrame({"n": pd.Series(["5", "6"], dtype="object")})
+    untyped = pa.table({"n": pa.nulls(2)})
+    tables = [
+        (_converted(frame, _resolved([entry], frame)), [5, 6]),
+        (typed_source_table(untyped, _resolved([entry], frame)), [None, None]),
+    ]
+
+    for table, parsed in tables:
+        result = run(config([entry], source_path=source), {"people": table}, execution_mode=mode)
+
+        assert result.outputs["people"].column("n").to_pylist() == parsed
 
 
 def test_arrow_out_round_trips_types(tmp_path: Path) -> None:

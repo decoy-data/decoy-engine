@@ -40,7 +40,8 @@ def resolve_source_schema(
     """Type every `null` field of `physical` from the table's `columns` config entries.
 
     Reports every unresolved column at once and raises nothing for them. Invalid F06 fields on
-    an entry that needs them raise `DeclaredCastContractError`.
+    an entry that needs them raise `DeclaredCastContractError`. The `repr` of a resolved result
+    prints the schema, whose field names include headers the config does not know: do not log it.
     """
     entries = {entry.get("name"): entry for entry in columns}
     schema = physical
@@ -105,6 +106,9 @@ def typed_source_table(data: pa.Table, resolved: pa.Schema) -> pa.Table:
         for source, target in zip(data.schema, resolved, strict=True)
     ):
         raise ValueError("the resolved schema does not describe this table")
+    if not data.num_columns:  # only batches keep the row count of a table with no columns
+        batches = [batch.replace_schema_metadata(resolved.metadata) for batch in data.to_batches()]
+        return pa.Table.from_batches(batches, schema=resolved)
     columns = [
         column.cast(target.type) if pa.types.is_null(column.type) else column
         for column, target in zip(data.columns, resolved, strict=True)
@@ -130,11 +134,10 @@ def _holds_null(dtype: pa.DataType) -> bool:
 
 
 def _declared_type(entry: Mapping[str, Any]) -> pa.DataType | None:
-    dtype = entry.get("dtype")
-    exact = declared_arrow_type(dtype) if isinstance(dtype, str) else None
-    if exact is not None:
-        return exact
+    """The raw type a `columns` entry declares, or None when it declares no exact one."""
     contract = {key: entry[key] for key in CONTRACT_FIELDS if entry.get(key) is not None}
-    if not contract:
-        return None
-    return pa.binary() if build_contract(contract).binary_input else pa.string()
+    if contract:
+        # Under a cast contract `dtype` names the type after parsing, so it is not the raw type.
+        return pa.binary() if build_contract(contract).binary_input else pa.string()
+    dtype = entry.get("dtype")
+    return declared_arrow_type(dtype) if isinstance(dtype, str) else None

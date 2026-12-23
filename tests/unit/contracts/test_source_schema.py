@@ -89,10 +89,12 @@ _PACKED_CONTRACT = {
     [
         (_TEXT_CONTRACT, pa.string()),
         (_PACKED_CONTRACT, pa.binary()),
-        ({**_PACKED_CONTRACT, "dtype": "int32"}, pa.int32()),
+        # Under a contract `dtype` names the type after parsing, not the raw input.
+        ({**_PACKED_CONTRACT, "dtype": "decimal128(5, 2)"}, pa.binary()),
+        ({**_TEXT_CONTRACT, "dtype": "int64"}, pa.string()),
         ({**_PACKED_CONTRACT, "dtype": "float64"}, pa.binary()),
     ],
-    ids=["text", "packed", "dtype-wins", "inexact-dtype-falls-back"],
+    ids=["text", "packed", "packed-with-dtype", "text-with-dtype", "inexact-dtype"],
 )
 def test_null_field_under_a_cast_contract_is_text_or_binary(
     entry: dict[str, Any], expected: pa.DataType
@@ -102,8 +104,9 @@ def test_null_field_under_a_cast_contract_is_text_or_binary(
     assert result.schema == pa.schema([("a", expected)])
 
 
-def test_invalid_contract_fields_raise_the_registered_rejection() -> None:
-    entry = {"name": "a", "logical_type": "string"}
+@pytest.mark.parametrize("extra", [{}, {"dtype": "string"}], ids=["no-dtype", "dtype"])
+def test_invalid_contract_fields_raise_the_registered_rejection(extra: dict[str, str]) -> None:
+    entry = {"name": "a", "logical_type": "string", **extra}
 
     with pytest.raises(DeclaredCastContractError) as caught:
         resolve_source_schema([entry], pa.schema([("a", pa.null())]))
@@ -180,6 +183,15 @@ def test_a_matched_unsafe_name_is_withheld_in_text() -> None:
     text = unresolved_text("t", item)
     assert text.startswith("source t column <name> has no type")
     assert "hunter2" not in text and name not in text
+
+
+def test_an_unsafe_table_name_is_withheld_in_text() -> None:
+    result = resolve_source_schema([], pa.schema([("a", pa.null())]))
+
+    text = unresolved_text("https://u:p@h/x", result.unresolved[0])
+
+    assert text.startswith("source <name> column 1 of 1 ")
+    assert "u:p@h" not in text
 
 
 def test_null_field_with_no_entry_is_shown_by_position() -> None:
@@ -294,3 +306,15 @@ def test_a_schema_for_another_table_is_a_value_error(resolved: pa.Schema) -> Non
 
     with pytest.raises(ValueError, match="does not describe this table"):
         typed_source_table(data, resolved)
+
+
+def test_a_table_with_no_columns_keeps_its_rows() -> None:
+    data = pa.table({"a": [1, 2]}).replace_schema_metadata({b"pandas": b"{}"}).select([])
+    assert (data.num_rows, data.schema.metadata) == (2, {b"pandas": b"{}"})
+    resolved = resolve_source_schema([], data.schema).schema
+    assert resolved is not None
+
+    typed = typed_source_table(data, resolved)
+
+    assert (typed.num_rows, typed.num_columns) == (2, 0)
+    assert typed.schema.metadata is None
