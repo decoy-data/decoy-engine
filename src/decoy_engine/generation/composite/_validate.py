@@ -66,27 +66,17 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
         for col_name, col_entry in columns.items():
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
             if col_name in coherent:
+                # coherent_with lists the other members of the group; naming the column itself
+                # would hide the head from the group.
                 raise PlanCompileError(
                     code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
                     path=f"tables.{table_name}.columns.{col_name}.coherent_with",
-                    message=(
-                        f"Column {table_name}.{col_name} names its own column in coherent_with; "
-                        "coherent_with lists the other members of the group."
-                    ),
                 )
             if not coherent:
-                # A lone column on a fixed composite is a group of one: the bundle must write it.
-                lone = _COMPOSITE_OUTPUT_COLUMNS.get(str(col_entry.get("provider")))
-                if lone is not None and col_name not in lone:
-                    raise PlanCompileError(
-                        code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
-                        path=f"tables.{table_name}.columns.{col_name}.provider",
-                        message=(
-                            f"Column {table_name}.{col_name} declares provider "
-                            f"{col_entry.get('provider')!r}, which does not write it; a column "
-                            "that only joins the key is declared in coherent_with."
-                        ),
-                    )
+                # A lone column is no group. Whether its provider is a composite is the run
+                # registry's call (a caller may rebind a composite name to a scalar backend), and
+                # this check sees only the default catalogue, so a lone column the bundle does not
+                # write is refused by the composite handler, before any write.
                 continue
             path = f"tables.{table_name}.columns.{col_name}.coherent_with"
 

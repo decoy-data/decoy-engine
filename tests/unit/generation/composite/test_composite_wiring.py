@@ -328,8 +328,10 @@ class TestGroupNamespaceResolution:
         assert members == {("t1", "a"), ("t1", "b"), ("t2", "x"), ("t2", "y")}
 
 
-def test_a_lone_column_on_a_fixed_composite_is_refused() -> None:
-    """A fixed composite writes its whole output set, so a group of one is a wiring error."""
+def test_a_lone_column_is_left_to_the_run_registry() -> None:
+    """A caller registry may rebind a composite name to a scalar backend, so the wiring check,
+    which sees only the default catalogue, does not judge a lone column. The composite handler
+    refuses one the bundle does not write (`test_a_lone_column_the_bundle_does_not_write_...`)."""
     config = {
         "tables": [
             {
@@ -338,10 +340,7 @@ def test_a_lone_column_on_a_fixed_composite_is_refused() -> None:
             }
         ]
     }
-    reg = build_namespace_registry(config, _profile())
-    with pytest.raises(PlanCompileError) as exc:
-        composite_wiring_consistent(config, reg)
-    assert exc.value.code == "composite_wiring_inconsistent"
+    composite_wiring_consistent(config, build_namespace_registry(config, _profile()))
 
 
 def test_a_column_that_names_itself_in_coherent_with_is_refused() -> None:

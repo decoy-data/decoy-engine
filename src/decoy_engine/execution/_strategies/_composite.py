@@ -152,13 +152,7 @@ class CompositeHandler:
         # shape (it has its own strategy), so only the head is held to this.
         head = set(node.columns) - set(col_seed.coherent_with)
         if head - set(bundle) - set(kept):
-            raise ExecutionError(
-                code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
-                message=(
-                    f"composite {node.provider!r} does not write its own column; "
-                    f"columns={names_text(node.columns)}."
-                ),
-            )
+            raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
         # Counted before any write: the sources must be the values the draw saw.
         warnings = _keep_warnings(node, provider_config, order, members, frames)
         op = ctx.current_operation  # the compiled operation, stamped by the dispatcher
