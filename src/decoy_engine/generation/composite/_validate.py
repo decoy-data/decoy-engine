@@ -30,8 +30,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.generation.composite._factory import COMPOSITES
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 if TYPE_CHECKING:
     from decoy_engine.relationships._namespace import NamespaceRegistry
@@ -68,10 +69,11 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
             if col_name in coherent:
                 # coherent_with lists the other members of the group; naming the column itself
                 # would hide the head from the group.
-                raise PlanCompileError(
-                    code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
-                    path=f"tables.{table_name}.columns.{col_name}.coherent_with",
+                at = config_root_position(
+                    "tables", Name(table_name), "columns", Name(col_name), "coherent_with"
                 )
+                refusal = config_refusal(at, Problem.NOT_ALLOWED)
+                raise refusal_error(reasons.plan.COMPOSITE_WIRING_INCONSISTENT, refusal)
             if not coherent:
                 # A lone column is no group. Whether its provider is a composite is the run
                 # registry's call (a caller may rebind a composite name to a scalar backend), and
