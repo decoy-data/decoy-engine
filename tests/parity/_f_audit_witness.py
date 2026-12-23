@@ -15,7 +15,7 @@ value is deterministic and equal to the unmarked one. That is the same marking-k
 the D-audit uses for the masking kernels.
 
 `DeterministicIndexSpy` observes the deterministic pool-index entry (`_sampler.derive_pool_indices`
-and `PoolSampler._deterministic`) with record-and-delegate wrappers, so a mutant that reaches it
+and `_sampler.sample_keyed`) with record-and-delegate wrappers, so a mutant that reaches it
 still runs the real body while the audit counts the call.
 """
 
@@ -32,7 +32,7 @@ import pytest
 
 from decoy_engine.generation import _column_streams, _plan_entry, synthesize
 from decoy_engine.generation.pool import _sampler
-from decoy_engine.generation.pool._sampler import PoolSampler
+from decoy_engine.generation.pool._modes._value_keyed_modes import sample_keyed
 from decoy_engine.generation.statistical._stream import StatisticalStream
 from decoy_engine.generation.stream import _table_stage
 from tests.parity import _f0_witness as w
@@ -264,8 +264,8 @@ class _CountingKernel:
 class DeterministicIndexSpy:
     """Counts entries to the deterministic pool-index derivation, never replacing its behavior.
 
-    `index_entries` counts `derive_pool_indices` (the real lookup `_deterministic` calls) and
-    `deterministic_calls` counts `PoolSampler._deterministic`; `compiled_calls` and
+    `index_entries` counts `derive_pool_indices` (the real lookup the sampler hands to its keyed
+    pick) and `deterministic_calls` counts `_sampler.sample_keyed`, the one keyed pick; `compiled_calls` and
     `reference_calls` count which kernel then ran. Generation must leave all four at zero.
     """
 
@@ -286,7 +286,7 @@ class DeterministicIndexSpy:
     def install(self, mp: pytest.MonkeyPatch) -> DeterministicIndexSpy:
         spy = self
         real_indices = _sampler.derive_pool_indices
-        real_det = PoolSampler._deterministic
+        real_det = sample_keyed
         real_compiled = _sampler.compiled_index_kernel
         real_reference = _sampler.reference_index_kernel
         real_faker_reference = _sampler._faker_reference_kernel
@@ -295,9 +295,9 @@ class DeterministicIndexSpy:
             spy._hit("index_entries")
             return real_indices(*a, **kw)
 
-        def deterministic(self: PoolSampler, *a: Any, **kw: Any) -> Any:
+        def deterministic(*a: Any, **kw: Any) -> Any:
             spy._hit("deterministic_calls")
-            return real_det(self, *a, **kw)
+            return real_det(*a, **kw)
 
         def compiled() -> Any:
             kernel = real_compiled()
@@ -322,7 +322,7 @@ class DeterministicIndexSpy:
             mp.setattr(_plan_entry, "run_generation", scoped_run)
 
         mp.setattr(_sampler, "derive_pool_indices", indices)
-        mp.setattr(PoolSampler, "_deterministic", deterministic)
+        mp.setattr(_sampler, "sample_keyed", deterministic)
         mp.setattr(_sampler, "compiled_index_kernel", compiled)
         mp.setattr(_sampler, "reference_index_kernel", reference)
         mp.setattr(_sampler, "_faker_reference_kernel", faker_reference)

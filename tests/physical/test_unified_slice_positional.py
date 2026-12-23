@@ -356,10 +356,10 @@ def test_5_a_zero_row_keyed_table_calls_its_kernel_and_claims_no_backend(
     (entry,) = on.quality_metrics[QUALITY_METRICS_KEY]["nodes"].values()
     assert entry["operator"] == operator
     assert entry["executed"] is True
-    # S2: every variant is a value-keyed draw, which calls its kernel once even on an empty table
-    # (the old deterministic lane did too). ROA E2: zero rows observe no backend, so the entry
-    # carries no claim.
-    assert entry["compiled_kernel_executed"] is True
+    # Hash and categorical call their kernel once even on an empty table. A faker draws only for
+    # the rows it has, so on an empty table it makes no compiled call and its idle step passes
+    # the evidence check. ROA E2: zero rows observe no backend, so the entry carries no claim.
+    assert entry["compiled_kernel_executed"] is (operator != "native_faker_select")
     assert "executed_backend" not in entry
     assert entry["calls"] == 1
 

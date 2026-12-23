@@ -314,6 +314,7 @@ def test_public_surface() -> None:
         "produced_array",
         "result_text",
         "strip_text",
+        "table_to_pandas_exact",
         "typed_cells",
     }
 

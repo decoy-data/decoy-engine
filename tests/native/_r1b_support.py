@@ -110,6 +110,11 @@ def _stub_result(kernel: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> 
     derive_calls = kwargs.get("derive_calls")
     if isinstance(derive_calls, list):
         derive_calls.append(1)
+    # The faker step books only what the draw reports here, as the real `sample_faker_array`
+    # does: one completed call for a batch with a valid row, none for an all-null batch.
+    kernel_calls = kwargs.get("kernel_calls")
+    if isinstance(kernel_calls, list) and source.null_count < rows:
+        kernel_calls.append(1)
     if kernel in ("native_date_shift", "native_bucket_perturb"):
         return out, ()
     return out
@@ -126,7 +131,10 @@ def recording_kernels(pool: Any = None) -> Iterator[list[Recorded]]:
                 Recorded(
                     kernel,
                     tuple(_normalize(a, pool) for a in args[1:]),
-                    {k: _normalize(v, pool) for k, v in kwargs.items()},
+                    {
+                        k: "<kernel_calls>" if k == "kernel_calls" else _normalize(v, pool)
+                        for k, v in kwargs.items()
+                    },
                 )
             )
             return _stub_result(kernel, args, kwargs)

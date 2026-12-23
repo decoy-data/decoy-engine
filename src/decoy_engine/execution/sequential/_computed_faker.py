@@ -48,8 +48,9 @@ def computed_faker_column(
         return None
     decision, bound = gate
     values = run._pinned_array(df[column], decision)
-    drawn = computed_faker_array(bound, values, spec, ctx, column, plan)
-    decision.native_calls += 1  # each leg makes one batch call
+    calls: list[int] = []
+    drawn = computed_faker_array(bound, values, spec, ctx, column, plan, kernel_calls=calls)
+    decision.native_calls += len(calls)  # completed kernel invocations, from the draw itself
     return drawn.to_pylist()
 
 
@@ -60,6 +61,7 @@ def computed_faker_array(
     ctx: StrategyContext,
     column: str,
     plan: ColumnSeed,
+    kernel_calls: list[int] | None = None,
 ) -> pa.Array:
     """One batch's exact-string computed values: deterministic keys each source value under the
     mask key (the draw shared with the out-of-core route), positional keys each row's full-table
@@ -82,4 +84,5 @@ def computed_faker_array(
         index_kernel=bound.kernel,
         hash_kernel=bound.hash_kernel,
         native_threads=bound.native_threads,
+        kernel_calls=kernel_calls,
     )

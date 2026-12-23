@@ -120,6 +120,26 @@ removed duplicate or a different row order does not move a value's place.
   pool values drawn may not exceed the scaled target. Otherwise the run refuses with
   `uniqueness_impossible` before any output. It never repairs a collision by moving a value.
 
+A masking `faker` pick never delivers the row's own source value (decided 2026-12-21). This holds for
+pooled providers in all four modes, and for `random_choice` and `random_int_range` in `reuse`, the
+only mode they accept. Nested children get the same check. `uuid` does not draw from a set, so the
+check does not apply to it. When
+the keyed pick lands on the row's own value, the engine makes a second keyed pick over the other
+values. The second pick uses the namespace plus `/computed:own-value`. A value whose first pick was
+not its own keeps its output in `reuse`. In `unique` and `match_source_cardinality` a changed pick
+can move the slot of another value. The replacement set must hold two distinct values. The run
+refuses before any output in three cases:
+
+- `own_value_no_alternative`: the set holds fewer than two distinct values, or every value in it
+  matches the source.
+- `own_value_forced_swap`: the set holds exactly two values and the source holds one of them.
+- `own_value_comparison_unproven`: for a small set, the key comparison and the leak checks disagree
+  about which values are equal.
+
+On the whole-frame and pandas routes the error names the table and column. On the native route it
+reads `masking draw` and names neither. No error quotes a value. Composite groups (`coherent_with`)
+follow in a later change.
+
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
 - `namespace`: scopes determinism and joinability. Omitted on a value-keyed rule, it is

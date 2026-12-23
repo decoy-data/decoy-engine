@@ -1,13 +1,18 @@
-"""Pandas-metadata prep of a source Arrow table before `to_pandas`, split out of `pandas_compat` to hold its module-size budget."""
+"""Prep of a source Arrow table before `to_pandas` (pandas metadata, dictionary indices), split out of `pandas_compat` to hold its module-size budget."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
+import pandas as pd
 import pyarrow as pa
 
 from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, effective_meta
+from decoy_engine.internal.arrow_widening import plain_views
+
+Mapper = Callable[[pa.DataType], pd.api.extensions.ExtensionDtype | None]
 
 
 def _projected_meta(table: pa.Table) -> pa.Table:
@@ -64,3 +69,68 @@ def _label_free_meta(table: pa.Table) -> pa.Table:
     return table.replace_schema_metadata(
         {**(table.schema.metadata or {}), b"pandas": json.dumps(rewritten).encode()}
     )
+
+
+def _has_uint64_index(arrow_type: pa.DataType) -> bool:
+    return pa.types.is_dictionary(arrow_type) and arrow_type.index_type == pa.uint64()
+
+
+def _signed_index_array(array: pa.Array) -> pa.Array:
+    """`array` with its uint64 dictionary index recast to int64."""
+    # A safe cast: an index of 2**63 or more raises `ArrowInvalid`, never wraps to a missing code.
+    return pa.DictionaryArray.from_arrays(
+        array.indices.cast(pa.int64()), array.dictionary, ordered=array.type.ordered
+    )
+
+
+def _needs_recast(arrow_type: pa.DataType, types_mapper: Mapper | None) -> bool:
+    """Whether a uint64 dictionary needs the signed-index recast.
+
+    A mapper claim is read before and after the recast: only `None` both times, or a
+    `pd.ArrowDtype` for the source type (which converts through `__from_arrow__` on both stacks),
+    is accepted. Any other claim would see a different type after the recast, or reach a writer
+    that pyarrow 24 refuses, so it raises `TypeError` with fixed text."""
+    if not _has_uint64_index(arrow_type):
+        return False
+    if not types_mapper:  # pyarrow tests the mapper by truth, not identity
+        return True
+    claimed = types_mapper(arrow_type)
+    if isinstance(claimed, pd.ArrowDtype):
+        return False
+    signed = pa.dictionary(pa.int64(), arrow_type.value_type, arrow_type.ordered)
+    if claimed is None and types_mapper(signed) is None:
+        return True
+    raise TypeError(
+        "types_mapper must return None or a pandas ArrowDtype for a "
+        "dictionary column with uint64 indices"
+    )
+
+
+def signed_dictionary_indices(
+    data: pa.Table | pa.Array | pa.ChunkedArray, types_mapper: Mapper | None = None
+) -> pa.Table | pa.Array | pa.ChunkedArray:
+    """`data` with each top-level uint64 dictionary index recast to int64.
+
+    pandas keeps no Arrow index type in a categorical, so the result is the same on every pyarrow.
+    pyarrow before 26 refuses unsigned 64-bit indices in its categorical writer and 26 converts
+    them; one signed index gives both stacks the same path. A column whose `types_mapper` claim is
+    a `pd.ArrowDtype` for the source type is left as it is; any other claim raises `TypeError`.
+    Values and nulls are untouched, and a dictionary nested in a list or struct already converts on
+    both, so there is no recursion. Data with no such column is returned as is. Call this inside the
+    handler that wraps `to_pandas`, so a failed cast is classified like any conversion failure.
+    Every list view is rebuilt as a list first (`plain_views`): pyarrow 24 reads a sliced one wrong."""
+    data = plain_views(data)
+    if isinstance(data, pa.Table):
+        for position, field in enumerate(data.schema):
+            if _needs_recast(field.type, types_mapper):
+                column = signed_dictionary_indices(data.column(position))
+                data = data.set_column(position, field.with_type(column.type), column)
+        return data
+    if not isinstance(data, pa.Array | pa.ChunkedArray) or not _needs_recast(
+        data.type, types_mapper
+    ):
+        return data
+    if isinstance(data, pa.ChunkedArray):
+        kind = pa.dictionary(pa.int64(), data.type.value_type, data.type.ordered)
+        return pa.chunked_array([_signed_index_array(c) for c in data.chunks], type=kind)
+    return _signed_index_array(data)
