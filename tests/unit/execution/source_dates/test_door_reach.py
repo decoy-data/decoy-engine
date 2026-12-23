@@ -20,7 +20,7 @@ import pytest
 import decoy_engine.execution._chunked_profile as chunked_profile
 import decoy_engine.execution._isolated_run as isolated_run
 import decoy_engine.profile as profile_pkg
-from decoy_engine import reasons, run_mask_pipeline_chunked
+from decoy_engine import RunTuning, reasons, run_mask_pipeline_chunked
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import PandasExecutionAdapter, run_pipeline
 from decoy_engine.execution._guards import prepare_declared_execution_sources
@@ -74,8 +74,7 @@ def _run(**kwargs: Any) -> Any:
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
+        tuning=RunTuning(byte_estimate_routing=False, probe_routing=False),
         **kwargs,
     )
 

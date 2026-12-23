@@ -16,6 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution._operator_registry import OPERATORS
 from decoy_engine.generation.pool._builder import PoolBuilder
@@ -226,7 +227,9 @@ def test_p5a_a_mimesis_bound_provider_runs_native_and_equals_full_frame(
     cfg, src = _job(tmp_path, [_shape(provider, deterministic=True, pool_size=500)], _source(rows))
     registry = _mimesis_registry(provider)
     got = _run(cfg, src, registry=registry)
-    reference = _run(cfg, src, registry=registry, auto_chunk=False, unified_slice_enabled=False)
+    reference = _run(
+        cfg, src, registry=registry, auto_chunk=False, tuning=RunTuning(unified_slice=False)
+    )
     assert _backend(got) in _NATIVE
     assert got.outputs["t"].equals(reference.outputs["t"])
 
@@ -381,7 +384,7 @@ def test_p8_a_non_string_custom_provider_reroutes_on_the_unified_slice_and_succe
     cfg, src = _job(tmp_path, [column], _source(40, nulls=False))
     with caplog.at_level("INFO", logger="decoy_engine.execution._unified_slice"):
         got = _run(cfg, src, registry=registry)
-    off = _run(cfg, src, registry=registry, unified_slice_enabled=False)
+    off = _run(cfg, src, registry=registry, tuning=RunTuning(unified_slice=False))
     assert any(
         r.getMessage().startswith("unified_slice_faker_non_string_pool_reroute")
         for r in caplog.records

@@ -34,6 +34,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -79,7 +80,7 @@ def test_smoke_tier_output_matches_and_is_not_grossly_slower(tmp_path: Path) -> 
             engine_version=ENGINE_VERSION,
             key_provider=key_provider,
             auto_chunk=False,
-            unified_slice_enabled=flag,
+            tuning=RunTuning(unified_slice=flag),
         )
         return time.perf_counter() - t0, result
 

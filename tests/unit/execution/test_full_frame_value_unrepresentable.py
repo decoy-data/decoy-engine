@@ -14,7 +14,7 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_pipeline
+from decoy_engine import RunTuning, run_pipeline
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.io import SourceDateUnrepresentableError
@@ -171,7 +171,9 @@ def _run_shape(tmp_path, source: str, shape: str, expected: type[Exception]) -> 
         if shape != "resident"
         else {"t": table}
     )
-    extra = {"resident_fallback": True} if shape == "lazy_resident_fallback" else {}
+    extra = (
+        {"tuning": RunTuning(resident_fallback=True)} if shape == "lazy_resident_fallback" else {}
+    )
     with pytest.raises(expected) as caught:
         run_pipeline(cfg, sources=supplied, engine_version=_EV, **extra)
     return caught.value

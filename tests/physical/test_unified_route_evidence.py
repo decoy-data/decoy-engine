@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _pandas_adapter, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
@@ -183,7 +184,7 @@ def _run(
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=lane,
+        tuning=RunTuning(unified_slice=lane),
     )
 
 
