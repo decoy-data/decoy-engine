@@ -83,7 +83,7 @@ def sample_faker_array(
 
             def _draw(pos: np.ndarray[Any, Any], suffix: str, size: int) -> np.ndarray[Any, Any]:
                 raw = index_kernel.derive_index_batch(
-                    nonnull.take(pa.array(pos)),
+                    nonnull.take(pa.array(pos, type=pa.int64())),
                     mask_key=mask_key,
                     namespace=namespace + suffix,
                     pool_size=size,
@@ -95,7 +95,7 @@ def sample_faker_array(
                 return checked.astype(np.int64)
 
             slots[valid] = keyed_slots(nonnull, value_set_of(pool), draw=_draw)
-        return _gather_pool_values(pool, pa.array(slots.astype(np.uint64)), valid)
+        return _gather_pool_values(pool, pa.array(slots.astype(np.uint64), type=pa.uint64()), valid)
     except BaseException:
         del mask_key
         raise
