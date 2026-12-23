@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import ParquetTransactionalSink, _unified_slice
 from decoy_engine.execution._errors import ExecutionError
@@ -434,7 +434,7 @@ class TestRunPipelineOutOfCoreDispatch:
             engine_version="0.1.0",
             execution_mode="out_of_core",
             sink=sink,
-            unified_slice_enabled=True,
+            tuning=RunTuning(unified_slice=True),
         )
 
         assert streamed.outputs == {}

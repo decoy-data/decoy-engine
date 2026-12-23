@@ -8,9 +8,9 @@ including ``leak_check`` with a source and the three keyed validators, must give
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
 from typing import Any
 
-import pandas as pd
 import pyarrow as pa
 import pytest
 from hypothesis import given, settings
@@ -66,7 +66,7 @@ def test_chunk_size_and_table_order_do_not_change_the_report(
 
 
 # ---------------------------------------------------------------------------
-# parent_window_respected: one date format per column, whatever the chunking
+# parent_window_respected: one declared layout per column, whatever the chunking
 # ---------------------------------------------------------------------------
 
 _DATES = [
@@ -76,6 +76,8 @@ _DATES = [
     "12/25/2019",
     "2020-03-05T10:00:00",
     "2020-06-01 08:30:00",
+    "2020-02-30",
+    "2020-02-29",
     "not a date",
     "",
     "NaT",
@@ -95,6 +97,9 @@ def _window_case(child_dates: list[str | None]) -> Case:
             "parent_table": "parent",
             "window_start_column": "start",
             "window_end_column": "end",
+            "window_start_format": "%Y-%m-%d",
+            "window_end_format": "%Y-%m-%d",
+            "child_format": "%Y-%m-%d",
         },
     }
     config = {
@@ -110,15 +115,18 @@ def _window_case(child_dates: list[str | None]) -> Case:
     return Case({"parent": parent, "child": child}, config, {})
 
 
-def _whole_column_verdict(child_dates: list[str | None]) -> tuple[int, ...]:
-    """The full-frame verdict: pandas parses the whole column at once, as the old code did."""
-    parsed = pd.to_datetime(pd.Series(child_dates), errors="coerce")
-    start, end = pd.Timestamp("2020-01-01"), pd.Timestamp("2020-12-31")
+def _declared_layout_verdict(child_dates: list[str | None]) -> tuple[int, ...]:
+    """The verdict of the declared layout alone: a cell is in range or it is a finding."""
     failing = []
     for i, raw in enumerate(child_dates):
         if raw is None:
             continue
-        if pd.isna(parsed.iloc[i]) or not (start <= parsed.iloc[i] <= end):
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d")
+        except ValueError:
+            failing.append(i)
+            continue
+        if not (datetime(2020, 1, 1) <= day <= datetime(2020, 12, 31)):
             failing.append(i)
     return tuple(failing)
 
@@ -129,19 +137,17 @@ def _whole_column_verdict(child_dates: list[str | None]) -> tuple[int, ...]:
     chunk=st.sampled_from((1, 3, 7, 4096, None)),
     child_first=st.booleans(),
 )
-@pytest.mark.filterwarnings("ignore")
-def test_mixed_date_formats_give_the_full_frame_verdict_at_any_chunk_size(
+def test_the_declared_layout_gives_one_verdict_at_any_chunk_size(
     dates: list[str | None], chunk: int | None, child_first: bool
 ) -> None:
     case = _window_case(dates)
     order = ["child", "parent"] if child_first else ["parent", "child"]
     report = feed(case, chunk, order, interleave=False)
     got = tuple(i for f in report.findings for i in f.failing_row_indices)
-    assert got == _whole_column_verdict(dates)
+    assert got == _declared_layout_verdict(dates)
 
 
-def test_a_mixed_format_column_split_at_the_first_chunk_keeps_the_first_values_format() -> None:
-    # The first non-null value is ISO, so a later "03/05/2020" does not parse, on every chunking.
+def test_a_cell_off_the_declared_layout_fails_whatever_comes_first_in_the_column() -> None:
     dates: list[str | None] = [None, "2020-03-05"] + ["03/05/2020"] * 6
     case = _window_case(dates)
     whole = validate(case.outputs, case.config)

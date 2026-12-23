@@ -21,6 +21,7 @@ from unittest import mock
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from decoy_engine.execution._pipeline import run_pipeline
 from tests.native._b8_support import (
@@ -103,17 +104,17 @@ def _kwargs(route: str) -> dict[str, Any]:
         "full_frame": {
             "execution_mode": "full_frame",
             "auto_chunk": False,
-            "unified_slice_enabled": False,
+            "tuning": RunTuning(unified_slice=False),
         },
         "unified": {
             "execution_mode": "full_frame",
             "auto_chunk": False,
-            "unified_slice_enabled": True,
+            "tuning": RunTuning(unified_slice=True),
         },
         "sequential": {
             "execution_mode": "sequential",
             "auto_chunk": False,
-            "unified_slice_enabled": False,
+            "tuning": RunTuning(unified_slice=False),
         },
     }[route]
 

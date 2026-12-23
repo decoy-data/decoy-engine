@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _transactional_sink
@@ -352,7 +352,7 @@ def test_a_rejected_lazy_table_reaches_the_context_resident(
     # M-E5e: a declared-cast table is read whole through `materialize_source`.
     cfg, lazy, _path = _declared_cast_job(tmp_path)
     seen = _spy_context(monkeypatch)
-    fallback = _run(cfg, {"t": lazy}, resident_fallback=True)
+    fallback = _run(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True))
     assert isinstance(seen["sources"]["t"], pa.Table)
     resident = _run(cfg, {"t": lazy.to_table()})
     from decoy_engine.execution.pipeline import route_summary
@@ -375,7 +375,7 @@ def test_a_vault_run_reads_every_lazy_table_whole(
 
     # The vault writer is only inspected by the pre-pass here; the run itself may refuse it later.
     with contextlib.suppress(Exception):
-        _run(cfg, {"t": lazy}, resident_fallback=True, vault_writer=_Vault())
+        _run(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), vault_writer=_Vault())
     assert isinstance(seen["sources"]["t"], pa.Table)
 
 
@@ -383,7 +383,7 @@ def test_a_safe_lazy_table_stays_lazy(tmp_path: Path, monkeypatch: pytest.Monkey
     # M-E5j: reading a table the rules keep lazy turns this red.
     cfg, lazy = rs.single_table_job(tmp_path, rs.two_column_table(50))
     seen = _spy_context(monkeypatch)
-    _run(cfg, {"t": lazy}, resident_fallback=True)
+    _run(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True))
     assert seen["sources"]["t"] is lazy
 
 
@@ -433,7 +433,7 @@ def test_stream_skips_the_pre_pass_and_reads_no_whole_table(
     monkeypatch.setattr(LazySource, "to_table", spy_read)
     calls = _forbid_pre_pass(monkeypatch)
     with pytest.raises(ExecutionError) as excinfo:
-        _run(cfg, {"t": lazy}, resident_fallback=True, execution_mode="stream")
+        _run(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), execution_mode="stream")
     assert excinfo.value.code == reasons.runtime.STREAMING_UNAVAILABLE
     assert reads == []
     assert calls == []
@@ -448,7 +448,9 @@ def test_an_explicit_route_skips_the_pre_pass(
     with contextlib.suppress(
         Exception
     ):  # the lazy table may be refused later; only the call matters
-        _run(cfg, {"t": lazy}, resident_fallback=True, execution_mode="full_frame")
+        _run(
+            cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), execution_mode="full_frame"
+        )
     assert calls == []
 
 
@@ -490,7 +492,7 @@ def test_a_mixed_job_is_routed_over_every_source(
     assert calls == [(frozenset({"parent", "child"}), get_default_registry())]
     assert rejected == frozenset()
     seen = _spy_context(monkeypatch)
-    _run(cfg, sources, resident_fallback=True)
+    _run(cfg, sources, tuning=RunTuning(resident_fallback=True))
     assert seen["sources"]["child"] is sources["child"]
     assert seen["sources"]["parent"] is sources["parent"]
     assert calls[-1][0] == calls[0][0]
@@ -788,7 +790,7 @@ def test_the_dispatcher_kill_switch_does_not_leave_the_streamed_collector_lane(
     cfg, table, lazy = _flat_job(tmp_path, rows=_E5A_ROWS)
     enabled = support_run(cfg, {"t": lazy})
     taken = _paths(monkeypatch)
-    got = support_run(cfg, {"t": lazy}, chunked_dispatcher_enabled=False)
+    got = support_run(cfg, {"t": lazy}, tuning=RunTuning(chunked_dispatcher=False))
     assert taken == ["_run_streamed"]
     assert got.outputs["t"].equals(enabled.outputs["t"])
     want = support_run(cfg, {"t": table})
@@ -1371,7 +1373,7 @@ def test_an_uncounted_csv_without_relationships_still_refuses_before_a_whole_rea
     monkeypatch.setattr(_lazy_input, "materialize_source", spy)
     monkeypatch.setattr(ooc, "detect_effective_memory_bytes", lambda: 1)
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, {"t": lazy}, engine_version=V, resident_fallback=True)
+        run_pipeline(cfg, {"t": lazy}, engine_version=V, tuning=RunTuning(resident_fallback=True))
     assert caught.value.code == reasons.runtime.NONFK_FULL_FRAME_CAPACITY_EXCEEDED
     assert materialized == []
 
@@ -1402,7 +1404,7 @@ def test_a_bad_chunk_knob_is_refused_before_a_whole_read(
         _run(cfg, {"t": lazy}, chunk_size_rows=0)
     reads = _no_whole_read(monkeypatch)
     with pytest.raises(Exception) as on:
-        _run(cfg, {"t": lazy}, resident_fallback=True, chunk_size_rows=0)
+        _run(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), chunk_size_rows=0)
     assert reads == []
     assert type(on.value) is type(off.value) and _code_of(on) == _code_of(off)
     assert _code_of(on) == reasons.runtime.INVALID_EXECUTION_KNOB
@@ -1419,7 +1421,7 @@ def test_a_missing_mask_secret_is_refused_before_a_whole_read(
         _run(cfg, lazy, fidelity_report=True)
     reads = _no_whole_read(monkeypatch)
     with pytest.raises(Exception) as on:
-        _run(cfg, lazy, resident_fallback=True, fidelity_report=True)
+        _run(cfg, lazy, tuning=RunTuning(resident_fallback=True), fidelity_report=True)
     assert reads == []
     assert type(on.value) is type(off.value) and _code_of(on) == _code_of(off)
 
@@ -1473,7 +1475,7 @@ def test_a_subset_run_reads_whole_only_the_rows_it_keeps(
         _run(
             cfg,
             lazy,
-            resident_fallback=True,
+            tuning=RunTuning(resident_fallback=True),
             vault_writer=_Vault(),
             subset_request=request,
         )

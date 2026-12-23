@@ -19,7 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.config import PipelineConfig
 from tests.unit.execution import _auto_chunk_support as support
 
@@ -455,7 +455,7 @@ def test_run_pipeline_auto_chunk_lane_runs_model_post_scan_configs_as_on_main(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(module, name, spy)
-    extra = {"chunked_dispatcher_enabled": False} if lane == "oracle" else {}
+    extra = {"tuning": RunTuning(chunked_dispatcher=False)} if lane == "oracle" else {}
     from tests.unit.detection_verification._scanml_m4_support import stub_post_scan_models
 
     stub_post_scan_models(monkeypatch)

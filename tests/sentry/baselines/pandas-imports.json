@@ -802,14 +802,6 @@
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1
   },
-  "decoy_engine/validators/_dates.py::None::from pandas.tseries.api": {
-   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
-   "max": 1
-  },
-  "decoy_engine/validators/_dates.py::None::import pandas": {
-   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
-   "max": 1
-  },
   "decoy_engine/verification/postmask/_column_facts.py::None::import pandas": {
    "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
    "max": 1

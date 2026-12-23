@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution.pipeline import _route_plan as rp
 from decoy_engine.execution.pipeline import route_summary
 from tests.unit.execution import _auto_chunk_support as support
@@ -414,7 +415,7 @@ def _legacy_metrics(
         {support.TABLE: table},
         engine_version="roa-e2",
         execution_mode="full_frame",
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
         native_threads=1,
         **kw,
     )
@@ -487,7 +488,7 @@ def test_masking_that_ran_is_evidence_after_quarantine_drops_every_row(tmp_path:
         cfg,
         {"t": bad},
         engine_version="roa-e2",
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
         native_threads=1,
     )
     assert result.outputs["t"].num_rows == 0
