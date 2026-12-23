@@ -1,0 +1,842 @@
+{
+ "sentry_id": "pandas-imports",
+ "created_in": "NO-INFER-SENTRY",
+ "entries": {
+  "decoy_engine/anonymize/hierarchies/_base.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/anonymize/hierarchies/_dates.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/anonymize/hierarchies/_lattice.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/contracts/calendar_dates.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/contracts/calendar_range.py::None::from pandas.errors": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/contracts/calendar_range.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/contracts/snapshot_columns.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/contracts/value_kind.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/detection/_scoring.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/detection/detectors.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_adapter.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_chunked_carry.py::_conversion_errors::from pandas.errors": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_chunked_profile.py::empty_input_profile::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_exact_int_sources.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_fk_keys.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_gated_string_guard.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_gated_string_guard.py::_plain::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_mixed_fk_bridge.py::_write_back_fk_column::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_pandas_adapter.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_row_errors.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_sequential.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_sequential_native.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_sequential_native_group_key.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_sequential_native_ops.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_bucket_perturb.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_bucketize.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_categorical.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_categorical.py::_wide_text::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 2
+  },
+  "decoy_engine/execution/_strategies/_code_set.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_composite.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_date_shift.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_derived.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_derived_aggregate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_faker.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_faker_positional.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_formula.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_fpe.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_geo_generalize.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_group_key.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_grouped_series.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_hash.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_joint_mask.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_orphan.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_passthrough.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_redact.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_shuffle.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_text_mask.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_text_redact.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_tokenize.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_top_code.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_truncate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_windowed_date.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/nested/_handler.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/nested/_leaves.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_transforms.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_transforms_table.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_transforms_table.py::_apply_ops::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_unified_slice_admission.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_unified_slice_admission.py::cheap_admission::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_unified_slice_evidence.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_unified_slice_when.py::None::from pandas.core.computation.parsing": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_unified_slice_when.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_when_gate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/native/_bucket_perturb_ext.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/native/_date_shift_ext.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/native/_kernels_scalar.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/out_of_core/_mask_group_c.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/physical/_protocols.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_lifecycle_inputs.py::_read_csv::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_lifecycle_inputs.py::_read_fixed_width::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_source_types.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_source_types.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_source_types.py::_first_unconvertible_column::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/pipeline/_source_types.py::table_from_pandas_keeping_source_types::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 3
+  },
+  "decoy_engine/execution/pipeline/post_scan/_suite.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/sequential/_computed_faker.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/work_order/commits.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/work_order/rows.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/fileaccess/adapters/arrow.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/fileaccess/adapters/arrow.py::table_from_pandas::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/fileaccess/adapters/pandas.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_column_streams.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_fidelity_gate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_grouped_windowed_generators.py::_group_key_generate::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_grouped_windowed_generators.py::_grouped_series_generate::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_grouped_windowed_generators.py::_windowed_date_generate::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_pinned_execute.py::execute_pinned::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_pinned_plan.py::runtime_identity::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_referenced_formula.py::fill_referenced_formula_columns::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/_window_admission.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_address.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_city_state_zip.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_custom.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_frames.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_generator.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_locality.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_name_email.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_person.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_provider.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/kinds/_provider_group.py::_draw_bundle::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_keyed_draw.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_keyed_draw.py::native_key_array::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_own_range.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_own_value.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_sampler.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/relational/_aggregate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/statistical/_fanout.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/statistical/_numeric_shape.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generators/_distribution.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generators/_formula.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/generators/columns.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/cell_atoms.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/cell_codes.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/cell_identity.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/cell_text.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/cell_typed.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_frame.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_frame.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_ints.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_ints.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_pool.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_pool.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/exact_values/_typed.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/fk_tokens.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/identical_rows.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/key_domain.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/own_value.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/own_value.py::_listed::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/pandas_compat.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/pandas_compat.py::_convert::.to_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/pandas_compat.py::_first_failing_column::.to_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/pandas_compat.py::arrow_to_series::.to_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 2
+  },
+  "decoy_engine/internal/pandas_missing.py::is_null_cell::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/internal/row_select.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/io/_descriptor_channels.py::None::from pandas.api.extensions": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/io/_descriptor_channels.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/io/_descriptor_channels.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/io/source_dates.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/plan/column_access/_declarations.py::predicate_names::from pandas.core.computation.parsing": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_cloud_readers.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_csv_columns.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_csv_decode.py::None::from pandas.io.common": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_csv_decode.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_csv_reader.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_fixed_width_reader.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_fixed_width_reader.py::_empty_frame::.to_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_fixed_width_writer.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_lazy_csv.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_pii.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_readers.py::FixedWidthFileSource.schema::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_readers.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_readers_csv.py::CsvFileSource.schema::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_readers_csv.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_readers_resident.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_source.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/_walk.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profile/arrow/_arrow_sample.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_classification.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_date_sniff.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_distributions.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_k_anonymity.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_model_pass.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_scan_integrity.py::_open_keys.csv_batches::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_scan_integrity.py::_open_keys::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_scan_text_checks.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/_snapshot_values.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/cell_format.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/eval/_corpus_base.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/eval/bands.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/eval/fixtures.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/eval/harness.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/eval/split.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/features/builder.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/model_pack/classify.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/model_pack/trainer.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/profiler.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/scan_set.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/profiling/sentinels.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/_attacks.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/_dcr.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/carrier_adapter.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/dp.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/report.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/snapshot.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/quality/synth_report.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/safe_output/_file_metadata.py::_params_ok::from pandas.tseries.frequencies": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/bucket_perturb.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/date_preserve.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/dates/_days.py::None::from pandas.errors": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/dates/_days.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/derived_aggregate.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/formula.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/geo_generalize.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/group_key.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/grouped_series.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/joint_mask.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/transforms/windowed_date.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/validators/_dates.py::None::from pandas.tseries.api": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/validators/_dates.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/_column_facts.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/_date_sentinels.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/_model_findings.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/fk_preservation.py::None::from pandas.api.types": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/fk_preservation.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/fk_preservation.py::_frame_keys.tables::.from_pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/policy_validation.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/residual_pii.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  },
+  "decoy_engine/verification/postmask/runner.py::None::import pandas": {
+   "reason": "existing pandas use at 1.x row 0; the 1.x removal rows delete it, never add",
+   "max": 1
+  }
+ }
+}

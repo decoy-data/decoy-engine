@@ -35,23 +35,29 @@ def _absolute(module: str | None, level: int, current: str, is_package: bool) ->
     return ".".join([*base, module] if module else base)
 
 
+def _import_bindings(node: ast.stmt, current: str, is_package: bool) -> dict[str, str]:
+    """Names one `import` or `from ... import` statement binds."""
+    out: dict[str, str] = {}
+    if isinstance(node, ast.Import):
+        for a in node.names:
+            if a.asname:
+                out[a.asname] = a.name
+            else:
+                out[a.name.split(".")[0]] = a.name.split(".")[0]
+    elif isinstance(node, ast.ImportFrom):
+        base = _absolute(node.module, node.level, current, is_package)
+        for a in node.names:
+            if a.name != "*":
+                out[a.asname or a.name] = f"{base}.{a.name}" if base else a.name
+    return out
+
+
 def build_import_map(body: list[ast.stmt], current: str, is_package: bool) -> dict[str, str]:
     """Names bound by `import` statements directly in `body` (not nested defs)."""
     out: dict[str, str] = {}
     for node in body:
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                if a.asname:
-                    out[a.asname] = a.name
-                else:
-                    out[a.name.split(".")[0]] = a.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom):
-            base = _absolute(node.module, node.level, current, is_package)
-            for a in node.names:
-                if a.name == "*":
-                    continue
-                out[a.asname or a.name] = f"{base}.{a.name}" if base else a.name
-        elif isinstance(node, (ast.If, ast.Try, ast.With)):
+        out.update(_import_bindings(node, current, is_package))
+        if isinstance(node, (ast.If, ast.Try, ast.With)):
             for child in ast.iter_child_nodes(node):
                 if isinstance(child, ast.stmt):
                     out.update(build_import_map([child], current, is_package))
@@ -152,29 +158,33 @@ def _resolve(node: ast.AST, scope: Scope, index: ProjectIndex) -> str | None:
         return node.id if node.id in {"open", "__import__", "getattr"} else None
     if isinstance(node, ast.Attribute):
         base = _resolve(node.value, scope, index)
-        if base is None:
-            return None
-        if base == DYNAMIC:
-            return DYNAMIC
+        if base is None or base == DYNAMIC:
+            return base
         return f"{base}.{node.attr}"
     if isinstance(node, ast.Call):
-        func = _resolve(node.func, scope, index)
-        if func is None:
+        return _resolve_call(node, scope, index)
+    return None
+
+
+def _resolve_call(node: ast.Call, scope: Scope, index: ProjectIndex) -> str | None:
+    """The name a call evaluates to when it is `partial`, `getattr` or a literal import."""
+    func = _resolve(node.func, scope, index)
+    if func is None:
+        return None
+    func = index.normalize(func) if func != DYNAMIC else func
+    if func == "functools.partial" and node.args:
+        return _resolve(node.args[0], scope, index)
+    if func == "getattr" and len(node.args) >= 2:
+        base = _resolve(node.args[0], scope, index)
+        attr = node.args[1]
+        if base is None:
             return None
-        func = index.normalize(func) if func != DYNAMIC else func
-        if func == "functools.partial" and node.args:
-            return _resolve(node.args[0], scope, index)
-        if func == "getattr" and len(node.args) >= 2:
-            base = _resolve(node.args[0], scope, index)
-            attr = node.args[1]
-            if base is None:
-                return None
-            if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
-                return f"{base}.{attr.value}"
-            return DYNAMIC
-        if func in {"importlib.import_module", "__import__"} and node.args:
-            arg = node.args[0]
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                return arg.value
-            return DYNAMIC
+        if isinstance(attr, ast.Constant) and isinstance(attr.value, str):
+            return f"{base}.{attr.value}"
+        return DYNAMIC
+    if func in {"importlib.import_module", "__import__"} and node.args:
+        arg = node.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
+        return DYNAMIC
     return None
