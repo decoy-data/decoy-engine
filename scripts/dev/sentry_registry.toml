@@ -231,6 +231,10 @@ baseline = "tests/sentry/baselines/pandas-imports.json"
 [[sentry]]
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
+approved_growth = [
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::via:decoy_engine.generation.pool._own_value.keyed_slots", decision = "owner 2026-11-25 standing tech-growth rule: NO-OWN-VALUE-S2 caller of an existing baselined inference site, retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::via:decoy_engine.internal.own_value.own_value_rows", decision = "owner 2026-11-25 standing tech-growth rule: NO-OWN-VALUE-S2 caller of an existing baselined inference site, retired by the 1.x pandas-removal rows" },
+]
 
 [[sentry]]
 id = "table-kind-truth-tests"
