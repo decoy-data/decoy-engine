@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
 import decoy_engine
 from decoy_engine.execution import run_pipeline as execution_run_pipeline
 from decoy_engine.execution._pipeline import run_pipeline
@@ -155,18 +157,44 @@ def test_the_removed_keywords_are_not_parameters() -> None:
     assert not names & (removed | {"stream_chunked_output"})
 
 
-SIX_REMOVED_SWITCHES = frozenset(
-    {
-        "chunked_dispatcher_enabled",
-        "multi_table_dispatch_enabled",
-        "unified_slice_enabled",
-        "use_byte_estimate_routing",
-        "use_probe_routing",
-        "resident_fallback",
-    }
+# The six retired keywords with the default each had, in one table for both tests below.
+RETIRED_SWITCHES: tuple[tuple[str, bool], ...] = (
+    ("chunked_dispatcher_enabled", True),
+    ("multi_table_dispatch_enabled", True),
+    ("unified_slice_enabled", True),
+    ("use_byte_estimate_routing", True),
+    ("use_probe_routing", True),
+    ("resident_fallback", False),
 )
 
 
 def test_at_e2d_the_six_switch_keywords_are_not_parameters() -> None:
     """PRE-FREEZE E2c: `tuning=RunTuning(...)` is the only way to set the six rollout switches."""
-    assert not set(inspect.signature(run_pipeline).parameters) & SIX_REMOVED_SWITCHES
+    assert not set(inspect.signature(run_pipeline).parameters) & {
+        name for name, _ in RETIRED_SWITCHES
+    }
+
+
+@pytest.mark.parametrize("isolate", [True, False], ids=["isolate", "in-process"])
+@pytest.mark.parametrize(("keyword", "former_default"), RETIRED_SWITCHES)
+def test_a_retired_keyword_is_a_type_error_before_any_worker_starts(
+    monkeypatch: pytest.MonkeyPatch, keyword: str, former_default: bool, isolate: bool
+) -> None:
+    """`run_pipeline_isolated` binds forwarded keywords against the `run_pipeline` signature first."""
+    from decoy_engine.execution import _isolated_run as iso
+
+    def _no_spawn(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("a worker was started for a call that cannot be valid")
+
+    # `run_pipeline` itself stays real: its signature is what the keywords are checked against.
+    monkeypatch.setattr(iso.subprocess, "Popen", _no_spawn)
+    monkeypatch.setattr(iso, "_spawn_and_classify", _no_spawn)
+    monkeypatch.setattr(iso, "_run_in_process", _no_spawn)
+    with pytest.raises(TypeError, match=keyword):
+        iso.run_pipeline_isolated(
+            {"tables": []},
+            None,
+            engine_version="e2c-test",
+            isolate=isolate,
+            **{keyword: former_default},
+        )

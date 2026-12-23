@@ -272,6 +272,19 @@ class TestNormalJobCompletes:
         assert result.peak_rss_mb is not None
         assert 0 < result.peak_rss_mb < 3000
 
+    @pytest.mark.serial
+    def test_an_explicit_none_sink_completes(self, tmp_path):
+        """`sink=None` is a legal value (the default); the worker supplies its own sink once."""
+        cfg = _mask_config(tmp_path, n_cols=2)
+        sources = _mask_sources(tmp_path, n_rows=50, n_cols=2)
+
+        result = run_pipeline_isolated(cfg, sources, engine_version=_ENGINE_VERSION, sink=None)
+
+        assert result.outcome == "completed"
+        assert result.error is None
+        assert result.outputs is not None
+        assert result.outputs["customers"].num_rows == 50
+
     def test_disallowed_kwargs_reject_before_spawning_a_subprocess(self, tmp_path):
         """sink/source_loader/vault_writer/registry/derive_key cannot cross
         the process boundary (they are callables/objects, not JSON). This
@@ -881,45 +894,3 @@ class TestIsolationReentryGuard:
         assert result.isolated is True
         assert captured["env"] is not None
         assert captured["env"].get(_REENTRY_ENV) == "1"
-
-
-# --------------------------------------------------------------------------
-# PRE-FREEZE E2c-2: a keyword `run_pipeline` does not accept (a retired one) is a caller error.
-# --------------------------------------------------------------------------
-
-_RETIRED_SWITCHES = (
-    ("chunked_dispatcher_enabled", True),
-    ("multi_table_dispatch_enabled", True),
-    ("unified_slice_enabled", True),
-    ("use_byte_estimate_routing", True),
-    ("use_probe_routing", True),
-    ("resident_fallback", False),
-)
-
-
-@pytest.mark.parametrize("isolate", [True, False], ids=["isolate", "in-process"])
-@pytest.mark.parametrize(("keyword", "former_default"), _RETIRED_SWITCHES)
-def test_a_retired_keyword_is_a_type_error_before_any_worker_starts(
-    monkeypatch, tmp_path, keyword, former_default, isolate
-):
-    import decoy_engine.execution._isolated_run as iso
-
-    def _no_spawn(*_args, **_kwargs):
-        raise AssertionError("a worker was started for a call that cannot be valid")
-
-    def _no_run(*_args, **_kwargs):
-        raise AssertionError("the pipeline ran for a call that cannot be valid")
-
-    # `run_pipeline` itself stays real: its signature is what the keywords are checked against.
-    monkeypatch.setattr(iso.subprocess, "Popen", _no_spawn)
-    monkeypatch.setattr(iso, "_spawn_and_classify", _no_spawn)
-    monkeypatch.setattr(iso, "_run_in_process", _no_run)
-    with pytest.raises(TypeError, match=keyword):
-        run_pipeline_isolated(
-            {"tables": []},
-            None,
-            engine_version=_ENGINE_VERSION,
-            isolate=isolate,
-            staging_dir=None,
-            **{keyword: former_default},
-        )
