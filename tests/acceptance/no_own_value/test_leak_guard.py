@@ -39,7 +39,6 @@ from tests.acceptance.no_own_value._cases import (
     TABLE,
     native_pool_output,
     real_pool,
-    run_chunked,
     scalar_first,
     self_picking_namespace,
 )
@@ -50,7 +49,7 @@ from tests.acceptance.no_own_value._delivery import (
     timestamp_spelling,
     zip_spelling,
 )
-from tests.native._b8_support import run_one
+from tests.native._b8_support import run_one, run_producer
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
     NEEDS_COMPANION,
@@ -207,6 +206,15 @@ def _job(
     column: dict[str, Any], table: pa.Table, tmp_path: Path, **run_kwargs: Any
 ) -> tuple[pa.Table, list[dict[str, Any]]]:
     """One pipeline run on `table`, with its routing records."""
+    out, records, _ = _job_run(column, table, tmp_path, **run_kwargs)
+    return out, records
+
+
+def _job_run(
+    column: dict[str, Any], table: pa.Table, tmp_path: Path, **run_kwargs: Any
+) -> tuple[pa.Table, list[dict[str, Any]], Any]:
+    """`_job` plus the pipeline result. The assertions read the returned Arrow table
+    `run.outputs[TABLE]`; the configured parquet target is not read back."""
     cfg = make_config([column])
     tmp_path.mkdir(parents=True, exist_ok=True)
     src, dst = str(tmp_path / "in.parquet"), str(tmp_path / "out.parquet")
@@ -223,7 +231,7 @@ def _job(
         )
     out = run.outputs[TABLE]
     assert isinstance(out, pa.Table)
-    return out, records
+    return out, records, run
 
 
 def _has_record(records: list[dict[str, Any]], **want: Any) -> bool:
@@ -258,7 +266,11 @@ def _choice_cells() -> list[str | None]:
 
 @pytest.mark.parametrize(
     ("route", "record"),
-    [(WHOLE, {"route": "full_frame"}), (CHUNKED, {"chunked": True})],
+    [
+        (WHOLE, {"route": "full_frame"}),
+        # The dispatcher is off so a companion host cannot take the native lane here.
+        ({**CHUNKED, "chunked_dispatcher_enabled": False}, {"chunked": True}),
+    ],
     ids=["whole", "chunked"],
 )
 def test_at_n18_a_string_choice_delivers_no_own_cell_on_the_python_routes(
@@ -266,8 +278,11 @@ def test_at_n18_a_string_choice_delivers_no_own_cell_on_the_python_routes(
 ) -> None:
     cells = _choice_cells()
     table = pa.table({COLUMN: pa.array(cells, pa.string())})
-    out, records = _job(_choice_column(), table, tmp_path, **route)
+    out, records, run = _job_run(_choice_column(), table, tmp_path, **route)
     assert _has_record(records, **record), records
+    if record.get("chunked"):
+        # Chunked alone does not name the backend; the lane stamp shows the oracle ran.
+        assert run.quality_metrics["auto_chunk"]["lane"] == "legacy_oracle"
     assert pa.types.is_string(out.schema.field(COLUMN).type)
     assert_delivered_clean(cells, out, COLUMN, text_spelling)
 
@@ -344,11 +359,11 @@ def test_at_n18_the_native_route_admits_an_integer_zip_and_delivers_no_own_cell(
     table = pa.table({COLUMN: pa.array(cells, pa.int64())})
     config = make_config([_zip_column()], global_settings=GS)
     # A trusted resident-slice producer: it guarantees the stream schema, so native admits.
-    trusted = run_chunked(config, fixed_schema_chunks_from_resident(table, 7))
+    trusted = run_producer(config, fixed_schema_chunks_from_resident(table, 7))
     admitted = native_pool_output(trusted)
     delivered = assert_delivered_clean(cells, admitted, COLUMN, zip_spelling)
     # The same data from an ordinary list carries no guarantee and declines to the oracle.
-    listed = run_one(config, split(table, 7))
+    listed = run_producer(config, split(table, 7))
     assert listed.ev[0].native_admitted is False
     assert "faker_conversion_schema_not_guaranteed" in (listed.ev[0].reroute_reason or "")
     whole, _ = _job(_zip_column(), table, tmp_path / "whole", **WHOLE)

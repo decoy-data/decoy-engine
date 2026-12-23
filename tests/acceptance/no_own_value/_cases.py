@@ -8,14 +8,13 @@ no-own-value rule is red for a certain reason.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine import run_mask_chunked
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
@@ -28,7 +27,6 @@ from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
 from tests.acceptance.no_own_value._delivery import Spelling, text_spelling
 from tests.native._b8_support import Run
-from tests.native._chunked_entry_support import ENGINE_VERSION, key_provider
 
 CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 200))
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -82,25 +80,6 @@ def native_pool_output(run: Run) -> pa.Table:
     assert evidence.native_admitted, evidence.reroute_reason
     assert {n.route for n in evidence.node_routes} == {"native_pool"}
     return pa.concat_tables(run.out)
-
-
-def run_chunked(config: dict[str, Any], producer: Iterable[pa.Table]) -> Run:
-    """`run_mask_chunked` over `producer` as given. It is not copied to a list, so a trusted
-    producer keeps its schema guarantee."""
-    sink: list[Any] = []
-    evidence: list[Any] = []
-    out = list(
-        run_mask_chunked(
-            config,
-            producer,
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            key_provider=key_provider(),
-            chunk_result_sink=sink,
-            route_evidence_sink=evidence,
-        )
-    )
-    return Run(out, sink, evidence, frozenset())
 
 
 def scalar_pick(values: Sequence[Any], cell: Any, key: bytes, namespace: str) -> Any:

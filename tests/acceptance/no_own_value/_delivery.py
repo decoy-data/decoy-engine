@@ -1,6 +1,7 @@
 """NO-OWN-VALUE acceptance: the delivery-boundary oracle.
 
-The oracle reads the column a run delivered (after the handler's conversion and the sink) and
+The oracle reads the Arrow table a run returns (`run.outputs[TABLE]`, after the handler's
+conversion; it does not read a written parquet file back) and
 compares each delivered cell with the source cell of the same row. Both cells are put in one
 canonical spelling first, so a value that changed type on the way out still counts as the source
 value. It imports nothing from the engine on purpose: a wrong production comparison cannot make
