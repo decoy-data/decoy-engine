@@ -121,7 +121,9 @@ removed duplicate or a different row order does not move a value's place.
   `uniqueness_impossible` before any output. It never repairs a collision by moving a value.
 
 A masking `faker` pick never delivers the row's own source value (decided 2026-12-21). This holds for
-pooled providers, `random_choice`, `random_int_range` and nested children, in all four modes. When
+pooled providers in all four modes, and for `random_choice` and `random_int_range` in `reuse`, the
+only mode they accept. Nested children get the same check. `uuid` does not draw from a set, so the
+check does not apply to it. When
 the keyed pick lands on the row's own value, the engine makes a second keyed pick over the other
 values. The second pick uses the namespace plus `/computed:own-value`. A value whose first pick was
 not its own keeps its output in `reuse`. In `unique` and `match_source_cardinality` a changed pick
