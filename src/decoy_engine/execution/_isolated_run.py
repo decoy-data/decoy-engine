@@ -66,7 +66,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -104,6 +104,7 @@ from decoy_engine.execution._isolated_reason import (
     memory_boundary,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole, entry_point
 from decoy_engine.profile import DeclarationRequest
 from decoy_engine.publication import (
@@ -428,6 +429,25 @@ def _run_isolated(
         )
 
 
+def _encode_tuning(run_pipeline_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The kwargs as they cross to the worker: a `RunTuning` becomes an object of its own fields.
+
+    A subclass sends only its base fields. A missing `tuning` stays missing and an explicit
+    `None` stays `None`, so the worker can tell them apart. A dict is refused.
+    """
+    if "tuning" not in run_pipeline_kwargs:
+        return run_pipeline_kwargs
+    tuning = run_pipeline_kwargs["tuning"]
+    if tuning is None:
+        return run_pipeline_kwargs
+    if not isinstance(tuning, RunTuning):
+        raise ValueError("`tuning` must be a RunTuning or None for isolated execution")
+    return {
+        **run_pipeline_kwargs,
+        "tuning": {f.name: getattr(tuning, f.name) for f in fields(RunTuning)},
+    }
+
+
 def _write_payload(
     work_root: Path,
     config: dict[str, Any],
@@ -442,7 +462,7 @@ def _write_payload(
     payload = {
         "config": config,
         "sources": sources_manifest,
-        "kwargs": run_pipeline_kwargs,
+        "kwargs": _encode_tuning(run_pipeline_kwargs),
         "mem_cap_bytes": mem_cap_bytes,
         "rlimit_kind": rlimit_kind,
         "staging_output_dir": str(staging_output_dir),

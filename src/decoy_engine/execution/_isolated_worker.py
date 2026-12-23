@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ from decoy_engine.execution._isolated_common import (
     peak_rss_mb,
 )
 from decoy_engine.execution._pipeline import run_pipeline
+from decoy_engine.execution.pipeline import RunTuning
 from decoy_engine.fileaccess import FileRequest, FileRole, capture, write_private
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters.arrow import ipc_read_path
@@ -139,6 +141,24 @@ def _row_errors(row_errors: tuple[Any, ...]) -> list[dict[str, Any]]:
     ]
 
 
+def _decode_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The payload kwargs with `tuning` rebuilt as a `RunTuning`.
+
+    Absent and `None` pass through. Anything else must be an object naming only `RunTuning`
+    fields with boolean values; the errors are fixed text, since a key or value in the payload
+    may be caller data.
+    """
+    raw = kwargs.get("tuning")
+    if raw is None:
+        return kwargs
+    names = {f.name for f in fields(RunTuning)}
+    if not isinstance(raw, dict) or not set(raw) <= names:
+        raise ValueError("isolated payload `tuning` must be an object of RunTuning fields")
+    if any(type(value) is not bool for value in raw.values()):
+        raise ValueError("isolated payload `tuning` fields must be booleans")
+    return {**kwargs, "tuning": RunTuning(**raw)}
+
+
 def _run(payload: dict[str, Any]) -> dict[str, Any]:
     mem_cap_bytes = payload.get("mem_cap_bytes")
     rlimit_kind = payload.get("rlimit_kind", "data")
@@ -156,7 +176,8 @@ def _run(payload: dict[str, Any]) -> dict[str, Any]:
         # streams writes bounded batches straight through it; full_frame never touches it
         # (see `_finalize_outputs`). The worker does not know the route in advance.
         sink = StagingSink(staging_output_dir)
-        result = run_pipeline(payload["config"], sources, sink=sink, **payload["kwargs"])
+        kwargs = _decode_kwargs(payload["kwargs"])
+        result = run_pipeline(payload["config"], sources, sink=sink, **kwargs)
         # Staging allocates too, so a memory failure here must self-report as well.
         staged_tables = _finalize_outputs(result, sink)
         row_errors = _row_errors(result.row_errors)
