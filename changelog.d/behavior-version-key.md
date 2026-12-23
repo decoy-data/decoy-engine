@@ -1,0 +1,3 @@
+### Added (behavior version key, 1.1d BV-E1, 2026-12-10)
+
+`global_settings.behavior_version` is a new optional setting. The engine lists one version, `"1.0"`. A config with no key behaves as it did, and a config with `"1.0"` hashes, compiles and runs the same as one without the key: the config hash, the config the plan embeds and the physical plan hash leave the default out. Any other value is refused with the new code `config/behavior_version_unknown`, and the refusal never echoes the value. The config schema snapshot gains this one optional property. An older engine refuses the key as an unknown one, so a pipeline that carries it does not run there.

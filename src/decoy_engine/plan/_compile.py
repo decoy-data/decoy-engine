@@ -28,6 +28,7 @@ import hashlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from decoy_engine.behavior import admit, without_default
 from decoy_engine.config import (
     pre_scan_hash_input,
     refuse_fixed_width_output_types,
@@ -188,6 +189,7 @@ def compile_plan(
         check_orphan_fk_policy_completeness,
     )
 
+    config = admit(config)  # the one behavior-version choke point (plan 1.1d, A.2)
     refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
     namespace_registry = build_namespace_registry(config, profile)
@@ -651,6 +653,7 @@ def _hash_config(config: dict[str, Any]) -> str:
     unpaired surrogate) is refused here with `config_value_not_json`, before the seed envelope
     and every other site that hashes the config.
     """
+    config = dict(without_default(config))  # an explicit default version is the no-key config
     semantic_config = {k: v for k, v in config.items() if k not in _UNHASHED_BLOCKS}
     # `scan_baseline.on_drift` and the digest that pins the baseline decide which drift refuses a
     # run, so they are hashed when `on_drift` is set. The pointer (`path`, `schema`) stays out.
