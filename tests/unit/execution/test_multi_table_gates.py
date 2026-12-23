@@ -8,18 +8,20 @@ repeatable, asserts equality with the split-off run.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import RowErrorsFailedError, ValidatorFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.generation.pool import PoolCache
+from tests._run_switch_spy import spy_run_switches
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution import _multi_table_support as mt
 from tests.unit.vault._support import vault_writer
@@ -83,11 +85,14 @@ def _assert_golden(
 ) -> Any:
     """No split: the executor is never entered and every observable equals the split-off run."""
     calls = mt.spy_split(monkeypatch)
+    seen = spy_run_switches(monkeypatch)
     got = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**extra)))
     assert calls == []
-    off = mt.outcome(
-        lambda: run_pipeline(cfg, sources=sources, **mt.kw(**{**mt.off_kw(), **extra}))
-    )
+    seen.clear()
+    off = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**mt.off_kw(**extra))))
+    # The reference arm must really have the split off, or the golden compares a run with itself.
+    assert seen or expect != "ok"
+    assert all(s["multi_table_dispatch_enabled"] is False for s in seen)
     mt.assert_same_outcome(got, off, expect=expect)
     return got[1]
 
@@ -222,21 +227,30 @@ def test_generate_table_present_is_a_golden_no_split(
     "knob",
     [
         {"auto_chunk": False},
-        {"chunked_dispatcher_enabled": False},
-        {"multi_table_dispatch_enabled": False},
+        {"tuning": RunTuning(chunked_dispatcher=False)},
+        {"tuning": RunTuning(multi_table_dispatch=False)},
     ],
     ids=["auto_chunk_off", "dispatcher_off", "split_off"],
 )
 def test_kill_switches_keep_the_full_frame_call(
     knob: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if "multi_table_dispatch_enabled" in knob and not mt.split_supported():
-        pytest.skip("the knob does not exist before B7")
     cfg, sources = _two_big(tmp_path)
     calls = mt.spy_split(monkeypatch)
     got = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**knob)))
     assert calls == []
-    off = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**{**mt.off_kw(), **knob})))
+    # The reference arm merges the split switch into the knob's own tuning, so no switch the
+    # knob set is lost.
+    reference = mt.off_kw(**knob)
+    assert reference.get("tuning") == dataclasses.replace(
+        knob.get("tuning", RunTuning()), multi_table_dispatch=False
+    )
+    seen = spy_run_switches(monkeypatch)
+    off = mt.outcome(lambda: run_pipeline(cfg, sources=sources, **mt.kw(**reference)))
+    assert seen
+    assert all(s["multi_table_dispatch_enabled"] is False for s in seen)
+    want_chunked = knob.get("tuning", RunTuning()).chunked_dispatcher
+    assert all(s["chunked_dispatcher_enabled"] is want_chunked for s in seen)
     mt.assert_same_outcome(got, off)
     assert mt.dispatched_tables(got[1]) == []
 
@@ -324,15 +338,13 @@ def test_validators_failing_with_a_row_error_raise_the_same_validator_error(
 def test_bad_split_knob_values_fail_before_profiling(
     value: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if not mt.split_supported():
-        pytest.fail("multi_table_dispatch_enabled is not a run_pipeline knob yet")
     import decoy_engine.profile as profile_mod
 
     profiled: list[int] = []
     monkeypatch.setattr(profile_mod, "profile_source", lambda *a, **k: profiled.append(1))
     cfg, sources = _two_big(tmp_path)
     with pytest.raises(ExecutionError) as raised:
-        run_pipeline(cfg, sources=sources, **mt.kw(multi_table_dispatch_enabled=value))
+        run_pipeline(cfg, sources=sources, **mt.kw(tuning=RunTuning(multi_table_dispatch=value)))
     assert raised.value.code == "invalid_execution_knob"
     assert str(raised.value) == reasons.catalog_summary("runtime", "invalid_execution_knob")
     assert profiled == []

@@ -13,6 +13,7 @@ import pyarrow as pa
 import pytest
 
 import decoy_engine.profile as profile_pkg
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.io import SourceDateTypeUnsupportedError
 from decoy_engine.profile import DeclarationRequest, prepare_declared_sources
@@ -58,8 +59,7 @@ def _run(resident: pa.Table, declared: pa.Schema) -> Any:
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
+        tuning=RunTuning(byte_estimate_routing=False, probe_routing=False),
         source_loader=Loader(),
         source_loader_schemas={TABLE: declared},
     )

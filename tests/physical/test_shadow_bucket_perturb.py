@@ -41,6 +41,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.determinism import derive
 from decoy_engine.errors import RowErrorsFailedError
@@ -600,14 +601,14 @@ def _run_both(tmp_path: Path, source: pa.Table, columns: list[dict]):
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     return off, on
 
@@ -703,7 +704,7 @@ def test_unparseable_cells_fail_on_both_arms(tmp_path: Path, bucket: str, values
                 {"t": pq.read_table(tmp_path / "fx.parquet")},
                 engine_version=ENGINE_VERSION,
                 key_provider=_kp(),
-                unified_slice_enabled=enabled,
+                tuning=RunTuning(unified_slice=enabled),
             )
         assert {r.trigger for r in caught.value.records} == {"format_error"}
         assert {r.reason for r in caught.value.records} == {
@@ -747,6 +748,6 @@ def test_unified_admission_takes_a_bucket_perturb_node_and_its_row_errors_match(
             {"t": pq.read_table(path)},
             engine_version=ENGINE_VERSION,
             key_provider=_kp(),
-            unified_slice_enabled=False,
+            tuning=RunTuning(unified_slice=False),
         )
     assert tuple(oracle_exc.value.records) == shadow.row_errors

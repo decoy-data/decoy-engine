@@ -24,6 +24,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine import RunTuning
 from tests.acceptance._f06_support import INT64, PROTECTED_QUARANTINE, column, zero_pad
 
 MARKER = "SEEDPKQ7"
@@ -59,13 +60,13 @@ def orphan_policies() -> tuple[str, ...]:
 # Flags that steer ``auto`` toward a lane. Only a lane's own switches are named; whether the lane
 # is then taken is what the executed-route assertion records.
 _AUTO_STEER: dict[str, dict[str, Any]] = {
-    "full_frame": {"auto_chunk": False, "unified_slice_enabled": False},
-    "sequential": {"auto_chunk": False, "unified_slice_enabled": False},
+    "full_frame": {"auto_chunk": False, "tuning": RunTuning(unified_slice=False)},
+    "sequential": {"auto_chunk": False, "tuning": RunTuning(unified_slice=False)},
     "chunked": {"auto_chunk": True, "chunk_size_rows": 1, "auto_chunk_threshold_rows": 1},
-    "unified_slice": {"auto_chunk": False, "unified_slice_enabled": True},
+    "unified_slice": {"auto_chunk": False, "tuning": RunTuning(unified_slice=True)},
     "out_of_core": {"out_of_core_threshold_rows": 1},
     "mixed": {},
-    "multi_table": {"multi_table_dispatch_enabled": True},
+    "multi_table": {"tuning": RunTuning(multi_table_dispatch=True)},
 }
 
 

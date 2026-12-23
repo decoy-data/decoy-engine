@@ -17,6 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import _unified_slice_admission as admission
 from decoy_engine.execution import run_pipeline
@@ -136,7 +137,7 @@ def _run(tmp_path: Path, source: pa.Table, column: dict[str, Any], *, unified: b
         engine_version="lsc-s3a",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=unified,
+        tuning=RunTuning(unified_slice=unified),
     )
 
 
@@ -302,7 +303,7 @@ def test_at5a_an_untargeted_large_string_column_keeps_todays_behavior(tmp_path: 
             engine_version="lsc-s3a",
             key_provider=key_provider(),
             auto_chunk=False,
-            unified_slice_enabled=flag,
+            tuning=RunTuning(unified_slice=flag),
         )
         for flag in (True, False)
     ]
@@ -334,7 +335,7 @@ def test_at6_the_callers_sources_keep_the_original_table(tmp_path: Path) -> None
         engine_version="lsc-s3a",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY in result.quality_metrics
     assert sources[TABLE] is source

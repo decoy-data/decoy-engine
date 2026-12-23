@@ -19,6 +19,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine._opaque import OpaqueBox
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked import _conditional_admission_failures
@@ -97,7 +98,7 @@ def _run(cfg: dict[str, Any], src: dict[str, pa.Table], **kw: Any) -> Any:
 
 
 def _forced_full_frame(cfg: dict[str, Any], src: dict[str, pa.Table]) -> Any:
-    return _run(cfg, src, auto_chunk=False, unified_slice_enabled=False)
+    return _run(cfg, src, auto_chunk=False, tuning=RunTuning(unified_slice=False))
 
 
 def _hash(table: pa.Table) -> str:
@@ -376,7 +377,7 @@ def test_f5_a_non_string_custom_provider_reroutes_on_the_unified_slice_and_succe
         cfg,
         src,
         registry=rebound_registry(CountingAdapter(lambda i: i)),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     assert any(
         r.getMessage().startswith("unified_slice_faker_non_string_pool_reroute")

@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import ExecutionError, reasons
+from decoy_engine import ExecutionError, RunTuning, reasons
 from decoy_engine.execution import _pipeline_context
 from decoy_engine.execution._chunked_carry import is_stock_adapter
 from decoy_engine.execution._pandas_adapter import NativeOffPandasAdapter, PandasExecutionAdapter
@@ -45,7 +45,7 @@ def _resident_cfg(tmp_path: Path, table: pa.Table, columns: list[dict[str, Any]]
 
 def _oracle(cfg: dict[str, Any], table: pa.Table) -> pa.Table:
     """The flag-off resident full-frame result: the oracle the lane must match."""
-    result = support.run_full_frame(cfg, table, unified_slice_enabled=False)
+    result = support.run_full_frame(cfg, table, tuning=RunTuning(unified_slice=False))
     return result.outputs[support.TABLE]
 
 
@@ -66,7 +66,9 @@ def test_stream_with_the_flag_on_runs_a_compiled_kernel(tmp_path: Path) -> None:
 def test_at_e7a_strict_stream_with_the_flag_off_runs_the_oracle(tmp_path: Path) -> None:
     cfg, source, table = _hashed_job(tmp_path)
     sink, target = rs.real_sink(tmp_path)
-    result: Any = rs.run_stream(cfg, {support.TABLE: source}, sink, unified_slice_enabled=False)
+    result: Any = rs.run_stream(
+        cfg, {support.TABLE: source}, sink, tuning=RunTuning(unified_slice=False)
+    )
 
     summary = route_summary(result.quality_metrics)
     assert summary.route == "auto_chunk"
@@ -88,7 +90,7 @@ def test_at_e7b_plain_auto_chunk_with_the_flag_off_runs_the_oracle(tmp_path: Pat
     on: Any = support.run_default(cfg, table)
     assert route_summary(on.quality_metrics).compiled_kernel_ran is True
 
-    off: Any = support.run_default(cfg, table, unified_slice_enabled=False)
+    off: Any = support.run_default(cfg, table, tuning=RunTuning(unified_slice=False))
     summary = route_summary(off.quality_metrics)
     assert summary.route == "auto_chunk"
     assert summary.compiled_kernel_ran is False
@@ -120,7 +122,7 @@ def test_the_run_context_holds_the_adapter_the_flag_selects(
     monkeypatch.setattr(_pipeline_context, "decide_route", spy)
     table = rs.two_column_table(4)
     cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("p")])
-    support.run_full_frame(cfg, table, unified_slice_enabled=flag)
+    support.run_full_frame(cfg, table, tuning=RunTuning(unified_slice=flag))
     assert seen == [expected or PandasExecutionAdapter]
 
 
@@ -167,7 +169,11 @@ def test_c4_stream_with_the_flag_off_refuses_value_free(tmp_path: Path, bad: str
     sink, target = rs.real_sink(tmp_path)
     with pytest.raises(ExecutionError) as caught:
         rs.run_stream(
-            cfg, {support.TABLE: source}, sink, chunk_size_rows=2, unified_slice_enabled=False
+            cfg,
+            {support.TABLE: source},
+            sink,
+            chunk_size_rows=2,
+            tuning=RunTuning(unified_slice=False),
         )
     assert caught.value.code in _REFUSALS
     for marker in _MARKERS:
@@ -183,7 +189,7 @@ def test_c4_plain_auto_chunk_with_the_flag_off_refuses(tmp_path: Path, bad: str)
     default = support.run_default(cfg, table)  # the default lane carries the column and runs
     assert default.outputs[support.TABLE].column("t").equals(table.column("t"))
     with pytest.raises(ExecutionError) as caught:
-        support.run_default(cfg, table, unified_slice_enabled=False)
+        support.run_default(cfg, table, tuning=RunTuning(unified_slice=False))
     assert caught.value.code in _REFUSALS
     for marker in _MARKERS:
         assert marker not in str(caught.value)
@@ -201,7 +207,7 @@ def test_a_non_bool_flag_is_refused_coded_before_an_adapter_is_chosen(
     table = rs.two_column_table(4)
     cfg = _resident_cfg(tmp_path, table, [support.redact_col("r"), support.pass_col("p")])
     with pytest.raises(ExecutionError) as run:
-        support.run_full_frame(cfg, table, unified_slice_enabled=bad)
+        support.run_full_frame(cfg, table, tuning=RunTuning(unified_slice=bad))
     assert run.value.code == "invalid_execution_knob"
     # The knob name rode in the old prose; the text is now the catalog summary alone.
     assert str(run.value) == reasons.get("runtime", run.value.code).summary

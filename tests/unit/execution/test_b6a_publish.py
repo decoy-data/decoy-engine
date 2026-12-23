@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
@@ -241,7 +242,7 @@ def _resident_case(name: str, tmp_path: Path) -> tuple[dict[str, Any], dict[str,
     elif name == "sink_not_streaming":
         sink = lambda _table, _data: None
     elif name == "dispatcher_off":
-        kwargs["chunked_dispatcher_enabled"] = False
+        kwargs["tuning"] = RunTuning(chunked_dispatcher=False)
     cfg, _src = _job(tmp_path, **extra)
     return cfg, kwargs, sink
 
@@ -343,7 +344,7 @@ def test_non_routed_runs_never_enter_the_new_code(
         cfg, src = _job(tmp_path)
         kwargs: dict[str, Any] = {"auto_chunk_threshold_rows": 10_000}
         if case == "plain_full_frame":
-            kwargs["unified_slice_enabled"] = False
+            kwargs["tuning"] = RunTuning(unified_slice=False)
         if case == "auto_chunk_off":
             kwargs["auto_chunk"] = False
             kwargs["auto_chunk_threshold_rows"] = 10

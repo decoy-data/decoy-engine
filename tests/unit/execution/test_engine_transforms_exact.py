@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from decoy_engine import apply_table_transforms, run_pipeline
+from decoy_engine import RunTuning, apply_table_transforms, run_pipeline
 from decoy_engine.config import TableConfig
 from decoy_engine.execution import PandasExecutionAdapter, _transforms
 from decoy_engine.execution._transforms import TransformError
@@ -464,7 +464,7 @@ def _capture_frames(monkeypatch):
 
 def _run(cfg, tbl, **kw):
     return run_pipeline(
-        cfg, {"t": tbl}, engine_version=ENGINE_VERSION, unified_slice_enabled=False, **kw
+        cfg, {"t": tbl}, engine_version=ENGINE_VERSION, tuning=RunTuning(unified_slice=False), **kw
     )
 
 

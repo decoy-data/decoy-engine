@@ -16,7 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.native import MAX_NATIVE_THREADS
@@ -167,7 +167,7 @@ def drive_full_frame(tmp_path: Path, threads: Any) -> tuple[Any, Outputs]:
         **_kw(
             execution_mode="full_frame",
             auto_chunk=False,
-            unified_slice_enabled=False,
+            tuning=RunTuning(unified_slice=False),
             native_threads=threads,
         ),
     )

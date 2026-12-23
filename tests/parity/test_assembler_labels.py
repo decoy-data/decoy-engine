@@ -23,6 +23,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
@@ -71,7 +72,7 @@ def _swapped() -> pa.Table:
 _PIPE_KWARGS: dict[str, dict[str, Any]] = {
     "full_frame": {"execution_mode": "full_frame", "auto_chunk": False},
     "native_chunked": {"auto_chunk": True, "chunk_size_rows": 1, "auto_chunk_threshold_rows": 1},
-    "unified": {"unified_slice_enabled": True, "auto_chunk": False},
+    "unified": {"tuning": RunTuning(unified_slice=True), "auto_chunk": False},
 }
 
 
@@ -292,7 +293,11 @@ def test_the_unified_lane_matches_legacy_for_a_swap(tmp_path: Path) -> None:
     for name, flag in (("unified", True), ("legacy", False)):
         (tmp_path / name).mkdir()
         result = _pipeline(
-            tmp_path / name, _swapped(), columns, unified_slice_enabled=flag, auto_chunk=False
+            tmp_path / name,
+            _swapped(),
+            columns,
+            tuning=RunTuning(unified_slice=flag),
+            auto_chunk=False,
         )
         outs[name] = result.outputs["t"].to_pydict()
     assert outs["unified"] == outs["legacy"]

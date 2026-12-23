@@ -38,7 +38,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.errors import PipelineValidationError, RowErrorsFailedError
@@ -340,7 +340,9 @@ class TestRoutingMechanics:
         monkeypatch.setattr(_chunked_oracle, "_mask_pipeline_chunked", spy)
         # Today's lane: the dispatcher lane (B2) runs `run_mask_chunked` instead, which
         # acceptance test 2 covers.
-        auto, _forced = _run_pair(cfg, sources, monkeypatch, chunked_dispatcher_enabled=False)
+        auto, _forced = _run_pair(
+            cfg, sources, monkeypatch, tuning=RunTuning(chunked_dispatcher=False)
+        )
         assert len(calls) == 1
         assert calls[0]["table"] == "accounts"
         assert calls[0]["n_chunks"] == 4  # 60 rows / 16-row chunks
@@ -450,7 +452,11 @@ class TestFailClosed:
         # B7 splits an independent multi-table job per table, so this test pins today's
         # behavior with the split off; the split-on sibling follows.
         auto, forced = _run_pair(
-            cfg, sources, monkeypatch, explain_plan=True, multi_table_dispatch_enabled=False
+            cfg,
+            sources,
+            monkeypatch,
+            explain_plan=True,
+            tuning=RunTuning(multi_table_dispatch=False),
         )
         _assert_full_frame_and_identical(auto, forced, "a", "one table per run")
         _assert_full_frame_and_identical(auto, forced, "b")
@@ -476,7 +482,11 @@ class TestFailClosed:
         }
         on = run_pipeline(cfg, sources=sources, explain_plan=True, **knobs)
         off = run_pipeline(
-            cfg, sources=sources, explain_plan=True, multi_table_dispatch_enabled=False, **knobs
+            cfg,
+            sources=sources,
+            explain_plan=True,
+            tuning=RunTuning(multi_table_dispatch=False),
+            **knobs,
         )
         assert mt.dispatched_tables(on) == ["a", "b"]
         assert mt.dispatched_tables(off) == []
@@ -536,7 +546,7 @@ class TestFailClosed:
         # The F2 mixed route takes this independent generate+mask job by default; the
         # chunked-dispatcher kill switch restores the full-frame outcome this test pins.
         auto, forced = _run_pair(
-            cfg, sources, monkeypatch, explain_plan=True, chunked_dispatcher_enabled=False
+            cfg, sources, monkeypatch, explain_plan=True, tuning=RunTuning(chunked_dispatcher=False)
         )
         _assert_full_frame_and_identical(auto, forced, "accounts", "generat")
         assert auto.outputs["gen"].equals(forced.outputs["gen"])
@@ -1032,7 +1042,7 @@ class TestRoutedResultSurface:
             engine_version=_ENGINE_VERSION,
             auto_chunk_threshold_rows=_LOW_THRESHOLD,
             chunk_size_rows=_CHUNK,
-            chunked_dispatcher_enabled=False,
+            tuning=RunTuning(chunked_dispatcher=False),
         )
         assert auto.quality_metrics["auto_chunk"]["mode"] == "chunked"
         codes = [(w.code, w.detail.get("chunk")) for w in auto.warnings]
@@ -1124,8 +1134,7 @@ class TestRoutedResultSurface:
             cfg,
             sources,
             monkeypatch,
-            unified_slice_enabled=False,
-            chunked_dispatcher_enabled=False,
+            tuning=RunTuning(unified_slice=False, chunked_dispatcher=False),
         )
         assert auto.quality_metrics["auto_chunk"]["mode"] == "chunked"
         assert auto.boundary_conversion_ms > 0.0

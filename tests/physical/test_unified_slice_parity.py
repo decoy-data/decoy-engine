@@ -40,6 +40,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _pandas_adapter, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
@@ -70,14 +71,14 @@ def _run_both(
         {table_name: pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         {table_name: pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     return off, on
 
@@ -221,14 +222,14 @@ def test_mixed_four_strategy_fixed_schema_case_generator(tmp_path: Path) -> None
         {"w": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         {"w": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     _assert_outputs_cell_identical(off, on)
     assert tuple(off.warnings) == tuple(on.warnings)
@@ -317,7 +318,7 @@ def test_flag_on_admitted_run_never_calls_the_legacy_adapter(
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY in on.quality_metrics
     assert on.outputs["t"].column("c").to_pylist() == ["a", "b", "c"]
@@ -348,7 +349,7 @@ def test_flag_off_run_still_calls_the_legacy_adapter(
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     assert calls == [1]
 
@@ -388,7 +389,7 @@ def test_null_bearing_int_under_categorical_fails_identically_both_flags(tmp_pat
                 {"t": pq.read_table(path)},
                 engine_version=ENGINE_VERSION,
                 key_provider=_key_provider(),
-                unified_slice_enabled=flag,
+                tuning=RunTuning(unified_slice=flag),
             )
         return excinfo.value
 

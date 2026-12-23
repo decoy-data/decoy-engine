@@ -13,6 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _planner, run_pipeline
 from decoy_engine.execution.pipeline._route_plan import final_lane
 from decoy_engine.execution.pipeline._route_summary import route_summary
@@ -72,7 +73,7 @@ def _single_chunked(tmp: Path) -> tuple[Any, Recorder]:
             {"t": table},
             auto_chunk_threshold_rows=10,
             chunk_size_rows=8,
-            chunked_dispatcher_enabled=False,
+            tuning=RunTuning(chunked_dispatcher=False),
         )
 
 

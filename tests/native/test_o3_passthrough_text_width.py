@@ -23,7 +23,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import _arrow_types, reasons, run_mask_chunked, run_mask_pipeline_chunked
+from decoy_engine import (
+    RunTuning,
+    _arrow_types,
+    reasons,
+    run_mask_chunked,
+    run_mask_pipeline_chunked,
+)
 from decoy_engine.execution import ParquetTransactionalSink, _pipeline_auto_chunk, run_pipeline
 from decoy_engine.execution import _chunked_output_sink as sink_mod
 from decoy_engine.execution._errors import ExecutionError
@@ -143,7 +149,7 @@ def _pipeline(tmp_path: Path, source: pa.Table, **kwargs: Any) -> Any:
 
 def test_o3a_whole_frame_writes_string(tmp_path: Path) -> None:
     got = _pipeline(
-        tmp_path, _source(KEEP), execution_mode="full_frame", unified_slice_enabled=False
+        tmp_path, _source(KEEP), execution_mode="full_frame", tuning=RunTuning(unified_slice=False)
     )
     out = got.outputs[TABLE]
     assert "unified_slice_activation" not in got.quality_metrics
@@ -526,7 +532,10 @@ def test_o3f_parquet_strict_writer_still_raises_file_access_read_error(tmp_path:
 def test_o3e_pandas_routes_succeed_under_a_small_limit(small_limit: None, tmp_path: Path) -> None:
     values = ["abcd", "efgh", "ijkl", None, "mnop", "q"]
     got = _pipeline(
-        tmp_path, _source(values), execution_mode="full_frame", unified_slice_enabled=False
+        tmp_path,
+        _source(values),
+        execution_mode="full_frame",
+        tuning=RunTuning(unified_slice=False),
     )
     assert got.outputs[TABLE].schema.field("keep").type == pa.string()
     assert got.outputs[TABLE].column("keep").to_pylist() == values
