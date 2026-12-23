@@ -2212,8 +2212,7 @@
   },
   "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.exact_values._read.table_to_pandas_exact": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1,
-   "moved_from": "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints"
+   "max": 1
   },
   "decoy_engine/generation/_pinned_compile.py::compile_pinned_plan::via:decoy_engine.generation._pinned_compile.compile_pinned_plan_with_generation": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
@@ -2854,8 +2853,7 @@
   },
   "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1,
-   "moved_from": "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices"
+   "max": 1
   },
   "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.pandas_compat._first_failing_column": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
@@ -2863,8 +2861,7 @@
   },
   "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1,
-   "moved_from": "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices"
+   "max": 1
   },
   "decoy_engine/internal/pandas_compat.py::arrow_to_frame::via:decoy_engine.internal.pandas_compat._convert": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
@@ -2876,8 +2873,7 @@
   },
   "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 2,
-   "moved_from": "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.pandas_compat._signed_dictionary_indices"
+   "max": 2
   },
   "decoy_engine/internal/pandas_compat.py::finite_numeric_cells::via:decoy_engine.internal.pandas_compat.numeric_cells": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",

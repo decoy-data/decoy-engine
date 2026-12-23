@@ -235,6 +235,10 @@ approved_growth = [
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
 approved_growth = [
+  { key = "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.exact_values._read.table_to_pandas_exact", decision = "owner 2026-11-24 standing: re-home after the E0 move of the exact read to exact_values._read; same site" },
   { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.arrow_to_frame", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
   { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
 ]
