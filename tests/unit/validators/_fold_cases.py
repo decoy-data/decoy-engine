@@ -113,6 +113,9 @@ def _window_case() -> Case:
             "parent_table": "parent",
             "window_start_column": "start",
             "window_end_column": "end",
+            "window_start_format": "%Y-%m-%d",
+            "window_end_format": "%Y-%m-%d",
+            "child_format": "%Y-%m-%d",
         },
     }
     return Case(
