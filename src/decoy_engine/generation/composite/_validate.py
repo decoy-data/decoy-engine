@@ -76,9 +76,8 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
                 raise refusal_error(reasons.plan.COMPOSITE_WIRING_INCONSISTENT, refusal)
             if not coherent:
                 # A lone column is no group. Whether its provider is a composite is the run
-                # registry's call (a caller may rebind a composite name to a scalar backend), and
-                # this check sees only the default catalogue, so a lone column the bundle does not
-                # write is refused by the composite handler, before any write.
+                # registry's call (a caller may rebind a composite name to a scalar backend), so
+                # `plan.checks.admit_provider_bindings` refuses it at the entry, with that registry.
                 continue
             path = f"tables.{table_name}.columns.{col_name}.coherent_with"
 

@@ -234,11 +234,12 @@ def build_run_context(
     )
     from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-    from decoy_engine.plan.checks import check_composite_keep, check_required_strategy_settings
+    from decoy_engine.plan.checks import admit_provider_bindings, check_required_strategy_settings
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    check_composite_keep(config, registry=registry)  # GEO-KEEP K1-K6, config-only
+    # The caller's registry decides each provider binding, before any FK grouping or route pick.
+    admit_provider_bindings(config, registry if registry is not None else get_default_registry())
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(

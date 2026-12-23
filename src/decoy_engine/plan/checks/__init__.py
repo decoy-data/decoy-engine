@@ -10,6 +10,7 @@ from decoy_engine.plan.checks._generate_columns import (
 )
 from decoy_engine.plan.checks._lookup_tables import ReadLookup, lookup_columns
 from decoy_engine.plan.checks._nested_target import check_nested_columns, check_nested_targets
+from decoy_engine.plan.checks._provider_bindings import admit_provider_bindings
 from decoy_engine.plan.checks._required_settings import (
     REQUIREMENTS_BY_STRATEGY,
     StrategyRequirement,
@@ -23,6 +24,7 @@ __all__ = [
     "REQUIREMENTS_BY_STRATEGY",
     "ReadLookup",
     "StrategyRequirement",
+    "admit_provider_bindings",
     "build_column_shapes",
     "check_composite_keep",
     "check_computed_draws",

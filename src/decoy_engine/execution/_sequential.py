@@ -271,7 +271,10 @@ def run_sequential(
     `config` is the raw pipeline config; this route runs no post-scan, so a model post-scan
     config is refused before any table is loaded (`PostScanRouteError`).
     """
+    from decoy_engine.plan.checks import admit_provider_bindings
+
     refuse_unchecked_route(config, "sequential")
+    admit_provider_bindings(config, registry)
     declared_route_guard("sequential", plan=plan, raise_on_decline=True)
     q_cfg: dict[str, Any] = quarantine_config or {}
     q_enabled = bool(q_cfg.get("enabled", False))

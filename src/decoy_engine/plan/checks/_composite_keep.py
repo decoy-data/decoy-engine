@@ -3,9 +3,10 @@
 `keep: [state]` on the masked members of a `composite_city_state_zip` or `composite_address`
 group leaves that column as the source has it. The kept column is an ordinary `passthrough`
 column of the same table that the group reads and never writes. This check refuses a group that
-could not honor that, from the config alone: it reads no source, no schema and no profile, so
-`decoy validate`, `compile_plan` and `run_pipeline` refuse the same config the same way before
-any data is touched.
+could not honor that, from the config and the run's provider registry: it reads no source, no
+schema and no profile. Whether a column is a composite member is the registry's answer, so the
+check runs in `admit_provider_bindings` at each entry that holds the caller's registry, and
+`decoy validate` and every run refuse the same config the same way before any data is touched.
 
 Every refusal has the code `composite_keep_invalid`. Its text is the registry summary. Its `path`
 names the table, the column and the violated rule (`tables.t.columns.city.dtype`), and never a
@@ -36,6 +37,7 @@ from decoy_engine.plan.column_access import (
     composite_group,
     config_child_keys,
     may_write,
+    provider_is_composite,
     written_columns_by_table,
 )
 
@@ -83,14 +85,18 @@ def _declares_keep(entry: Mapping[str, Any]) -> bool:
     return keep_declaration(_provider_config(entry))[0]
 
 
-def _groups(entries: Mapping[str, Mapping[str, Any]]) -> dict[tuple[str, ...], list[str]]:
+def _groups(
+    entries: Mapping[str, Mapping[str, Any]], registry: Any
+) -> dict[tuple[str, ...], list[str]]:
     """The composite groups of a table by their sorted masked members, each with its member names.
 
-    Only a column whose provider is a known composite takes part. A column that names `keep`
-    forms a group on its own when it has no `coherent_with`, so K4 can refuse it."""
+    Only a column whose provider is a composite under `registry` takes part, so a composite name
+    the caller rebinds to a scalar backend keeps its scalar `provider_config` (a truncate `keep`).
+    A column that names `keep` forms a group on its own when it has no `coherent_with`, so K4 can
+    refuse it."""
     groups: dict[tuple[str, ...], list[str]] = {}
     for name, entry in entries.items():
-        if entry.get("provider") not in COMPOSITES:
+        if not provider_is_composite(entry.get("provider"), registry):
             continue
         group = composite_group(entry)
         if len(group) == 1 and not _declares_keep(entry):
@@ -134,11 +140,12 @@ def _check_group(
     edges: tuple[ChildKey, ...] | None,
 ) -> None:
     head = members[0]
-    descriptor = COMPOSITES[entries[head]["provider"]]
+    # A composite only the caller's registry knows has no catalogue roles, so it keeps none.
+    descriptor = COMPOSITES.get(entries[head]["provider"])
     declaring = [m for m in members if _declares_keep(entries[m])]
     # K1 and K2, for every member that declares a list, in column order: a malformed list is
     # refused at its own member whichever column comes first.
-    if not descriptor.keep_roles:
+    if descriptor is None or not descriptor.keep_roles:
         raise _refuse_keep_list(table, declaring[0])
     lists = {
         m: _keep_list(
@@ -182,12 +189,12 @@ def _check_group(
                 raise _refuse(table, member, "relationships")
 
 
-def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> None:
+def check_composite_keep(config: Mapping[str, Any], *, registry: Any) -> None:
     """Refuse the first group of the config that keeps a column in a way K1 to K6 do not allow.
 
     Config-only: nothing here reads a source. `registry` is the provider registry the run builds
-    its work list with (the default registry when none is given); it decides which entries are
-    composites for the writer query. A config with no `keep` is not read past the group scan."""
+    its work list with; it decides which entries are composites, for the group scan and for the
+    writer query. A config with no `keep` is not read past the group scan."""
     tables = config.get("tables")
     if not isinstance(tables, list):
         return
@@ -196,15 +203,11 @@ def check_composite_keep(config: Mapping[str, Any], *, registry: Any = None) -> 
         if not isinstance(table, Mapping) or not isinstance(table.get("name"), str):
             continue
         entries = _entries(table)
-        for group, members in _groups(entries).items():
+        for group, members in _groups(entries, registry).items():
             if any(_declares_keep(entries[m]) for m in members):
                 pending.append((table["name"], entries, group, members))
     if not pending:
         return
-    if registry is None:
-        from decoy_engine.providers_v2 import get_default_registry
-
-        registry = get_default_registry()
     edges = config_child_keys(config)
     writes = written_columns_by_table(
         config, schemas={}, edges=edges if edges is not None else (), registry=registry
