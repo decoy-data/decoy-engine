@@ -279,6 +279,10 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/_isolated_run.py::run_pipeline_isolated::via:decoy_engine.execution._pipeline.run_pipeline": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1
+  },
   "decoy_engine/execution/_isolated_worker.py::_load_sources::via:decoy_engine.fileaccess.adapters.arrow.read_table": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
