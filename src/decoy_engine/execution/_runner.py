@@ -106,11 +106,13 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
     work: list[WorkNode] = []
     for table, table_seed in plan.seed_envelope.per_table:
         # Each group runs from its first declared member (all share the composite provider).
-        composite_heads: dict[_NodeKey, tuple[str, ColumnSeed]] = {}
-        for col_name, col_seed in table_seed.per_column:
-            bound = bindings.of(table, col_name)
-            if bound is not None and bound.composite:
-                composite_heads.setdefault((table, bound.group), (col_name, col_seed))
+        # The bindings are one per declaration, dispatched columns first, so they pair by order.
+        composite_heads: dict[_NodeKey, tuple[ColumnSeed, tuple[str, ...]]] = {}
+        for (col_name, col_seed), bound in zip(
+            table_seed.per_column, bindings.table(table), strict=False
+        ):
+            if bound.composite:
+                composite_heads.setdefault((table, bound.group), (col_seed, bound.kept_roles))
             else:
                 work.append(
                     WorkNode(
@@ -122,7 +124,7 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
                         plan_slice=col_seed,
                     )
                 )
-        for (group_table, group_cols), (head_name, head) in composite_heads.items():
+        for (group_table, group_cols), (head, kept) in composite_heads.items():
             work.append(
                 WorkNode(
                     table=group_table,
@@ -131,7 +133,7 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
                     strategy="<composite>",
                     provider=head.provider,
                     plan_slice=head,
-                    kept_roles=bindings.kept_roles(group_table, head_name),
+                    kept_roles=kept,
                 )
             )
         for _canonical_key, group_seed in table_seed.per_group:

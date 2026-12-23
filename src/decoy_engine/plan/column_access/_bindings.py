@@ -82,6 +82,10 @@ class ProviderBindings:
         for binding in self.columns:
             self._index[(binding.table, binding.column)] = binding
 
+    def table(self, table: str) -> tuple[ColumnBinding, ...]:
+        """The bindings of one table, one per declaration and in declaration order."""
+        return tuple(b for b in self.columns if b.table == table)
+
     def of(self, table: str, column: str) -> ColumnBinding | None:
         return self._index.get((table, column))
 

@@ -28,11 +28,15 @@ _SCALARS = sorted(k.split(":", 1)[1] for k in SURFACE_DECLARATIONS if k.startswi
 _COMPOSITES = sorted(k.split(":", 1)[1] for k in SURFACE_DECLARATIONS if k.startswith("composite:"))
 
 
-def _seed(key: str, col: str, other: str, when: str | None) -> Any:
-    """A seed for declaration `key` on `col`, reading `other` wherever its declaration reads."""
+def _seed(
+    key: str, col: str, other: str, when: str | None, bundle: tuple[str, ...] | None = None
+) -> Any:
+    """A seed for declaration `key` on `col`, reading `other` wherever its declaration reads.
+    A `composite_custom` seed writes `bundle` (its own column when not given)."""
     if key in _COMPOSITES:
         provider = key
-        cfg = (("bundle", [{"column": col, "provider": "first_name"}]),) if "custom" in key else ()
+        slots = [{"column": c, "provider": "first_name"} for c in bundle or (col,)]
+        cfg = (("bundle", slots),) if "custom" in key else ()
         return ws.seed(
             "faker",
             provider=provider,
@@ -101,6 +105,32 @@ def _assert_same(plan: Any, graph: Any, label: str) -> None:
     assert _outcome_s2a(plan, graph) == _outcome_main(plan, graph), label
 
 
+def _fixed_outputs(key: str) -> tuple[str, ...]:
+    """The sorted output columns of a fixed composite; empty for any other key."""
+    from decoy_engine.generation.composite import COMPOSITES
+
+    descriptor = COMPOSITES.get(key)
+    return () if descriptor is None or descriptor.variable_output else descriptor.output_columns
+
+
+def _pair_names(a: str, b: str, swap: bool) -> tuple[str, str]:
+    """The two column names of a pair, the first lexically after the second when `swap`.
+
+    A composite column must be one its group writes, or the plan has no work list. So a fixed
+    composite sits on one of its own outputs, taken from the end of the sorted outputs that keeps
+    the lexical order, and a second composite, which runs in the first one's group, sits on
+    another output of the first."""
+    ca, cb = ("zz_a", "aa_b") if swap else ("aa_a", "zz_b")
+    first, second = _fixed_outputs(a), _fixed_outputs(b)
+    if first:
+        ca = first[-1] if swap else first[0]
+        if b in _COMPOSITES:
+            cb = first[0] if swap else first[-1]
+    elif second:
+        cb = second[0] if swap else second[-1]
+    return ca, cb
+
+
 def _pair_corpus() -> list[tuple[str, Any, Any]]:
     rng = random.Random(20261124)
     keys = [*_SCALARS, *_COMPOSITES]
@@ -112,8 +142,10 @@ def _pair_corpus() -> list[tuple[str, Any, Any]]:
             overlap = rng.random() < 0.5
             unknown = rng.random() < 0.5
             swap = rng.random() < 0.5
-            ca, cb = ("zz_a", "aa_b") if swap else ("aa_a", "zz_b")
-            nodes = [(ca, _seed(a, ca, cb, when)), (cb, _seed(b, cb, ca, when))]
+            ca, cb = _pair_names(a, b, swap)
+            # Two composites share one group, which runs from the first: its bundle writes both.
+            both = (ca, cb) if b in _COMPOSITES else None
+            nodes = [(ca, _seed(a, ca, cb, when, both)), (cb, _seed(b, cb, ca, when))]
             if overlap:  # a bundle and a scalar both write one column
                 nodes.append((cb, _seed("redact", cb, ca, None)))
             if unknown:
