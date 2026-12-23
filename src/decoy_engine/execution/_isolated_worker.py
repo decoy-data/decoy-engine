@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -144,19 +143,13 @@ def _row_errors(row_errors: tuple[Any, ...]) -> list[dict[str, Any]]:
 def _decode_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
     """The payload kwargs with `tuning` rebuilt as a `RunTuning`.
 
-    Absent and `None` pass through. Anything else must be an object naming only `RunTuning`
-    fields with boolean values; the errors are fixed text, since a key or value in the payload
-    may be caller data.
+    Absent and `None` pass through. Anything else goes through `RunTuning.from_json`, whose
+    errors are fixed text.
     """
     raw = kwargs.get("tuning")
     if raw is None:
         return kwargs
-    names = {f.name for f in fields(RunTuning)}
-    if not isinstance(raw, dict) or not set(raw) <= names:
-        raise ValueError("isolated payload `tuning` must be an object of RunTuning fields")
-    if any(type(value) is not bool for value in raw.values()):
-        raise ValueError("isolated payload `tuning` fields must be booleans")
-    return {**kwargs, "tuning": RunTuning(**raw)}
+    return {**kwargs, "tuning": RunTuning.from_json(raw)}
 
 
 def _run(payload: dict[str, Any]) -> dict[str, Any]:

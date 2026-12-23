@@ -40,13 +40,16 @@ SOURCES: dict[str, tuple[pa.DataType, list[Any]]] = {
 }
 
 _GATE = "g == 1"
+# A one-value range is refused as having no alternative, so the draw has two values and a cell
+# that writes the drawn row expects any of them there.
+_DRAWN = frozenset({7, 8})
 STRATEGIES: dict[str, dict[str, Any]] = {
     "draw_int": {
         "strategy": "faker",
         "provider": "random_int_range",
         "deterministic": True,
         "namespace": "ns",
-        "provider_config": {"min": 7, "max": 7},
+        "provider_config": {"min": min(_DRAWN), "max": max(_DRAWN)},
     },
     "formula_int": {"strategy": "formula", "provider_config": {"formula": "1"}},
     "redact_x": {"strategy": "redact", "provider_config": {"redact_with": "X"}},
@@ -76,10 +79,10 @@ def _fill() -> None:
         texts = src in ("string", "large_string")
         EXPECTED[(src, "draw_int")] = EXPECTED[(src, "formula_int")] = refused()
         if src == "int64":
-            EXPECTED[(src, "draw_int")] = ok([7, 9], typ)
+            EXPECTED[(src, "draw_int")] = ok([_DRAWN, 9], typ)
             EXPECTED[(src, "formula_int")] = ok([1, 9], typ)
         if src == "float64":
-            EXPECTED[(src, "draw_int")] = ok([7.0, 2.5], typ)
+            EXPECTED[(src, "draw_int")] = ok([_DRAWN, 2.5], typ)
             EXPECTED[(src, "formula_int")] = ok([1.0, 2.5], typ)
         # Text handlers return plain string, so a large_string source comes back as string.
         # A numeric source is refused earlier, at compile, because redact and truncate declare
@@ -131,4 +134,11 @@ def _outcome(tmp_path: Path, source: str, strategy: str) -> tuple[Any, ...]:
 
 @pytest.mark.parametrize(("source", "strategy"), CELLS, ids=[f"{s}-{g}" for s, g in CELLS])
 def test_cell(tmp_path: Path, source: str, strategy: str) -> None:
-    assert _outcome(tmp_path, source, strategy) == EXPECTED[(source, strategy)]
+    got, want = _outcome(tmp_path, source, strategy), EXPECTED[(source, strategy)]
+    if want[0] != "ok" or not any(v is _DRAWN for v in want[1]):
+        assert got == want
+        return
+    assert got[0] == "ok" and got[2] == want[2], got
+    assert len(got[1]) == len(want[1])
+    for cell, expected in zip(got[1], want[1], strict=True):
+        assert cell in _DRAWN if expected is _DRAWN else cell == expected

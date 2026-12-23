@@ -101,13 +101,14 @@ class _Calls:
 
 @pytest.fixture
 def callback() -> Iterator[tuple[_Calls, list[str]]]:
-    """A callback registered under both stock names that returns an integer, not a string."""
+    """A callback registered under both stock names that returns integers, not strings."""
     calls = _Calls()
     names = ["person_email", "address_city"]
 
     def draw(fake: Any) -> int:
         calls.count += 1
-        return 7
+        # Varied integers: a pool of one repeated value is refused as having no alternative.
+        return int(fake.random_int(0, 9999))
 
     for name in names:
         register_faker_provider_v2(name, draw)

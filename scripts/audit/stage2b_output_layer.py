@@ -50,6 +50,7 @@ def main() -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
+    from decoy_engine import RunTuning
     from decoy_engine.config import PipelineConfig
     from decoy_engine.execution import run_pipeline
     from decoy_engine.keyprovider import SecretKeyProvider
@@ -90,7 +91,7 @@ def main() -> None:
         engine_version="stage2b-probe",
         key_provider=key_provider,
         explain_plan=True,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
 
     rust_qm = rust_result.quality_metrics

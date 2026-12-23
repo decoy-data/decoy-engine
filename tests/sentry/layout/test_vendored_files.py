@@ -1,6 +1,7 @@
 """Sentry: the two layout helpers the CLI vendors are pinned by digest.
 
-This repo is the source of ``_layout.py``, ``_ratchet_cases.py`` and ``_moves.py``. The CLI copies them
+This repo is the source of ``_layout.py``, ``_ratchet_cases.py``, ``_moves.py`` and ``_no_infer_scan.py``
+(which also reads ``tests/sentry/fa/resolve.py`` and ``callgraph.py``, vendored with it). The CLI copies them
 byte for byte and pins the same digests (its header names the engine commit it copied from),
 so a one-sided edit to either copy turns a sentry red. Changing a helper here means updating
 the pin below and re-vendoring in the CLI in the same step. Later vendored files add rows to
@@ -18,6 +19,7 @@ PINS: dict[str, str] = {
     "_layout.py": "090676684a73bc90bb73240b1a3909434cd15ed8348c15bc365b7d764d94e96c",
     "_moves.py": "21e40693a5d4b3277cef40b173a2a6323d039de3e5aed509a97461408994455f",
     "_ratchet_cases.py": "f787fd188a7767a066ae44539128ebda4457d01d00278e42ddbed8aac26c3d08",
+    "_no_infer_scan.py": "f79ea68758485b3493b2545c0cf9f2b9a9c424d0d07afaa3ee3ab62130dc1892",
 }
 
 
