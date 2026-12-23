@@ -224,6 +224,14 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "pandas-imports"
+baseline = "tests/sentry/baselines/pandas-imports.json"
+
+[[sentry]]
+id = "runtime-inference"
+baseline = "tests/sentry/baselines/runtime-inference.json"
+
+[[sentry]]
 id = "table-kind-truth-tests"
 baseline = "tests/sentry/baselines/table-kind-truth-tests.json"
 
