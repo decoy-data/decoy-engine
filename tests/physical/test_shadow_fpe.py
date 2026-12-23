@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._fpe import FpeStrategyHandler
@@ -71,7 +72,7 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         _shadow_helpers,
         "run_pipeline",
-        functools.partial(run_pipeline, unified_slice_enabled=False),
+        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
     )
 
 
@@ -93,7 +94,7 @@ def _run(config: dict[str, Any], path: Path, *, flag: bool) -> Any:
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=flag,
+        tuning=RunTuning(unified_slice=flag),
     )
 
 
