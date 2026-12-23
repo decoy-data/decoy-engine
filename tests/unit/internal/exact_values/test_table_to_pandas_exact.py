@@ -408,6 +408,21 @@ def test_undecodable_footer_bytes_are_refused(read: Reader, raw: bytes) -> None:
     _refused(read, table)
 
 
+def test_an_undecodable_footer_goes_to_the_callers_policy_once() -> None:
+    table = pa.table({"x": _ints(BIG, None)}).replace_schema_metadata({b"pandas": b"{not json"})
+    calls: list[str | None] = []
+    own = reasons.runtime.CYCLIC_WORK_ORDERING
+
+    def refuse(column: str | None) -> NoReturn:
+        calls.append(column)
+        raise ExecutionError(code=own)
+
+    with pytest.raises(ExecutionError) as caught:
+        table_to_pandas_exact(table, on_unrepresentable=refuse)
+    assert calls == [None]
+    assert caught.value.code == own
+
+
 @READERS
 def test_a_clean_footer_with_bad_level_entries_is_read(read: Reader) -> None:
     for level in ({}, [{}]):
