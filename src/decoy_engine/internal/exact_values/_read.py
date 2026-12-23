@@ -17,25 +17,24 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_fallback
-from decoy_engine._pandas_meta import (
-    MalformedMeta,
-    decode_pandas_blob,
-    parse_source_meta,
-    present_fields_meta,
-)
-from decoy_engine.internal.arrow_meta_prep import descriptors_usable
+from decoy_engine._pandas_meta import MalformedMeta, checked_meta, parse_source_meta
 from decoy_engine.safe_output import read_projection
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _checked_blob(schema: pa.Schema, refuse: Callable[[str | None], NoReturn]) -> dict[str, Any]:
-    """The decoded footer of `schema`, or a coded refusal when it cannot be checked."""
-    blob = decode_pandas_blob(schema)
-    if isinstance(parse_source_meta(schema), MalformedMeta) or not isinstance(blob, dict):
+def _checked_blob(
+    schema: pa.Schema, refuse: Callable[[str | None], NoReturn]
+) -> tuple[pa.Schema, dict[str, Any]]:
+    """The projected schema and kept footer of `schema`, or a coded refusal when it cannot be
+    checked. The footer comes from `checked_meta`, the accessor index discovery and pricing use,
+    so an undecodable footer raises its fixed error there and a footer conversion would drop is
+    refused here."""
+    meta = checked_meta(schema)
+    if meta.blob is None or isinstance(parse_source_meta(meta.schema), MalformedMeta):
         refuse(None)
-    return blob
+    return meta.schema, meta.blob
 
 
 def _data_table(
@@ -48,12 +47,9 @@ def _data_table(
         refuse(None)
     if b"pandas" not in (table.schema.metadata or {}):
         return table, list(names)
-    schema = present_fields_meta(table.schema)
-    blob = _checked_blob(schema, refuse)
     # The shape of every descriptor is judged before any early return, so a table with only an
     # index field, or with no field, is held to the same rule as one with data.
-    if not descriptors_usable(blob):
-        refuse(None)
+    schema, blob = _checked_blob(table.schema, refuse)
     columns = blob["columns"]
     bound = [c.get("field_name") for c in columns]
     if not names:  # every descriptor was projected away; the row count is the whole table

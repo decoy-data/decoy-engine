@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, decode_pandas_blob, present_fields_meta
+from decoy_engine._pandas_meta import COLUMN_INDEX_ENTRY, effective_meta
 from decoy_engine.internal.arrow_widening import plain_views
 
 Mapper = Callable[[pa.DataType], pd.api.extensions.ExtensionDtype | None]
@@ -23,7 +23,7 @@ def _projected_meta(table: pa.Table) -> pa.Table:
     if not isinstance(table, pa.Table):
         return table
     schema = table.schema
-    reduced = present_fields_meta(schema)
+    reduced = effective_meta(schema).schema
     if reduced is schema:
         return table
     return table.replace_schema_metadata(reduced.metadata)
@@ -32,26 +32,6 @@ def _projected_meta(table: pa.Table) -> pa.Table:
 def _plain_level() -> dict[str, Any]:
     """One `column_indexes` entry for an unnamed string label level, from the descriptor owner."""
     return {**COLUMN_INDEX_ENTRY, "metadata": dict(COLUMN_INDEX_ENTRY["metadata"])}
-
-
-def _is_column_entry(entry: object) -> bool:
-    """A `columns` member carrying the two type keys pyarrow reads from every entry."""
-    return (
-        isinstance(entry, dict)
-        and isinstance(entry.get("pandas_type"), str)
-        and isinstance(entry.get("numpy_type"), str)
-    )
-
-
-def descriptors_usable(blob: dict[str, Any]) -> bool:
-    """True when every `columns` entry, index descriptors included, carries the two type keys
-    pyarrow reads, and `columns` and `index_columns` are lists. The one shape rule of the read."""
-    columns, index = blob.get("columns"), blob.get("index_columns")
-    return (
-        isinstance(columns, list)
-        and isinstance(index, list)
-        and all(_is_column_entry(c) for c in columns)
-    )
 
 
 def _drop_pandas_meta(table: pa.Table) -> pa.Table:
@@ -72,8 +52,8 @@ def _label_free_meta(table: pa.Table) -> pa.Table:
         return table
     if table.num_columns == 0:
         return table
-    blob = decode_pandas_blob(table.schema)
-    if not isinstance(blob, dict) or not descriptors_usable(blob):
+    blob = effective_meta(table.schema).blob
+    if blob is None:
         return _drop_pandas_meta(table)
     columns, index = blob["columns"], blob["index_columns"]
     plain = [

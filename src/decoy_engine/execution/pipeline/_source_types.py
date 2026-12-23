@@ -16,6 +16,7 @@ from pandas.api.types import is_object_dtype
 from decoy_engine import reasons
 from decoy_engine._arrow_types import TextWidthState, is_text
 from decoy_engine._execution_error import source_column_unrepresentable
+from decoy_engine._pandas_meta import checked_meta
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._exact_int_sources import project_legacy
 from decoy_engine.execution._row_errors import StrategyOf, repair_all_missing_types
@@ -65,17 +66,6 @@ def _vacated_strategies(
     }
 
 
-def _stored_index_names(source: pa.Table) -> list[str]:
-    """The source columns its pandas metadata stores as the frame index. A name the schema does
-    not hold (stale metadata) is not one."""
-    listed = (source.schema.pandas_metadata or {}).get("index_columns", [])
-    return [
-        c
-        for c in dict.fromkeys(x for x in listed if isinstance(x, str))
-        if c in source.schema.names
-    ]
-
-
 def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
     """The index `to_pandas()` gives this source: the values of its stored index columns, else
     the range its own pandas metadata describes (any start and step, so `df.iloc[::2]` and
@@ -86,7 +76,7 @@ def _expected_index(source: pa.Table, stored: list[str]) -> pd.Index:
             on_unrepresentable=source_column_unrepresentable(),
         )
         return pd.MultiIndex.from_frame(values) if len(stored) > 1 else pd.Index(values[stored[0]])
-    for entry in (source.schema.pandas_metadata or {}).get("index_columns", []):
+    for entry in checked_meta(source.schema).index_entries:
         if isinstance(entry, dict) and entry.get("kind") == "range":
             try:
                 found = pd.RangeIndex(int(entry["start"]), int(entry["stop"]), int(entry["step"]))
@@ -264,7 +254,9 @@ def _half_rows(half: str, got: int, want: int) -> ExecutionError:
 def empty_frame_for(source: pa.Table) -> pd.DataFrame:
     """A zero-column frame on the index `source.to_pandas()` would give, so the assembler's own
     row and index checks run unchanged when no pandas frame exists (a mixed table)."""
-    return pd.DataFrame(index=_expected_index(source, _stored_index_names(source)))
+    return pd.DataFrame(
+        index=_expected_index(source, list(checked_meta(source.schema).index_names))
+    )
 
 
 def table_from_pandas_keeping_source_types(
@@ -360,7 +352,7 @@ def table_from_pandas_keeping_source_types(
     # A source that stores its pandas index as a column reads back with that column as the frame
     # index, so the frame no longer holds it. The output drops it, unless a rule left it untouched
     # (a configured passthrough column is never dropped).
-    stored_index = _stored_index_names(source)
+    stored_index = list(checked_meta(source.schema).index_names)
     if kept_index is not None:
         if frame.shape[0] != len(kept_index) or not frame.index.equals(
             pd.RangeIndex(len(kept_index))

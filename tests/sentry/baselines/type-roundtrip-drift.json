@@ -2145,10 +2145,10 @@
    "reason": "observed string; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i32|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int32; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|nonull|chunked": {
    "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -2157,10 +2157,10 @@
    "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i64_null|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected int64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_i8|nonull|chunked": {
    "reason": "observed refused:fpe_unencryptable_value; expected int8; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -2265,10 +2265,10 @@
    "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64_big|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|nonull|chunked": {
    "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
@@ -2277,10 +2277,10 @@
    "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|null|chunked": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "fpe|c_u64|null|full": {
-   "reason": "observed refused:fpe_unencryptable_value; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
+   "reason": "observed string; expected uint64; refusal depends on the canary value; V2 item TYPE-ROUNDTRIP-DRIFT"
   },
   "geo_generalize|c_binary|nonull|chunked": {
    "reason": "observed refused:strategy_not_chunk_safe; expected binary; V2 item TYPE-ROUNDTRIP-DRIFT"
