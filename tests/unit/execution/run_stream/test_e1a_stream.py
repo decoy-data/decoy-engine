@@ -16,7 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import _pipeline_context, run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.profile._readers import LazySource
@@ -152,7 +152,7 @@ def test_streaming_requirements_are_refused_not_degraded(tmp_path: Path, case: s
     elif case == "auto-chunk-off":
         extra = {"auto_chunk": False}
     elif case == "legacy-lane":
-        extra = {"chunked_dispatcher_enabled": False}
+        extra = {"tuning": RunTuning(chunked_dispatcher=False)}
     with pytest.raises(ExecutionError) as caught:
         if case == "no-sink":
             run_pipeline(

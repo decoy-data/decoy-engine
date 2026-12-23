@@ -24,6 +24,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution._strategies import SCALAR_HANDLERS, strategy_catalog
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
 from decoy_engine.execution.pipeline import _resident_fit
@@ -219,7 +220,7 @@ def _run(cell: Cell, entry: dict[str, Any], table: pa.Table) -> list[pa.Table]:
 def _execute(cell: Cell, cfg: dict[str, Any], table: pa.Table) -> list[pa.Table]:
     if cell.route == "full":
         out = support.run_full_frame(
-            cfg, table, key_provider=key_provider(), use_probe_routing=False
+            cfg, table, key_provider=key_provider(), tuning=RunTuning(probe_routing=False)
         )
         return [out.outputs[support.TABLE]]
     chunks = [table.slice(0, 2), table.slice(2, 2)]

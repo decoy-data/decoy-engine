@@ -14,7 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._unified_slice_evidence import reconstruct_source_shaped_output
@@ -107,7 +107,7 @@ def test_u2_all_untouched_three_rows(tmp_path: Path, unified: bool) -> None:
         engine_version="uf-domain-s1",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=unified,
+        tuning=RunTuning(unified_slice=unified),
     ).outputs[TABLE]
     assert out.num_rows == 3
     assert out.column_names == source.column_names
@@ -167,8 +167,8 @@ def _u7_run(tmp_path: Path, source: pa.Table, **options: Any) -> pa.Table:
 @pytest.mark.parametrize(
     "options",
     [
-        {"unified_slice_enabled": True},
-        {"unified_slice_enabled": False},
+        {"tuning": RunTuning(unified_slice=True)},
+        {"tuning": RunTuning(unified_slice=False)},
         {"post_validation": True},
         {"fidelity_report": True},
     ],
@@ -379,7 +379,7 @@ def test_b1_ranged_index_source_runs_on_full_frame_and_unified(
         engine_version="uf-domain-s1",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=unified,
+        tuning=RunTuning(unified_slice=unified),
     ).outputs[TABLE]
     assert out.num_rows == source.num_rows
     assert out.column("id").to_pylist() == source.column("id").to_pylist()
@@ -457,7 +457,7 @@ def test_v12_carried_columns_keep_their_pandas_dtype(tmp_path: Path, unified: bo
         engine_version="uf-domain-s1",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=unified,
+        tuning=RunTuning(unified_slice=unified),
     ).outputs[TABLE]
     _assert_pandas_dtypes(out)
 

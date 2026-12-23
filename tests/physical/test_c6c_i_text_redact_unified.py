@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _unified_slice_admission, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
@@ -225,7 +226,7 @@ def _run_both(
                 {"t": pq.read_table(path)},
                 engine_version=ENGINE_VERSION,
                 key_provider=SecretKeyProvider(secret=bytes(range(32)), key_version="v1"),
-                unified_slice_enabled=lane,
+                tuning=RunTuning(unified_slice=lane),
             )
         )
     return results[0], results[1]
@@ -294,7 +295,7 @@ def _lane_values(tmp_path: Path, name: str, *, secret: bytes, seed: int) -> list
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=SecretKeyProvider(secret=secret, key_version="v1"),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     return list(result.outputs["t"].column("s").to_pylist())
 

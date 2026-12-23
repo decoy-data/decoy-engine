@@ -29,6 +29,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.contracts.value_keyed import default_namespace
@@ -560,14 +561,14 @@ def test_6_an_fk_participating_table_declines(tmp_path: Path, variant: str) -> N
         sources,
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         sources,
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY not in on.quality_metrics
     for table in ("parent", "child"):

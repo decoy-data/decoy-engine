@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import read_fixed_width
+from decoy_engine import RunTuning, read_fixed_width
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
 from decoy_engine.plan import PlanCompileError
 from decoy_engine.profile import FixedWidthLazySource, LazySource
@@ -44,9 +44,9 @@ ONE_RECORD = b"   1abcdef   1.5ghijkl\n"
 # zero-row source, and a stream run skips it.
 _STREAM = {"execution_mode": "stream", "chunk_size_rows": 1}
 ROUTES: dict[str, tuple[bool, dict[str, Any], str | None]] = {
-    "full_frame": (False, {"auto_chunk": False, "unified_slice_enabled": False}, None),
+    "full_frame": (False, {"auto_chunk": False, "tuning": RunTuning(unified_slice=False)}, None),
     "chunked": (False, _STREAM, "chunked"),
-    "lazy": (True, {"resident_fallback": True, "explain_plan": True}, None),
+    "lazy": (True, {"tuning": RunTuning(resident_fallback=True), "explain_plan": True}, None),
     "lazy_chunked": (True, _STREAM, "chunked"),
 }
 _CHUNK_CLASS = {"lazy": "pandas_fallback"}
@@ -113,7 +113,7 @@ def _unified(cfg: dict[str, Any], source: Any) -> pa.Schema:
         engine_version="empty-source-parity",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert UNIFIED_ACTIVATION in result.quality_metrics, "the unified slice did not admit"
     out = result.outputs["t"]
@@ -232,7 +232,7 @@ def test_a_string_when_on_an_int_field_is_refused_for_an_empty_file_too(
             sources={"t": _fixed_width_source(descriptor, path, lazy)},
             engine_version="empty-source-parity",
             key_provider=key_provider(),
-            resident_fallback=True,
+            tuning=RunTuning(resident_fallback=True),
         )
     assert caught.value.code == "when_string_output_on_numeric_unsupported"
     assert caught.value.path == "tables.t.columns.i.when"

@@ -34,6 +34,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import ConfigError
 from decoy_engine.execution import run_pipeline
@@ -100,7 +101,7 @@ def live_dispatched_driver(
     # would read here as "no driver dispatched." Pin the legacy route so this
     # equivalence oracle keeps testing what it means to; a caller can still
     # override to exercise the unified lane explicitly.
-    kwargs.setdefault("unified_slice_enabled", False)
+    kwargs.setdefault("tuning", RunTuning(unified_slice=False))
     with _patched_dispatch(monkeypatch):
         try:
             run_pipeline(config, sources, engine_version="d4-oracle", **kwargs)

@@ -28,6 +28,7 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pandas_adapter, _unified_slice_admission, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
@@ -131,7 +132,7 @@ class Case:
             engine_version=ENGINE_VERSION,
             key_provider=_key_provider(secret),
             registry=registry,
-            unified_slice_enabled=lane,
+            tuning=RunTuning(unified_slice=lane),
             **kwargs,
         )
 
@@ -705,14 +706,14 @@ def test_10_declines_an_fk_participating_table(tmp_path: Path) -> None:
         sources,
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         sources,
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY not in on.quality_metrics
     for table in ("parent", "child"):

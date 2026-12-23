@@ -13,7 +13,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import run_pipeline
+from decoy_engine import RunTuning, run_pipeline
 from decoy_engine.execution import _probe, explain_pipeline
 from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution._errors import ExecutionError
@@ -263,7 +263,7 @@ def test_a_definite_refusal_is_raised_by_both_entries_without_a_point(
     calls = _stub_points(monkeypatch, round(_budget(_TIGHT) * 0.5))
     extra: dict[str, Any] = {}
     if case == "recovery_off":
-        extra["use_probe_routing"] = False
+        extra["tuning"] = RunTuning(probe_routing=False)
     else:
         monkeypatch.setattr(
             _probe, "uniqueness_saturation_risk", lambda *a, **k: (("parent", "id"),)

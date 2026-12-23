@@ -16,6 +16,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine import RunTuning
 from tests.acceptance._f06_support import PROTECTED_QUARANTINE, column, run
 
 MATRIX = Path(__file__).resolve().parents[1] / "fixtures" / "f06" / "route-format-matrix-v1.json"
@@ -203,7 +204,7 @@ def drive_full_frame(
         sources,
         execution_mode="full_frame",
         auto_chunk=False,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
         quarantine_runtime=runtime,
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"

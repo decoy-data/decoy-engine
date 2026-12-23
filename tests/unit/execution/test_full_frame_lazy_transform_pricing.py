@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import _pipeline_full_frame as full_frame
 from decoy_engine.execution import out_of_core as ooc
 from decoy_engine.execution import run_pipeline
@@ -83,9 +83,8 @@ def test_lazy_tables_with_a_limit_transform_run_below_the_raw_sum(
         cfg,
         lazy,
         engine_version="m3-test",
-        resident_fallback=True,
+        tuning=RunTuning(resident_fallback=True, probe_routing=False),
         auto_chunk=False,
-        use_probe_routing=False,
     )
     assert {name: result.outputs[name].num_rows for name in TABLES} == dict.fromkeys(TABLES, 1)
     fit = decisions[-1].resident_fit

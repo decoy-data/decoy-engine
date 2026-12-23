@@ -17,7 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import ExecutionError
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution._b6a_support import RecordingSink
@@ -141,7 +141,9 @@ def test_the_auto_chunk_lane_still_collects_vault_entries_resident(
         sources={support.TABLE: src},
         vault_writer=writer,
         **support.run_kwargs(
-            auto_chunk=True, auto_chunk_threshold_rows=1, chunked_dispatcher_enabled=dispatcher
+            auto_chunk=True,
+            auto_chunk_threshold_rows=1,
+            tuning=RunTuning(chunked_dispatcher=dispatcher),
         ),
     )
     assert result.outputs[support.TABLE].num_rows == support.ROWS
