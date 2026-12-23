@@ -246,8 +246,11 @@ class TestUnpricedRefusal:
 class TestOneRefusalOnBothPaths:
     @staticmethod
     def _capture(cfg: dict[str, Any], sources: dict[str, Any], allowance: int) -> Any:
+        kwargs = _run_kwargs(allowance)
+        # The captured plan inputs still take the probe switch under its own route-input name.
+        probe_routing = kwargs.pop("tuning").probe_routing
         return capture_physical_plan_inputs(
-            cfg, sources, engine_version=_VERSION, **_run_kwargs(allowance)
+            cfg, sources, engine_version=_VERSION, use_probe_routing=probe_routing, **kwargs
         )
 
     def test_the_physical_plan_and_run_pipeline_raise_the_same_figures(
