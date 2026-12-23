@@ -467,6 +467,9 @@ class StepResult:
     idle: bool = False
     # A pool selection ran, which the route's `pool_select_calls` counts apart from the backend.
     pool_selected: bool = False
+    # A faker step that made no call because the kernel boundary proved it owed none (no row to
+    # draw for). Set only beside `idle`; an owed draw that made no call raises instead.
+    nothing_owed: bool = False
 
     @property
     def ran(self) -> bool:

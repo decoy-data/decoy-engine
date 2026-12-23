@@ -505,9 +505,10 @@ CASES: dict[str, Case] = {
         _faker_case("R", "R", extra={"neighbor": True}),
         _faker_case("U", "U", cardinality_mode="unique"),
         _faker_case("M", "M", cardinality_mode="match_source_cardinality"),
-        # One pool slot: a scale below 1 refuses unless the fixed draws land on few pool values.
+        # Two pool slots (a one-value pool has no alternative to a source value and refuses): a
+        # scale below 1 refuses unless the fixed draws land on few pool values.
         _faker_case(
-            "S-", "S-", cardinality_mode="scale_source_cardinality", scale=0.5, pool_size=1
+            "S-", "S-", cardinality_mode="scale_source_cardinality", scale=0.5, pool_size=2
         ),
         _faker_case("S+", "S+", cardinality_mode="scale_source_cardinality", scale=2),
         _categorical_case("CAT-uniform-omitted", weights=False, flag=None),

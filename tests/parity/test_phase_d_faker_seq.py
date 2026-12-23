@@ -39,6 +39,7 @@ from decoy_engine.execution.native._requirements import (
     faker_pool_precondition_met_seed,
 )
 from decoy_engine.generation.pool import GenerationError
+from decoy_engine.generation.pool._own_value import OWN_SUFFIX
 from decoy_engine.relationships._graph import OrphanPolicy
 from tests._routing_overrides import override_routing
 from tests.native._chunked_faker_support import oracle_pool_for
@@ -112,8 +113,9 @@ def test_deterministic_leg_hands_the_kernel_the_source_keyed_on_the_mask_key(
     seed = faker_seed()
     out = run_seq(payload_shape({"f": (strs(SRC), seed)}))
     [call] = [c for c in kernel.calls if c.namespace == NS]
+    # The kernel sees the non-null rows only: a null never keys a draw.
     assert (call.rows, call.arrow_type, call.pool_size, call.mask_key) == (
-        len(SRC),
+        sum(v is not None for v in SRC),
         pa.string(),
         POOL,
         MASK_KEY,
@@ -366,18 +368,41 @@ def test_f8_empty_table_books_zero_calls(monkeypatch: pytest.MonkeyPatch) -> Non
     assert [c for c in kernel.calls if c.namespace == NS] == []
 
 
-def test_f8_all_null_populated_column_books_exactly_one_call(
+def test_f8_all_null_populated_column_books_the_calls_the_kernel_saw(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A deterministic batch of nulls never reaches the kernel, so it books none and names no
+    backend; the positional leg keys every row by position, so it makes its one call."""
     kernel = install_cat(monkeypatch, CatMarkingKernel())
-    for seed in (faker_seed(), positional_seed()):
+    for seed, calls in ((faker_seed(), 0), (positional_seed(), 1)):
         shape = payload_shape({"f": (strs([None] * 9), seed)})
         result = run_seq(shape)
         entry = faker_entry(result, "f")
-        assert entry["native_calls"] == 1 and entry["executed_backend"] == "rust_companion"
-        assert "reason" not in entry
+        assert entry["native_calls"] == calls
+        if calls:
+            assert entry["executed_backend"] == "rust_companion"
+            assert "reason" not in entry
+        else:
+            assert "executed_backend" not in entry
+            assert entry["reason"] == "no_rows_hashed"
         assert result.outputs["P"].column("f").to_pylist() == [None] * 9
-    assert len([c for c in kernel.calls if c.rows == 9 and c.namespace == NS]) == 2
+        seen = len([c for c in kernel.calls if c.rows == 9 and c.namespace == NS])
+        assert seen == calls
+        kernel.calls.clear()
+
+
+def test_f8_a_redraw_books_both_kernel_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-in always picks slot 0, so a source holding that value draws itself: the
+    first draw and the redraw are two completed kernel invocations."""
+    kernel = install_cat(monkeypatch, CatMarkingKernel())
+    seed = faker_seed()
+    own = _expected_value(seed)
+    out = run_seq(payload_shape({"f": (strs([own, None, own, "not-a-pool-value"]), seed)}))
+    seen = [(c.rows, c.namespace) for c in kernel.calls if c.namespace.startswith(NS)]
+    assert seen == [(3, NS), (2, NS + OWN_SUFFIX)]
+    assert faker_entry(out, "f")["native_calls"] == 2
+    delivered = out.outputs["P"].column("f").to_pylist()
+    assert delivered[0] != own and delivered[1] is None and delivered[0] == delivered[2]
 
 
 def test_the_faker_entry_renders_its_numeric_call_count() -> None:

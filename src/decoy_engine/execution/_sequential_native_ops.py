@@ -133,6 +133,9 @@ class NativeResult:
     notices: Mapping[str, int] | None = None
     # Whether the kernel spliced a real cell (text_redact); None for an operator that makes no claim.
     ran: bool | None = None
+    # Completed kernel invocations of a faker column, counted at the draw boundary; None for an
+    # operator whose call is always exactly one batch call.
+    calls: int | None = None
 
 
 @dataclass(frozen=True)
@@ -416,31 +419,32 @@ def with_date_shape(op: NativeOp, plan: Plan, table: str, column: str) -> Native
 
 
 def _faker_apply(bound: BoundIndexKernel, values: pa.Array, call: FakerCall) -> NativeResult:
+    calls: list[int] = []
     if call.leg == FAKER_DETERMINISTIC:
-        return NativeResult(
-            sample_faker_array(
-                values,
-                pool=call.pool,
-                namespace=call.namespace,
-                mask_key=call.key,
-                index_kernel=bound.kernel,
-                native_threads=bound.native_threads,
-            )
-        )
-    return NativeResult(
-        sample_faker_array_positional(
+        drawn = sample_faker_array(
             values,
             pool=call.pool,
-            row_offset=call.row_offset,
-            job_seed=call.key,
             namespace=call.namespace,
+            mask_key=call.key,
             index_kernel=bound.kernel,
             native_threads=bound.native_threads,
-            missing_mask=None,
-            gate_positions=call.gate_positions,
-            site="mask.faker_nondeterministic",
+            kernel_calls=calls,
         )
+        return NativeResult(drawn, calls=len(calls))
+    positional = sample_faker_array_positional(
+        values,
+        pool=call.pool,
+        row_offset=call.row_offset,
+        job_seed=call.key,
+        namespace=call.namespace,
+        index_kernel=bound.kernel,
+        native_threads=bound.native_threads,
+        missing_mask=None,
+        gate_positions=call.gate_positions,
+        site="mask.faker_nondeterministic",
+        kernel_calls=calls,
     )
+    return NativeResult(positional, calls=len(calls))
 
 
 def _load_text_redact(native_threads: int | None) -> Any:

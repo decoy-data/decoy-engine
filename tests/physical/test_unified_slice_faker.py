@@ -761,7 +761,7 @@ def test_11_v2_custom_function_override_builds_once(tmp_path: Path) -> None:
 
     def _custom(fake: Any) -> int:
         calls.append(1)
-        return 7
+        return len(calls) % 5  # several distinct values: a one-value pool has no alternative
 
     register_faker_provider_v2("address_city", _custom)
     try:

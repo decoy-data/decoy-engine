@@ -105,7 +105,9 @@ def _cells(series: pd.Series) -> list[Any]:
 
 
 _SIGNED = [BIG, BIG + 2, BIG + 4, BIG + 6, BIG + 8]
-_UNSIGNED = [U_BIG, U_BIG + 2, U_BIG + 4, U_BIG + 6, U_BIG + 8]
+# Past 2**63 a float64 step is 2048, and the own-value key reads a number as a float, so these
+# stay 4096 apart to remain five distinct values rather than one.
+_UNSIGNED = [U_BIG + 4096 * i for i in range(5)]
 _WITH_NULL = pd.Series(pd.array([1, None, 3, None, 5], dtype="Int64"))
 _NO_NULL = pd.Series(pd.array([1, 2, 3, 4, 5], dtype="Int64"))
 
@@ -219,7 +221,8 @@ def test_every_chunk_of_a_mixed_sign_pool_has_the_dtype_of_the_whole_pool(
     monkeypatch: pytest.MonkeyPatch, deterministic: bool
 ) -> None:
     pool = [7, U_BIG]
-    source = pd.Series(pd.array(list(range(1, 41)), dtype="Int64"))
+    # The source avoids 7: a two-value pool over a source holding one of them is a forced swap.
+    source = pd.Series(pd.array(list(range(8, 48)), dtype="Int64"))
     whole = _faker(monkeypatch, pool, source, deterministic=deterministic)
     assert str(whole.dtype) == "uint64"
     small = [i for i, v in enumerate(_cells(whole)) if v == 7]
@@ -267,8 +270,16 @@ def test_a_float_pool_stays_float64_with_nan_for_a_null(monkeypatch: pytest.Monk
 
 # ---- public execution: the whole column and a gated column --------------------------------
 
+# Two exact entries per pool: a keyed masking pool of one value is refused as having no
+# alternative. Neither entry survives a float64 round trip, so a pick that went through float
+# cannot land back in the pair.
+_SIGNED_PAIR = (BIG, BIG + 2)
+_UNSIGNED_PAIR = (U_BIG, U_BIG + 4096)
 
-def _run(tmp_path: Path, entry: Any, source: list[Any], typ: Any, when: str | None) -> pa.Table:
+
+def _run(
+    tmp_path: Path, entries: tuple[Any, Any], source: list[Any], typ: Any, when: str | None
+) -> pa.Table:
     table = pa.table(
         {"c": pa.array(source, typ), "g": pa.array(list(range(1, len(source) + 1)), pa.int64())}
     )
@@ -278,7 +289,7 @@ def _run(tmp_path: Path, entry: Any, source: list[Any], typ: Any, when: str | No
         "provider": "uuid",
         "deterministic": True,
         "namespace": "ns",
-        "pool_size": 1,
+        "pool_size": 2,
     }
     if when is not None:
         col["when"] = when
@@ -289,7 +300,7 @@ def _run(tmp_path: Path, entry: Any, source: list[Any], typ: Any, when: str | No
     out = PandasExecutionAdapter().run(
         plan,
         sources,
-        registry=_rebound("uuid", entry),
+        registry=_rebound("uuid", *entries),
         relationship_graph=graph,
         namespace_registry=NamespaceRegistry(bindings=()),
     )
@@ -299,29 +310,33 @@ def _run(tmp_path: Path, entry: Any, source: list[Any], typ: Any, when: str | No
 def test_a_signed_pool_over_a_nullable_source_column_is_exact_in_the_output(
     tmp_path: Path,
 ) -> None:
-    out = _run(tmp_path, BIG, [3, None, 9], pa.int64(), None)
+    out = _run(tmp_path, _SIGNED_PAIR, [3, None, 9], pa.int64(), None)
     assert out.schema.field("c").type == pa.int64()
-    assert out.column("c").to_pylist() == [BIG, None, BIG]
+    first, null, last = out.column("c").to_pylist()
+    assert first in _SIGNED_PAIR and null is None and last in _SIGNED_PAIR
 
 
 def test_an_unsigned_pool_over_a_nullable_source_column_is_exact_in_the_output(
     tmp_path: Path,
 ) -> None:
-    out = _run(tmp_path, U_BIG, [3, None, 9], pa.uint64(), None)
+    out = _run(tmp_path, _UNSIGNED_PAIR, [3, None, 9], pa.uint64(), None)
     assert out.schema.field("c").type == pa.uint64()
-    assert out.column("c").to_pylist() == [U_BIG, None, U_BIG]
+    first, null, last = out.column("c").to_pylist()
+    assert first in _UNSIGNED_PAIR and null is None and last in _UNSIGNED_PAIR
 
 
 def test_a_gated_signed_pool_keeps_the_retained_row_and_the_null(tmp_path: Path) -> None:
-    out = _run(tmp_path, BIG, [3, None, 9], pa.int64(), "g != 3")
+    out = _run(tmp_path, _SIGNED_PAIR, [3, None, 9], pa.int64(), "g != 3")
     assert out.schema.field("c").type == pa.int64()
-    assert out.column("c").to_pylist() == [BIG, None, 9]
+    first, null, kept = out.column("c").to_pylist()
+    assert first in _SIGNED_PAIR and null is None and kept == 9
 
 
 def test_a_gated_unsigned_pool_keeps_the_retained_row_and_the_null(tmp_path: Path) -> None:
-    out = _run(tmp_path, U_BIG, [3, None, 9], pa.uint64(), "g != 3")
+    out = _run(tmp_path, _UNSIGNED_PAIR, [3, None, 9], pa.uint64(), "g != 3")
     assert out.schema.field("c").type == pa.uint64()
-    assert out.column("c").to_pylist() == [U_BIG, None, 9]
+    first, null, kept = out.column("c").to_pylist()
+    assert first in _UNSIGNED_PAIR and null is None and kept == 9
 
 
 # ---- categorical labels --------------------------------------------------------------------

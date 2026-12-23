@@ -1284,15 +1284,23 @@ def _sentinel_pool_builder(values_by_size: dict[int, np.ndarray]):
     return _build
 
 
-def _recompute_expected(captured: dict[str, object], pool_values: np.ndarray) -> list[str | None]:
+def _recompute_expected(
+    captured: dict[str, object], pool_values: np.ndarray, source: pa.Table
+) -> list[str | None]:
+    """The delivered column from the captured kernel call. The kernel sees the non-null rows
+    only, so its indices are put back at the source's valid positions."""
     ref = reference_index_derivation()
-    expected_idx = ref.derive_index_batch(
+    indices = ref.derive_index_batch(
         captured["values"],
         mask_key=captured["mask_key"],  # type: ignore[arg-type]
         namespace=captured["namespace"],  # type: ignore[arg-type]
         pool_size=captured["pool_size"],  # type: ignore[arg-type]
     ).to_pylist()
-    return [None if i is None else str(pool_values[i]) for i in expected_idx]
+    valid = source.column("FIRST").is_valid().to_pylist()
+    # One index per valid source row and no more: a trailing index would otherwise go unseen.
+    assert len(indices) == sum(valid)
+    picked = iter(indices)
+    return [str(pool_values[next(picked)]) if ok else None for ok in valid]
 
 
 @_NEEDS_COMPANION
@@ -1335,7 +1343,7 @@ def test_sentinel_pool_gather_matches_independently_derived_index_by_position(
     result, evidence = _run_native(config, source, batch_size=12)
 
     assert evidence.native_admitted is True
-    expected = _recompute_expected(captured, sentinel_values)
+    expected = _recompute_expected(captured, sentinel_values, source)
     assert result.column("FIRST").to_pylist() == expected
 
 
@@ -1388,7 +1396,7 @@ def test_duplicate_bearing_pool_gather_preserves_raw_order_and_duplicates(
     result, evidence = _run_native(config, source, batch_size=120)
 
     assert evidence.native_admitted is True
-    expected = _recompute_expected(captured, dup_values)
+    expected = _recompute_expected(captured, dup_values, source)
     assert result.column("FIRST").to_pylist() == expected
     # At least one row actually landed on the duplicated pair, so this proves
     # something real about duplicate handling rather than passing vacuously.

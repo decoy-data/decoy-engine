@@ -259,7 +259,8 @@ def test_a_mixed_sign_pool_gives_one_uint64_column_whole_and_chunked(tmp_path: P
     # Pool entries 7 and 2**63 + 5: a chunk that picks only 7 used to infer int64 and a chunk that
     # picks the large entry uint64, so the concatenation refused. The dtype is the pool's.
     registry = sup.list_registry([7, 2**63 + 5])
-    keys = list(range(1, 41))
+    # Keys clear of the pool entries: a source equal to a pool value may not receive it.
+    keys = list(range(101, 141))
     table = pa.table({"n": pa.array(keys, type=pa.int64())})
     pq.write_table(table, tmp_path / "in.parquet")
     column = {**_faker_cfg(), "provider": "address_zip"}
