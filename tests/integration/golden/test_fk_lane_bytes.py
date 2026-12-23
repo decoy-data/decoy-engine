@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from tests._declared_schema import declare_rest
@@ -200,7 +201,7 @@ def _run(fixture: str, route: Route, tmp_path: Path) -> dict[str, pa.Table]:
         engine_version="bd-e2",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
         execution_mode=route,
     )
     return dict(result.outputs)

@@ -23,6 +23,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine import RunTuning
+
 SEED = 20261130
 
 
@@ -77,7 +79,7 @@ def run(mode: str, rows: int, rounds: int) -> dict[str, Any]:
                 {"t": table},
                 engine_version="fpe-checksum-bench",
                 key_provider=provider,
-                unified_slice_enabled=(mode == "native"),
+                tuning=RunTuning(unified_slice=mode == "native"),
                 **route,
             )
             walls.append(time.perf_counter() - start)

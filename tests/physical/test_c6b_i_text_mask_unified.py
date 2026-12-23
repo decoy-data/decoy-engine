@@ -9,7 +9,6 @@ longer drags its siblings onto the pandas oracle.
 
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
 from decoy_engine.execution._errors import StrategyError
@@ -37,6 +37,7 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import ColumnSeed
+from tests._run_switch_spy import spy_run_switches
 from tests.native._c6b_i_support import (
     ADMITTED_CONFIGS,
     CORPUS,
@@ -78,10 +79,19 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin the shared harness's oracle call to the legacy pandas route, so every coordinator-vs-oracle
     assertion compares native against the shipped handler, not native against native."""
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, unified_slice_enabled=False),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
+
+
+def test_the_oracle_run_is_the_pandas_lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = spy_run_switches(monkeypatch)
+    source = _one(CORPUS)
+    write_read_only_fixture(tmp_path, source, "tm")
+    cfg = build_config(tmp_path, "t", tmp_path / "tm.parquet", [tm_col("s")])
+    run_shadow_and_oracle(cfg, "t", source, key_provider=_kp(), batch_size_rows=7)
+    assert seen, "the oracle run never reached build_run_context"
+    assert seen[-1]["unified_slice_enabled"] is False
+    assert seen[-1]["chunked_dispatcher_enabled"] is False
 
 
 def _source(values: list[str | None]) -> pa.Table:
@@ -283,7 +293,7 @@ def _run_flagged(cfg: dict[str, Any], path: Path, *, flag: bool) -> ExecutionRes
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=flag,
+        tuning=RunTuning(unified_slice=flag),
     )
 
 

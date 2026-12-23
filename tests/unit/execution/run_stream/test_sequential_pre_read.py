@@ -20,7 +20,7 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import errors, reasons
+from decoy_engine import RunTuning, errors, reasons
 from decoy_engine.config import PipelineConfig, classify_table_kinds
 from decoy_engine.execution import _pipeline_routing as routing
 from decoy_engine.execution import _pipeline_routing_signals as signals
@@ -47,7 +47,7 @@ UNVERIFIED = getattr(reasons.route, "FK_SEQUENTIAL_FIT_UNVERIFIED", "fk_sequenti
 KW: dict[str, Any] = {
     "engine_version": "m4-test",
     "out_of_core_threshold_rows": 1_000,
-    "resident_fallback": True,
+    "tuning": RunTuning(resident_fallback=True),
 }
 # Above the resolver floor (64 MiB) and not the default, so the refusal text shows the caller's.
 BUDGET = 200_000_000

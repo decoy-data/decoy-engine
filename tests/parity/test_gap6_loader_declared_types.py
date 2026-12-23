@@ -12,6 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import ParquetTransactionalSink
 from tests.parity.test_gap6_prefer_bounded_fk import _GB, _key_job, _mode, _run
@@ -24,7 +25,7 @@ def _loader_run(config: dict, declared: dict, loaded: dict, target: Path):
         source_loader=loaded.__getitem__,
         source_loader_schemas={n: t.schema for n, t in declared.items()},
         sink=ParquetTransactionalSink(target),
-        use_byte_estimate_routing=False,
+        tuning=RunTuning(byte_estimate_routing=False),
         out_of_core_threshold_rows=1,
         out_of_core_budget_bytes=_GB,
     )

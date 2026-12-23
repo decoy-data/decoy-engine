@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pipeline_finalize, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
@@ -98,6 +99,14 @@ class ShadowRun:
     # table out of several.
     shadow_identity: str | None = None
     shadow_identities: dict[str, str] = field(default_factory=dict)
+
+
+# The oracle is the pinned pandas lane. B2 made the dispatcher the default auto-chunk lane, whose
+# output follows its own contract (guarantee 3 of docs/plans/2026-10-01-dispatcher-auto-chunk.md);
+# the kill switch keeps the reference this harness compares the shadow against. This module owns
+# the oracle's switches: a suite that also needs the legacy pandas route (unified_slice off)
+# monkeypatches this name, since wrapping `run_pipeline` would lose to the call-time keyword.
+ORACLE_TUNING = RunTuning(chunked_dispatcher=False)
 
 
 def run_shadow_and_oracle(
@@ -246,11 +255,7 @@ def run_shadow_and_oracle(
         engine_version=ENGINE_VERSION,
         execution_mode="full_frame",
         auto_chunk=auto_chunk,
-        # The oracle is the pinned pandas lane. B2 made the dispatcher the default
-        # auto-chunk lane, whose output follows its own contract (guarantee 3 of
-        # docs/plans/2026-10-01-dispatcher-auto-chunk.md); the kill switch keeps the
-        # reference this harness compares the shadow against.
-        chunked_dispatcher_enabled=False,
+        tuning=ORACLE_TUNING,
         chunk_size_rows=resolved_chunk_size,
         auto_chunk_threshold_rows=resolved_threshold,
         key_provider=key_provider,

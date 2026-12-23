@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._chunked_profile import first_chunk_profile
@@ -398,14 +399,14 @@ def _run_both(tmp_path: Path, source: pa.Table, columns: list[dict]):
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_kp(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     return off, on
 

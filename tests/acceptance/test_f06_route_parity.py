@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from tests._declared_schema import declare_rest
 from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.acceptance._f06_support import (
@@ -574,7 +575,7 @@ def test_unified_slice_route_matches_the_full_frame_oracle(tmp_path: Path, polic
     want = run(
         _int_only(tmp_path, policy),
         {"people": source},
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
         auto_chunk=False,
         **_kwargs(policy, tmp_path, "uni-oracle"),
     )
