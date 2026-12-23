@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import re
 
+from decoy_engine.contracts.declared_dtype import STRING_FAMILY_PREFIXES
+
 # Matches a decimal dtype string that carries explicit (precision, scale), in
 # either PyArrow's own `str()` form (`str(pa.decimal128(2, 1))` ==
 # "decimal128(2, 1)", `str(pa.decimal256(40, 2))` == "decimal256(40, 2)" --
@@ -148,7 +150,7 @@ def _dtype_family(dtype: str) -> str:
         return f"decimal(scale={scale})"
     if family.startswith("bool"):
         return "bool"
-    if family.startswith(("str", "string", "object", "utf8", "large_string")):
+    if family.startswith(STRING_FAMILY_PREFIXES):
         return "string"
     # date vs timestamp/datetime are DISTINCT families: date32 and timestamp
     # canonicalize to different bytes for the same instant, so a declared-date /

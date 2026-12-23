@@ -234,10 +234,12 @@ def build_run_context(
     )
     from decoy_engine.execution.out_of_core._route_policy import resolve_reorder_threshold_rows
     from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
+    from decoy_engine.plan.checks import admit_provider_bindings, check_required_strategy_settings
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    # F06 preflight: config-only, so a bad contract, route or quarantine store is refused first.
+    # Before any source is read. The work list refuses the same bindings on the compiled plan.
+    admit_provider_bindings(config, registry if registry is not None else get_default_registry())
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:
         preflight_declared_casting(
@@ -290,12 +292,9 @@ def build_run_context(
 
         require_derivation_scope(token_vault_writer)
     # Required strategy settings (a namespace, a date_shift format) are config-only: refused first.
-    from decoy_engine.contracts.column_shape import source_facts_of as facts_of_tables
-    from decoy_engine.plan.checks import check_required_strategy_settings
+    from decoy_engine.contracts.column_shape import source_facts_of as facts_of_src
 
-    check_required_strategy_settings(
-        config, sources=facts_of_tables(sources, source_loader_schemas)
-    )
+    check_required_strategy_settings(config, sources=facts_of_src(sources, source_loader_schemas))
     # None-normalize the skip list here (a mutable [] default would be shared across calls).
     skip = list(post_validation_skip) if post_validation_skip else []
 

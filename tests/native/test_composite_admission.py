@@ -834,6 +834,26 @@ def test_a_rebound_composite_name_is_reported_with_the_scalar_route() -> None:
     ]
 
 
+def test_a_lone_column_the_bundle_does_not_write_is_refused_before_any_output(
+    tmp_path: Any,
+) -> None:
+    """Under the default registry `composite_name_email` is a composite that writes first_name,
+    last_name and email, so a lone `person_key` on it would keep its source value. The handler
+    refuses it with a coded error; the compile-time wiring check leaves it alone because a
+    caller registry may rebind the name to a scalar backend (the tests above)."""
+    import pyarrow.parquet as pq
+
+    from decoy_engine.execution import ExecutionError
+
+    src = pa.table({"person_key": [f"SECRET-{i}" for i in range(N)]})
+    path = tmp_path / "s.parquet"
+    pq.write_table(src, path)
+    cfg = support.make_cfg([_entry("person_key", "composite_name_email", "redact")], path=str(path))
+    with pytest.raises(ExecutionError) as info:
+        support.run_full_frame(cfg, src)
+    assert_summary_only(info.value, reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
+
+
 # ---------------------------------------------------------------------------
 # Test 24: access-flag cross-product and fail-closed restoration
 # ---------------------------------------------------------------------------

@@ -129,14 +129,14 @@ _FIXED = [
     ("decoy_engine.connectors._postgres_session", "_IDENT_RE", "orders_1"),
     ("decoy_engine.connectors.postgres_snapshot", "_NUMERIC_RE", "numeric(10,2)"),
     ("decoy_engine.connectors.postgres_snapshot", "_LEN_SUFFIX_RE", "(10)"),
-    ("decoy_engine.execution._chunked_fk_dtype_safety", "_TIMESTAMP_DECLARED_RE", "timestamp[us]"),
+    ("decoy_engine.contracts.declared_dtype", "_TIMESTAMP_DECLARED_RE", "timestamp[us]"),
     (
-        "decoy_engine.execution._chunked_fk_dtype_safety",
+        "decoy_engine.contracts.declared_dtype",
         "_DECIMAL_WITH_WIDTH_DECLARED_RE",
         "decimal128(10, 2)",
     ),
     (
-        "decoy_engine.execution._chunked_fk_dtype_safety",
+        "decoy_engine.contracts.declared_dtype",
         "_DECIMAL_BARE_WIDTH_DECLARED_RE",
         "decimal(10, 2)",
     ),

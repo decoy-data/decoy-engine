@@ -148,21 +148,20 @@ def _run_hero(
                     },
                     {
                         "name": "city",
+                        "dtype": "string",
                         "strategy": "faker",
                         "provider": "composite_city_state_zip",
-                        "coherent_with": ["state", "zip"],
+                        "coherent_with": ["zip"],
+                        "provider_config": {"keep": ["state"]},
                     },
-                    {
-                        "name": "state",
-                        "strategy": "faker",
-                        "provider": "composite_city_state_zip",
-                        "coherent_with": ["city", "zip"],
-                    },
+                    {"name": "state", "dtype": "string", "strategy": "passthrough"},
                     {
                         "name": "zip",
+                        "dtype": "string",
                         "strategy": "faker",
                         "provider": "composite_city_state_zip",
-                        "coherent_with": ["city", "state"],
+                        "coherent_with": ["city"],
+                        "provider_config": {"keep": ["state"]},
                     },
                 ],
             },
@@ -243,7 +242,7 @@ def _run_hero(
         "invariants": [
             "Foreign keys stay valid: every masked claims.member_id still joins to a masked members row.",
             "Reversible identifiers use format-preserving encryption: shape and length are preserved.",
-            "Name, email, city, state, and zip are replaced coherently as a unit, not field by field.",
+            "Name and email are replaced as a unit. The state stays, and city and zip are replaced with a real city and zip of the same state.",
             "The audit_log table is generated from scratch and contains no source data.",
         ],
     }

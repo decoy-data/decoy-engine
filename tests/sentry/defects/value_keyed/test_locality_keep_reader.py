@@ -17,6 +17,9 @@ READERS = (
     "generation/composite/*.py",
     "execution/_strategies/_composite.py",
     "validation/post/_checks/_composite_coherence.py",
+    "validation/post/_checks/_determinism_sample.py",
+    "plan/checks/_composite_keep.py",
+    "plan/column_access/_declarations.py",
 )
 OWNER = "generation/composite/_locality.py"
 

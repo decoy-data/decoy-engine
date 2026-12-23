@@ -148,6 +148,8 @@ def _table_seed_to_dict(ts: TableSeed) -> dict[str, Any]:
         out["per_column"] = {name: _column_seed_to_dict(cs) for (name, cs) in ts.per_column}
     if ts.per_group:
         out["per_group"] = {name: _group_seed_to_dict(gs) for (name, gs) in ts.per_group}
+    if ts.per_group_member:  # omitted when empty: a plan with no such column is unchanged
+        out["per_group_member"] = {n: _column_seed_to_dict(cs) for (n, cs) in ts.per_group_member}
     return out
 
 
@@ -505,6 +507,7 @@ def _seed_envelope_from_dict(data: dict[str, Any]) -> SeedEnvelope:
 def _table_seed_from_dict(data: dict[str, Any]) -> TableSeed:
     per_column_raw = data.get("per_column", {}) or {}
     per_group_raw = data.get("per_group", {}) or {}
+    members = data.get("per_group_member", {}) or {}
     return TableSeed(
         per_column=tuple(
             (name, _column_seed_from_dict(body)) for (name, body) in per_column_raw.items()
@@ -512,6 +515,7 @@ def _table_seed_from_dict(data: dict[str, Any]) -> TableSeed:
         per_group=tuple(
             (name, _group_seed_from_dict(body)) for (name, body) in per_group_raw.items()
         ),
+        per_group_member=tuple((n, _column_seed_from_dict(b)) for (n, b) in members.items()),
     )
 
 

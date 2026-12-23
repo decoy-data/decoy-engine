@@ -95,12 +95,16 @@ def _build_seed_envelope(
         composite_members_here = composite_child_cols.get(table_profile.name, set())
 
         per_column: list[tuple[str, ColumnSeed]] = []
+        per_group_member: list[tuple[str, ColumnSeed]] = []
         if cfg_table is not None:
             for col_entry in cfg_table.get("columns", []) or []:
                 if not isinstance(col_entry, dict):
                     continue
                 col_name = col_entry.get("name")
                 if col_name in composite_members_here:
+                    member = _group_member_seed(col_entry, registry)
+                    if member is not None:
+                        per_group_member.append((col_name, member))
                     continue
                 strategy = col_entry.get("strategy")
                 provider = col_entry.get("provider")
@@ -355,8 +359,35 @@ def _build_seed_envelope(
                 TableSeed(
                     per_column=tuple(per_column),
                     per_group=tuple(per_group),
+                    per_group_member=tuple(per_group_member),
                 ),
             )
         )
     envelope = SeedEnvelope(job_seed=job_seed, per_table=tuple(per_table_out))
     return envelope, tuple(warnings)
+
+
+def _group_member_seed(col_entry: dict[str, Any], registry: Any) -> ColumnSeed | None:
+    """The declaration of a provider-bound column that a composite FK collapses, or None.
+
+    The column is resolved through its group seed, so this seed is never dispatched. It keeps
+    what the provider-binding judgement reads (provider, config, group), because the run's
+    registry, not this compile, decides whether the provider is a composite."""
+    provider = col_entry.get("provider")
+    if not isinstance(provider, str) or not provider:
+        return None
+    strategy = col_entry.get("strategy")
+    strategy = strategy if isinstance(strategy, str) else ""
+    caps = registry.get_capabilities(provider) if registry.has(provider) else None
+    return ColumnSeed(
+        namespace=None,
+        strategy=strategy,
+        provider=provider,
+        backend_type=caps.backend_type if caps is not None else "faker",
+        backend_version=caps.backend_version if caps is not None else "stub-0",
+        cardinality_mode="reuse",
+        provider_config=declared_provider_config_items(strategy, col_entry),
+        coherent_with=tuple(
+            c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)
+        ),
+    )

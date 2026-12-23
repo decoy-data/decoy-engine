@@ -2,6 +2,11 @@
  "sentry_id": "runtime-inference",
  "created_in": "NO-INFER-SENTRY",
  "entries": {
+  "decoy_engine/contracts/declared_dtype.py::declared_arrow_type::dynamic-call": {
+   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+   "max": 1,
+   "moved_from": "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_arrow_type::dynamic-call"
+  },
   "decoy_engine/contracts/snapshot_columns.py::_wall_clock::to_datetime:no-format": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1
@@ -70,20 +75,16 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
-  "decoy_engine/execution/_chunked_fk_dtype.py::reject_mismatched_chunked_fk_declared_dtype::via:decoy_engine.execution._chunked_fk_dtype_safety.declared_fk_arrow_type": {
-   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+  "decoy_engine/execution/_chunked_fk_dtype.py::reject_mismatched_chunked_fk_declared_dtype::via:decoy_engine.contracts.declared_dtype.declared_arrow_type": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
-  "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_arrow_type::dynamic-call": {
-   "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
+  "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_hash_dtype_is_safe::via:decoy_engine.contracts.declared_dtype.declared_arrow_type": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
-  "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_hash_dtype_is_safe::via:decoy_engine.execution._chunked_fk_dtype_safety.declared_fk_arrow_type": {
-   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
-   "max": 1
-  },
-  "decoy_engine/execution/_chunked_fk_edge_checks.py::_remap_pair_undeclared::via:decoy_engine.execution._chunked_fk_dtype_safety.declared_fk_arrow_type": {
-   "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+  "decoy_engine/execution/_chunked_fk_edge_checks.py::_remap_pair_undeclared::via:decoy_engine.contracts.declared_dtype.declared_arrow_type": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 2
   },
   "decoy_engine/execution/_chunked_group_key.py::_static_group_by_source_type::via:decoy_engine.execution._strategies._redact.redact_output_type": {
@@ -454,6 +455,10 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/_pipeline_context.py::build_run_context::via:decoy_engine.plan.checks._provider_bindings.admit_provider_bindings": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
   "decoy_engine/execution/_pipeline_context.py::decide_route::via:decoy_engine.execution._pipeline_chunk_route.decide_chunk_route": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -796,6 +801,14 @@
   },
   "decoy_engine/execution/_strategies/_code_set.py::CodeSetHandler.run::via:decoy_engine.transforms.code_set.resolve_corpus_record": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_composite.py::CompositeHandler.run::via:decoy_engine.execution._strategies._composite._keep_warnings": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_composite.py::_keep_warnings::via:decoy_engine.generation.composite._locality.keep_warning_counts": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/execution/_strategies/_date_shift.py::DateShiftStrategyHandler.run::via:decoy_engine.execution._strategies._date_shift._shift_rows": {
@@ -2298,8 +2311,36 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/generation/composite/_address.py::CompositeAddress._generate_deterministic::via:decoy_engine.generation.composite._address.CompositeAddress._street_slots": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_address.py::CompositeAddress._generate_deterministic::via:decoy_engine.generation.composite._locality.locality": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_address.py::CompositeAddress._street_slots::via:decoy_engine.generation.pool._own_value.SlotSet.of": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_address.py::CompositeAddress._street_slots::via:decoy_engine.generation.pool._own_value.keyed_slots": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_address.py::CompositeAddress.generate_bundle::via:decoy_engine.generation.composite._address.CompositeAddress._generate_deterministic": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
   "decoy_engine/generation/composite/_city_state_zip.py::CompositeCityStateZip.__init__::via:decoy_engine.generation.composite._city_state_zip.load_locality_table": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_city_state_zip.py::CompositeCityStateZip._sample_framed::via:decoy_engine.generation.composite._locality.locality": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_city_state_zip.py::CompositeCityStateZip.generate_bundle::via:decoy_engine.generation.composite._city_state_zip.CompositeCityStateZip._sample_framed": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/generation/composite/_city_state_zip.py::load_locality_table::via:decoy_engine.generation.composite._locality.locality": {
@@ -2322,8 +2363,24 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/generation/composite/_locality.py::Locality.row_candidates::via:decoy_engine.generation.composite._locality.Locality.block": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_locality.py::Locality.row_candidates::via:decoy_engine.generation.composite._locality.Locality.scope": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 2
+  },
   "decoy_engine/generation/composite/_locality.py::Locality.scope::via:decoy_engine.generation.composite._locality.state_code": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_locality.py::keep_warning_counts::via:decoy_engine.generation.composite._locality.locality": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/generation/composite/_locality.py::keep_warning_counts::via:decoy_engine.generation.composite._locality.state_code": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/generation/composite/_locality.py::locality::via:decoy_engine.reference_tables._loader.load_shipped_table": {
@@ -2935,6 +2992,10 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/plan/_compile.py::compile_plan::via:decoy_engine.plan.checks._provider_bindings.config_bindings": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
   "decoy_engine/plan/_compile.py::run_config_only_checks::via:decoy_engine.plan._generation.pin_and_check_snapshots": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -2945,6 +3006,10 @@
   },
   "decoy_engine/plan/_compile.py::run_config_only_checks::via:decoy_engine.plan.checks._generate_columns.check_generate_columns": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/plan/_compile.py::run_config_only_checks::via:decoy_engine.plan.checks._provider_bindings.config_bindings": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/plan/_generation.py::pin_and_check_snapshots::via:decoy_engine.plan.checks._lookup_tables.pin_and_check_lookups": {
@@ -2961,6 +3026,18 @@
   },
   "decoy_engine/plan/_serialize.py::plan_from_yaml::via:decoy_engine.plan._serialize._plan_from_dict": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_composite_keep.py::_check_group::via:decoy_engine.plan.checks._composite_keep._check_member": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_composite_keep.py::_check_member::via:decoy_engine.contracts.declared_dtype.declared_arrow_type": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_composite_keep.py::check_composite_keep::via:decoy_engine.plan.checks._composite_keep._check_group": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/plan/checks/_computed_draw.py::check_computed_draws::via:decoy_engine.generation.pool._computed_draw.parse_computed_draw": {
@@ -2993,6 +3070,14 @@
   },
   "decoy_engine/plan/checks/_lookup_tables.py::pin_and_check_lookups::via:decoy_engine.plan.checks._lookup_tables.check_lookup_tables": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_provider_bindings.py::admit_provider_bindings::via:decoy_engine.plan.checks._provider_bindings.config_bindings": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
+   "max": 1
+  },
+  "decoy_engine/plan/checks/_provider_bindings.py::config_bindings::via:decoy_engine.plan.checks._composite_keep.check_composite_keep": {
+   "reason": "GEO-KEEP-G2 caller of an existing baselined inference site; retired by the 1.x no-inference rows",
    "max": 1
   },
   "decoy_engine/plan/validate/_consolidator.py::validate_plan::via:decoy_engine.plan._compile.compile_plan": {
