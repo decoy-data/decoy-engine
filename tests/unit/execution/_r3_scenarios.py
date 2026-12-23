@@ -24,6 +24,7 @@ from unittest import mock
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import ParquetTransactionalSink, run_pipeline
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -282,7 +283,7 @@ _ROW_ROUTING = override_routing(byte_estimate=False)
 
 def ff_legacy_single(tmp: Path) -> Run:
     cfg, table = single_table(tmp)
-    return Run(_go(cfg, {"t": table}, unified_slice_enabled=False))
+    return Run(_go(cfg, {"t": table}, tuning=RunTuning(unified_slice=False)))
 
 
 def ff_unified_admitted(tmp: Path) -> Run:
@@ -303,7 +304,9 @@ def ff_unified_fallback(tmp: Path) -> Run:
 
 def ff_unified_flag_off(tmp: Path) -> Run:
     cfg, table = single_table(tmp, hash_column=False)
-    return Run(_go(cfg, {"t": table}, key_provider=key_provider(), unified_slice_enabled=False))
+    return Run(
+        _go(cfg, {"t": table}, key_provider=key_provider(), tuning=RunTuning(unified_slice=False))
+    )
 
 
 def ff_multi_table(tmp: Path) -> Run:
@@ -332,7 +335,7 @@ def ff_multi_table_split(tmp: Path) -> Run:
 def ff_quarantine_format_error(tmp: Path) -> Run:
     q = tmp / "quarantine.jsonl"
     cfg, table = bad_date_table(tmp, quarantine=q)
-    result = _go(cfg, {"t": table}, unified_slice_enabled=False)
+    result = _go(cfg, {"t": table}, tuning=RunTuning(unified_slice=False))
     return Run(result, files=(q,))
 
 
@@ -360,7 +363,7 @@ def ff_auto_chunk_oracle_lane(tmp: Path) -> Run:
             {"t": table},
             auto_chunk_threshold_rows=10,
             chunk_size_rows=8,
-            chunked_dispatcher_enabled=False,
+            tuning=RunTuning(chunked_dispatcher=False),
             explain_plan=True,
         )
     )
@@ -407,7 +410,7 @@ def ff_streamed_sink_native_lane(tmp: Path) -> Run:
 
 def ff_resident_sink_untouched(tmp: Path) -> Run:
     cfg, table = single_table(tmp)
-    return _sink_run(tmp, cfg, {"t": table}, unified_slice_enabled=False)
+    return _sink_run(tmp, cfg, {"t": table}, tuning=RunTuning(unified_slice=False))
 
 
 @_ROW_ROUTING
@@ -720,6 +723,24 @@ def f_invalid_knob_before_profile(tmp: Path) -> dict[str, Any]:
     return _trace(exc)
 
 
+# The case labels below keep the old keyword names because the failure baseline is keyed by them.
+# The call itself passes the five switches as one `tuning=`; a bad value in any of them is still
+# reported by name through the same checks.
+_TUNING_FIELD_OF = {
+    "chunked_dispatcher_enabled": "chunked_dispatcher",
+    "multi_table_dispatch_enabled": "multi_table_dispatch",
+    "unified_slice_enabled": "unified_slice",
+    "use_byte_estimate_routing": "byte_estimate_routing",
+    "use_probe_routing": "probe_routing",
+}
+
+
+def _with_tuning(kw: dict[str, Any]) -> dict[str, Any]:
+    tuned = {_TUNING_FIELD_OF[k]: v for k, v in kw.items() if k in _TUNING_FIELD_OF}
+    rest = {k: v for k, v in kw.items() if k not in _TUNING_FIELD_OF}
+    return {**rest, "tuning": RunTuning(**tuned)} if tuned else rest
+
+
 def f_knob_precedence(tmp: Path) -> dict[str, Any]:
     """Several invalid knobs at once: which one the entry reports pins validation order."""
     out: dict[str, Any] = {}
@@ -763,7 +784,7 @@ def f_knob_precedence(tmp: Path) -> dict[str, Any]:
     for (earlier, ev), (later, lv) in itertools.pairwise(ordered):
         cases[f"pair:{earlier}+{later}"] = {later: lv, earlier: ev}
     for name, kw in cases.items():
-        _, exc = _attempt(lambda kw=kw: _go({"tables": []}, {}, **kw))
+        _, exc = _attempt(lambda kw=kw: _go({"tables": []}, {}, **_with_tuning(kw)))
         out[name] = _exc(exc)
     return out
 
@@ -875,7 +896,11 @@ def f_ff_post_validation_failure_resident(tmp: Path) -> dict[str, Any]:
     ):
         _, exc = _attempt(
             lambda: _go(
-                cfg, {"t": table}, sink=sink, post_validation=True, unified_slice_enabled=False
+                cfg,
+                {"t": table},
+                sink=sink,
+                post_validation=True,
+                tuning=RunTuning(unified_slice=False),
             )
         )
         return _trace(exc, sink, out)
@@ -884,7 +909,9 @@ def f_ff_post_validation_failure_resident(tmp: Path) -> dict[str, Any]:
 def f_ff_resident_sink_untouched(tmp: Path) -> dict[str, Any]:
     cfg, table = single_table(tmp)
     with _traced(tmp) as (sink, out):
-        _, exc = _attempt(lambda: _go(cfg, {"t": table}, sink=sink, unified_slice_enabled=False))
+        _, exc = _attempt(
+            lambda: _go(cfg, {"t": table}, sink=sink, tuning=RunTuning(unified_slice=False))
+        )
         return _trace(exc, sink, out)
 
 
@@ -946,7 +973,9 @@ def f_row_error_fails_closed(tmp: Path) -> dict[str, Any]:
     """An unquarantined row error fails the job before anything is published."""
     cfg, table = bad_date_table(tmp, quarantine=None)
     with _traced(tmp) as (sink, out):
-        _, exc = _attempt(lambda: _go(cfg, {"t": table}, sink=sink, unified_slice_enabled=False))
+        _, exc = _attempt(
+            lambda: _go(cfg, {"t": table}, sink=sink, tuning=RunTuning(unified_slice=False))
+        )
         doc = _trace(exc, sink, out)
         doc["record_count"] = len(getattr(exc, "records", ()) or ())
         return doc

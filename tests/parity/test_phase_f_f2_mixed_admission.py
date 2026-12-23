@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.errors import ConfigError, PipelineValidationError
 from decoy_engine.execution import _mixed_static
@@ -240,7 +241,7 @@ def test_a_table_below_the_chunk_threshold_declines(
         ({"fidelity_report": True}, "fidelity_report_requested"),
         ({"post_validation": True}, "post_validation_requested"),
         ({"auto_chunk": False}, "auto_chunk_disabled"),
-        ({"chunked_dispatcher_enabled": False}, "chunked_dispatcher_disabled"),
+        ({"tuning": RunTuning(chunked_dispatcher=False)}, "chunked_dispatcher_disabled"),
     ],
 )
 def test_job_settings_and_kill_switches_decline(
@@ -359,7 +360,12 @@ def test_a_large_coupled_job_no_bounded_route_can_take_keeps_the_oom_reject(
     child = child_table(pa.array(KEYS, pa.string()))
     config = mixed_config(tmp_path, child)
     with pytest.raises(ExecutionError) as excinfo:
-        run(config, {CHILD: child}, chunked_dispatcher_enabled=False, full_frame_reject_rows=10)
+        run(
+            config,
+            {CHILD: child},
+            tuning=RunTuning(chunked_dispatcher=False),
+            full_frame_reject_rows=10,
+        )
     assert excinfo.value.code.startswith("fk_full_frame_oom_risk_rejected")
 
 

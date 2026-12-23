@@ -14,8 +14,8 @@ because the byte-estimate defect B2 recorded is fixed on main (PR #189).
 from __future__ import annotations
 
 import copy
+import dataclasses
 import importlib
-import inspect
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from tests._declared_schema import declare_rest
@@ -39,13 +40,11 @@ Columns = list[dict[str, Any]]
 TableSpec = tuple[Columns, pa.Table]
 
 
-def split_supported() -> bool:
-    return "multi_table_dispatch_enabled" in inspect.signature(run_pipeline).parameters
-
-
-def off_kw() -> dict[str, Any]:
-    """The split-off run: today's behavior for a multi-table job."""
-    return {"multi_table_dispatch_enabled": False} if split_supported() else {}
+def off_kw(**extra: Any) -> dict[str, Any]:
+    """The split-off run: today's behavior for a multi-table job, as `tuning=`. A `tuning` in
+    `extra` keeps its other switches and only has the split turned off."""
+    tuning = extra.pop("tuning", None) or RunTuning()
+    return {**extra, "tuning": dataclasses.replace(tuning, multi_table_dispatch=False)}
 
 
 def kw(**extra: Any) -> dict[str, Any]:

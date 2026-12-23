@@ -14,6 +14,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _unified_slice, _unified_slice_admission, run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -146,7 +147,7 @@ def test_admitted_150k_row_job_elapsed_ms_is_positive_and_bounded_by_wall_time(
         engine_version="unified-lane-timings-150k-test",
         key_provider=_key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     wall_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -205,7 +206,7 @@ def test_boundary_conversion_ms_equals_admission_plus_bridge_under_controlled_cl
         {"t": source},
         engine_version="unified-lane-timings-boundary-ms-test",
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
 
     assert QUALITY_METRICS_KEY in result.quality_metrics, "expected an admitted job"

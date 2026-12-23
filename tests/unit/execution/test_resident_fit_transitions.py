@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import _pipeline_full_frame as full_frame
 from decoy_engine.execution import _pipeline_sources, run_pipeline
 from decoy_engine.execution import out_of_core as ooc
@@ -128,7 +128,7 @@ def test_at_c16_a_footer_bound_beyond_the_kill_ceiling_refuses_before_any_read(
     assert needed > 0
     _ceiling(monkeypatch, needed - 1)
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, {"t": lazy}, resident_fallback=True, **KW)
+        run_pipeline(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), **KW)
     assert caught.value.code == CODE_REFUSED
     _clean(caught.value)
     assert reads == []
@@ -143,7 +143,7 @@ def test_at_c16_a_bound_at_or_under_the_kill_ceiling_runs(
     # The bound sits between A (0.85 H) and H: evidence in that range never refuses.
     cfg, lazy = _declared_job(tmp_path)
     _ceiling(monkeypatch, _footer_bytes(lazy, pandas=False) + above)
-    run_pipeline(cfg, {"t": lazy}, resident_fallback=True, **KW)
+    run_pipeline(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), **KW)
     assert reads, "the table was never read, so the boundary proved nothing"
 
 
@@ -201,7 +201,7 @@ def test_at_c6b_a_subset_job_refused_before_its_read_leaves_no_scratch(
         run_pipeline(
             cfg,
             {"t": lazy},
-            resident_fallback=True,
+            tuning=RunTuning(resident_fallback=True),
             subset_request=sample_request(cfg, rows=20),
             **KW,
         )
@@ -229,14 +229,16 @@ def test_at_c11b_a_foreign_key_job_is_not_priced_before_its_read(
     detected: list[str] = []
     monkeypatch.setattr(rf, "kill_ceiling", lambda: detected.append("asked") or 1)
     # Fidelity rules the bounded route out, so the pre-pass reads both tables whole.
-    run_pipeline(fk_cfg, fk_lazy, resident_fallback=True, fidelity_report=True, **KW)
+    run_pipeline(
+        fk_cfg, fk_lazy, tuning=RunTuning(resident_fallback=True), fidelity_report=True, **KW
+    )
     assert "materialize_source" in reads
     assert detected == []
 
     # The same kind of read with no foreign key does ask for the ceiling.
     flat, lazy = _declared_job(tmp_path)
     monkeypatch.setattr(rf, "kill_ceiling", lambda: detected.append("asked") or (1 << 40))
-    run_pipeline(flat, {"t": lazy}, resident_fallback=True, **KW)
+    run_pipeline(flat, {"t": lazy}, tuning=RunTuning(resident_fallback=True), **KW)
     assert detected == ["asked"]
 
 
@@ -288,7 +290,7 @@ def test_at_c13_a_source_with_no_readable_footer_is_not_priced_before_its_read(
     # `LazySource` reads Parquet only, so a footer that cannot be read stands in for CSV.
     monkeypatch.setattr(LazySource, "footer_facts", no_footer)
     _ceiling(monkeypatch, 1)  # a priced table would be refused
-    run_pipeline(cfg, {"t": lazy}, resident_fallback=True, **KW)
+    run_pipeline(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), **KW)
     assert "materialize_source" in reads
 
 
@@ -445,7 +447,7 @@ def test_at_c20_a_lazy_fallback_source_is_read_once_then_refused_before_its_copy
     lazy = LazySource(Path(cfg["sources"]["t"]["path"]))
     _ceiling(monkeypatch, _lb(table) - 1)
     with pytest.raises(ExecutionError) as caught:
-        run_pipeline(cfg, {"t": lazy}, resident_fallback=True, **KW)
+        run_pipeline(cfg, {"t": lazy}, tuning=RunTuning(resident_fallback=True), **KW)
     assert caught.value.code == CODE_REFUSED
     _clean(caught.value)
     assert reads.count("materialize_source") == 1

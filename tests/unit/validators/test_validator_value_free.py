@@ -61,6 +61,9 @@ def _all_failing() -> tuple[dict[str, pa.Table], dict[str, Any], dict[str, pa.Ta
                     "parent_table": "parent",
                     "window_start_column": "start",
                     "window_end_column": "end",
+                    "window_start_format": "%Y-%m-%d",
+                    "window_end_format": "%Y-%m-%d",
+                    "child_format": "%Y-%m-%d",
                 },
             },
             {

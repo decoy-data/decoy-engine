@@ -44,6 +44,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _pandas_adapter, run_pipeline
@@ -175,14 +176,14 @@ def _run_both(
         dict(sources),
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     on = run_pipeline(
         config,
         dict(sources),
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     return off, on
 
@@ -413,7 +414,7 @@ def test_csv_number_column_hash_route_evidence_and_non_vacuity(
         {"t": resident},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY in on.quality_metrics
     leaf = on.quality_metrics[QUALITY_METRICS_KEY]

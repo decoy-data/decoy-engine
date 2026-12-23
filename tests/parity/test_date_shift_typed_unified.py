@@ -16,7 +16,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_pipeline
+from decoy_engine import RunTuning, reasons, run_pipeline
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.declared_casting import _boundary
 from decoy_engine.execution._adapter import ExecutionResult
@@ -68,7 +68,7 @@ def _go(config: dict[str, Any], table: pa.Table, *, lane: bool) -> ExecutionResu
         {"t": table},
         engine_version=ENGINE_VERSION,
         key_provider=key_provider(),
-        unified_slice_enabled=lane,
+        tuning=RunTuning(unified_slice=lane),
     )
 
 

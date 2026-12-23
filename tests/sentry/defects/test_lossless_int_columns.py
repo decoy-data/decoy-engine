@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
 
 ROOT = Path(__file__).resolve().parents[3] / "src" / "decoy_engine"
@@ -181,7 +182,7 @@ def test_the_adapter_ingests_with_the_union_of_every_role(tmp_path: Path, cls: s
             key_provider=key_provider(),
             execution_mode="full_frame",
             auto_chunk=False,
-            unified_slice_enabled=False,
+            tuning=RunTuning(unified_slice=False),
         )
     assert seen, "the adapter did not build its ingestion set through lossless_int_columns"
     assert "v" in seen[0].for_table("t"), (cls, seen[0])

@@ -23,7 +23,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import ExecutionError, _chunked
 from tests.unit.execution import _auto_chunk_matrix as matrix
 from tests.unit.execution import _auto_chunk_strategies as strategies
@@ -569,7 +569,7 @@ def _raises_in_profile(
             run_pipeline(
                 cfg,
                 sources={support.TABLE: src},
-                **support.run_kwargs(chunked_dispatcher_enabled=enabled),
+                **support.run_kwargs(tuning=RunTuning(chunked_dispatcher=enabled)),
             )
         assert str(raised.value) == str(base.value)
     assert not any(spies.values()), f"a lane was entered: {spies}"
@@ -633,13 +633,13 @@ def test_time64_ns_with_sub_microsecond_values_clears_the_profile_source(
         [support.pass_col("x")] if configured else []
     )
     cfg = support.make_cfg(cols, path=support.write_source(src, tmp_path / "s.parquet"))
-    for kwargs in ({}, {"chunked_dispatcher_enabled": True}):
+    for kwargs in ({}, {"tuning": RunTuning(chunked_dispatcher=True)}):
         run_pipeline(cfg, sources={support.TABLE: src}, **support.run_kwargs(**kwargs))
     with pytest.raises(ExecutionError) as raised:
         run_pipeline(
             cfg,
             sources={support.TABLE: src},
-            **support.run_kwargs(chunked_dispatcher_enabled=False),
+            **support.run_kwargs(tuning=RunTuning(chunked_dispatcher=False)),
         )
     assert raised.value.code == "source_column_unrepresentable"
     assert raised.value.__cause__ is None and raised.value.__context__ is None

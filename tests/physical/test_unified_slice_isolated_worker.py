@@ -82,7 +82,7 @@ def test_isolated_worker_csv_classification_unchanged_by_the_flag(
         cfg,
         sources,
         engine_version=ENGINE_VERSION,
-        unified_slice_enabled=unified_slice_enabled,
+        tuning=RunTuning(unified_slice=unified_slice_enabled),
     )
 
     assert isinstance(result, IsolatedRunResult)
@@ -140,7 +140,7 @@ def test_isolated_worker_parquet_activates_and_matches_legacy(tmp_path) -> None:
 
     on = run_pipeline_isolated(cfg, sources, engine_version=ENGINE_VERSION)
     off = run_pipeline_isolated(
-        cfg, sources, engine_version=ENGINE_VERSION, unified_slice_enabled=False
+        cfg, sources, engine_version=ENGINE_VERSION, tuning=RunTuning(unified_slice=False)
     )
 
     for result in (on, off):
