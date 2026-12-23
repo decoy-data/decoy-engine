@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._redact import RedactHandler
 from decoy_engine.execution._when_gate import run_with_when_gate
@@ -112,7 +113,7 @@ def test_w3_chunked_native_admits_and_equals_the_oracle(kind: str, tmp_path: Pat
 def test_w3_unified_slice_admits_and_equals_the_oracle(kind: str, tmp_path: Path) -> None:
     source = status_source()
     config = config_for(kind, status_kind="redact")
-    unified = run_full_frame(config, source, tmp_path, unified_slice_enabled=True)
+    unified = run_full_frame(config, source, tmp_path, tuning=RunTuning(unified_slice=True))
     assert "unified_slice_activation" in unified.quality_metrics
     (tmp_path / "o").mkdir()
     oracle = run_full_frame(config, source, tmp_path / "o")
@@ -251,7 +252,7 @@ def _run_sequential(config: dict[str, Any], tables: dict[str, pa.Table], tmp: Pa
         key_provider=key_provider(),
         execution_mode="sequential",
         auto_chunk=False,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
     return result

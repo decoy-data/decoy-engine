@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pipeline_routing_signals as signals
 from decoy_engine.execution import run_pipeline
@@ -99,7 +100,7 @@ def test_auto_hazard_job_runs_sequential_with_child_keys_equal_to_parent_keys(
         sources=sources,
         sink=sink,
         engine_version=_VERSION,
-        use_byte_estimate_routing=byte_routing,
+        tuning=RunTuning(byte_estimate_routing=byte_routing),
         out_of_core_threshold_rows=threshold,
     )
     assert result.quality_metrics["execution"]["execution_mode"] == "sequential"

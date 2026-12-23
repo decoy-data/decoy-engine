@@ -18,6 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine import explain_pipeline as root_explain_pipeline
 from decoy_engine.execution import (
     _pipeline_full_frame,
@@ -113,7 +114,7 @@ def _single_chunked(tmp: Path) -> Case:
     chunked = {
         "auto_chunk_threshold_rows": 10,
         "chunk_size_rows": 8,
-        "chunked_dispatcher_enabled": False,
+        "tuning": RunTuning(chunked_dispatcher=False),
     }
     return cfg, {"t": table}, chunked
 

@@ -20,7 +20,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import run_pipeline
+from decoy_engine import RunTuning, run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution.native._companion_status import native_companion_status
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -127,7 +127,7 @@ def _pipeline(tmp_path: Path, table: pa.Table, *, unified: bool) -> tuple[list[A
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=key_provider(),
-        unified_slice_enabled=unified,
+        tuning=RunTuning(unified_slice=unified),
     )
     return result.outputs["t"].column(TARGET).to_pylist(), result
 

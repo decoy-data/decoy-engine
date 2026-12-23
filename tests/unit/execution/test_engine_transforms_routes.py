@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import decoy_engine
-from decoy_engine import reasons, run_pipeline
+from decoy_engine import RunTuning, reasons, run_pipeline
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution import PandasExecutionAdapter, _transforms
 from decoy_engine.execution._sequential import run_sequential
@@ -481,7 +481,7 @@ class TestUnifiedSliceAndIdentity:
         monkeypatch.setattr(_unified_slice, "_execute_admitted", boom)
         tbl = base_table()
         cfg = single_table_config(tmp_path, tbl, transforms=[{"op": "limit", "n": 3}])
-        res = _run(cfg, {"t": tbl}, unified_slice_enabled=True)
+        res = _run(cfg, {"t": tbl}, tuning=RunTuning(unified_slice=True))
         assert res.outputs["t"].num_rows == 3
 
     def test_helper_returns_identical_object_without_transforms_or_for_generate(self, tmp_path):

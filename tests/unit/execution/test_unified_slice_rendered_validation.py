@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution.native._companion_status import native_companion_status
 from tests.acceptance._f06_support import (
@@ -71,7 +72,7 @@ def _runtime(root: Path) -> Any:
 def _verdict(tmp_path: Path, policy: str, pattern: str, *, unified: bool) -> dict[str, Any]:
     """The run's validation report without timings, and whether the lane took the job."""
     tag = "uni" if unified else "full"
-    kwargs: dict[str, Any] = {"auto_chunk": False, "unified_slice_enabled": unified}
+    kwargs: dict[str, Any] = {"auto_chunk": False, "tuning": RunTuning(unified_slice=unified)}
     if policy == "quarantine":
         kwargs["quarantine_runtime"] = _runtime(tmp_path / f"q-{tag}")
     source = text_table(id=[str(i) for i in range(len(_AGES))], age=_AGES)

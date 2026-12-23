@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import _pipeline_route_dispatch as dispatch
 from decoy_engine.execution import run_pipeline
@@ -91,7 +92,7 @@ def _run_unified(config: Any, path: Any, **kwargs: Any) -> Any:
         {"t": pq.read_table(path)},
         engine_version=_VERSION,
         key_provider=_key(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
         **kwargs,
     )
 

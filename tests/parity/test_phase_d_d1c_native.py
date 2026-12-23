@@ -7,16 +7,16 @@ from the output under test: they are literals or an unconfigured run of the same
 
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pytest
 
-from decoy_engine.execution import run_pipeline
+from decoy_engine import RunTuning
 from decoy_engine.execution.native._chunked_evidence import aggregate_chunked_route_evidence
 from decoy_engine.keyprovider import SecretKeyProvider
+from tests._run_switch_spy import spy_run_switches
 from tests.native._b8_support import FORCE, assert_same_as_oracle, identical, run_one, run_pair
 from tests.native._chunked_bucket_perturb_support import bp_col, spy_index_kernel
 from tests.native._chunked_date_shift_support import ds_col
@@ -203,10 +203,21 @@ def test_chunked_invalid_config_is_the_oracle_error(strategy: str) -> None:
 @pytest.fixture
 def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, unified_slice_enabled=False),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
+
+
+def test_the_oracle_run_is_the_pandas_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _pandas_oracle: None
+) -> None:
+    seen = spy_run_switches(monkeypatch)
+    source = pa.table({"c": pa.array(["2024-02-15", "2023-11-30"], type=pa.string())})
+    path = write_read_only_fixture(tmp_path, source, "ds")
+    config = build_config(tmp_path, "t", path, [_frame_column("date_shift")])
+    run_shadow_and_oracle(config, "t", source, key_provider=_kp(), batch_size_rows=2)
+    assert seen, "the oracle run never reached build_run_context"
+    assert seen[-1]["unified_slice_enabled"] is False
+    assert seen[-1]["chunked_dispatcher_enabled"] is False
 
 
 def _kp() -> SecretKeyProvider:

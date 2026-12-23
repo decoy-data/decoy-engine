@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from decoy_engine import RunTuning
 from tests.acceptance import test_f06_route_parity as parity
 from tests.acceptance._f06_support import run
 
@@ -61,7 +62,7 @@ def _full_frame(tmp_path: Path, tag: str) -> dict[str, Any]:
             # Pin the legacy full-frame executor: the unified slice now admits this source (the
             # date and integer columns are passthroughs), and it seals through another publish
             # path, covered by the "unified_slice" route below.
-            "unified_slice_enabled": False,
+            "tuning": RunTuning(unified_slice=False),
         },
     }
 

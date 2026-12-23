@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import native_companion_status
+from decoy_engine import RunTuning, native_companion_status
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import (
     DECLINE_KEY,
@@ -69,7 +69,7 @@ def _run(config: dict[str, Any], path: Path, *, flag: bool) -> Any:
         {"t": pq.read_table(path)},
         engine_version=ENGINE_VERSION,
         key_provider=_key_provider(),
-        unified_slice_enabled=flag,
+        tuning=RunTuning(unified_slice=flag),
     )
 
 
