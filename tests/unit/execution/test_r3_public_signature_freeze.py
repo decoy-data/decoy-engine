@@ -54,18 +54,13 @@ FROZEN_PARAMETERS: tuple[tuple[str, str, str, str], ...] = (
     ("chunk_size_rows", "KEYWORD_ONLY", "50000", "int"),
     ("auto_chunk_threshold_rows", "KEYWORD_ONLY", "100000", "int"),
     ("native_threads", "KEYWORD_ONLY", "None", "int | None"),
-    ("chunked_dispatcher_enabled", "KEYWORD_ONLY", "True", "bool"),
-    ("multi_table_dispatch_enabled", "KEYWORD_ONLY", "True", "bool"),
     ("out_of_core_threshold_rows", "KEYWORD_ONLY", "5000000", "int"),
     ("full_frame_reject_rows", "KEYWORD_ONLY", "7500000", "int"),
     ("out_of_core_budget_bytes", "KEYWORD_ONLY", "None", "int | None"),
     # RUN-STREAM E1b: the one additive DuckDB thread cap for the out-of-core route.
     ("out_of_core_threads", "KEYWORD_ONLY", "None", "int | None"),
-    ("use_byte_estimate_routing", "KEYWORD_ONLY", "True", "bool"),
-    ("use_probe_routing", "KEYWORD_ONLY", "True", "bool"),
     ("key_provider", "KEYWORD_ONLY", "None", "KeyProvider | None"),
     ("out_of_core_reorder_threshold_rows", "KEYWORD_ONLY", "None", "int | None"),
-    ("unified_slice_enabled", "KEYWORD_ONLY", "True", "bool"),
     ("progress", "KEYWORD_ONLY", "None", "ProgressSink | None"),
     ("quarantine_runtime", "KEYWORD_ONLY", "None", "Any"),
     ("_provider_snapshot", "KEYWORD_ONLY", "None", "Mapping[str, Callable[[Faker], Any]] | None"),
@@ -83,10 +78,9 @@ FROZEN_PARAMETERS: tuple[tuple[str, str, str, str], ...] = (
         "SubsetRequest | Literal['config', 'skip']",
     ),
     # Additive: a plain auto run reads whole the lazy sources it cannot keep lazy.
-    ("resident_fallback", "KEYWORD_ONLY", "False", "bool"),
     # RUN-STREAM E8: the mask tables a strict-stream run narrows to; additive (contract section 4.1).
     ("stream_tables", "KEYWORD_ONLY", "None", "frozenset[str] | None"),
-    # PRE-FREEZE E2a: the six rollout switches in one experimental object; additive.
+    # PRE-FREEZE E2a/E2c: the six rollout switches live only in this experimental object.
     ("tuning", "KEYWORD_ONLY", "None", "RunTuning | None"),
 )
 FROZEN_RETURN = "ExecutionResult"
@@ -111,7 +105,7 @@ def test_run_pipeline_return_annotation_is_frozen() -> None:
 
 def test_the_frozen_table_covers_every_parameter_once() -> None:
     names = [row[0] for row in FROZEN_PARAMETERS]
-    assert len(names) == len(set(names)) == 45
+    assert len(names) == len(set(names)) == 39
     positional = [r[0] for r in FROZEN_PARAMETERS if r[1] == "POSITIONAL_OR_KEYWORD"]
     assert positional == ["config", "sources"]
 
@@ -159,3 +153,20 @@ def test_the_removed_keywords_are_not_parameters() -> None:
     names = set(inspect.signature(run_pipeline).parameters)
     removed = {"progress_interval_s", "secret_registry", "secret_cache_policy"}
     assert not names & (removed | {"stream_chunked_output"})
+
+
+SIX_REMOVED_SWITCHES = frozenset(
+    {
+        "chunked_dispatcher_enabled",
+        "multi_table_dispatch_enabled",
+        "unified_slice_enabled",
+        "use_byte_estimate_routing",
+        "use_probe_routing",
+        "resident_fallback",
+    }
+)
+
+
+def test_at_e2d_the_six_switch_keywords_are_not_parameters() -> None:
+    """PRE-FREEZE E2c: `tuning=RunTuning(...)` is the only way to set the six rollout switches."""
+    assert not set(inspect.signature(run_pipeline).parameters) & SIX_REMOVED_SWITCHES

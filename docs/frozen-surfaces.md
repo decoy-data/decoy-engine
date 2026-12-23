@@ -157,8 +157,10 @@ reviewed change; `--check` prints the file and the first differing JSON pointer,
 
 The "Environment variables" row lists every `DECOY_*` name the engine reads, as `name: tier`. Public names keep their spelling and meaning for the life of 1.x. Internal names may change in any release.
 
-Consumers of `run_pipeline` keywords (PROP-SURFACE E-S1b, 2026-11-30): the platform passes `chunked_dispatcher_enabled` and
-`multi_table_dispatch_enabled` from `api/jobs/v2_runner.py`, so both stay on the signature.
+Consumers of `run_pipeline` keywords (PROP-SURFACE E-S1b, 2026-11-30, reversed by PRE-FREEZE E2c, 2026-12-23): the
+platform passed `chunked_dispatcher_enabled` and `multi_table_dispatch_enabled` from `api/jobs/v2_runner.py`, so both
+stayed on the signature. E2c removes all six switch keywords. The platform is parked and pins its own engine; when it is
+unparked it passes `tuning=RunTuning(chunked_dispatcher=..., multi_table_dispatch=...)` (V2-LOG).
 
 ## Known limits
 
