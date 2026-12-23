@@ -750,6 +750,10 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/_sequential_native_ops.py::_faker_apply::via:decoy_engine.execution.native.draw._faker_array.sample_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/_sequential_native_ops.py::faker_op::via:decoy_engine.execution.sequential._faker_admission.faker_admit": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -848,6 +852,10 @@
   },
   "decoy_engine/execution/_strategies/_faker.py::_computed_spec::via:decoy_engine.generation.pool._computed_draw.parse_computed_draw": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::via:decoy_engine.generation.pool._own_value.keyed_slots": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
    "max": 1
   },
   "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::via:decoy_engine.generation.pool._sampler.derive_pool_indices": {
@@ -1342,6 +1350,14 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/native/_operator_step.py::run_kernel_step::via:decoy_engine.execution.native.draw._computed_batch.computed_faker_step": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/native/_operator_step.py::run_kernel_step::via:decoy_engine.execution.native.draw._faker_array.sample_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/native/_operator_step.py::run_kernel_step_masked::via:decoy_engine.execution.native._operator_step.run_kernel_step": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -1462,6 +1478,22 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/native/draw/_computed_batch.py::computed_draw_array::via:decoy_engine.execution.native.draw._computed_batch.deterministic_computed_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/native/draw/_computed_batch.py::computed_faker_step::via:decoy_engine.execution.native.draw._computed_batch.computed_draw_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/native/draw/_computed_batch.py::deterministic_computed_array::via:decoy_engine.execution.native.draw._faker_array.sample_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/native/draw/_faker_array.py::sample_faker_array::via:decoy_engine.generation.pool._own_value.keyed_slots": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/out_of_core/_batch_join.py::ChildFkBatchJoiner.__init__::via:decoy_engine.execution.out_of_core._batch_join._resolve_output_types": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -1538,6 +1570,14 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/out_of_core/_faker_native.py::native_faker_array::via:decoy_engine.execution.native.draw._computed_batch.deterministic_computed_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/out_of_core/_faker_native.py::native_faker_array::via:decoy_engine.execution.native.draw._faker_array.sample_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/out_of_core/_hash_run.py::OocHashRun._decide_faker::via:decoy_engine.execution.out_of_core._faker_native.decide_table": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -1592,6 +1632,10 @@
   },
   "decoy_engine/execution/out_of_core/_mask.py::mask_batch::via:decoy_engine.execution.out_of_core._mask.mask_column": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/execution/out_of_core/_mask.py::mask_column::via:decoy_engine.execution.out_of_core._faker_native.native_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
    "max": 1
   },
   "decoy_engine/execution/out_of_core/_mask.py::mask_column::via:decoy_engine.execution.out_of_core._mask_group_c.group_c_array": {
@@ -2086,6 +2130,18 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/sequential/__init__.py::__getattr__::via:decoy_engine.execution.sequential._computed_faker.computed_faker_column": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/sequential/_computed_faker.py::computed_faker_array::via:decoy_engine.execution.native.draw._computed_batch.computed_draw_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
+  "decoy_engine/execution/sequential/_computed_faker.py::computed_faker_column::via:decoy_engine.execution.sequential._computed_faker.computed_faker_array": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/sequential/_faker_admission.py::faker_admit::via:decoy_engine.execution.native._provider_class.resolve_faker_variant": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
@@ -2404,6 +2460,14 @@
   },
   "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::via:decoy_engine.generation.pool._keyed_draw.refuse_mixed_key_column": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
+   "max": 1
+  },
+  "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::via:decoy_engine.generation.pool._own_value.keyed_slots": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 2
+  },
+  "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::via:decoy_engine.internal.own_value.own_value_rows": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
    "max": 1
   },
   "decoy_engine/generation/pool/_own_range.py::_RangeAnalysis.__init__::via:decoy_engine.generation.pool._own_range._RangeAnalysis._small_arrays": {
