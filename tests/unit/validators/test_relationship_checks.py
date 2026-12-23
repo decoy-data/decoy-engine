@@ -13,7 +13,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.validators import validate
-from decoy_engine.validators._relationship_checks import validate_reconciliation_holds
+from decoy_engine.validators._reconciliation_checks import validate_reconciliation_holds
 
 
 def _rel(

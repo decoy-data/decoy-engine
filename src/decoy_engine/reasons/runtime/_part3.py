@@ -563,6 +563,7 @@ VALIDATOR_COLUMN_MISSING = _d(
 VALIDATOR_DATE_BINDING_UNDECLARED = _d(
     "validator_date_binding_undeclared",
     "A validator date field is text or a number with no declared layout or unit, or has no date type.",
+    since=UNRELEASED,
 )
 VALIDATOR_CONFIG_NOT_OWNED = _d(
     "validator_config_not_owned",
