@@ -48,7 +48,7 @@ from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import row_frames
+from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -276,15 +276,22 @@ class CompositePerson:
         source: pd.Series | None = None,
         deterministic: bool = False,
         frames: Sequence[bytes | None] | None = None,
-        member_sources: Mapping[str, pd.Series]
-        | None = None,  # read by the address generators only
+        member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
         if not deterministic:
             self._refuse_optional_without_source()
-        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
+        if frames is not None and self._optional:
+            # Masking never sets optional fields; the sex pick would replace the keyed first name.
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
-                message="Deterministic composite_person requires exactly one of source or frames, and a seed.",
+                message="composite_person optional fields need a source draw, not framed members.",
+            )
+        if not member_inputs_complete(
+            frames, member_sources, count, self.output_columns, deterministic=deterministic
+        ) or (deterministic and ((source is None) == (frames is None) or spec.seed is None)):
+            raise CompositeError(
+                code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
+                message="Deterministic composite_person requires exactly one of source or frames (with every member's typed source), and a seed.",
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)

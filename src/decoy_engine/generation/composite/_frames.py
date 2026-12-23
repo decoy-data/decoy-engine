@@ -1,6 +1,7 @@
 """The keyed input of a composite draw: one frame per row, from a source series or framed bytes.
 
-A masking handler frames each row's whole source tuple with `frame_members` and passes the bytes as `frames`. A direct caller of `generate_bundle(source=...)` passes
+A masking handler frames each row's whole source tuple with `frame_members` and passes the bytes as
+`frames`, with the typed source of every output column. A direct caller of `generate_bundle(source=...)` passes
 one scalar column, and each present value is keyed through `faker_key_bytes`, the one encoder of
 value-keyed draws. The generator checks that exactly one of the two is given and that there is one
 input per requested row, and raises its own coded, value-free errors. A null scalar or a `None`
@@ -59,19 +60,22 @@ def member_inputs_complete(
     frames: Sequence[bytes | None] | None,
     member_sources: Mapping[str, pd.Series] | None,
     count: int,
-    kept: Sequence[str] = (),
+    required: Sequence[str],
+    *,
+    deterministic: bool,
 ) -> bool:
-    """Whether a framed call carries its typed member inputs: one value per row for each source.
+    """Whether a call carries the inputs of its path, and no inputs of the other.
 
-    A keyed draw that excludes the row's own city, zip or street reads the typed source of each
-    declared role it is given, never the opaque frame bytes, and leaves out nothing for a role it
-    is not given. A role in `kept` must be given: an absent one would read as null and the draw
-    could leave the kept value. A call with `frames` and no sources cannot draw; a call with
-    `source` (one scalar column) has no frames and is not asked."""
+    Masking is chosen by `frames`, never by whether a member source happens to be there. A framed
+    call is deterministic, gives a typed source for every role in `required` (the generator's
+    output columns, so every picked member and every kept role), and gives one value per row for
+    each source. A call without frames (the `source=` path or the pool path) gives no member
+    sources, so a stray map cannot switch a generator onto the masking branch."""
     if frames is None:
-        return True
+        return member_sources is None
     return (
-        member_sources is not None
-        and all(role in member_sources for role in kept)
+        deterministic
+        and member_sources is not None
+        and all(role in member_sources for role in required)
         and all(len(s) == count for s in member_sources.values())
     )
