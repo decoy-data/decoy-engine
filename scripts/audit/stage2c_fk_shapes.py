@@ -429,6 +429,8 @@ def _read_route_evidence(result) -> dict:
 
 
 def run_cell(spec: dict) -> dict:
+    from run_kwargs import normalize_run_kwargs  # engine-direct only: needs RunTuning
+
     from decoy_engine.errors import ConfigError
     from decoy_engine.execution import run_pipeline
     from decoy_engine.execution._errors import ExecutionError
@@ -464,7 +466,7 @@ def run_cell(spec: dict) -> dict:
             engine_version="stage2c-probe",
             key_provider=_key_provider(),
             explain_plan=True,
-            **run_kwargs,
+            **normalize_run_kwargs(run_kwargs),
         )
     except (ConfigError, ExecutionError) as exc:
         status = "rejected"
