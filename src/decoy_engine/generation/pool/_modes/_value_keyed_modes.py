@@ -39,7 +39,8 @@ from decoy_engine.generation.pool._keyed_draw import refuse_mixed_key_column
 from decoy_engine.generation.pool._modes._one_to_one import place_one_to_one
 from decoy_engine.generation.pool._own_value import SlotSet, keyed_slots, value_set_of
 from decoy_engine.internal.cell_codes import cell_key
-from decoy_engine.internal.own_value import object_series, own_value_rows
+from decoy_engine.internal.own_value import own_value_rows
+from decoy_engine.internal.row_select import take_rows
 
 if TYPE_CHECKING:
     from decoy_engine.generation.pool._value_pool import ValuePool
@@ -51,7 +52,8 @@ __all__ = ["DistinctSources", "distinct_sources", "mode_slots", "sample_keyed", 
 class DistinctSources:
     """The distinct non-null source values of one column, in byte order of their keys.
 
-    `key_bytes[i]` and `representatives.iloc[i]` describe distinct value `i`. `value_of_row[j]` is
+    `key_bytes[i]` and `representatives.iloc[i]` describe distinct value `i`. A representative is
+    a row of the source column, so it keeps the source dtype. `value_of_row[j]` is
     the distinct value of the `j`-th non-null row, which sits at `positions[j]` of the column.
     """
 
@@ -95,21 +97,28 @@ def distinct_sources(source: pd.Series) -> DistinctSources:
     if getattr(nonnull.dtype, "kind", "O") in _EXACT_HASH_KINDS:
         codes, uniques = pd.factorize(nonnull)
         cells, back = uniques.tolist(), codes
+        # The first non-null row of each factorized value: the row a typed form is read from.
+        first_row = np.unique(codes, return_index=True)[1]
     else:
         cells = nonnull.tolist()
         back = None
+        first_row = np.arange(len(cells), dtype=np.intp)
+    # Each form keeps the POSITION of its row in `source`. Representatives and spellings are
+    # selected from the original typed column by that position, never rebuilt from Python values,
+    # so a float32 or a zoned timestamp keeps the width and zone the own-value check parses.
+    at_row = positions[first_row]
     key_of: dict[bytes, int] = {}
-    forms: list[list[object]] = []
+    forms: list[list[tuple[object, int]]] = []
     seen: list[set[object]] = []
     index_of_cell = np.empty(len(cells), dtype=np.intp)
     for at, cell in enumerate(cells):
         index = key_of.setdefault(faker_key_bytes(cell), len(key_of))
         form = cell_key(cell)
         if index == len(forms):
-            forms.append([cell])
+            forms.append([(cell, int(at_row[at]))])
             seen.append(set() if form is None else {form})
         elif form is None or form not in seen[index]:
-            forms[index].append(cell)
+            forms[index].append((cell, int(at_row[at])))
             if form is not None:
                 seen[index].add(form)
         index_of_cell[at] = index
@@ -121,13 +130,13 @@ def distinct_sources(source: pd.Series) -> DistinctSources:
     by_key = sorted(range(len(forms)), key=lambda i: keys[i])
     rank = np.empty(len(forms), dtype=np.intp)
     rank[by_key] = np.arange(len(forms), dtype=np.intp)
-    ordered = [sorted(forms[i], key=lambda c: (type(c).__name__, repr(c))) for i in by_key]
-    first = [group[0] for group in ordered]
+    ordered = [sorted(forms[i], key=lambda f: (type(f[0]).__name__, repr(f[0]))) for i in by_key]
+    first_at = np.array([group[0][1] for group in ordered], dtype=np.intp)
     index_of_cell = rank[index_of_cell]
     return DistinctSources(
         key_bytes=[keys[i] for i in by_key],
-        representatives=object_series(first) if back is None else pd.Series(first),
-        spellings=[group[1:] for group in ordered],
+        representatives=take_rows(source, first_at),
+        spellings=[[source.iloc[at] for _, at in group[1:]] for group in ordered],
         value_of_row=index_of_cell if back is None else index_of_cell[back],
         positions=positions,
         rows=len(source),
