@@ -23,7 +23,6 @@ companion-absent production decline is covered by the run_pipeline tests.
 from __future__ import annotations
 
 import dataclasses
-import functools
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -112,9 +111,7 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     date_shift job and compare native against native. Pin it to the legacy
     pandas route so every coordinator-vs-oracle assertion here is real."""
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
 
 

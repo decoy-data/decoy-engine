@@ -101,6 +101,14 @@ class ShadowRun:
     shadow_identities: dict[str, str] = field(default_factory=dict)
 
 
+# The oracle is the pinned pandas lane. B2 made the dispatcher the default auto-chunk lane, whose
+# output follows its own contract (guarantee 3 of docs/plans/2026-10-01-dispatcher-auto-chunk.md);
+# the kill switch keeps the reference this harness compares the shadow against. This module owns
+# the oracle's switches: a suite that also needs the legacy pandas route (unified_slice off)
+# monkeypatches this name, since wrapping `run_pipeline` would lose to the call-time keyword.
+ORACLE_TUNING = RunTuning(chunked_dispatcher=False)
+
+
 def run_shadow_and_oracle(
     config: dict[str, Any],
     table_name: str | None = None,
@@ -247,11 +255,7 @@ def run_shadow_and_oracle(
         engine_version=ENGINE_VERSION,
         execution_mode="full_frame",
         auto_chunk=auto_chunk,
-        # The oracle is the pinned pandas lane. B2 made the dispatcher the default
-        # auto-chunk lane, whose output follows its own contract (guarantee 3 of
-        # docs/plans/2026-10-01-dispatcher-auto-chunk.md); the kill switch keeps the
-        # reference this harness compares the shadow against.
-        tuning=RunTuning(chunked_dispatcher=False),
+        tuning=ORACLE_TUNING,
         chunk_size_rows=resolved_chunk_size,
         auto_chunk_threshold_rows=resolved_threshold,
         key_provider=key_provider,

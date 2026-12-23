@@ -7,7 +7,6 @@ from the output under test: they are literals or an unconfigured run of the same
 
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,6 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine import RunTuning
-from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._chunked_evidence import aggregate_chunked_route_evidence
 from decoy_engine.keyprovider import SecretKeyProvider
 from tests._run_switch_spy import spy_run_switches
@@ -205,9 +203,7 @@ def test_chunked_invalid_config_is_the_oracle_error(strategy: str) -> None:
 @pytest.fixture
 def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
 
 

@@ -15,7 +15,6 @@ to the oracle.
 
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -71,9 +70,7 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     coordinator-vs-oracle assertion compares native against pandas, not native against native
     (run_pipeline defaults `unified_slice_enabled=True`, which would itself take the fpe lane)."""
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
 
 

@@ -9,7 +9,6 @@ longer drags its siblings onto the pandas oracle.
 
 from __future__ import annotations
 
-import functools
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -80,9 +79,7 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin the shared harness's oracle call to the legacy pandas route, so every coordinator-vs-oracle
     assertion compares native against the shipped handler, not native against native."""
     monkeypatch.setattr(
-        _shadow_helpers,
-        "run_pipeline",
-        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
+        _shadow_helpers, "ORACLE_TUNING", RunTuning(chunked_dispatcher=False, unified_slice=False)
     )
 
 
