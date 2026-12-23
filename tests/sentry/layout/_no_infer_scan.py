@@ -16,11 +16,10 @@ The inference scan counts, besides the calls named in ``ALWAYS_INFERS`` and the 
 - a reference to an inferring function passed as a value, as ``<name>:by-reference``;
 - an explicit ``dtype=None`` or ``column_types=None`` in any call, as ``<keyword>=None``: the
   caller chose to infer, whatever the callee does with it;
-- a call to, or reference to, a function that holds a counted site, as
-  ``via:<module.qualname>``. The set of such functions is closed over the call graph to a fixed
-  point and includes the functions of skipped files, so a helper that forwards to a helper that
-  infers is traced at every hop. A skipped (setup-time) file must be reached only from skipped
-  code, or its callers show up here.
+- a call to, or reference to, a function defined in a skipped (setup-time) file, as
+  ``via:<module.qualname>``. Only these calls are traced: a caller of a scanned helper that holds
+  a site is not counted, because typing the helper clears every caller (owner 2026-12-23). A
+  skipped file must be reached only from skipped code, or its callers show up here.
 
 Named limits of a syntax walk: a call through a runtime-built name, a function-local alias, a
 call on an attribute of a value (``self.reader.read(...)``) whose class is not known, a
@@ -286,54 +285,38 @@ def pandas_tree(src: Path, package: str) -> dict[str, int]:
 def inference_tree(src: Path, package: str, skip: Iterable[str] = ()) -> dict[str, int]:
     """Inference sites of every module under ``src`` except the files in ``skip``.
 
-    ``skip`` lists exact paths relative to ``src``. A skipped file is not counted, but its
-    functions still count as forwarders, so scanned code that reaches one is counted.
+    ``skip`` lists exact paths relative to ``src``. A skipped file is not counted, but scanned
+    code that calls or references one of its functions is counted as ``via:``.
     """
     skipped = frozenset(skip)
     graph = build_graph(src, package)
     rels = {mod: _rel(mod, graph) for mod in graph.index.trees}
     hits = {mod: module_hits(graph, mod) for mod in sorted(graph.index.trees)}
-    direct: dict[str, Counts] = {}  # module -> "label::op" of non-via sites
+    direct: dict[str, Counts] = {}  # module -> "label::op" of sites
     for mod, items in hits.items():
         found: Counts = Counter()
         for hit in items:
             for op in _inference_ops(hit, graph):
                 found[f"{hit.label or 'None'}::{op}"] += 1
         direct[mod] = found
-    forwarders = forwarder_closure(graph, direct)
+    setup_time = frozenset(
+        qual for qual, func in graph.funcs.items() if rels[func.module] in skipped
+    )
     counts: Counts = Counter()
     for mod, items in hits.items():
         if rels[mod] in skipped:
             continue
         for site, count in direct[mod].items():
             counts[f"{rels[mod]}::{site}"] += count
-        for label, callee in _forwarded(graph, mod, items, forwarders):
+        for label, callee in _forwarded(graph, mod, items, setup_time):
             counts[_key(rels[mod], label, f"via:{callee}")] += 1
     return dict(counts)
-
-
-def forwarder_closure(graph: Graph, direct: Mapping[str, Mapping[str, int]]) -> frozenset[str]:
-    """Qualified names of every function that holds a counted site or calls one that does."""
-    found = {
-        f"{mod}.{site.split('::')[0]}"
-        for mod, sites in direct.items()
-        for site in sites
-        if not site.startswith("None::")
-    }
-    changed = True
-    while changed:
-        changed = False
-        for qual, func in graph.funcs.items():
-            if qual not in found and any(edge.callee in found for edge in func.calls):
-                found.add(qual)
-                changed = True
-    return frozenset(found)
 
 
 def _forwarded(
     graph: Graph, mod: str, items: list[Hit], forwarders: frozenset[str]
 ) -> Iterator[tuple[str, str]]:
-    """``(function label, callee)`` for each call of, or reference to, a forwarder in ``mod``.
+    """``(function label, callee)`` for each call of, or reference to, a setup-time function.
 
     Calls come from the call graph (innermost function wins for a nested def); a reference is a
     name or attribute passed as a value that resolves to a forwarder.
