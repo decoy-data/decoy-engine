@@ -46,6 +46,7 @@ large FK jobs, the unified native slice, and the optional Rust companion
 | ROUTE-12 | A managed (bundle) CLI install with the companion removed afterwards. | Every command except `upgrade`, `--version` and `--help` refuses with exit code 3 and points at `decoy upgrade --force`. |
 | ROUTE-13 | One job with `validators:` (`luhn`, `leak_check`, `fk_intact`) run full-frame, auto-chunked at three sizes, sequential and out-of-core. | The same `ValidationReport.results` on every route, and the same output bytes as the job without `validators:` on that route. A failing check raises on every route and publishes nothing. |
 | ROUTE-14 | Run a generate job with one `derived` column and read `quality_metrics["generation_route"]`, then the same job with only a sequence column. | The first reports route `legacy` and one decline with the table, the column and code `route.gen_legacy_derived`. The second reports `resident` and no declines. The block holds no value and no summary text. The CLI card shows it as a `Generation` fact beside `Route` (planned, CLI pin pending). |
+| ROUTE-15 | A masking `faker` job on a pool provider and on `random_choice`, with every source value also a value of the replacement set. Run it full-frame and with the companion installed and uninstalled. | No row delivers its own source value on any run. Outputs are identical. A refused set gives the same `runtime.own_value_*` code on each, with the table and column named on the whole-frame run and not on the native run. |
 
 ## Open points
 

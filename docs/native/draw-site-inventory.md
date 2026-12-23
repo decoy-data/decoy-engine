@@ -213,6 +213,12 @@ pool.size)` through `derive_pool_indices`.
   refuse with `uniqueness_impossible` when the pool holds fewer distinct values than sources.
 - `scale_source_cardinality` keeps the home slots and checks the whole set first.
 
+No row receives its own source value. Each home slot goes through `keyed_slots`, which redraws a
+self-pick under the namespace plus `/computed:own-value` over the slots that are left. A slot that
+was already allowed keeps its first index. The native route reaches it through `run_kernel_step`.
+The protocol provider for this site emulates the first draw only, not the redraw. A refusal on the
+native route names no table or column.
+
 The pool BUILD is `gen.pool_build_faker_keyed`, derived from the mask key. The site is
 partitionable for `reuse` only: the three set-level modes read the whole distinct set, so a route
 that splits the column must see all of it, and the out-of-core route declines `unique` and
@@ -226,6 +232,11 @@ have no pool: the value is a pure function of its key. Row value is
 `derive_index(mask_key, selection_namespace + '/computed:' + provider, faker_key_bytes(source),
 pool_size=count)`, mapped to `lo + index * step` or `elements[index]`. A null source
 re-emits null and consumes no derivation. Partitionable by source value.
+
+No row receives its own source value. A self-pick is redrawn through `keyed_slots` under the
+namespace plus `/computed:own-value`, over the values that are left. The native route reaches it
+through `deterministic_computed_array`. The protocol provider for this site emulates the first
+draw only, not the redraw. A refusal on the native route names no table or column.
 
 ### mask.faker_computed_position
 Same function, non-deterministic reuse mode on `random_int_range` and `random_choice`.
