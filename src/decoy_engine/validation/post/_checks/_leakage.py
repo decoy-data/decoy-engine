@@ -133,7 +133,7 @@ def _positional_counts(
     if keep is not None:
         if len(keep) != len(out):
             return None
-        take = pa.array(np.flatnonzero(keep))
+        take = pa.array(np.flatnonzero(keep), type=pa.int64())
         src, out = src.take(take), out.take(take)
     try:
         facts = identity_facts(src, out)
