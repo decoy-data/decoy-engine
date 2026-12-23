@@ -71,9 +71,9 @@
             "first_name": "James",
             "last_name": "Logan",
             "email": "james.logan@example.net",
-            "city": "Santa Ana",
-            "state": "CA",
-            "zip": "92701"
+            "city": "Montreal",
+            "state": "MO",
+            "zip": "65591"
           },
           {
             "member_id": "741802456",
@@ -81,9 +81,9 @@
             "first_name": "Katie",
             "last_name": "Cisneros",
             "email": "katie.cisneros@example.com",
-            "city": "Corpus Christi",
-            "state": "TX",
-            "zip": "78401"
+            "city": "Kennedy",
+            "state": "AL",
+            "zip": "35574"
           },
           {
             "member_id": "950023739",
@@ -91,9 +91,9 @@
             "first_name": "Jimmy",
             "last_name": "Cooper",
             "email": "jimmy.cooper@example.org",
-            "city": "Nashville",
-            "state": "TN",
-            "zip": "37201"
+            "city": "Prince George",
+            "state": "VA",
+            "zip": "23875"
           },
           {
             "member_id": "276857948",
@@ -101,9 +101,9 @@
             "first_name": "Dawn",
             "last_name": "Perez",
             "email": "dawn.perez@example.org",
-            "city": "Kansas City",
-            "state": "MO",
-            "zip": "64101"
+            "city": "Frederick",
+            "state": "MD",
+            "zip": "21704"
           },
           {
             "member_id": "697618065",
@@ -111,9 +111,9 @@
             "first_name": "Julie",
             "last_name": "Hester",
             "email": "julie.hester@mail.example.com",
-            "city": "Jacksonville",
-            "state": "FL",
-            "zip": "32201"
+            "city": "El Paso",
+            "state": "TX",
+            "zip": "79906"
           }
         ]
       },
@@ -790,21 +790,21 @@
       "output": [
         {
           "patient_id": "P0001",
-          "zip": "19102",
-          "city": "Philadelphia",
-          "state": "PA"
+          "zip": "68324",
+          "city": "Burr",
+          "state": "NE"
         },
         {
           "patient_id": "P0002",
-          "zip": "30304",
-          "city": "Atlanta",
-          "state": "GA"
+          "zip": "49311",
+          "city": "Bradley",
+          "state": "MI"
         },
         {
           "patient_id": "P0003",
-          "zip": "85004",
-          "city": "Phoenix",
-          "state": "AZ"
+          "zip": "50614",
+          "city": "Cedar Falls",
+          "state": "IA"
         }
       ],
       "invariant": "Every output (zip, city, state) tuple is a real row from the reference table; geographic consistency is guaranteed because the entire row is drawn from a single reference record, never assembled field-by-field."

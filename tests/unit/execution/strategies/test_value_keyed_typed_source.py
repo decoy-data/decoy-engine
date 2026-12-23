@@ -329,7 +329,7 @@ def test_a_drawing_formula_column_ingests_exact() -> None:
     frame, _ = _formula_run("value + randint(0, 9)", [7, None])
     assert str(frame["x"].dtype) == "Int64"
     frame, _ = _formula_run("len(str(value))", [7, None])
-    assert frame["x"].dtype == "float64"  # a formula that draws nothing keeps the float read
+    assert str(frame["x"].dtype) == "Int64"  # E8: every nullable integer source reads exact
 
 
 def test_a_drawing_formula_neighbor_null_keeps_the_text_of_the_value() -> None:

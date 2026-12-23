@@ -28,71 +28,73 @@ BUNDLE = [
 CANARY = "Zq-secret-canary-91"
 
 # Recorded on engine main with MASK-VALUE-KEYED S2 (0f00053c7), before the keyed input existed.
+# The three locality composites were re-recorded by GEO-KEEP G0 (2026-12-21), when the locality
+# table grew from 50 rows to the GeoNames table.
 S2_SCALAR_REFERENCE: dict[str, dict[str, list[str]]] = json.loads(
     """
 {
  "composite_address/int42": {
-  "city": [
-   "Albuquerque",
-   "Omaha"
-  ],
-  "state": [
-   "NM",
-   "NE"
-  ],
   "street_address": [
    "2251 Lucas Mount",
    "8603 Daniel Walks"
   ],
+  "city": [
+   "Warroad",
+   "Gramling"
+  ],
+  "state": [
+   "MN",
+   "SC"
+  ],
   "zip": [
-   "87101",
-   "68101"
+   "56763",
+   "29348"
   ]
  },
  "composite_address/text": {
-  "city": [
-   "Denver",
-   "St. Louis"
-  ],
-  "state": [
-   "CO",
-   "MO"
-  ],
   "street_address": [
    "3807 Kimberly Spring",
    "025 Veronica Lodge Suite 516"
   ],
+  "city": [
+   "Danvers",
+   "Cochecton"
+  ],
+  "state": [
+   "MN",
+   "NY"
+  ],
   "zip": [
-   "80201",
-   "63101"
+   "56231",
+   "12726"
   ]
  },
  "composite_city_state_zip/int42": {
   "city": [
-   "Jacksonville",
-   "Houston"
+   "Silverpeak",
+   "Strawberry"
   ],
   "state": [
-   "FL",
-   "TX"
+   "NV",
+   "CA"
   ],
   "zip": [
-   "32201",
-   "77001"
+   "89047",
+   "95375"
   ]
  },
  "composite_city_state_zip/text": {
   "city": [
-   "Cleveland",
-   "New York"
+   "Ceres",
+   "East Aurora"
   ],
   "state": [
-   "OH",
+   "NY",
    "NY"
   ],
   "zip": [
-   "44101",
-   "10001"
+   "14721",
+   "14052"
   ]
  },
  "composite_custom/int42": {
@@ -184,13 +186,13 @@ S2_SCALAR_REFERENCE: dict[str, dict[str, list[str]]] = json.loads(
    "2079539203",
    "1122319365"
   ],
-  "practice_address": [
-   "Dallas, TX 75201",
-   "Tucson, AZ 85701"
-  ],
   "provider_name": [
    "Adam King",
    "Ryan Acosta"
+  ],
+  "practice_address": [
+   "Lyndell, PA 19354",
+   "Princeton, NJ 08540"
   ]
  },
  "composite_provider/text": {
@@ -198,13 +200,13 @@ S2_SCALAR_REFERENCE: dict[str, dict[str, list[str]]] = json.loads(
    "1271518726",
    "2371932163"
   ],
-  "practice_address": [
-   "Wichita, KS 67201",
-   "Columbus, OH 43201"
-  ],
   "provider_name": [
    "Jonathan Carr",
    "Karen Sampson"
+  ],
+  "practice_address": [
+   "Trussville, AL 35173",
+   "Woods Hole, MA 02543"
   ]
  }
 }

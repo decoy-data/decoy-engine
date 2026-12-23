@@ -518,12 +518,12 @@ class TestMaskRowSelection:
             for i in range(6)
         ]
         assert out == [
-            ("90001", "Los Angeles", "CA"),
-            ("19103", "Philadelphia", "PA"),
-            ("77004", "Houston", "TX"),
-            ("92101", "San Diego", "CA"),
-            ("60604", "Chicago", "IL"),
-            ("60601", "Chicago", "IL"),
+            ("22313", "Alexandria", "VA"),
+            ("96125", "Sierra City", "CA"),
+            ("49032", "Centreville", "MI"),
+            ("23297", "Richmond", "VA"),
+            ("59875", "Victor", "MT"),
+            ("46958", "Mexico", "IN"),
         ]
 
     def test_unsupported_mode_fails_closed(self):

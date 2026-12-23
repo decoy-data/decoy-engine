@@ -75,15 +75,23 @@ def _decode(schema: pa.Schema) -> tuple[bool, Any]:
     if raw is None:
         return False, None
     try:
-        return True, json.loads(raw)
-    except (ValueError, RecursionError):
+        # UTF-8 first, as pyarrow's `pandas_metadata` does. `json.loads` on bytes would also
+        # detect UTF-16 and UTF-32, a footer pyarrow refuses.
+        return True, json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
         return True, _UNDECODABLE
 
 
 def decode_pandas_blob(schema: pa.Schema) -> Any | None:
     """The decoded blob, or None when there is none or it does not decode."""
+    return decode_pandas_footer(schema)[0]
+
+
+def decode_pandas_footer(schema: pa.Schema) -> tuple[Any | None, bool]:
+    """The decoded blob and whether a footer is present but does not decode (as pyarrow reads
+    it: UTF-8 JSON). An absent footer is `(None, False)`; an undecodable one `(None, True)`."""
     _, value = _decode(schema)
-    return None if value is _UNDECODABLE else value
+    return (None, True) if value is _UNDECODABLE else (value, False)
 
 
 def parse_source_meta(schema: pa.Schema) -> SourceMeta | MalformedMeta:

@@ -55,29 +55,31 @@ _FACTORIES: dict[str, _Factory] = {
 }
 
 # Captured from `origin/main` before the change: a seeded spec's output must not move.
+# The address, city_state_zip and provider rows were re-recorded by GEO-KEEP G0 (2026-12-21), when
+# the locality table grew from 50 rows to the GeoNames table.
 _MAIN_NONDET = {
-    "address": "f6e72f1a52add2a0a4777d76c9769dee9fce5f4662c489eaf055304a4ab9f5f2",
-    "city_state_zip": "a16b5f295512ad6a78d654057c8bd06ab99116e6cb595cf416e10b095d9e569f",
+    "address": "dccac4efce200612b84d97999fb4f0b59840b47b4f42109820e03b105d043d9a",
+    "city_state_zip": "fa45ffe51b9687973bd823ce696397b8364e39ea8ea576188b43554c1de5b4e7",
     "custom": "b7ad6150af467404d971d836a5ee64cd54b6f240fc38fe34c0c1d389da2f4ec8",
     "name_email": "fd153794d01609a62f52ad2297f6b18ebda8698292b7a4d54b6677fa525b7ee5",
     "person": "245ece07a61f885e0509ce3a0a77e699d0ed6e01611314e54f2b17f98ebe3498",
-    "provider": "1ecea31c536c91d4cda35f75299ada9ee3b35b990624b1e9e7df103fd37aaac7",
+    "provider": "85a56c3bdf03f33794f338291a6e3d563477e3d61d67d9130a6d389616e1659d",
 }
 _MAIN_DET8 = {
-    "address": "88a0c3c3715a07bc489213620d2c920c58d2c5d7b3bd78a77bdee310f6ec173d",
-    "city_state_zip": "8b7cab89b6bb40a5ea9677983461ffa179b3adc3eb9109a67600661fc9961e94",
+    "address": "79504ec8af56a3b411c6044828ef0ebcff0ec142dcab68a743f5b99ba8c4a0f1",
+    "city_state_zip": "04414dda09418461fcdfeece26a05282a0a123285a3fc170d47f3bb41aebd953",
     "custom": "49e580f1aa1e18a55986227e57ca50c476b327df02fc27deda2f11c6aecdadd8",
     "name_email": "11a0b4f112a5ddece42789ee5b64fea7901dde4699c84e47beb8052fe2ff5e3f",
     "person": "f70ecf4a86f244d52bfb38e0d9ff45cfefaef735b8dfe3cd7a4572e7a2cdf853",
-    "provider": "55091b8df2a28a02661446f7b4f9f5a14ebb13349e9ddf7508ef14b4d82dabfc",
+    "provider": "db9f6efd24209b0879ff3840b6a75d0ea7aa72ab227cd093fe8db3e638084081",
 }
 _MAIN_DET32 = {
-    "address": "b97313e4026583db4bd53888dc5909bfcf3f31278ede6b6bc8f1b37d88caa156",
-    "city_state_zip": "3dbc930488f0e2e36e081864149de37b633e76aec4e1de1ed7d446d3837d3ff9",
+    "address": "f118bf87950ba2ba184fa5cb234be42bae8d67bfcfaa4a836f254544acdee25b",
+    "city_state_zip": "41411a5b9fd0cf7c3aa91fc880f622d4e5891b7c6bd5cec2439e556f44914014",
     "custom": "fccb7afca8ef517238a9335dd82d0e70ad4422630b76cd8f974146731cae706d",
     "name_email": "f902bf12601da02583677b7cb9fa51162c6467fe567ef00c8fd73395cd311991",
     "person": "52f485147be1a4ac140676c81a2b6b483f3160a814ca6f04e43076692e46da47",
-    "provider": "bbb76a074e00fa5bf35ca9dde80b8298f92cfe9bcee7e6b30f630cd2f49c1c91",
+    "provider": "ce1866d3f5a04b12f6904835c1ce30826a51b1c92c6467994601b170cb852e8e",
 }
 
 
