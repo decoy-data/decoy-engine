@@ -19,6 +19,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _unified_slice, _unified_slice_admission, run_pipeline
 from tests.physical._shadow_helpers import build_config, write_read_only_fixture
 
@@ -35,7 +36,7 @@ def _admissible_config_and_source(tmp_path: Path) -> tuple[dict, pa.Table]:
 
 def _run_flag_off(config: dict, source: pa.Table):
     return run_pipeline(
-        config, {"t": source}, engine_version=ENGINE_VERSION, unified_slice_enabled=False
+        config, {"t": source}, engine_version=ENGINE_VERSION, tuning=RunTuning(unified_slice=False)
     )
 
 
@@ -92,7 +93,9 @@ def test_flag_off_native_companion_probe_never_fires(
         raise AssertionError("native_kernel_availability must not be probed when the flag is off")
 
     monkeypatch.setattr(_unified_slice_admission, "native_kernel_availability", _poisoned)
-    run_pipeline(config, {"t": source}, engine_version=ENGINE_VERSION, unified_slice_enabled=False)
+    run_pipeline(
+        config, {"t": source}, engine_version=ENGINE_VERSION, tuning=RunTuning(unified_slice=False)
+    )
 
 
 def test_default_omitted_flag_now_activates(tmp_path: Path) -> None:
@@ -147,7 +150,7 @@ def test_admitted_job_never_calls_any_sink_method(tmp_path: Path) -> None:
         config,
         {"t": source},
         engine_version=ENGINE_VERSION,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
         sink=spy,
     )
 

@@ -14,7 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.validation.post import PostValidationRunner
 from decoy_engine.validation.post._checks import SCANS
 from tests.acceptance._f06_support import (
@@ -202,7 +202,7 @@ def test_a_sibling_losing_rows_in_output_quarantine_is_judged_row_by_row_for_an_
         _quarantine_cfg(tmp_path, gated=gated),
         {"people": source},
         auto_chunk=False,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
         quarantine_runtime=_runtime(tmp_path / "q"),
         post_validation=True,
         post_validation_skip=[n for n, _ in SCANS if n != "leakage"],

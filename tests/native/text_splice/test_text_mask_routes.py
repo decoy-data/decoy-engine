@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._sequential_native_text_mask import SEQ_TEXT_MASK_DISPOSITION_KEY
@@ -102,7 +102,7 @@ def _unified_run(tmp_path: Path, values: list[Any], cfg: dict[str, Any]) -> Any:
         {"t": pq.read_table(path)},
         engine_version="text-mask-routes",
         key_provider=SecretKeyProvider(secret=bytes(range(32)), key_version="v1"),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
 
 

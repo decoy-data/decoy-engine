@@ -20,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import _pipeline_finalize, run_pipeline
 from decoy_engine.execution._adapter import ExecutionResult
@@ -250,7 +251,7 @@ def run_shadow_and_oracle(
         # auto-chunk lane, whose output follows its own contract (guarantee 3 of
         # docs/plans/2026-10-01-dispatcher-auto-chunk.md); the kill switch keeps the
         # reference this harness compares the shadow against.
-        chunked_dispatcher_enabled=False,
+        tuning=RunTuning(chunked_dispatcher=False),
         chunk_size_rows=resolved_chunk_size,
         auto_chunk_threshold_rows=resolved_threshold,
         key_provider=key_provider,

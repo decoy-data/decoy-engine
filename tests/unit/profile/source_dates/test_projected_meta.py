@@ -14,6 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine._execution_error import source_column_unrepresentable
 from decoy_engine.internal.arrow_meta_prep import _projected_meta
 from decoy_engine.internal.pandas_compat import arrow_to_frame
@@ -245,8 +246,7 @@ def _run(config: dict[str, Any], table: pa.Table) -> Any:
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        use_byte_estimate_routing=False,
-        use_probe_routing=False,
+        tuning=RunTuning(byte_estimate_routing=False, probe_routing=False),
     )
 
 

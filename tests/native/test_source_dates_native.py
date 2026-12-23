@@ -17,6 +17,7 @@ import pytest
 import decoy_engine.execution._unified_slice_admission as admission
 import decoy_engine.execution.native._operator_step as operator_step
 import decoy_engine.execution.physical._live_inputs as live_inputs
+from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native.chunked._core import mask_chunked
@@ -41,7 +42,7 @@ def _pipeline(table, *, path: str | None = None):  # type: ignore[no-untyped-def
         execution_mode="full_frame",
         auto_chunk=False,
         key_provider=key_provider(),
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
 
 

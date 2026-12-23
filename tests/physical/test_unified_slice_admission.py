@@ -14,7 +14,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import _unified_slice_admission
 from decoy_engine.execution._operator_registry import OPERATORS
@@ -1031,7 +1031,7 @@ def test_a_typed_date_shift_column_is_admitted_by_the_unified_slice(
             {"t": table},
             engine_version=ENGINE_VERSION,
             key_provider=key_provider(),
-            unified_slice_enabled=flag,
+            tuning=RunTuning(unified_slice=flag),
         )
         for flag in (False, True)
     ]
