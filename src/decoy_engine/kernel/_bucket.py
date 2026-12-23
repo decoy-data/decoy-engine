@@ -143,7 +143,7 @@ def _apply_exceptional(
         raise ValueError("exceptional positions must be valid NaN values")
     mask = np.zeros(n, dtype=bool)
     mask[pos] = True
-    return pc.replace_with_mask(labels, pa.array(mask), exceptional.labels)  # type: ignore[attr-defined, unused-ignore, no-any-return]
+    return pc.replace_with_mask(labels, pa.array(mask, type=pa.bool_()), exceptional.labels)  # type: ignore[attr-defined, unused-ignore, no-any-return]
 
 
 def python_float_str(values: pa.Array | pa.ChunkedArray) -> pa.Array:
@@ -227,7 +227,7 @@ def bucketize_array(
         exit_mask = pc.and_(present, integer_width_exit_mask(f))  # type: ignore[attr-defined, unused-ignore]
         usable = pc.and_(present, pc.invert(exit_mask))  # type: ignore[attr-defined, unused-ignore]
     else:
-        exit_mask = pa.array(np.zeros(len(f), dtype=bool))
+        exit_mask = pa.array(np.zeros(len(f), dtype=bool), type=pa.bool_())
         usable = present
     lf = floor_multiple(f.filter(usable), width)  # excluded rows never reach a cast
     labels = (
@@ -304,7 +304,7 @@ def top_code_array(
         below = pc.fill_null(pc.less(view, _bound(view, floor)), False)  # type: ignore[attr-defined, unused-ignore]
         under = pc.and_(present, below)  # type: ignore[attr-defined, unused-ignore]
     else:
-        under = pa.array(np.zeros(len(view), dtype=bool))
+        under = pa.array(np.zeros(len(view), dtype=bool), type=pa.bool_())
     in_range = pc.and_(present, pc.invert(pc.or_(over, under)))  # type: ignore[attr-defined, unused-ignore]
     # Compare on the view, but print from the source: a float64 view rounds an integer past 2**53.
     text_source = array if pa.types.is_integer(array.type) else view

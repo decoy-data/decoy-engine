@@ -75,6 +75,7 @@ from unittest import mock
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import _pipeline_routing
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -165,7 +166,7 @@ def _time_strategy(
                 execution_mode="full_frame",
                 auto_chunk=False,
                 key_provider=key_provider,
-                unified_slice_enabled=flag_on,
+                tuning=RunTuning(unified_slice=flag_on),
             )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
     finally:
@@ -209,7 +210,7 @@ def main() -> None:
             execution_mode="full_frame",
             auto_chunk=False,
             key_provider=key_provider,
-            unified_slice_enabled=_FLAG_ON,
+            tuning=RunTuning(unified_slice=_FLAG_ON),
         )
     t1 = time.perf_counter()
 

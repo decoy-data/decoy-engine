@@ -37,6 +37,20 @@ class RunTuning:
     probe_routing: bool = field(default=True, metadata={"run_keyword": "use_probe_routing"})
     resident_fallback: bool = field(default=False, metadata={"run_keyword": "resident_fallback"})
 
+    @classmethod
+    def from_json(cls, raw: object) -> RunTuning:
+        """Build a `RunTuning` from a decoded JSON object, refusing anything but known boolean fields.
+
+        The one checked path for a tuning that crossed a JSON boundary (the isolated worker's
+        payload, the audit specs). The errors are fixed text: a key or value in `raw` may be
+        caller data, so none is echoed.
+        """
+        if not isinstance(raw, dict) or not set(raw) <= {f.name for f in fields(cls)}:
+            raise ValueError("`tuning` must be an object of RunTuning fields")
+        if any(type(value) is not bool for value in raw.values()):
+            raise ValueError("every `tuning` field must be a boolean")
+        return cls(**raw)
+
 
 # RunTuning field -> the `run_pipeline` keyword it replaces, read from each field's `run_keyword`
 # metadata so the field list is the one source. The audit scripts read the same metadata. E2c
