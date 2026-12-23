@@ -17,7 +17,7 @@ Reference-table technique per best-practices §6.2.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -28,8 +28,14 @@ from decoy_engine.determinism import derive_index, resolve_generation_seed
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import row_frames
-from decoy_engine.generation.composite._locality import locality
+from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
+from decoy_engine.generation.composite._locality import (
+    CandidateMemo,
+    kept_roles,
+    locality,
+    supplied_cells,
+)
+from decoy_engine.generation.pool import raise_own_value_refusal
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
 from decoy_engine.providers_v2._adapter import ProviderSpec
@@ -89,21 +95,38 @@ class CompositeCityStateZip:
         )
 
     def _sample_framed(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self,
+        spec: ProviderSpec,
+        frames: list[bytes | None],
+        member_sources: Mapping[str, pd.Series],
     ) -> dict[str, pd.Series]:
-        """One locality triple per frame: `derive_index` over the whole locality table."""
+        """One locality triple per frame: `derive_index` over the rows the source row may draw.
+
+        The candidates leave out the row's own run, city and zip (`Locality.row_candidates`), and
+        a kept role is never returned: the handler writes only the roles this call gives back."""
         try:
             assert spec.seed is not None  # noqa: S101 -- resolved by generate_bundle
-            size = len(self._table)
-            per_col: dict[str, list[Any]] = {c: [] for c in self.output_columns}
-            for frame in frames:
+            kept = kept_roles(spec.extra)
+            written = [c for c in self.output_columns if c not in kept]
+            memo = CandidateMemo(locality(), keep="state" in kept)
+            states, cities, zips = (
+                supplied_cells(member_sources, c, len(frames)) for c in ("state", "city", "zip")
+            )
+            per_col: dict[str, list[Any]] = {c: [] for c in written}
+            for i, frame in enumerate(frames):
                 if frame is None:
-                    triple: tuple[Any, ...] = (pd.NA,) * len(self.output_columns)
+                    drawn: tuple[Any, ...] = (pd.NA,) * len(self.output_columns)
                 else:
-                    slot = derive_index(spec.seed, self.coherent_namespace, frame, pool_size=size)
-                    triple = self._table[slot]
-                for column, value in zip(self.output_columns, triple, strict=True):
-                    per_col[column].append(value)
+                    cands = memo.get(states[i], cities[i], zips[i])
+                    if cands.size < 1:
+                        raise_own_value_refusal(reasons.runtime.OWN_VALUE_NO_ALTERNATIVE)
+                    slot = derive_index(
+                        spec.seed, self.coherent_namespace, frame, pool_size=cands.size
+                    )
+                    drawn = self._table[int(cands.rows(slot))]
+                for column, value in zip(self.output_columns, drawn, strict=True):
+                    if column in per_col:
+                        per_col[column].append(value)
             return {c: pd.Series(v) for c, v in per_col.items()}
         except BaseException:
             del spec  # a traceback keeps this frame, and the spec holds the mask key
@@ -117,23 +140,28 @@ class CompositeCityStateZip:
         source: pd.Series | None = None,
         deterministic: bool = False,
         frames: Sequence[bytes | None] | None = None,
+        member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and (
-            (source is None) == (frames is None)
-            or spec.seed is None
-            or (frames is not None and len(frames) != count)
+        if not member_inputs_complete(frames, member_sources, count, kept_roles(spec.extra)) or (
+            deterministic
+            and (
+                (source is None) == (frames is None)
+                or spec.seed is None
+                or (frames is not None and len(frames) != count)
+            )
         ):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message=(
-                    "Deterministic composite_city_state_zip requires exactly one of source or frames "
-                    "(one frame per requested row), and a seed."
+                    "composite_city_state_zip requires exactly one of source or frames "
+                    "(one frame per requested row, with every member's typed source), and a seed."
                 ),
             )
         chosen = resolve_generation_seed(spec.seed)
         spec = dataclasses.replace(spec, seed=chosen)
         if deterministic and frames is not None:
-            return self._sample_framed(spec, row_frames(None, frames))
+            assert member_sources is not None  # noqa: S101 -- checked above
+            return self._sample_framed(spec, row_frames(None, frames), member_sources)
         pool = self.build_pool(spec)
         if deterministic:
             return self._sampler.sample_bundle(

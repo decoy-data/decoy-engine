@@ -49,6 +49,8 @@ customer corpora), the coherent composites (`composite_name_email`,
 | DOM-09 | `corpus_source_version: "FY1999"` against a corpus stamped otherwise. | Load fails with `plan.code_set_corpus_version_mismatch`. |
 | DOM-10 | Run a `code_set` job and read `quality_metrics["code_set_corpora"]`. | One entry per code_set column with source, version, licence, `is_seed` and row count. No codes. |
 | DOM-11 | `composite_city_state_zip` across `city`, `state`, `zip` with `coherent_with`. | Every output triple is a real combination. Rerun is identical. |
+| DOM-11a | `composite_city_state_zip` and `composite_address` with `provider_config: {keep: [state]}` and `state` as `passthrough`. | The state is delivered as the source had it. City and zip are a row of that state and differ from the source city and zip. A null or unknown state is counted in `locality_keep_unknown_value`. |
+| DOM-11b | The same two groups with no `keep`. | Every output triple is a real row, the output state differs from the source state, and rerun is identical. |
 | DOM-12 | `composite_name_email` across first name, last name and email. | The email's local part reflects the masked name on the same row. |
 | DOM-13 | Mask with `synthetic_ssn`, `synthetic_npi`, `synthetic_ein` providers. | Every output passes the format's validator. None equals its source. |
 | DOM-14 | `group_key` with `group_by: household_id`; `grouped_series` with `cumcount`. | Same household, same key; different households, different keys. `cumcount` restarts at each group and follows `order_by`. |

@@ -9,6 +9,7 @@ __all__ = [
     "COLUMN_SHAPE_FORMAT_UNUSED",
     "COLUMN_SHAPE_MISMATCH",
     "COLUMN_SHAPE_REQUIRED",
+    "COMPOSITE_KEEP_INVALID",
     "CONFIG_VALUE_NOT_JSON",
     "DEDUPE_UNSUPPORTED_TYPE",
     "FPE_KEEP_BIN_INVALID",
@@ -124,6 +125,13 @@ PLAN_VERSION_UNSUPPORTED = _d(
     "plan_version_unsupported",
     "A stored plan has a plan_version this engine does not support.",
     since="1.33.0",
+)
+# GEO-KEEP K1 to K6. One summary for every rule: the refusal path names the table, the column and
+# the violated rule, and the text names no value.
+COMPOSITE_KEEP_INVALID = _d(
+    "composite_keep_invalid",
+    "An address group keeps a column in a way the engine cannot honor; the path names the column and the rule.",
+    since=UNRELEASED,
 )
 STORED_SHAPE_UNKNOWN = _d(
     "stored_shape_unknown",

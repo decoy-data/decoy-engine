@@ -20,6 +20,7 @@ from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.generation.composite import load_locality_table
+from decoy_engine.generation.pool import GenerationError
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.plan._types import ColumnSeed, GroupSeed, SeedEnvelope, TableSeed
 from decoy_engine.providers_v2 import get_default_registry
@@ -437,6 +438,13 @@ class TestCompositeHonorsCustomRegistry:
             sub_provider, stub, stub.capability_matrix(sub_provider)
         )
         df = pd.DataFrame(src_cols)
+        if provider == "composite_address":
+            # The one-value street pool has no alternative to a present source street, so the
+            # own-street rule refuses the draw instead of delivering a repeat.
+            with pytest.raises(GenerationError) as refusal:
+                CompositeHandler().run(df, node, _ctx_with(registry, ns))
+            assert refusal.value.code == "own_value_no_alternative"
+            return
         out, _ = CompositeHandler().run(df, node, _ctx_with(registry, ns))
         assert out[out_col].tolist() == ["ZZZ"] * len(df)
 

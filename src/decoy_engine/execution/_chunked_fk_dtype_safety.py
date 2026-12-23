@@ -37,65 +37,11 @@ imports FROM `_chunked_fk.py`, so the reverse direction is unavailable.
 
 from __future__ import annotations
 
-import re
 import zoneinfo
 
 import pyarrow as pa
 
-# Non-parameterized declared aliases that map straight to one concrete Arrow
-# type. Deliberately includes the loose "string" aliases the coarse family
-# helper (`_chunked_fk_vocab._dtype_family`) also accepts (str/object/utf8): every
-# one of them resolves, at runtime, to either `pa.string()` or
-# `pa.large_string()`, and BOTH are individually in the safe set below, so
-# accepting any of them here cannot admit an unsafe type. `date64` is
-# deliberately ABSENT (only `date32` is safe); a bare "date"/"datetime" (no
-# explicit width) is UNPROVABLE by design, mirroring the bare-decimal
-# sentinel's fail-closed precedent (`_chunked_fk_vocab._DECIMAL_UNPROVABLE_FAMILY`).
-_DECLARED_SIMPLE_SAFE_ALIASES: dict[str, pa.DataType] = {
-    "bool": pa.bool_(),
-    "boolean": pa.bool_(),
-    "string": pa.string(),
-    "large_string": pa.large_string(),
-    "utf8": pa.string(),
-    "str": pa.string(),
-    "object": pa.string(),
-    "date32": pa.date32(),
-    "int8": pa.int8(),
-    "int16": pa.int16(),
-    "int32": pa.int32(),
-    "int64": pa.int64(),
-    "uint8": pa.uint8(),
-    "uint16": pa.uint16(),
-    "uint32": pa.uint32(),
-    "uint64": pa.uint64(),
-}
-
-# PyArrow's own `str()` form: "timestamp[us]" or "timestamp[us, tz=UTC]". The
-# tz capture is intentionally greedy-to-close-bracket (`.+?` would also work,
-# but `.+` anchored by the trailing `\]$` is unambiguous here) so a tz string
-# containing no `]` -- every legal IANA key and fixed-offset string -- passes
-# through verbatim, case preserved (`re.IGNORECASE` only affects the literal
-# keywords "timestamp"/"tz", not group contents).
-_TIMESTAMP_DECLARED_RE = re.compile(
-    r"^timestamp\[(?P<unit>s|ms|us|ns)(?:,\s*tz=(?P<tz>.+))?\]\Z", re.IGNORECASE
-)
-
-# PyArrow's own `str()` form with an explicit width: "decimal128(P, S)" (also
-# decimal32/64/256). Width is captured so a 256-bit declaration can be
-# rejected regardless of scale (via the shared real-type predicate below),
-# rather than silently constructing a 128-bit type for a 256-bit declaration.
-_DECIMAL_WITH_WIDTH_DECLARED_RE = re.compile(
-    r"^decimal(32|64|128|256)\(\s*(\d+)\s*,\s*(-?\d+)\s*\)\Z", re.IGNORECASE
-)
-
-# SQL-style, no width: "decimal(P, S)" / "numeric(P, S)". Ambiguous between a
-# 128-bit and 256-bit backing store; constructed as decimal128 (the common
-# case) and rejected as unprovable if that construction fails (e.g. precision
-# > 38, which would need decimal256 -- itself excluded from the safe set
-# regardless of scale, so falling back to it would never help).
-_DECIMAL_BARE_WIDTH_DECLARED_RE = re.compile(
-    r"^(?:decimal|numeric)\(\s*(\d+)\s*,\s*(-?\d+)\s*\)\Z", re.IGNORECASE
-)
+from decoy_engine.contracts.declared_dtype import declared_arrow_type
 
 
 def arrow_type_is_fk_hash_safe(arrow_type: pa.DataType) -> bool:
@@ -141,41 +87,8 @@ def arrow_type_is_fk_hash_safe(arrow_type: pa.DataType) -> bool:
     return False
 
 
-def declared_fk_arrow_type(dtype: str) -> pa.DataType | None:
-    """The Arrow type an operator-DECLARED dtype string names, or None when unparseable."""
-    raw = dtype.strip()
-    lowered = raw.lower()
-
-    simple = _DECLARED_SIMPLE_SAFE_ALIASES.get(lowered)
-    if simple is not None:
-        return simple
-
-    ts_match = _TIMESTAMP_DECLARED_RE.match(raw)
-    if ts_match is not None:
-        unit = ts_match.group("unit").lower()
-        tz = ts_match.group("tz")
-        try:
-            return pa.timestamp(unit, tz=tz) if tz else pa.timestamp(unit)
-        except Exception:
-            return None
-
-    width_match = _DECIMAL_WITH_WIDTH_DECLARED_RE.match(raw)
-    if width_match is not None:
-        width, precision, scale = width_match.groups()
-        try:
-            return getattr(pa, f"decimal{width}")(int(precision), int(scale))
-        except Exception:
-            return None
-
-    bare_match = _DECIMAL_BARE_WIDTH_DECLARED_RE.match(raw)
-    if bare_match is not None:
-        precision, scale = bare_match.groups()
-        try:
-            return pa.decimal128(int(precision), int(scale))
-        except Exception:
-            return None
-
-    return None  # unrecognized / unprovable (e.g. bare "decimal", "binary")
+# Kept under its old name: the FK edge checks and the per-chunk guard import it from here.
+declared_fk_arrow_type = declared_arrow_type
 
 
 def declared_fk_hash_dtype_is_safe(dtype: str) -> bool:
@@ -185,5 +98,5 @@ def declared_fk_hash_dtype_is_safe(dtype: str) -> bool:
     posture as the bare-decimal sentinel the coarse family check already
     uses).
     """
-    constructed = declared_fk_arrow_type(dtype)
+    constructed = declared_arrow_type(dtype)
     return constructed is not None and arrow_type_is_fk_hash_safe(constructed)

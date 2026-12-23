@@ -21,7 +21,9 @@ import numpy as np
 import pandas as pd
 
 from decoy_engine.generation.pool import nth_allowed_slot
+from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
+from decoy_engine.internal.pandas_missing import is_null_cell
 from decoy_engine.reference_tables import load_shipped_table
 
 _SHIPPED_TABLE = "us_zip5_city_state"
@@ -78,6 +80,20 @@ def kept_roles(provider_config: Mapping[str, Any] | Iterable[tuple[str, Any]]) -
         if key == KEEP_KEY and isinstance(value, (list, tuple)):
             return tuple(dict.fromkeys(v for v in value if isinstance(v, str)))
     return ()
+
+
+def keep_declaration(
+    provider_config: Mapping[str, Any] | Iterable[tuple[str, Any]],
+) -> tuple[bool, Any]:
+    """Whether a column's `provider_config` names `keep`, and the value as written.
+
+    The plan rules need the raw value to tell a malformed list from an absent one, and they must
+    not spell the key themselves: this and `kept_roles` are the only readers."""
+    items = provider_config.items() if isinstance(provider_config, Mapping) else provider_config
+    for key, value in items:
+        if key == KEEP_KEY:
+            return True, value
+    return False, None
 
 
 @dataclass(frozen=True)
@@ -144,7 +160,7 @@ class Locality:
         if isinstance(city, str):
             rows = self.city_rows.get(city_key(city), np.empty(0, dtype=np.int64))
             found.append(rows[(rows >= scope.start) & (rows < scope.stop)])
-        if zip_code is not None and not pd.isna(zip_code):
+        if not is_null_cell(zip_code):
             found.append(self._zip_rows(scope, zip_code))
         if not found:
             return np.empty(0, dtype=np.int64)
@@ -170,6 +186,18 @@ class Locality:
 
     def candidates(self, scope: Scope, block: np.ndarray) -> Candidates:
         return Candidates(scope, block)
+
+    def row_candidates(
+        self, *, keep: bool, state: object, city: object, zip_code: object
+    ) -> Candidates:
+        """The rows one source row may draw from: the one scope, block and candidate path.
+
+        With `keep` the scope is the kept state's run (the whole table for a null or unknown
+        state); on a full mask it is the whole table and the source state's run is blocked."""
+        state, city, zip_code = source_cell(state), source_cell(city), source_cell(zip_code)
+        scope = self.scope(state) if keep else self.scope()
+        block = self.block(scope, state=state, city=city, zip_code=zip_code, keep=keep)
+        return self.candidates(scope, block)
 
     def is_table_row(
         self, city: object, state: object, zip_code: object, *, keep: bool = False
@@ -229,3 +257,116 @@ def locality() -> Locality:
         zip(table.column("city"), table.repeated_column("state"), table.column("zip"), strict=True)
     )
     return build_locality(triples, state_aliases(table.distinct_rows("state", "state_name")))
+
+
+_BYTES = (bytes, bytearray, memoryview)
+
+
+def source_cell(value: object) -> object:
+    """A source cell as the exclusion reads it: bytes by their decoded text, as the engine's own
+    value equality does, so a binary `b"Washington"` is the city `Washington`. Any other value
+    is unchanged, and so are bytes that do not decode (no table text can equal them).
+
+    `Locality.row_candidates` and `CandidateMemo` call this first, so the block and the memo
+    always see the same cell."""
+    if isinstance(value, _BYTES):
+        try:
+            return cell_text(value)
+        except UnreadableCellError:
+            return value
+    return value
+
+
+def source_cells(series: pd.Series) -> list[object]:
+    """The cells of one member as stored. A numpy scalar keeps its type: `Series.tolist` would
+    widen a float16 to a float, and the zip rule depends on the stored type."""
+    return list(series.to_numpy())
+
+
+def supplied_cells(
+    member_sources: Mapping[str, pd.Series] | None, role: str, count: int
+) -> list[object]:
+    """The cells of one role, or `count` nulls when the role was not supplied.
+
+    A null part adds nothing to a row's own-value exclusion, so a role the group does not declare
+    never changes which rows a draw may return."""
+    if member_sources is None or role not in member_sources:
+        return [None] * count
+    return source_cells(member_sources[role])
+
+
+_NULL_KEY = object()
+_UNSAFE = object()
+
+
+def _memo_key(value: object) -> object:
+    """What two cells must share for the exclusion to treat them alike, or `_UNSAFE`.
+
+    Text keys by its value. Any other cell keys by its type and value, so an int and a float16
+    with the same number stay apart (they judge a ZIP differently). Every null is one key.
+    A cell that cannot be keyed is never remembered."""
+    if isinstance(value, str):
+        return value
+    try:
+        if is_null_cell(value):
+            return _NULL_KEY
+        hash(value)
+    except (TypeError, ValueError):
+        return _UNSAFE
+    return (type(value), value)
+
+
+class CandidateMemo:
+    """`Locality.row_candidates` remembered per distinct source tuple of one call.
+
+    The candidates depend on the normalized (state, city, zip) alone, so a table of repeated
+    addresses scans each distinct tuple once. The key keeps the type of a non-text cell, so equal
+    keys always mean equal exclusion sets. The draw and both keep warnings read through a memo."""
+
+    def __init__(self, loc: Locality, *, keep: bool) -> None:
+        self._loc = loc
+        self._keep = keep
+        self._seen: dict[tuple[object, ...], Candidates] = {}
+
+    def get(self, state: object, city: object, zip_code: object) -> Candidates:
+        cells = (source_cell(state), source_cell(city), source_cell(zip_code))
+        key = tuple(_memo_key(c) for c in cells)
+        if any(k is _UNSAFE for k in key):
+            return self._loc.row_candidates(
+                keep=self._keep, state=cells[0], city=cells[1], zip_code=cells[2]
+            )
+        found = self._seen.get(key)
+        if found is None:
+            found = self._seen[key] = self._loc.row_candidates(
+                keep=self._keep, state=cells[0], city=cells[1], zip_code=cells[2]
+            )
+        return found
+
+
+def keep_warning_counts(
+    member_sources: Mapping[str, pd.Series],
+    kept: Sequence[str],
+    rows: Sequence[bool],
+    memo: CandidateMemo | None = None,
+) -> tuple[int, int]:
+    """Counts for the two keep warnings over the rows that get a draw (`rows[i]` is True).
+
+    First: rows whose kept state is null or unknown while a masked member is present. Second:
+    rows with fewer than `LOCALITY_FLOOR` candidates. Both are counts of rows, never a value.
+    Only a group that keeps `state` has either. The scope and block come from `row_candidates`,
+    the same call the draw makes, so a count cannot disagree with what was drawn."""
+    if "state" not in kept:
+        return 0, 0
+    loc = locality()
+    memo = memo or CandidateMemo(loc, keep=True)
+    n = len(rows)
+    states, cities, zips = (supplied_cells(member_sources, c, n) for c in ("state", "city", "zip"))
+    masked = [member_sources[c].isna().to_numpy() for c in member_sources if c not in kept]
+    unknown = small = 0
+    for i, drawn in enumerate(rows):
+        if not drawn:
+            continue
+        if state_code(states[i], loc.state_aliases) is None and not all(m[i] for m in masked):
+            unknown += 1
+        small += memo.get(states[i], cities[i], zips[i]).size < LOCALITY_FLOOR
+    return unknown, small

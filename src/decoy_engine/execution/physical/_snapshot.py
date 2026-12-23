@@ -176,6 +176,7 @@ def capture_physical_plan_inputs(
         decoy_engine_version=engine_version,
         base_dir=base_dir,
         sources=build_source_facts(caller=caller_schemas, loader=source_loader_schemas),
+        registry=resolved_registry,
     )
 
     ns_registry = build_namespace_registry(config, profile)

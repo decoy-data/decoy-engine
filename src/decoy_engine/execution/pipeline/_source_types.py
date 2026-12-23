@@ -305,9 +305,15 @@ def table_from_pandas_keeping_source_types(
     null a vacated column converts to keeps its type where `keep_types` restores it (a date
     column) or where its node's handler declares an output type (`vacated_nodes`, repaired only
     when every cell is missing, by `repair_all_missing_types`); every other all-missing column
-    stays null, as it always did."""
+    stays null, as it always did.
+
+    `vacated_nodes` are the table's work nodes, and the roles its address groups keep come from
+    them too (`kept_columns_of`). Each kept role is delivered as the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
+    carried text and never touches them."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
+    vacated_nodes = list(vacated_nodes)
+    kept_columns = kept_columns_of(vacated_nodes)
     if vacated_columns:
         untouched = [c for c in untouched if c not in vacated_columns]
     # A kept type for a column the frame no longer holds is dropped, as a proof for one is.
@@ -421,7 +427,7 @@ def table_from_pandas_keeping_source_types(
                 column, field = given[name].array, given[name].field
             else:
                 column, field = source.column(name), source.schema.field(name)
-            if is_text(field.type):
+            if is_text(field.type) and name not in kept_columns:
                 # O3: text leaves as `string` while it fits 32-bit offsets.
                 column = TextWidthState().observe_column(column)
                 field = field.with_type(column.type)
@@ -448,4 +454,10 @@ def table_from_pandas_keeping_source_types(
     return pa.Table.from_arrays(columns, schema=schema)
 
 
-__all__ = ["empty_frame_for", "table_from_pandas_keeping_source_types"]
+def kept_columns_of(nodes: Iterable[Any]) -> frozenset[str]:
+    """The columns a composite group keeps, from the work nodes of one table. A node carries the
+    kept roles of its resolved binding, so the registry that ran it decides."""
+    return frozenset(role for node in nodes for role in getattr(node, "kept_roles", ()))
+
+
+__all__ = ["empty_frame_for", "kept_columns_of", "table_from_pandas_keeping_source_types"]

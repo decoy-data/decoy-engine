@@ -359,18 +359,18 @@ def _case_21() -> tuple[Any, pa.Table, Any]:
     table = pa.table(
         {
             "parent": pa.array(["A", "B"]),
-            "ref": pa.array(["A", "B"]),
+            "first_name": pa.array(["A", "B"]),
             "z_secret": pa.array(["one", "two"]),
         }
     )
     plan = ws.plan(
         [
             ("parent", ws.seed("redact", provider_config=(("redact_with", "X"),))),
-            ("ref", ws.bundle()),
-            ("z_secret", ws.seed("redact", when="ref == 'A'")),
+            ("first_name", ws.bundle()),
+            ("z_secret", ws.seed("redact", when="first_name == 'A'")),
         ]
     )
-    return plan, table, ws.fk_graph("parent", "ref")
+    return plan, table, ws.fk_graph("parent", "first_name")
 
 
 def _gated_joint(tmp_path: Path) -> tuple[Any, pa.Table, Any]:
@@ -396,7 +396,7 @@ def test_dispatch_and_snapshots_use_the_compiled_order(
     """F4. One compile per entry; no later resolution outside the named independent sites; the
     output (or the classification) is the expected one, checked separately."""
     plan, table, graph = _case_21() if fixture == "case_21" else _gated_joint(tmp_path)
-    bound = (("ref",),) if fixture == "case_21" else (("k",),)
+    bound = (("first_name",),) if fixture == "case_21" else (("k",),)
     if entry == "classify_job":
         result = ws.classify(plan, table, graph)
         assert result.mode
@@ -404,7 +404,7 @@ def test_dispatch_and_snapshots_use_the_compiled_order(
         run = ws.run if entry == "run_single" else ws.run_sequential
         out = run(plan, table, graph, bound=bound, unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
         if fixture == "case_21":
-            assert out.column("ref").to_pylist() == ["X", "X"]
+            assert out.column("first_name").to_pylist() == ["X", "X"]
             assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]
         else:
             assert out.column("city").to_pylist()[0] == "c0"

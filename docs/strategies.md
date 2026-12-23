@@ -1642,6 +1642,56 @@ quarantined when quarantine covers `format_error`.
   `namespace:` written on a member keeps the group apart. `deterministic: false` on a member is
   refused with `faker_requires_value_key`.
 
+### Address groups
+
+`composite_city_state_zip` (`city`, `state`, `zip`) and `composite_address` (`city`, `state`,
+`street_address`, `zip`) replace a whole address with one real row of the shipped locality table
+(`us_zip5_city_state`, 50 states and DC). With no `keep` every member is masked, as before.
+
+`keep: [state]` leaves the state as the source has it and draws city and zip from a row of that
+state. The kept column is an ordinary `passthrough` column that sits outside the group:
+
+```yaml
+- {name: city,  dtype: string, strategy: faker, provider: composite_city_state_zip, coherent_with: [zip],  provider_config: {keep: [state]}}
+- {name: state, dtype: string, strategy: passthrough}
+- {name: zip,   dtype: string, strategy: faker, provider: composite_city_state_zip, coherent_with: [city], provider_config: {keep: [state]}}
+```
+
+This `keep` names columns that stay whole. It is not the `keep` option of `truncate`, which keeps
+part of a value.
+
+Rules, each refused with `composite_keep_invalid` before any source is read. The refusal path
+names the table, the column and the rule.
+
+- The provider must list the role (only `state` today), `keep` is a list of distinct role names,
+  and every masked member carries the same list.
+- The masked members plus the kept roles are the provider's output columns. A kept name is not
+  written in `coherent_with`.
+- The kept column is a plain `passthrough` column with no `when:`, and nothing else writes it: no
+  `derive`, no second group, no relationship that makes it a child.
+- No masked member of the group is the child of a relationship.
+- Every member declares `dtype: string` or `large_string` and no parsing, sentinel or output
+  contract. The kept column is delivered exactly as the reader produced it, with its Arrow type.
+  Literal `N/A` in typed input stays `N/A`; the default CSV reader reads that token as null.
+- No `unique` or `match_source_cardinality` on a masked member.
+
+Draw. The row key is the whole source tuple, kept state included, written as it is: `TX` and
+`Texas` select the same state but key different draws, so the two can still pick the same
+address. Every draw leaves out the source row's own rows: the source state on a full mask, the
+source city inside a kept state, and any row that has the source zip. A masked street is never
+the source street. A null or unknown kept state (`Tex`, `N/A`, `AE`, null) keeps its value, and
+the row draws city and zip from the whole table. Null members stay null.
+
+Warnings, both value-free counts of rows: `locality_keep_unknown_value` (a null or unknown kept
+state) and `locality_small_candidate_set` (fewer than 20 candidate rows). Washington, DC has 277
+rows and 271 of them are named Washington, so a kept `DC` leaves at most 6 candidates and
+reports the second warning.
+
+`keep` trades privacy for realism: the state is a quasi-identifier that stays visible. This is not
+a HIPAA Safe Harbor claim. To coarsen a zip instead of keeping it, see `geo_generalize`. A group
+that runs on the chunked route is refused with `strategy_not_chunk_safe`, and the out-of-core
+route declines it.
+
 ### Intentional collisions (allow_collisions)
 
 A deterministic `faker` column already maps many sources onto a fixed pool, so

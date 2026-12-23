@@ -6,8 +6,9 @@ Per S8 spec §6 + cross-sprint contracts §4 row 8. For every column declaring
 1. Each referenced column exists in the same table.
 2. All columns in the coherent group route through the SAME provider (the
    composite named in the `provider` field).
-3. That provider is a known composite whose canonical output_columns match the
-   (sorted) coherent group.
+3. That provider is bound as a composite, and its canonical output_columns match the
+   (sorted) coherent group. Whether it is a composite and what it writes come from the config's
+   resolved `ProviderBindings`, so the registry of the run decides, not the catalogue.
 4. The NamespaceRegistry binds the whole `(table, sorted(group))` tuple to one
    namespace (the whole-tuple form per R7; the S2 composite-auto-binding step
    creates this binding).
@@ -30,15 +31,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
 from decoy_engine.generation.composite._factory import COMPOSITES
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 
 if TYPE_CHECKING:
+    from decoy_engine.plan.column_access import ProviderBindings
     from decoy_engine.relationships._namespace import NamespaceRegistry
 
-# composite_name -> its canonical output_columns, sorted (the form the coherent group is
-# compared against), read from the one descriptor table. A composite whose outputs the config
-# declares (composite_custom) has no fixed set.
+# composite_name -> its canonical output_columns, sorted, read from the one descriptor table. A
+# composite whose outputs the config declares (composite_custom) has no fixed set. These name the
+# catalogue for messages and tests; the wiring decision reads the resolved bindings.
 _COMPOSITE_OUTPUT_COLUMNS: dict[str, tuple[str, ...]] = {
     name: d.output_columns for name, d in COMPOSITES.items() if not d.variable_output
 }
@@ -51,8 +54,12 @@ _VARIABLE_OUTPUT_COMPOSITES: frozenset[str] = frozenset(
 )
 
 
-def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegistry) -> None:
-    """Compile-check row 8: validate composite (coherent_with) wiring."""
+def composite_wiring_consistent(
+    config: dict[str, Any], registry: NamespaceRegistry, bindings: ProviderBindings
+) -> None:
+    """Compile-check row 8: validate composite (coherent_with) wiring.
+
+    `bindings` are the config's provider bindings under the registry the plan is compiled for."""
     tables = config.get("tables", []) if isinstance(config.get("tables"), list) else []
     for table_entry in tables:
         if not isinstance(table_entry, dict):
@@ -65,7 +72,17 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
         }
         for col_name, col_entry in columns.items():
             coherent = [c for c in (col_entry.get("coherent_with") or []) if isinstance(c, str)]
+            if col_name in coherent:
+                # coherent_with lists the other members of the group; naming the column itself
+                # would hide the head from the group.
+                at = config_root_position(
+                    "tables", Name(table_name), "columns", Name(col_name), "coherent_with"
+                )
+                refusal = config_refusal(at, Problem.NOT_ALLOWED)
+                raise refusal_error(reasons.plan.COMPOSITE_WIRING_INCONSISTENT, refusal)
             if not coherent:
+                # A lone column is no group. Its binding refuses it when its provider is a
+                # composite that does not write it.
                 continue
             path = f"tables.{table_name}.columns.{col_name}.coherent_with"
 
@@ -97,17 +114,15 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
                 )
             provider = next(iter(providers))
 
-            # 3. Provider is a known composite whose output_columns match the group.
+            # 3. Provider is bound as a composite whose output_columns match the group.
             #    composite_custom (MG-4) is variable-length: its output_columns
             #    ARE the coherent group, so the group-vs-output-columns check
             #    is skipped for it.
             known_composites = sorted(
                 set(_COMPOSITE_OUTPUT_COLUMNS) | set(_VARIABLE_OUTPUT_COMPOSITES)
             )
-            if (
-                provider not in _COMPOSITE_OUTPUT_COLUMNS
-                and provider not in _VARIABLE_OUTPUT_COMPOSITES
-            ):
+            bound = bindings.of(table_name, col_name)
+            if bound is None or not bound.composite:
                 raise PlanCompileError(
                     code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
                     path=f"tables.{table_name}.columns.{col_name}.provider",
@@ -117,8 +132,10 @@ def composite_wiring_consistent(config: dict[str, Any], registry: NamespaceRegis
                         f"({known_composites!r})."
                     ),
                 )
-            if provider in _COMPOSITE_OUTPUT_COLUMNS:
-                expected = _COMPOSITE_OUTPUT_COLUMNS[provider]
+            if bound.outputs is not None:
+                # The masked group is what the provider's write declaration says it writes: its
+                # outputs, less any role the group keeps (a column the group reads, never writes).
+                expected = tuple(sorted(bound.writes)) if bound.writes else bound.outputs
                 if expected != group:
                     raise PlanCompileError(
                         code=reasons.plan.COMPOSITE_WIRING_INCONSISTENT,
