@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from tests._refusal_text import assert_summary_only, ctor_args_of, record_calls
 from tests.acceptance._f06_support import (
     INT64,
@@ -29,7 +30,7 @@ ROUTE_KWARGS: dict[str, dict[str, Any]] = {
     "full_frame": {
         "execution_mode": "full_frame",
         "auto_chunk": False,
-        "unified_slice_enabled": False,
+        "tuning": RunTuning(unified_slice=False),
     },
     "sequential": {"execution_mode": "sequential", "auto_chunk": False},
     "chunked": {"auto_chunk": True, "chunk_size_rows": 1, "auto_chunk_threshold_rows": 1},

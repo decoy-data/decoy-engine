@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._chunked_evidence import aggregate_chunked_route_evidence
 from decoy_engine.keyprovider import SecretKeyProvider
@@ -205,7 +206,7 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         _shadow_helpers,
         "run_pipeline",
-        functools.partial(run_pipeline, unified_slice_enabled=False),
+        functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
     )
 
 
