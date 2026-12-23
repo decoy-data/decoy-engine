@@ -126,15 +126,19 @@ For each field of `physical`, in order:
 | Physical type | `columns` entry for this name | Result |
 |---|---|---|
 | Any type with no `null` inside | any, or none | The physical type. The declaration is not read. |
-| `null` | `dtype` that `declared_arrow_type` resolves | That type. |
-| `null` | no usable `dtype`, F06 contract present | `binary` when `build_contract(...).binary_input`, else `string`. |
-| `null` | `dtype` set, names no exact type, no F06 contract | Unresolved, `inexact_dtype`, `column` set. |
+| `null` | F06 contract present, with or without `dtype` | `binary` when `build_contract(...).binary_input`, else `string`. |
+| `null` | no F06 contract, `dtype` that `declared_arrow_type` resolves | That type. |
+| `null` | no F06 contract, `dtype` set, names no exact type | Unresolved, `inexact_dtype`, `column` set. |
 | `null` | entry with neither | Unresolved, `undeclared`, `column` set. |
 | `null` | no entry | Unresolved, `undeclared`, `column` is `None`. |
 | Nested with `null` inside (`list<null>`, a `struct` child, `dictionary<values=null>`) | entry present | Unresolved, `nested`, `column` set. S1 resolves top level only. |
 | Nested with `null` inside | no entry | Unresolved, `nested`, `column` is `None`. |
 
-`dtype` is read before the F06 contract because it is the config's direct statement about the raw value. When nothing is unresolved, `schema` is `physical` with each `null` field replaced by `field.with_type(resolved)`. Field order, nullability, field metadata and schema metadata are kept, except the `b"pandas"` schema key, which is always dropped. That blob describes a frame's dtypes; after resolution it is stale or redundant, and about 20 engine modules would read it (section 4, point 12).
+An F06 contract is read first, and then `dtype` is not consulted: under a contract `dtype` names the type after parsing (`plan/_checks_declared_casting.py` holds it to the logical type's family), and the raw input must be text or bytes (`declared_casting/_boundary.py`, the physical check). Invalid F06 fields raise the registered rejection whether or not `dtype` is set. `dtype` decides only when there is no contract.
+
+An Arrow extension type is not looked inside. An extension over `null`, `list<null>` or a struct with a `null` child counts as typed. pandas cannot produce these.
+
+When nothing is unresolved, `schema` is `physical` with each `null` field replaced by `field.with_type(resolved)`. Field order, nullability, field metadata and schema metadata are kept, except the `b"pandas"` schema key, which is always dropped. That blob describes a frame's dtypes; after resolution it is stale or redundant, and about 20 engine modules would read it (section 4, point 12).
 
 Columns the config knows without a `columns` entry. A `drop_column` target and a composite relationship child pass the name gate (section 4, point 8) but have no `dtype` field. If such a column is typed in the data, it resolves like any typed column. If it is `null`, it is unresolved with `column` set to `None`. The remedy that always works is in the text: give the column a typed dtype before the call. S3 may drop `drop_column` targets from a frame before it converts; that is a choice for the CLI plan.
 
@@ -223,7 +227,7 @@ That ticket may add the code under the current registry rule. `CONTRIBUTING.md:5
 | S2 (CLI) | Additive Arrow path: a function that takes `pa.Table` data and returns Arrow, as a new function beside `decoy.mask`. `decoy.mask` keeps its result. pandas imported lazily | R2 | 1.x minor | V1 released; an engine release with S1; CLI minimum pin | new API tests; `decoy.mask` goldens unchanged | CLI API page, `versioning.md` list | CLI pandas baseline: `api.py::None::import pandas` moves into a function |
 | S3 (engine, then CLI) | Engine: the reason code and the helper that raises it (5.5). CLI: the one converter (5.3) with its loss check, `decoy[pandas]` extra. An undeclared `object` column is refused; the timing and form of that refusal are a product decision | R2 | Changes an experimental surface (`2.0-holding.md`, "Not frozen in 1.x"); the code is an additive registry entry | S2 | frame cases of section 10 moved to the CLI; refusal text; loss cases | "Experimental:" changelog line, API page | CLI inference baseline shrinks: `_to_pa_table::Table.from_pandas:no-schema` and its `via:` rows go |
 | S4 (engine) | The declaration boundary resolves supplied schemas once; admission and staging read that schema | R2 | "1.x if opt in, else 2.0"; whether and when the run does this is a product decision | rows 5 and 14 | route parity on typed-null columns | contract 3.4 | engine `_pandas_meta` readers shrink |
-| S5 (engine, CLI) | A source declared as supplied in memory, so the CLI stops writing a temp Parquet file | R2 | 1.x minor: a refusal becomes a success | S3; config schema review | no temp file; same bytes | config reference | none expected |
+| S5 (engine, CLI) | A source declared as supplied in memory, so the CLI stops writing a temp Parquet file | R2 | 1.x minor: a refusal becomes a success | S3; config schema review | no temp file; same file bytes | config reference | none expected |
 
 S2 and S3 get their own CLI plan. The engine names are internal by path in S1. The engine release that S2 pins registers them as experimental (registry row and the contract 3.6 list). Removing the engine's pandas exports stays in rows 16 to 19.
 
@@ -255,7 +259,7 @@ S1, written first; each fails before the module exists. `tests/unit/contracts/te
 |---|---|---|
 | AT1 | `test_typed_fields_keep_their_physical_type` (parametrized: int64, uint64, double, bool, string, large_string, date32, `timestamp[ns, tz=UTC]`, `decimal128(10, 2)`, duration, `dictionary<string>`, `dictionary<double>`, `list<int64>`) | resolved equals physical, also when `dtype` names another type, also with no entry |
 | AT2 | `test_null_field_takes_its_declared_dtype` (string, int64, date32, `decimal128(10, 2)`, `timestamp[us, tz=UTC]`) | exact resolved type; order and other fields kept |
-| AT3 | `test_null_field_under_a_cast_contract_is_text_or_binary` | `string` for a text format, `binary` for `cobol/comp-3/v1`; `dtype` wins when both are set |
+| AT3 | `test_null_field_under_a_cast_contract_is_text_or_binary` | `string` for a text format, `binary` for `cobol/comp-3/v1`, the same when `dtype` is set; invalid fields raise with and without `dtype` |
 | AT4 | `test_null_field_without_a_declaration_is_unresolved` | `schema is None`; one item with kind, position, count and `column`; exact text; two such columns give two items in order |
 | AT5 | `test_inexact_dtype_is_unresolved_without_echoing_it` (`float64`, `decimal`, a non-string) | kind `inexact_dtype`; the dtype value is absent from the text; every type name the text lists resolves |
 | AT6 | `test_a_matched_unsafe_name_is_withheld_in_text` | a URL-shaped name that has an entry prints as `<name>`; `column` holds the entry's name as written |
@@ -271,7 +275,7 @@ S1, written first; each fails before the module exists. `tests/unit/contracts/te
 | Id | Test | Asserts |
 |---|---|---|
 | AT13 | `test_cells_do_not_change_the_resolved_schema` | Four frames with the same dtypes and different `object` cells (text, ints, mixed, all null) give equal zero-row schemas and equal results. A categorical with string categories keeps `dictionary<string>`. A categorical whose categories cannot convert makes the zero-row call raise, which is why S3 wraps it |
-| AT14 | `test_frame_built_and_hand_built_tables_agree` (`execution_mode` auto and `full_frame`) | Input A is the frame converted with the resolved schema, `b"pandas"` key dropped. Input B is built from Python lists with `pa.table(..., schema=resolved)` and split into three chunks. First: `A.equals(B)` with `check_metadata=True`, which is the check on the conversion. Then: `run_pipeline` outputs are equal tables, and equal IPC stream bytes after `combine_chunks()` |
+| AT14 | `test_frame_built_and_hand_built_tables_agree` (`execution_mode` auto and `full_frame`) | Input A is the frame converted with the resolved schema, `b"pandas"` key dropped. Input B is built from Python lists with `pa.table(..., schema=resolved)` and split into three chunks. First: `A.equals(B)` with `check_metadata=True`, which is the check on the conversion. Then: `run_pipeline` outputs are equal by value (`equals(check_metadata=True)`), and have equal IPC stream bytes after `combine_chunks()` where no null sits in a column pandas already typed as fixed width. With a null in `datetime64` (naive or zoned), `timedelta64`, `float64` or `float32`, nullable `Int64` or `Float64`, or `category`, the bytes under the null slot differ (Arrow leaves them undefined), while written Parquet and CSV bytes are identical. Columns the resolver types itself are byte-equal |
 | AT15 | `test_mixed_object_column_fails_closed_under_a_declared_type` | Arrow raises; no table is produced |
 | AT16 | `test_arrow_out_round_trips_types` | pass-through columns of the output keep `decimal128`, `date32`, zoned timestamp, `uint64` above 2**53 and a typed-null `string` column, with equal values |
 | AT17 | the two sentries on the S1 head | both pass, and `git diff --stat <S0 head> -- tests/sentry/baselines/` is empty |
