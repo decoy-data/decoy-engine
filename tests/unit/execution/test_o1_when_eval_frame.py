@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from decoy_engine import RunTuning
 from tests.unit.execution._o1_when_support import BIG, L, reference
 
 _RNG = random.Random(20261118)
@@ -149,7 +150,7 @@ def test_fk_key_read_by_when_stays_exact(tmp_path: Any, route: str) -> None:
         key_provider=key_provider(),
         execution_mode=route,
         auto_chunk=False,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     assert out.quality_metrics["execution"]["execution_mode"] == route
     assert selected_rows(out.outputs["t"], M_SOURCE) == reference(f"v == {L}", VALUES)

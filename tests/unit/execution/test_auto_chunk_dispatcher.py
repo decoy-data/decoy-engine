@@ -20,11 +20,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import reasons
+from decoy_engine import RunTuning, reasons
 from decoy_engine.errors import RowErrorsFailedError
 from decoy_engine.execution import ExecutionError, run_pipeline
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
 from tests._routing_overrides import override_routing
+from tests._run_switch_spy import spy_run_switches
 from tests.native._chunked_entry_support import force_oracle
 from tests.unit.execution import _auto_chunk_support as support
 from tests.unit.execution.test_auto_chunk_routing import (
@@ -80,8 +81,8 @@ def test_when_is_unchanged_across_the_routing_matrix(
         "chunk_size_rows": _CHUNK,
         "explain_plan": True,
     }
-    on = run_pipeline(cfg, sources=sources, chunked_dispatcher_enabled=True, **kwargs)
-    off = run_pipeline(cfg, sources=sources, chunked_dispatcher_enabled=False, **kwargs)
+    on = run_pipeline(cfg, sources=sources, tuning=RunTuning(chunked_dispatcher=True), **kwargs)
+    off = run_pipeline(cfg, sources=sources, tuning=RunTuning(chunked_dispatcher=False), **kwargs)
     assert on.quality_metrics["auto_chunk"]["mode"] == "chunked"
     for key in SIX_KEYS:
         assert on.quality_metrics["auto_chunk"][key] == off.quality_metrics["auto_chunk"][key], key
@@ -127,6 +128,30 @@ def _without_thread_record(result: Any, *, plan_hashes: bool = True) -> dict[str
     return metrics
 
 
+def test_the_legacy_lane_helper_turns_only_the_dispatcher_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
+    cfg, src = _hash_redact_job(tmp_path)
+    seen = spy_run_switches(monkeypatch)
+    support.run_default(cfg, src)
+    support.run_legacy(cfg, src, tuning=RunTuning(unified_slice=False))
+    on, off = seen[0], seen[-1]
+    assert on["chunked_dispatcher_enabled"] is True
+    assert off["chunked_dispatcher_enabled"] is False
+    # A tuning the caller passes keeps its own switches: the helper merges, it does not replace.
+    assert off["unified_slice_enabled"] is False
+    assert {
+        k: v
+        for k, v in off.items()
+        if k not in ("chunked_dispatcher_enabled", "unified_slice_enabled")
+    } == {
+        k: v
+        for k, v in on.items()
+        if k not in ("chunked_dispatcher_enabled", "unified_slice_enabled")
+    }
+
+
 def test_non_routed_jobs_have_equal_quality_metrics_for_any_valid_knobs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,16 +161,14 @@ def test_non_routed_jobs_have_equal_quality_metrics_for_any_valid_knobs(
         assert baseline.quality_metrics.get("auto_chunk", {}).get("mode") != "chunked", name
         for knobs in (
             {"native_threads": 4},
-            {"chunked_dispatcher_enabled": False},
-            {"native_threads": 1024, "chunked_dispatcher_enabled": True},
+            {"tuning": RunTuning(chunked_dispatcher=False)},
+            {"native_threads": 1024, "tuning": RunTuning(chunked_dispatcher=True)},
         ):
             other = run_pipeline(cfg, sources=sources, **kwargs, **knobs)
             # The thread record names the count the run used, and the dispatcher kill switch is part of
             # the physical plan hash by design. Those are the fields a knob moves; `hashed` leaves the
             # hashes out of the comparison when the switch is off.
-            hashed = (
-                "chunked_dispatcher_enabled" not in knobs or knobs["chunked_dispatcher_enabled"]
-            )
+            hashed = "tuning" not in knobs or knobs["tuning"].chunked_dispatcher
             assert _without_thread_record(other, plan_hashes=hashed) == _without_thread_record(
                 baseline, plan_hashes=hashed
             ), (name, knobs)
@@ -160,7 +183,7 @@ def test_the_all_default_small_run_stamps_nothing_chunk_specific(
     holds with the two new knobs at their defaults and when passed explicitly."""
     monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
     cfg, sources = _single_column_job(tmp_path, "hash")
-    for extra in ({}, {"native_threads": 1, "chunked_dispatcher_enabled": True}):
+    for extra in ({}, {"native_threads": 1, "tuning": RunTuning(chunked_dispatcher=True)}):
         result = run_pipeline(cfg, sources=sources, engine_version=ROUTING_VERSION, **extra)
         unified_keys = {"unified_slice_activation", "unified_slice_decline"}
         keys = set(result.quality_metrics)
@@ -226,7 +249,9 @@ def test_kill_switch_runs_todays_lane_and_records_why(
     cfg, src = _hash_redact_job(tmp_path)
     spies = support.spy_lanes(monkeypatch)
     result = run_pipeline(
-        cfg, sources={support.TABLE: src}, **support.run_kwargs(chunked_dispatcher_enabled=False)
+        cfg,
+        sources={support.TABLE: src},
+        **support.run_kwargs(tuning=RunTuning(chunked_dispatcher=False)),
     )
     assert spies["entry.run_mask_chunked"] == []
     assert len(spies["oracle.run_mask_pipeline_chunked"]) == 1
@@ -328,7 +353,10 @@ def test_planned_backend_matches_across_lanes_for_the_strategy_matrix(
     monkeypatch.delenv("DECOY_SUBSTRATE", raising=False)
     cfg, sources = _single_column_job(tmp_path, spec_name)
     planned = {}
-    for lane, extra in (("dispatcher", {}), ("legacy", {"chunked_dispatcher_enabled": False})):
+    for lane, extra in (
+        ("dispatcher", {}),
+        ("legacy", {"tuning": RunTuning(chunked_dispatcher=False)}),
+    ):
         result = run_pipeline(
             cfg,
             sources=sources,
@@ -842,7 +870,7 @@ def test_non_routed_jobs_never_enter_the_new_module(
         # B7 dispatches independent multi-table jobs per table; this case pins the
         # split-off run, and `test_multi_table_split_calls_run_auto_chunk_once_per_table`
         # is the split-on sibling.
-        kwargs = support.run_kwargs(multi_table_dispatch_enabled=False)
+        kwargs = support.run_kwargs(tuning=RunTuning(multi_table_dispatch=False))
     elif shape == "fk":
         cfg, sources = _fk_job(tmp_path)
         kwargs = support.run_kwargs()
@@ -895,9 +923,9 @@ def test_each_job_gate_keeps_a_multi_table_job_out_of_the_new_module(
     if gate == "auto_chunk_off":
         kwargs["auto_chunk"] = False
     elif gate == "dispatcher_off":
-        kwargs["chunked_dispatcher_enabled"] = False
+        kwargs["tuning"] = RunTuning(chunked_dispatcher=False)
     elif gate == "split_off":
-        kwargs["multi_table_dispatch_enabled"] = False
+        kwargs["tuning"] = RunTuning(multi_table_dispatch=False)
     elif gate == "quarantine":
         cfg["quarantine"] = {"enabled": True, "output_path": str(tmp_path / "q.parquet")}
     elif gate == "validators":

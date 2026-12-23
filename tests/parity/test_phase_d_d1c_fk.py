@@ -14,6 +14,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.plan._errors import PlanCompileError
@@ -90,7 +91,7 @@ def _run(tmp_path: Path, strategy: str, pc: dict[str, Any], policy: str) -> Any:
         _config(tmp_path, strategy, pc, policy),
         sources=_sources(),
         engine_version="d1c-fk",
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
 
 
@@ -122,7 +123,7 @@ def test_orphan_sentinel_is_remapped_by_the_parent_handler_and_stays_a_sentinel(
         _config(tmp_path, strategy, {"preserve_values": [IN_RANGE]}, "remap", sources),
         sources=sources,
         engine_version="d1c-fk",
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     child = result.outputs["child"].column("fk").to_pylist()
     assert child[1] == IN_RANGE
@@ -141,7 +142,7 @@ def test_unset_fk_run_is_unchanged(strategy: str, tmp_path: Path) -> None:
             _config(tmp_path, strategy, pc, "preserve", sources),
             sources=sources,
             engine_version="d1c-fk",
-            unified_slice_enabled=False,
+            tuning=RunTuning(unified_slice=False),
         )
         return [
             out.outputs["parent"].column("d").to_pylist(),

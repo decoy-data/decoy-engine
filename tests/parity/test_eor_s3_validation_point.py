@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import ParquetTransactionalSink
 from tests.acceptance._f06_support import INT64, PROTECTED_QUARANTINE, column, run, zero_pad
@@ -138,7 +139,11 @@ def _verdict(cfg: dict[str, Any], sources: dict[str, Any], **kwargs: Any) -> tup
     return "ok", {k: v for k, v in metrics.items() if k != "elapsed_ms"}
 
 
-_FULL_FRAME = {"execution_mode": "full_frame", "auto_chunk": False, "unified_slice_enabled": False}
+_FULL_FRAME = {
+    "execution_mode": "full_frame",
+    "auto_chunk": False,
+    "tuning": RunTuning(unified_slice=False),
+}
 
 
 def _full_frame(cfg: dict[str, Any], sources: dict[str, Any], **kwargs: Any) -> tuple[str, Any]:

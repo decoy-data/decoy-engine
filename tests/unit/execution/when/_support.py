@@ -9,6 +9,7 @@ from typing import Any
 
 import pyarrow as pa
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from tests._declared_schema import declare_rest
 from tests.native._chunked_entry_support import (
@@ -60,7 +61,11 @@ def run_full_frame(config: dict[str, Any], source: pa.Table, tmp_path: Path, **k
     }
     config["targets"][TABLE] = {"type": "file", "format": "csv", "path": str(tmp_path / "o.csv")}
     declare_rest(config)
-    opts = {"execution_mode": "full_frame", "auto_chunk": False, "unified_slice_enabled": False}
+    opts = {
+        "execution_mode": "full_frame",
+        "auto_chunk": False,
+        "tuning": RunTuning(unified_slice=False),
+    }
     return run_pipeline(
         config,
         {TABLE: source},

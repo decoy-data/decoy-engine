@@ -10,6 +10,7 @@ import pyarrow as pa
 import pyarrow.csv as pacsv
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.pipeline import _lazy_input
@@ -122,7 +123,7 @@ def test_each_linked_csv_is_parsed_once_before_the_mask_phase(
         cfg,
         sources,
         engine_version="at8",
-        resident_fallback=True,
+        tuning=RunTuning(resident_fallback=True),
         progress=CallbackSink(on_event),
     )
     assert marker, "the run never reached the mask phase"

@@ -9,8 +9,8 @@ compiled companion, so they live here once.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import importlib.util
-import inspect
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._text_redact_kernel import load_text_span_splice
@@ -88,14 +89,11 @@ def faker_col(name: str) -> dict[str, Any]:
     }
 
 
-def kill_switch_supported() -> bool:
-    return "chunked_dispatcher_enabled" in inspect.signature(run_pipeline).parameters
-
-
-def legacy_kwargs() -> dict[str, Any]:
-    """Today's lane. Before B2 exists the only lane is today's, so the kwarg is
-    omitted; once it exists the kill switch selects it."""
-    return {"chunked_dispatcher_enabled": False} if kill_switch_supported() else {}
+def legacy_kwargs(**extra: Any) -> dict[str, Any]:
+    """Today's lane: the dispatcher kill switch, as `tuning=`. A `tuning` in `extra` keeps its
+    other switches and only has the dispatcher turned off."""
+    tuning = extra.pop("tuning", None) or RunTuning()
+    return {**extra, "tuning": dataclasses.replace(tuning, chunked_dispatcher=False)}
 
 
 def run_kwargs(**extra: Any) -> dict[str, Any]:
@@ -108,7 +106,7 @@ def run_kwargs(**extra: Any) -> dict[str, Any]:
 
 
 def run_legacy(cfg: dict[str, Any], table: pa.Table, **extra: Any) -> Any:
-    return run_pipeline(cfg, sources={TABLE: table}, **run_kwargs(**legacy_kwargs(), **extra))
+    return run_pipeline(cfg, sources={TABLE: table}, **run_kwargs(**legacy_kwargs(**extra)))
 
 
 def run_full_frame(cfg: dict[str, Any], table: pa.Table, **extra: Any) -> Any:

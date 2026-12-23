@@ -17,6 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._unified_slice import QUALITY_METRICS_KEY
 from decoy_engine.execution._unified_slice_resident_types import (
@@ -76,7 +77,7 @@ def _run(tmp_path: Path, source: pa.Table, columns: list[dict[str, Any]], **opti
         engine_version="uf-domain-s2",
         key_provider=key_provider(),
         auto_chunk=False,
-        **{"unified_slice_enabled": True, **options},
+        **{"tuning": RunTuning(unified_slice=True), **options},
     )
 
 
@@ -126,7 +127,7 @@ def test_u4_string_int_bool_control_matches_the_oracle(tmp_path: Path) -> None:
         pass_col("flag"),
     ]
     on = _run(tmp_path, source, columns)
-    off = _run(tmp_path, source, columns, unified_slice_enabled=False)
+    off = _run(tmp_path, source, columns, tuning=RunTuning(unified_slice=False))
     assert QUALITY_METRICS_KEY in on.quality_metrics
     assert QUALITY_METRICS_KEY not in off.quality_metrics
     a, b = on.outputs[TABLE], off.outputs[TABLE]
@@ -310,7 +311,7 @@ def test_u7_unread_declared_integer_keeps_its_nullable_dtype_hint(tmp_path: Path
     )
     columns = [redact_col("h"), {**pass_col("n"), **INT_DECL, "error_policy": "fail"}]
     on = _run(tmp_path, source, columns)
-    off = _run(tmp_path, source, columns, unified_slice_enabled=False)
+    off = _run(tmp_path, source, columns, tuning=RunTuning(unified_slice=False))
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the table declined to the oracle"
     a, b = on.outputs[TABLE], off.outputs[TABLE]
     assert a.schema.equals(b.schema, check_metadata=True)
@@ -339,7 +340,7 @@ def test_one_unrepresentable_unread_column_keeps_the_other_dtype_hints(tmp_path:
     assert read_back.dtype == "Int64"
     assert int(read_back.iloc[0]) == 2**53 + 1
     off = _run(
-        tmp_path, base, [redact_col("h"), pass_col("n")], unified_slice_enabled=False
+        tmp_path, base, [redact_col("h"), pass_col("n")], tuning=RunTuning(unified_slice=False)
     ).outputs[TABLE]
     assert _pandas_column_meta(out, "n") == _pandas_column_meta(off, "n")
 
@@ -377,7 +378,7 @@ def test_any_pandas_failure_on_an_unread_column_costs_only_its_own_hint(tmp_path
         engine_version="uf-domain-s2",
         key_provider=key_provider(),
         auto_chunk=False,
-        unified_slice_enabled=True,
+        tuning=RunTuning(unified_slice=True),
     )
     assert QUALITY_METRICS_KEY in on.quality_metrics, "the table declined to the oracle"
     out = on.outputs[TABLE]
