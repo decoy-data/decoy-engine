@@ -22,6 +22,7 @@ from unittest import mock
 
 import pyarrow as pa
 
+from decoy_engine import run_mask_chunked as public_run_mask_chunked
 from decoy_engine._pandas_meta import arrow_columns
 from decoy_engine.execution import _chunked
 from decoy_engine.execution._chunked import run_mask_pipeline_chunked
@@ -169,6 +170,26 @@ def run_one(
         )
     )
     return Run(out, sink, ev, frozenset(writer._entries) if writer is not None else frozenset())
+
+
+def run_producer(config: dict[str, Any], producer: Iterable[pa.Table]) -> Run:
+    """The public `run_mask_chunked` over `producer` exactly as given, with no declaration-gate
+    patch. A trusted fixed-schema producer keeps its schema guarantee because it is never copied
+    to a list; an ordinary list carries none, so the two differ only in the producer."""
+    sink: list[Any] = []
+    ev: list[Any] = []
+    out = list(
+        public_run_mask_chunked(
+            config,
+            producer,
+            table=TABLE,
+            engine_version=ENGINE_VERSION,
+            key_provider=key_provider(),
+            chunk_result_sink=sink,
+            route_evidence_sink=ev,
+        )
+    )
+    return Run(out, sink, ev, frozenset())
 
 
 def policy_settings(policy: str | None) -> dict[str, Any] | None:
