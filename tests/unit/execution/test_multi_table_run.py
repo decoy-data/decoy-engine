@@ -489,8 +489,7 @@ def test_a_transform_bearing_table_stays_in_the_group_and_its_transforms_apply_o
     split_calls = mt.spy_split(monkeypatch)
     got = run_pipeline(cfg, sources=sources, **mt.kw())
     assert prepared == [1]
-    if mt.split_supported():
-        assert len(split_calls) == 1
+    assert len(split_calls) == 1
     entries = {t["table"]: t for t in got.quality_metrics["auto_chunk"]["tables"]}
     assert entries["anchor"]["dispatched"] is True
     assert entries["tx"]["dispatched"] is False

@@ -9,8 +9,8 @@ compiled companion, so they live here once.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import importlib.util
-import inspect
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,6 +19,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution.native._text_redact_kernel import load_text_span_splice
@@ -88,14 +89,11 @@ def faker_col(name: str) -> dict[str, Any]:
     }
 
 
-def kill_switch_supported() -> bool:
-    return "chunked_dispatcher_enabled" in inspect.signature(run_pipeline).parameters
-
-
-def legacy_kwargs() -> dict[str, Any]:
-    """Today's lane. Before B2 exists the only lane is today's, so the kwarg is
-    omitted; once it exists the kill switch selects it."""
-    return {"chunked_dispatcher_enabled": False} if kill_switch_supported() else {}
+def legacy_kwargs(**extra: Any) -> dict[str, Any]:
+    """Today's lane: the dispatcher kill switch, as `tuning=`. A `tuning` in `extra` keeps its
+    other switches and only has the dispatcher turned off."""
+    tuning = extra.pop("tuning", None) or RunTuning()
+    return {**extra, "tuning": dataclasses.replace(tuning, chunked_dispatcher=False)}
 
 
 def run_kwargs(**extra: Any) -> dict[str, Any]:
@@ -108,7 +106,7 @@ def run_kwargs(**extra: Any) -> dict[str, Any]:
 
 
 def run_legacy(cfg: dict[str, Any], table: pa.Table, **extra: Any) -> Any:
-    return run_pipeline(cfg, sources={TABLE: table}, **run_kwargs(**legacy_kwargs(), **extra))
+    return run_pipeline(cfg, sources={TABLE: table}, **run_kwargs(**legacy_kwargs(**extra)))
 
 
 def run_full_frame(cfg: dict[str, Any], table: pa.Table, **extra: Any) -> Any:
@@ -281,6 +279,32 @@ def check_contract(
                 want_field, want = want_field.with_type(pa.string()), want.cast(pa.string())
             assert dispatcher.column(name).equals(want), name
             assert d_field.equals(want_field, check_metadata=True), name
+
+
+def spy_run_switches(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, bool]]:
+    """One entry per run context the engine builds, holding the switch keywords it received.
+
+    The off arms pass their switch as `tuning=`, so a helper that quietly dropped it would still
+    run; this is how a test sees what the engine actually got."""
+    from decoy_engine.execution import _pipeline_context
+
+    names = (
+        "chunked_dispatcher_enabled",
+        "multi_table_dispatch_enabled",
+        "unified_slice_enabled",
+        "use_byte_estimate_routing",
+        "use_probe_routing",
+        "resident_fallback",
+    )
+    seen: list[dict[str, bool]] = []
+    real = _pipeline_context.build_run_context
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append({name: kwargs[name] for name in names})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_pipeline_context, "build_run_context", spy)
+    return seen
 
 
 def spy_lanes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
