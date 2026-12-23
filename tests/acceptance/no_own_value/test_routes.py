@@ -30,6 +30,7 @@ from tests.acceptance.no_own_value._cases import (
     CANDIDATE_KEYS,
     computed_namespace,
     first_key,
+    native_pool_output,
     own_cells,
     real_pool,
     scalar_first,
@@ -380,11 +381,7 @@ def _assert_no_own_value(source: pa.Table, out: pa.Table) -> None:
 
 
 def _native_run(columns: list[dict[str, Any]], table: pa.Table, size: int) -> pa.Table:
-    run = run_one(make_config(columns), split(table, size))
-    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
-    routes = {n.column: n.route for n in run.ev[0].node_routes}
-    assert set(routes.values()) == {"native_pool"}
-    return pa.concat_tables(run.out)
+    return native_pool_output(run_one(make_config(columns), split(table, size)))
 
 
 @NEEDS_COMPANION

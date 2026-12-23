@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 
 from decoy_engine.determinism import derive_index
 from decoy_engine.execution._adapter import StrategyContext
@@ -24,6 +25,8 @@ from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests.acceptance.no_own_value._delivery import Spelling, text_spelling
+from tests.native._b8_support import Run
 
 CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 200))
 JOB = (0x0123456789).to_bytes(8, "big")
@@ -42,6 +45,41 @@ def first_key(draws_self: Callable[[bytes], bool]) -> bytes:
 
 def scalar_first(key: bytes, namespace: str, cell: object, size: int) -> int:
     return derive_index(key, namespace, faker_key_bytes(cell), pool_size=size)
+
+
+def self_picking_namespace(
+    prefix: str,
+    pool: Sequence[Any],
+    cells: Sequence[Any],
+    *,
+    key: bytes,
+    at_least: int,
+    scope: Callable[[str], str] = lambda name: name,
+    spelling: Spelling = text_spelling,
+) -> tuple[str, list[Any]]:
+    """The first column namespace `prefix_<i>` under which at least `at_least` of `cells` draw
+    their own value on the first pick, with those cells. `scope` maps the column namespace to the
+    one the draw keys on (a computed provider adds its own part)."""
+    for i in range(500):
+        name = f"{prefix}_{i}"
+        namespace = scope(name)
+        found = [
+            c
+            for c in cells
+            if spelling(pool[scalar_first(key, namespace, c, len(pool))]) == spelling(c)
+        ]
+        if len(found) >= at_least:
+            return name, found
+    raise AssertionError(f"no candidate namespace gives {at_least} self-picks")
+
+
+def native_pool_output(run: Run) -> pa.Table:
+    """The delivered table of a native chunked run, after checking the run stayed native and drew
+    every node on the native pool. The caller picks the producer, so a trusted one stays trusted."""
+    evidence = run.ev[0]
+    assert evidence.native_admitted, evidence.reroute_reason
+    assert {n.route for n in evidence.node_routes} == {"native_pool"}
+    return pa.concat_tables(run.out)
 
 
 def scalar_pick(values: Sequence[Any], cell: Any, key: bytes, namespace: str) -> Any:
