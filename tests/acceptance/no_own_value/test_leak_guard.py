@@ -4,7 +4,7 @@ AT-N13 guards the checks the rule relies on (the post-validation scan and the `l
 validator): they must pass a correct run and fail a run that writes nothing or that restores
 source values later. AT-N18 reads the delivered column on every route and pool kind and finds no
 row holding its own source value. AT-N16 guards `PoolSampler.sample(deterministic=False)`, which the
-rule does not touch.
+rule does not touch. The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism import seed_bytes_to_int
 from decoy_engine.errors import ValidatorFailedError
 from decoy_engine.execution import run_pipeline
-from decoy_engine.execution._chunked_input import fixed_schema_chunks_from_resident
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
 from decoy_engine.generation.pool import (
     CardinalityMode,
@@ -37,7 +36,6 @@ from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._cases import (
     COLUMN,
     TABLE,
-    native_pool_output,
     real_pool,
     scalar_first,
     self_picking_namespace,
@@ -49,13 +47,10 @@ from tests.acceptance.no_own_value._delivery import (
     timestamp_spelling,
     zip_spelling,
 )
-from tests.native._b8_support import run_one, run_producer
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
-    NEEDS_COMPANION,
     key_provider,
     make_config,
-    split,
     vault_key,
 )
 
@@ -287,15 +282,6 @@ def test_at_n18_a_string_choice_delivers_no_own_cell_on_the_python_routes(
     assert_delivered_clean(cells, out, COLUMN, text_spelling)
 
 
-@NEEDS_COMPANION
-def test_at_n18_the_native_chunked_string_choice_delivers_no_own_cell() -> None:
-    cells = _choice_cells()
-    table = pa.table({COLUMN: pa.array(cells, pa.string())})
-    # An ordinary list producer: a string source needs no schema guarantee to stay native.
-    out = native_pool_output(run_one(make_config([_choice_column()]), split(table, 7)))
-    assert_delivered_clean(cells, out, COLUMN, text_spelling)
-
-
 def _zip_column() -> dict[str, Any]:
     return {
         "name": COLUMN,
@@ -348,27 +334,6 @@ def test_at_n18_a_zip_pool_over_integer_sources_delivers_no_own_cell(
     out, records = _job(_zip_column(), table, tmp_path / "run", **WHOLE)
     assert _has_record(records, route="full_frame"), records
     assert_delivered_clean(cells, out, COLUMN, zip_spelling)
-
-
-@NEEDS_COMPANION
-@pytest.mark.parametrize("nulls", [False, True], ids=["int64", "int64_with_nulls"])
-def test_at_n18_the_native_route_admits_an_integer_zip_and_delivers_no_own_cell(
-    nulls: bool, tmp_path: Path
-) -> None:
-    cells = _zip_int_cells(_ordered_zip_pool(tmp_path), nulls)
-    table = pa.table({COLUMN: pa.array(cells, pa.int64())})
-    config = make_config([_zip_column()], global_settings=GS)
-    # A trusted resident-slice producer: it guarantees the stream schema, so native admits.
-    trusted = run_producer(config, fixed_schema_chunks_from_resident(table, 7))
-    admitted = native_pool_output(trusted)
-    delivered = assert_delivered_clean(cells, admitted, COLUMN, zip_spelling)
-    # The same data from an ordinary list carries no guarantee and declines to the oracle.
-    listed = run_producer(config, split(table, 7))
-    assert listed.ev[0].native_admitted is False
-    assert "faker_conversion_schema_not_guaranteed" in (listed.ev[0].reroute_reason or "")
-    whole, _ = _job(_zip_column(), table, tmp_path / "whole", **WHOLE)
-    assert pa.concat_tables(listed.out).column(COLUMN).to_pylist() == delivered
-    assert whole.column(COLUMN).to_pylist() == delivered
 
 
 STAMPS = [pd.Timestamp("2020-01-01") + pd.Timedelta(days=i) for i in range(8)]

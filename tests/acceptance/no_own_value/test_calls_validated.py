@@ -3,11 +3,11 @@
 The kernel invocation count is the evidence behind every `native_calls` and backend claim, so a
 call is booked only after its whole result passes the existing validators, and a batch that owed
 a draw but completed none fails closed at the kernel boundary (never an idle batch).
+The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -22,12 +22,6 @@ from decoy_engine.execution.native.draw import _faker_array, keyed_uuid_array
 from decoy_engine.execution.native.draw._faker_array import sample_faker_array_positional
 from decoy_engine.generation.pool import GenerationError
 from tests.acceptance.no_own_value._cases import CANDIDATE_KEYS, real_pool
-from tests.physical.test_unified_slice_faker import (
-    NEEDS_COMPANION,
-    Case,
-    faker_column,
-    string_source,
-)
 from tests.physical.test_unified_slice_positional import (
     FAKER_OP,
     _assemble_one,
@@ -168,19 +162,3 @@ def test_a_node_whose_every_batch_owed_nothing_passes() -> None:
     evidence.nothing_owed_batches = 1
     out = _assemble_one("faker", FAKER_OP, evidence, _faker_params(positional=False))
     assert out["compiled_kernel_executed"] is False
-
-
-@NEEDS_COMPANION
-def test_a_skipped_draw_on_the_unified_route_is_an_invariant_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = _faker_array.sample_faker_array
-
-    def _uncounted(*args: Any, **kwargs: Any) -> pa.Array:
-        kwargs.pop("kernel_calls", None)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(_faker_array, "sample_faker_array", _uncounted)
-    case = Case(tmp_path, string_source(20), [faker_column()])
-    with pytest.raises(UnifiedSliceInvariantError):
-        case.run(lane=True)

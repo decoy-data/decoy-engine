@@ -2,7 +2,7 @@
 
 These cells run with post-validation off and no `leak_check` entry, so only the rule itself can
 keep a row from its own value. The delivered rows are read from the output and compared with the
-scalar oracle of `_cases.py`.
+scalar oracle of `_cases.py`. The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
 """
 
 from __future__ import annotations
@@ -23,15 +23,13 @@ from decoy_engine.generation.pool import computed_draw_spec, computed_selection_
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
 from tests.acceptance.no_own_value._cases import own_cells, scalar_first, self_picking_namespace
 from tests.acceptance.no_own_value._delivery import self_rows, text_spelling
-from tests.native._b8_support import run_mask_pipeline_chunked_below_gate, run_one
+from tests.native._b8_support import run_mask_pipeline_chunked_below_gate
 from tests.native._chunked_entry_support import (
     ENGINE_VERSION,
-    NEEDS_COMPANION,
     TABLE,
     key_provider,
     make_config,
     passthrough,
-    split,
     vault_key,
 )
 
@@ -184,14 +182,6 @@ def test_at_n15_an_all_null_batch_delivers_all_null_on_the_native_funnel() -> No
         native_threads=None,
     )
     assert got.to_pylist() == [None, None]
-
-
-@NEEDS_COMPANION
-def test_at_n15_an_all_null_column_delivers_all_null_on_the_native_chunked_route() -> None:
-    table = _all_null_table()
-    run = run_one(make_config([_choice_column(["only"])]), split(table, 3))
-    assert run.ev[0].native_admitted, run.ev[0].reroute_reason
-    assert pa.concat_tables(run.out).column("v").to_pylist() == [None] * 9
 
 
 # -- AT-N17 -----------------------------------------------------------------------------------
