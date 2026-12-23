@@ -13,8 +13,10 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
 from tests._declared_schema import UNDECLARED_ON_PURPOSE
+from tests._refusal_text import assert_summary_only
 from tests.unit.execution.when import _write_support as ws
 
 N = 4
@@ -509,9 +511,34 @@ def test_multi_parent_fk_uses_one_child_tuple(first_declared: str) -> None:
 
 @pytest.mark.parametrize("run", [ws.run, ws.run_sequential], ids=["full-frame", "sequential"])
 def test_fk_composite_provider_snapshots_child_ref(run: object) -> None:
-    """21. A single-column FK child `ref` configured with the composite provider is resolved
-    through its parent map, so the later redaction gated on the original `ref` must read the
-    snapshot of `ref`, not the resolved value."""
+    """21. A single-column FK child configured with the composite provider that writes it is
+    resolved through its parent map, so the later redaction gated on the original value must read
+    the snapshot of the child, not the resolved value."""
+    table = pa.table(
+        {
+            "parent": pa.array(["A", "B"]),
+            "first_name": pa.array(["A", "B"]),
+            "z_secret": pa.array(["one", "two"]),
+        }
+    )
+    seed_plan = ws.plan(
+        [
+            ("parent", ws.seed("redact", provider_config=(("redact_with", "X"),))),
+            ("first_name", ws.bundle()),
+            ("z_secret", ws.seed("redact", when="first_name == 'A'")),
+        ]
+    )
+    graph = ws.fk_graph("parent", "first_name")
+    out = run(seed_plan, table, graph, bound=(("first_name",),))  # type: ignore[operator]
+    assert out.column("first_name").to_pylist() == ["X", "X"]
+    assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]
+
+
+@pytest.mark.parametrize("run", [ws.run, ws.run_sequential], ids=["full-frame", "sequential"])
+def test_fk_composite_provider_on_a_column_it_does_not_write_is_refused(run: object) -> None:
+    """21b. A single-column FK child `ref` configured with the composite provider is no output of
+    that composite. The FK dispatch would resolve it before the composite handler could see
+    that, and an orphan would keep its source key, so the plan is refused before any node runs."""
     table = pa.table(
         {
             "parent": pa.array(["A", "B"]),
@@ -527,6 +554,6 @@ def test_fk_composite_provider_snapshots_child_ref(run: object) -> None:
         ]
     )
     graph = ws.fk_graph("parent", "ref")
-    out = run(seed_plan, table, graph, bound=(("ref",),))  # type: ignore[operator]
-    assert out.column("ref").to_pylist() == ["X", "X"]
-    assert out.column("z_secret").to_pylist() == ["REDACTED", "two"]
+    with pytest.raises(ExecutionError) as info:
+        run(seed_plan, table, graph, bound=(("ref",),))  # type: ignore[operator]
+    assert_summary_only(info.value, reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)

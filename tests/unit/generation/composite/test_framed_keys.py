@@ -223,6 +223,16 @@ def _spec(seed: bytes | None = SEED) -> ProviderSpec:
     return ProviderSpec(locale=None, deterministic=True, namespace=NS, seed=seed, extra={})
 
 
+def _bundle(gen: Any, spec: ProviderSpec, count: int, **kw: Any) -> dict[str, pd.Series]:
+    """`generate_bundle`, giving a framed call the typed member inputs it requires.
+
+    All-null members block nothing, so a framed address draw equals the scalar draw here."""
+    if kw.get("frames") is not None and "member_sources" not in kw:
+        roles = gen.output_columns
+        kw["member_sources"] = {r: pd.Series([None] * count, dtype=object) for r in roles}
+    return gen.generate_bundle(spec, count, **kw)
+
+
 def _as_text(bundle: dict[str, pd.Series]) -> dict[str, list[str]]:
     return {c: [str(x) for x in s] for c, s in bundle.items()}
 
@@ -230,8 +240,12 @@ def _as_text(bundle: dict[str, pd.Series]) -> dict[str, list[str]]:
 @pytest.mark.parametrize("name", sorted(COMPOSITES))
 @pytest.mark.parametrize(("label", "values"), [("text", ["alpha", "beta"]), ("int42", [42, 7])])
 def test_the_scalar_path_keeps_its_s2_results(name: str, label: str, values: list[Any]) -> None:
-    out = _generator(name).generate_bundle(
-        _spec(), len(values), source=pd.Series(values, dtype=object), deterministic=True
+    out = _bundle(
+        _generator(name),
+        _spec(),
+        len(values),
+        source=pd.Series(values, dtype=object),
+        deterministic=True,
     )
     assert _as_text(out) == S2_SCALAR_REFERENCE[f"{name}/{label}"]
 
@@ -241,30 +255,26 @@ def test_framed_keys_reach_derive_unchanged(name: str) -> None:
     """Text `alpha` keys as the bytes `alpha`, so passing those bytes as a frame draws the same
     bundle. A generator that encoded the frame again would not match."""
     gen = _generator(name)
-    scalar = gen.generate_bundle(
-        _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True
-    )
-    framed = gen.generate_bundle(_spec(), 1, frames=[b"alpha"], deterministic=True)
+    scalar = _bundle(gen, _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True)
+    framed = _bundle(gen, _spec(), 1, frames=[b"alpha"], deterministic=True)
     assert _as_text(framed) == _as_text(scalar)
 
 
 @pytest.mark.parametrize("name", sorted(COMPOSITES))
 def test_raw_bytes_given_as_scalar_data_stay_scalar_data(name: str) -> None:
     gen = _generator(name)
-    as_data = gen.generate_bundle(
-        _spec(), 1, source=pd.Series([b"alpha"], dtype=object), deterministic=True
+    as_data = _bundle(
+        gen, _spec(), 1, source=pd.Series([b"alpha"], dtype=object), deterministic=True
     )
-    encoded = gen.generate_bundle(
-        _spec(), 1, frames=[faker_key_bytes(b"alpha")], deterministic=True
-    )
-    raw_frame = gen.generate_bundle(_spec(), 1, frames=[b"alpha"], deterministic=True)
+    encoded = _bundle(gen, _spec(), 1, frames=[faker_key_bytes(b"alpha")], deterministic=True)
+    raw_frame = _bundle(gen, _spec(), 1, frames=[b"alpha"], deterministic=True)
     assert _as_text(as_data) == _as_text(encoded)
     assert _as_text(as_data) != _as_text(raw_frame)
 
 
 @pytest.mark.parametrize("name", sorted(COMPOSITES))
 def test_a_null_frame_is_a_null_bundle(name: str) -> None:
-    out = _generator(name).generate_bundle(_spec(), 2, frames=[None, b"k"], deterministic=True)
+    out = _bundle(_generator(name), _spec(), 2, frames=[None, b"k"], deterministic=True)
     assert all(pd.isna(s.iloc[0]) for s in out.values())
     assert not any(pd.isna(s.iloc[1]) for s in out.values())
 
@@ -272,12 +282,10 @@ def test_a_null_frame_is_a_null_bundle(name: str) -> None:
 def test_a_fractional_float_and_a_naive_timestamp_key_through_the_scalar_path() -> None:
     gen = _generator("composite_name_email")
     for value in (1.5, pd.Timestamp("2001-01-02 03:04:05")):
-        scalar = gen.generate_bundle(
-            _spec(), 1, source=pd.Series([value], dtype=object), deterministic=True
+        scalar = _bundle(
+            gen, _spec(), 1, source=pd.Series([value], dtype=object), deterministic=True
         )
-        framed = gen.generate_bundle(
-            _spec(), 1, frames=[faker_key_bytes(value)], deterministic=True
-        )
+        framed = _bundle(gen, _spec(), 1, frames=[faker_key_bytes(value)], deterministic=True)
         assert _as_text(scalar) == _as_text(framed)
 
 
@@ -288,11 +296,9 @@ def test_city_state_zip_selects_the_derive_index_slot() -> None:
     table = load_locality_table()
     frame = b"\x01\x00\x00\x00\x05alpha\x00"
     slot = derive_index(SEED, NS, frame, pool_size=len(table))
-    out = gen.generate_bundle(_spec(), 1, frames=[frame], deterministic=True)
+    out = _bundle(gen, _spec(), 1, frames=[frame], deterministic=True)
     assert (out["city"].iloc[0], out["state"].iloc[0], out["zip"].iloc[0]) == table[slot]
-    scalar = gen.generate_bundle(
-        _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True
-    )
+    scalar = _bundle(gen, _spec(), 1, source=pd.Series(["alpha"], dtype=object), deterministic=True)
     scalar_slot = derive_index(SEED, NS, b"alpha", pool_size=len(table))
     assert (scalar["city"].iloc[0], scalar["state"].iloc[0], scalar["zip"].iloc[0]) == table[
         scalar_slot
@@ -302,7 +308,7 @@ def test_city_state_zip_selects_the_derive_index_slot() -> None:
 @pytest.mark.parametrize("name", sorted(COMPOSITES))
 def test_non_deterministic_generation_still_works(name: str) -> None:
     spec = ProviderSpec(locale=None, deterministic=False, namespace=None, seed=SEED[:8], extra={})
-    out = _generator(name).generate_bundle(spec, 3)
+    out = _bundle(_generator(name), spec, 3)
     assert all(len(s) == 3 for s in out.values())
 
 
@@ -317,7 +323,8 @@ def _assert_value_free(exc: BaseException) -> None:
 class TestRefusals:
     def test_both_inputs_are_refused_without_a_value(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
-            _generator(name).generate_bundle(
+            _bundle(
+                _generator(name),
                 _spec(),
                 1,
                 source=pd.Series([CANARY], dtype=object),
@@ -329,19 +336,19 @@ class TestRefusals:
 
     def test_neither_input_is_refused(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
-            _generator(name).generate_bundle(_spec(), 1, deterministic=True)
+            _bundle(_generator(name), _spec(), 1, deterministic=True)
         assert exc.value.code == "deterministic_requires_source_and_seed"
 
     def test_a_missing_seed_is_refused(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
             spec = ProviderSpec(locale=None, deterministic=False, namespace=None, seed=None)
-            _generator(name).generate_bundle(spec, 1, frames=[b"k"], deterministic=True)
+            _bundle(_generator(name), spec, 1, frames=[b"k"], deterministic=True)
         assert exc.value.code == "deterministic_requires_source_and_seed"
 
     def test_a_wrong_key_count_is_refused_with_counts_only(self, name: str) -> None:
         with pytest.raises(CompositeError) as exc:
-            _generator(name).generate_bundle(
-                _spec(), 3, frames=[CANARY.encode(), b"x"], deterministic=True
+            _bundle(
+                _generator(name), _spec(), 3, frames=[CANARY.encode(), b"x"], deterministic=True
             )
         # city/state/zip folds the count check into its input guard; the others name the mismatch.
         expected = (
@@ -354,8 +361,8 @@ class TestRefusals:
 
     def test_a_bad_seed_error_does_not_carry_the_key(self, name: str) -> None:
         with pytest.raises(Exception) as exc:
-            _generator(name).generate_bundle(
-                _spec(b"short"), 1, frames=[CANARY.encode()], deterministic=True
+            _bundle(
+                _generator(name), _spec(b"short"), 1, frames=[CANARY.encode()], deterministic=True
             )
         _assert_value_free(exc.value)
 
@@ -364,8 +371,12 @@ class TestRefusals:
 def test_a_wrong_source_count_is_refused_with_counts_only(name: str) -> None:
     """City/state/zip leaves this check to the pool sampler, so it is not in this table."""
     with pytest.raises(CompositeError) as exc:
-        _generator(name).generate_bundle(
-            _spec(), 3, source=pd.Series([CANARY], dtype=object), deterministic=True
+        _bundle(
+            _generator(name),
+            _spec(),
+            3,
+            source=pd.Series([CANARY], dtype=object),
+            deterministic=True,
         )
     assert exc.value.code == "source_length_mismatch"
     assert "1" in str(exc.value) and "3" in str(exc.value)
@@ -377,3 +388,44 @@ def test_a_malformed_custom_bundle_item_is_refused_without_its_value() -> None:
         COMPOSITES["composite_custom"].factory(NS, None, {"bundle": [CANARY]})
     assert exc.value.code == "composite_custom_bundle_item_shape"
     _assert_value_free(exc.value)
+
+
+@pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
+@pytest.mark.parametrize("deterministic", [True, False])
+def test_frames_without_member_sources_are_refused_before_any_draw(
+    name: str, deterministic: bool
+) -> None:
+    gen = _generator(name)
+    with pytest.raises(CompositeError) as exc:
+        gen.generate_bundle(_spec(), 1, frames=[CANARY.encode()], deterministic=deterministic)
+    assert exc.value.code == "deterministic_requires_source_and_seed"
+    _assert_value_free(exc.value)
+    partial = {"city": pd.Series(["x", "y"], dtype=object)}
+    with pytest.raises(CompositeError) as exc:
+        gen.generate_bundle(
+            _spec(), 1, frames=[b"k"], deterministic=deterministic, member_sources=partial
+        )
+    assert exc.value.code == "deterministic_requires_source_and_seed"
+
+
+@pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
+def test_a_kept_state_without_its_typed_source_is_refused_missing_kept_state(name: str) -> None:
+    """A kept role with no typed source would be read as null, and the draw could leave the
+    state. The refusal comes before any draw and names no value."""
+    gen = _generator(name)
+    spec = ProviderSpec(
+        locale=None, deterministic=True, namespace=NS, seed=SEED, extra={"keep": ["state"]}
+    )
+    frame = CANARY.encode()
+    member_sources = {"city": pd.Series(["Austin"], dtype=object)}
+    for deterministic in (True, False):
+        with pytest.raises(CompositeError) as exc:
+            gen.generate_bundle(
+                spec,
+                1,
+                frames=[frame],
+                deterministic=deterministic,
+                member_sources=member_sources,
+            )
+        assert exc.value.code == "deterministic_requires_source_and_seed"
+        _assert_value_free(exc.value)

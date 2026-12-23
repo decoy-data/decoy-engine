@@ -181,6 +181,11 @@ class TableSeed:
 
     per_column: tuple[tuple[str, ColumnSeed], ...] = field(default_factory=tuple)
     per_group: tuple[tuple[str, GroupSeed], ...] = field(default_factory=tuple)
+    # What each provider-bound column of a `per_group` tuple declared. A composite FK collapses
+    # its child columns into one GroupSeed, so they have no `per_column` entry and are never
+    # dispatched from these seeds. The declarations stay so the run's provider registry can
+    # still judge them (`plan.column_access.plan_bindings`).
+    per_group_member: tuple[tuple[str, ColumnSeed], ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)

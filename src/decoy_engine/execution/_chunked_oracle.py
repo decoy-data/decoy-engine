@@ -255,7 +255,12 @@ def _oracle_preflight_admitted(
             carry.diagnose_profile(exc, profile_input(first, carry.carried), table=table)
             raise
     plan = compile_plan(
-        config, profile, decoy_engine_version=engine_version, no_profile=True, sources=facts
+        config,
+        profile,
+        decoy_engine_version=engine_version,
+        no_profile=True,
+        sources=facts,
+        registry=resolved_registry,
     )
     # Late defense in depth: the plan may not need more than admission (config-only) covered.
     # The per-chunk adapter.run() re-gates via require_mask_key.

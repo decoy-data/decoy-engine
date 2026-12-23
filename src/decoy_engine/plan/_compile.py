@@ -110,6 +110,7 @@ from decoy_engine.plan.checks import (
     check_pool_routing,
     check_required_strategy_settings,
     column_shape_warnings,
+    config_bindings,
 )
 from decoy_engine.plan.checks._column_shapes import build_column_shapes
 from decoy_engine.plan.checks._config_json import canonical_config_bytes
@@ -132,10 +133,12 @@ def compile_plan(
     base_dir: str | Path | None = None,
     instance_default_locale: Any = DEFERRED,
     sources: SourceFacts,
+    registry: Any = None,
 ) -> Plan:
     """Compile (config, profile, engine_version) into a frozen Plan.
 
     Args:
+        registry: the run's provider registry (default when omitted), for keep and wiring checks.
         sources: the tables the caller supplied (schema, resident); required, `NO_SOURCES` if none.
         instance_default_locale: the locale a faker column without `locale` will generate in,
             when the caller knows it (`None` is Faker's en_US). The default leaves those
@@ -188,6 +191,7 @@ def compile_plan(
         check_orphan_fk_policy_completeness,
     )
 
+    bindings = config_bindings(config, registry)  # GEO-KEEP K1-K6, before any other check
     refuse_unreleased_delivery(config)
     refuse_unapplied_subset(config)
     namespace_registry = build_namespace_registry(config, profile)
@@ -268,7 +272,7 @@ def compile_plan(
     check_when_grammar(config)
     # Row 8 (S8): composite wiring. Structural (config + registry), so it runs
     # in both --no-profile and full modes, like row 9.
-    composite_wiring_consistent(config, namespace_registry)
+    composite_wiring_consistent(config, namespace_registry, bindings)
     orphan_policy_lookup = check_orphan_fk_policy_completeness(config, profile.relationships)
     relationship_graph = build_relationship_graph(
         profile.relationships,
@@ -516,10 +520,9 @@ def run_config_only_checks(
     Returns:
         Names of the checks that ran (for caller reporting).
     """
-    from decoy_engine.providers_v2.identifiers import (
-        deterministic_namespace_completeness,
-    )
+    from decoy_engine.providers_v2.identifiers import deterministic_namespace_completeness
 
+    config_bindings(config, None).checked()  # first, so no other check masks a binding refusal
     check_unknown_provider(config)
     check_when_with_coherent_with(config)
     check_when_grammar(config)

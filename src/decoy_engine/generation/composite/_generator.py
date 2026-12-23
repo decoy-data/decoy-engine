@@ -18,7 +18,7 @@ Two distinct things (S8 spec §2):
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, NoReturn, Protocol, runtime_checkable
 
 import pandas as pd
@@ -49,13 +49,16 @@ class CompositeGenerator(Protocol):
         source: pd.Series | None = ...,
         deterministic: bool = ...,
         frames: Sequence[bytes | None] | None = ...,
+        member_sources: Mapping[str, pd.Series] | None = ...,
     ) -> dict[str, pd.Series]:
         """Return a dict mapping output_column -> length-`count` Series, all
         identically indexed (row i is coherent across every output column).
 
         A deterministic call takes exactly one of `source` (one scalar column, each present value
         keyed through `faker_key_bytes`) and `frames` (one framed key per row, `None` for a null
-        row, taken as given)."""
+        row, taken as given). A call with `frames` also gives `member_sources`, the typed source
+        series of every output role by role name: the keyed address draws read them to leave out the
+        row's own city, zip and street. The other generators accept the argument and ignore it."""
         ...
 
     def build_pool(self, spec: ProviderSpec, *, size: int) -> BundlePool:
