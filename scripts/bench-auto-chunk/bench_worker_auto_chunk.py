@@ -98,13 +98,14 @@ def prepare(args: argparse.Namespace) -> int:
 def run(args: argparse.Namespace) -> int:
     import pyarrow as pa
 
+    from decoy_engine import RunTuning
     from decoy_engine.execution import run_pipeline
 
     source = build_table(args.variant, args.rows)
     config = build_config(args.variant, args.source)
     extra: dict[str, Any] = {"native_threads": args.threads}
     if args.dispatcher == "off":
-        extra["chunked_dispatcher_enabled"] = False
+        extra["tuning"] = RunTuning(chunked_dispatcher=False)
     started = time.perf_counter()
     result = run_pipeline(config, sources={TABLE: source}, engine_version=ENGINE_VERSION, **extra)
     wall_s = time.perf_counter() - started

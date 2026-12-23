@@ -175,7 +175,7 @@ def distinct_values(column: object) -> Distinct:
         if isinstance(column.dtype, pd.ArrowDtype):
             # pandas keeps NaN as a value in Arrow-backed float columns; the
             # Arrow route nulls it, so both routes agree.
-            codes, uniques = _arrow_codes(pa.array(column))
+            codes, uniques = _arrow_codes(pa.array(column, type=column.dtype.pyarrow_dtype))
             return Distinct(codes, uniques, "pandas", column.index, column.name)
         if column.dtype == object:
             codes, uniques = _object_codes(column)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
@@ -266,12 +265,12 @@ def _frames_entering_the_composite(writer: Any, values: list[int | None]) -> lis
 
 
 def test_a_writer_that_sets_equal_values_gives_equal_tuples_the_same_key() -> None:
-    """A source never matches the frame through float64: ids 2**53 and 2**53+1 collapse there."""
+    """A source never matches the frame through float64: ids 2**53 and 2**53+1 collapse there.
+
+    The writer is an exact integer formula: a one-value faker range is refused as having no
+    alternative, so it can no longer stand in for a constant writer."""
     big = 2**53
-    writer = replace(
-        sup.faker_seed(provider="random_int_range"),
-        provider_config=(("min", big), ("max", big)),
-    )
+    writer = sup.seed_of("formula", formula=str(big))
     frames = _frames_entering_the_composite(writer, [big, big + 1, None])
     assert frames[0] == frames[1]
 
@@ -601,7 +600,12 @@ def test_exact_redesign_ingest_check_refuses_a_dropped_keyed_selection(entry: st
         {"z": pa.array(["x"] * 3), "n": pa.array([_BIG, _BIG + 1, None], type=pa.int64())}
     )
     run = ws.run if entry == "full_frame" else ws.run_sequential
-    with patch.object(LosslessInts, "for_table", without_keyed):
+    # E8 reads every nullable integer exact on its own, which would hide the dropped selection;
+    # switch that ingress off so this test still reaches the check it names.
+    with (
+        patch.object(LosslessInts, "for_table", without_keyed),
+        patch("decoy_engine.execution._fk_keys.null_bearing_int_fields", lambda _t: []),
+    ):
         with pytest.raises(Exception) as exc:
             run(plan, table, bound=(("n", "z"),), unconfigured_column_policy=UNDECLARED_ON_PURPOSE)
     assert getattr(exc.value, "code", None) == "exact_int_null_mask_mismatch"

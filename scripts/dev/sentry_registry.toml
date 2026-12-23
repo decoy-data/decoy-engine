@@ -226,6 +226,14 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "pandas-imports"
+baseline = "tests/sentry/baselines/pandas-imports.json"
+
+[[sentry]]
+id = "runtime-inference"
+baseline = "tests/sentry/baselines/runtime-inference.json"
+
+[[sentry]]
 id = "table-kind-truth-tests"
 baseline = "tests/sentry/baselines/table-kind-truth-tests.json"
 
@@ -444,7 +452,7 @@ approved_growth = [
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier owner 2026-12-05 144 to 142 for G7-2" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier owner 2026-12-05 144 to 142 for G7-2; orchestrator 2026-12-21 floor 140 to 139, GEO-KEEP G0 deletes the locality CSV reader and its one open call" },
 ]
 
 [[sentry]]

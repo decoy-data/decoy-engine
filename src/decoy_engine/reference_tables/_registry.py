@@ -21,6 +21,8 @@ class ShippedTable:
     name: str
     # Checked against the file's `decoy_table_version` metadata; a mismatch warns.
     version: str
+    # SHA-256 of the shipped file. A changed file needs a deliberate pin change.
+    sha256: str
     # Offered to `joint_mask` out of the box.
     joint_mask: bool = True
 
@@ -28,16 +30,37 @@ class ShippedTable:
 SHIPPED_TABLES: dict[str, ShippedTable] = {
     t.name: t
     for t in (
-        ShippedTable("us_zip5_city_state", "1.0"),
-        ShippedTable("vehicle_make_model_year", "1.0"),
+        ShippedTable(
+            "us_zip5_city_state",
+            "2.0",
+            "35685c64cea895fa00c27d4242b41f116a6c81591dba5a62a910aca48a01c505",
+        ),
+        ShippedTable(
+            "vehicle_make_model_year",
+            "1.0",
+            "97b0ffdb97e33d9a317f6727a0bde6bf26283493219eee7d6622b7538d45f4bf",
+        ),
         # Restricted ZIP3 prefix list for the geo_generalize Safe Harbor cascade
         # (45 CFR 164.514(b)(2)(i)(B)); not a joint_mask reference.
-        ShippedTable("us_zip3_population", "1.0", joint_mask=False),
+        ShippedTable(
+            "us_zip3_population",
+            "1.0",
+            "f3bfc690af0a5a0da9adb7ae2479a8482bb53a5ce0ba324e59cc5411b516ab4d",
+            joint_mask=False,
+        ),
         # FDA NDC Database (public domain), abbreviated seed set; operators swap in a full
         # export through the `customer:` prefix.
-        ShippedTable("ndc_labeler_drug_strength", "1.0"),
+        ShippedTable(
+            "ndc_labeler_drug_strength",
+            "1.0",
+            "2859635650d87bdafbef2a6b478248ca8723a4138c24960bcbff1ba822a5e79b",
+        ),
         # ISO 18245 merchant category codes, abbreviated seed set.
-        ShippedTable("mcc_category_description", "1.0"),
+        ShippedTable(
+            "mcc_category_description",
+            "1.0",
+            "24a110a59f971ed9cc2f9771b38e63c5298b81e68f35f51a45dda23ee010e6d0",
+        ),
     )
 }
 

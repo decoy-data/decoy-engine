@@ -80,14 +80,15 @@ def _between(input_only: int) -> int:
     return input_only + REREAD - 1
 
 
-def test_an_unselected_nullable_integer_is_not_priced_and_does_not_refuse(
+def test_an_unselected_nullable_integer_is_priced_as_the_e8_reread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """E8 rereads every null-bearing integer, named or not, so the floor carries its copy."""
     table = _table(nulls=True)
     priced = rf._priced_tables(_ctx(table, set(), monkeypatch), ("t",))
     input_only = 0  # a caller table adds no input bytes; only its reread can be charged
-    assert lower_bound_bytes(priced.specs) == input_only
-    assert _verdict(priced.specs, _between(input_only)) != rf.INSUFFICIENT
+    assert lower_bound_bytes(priced.specs) == input_only + REREAD
+    assert _verdict(priced.specs, _between(input_only)) == rf.INSUFFICIENT
 
 
 def test_a_selected_null_free_integer_is_priced_and_refuses(

@@ -51,6 +51,16 @@ from decoy_engine.generation.composite._generator import (
     CompositeGenerator,
     composite_capability,
 )
+from decoy_engine.generation.composite._locality import (
+    LOCALITY_FLOOR,
+    Locality,
+    build_locality,
+    city_key,
+    kept_roles,
+    locality,
+    state_aliases,
+    state_code,
+)
 from decoy_engine.generation.composite._name_email import (
     CompositeNameEmail,
     composite_name_email,
@@ -72,6 +82,7 @@ __all__ = [
     "COMPOSITES",
     "COMPOSITE_BACKEND",
     "COMPOSITE_OUTPUT_COLUMNS",
+    "LOCALITY_FLOOR",
     "OPTIONAL_FIELDS_KEY",
     "BundlePool",
     "CompositeAdapter",
@@ -85,6 +96,9 @@ __all__ = [
     "CompositeNameEmail",
     "CompositePerson",
     "CompositeProvider",
+    "Locality",
+    "build_locality",
+    "city_key",
     "composite_address",
     "composite_capability",
     "composite_city_state_zip",
@@ -94,5 +108,9 @@ __all__ = [
     "composite_provider",
     "composite_wiring_consistent",
     "frame_members",
+    "kept_roles",
     "load_locality_table",
+    "locality",
+    "state_aliases",
+    "state_code",
 ]
