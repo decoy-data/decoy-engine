@@ -226,11 +226,21 @@ approved_growth = [
 [[sentry]]
 id = "pandas-imports"
 baseline = "tests/sentry/baselines/pandas-imports.json"
+approved_growth = [
+  { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+]
 
 [[sentry]]
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
 approved_growth = [
+  { key = "decoy_engine/internal/pandas_compat.py::_convert::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/internal/pandas_compat.py::_first_failing_column::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/internal/pandas_compat.py::arrow_to_series::via:decoy_engine.internal.arrow_meta_prep.signed_dictionary_indices", decision = "owner 2026-11-24 standing: re-home after the E0 move of the dictionary-index recast to arrow_meta_prep; same site" },
+  { key = "decoy_engine/generation/_numeric_typing.py::generated_table_to_pandas::via:decoy_engine.internal.exact_values._read.table_to_pandas_exact", decision = "owner 2026-11-24 standing: re-home after the E0 move of the exact read to exact_values._read; same site" },
+  { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.arrow_to_frame", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::table_to_pandas_exact::via:decoy_engine.internal.pandas_compat.table_to_pandas_exact_ints", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 caller of an existing baselined inference site on the legacy pandas output path; retired by the 1.x pandas-removal rows" },
   { key = "decoy_engine/execution/_chunked_fk_dtype.py::reject_mismatched_chunked_fk_declared_dtype::via:decoy_engine.contracts.declared_dtype.declared_arrow_type", decision = "owner 2026-11-25 standing tech-growth rule: GEO-KEEP-G2 caller of an existing baselined inference site, retired by the 1.x no-inference rows" },
   { key = "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_hash_dtype_is_safe::via:decoy_engine.contracts.declared_dtype.declared_arrow_type", decision = "owner 2026-11-25 standing tech-growth rule: GEO-KEEP-G2 caller of an existing baselined inference site, retired by the 1.x no-inference rows" },
   { key = "decoy_engine/execution/_chunked_fk_edge_checks.py::_remap_pair_undeclared::via:decoy_engine.contracts.declared_dtype.declared_arrow_type", decision = "owner 2026-11-25 standing tech-growth rule: GEO-KEEP-G2 caller of an existing baselined inference site, retired by the 1.x no-inference rows" },
@@ -489,6 +499,7 @@ approved_growth = [
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
   { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
   { key = "CodedRefusal", decision = "owner 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
+  { key = "table_to_pandas_exact", decision = "owner 2026-12-22 EXACT-READ-SIGNOFF-R19 approved one new public name, table_to_pandas_exact, the experimental exact Arrow-to-pandas read" },
 ]
 
 [[sentry]]
@@ -509,6 +520,9 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [[sentry]]
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
+approved_growth = [
+  { key = "text_mask|c_struct|null|full", decision = "owner 2026-11-25 standing tech-growth rule, retired by the planned TYPE-ROUNDTRIP-DRIFT item: EXACT-READ E0, a nullable struct with an integer field now reads exactly, so text_mask refuses it with fpe_unencryptable_domain, the same as the non-null cell" },
+]
 
 [[sentry]]
 id = "closed-sources"
