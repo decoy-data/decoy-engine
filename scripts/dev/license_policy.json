@@ -43,6 +43,17 @@
       "evidence": "The wheel's METADATA has no License, License-Expression or license classifier; its License-File (google_crc32c-1.8.0.dist-info/licenses/LICENSE) is the Apache License, Version 2.0 text."
     }
   },
+  "bundled_data": [
+    {
+      "path": "src/decoy_engine/reference_tables/data/us_zip5_city_state.parquet",
+      "title": "GeoNames postal codes, US",
+      "source_url": "https://download.geonames.org/export/zip/US.zip",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "Contains data from GeoNames, https://www.geonames.org/",
+      "changes": "filtered to 50 states and DC, reduced to four locality columns plus a generated id, sorted, converted to Parquet"
+    }
+  ],
   "extras": {
     "runtime": ["cloud", "gcs", "geo", "hashicorp-vault", "mimesis", "ner", "sftp", "vault"],
     "tooling": ["dev", "docs", "layers", "lint", "mutation", "perf", "xdist"]

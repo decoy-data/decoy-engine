@@ -72,7 +72,6 @@ _OWN_FIELD_DISTS: Final = frozenset({"numpy", "pandas", "pyarrow", "faker"})
 _DATA_PACKAGES: Final = (
     ("decoy_engine.codesets", "*.parquet"),
     ("decoy_engine.reference_tables.data", "*.parquet"),
-    ("decoy_engine.generation.composite.data", "us_localities.csv"),
 )
 
 _VERSION_RE = re.compile(_VERSION_PATTERN)

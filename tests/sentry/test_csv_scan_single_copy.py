@@ -3,7 +3,7 @@ AT-E12 (below): the strict-policy parser-error pass-through has a closed set of 
 
 `decoy_engine.profile._csv_reader` is the only caller of `csv.reader` / `csv.DictReader`.
 A second caller would be a second copy of the headerless scan, or a CSV read that skips the
-dialect and the fail-closed rules. One other module reads bundled data, not user files.
+dialect and the fail-closed rules.
 """
 
 from __future__ import annotations
@@ -16,8 +16,6 @@ from decoy_engine.fileaccess._errors import guarded_iter, guarded_with_parser_er
 
 SRC = Path(__file__).parents[2] / "src" / "decoy_engine"
 READER = "profile/_csv_reader.py"
-# A DictReader over bundled reference data, never a user's source file.
-BUNDLED_DATA_READER = "generation/composite/_city_state_zip.py"
 _CALLS = {"reader", "DictReader"}
 
 
@@ -50,7 +48,7 @@ def test_csv_reader_only_in_csv_reader_module() -> None:
     offenders = {}
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
-        if rel in {READER, BUNDLED_DATA_READER}:
+        if rel == READER:
             continue
         lines = csv_reader_calls(path.read_text(encoding="utf-8"))
         if lines:
@@ -58,9 +56,8 @@ def test_csv_reader_only_in_csv_reader_module() -> None:
     assert not offenders, f"csv parser used outside {READER}: {offenders}"
 
 
-def test_the_sentry_sees_the_reader_and_the_named_one_off() -> None:
+def test_the_sentry_sees_the_reader() -> None:
     assert csv_reader_calls((SRC / READER).read_text(encoding="utf-8"))
-    assert csv_reader_calls((SRC / BUNDLED_DATA_READER).read_text(encoding="utf-8"))
 
 
 def test_the_walk_sees_a_seeded_bypass() -> None:

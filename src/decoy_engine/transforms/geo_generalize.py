@@ -288,11 +288,7 @@ def _build_state_map() -> dict[str, str]:
             message="reference table 'us_zip5_city_state' could not be loaded.",
         )
 
-    state_map: dict[str, str] = {}
-    for i in range(tbl.row_count):
-        row = tbl.row(i)
-        state_map[str(row.get("zip", ""))] = str(row.get("state", ""))
-    return state_map
+    return dict(zip(map(str, tbl.column("zip")), map(str, tbl.column("state")), strict=True))
 
 
 # ── Core cascade function ─────────────────────────────────────────────────────

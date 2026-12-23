@@ -109,6 +109,37 @@ def float_exact(value: int) -> bool:
         return False
 
 
+def is_integer_cell(value: object) -> bool:
+    """True for a Python or NumPy integer that is not a bool (the one integer classifier).
+
+    NumPy makes `timedelta64` a subclass of `signedinteger`; only the integer kinds count.
+    """
+    if isinstance(value, np.integer):
+        return value.dtype.kind in "iu"
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def labels_keep_integers(results: Sequence[Any], labels: Sequence[Any]) -> bool:
+    """True when every integer in `results` equals the label at its own position, exactly.
+
+    `labels` are the categories pandas built from `results` (one label per result, same order).
+    A float label keeps an integer only when both are the same number; float and int are compared
+    as Python numbers, never through a float conversion of the integer. A non-integer result is
+    not this check's concern.
+    """
+    if len(results) != len(labels):
+        return False
+    for result, label in zip(results, labels, strict=True):
+        if not is_integer_cell(result):
+            continue
+        if isinstance(label, (float, np.floating)):
+            if float(label) != int(result):
+                return False
+        elif not is_integer_cell(label) or int(label) != int(result):
+            return False
+    return True
+
+
 def inexact_object_cells(values: Sequence[object] | np.ndarray) -> bool:
     """True when `values` (original cells) hold numbers no single Arrow type keeps exactly.
 
@@ -119,11 +150,7 @@ def inexact_object_cells(values: Sequence[object] | np.ndarray) -> bool:
     if kind not in {"integer", "mixed-integer-float"}:
         return False
     cells = object_cells(values)
-    ints = [
-        int(v)
-        for v in cells[~missing_mask(cells)]
-        if isinstance(v, (int, np.integer)) and not isinstance(v, bool)
-    ]
+    ints = [int(v) for v in cells[~missing_mask(cells)] if is_integer_cell(v)]
     if not ints:
         return False
     if kind == "mixed-integer-float":

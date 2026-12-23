@@ -136,13 +136,14 @@ def baseline(args: argparse.Namespace) -> int:
 def run(args: argparse.Namespace) -> int:
     import pyarrow as pa
 
+    from decoy_engine import RunTuning
     from decoy_engine.execution import run_pipeline
 
     sources = build_sources(args.variant, args.rows)
     config = build_config(args.source_dir)
     extra: dict[str, Any] = {"native_threads": args.threads}
     if args.split == "off":
-        extra["multi_table_dispatch_enabled"] = False
+        extra["tuning"] = RunTuning(multi_table_dispatch=False)
     started = time.perf_counter()
     result = run_pipeline(config, sources=sources, engine_version=ENGINE_VERSION, **extra)
     wall_s = time.perf_counter() - started

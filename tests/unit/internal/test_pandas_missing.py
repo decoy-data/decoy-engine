@@ -47,3 +47,10 @@ def test_derived_alias_is_the_same_predicate() -> None:
     from decoy_engine.transforms.derived import _is_null
 
     assert _is_null is is_null_cell
+
+
+def test_formula_alias_is_the_same_predicate() -> None:
+    from decoy_engine.transforms import formula
+
+    assert formula.is_null_cell is is_null_cell
+    assert not hasattr(formula, "_missing")
