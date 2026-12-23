@@ -1,6 +1,6 @@
 """Review round 1 on the fold change: each case here failed before it was fixed.
 
-H1 the date format comes from the first value pandas would use, M1 a column listed twice,
+H1 a blank or off-layout date is a finding whatever the chunking, M1 a column listed twice,
 M2 a source that need not pair, M3 a missing parent column, M4 the key-state estimate against
 real memory, M5 a whole-table validator fed batches, M6 a validator that checked nothing.
 """
@@ -11,15 +11,12 @@ import dataclasses
 import tracemalloc
 from typing import Any
 
-import numpy as np
 import pyarrow as pa
 import pytest
-from pandas._libs import tslib
 
 from decoy_engine import reasons
 from decoy_engine.errors import ValidatorStateError
 from decoy_engine.validators import ValidationSession, validate
-from decoy_engine.validators._dates import is_blank as _is_blank
 from decoy_engine.validators._fk_validators import key_bytes
 from decoy_engine.validators._registry import _REGISTRY
 from tests.unit.validators._fold_cases import build_cases, build_extra_cases
@@ -28,19 +25,8 @@ from tests.unit.validators.test_session_invariance import feed
 # --- H1 ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.filterwarnings("ignore")
-@pytest.mark.parametrize(
-    "value",
-    ["", "NaT", "nat", "NAT", "nan", "NaN", "NAN", "None", " ", "null", "N/A", "2024-01-05", None],
-)
-def test_the_blank_rule_is_the_one_pandas_uses_to_pick_the_format_value(value: Any) -> None:
-    probe = np.array([value, "2024-01-05"], dtype=object)
-    pandas_skips_it = tslib.first_non_null(probe) == 1
-    assert _is_blank(value) == pandas_skips_it
-
-
 @pytest.mark.parametrize("chunk", [1, 2, None])
-def test_a_leading_blank_does_not_fix_the_format_of_the_column(chunk: int | None) -> None:
+def test_a_blank_and_a_layout_miss_are_findings_at_any_chunking(chunk: int | None) -> None:
     case = build_extra_cases()["parent_window_leading_blank"]
     whole = validate(case.outputs, case.config)
     chunked = feed(case, chunk, ["parent", "child"], interleave=False)
@@ -48,13 +34,6 @@ def test_a_leading_blank_does_not_fix_the_format_of_the_column(chunk: int | None
     assert dataclasses.replace(chunked, elapsed_ms=0.0) == dataclasses.replace(
         whole, elapsed_ms=0.0
     )
-
-
-def test_a_first_span_of_only_blanks_leaves_the_format_unset() -> None:
-    case = build_extra_cases()["parent_window_leading_blank"]
-    # The blank row alone is span one; the format must come from "2024-01-05" in span two.
-    got = feed(case, 1, ["parent", "child"], interleave=False)
-    assert got.findings[0].failing_row_indices == (0, 2)
 
 
 # --- M1 ---------------------------------------------------------------------------------------

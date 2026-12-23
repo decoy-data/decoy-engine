@@ -2766,7 +2766,14 @@ Built-in validators (11):
 - `parent_window_respected`: every child date falls within its parent's
   declared window (inclusive bounds; pairs with the `windowed_date` generate
   strategy). Reads the matching `relationships:` edge the same way `fk_intact`
-  does.
+  does. The engine never guesses a date type: native dates and timestamps need
+  nothing, text needs a layout and numbers need a unit. Declare them per field
+  in `params`: `window_start_format`, `window_end_format` and `child_format`
+  (a strptime layout such as `%Y-%m-%d`), or `window_start_unit`,
+  `window_end_unit` and `child_unit` (one of `day`, `s`, `ms`, `us`, `ns`). A
+  text or numeric field with no declaration is refused with
+  `validator_date_binding_undeclared`; a text cell that misses its layout is a
+  finding.
 - `reconciliation_holds`: a parent aggregate cell reconciles with its child
   rows under an absolute `params.tolerance` (default `1e-6`; pairs with the
   `derived_aggregate` strategy). `params.op` is `sum` (default) or `count`.

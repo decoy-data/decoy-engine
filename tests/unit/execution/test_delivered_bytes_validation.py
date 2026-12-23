@@ -277,7 +277,7 @@ def test_a_non_string_relationship_param_is_refused_value_free(name: str, param:
 
 def test_a_reconciliation_finding_and_its_quarantine_reason_hold_no_amount() -> None:
     from decoy_engine.quarantine import _normalize_worklist
-    from decoy_engine.validators._relationship_checks import validate_reconciliation_holds
+    from decoy_engine.validators._reconciliation_checks import validate_reconciliation_holds
 
     planted = 987654.25
     config_ = {
