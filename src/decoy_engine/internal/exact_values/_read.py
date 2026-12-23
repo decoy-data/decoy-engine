@@ -17,7 +17,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._execution_error import source_column_fallback
-from decoy_engine._pandas_meta import MalformedMeta, checked_meta, parse_source_meta
+from decoy_engine._pandas_meta import MalformedMeta, effective_meta, parse_source_meta
 from decoy_engine.safe_output import read_projection
 
 if TYPE_CHECKING:
@@ -28,10 +28,10 @@ def _checked_blob(
     schema: pa.Schema, refuse: Callable[[str | None], NoReturn]
 ) -> tuple[pa.Schema, dict[str, Any]]:
     """The projected schema and kept footer of `schema`, or a coded refusal when it cannot be
-    checked. The footer comes from `checked_meta`, the accessor index discovery and pricing use,
-    so an undecodable footer raises its fixed error there and a footer conversion would drop is
-    refused here."""
-    meta = checked_meta(schema)
+    checked. The footer comes from `effective_meta`: an undecodable or unusable footer both come
+    back with no blob, so the caller's `refuse` policy applies to each, and a footer conversion
+    would drop is refused here."""
+    meta = effective_meta(schema)
     if meta.blob is None or isinstance(parse_source_meta(meta.schema), MalformedMeta):
         refuse(None)
     return meta.schema, meta.blob
