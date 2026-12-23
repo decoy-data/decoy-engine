@@ -850,6 +850,10 @@
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
   },
+  "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::via:decoy_engine.generation.pool._own_value.keyed_slots": {
+   "reason": "NO-OWN-VALUE-S2 caller of an existing baselined inference site; retired by the 1.x pandas-removal rows",
+   "max": 1
+  },
   "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::via:decoy_engine.generation.pool._sampler.derive_pool_indices": {
    "reason": "existing caller of a function that infers a type, traced at 1.x row 0; removing the call or the callee deletes it, never add",
    "max": 1
