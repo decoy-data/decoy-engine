@@ -346,14 +346,15 @@ def test_at_n18_the_native_chunked_string_choice_delivers_no_own_cell() -> None:
 
 @NEEDS_COMPANION
 @pytest.mark.parametrize("scope", ZIP_SCOPES)
-def test_at_n18_the_native_chunked_zip_pool_over_integer_sources_delivers_no_own_cell(
+def test_at_n18_the_native_chunked_zip_pool_over_string_sources_delivers_no_own_cell(
     scope: int, tmp_path: Path
 ) -> None:
+    # The native route declines an integer ZIP source (faker_conversion_schema_not_guaranteed), so
+    # its ZIP cell is the string spelling; the integer delivery conversion is the full-frame cell.
     (tmp_path / "learn").mkdir()
     pool = _zip_pool(scope, tmp_path)
-    ints = [int(z) for z in pool]
-    cells: list[int | None] = [None if j % 5 == 2 else ints[j % len(ints)] for j in range(30)]
-    out = _native(_zip_column(scope), pa.table({COLUMN: pa.array(cells, pa.int64())}))
+    cells: list[str | None] = [None if j % 5 == 2 else pool[j % len(pool)] for j in range(30)]
+    out = _native(_zip_column(scope), pa.table({COLUMN: pa.array(cells, pa.string())}))
     delivered = out.column(COLUMN).to_pylist()
     assert [d is None for d in delivered] == [c is None for c in cells]
-    assert _own_rows(pd.Series(cells, dtype="Int64"), delivered) == 0
+    assert _own_rows(pd.Series(cells, dtype=object), delivered) == 0
