@@ -17,7 +17,12 @@ from decoy_engine.execution import ExecutionError
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._runner import WorkNode
 from decoy_engine.execution._strategies._composite import CompositeHandler
-from decoy_engine.generation.composite import locality
+from decoy_engine.generation.composite import (
+    CompositeAddress,
+    CompositeCityStateZip,
+    frame_members,
+    locality,
+)
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.column_access import column_access
@@ -279,11 +284,22 @@ def test_a_member_the_bundle_does_not_write_is_refused_and_never_reaches_output(
         ("composite_address", "city", "state"),
     ],
 )
-def test_an_undeclared_source_role_never_changes_the_draw(
-    provider: str, declared: str, undeclared: str
+def test_an_undeclared_output_is_read_as_a_source_but_never_keys_the_frame(
+    monkeypatch: pytest.MonkeyPatch, provider: str, declared: str, undeclared: str
 ) -> None:
-    """Masking is deterministic in the declared members only: put the value just emitted for an
-    undeclared role into that role's source and the same row draws the same output."""
+    """The handler hands the generator a typed source for every output column, so an output
+    outside the declared group is read and excluded. The frame, and so every grouped pick, keys on
+    the declared members only. A frame that lacks an output column is refused before any draw."""
+    cls = {"composite_city_state_zip": CompositeCityStateZip, "composite_address": CompositeAddress}
+    seen: dict[str, Any] = {"calls": 0}
+    real = cls[provider].generate_bundle
+
+    def spy(self: Any, spec: Any, count: int, **kw: Any) -> Any:
+        seen["calls"] += 1
+        seen["frames"], seen["sources"] = kw["frames"], kw["member_sources"]
+        return real(self, spec, count, **kw)
+
+    monkeypatch.setattr(cls[provider], "generate_bundle", spy)
     cols = {"city": "Houston", "state": "TX", "zip": "77001", "street_address": "1 Main St"}
     data = pd.DataFrame(
         {
@@ -292,7 +308,13 @@ def test_an_undeclared_source_role_never_changes_the_draw(
             if provider == "composite_address" or c != "street_address"
         }
     )
-    first = _declared_run(provider, (declared,), data)
-    emitted = first.iloc[0][undeclared]
-    second = _declared_run(provider, (declared,), data.assign(**{undeclared: [emitted]}))
-    assert second.iloc[0].to_dict() == first.iloc[0].to_dict()
+    _declared_run(provider, (declared,), data)
+    assert seen["frames"] == frame_members([data[declared]])
+    assert set(seen["sources"]) == set(cls[provider].output_columns)
+    assert seen["sources"][undeclared].tolist() == data[undeclared].tolist()
+
+    seen["calls"] = 0
+    with pytest.raises(ExecutionError) as exc:
+        _declared_run(provider, (declared,), data.drop(columns=[undeclared]))
+    assert exc.value.code == "composite_output_column_missing"
+    assert seen["calls"] == 0
