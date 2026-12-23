@@ -45,7 +45,9 @@ approved_growth = [
   { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
-  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::keyed_slots::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed._draw::mask_key", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the pooled reuse and set-mode index draw handed to keyed_slots; sample_keyed already wipes mask_key" },
+  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw._draw::seed", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the computed index draw handed to keyed_slots; computed_mask_draw already wipes seed" },
+  { key = "decoy_engine/execution/native/draw/_faker_array.py::sample_faker_array._draw::mask_key", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the native kernel index draw handed to keyed_slots; sample_faker_array already wipes mask_key" },
   { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
   { key = "decoy_engine/signed_evidence/_trust.py::TrustPolicy.lookup::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read in pre-existing main code (F33 signed-evidence verifier, not S2) that the census missed" },
   { key = "decoy_engine/validation/post/_checks/_cardinality.py::mode_verdict::source_keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: S2 cardinality check takes source keys" },
@@ -226,6 +228,10 @@ approved_growth = [
 [[sentry]]
 id = "pandas-imports"
 baseline = "tests/sentry/baselines/pandas-imports.json"
+approved_growth = [
+  { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+]
 
 [[sentry]]
 id = "runtime-inference"
@@ -463,6 +469,7 @@ approved_growth = [
   { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
   { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
   { key = "CodedRefusal", decision = "owner 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
+  { key = "table_to_pandas_exact", decision = "owner 2026-12-22 EXACT-READ-SIGNOFF-R19 approved one new public name, table_to_pandas_exact, the experimental exact Arrow-to-pandas read" },
 ]
 
 [[sentry]]
@@ -483,6 +490,9 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 [[sentry]]
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
+approved_growth = [
+  { key = "text_mask|c_struct|null|full", decision = "owner 2026-11-25 standing tech-growth rule, retired by the planned TYPE-ROUNDTRIP-DRIFT item: EXACT-READ E0, a nullable struct with an integer field now reads exactly, so text_mask refuses it with fpe_unencryptable_domain, the same as the non-null cell" },
+]
 
 [[sentry]]
 id = "closed-sources"
