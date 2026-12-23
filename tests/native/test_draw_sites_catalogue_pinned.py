@@ -93,7 +93,9 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned for MASK-VALUE-KEYED S3: gen.pool_deterministic mirrors the city/state/ZIP composite's keyed
 # derive_index selection (mirror call site and notes); metadata only.
 # Re-pinned: MVK S6 corrects value-key metadata for categorical, faker, code_set and formula.
-_CATALOGUE_DIGEST = "6c95fe39ac732f0bbfb0df3bb14660b89e13194fadae9b3b8a02927c468c8657"
+# Re-pinned for NO-OWN-VALUE S2-bind-native: mask.faker and mask.faker_computed_value gain the native caller
+# mirrors and name the own-value redraw (metadata only).
+_CATALOGUE_DIGEST = "6e468aabd3f60c5be046abe833acac1a96595415e1fa4b53cfddc6eb1fa7bc2e"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -178,7 +180,7 @@ _ENTRY_DIGESTS = [
     "931a64ec2c34e8a8fba15a40515bfd857eee935fd30dc23c5cc2f2db6c1c7694",  # gen.categorical_unique
     "60d3a8236357b837990a978b3b84fa9681dfca409cf1896d13a3cc9e30d6079e",  # gen.reference_unique
     "81257af1bd65184ee366d01bd5f28e89bb58d7c09ab47e0c0543776a945453ba",  # gen.unique_pair
-    "77937b23230bc78f09eaa9291cb171ab954451a78d4c7c87a86a5af5b109006f",  # mask.faker
+    "4afa18f4a02f5b212c7ef922bb867697d5cbee3ae97ce6e6b777d0d2642c303f",  # mask.faker
     "4ce1e1128d0aba6dfdb1d4d2b6f2082638e3ecdebcd6cb6cfd26670fb8cf4e07",  # gen.pool_build_faker
     "aa602773b489504a72d63b9d19670fd513f9ccd658a6c2ea6e9756e1278557ae",  # gen.pool_build_faker_keyed
     "e5e15c7f6cf521636920a2d6c4141e63ff8a49bb8256385c4a5230c577376146",  # gen.identifier_deterministic
@@ -191,7 +193,7 @@ _ENTRY_DIGESTS = [
     "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution
     "853a020843acba06217afc3f99579ab0118fe54ca0b08b5316744425376a95c2",  # gen.lookup
-    "e22123ff56b511b53a0e5530d1e487da9290dd98b9c41effa6130e41a5da9060",  # mask.faker_computed_value
+    "ee99477cefc32818a450ec1199ce6b7c7533659a8a2e64e3bb853771818660ec",  # mask.faker_computed_value
     "517dcf8a4f9afb03a8dbc3897674594fa2537821a807d8d31a03669fb0783513",  # mask.faker_computed_position
     "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position

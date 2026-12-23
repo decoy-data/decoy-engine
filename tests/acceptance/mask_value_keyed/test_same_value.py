@@ -119,6 +119,12 @@ def test_at3_typed_source_delivers(
         out = attempt_case(case, "whole", tmp_path, keys=keys, key_type=arrow)
         assert refusal_code(out) == "null_bearing_int_unsupported"
         return
+    if case.id == "S-" and kind == "bool":
+        # Two bool keys against a two-value pool at scale 0.5: the fixed draws land on two pool
+        # values and the target is one, so the scale rule refuses (a one-value pool cannot serve).
+        out = attempt_case(case, "whole", tmp_path / "d", keys=keys, key_type=arrow)
+        assert refusal_code(out) == "uniqueness_impossible"
+        return
     delivered = run_case(case, "whole", tmp_path / "d", keys=keys, key_type=arrow)
     run_case(case, "whole", tmp_path / "pv", keys=keys, key_type=arrow, post_validation=True)
     expect(request, "AT-3-typed", f"{case.id}-{kind}")

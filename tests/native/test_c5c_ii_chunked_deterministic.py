@@ -31,6 +31,7 @@ from tests.native._b8_support import (
     assert_same_as_oracle,
     identical,
     run_one,
+    run_producer,
     with_force,
 )
 from tests.native._c5c_i_support import SIGNED, UNSIGNED, int_table, type_id, typed_array
@@ -72,20 +73,7 @@ def poisoned_chunked_oracle() -> Iterator[None]:
 
 def run_trusted(config: dict[str, Any], source: pa.Table, size: int) -> Run:
     """Run `run_mask_chunked` over a trusted resident-slice producer (the C5c-ii admit path)."""
-    sink: list[Any] = []
-    ev: list[Any] = []
-    out = list(
-        run_mask_chunked(
-            config,
-            fixed_schema_chunks_from_resident(source, size),
-            table=TABLE,
-            engine_version=ENGINE_VERSION,
-            key_provider=key_provider(),
-            chunk_result_sink=sink,
-            route_evidence_sink=ev,
-        )
-    )
-    return Run(out, sink, ev, frozenset())
+    return run_producer(config, fixed_schema_chunks_from_resident(source, size))
 
 
 def forced_oracle(cols: list[dict[str, Any]], source: pa.Table, size: int) -> Run:

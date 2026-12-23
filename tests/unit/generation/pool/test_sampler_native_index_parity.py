@@ -30,7 +30,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from decoy_engine.determinism import DeterminismError, derive_index
+from decoy_engine.determinism import derive_index
 from decoy_engine.execution.native._crypto_ext import CryptoExtensionUnavailableError
 from decoy_engine.execution.native._index_ext import (
     load_compiled_index_kernel,
@@ -303,7 +303,8 @@ def test_legacy_oracle_scalar(label: str, source: pd.Series, seed: bytes) -> Non
     _assert_series_identical(got, expected)
 
 
-@pytest.mark.parametrize("pool_size", [1, 2, 5, 11, 97])
+# A one-value pool has no alternative to a source value: the keyed draw refuses it (S2-bind-pool).
+@pytest.mark.parametrize("pool_size", [2, 5, 11, 97])
 def test_legacy_oracle_scalar_varied_pool_size(pool_size: int) -> None:
     pool = _value_pool([f"pv{i}" for i in range(pool_size)])
     source = pd.Series(["alice", "bob", "carol", "alice", None, "eve"], dtype=object)
@@ -448,11 +449,11 @@ def test_error_parity_bundle_source_length_mismatch() -> None:
     assert exc.value.code == "source_length_mismatch"
 
 
-def test_error_parity_pool_size_zero() -> None:
-    """A degenerate empty pool still raises the derive-layer code, unchanged."""
+def test_an_empty_pool_is_refused_before_any_index_is_drawn() -> None:
+    """An empty pool offers no alternative to a source value (S2-bind-pool): coded, before a draw."""
     pool = _value_pool([])
     source = pd.Series(["a"], dtype=object)
-    with pytest.raises(DeterminismError) as exc:
+    with pytest.raises(GenerationError) as exc:
         PoolSampler().sample(
             pool,
             1,
@@ -462,7 +463,7 @@ def test_error_parity_pool_size_zero() -> None:
             namespace=_NS,
             deterministic=True,
         )
-    assert exc.value.code == "pool_size_invalid"
+    assert exc.value.code == "own_value_no_alternative"
 
 
 # ---------------------------------------------------------------------------

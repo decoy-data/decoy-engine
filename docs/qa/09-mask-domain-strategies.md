@@ -26,6 +26,12 @@ customer corpora), the coherent composites (`composite_name_email`,
   equals input. `chapter_preserve` keeps the replacement in the same chapter and fails
   closed where it cannot. Licensed sets (`cpt`, `apr_drg`) are refused unless the
   customer supplies the file.
+- **faker (no own value)**: a masking `faker` pick never equals the row's own source value, for
+  pooled providers, `random_choice`, `random_int_range` and nested children. A set with fewer than
+  two distinct values is refused with `runtime.own_value_no_alternative`. A two-value set that holds
+  the source value is refused with `runtime.own_value_forced_swap`. A small set where the key
+  comparison and the leak checks disagree is refused with `runtime.own_value_comparison_unproven`.
+  Whole-frame and pandas errors name the table and column. Native errors do not.
 - **Composites**: columns linked with `coherent_with` are replaced together, so the
   email matches the name and the ZIP matches the city and state.
 - **Identifier providers**: outputs are valid for their format (check digits included).
@@ -54,6 +60,7 @@ customer corpora), the coherent composites (`composite_name_email`,
 | DOM-12 | `composite_name_email` across first name, last name and email. | The email's local part reflects the masked name on the same row. |
 | DOM-13 | Mask with `synthetic_ssn`, `synthetic_npi`, `synthetic_ein` providers. | Every output passes the format's validator. None equals its source. |
 | DOM-14 | `group_key` with `group_by: household_id`; `grouped_series` with `cumcount`. | Same household, same key; different households, different keys. `cumcount` restarts at each group and follows `order_by`. |
+| DOM-15 | Mask a `faker` column with `random_choice` over three elements, on source values that include all three. Repeat with a `provider_config` of one element, then with two elements where the source holds one of them. | No output equals its source value. The one-element set is refused with `runtime.own_value_no_alternative` and the two-element set with `runtime.own_value_forced_swap`, both before any output. |
 
 ## Open points
 
