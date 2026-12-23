@@ -4,7 +4,8 @@
  "entries": {
   "decoy_engine/contracts/declared_dtype.py::declared_arrow_type::dynamic-call": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
-   "max": 1
+   "max": 1,
+   "moved_from": "decoy_engine/execution/_chunked_fk_dtype_safety.py::declared_fk_arrow_type::dynamic-call"
   },
   "decoy_engine/contracts/snapshot_columns.py::_wall_clock::to_datetime:no-format": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
