@@ -658,7 +658,7 @@ def test_c_4_c_5_pricing_leaves_the_decision_and_the_output_alone(
 
 
 @RUN
-def test_an_unselected_nullable_arrow_payload_is_not_charged_a_copy(
+def test_a_nullable_arrow_payload_is_charged_its_exact_reread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import pandas as pd
@@ -674,10 +674,10 @@ def test_an_unselected_nullable_arrow_payload_is_not_charged_a_copy(
     )
     data = {"p": pa.table({"id": pa.array([1, 2], pa.int64())}), "c1": child}
     cfg, _lazy = sr.build(tmp_path, data, [("p", ("id",), "c1", ("pid",))])
-    # The converter copies only the key, as an exact integer (values plus a mask). The payload
-    # is not selected, so its `int64[pyarrow]` buffers are kept even with a null in them. Caller
-    # tables add no input bytes, so the key's copy is the whole bound.
-    ceiling = 4 * 9
+    # E8 rereads every null-bearing integer as an exact nullable integer (values plus a mask), so
+    # the payload is copied like the key. Caller tables add no input bytes, so the two copies are
+    # the whole bound.
+    ceiling = 2 * 4 * 9
     _ceiling(monkeypatch, ceiling)
     _result, run = _go(monkeypatch, cfg, data)
     assert run.sequential_calls == 1

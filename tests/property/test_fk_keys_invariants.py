@@ -715,22 +715,25 @@ def test_to_pandas_fk_safe_preserves_int64_fk_column_exactly(values) -> None:
             assert int(produced) == original
 
 
-def test_to_pandas_fk_safe_leaves_non_fk_columns_unprotected() -> None:
-    """`fk_columns` is a targeted allowlist, not a blanket policy (module
-    docstring: 'a targeted fix for FK referential-integrity data, not a
-    blanket dtype policy change for every integer column the engine
-    masks'): a column NOT named in `fk_columns` keeps pyarrow's ordinary
-    `to_pandas()` default (a null-bearing int64 column widens to float64),
-    even though it sits right next to a protected column that does not."""
+def test_to_pandas_fk_safe_reads_null_bearing_ints_exact_and_leaves_the_rest_alone() -> None:
+    """`fk_columns` names the FK columns, and EXACT-PRODUCED-INTS E8 adds every null-bearing
+    integer field to the exact read (plain `to_pandas()` would widen it to float64 and round it
+    past 2**53). A null-free integer that is not named keeps the pyarrow default, and a
+    non-integer column is untouched."""
     table = pa.table(
         {
             "fk_col": pa.array([1, None, 2**60], type=pa.int64()),
-            "plain_col": pa.array([1, None, 2**60], type=pa.int64()),
+            "plain_null_col": pa.array([1, None, 2**60 + 1], type=pa.int64()),
+            "plain_full_col": pa.array([1, 2, 2**60], type=pa.int64()),
+            "text_col": pa.array(["a", None, "c"], type=pa.string()),
         }
     )
     out = to_pandas_fk_safe(table, {"fk_col"})
     assert str(out["fk_col"].dtype) == "Int64"
-    assert str(out["plain_col"].dtype) == "float64"
+    assert str(out["plain_null_col"].dtype) == "Int64"
+    assert int(out["plain_null_col"].iloc[2]) == 2**60 + 1
+    assert str(out["plain_full_col"].dtype) == "int64"
+    assert out["text_col"].dtype == object
 
 
 # --------------------------------------------------------------------------
