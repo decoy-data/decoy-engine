@@ -881,3 +881,45 @@ class TestIsolationReentryGuard:
         assert result.isolated is True
         assert captured["env"] is not None
         assert captured["env"].get(_REENTRY_ENV) == "1"
+
+
+# --------------------------------------------------------------------------
+# PRE-FREEZE E2c-2: a keyword `run_pipeline` does not accept (a retired one) is a caller error.
+# --------------------------------------------------------------------------
+
+_RETIRED_SWITCHES = (
+    ("chunked_dispatcher_enabled", True),
+    ("multi_table_dispatch_enabled", True),
+    ("unified_slice_enabled", True),
+    ("use_byte_estimate_routing", True),
+    ("use_probe_routing", True),
+    ("resident_fallback", False),
+)
+
+
+@pytest.mark.parametrize("isolate", [True, False], ids=["isolate", "in-process"])
+@pytest.mark.parametrize(("keyword", "former_default"), _RETIRED_SWITCHES)
+def test_a_retired_keyword_is_a_type_error_before_any_worker_starts(
+    monkeypatch, tmp_path, keyword, former_default, isolate
+):
+    import decoy_engine.execution._isolated_run as iso
+
+    def _no_spawn(*_args, **_kwargs):
+        raise AssertionError("a worker was started for a call that cannot be valid")
+
+    def _no_run(*_args, **_kwargs):
+        raise AssertionError("the pipeline ran for a call that cannot be valid")
+
+    # `run_pipeline` itself stays real: its signature is what the keywords are checked against.
+    monkeypatch.setattr(iso.subprocess, "Popen", _no_spawn)
+    monkeypatch.setattr(iso, "_spawn_and_classify", _no_spawn)
+    monkeypatch.setattr(iso, "_run_in_process", _no_run)
+    with pytest.raises(TypeError, match=keyword):
+        run_pipeline_isolated(
+            {"tables": []},
+            None,
+            engine_version=_ENGINE_VERSION,
+            isolate=isolate,
+            staging_dir=None,
+            **{keyword: former_default},
+        )

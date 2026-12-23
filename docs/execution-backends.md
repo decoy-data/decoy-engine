@@ -478,7 +478,7 @@ error, so `run_pipeline` never sees row errors to quarantine on that route
 
 Sprint B1b (OOM-avoidance routing redesign, docs/plans/2026-07-10-oom-avoidance-routing-redesign.md
  §13): `decide_execution_route`'s
-`use_byte_estimate_routing` flag (TB-5 default ON) wires the B1a byte-level
+`use_byte_estimate_routing` flag (TB-5 default ON; `RunTuning.byte_estimate_routing` on `run_pipeline`) wires the B1a byte-level
 estimator (`_mem_estimate.fits`) into the "auto" full_frame-admission
 decision, additively -- see the flag's entry under `decide_execution_route`
 below for the exact scope and rule. Forced OFF (the rollback path), `_pipeline_routing.py`'s
@@ -517,7 +517,7 @@ estimate of out_of_core/sequential peak (unmeasured placeholders, §13);
 `out_of_core_threshold_rows` is not consulted in this mode. Out of scope,
 the flag has NO effect, even when `full_frame_fits_estimate` is set.
 
-Sprint B2 (§3.3/§11/§13): `use_probe_routing` (TB-5 default `True`,
+Sprint B2 (§3.3/§11/§13): `use_probe_routing` (`RunTuning.probe_routing` on `run_pipeline`; TB-5 default `True`,
 additive, composes with `use_byte_estimate_routing` -- it has NO effect
 unless that flag is also `True`) is the fast-path RECOVERY for a job the
 conservative

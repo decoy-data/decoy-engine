@@ -60,6 +60,7 @@ even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
 from __future__ import annotations
 
 import functools
+import inspect
 import json
 import logging
 import os
@@ -219,9 +220,13 @@ def run_pipeline_isolated(
             known kind, or `config`/`run_pipeline_kwargs` is not
             JSON-serializable. Always raised BEFORE any subprocess is
             spawned.
-        TypeError: `request` is not a `PublicationRequest`, or its vault writer is not a
+        TypeError: a forwarded keyword `run_pipeline` does not accept (raised first, naming it), or
+            `request` is not a `PublicationRequest`, or its vault writer is not a
             `VaultWriter` (`publication.check_request`). Raised before any I/O.
     """
+    # Binds late otherwise: an unknown keyword (a retired one) would stage inputs and spawn a worker
+    # that dies, and come back as `crashed`. `run_pipeline`'s own signature is the one list.
+    inspect.signature(run_pipeline).bind_partial(config, sources, **run_pipeline_kwargs)
     _reject_unserializable_kwargs(run_pipeline_kwargs)
     if mem_cap_bytes is not None and rlimit_kind not in RLIMIT_KINDS:
         raise ValueError(f"rlimit_kind={rlimit_kind!r} is not one of {sorted(RLIMIT_KINDS)}")
