@@ -3,7 +3,7 @@
 The kernel invocation count is the evidence behind every `native_calls` and backend claim, so a
 call is booked only after its whole result passes the existing validators, and a batch that owed
 a draw but completed none fails closed at the kernel boundary (never an idle batch).
-The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
+The cases that need the compiled companion are in `tests/native/no_own_value/test_native_routes.py`.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@ AT-N13 guards the checks the rule relies on (the post-validation scan and the `l
 validator): they must pass a correct run and fail a run that writes nothing or that restores
 source values later. AT-N18 reads the delivered column on every route and pool kind and finds no
 row holding its own source value. AT-N16 guards `PoolSampler.sample(deterministic=False)`, which the
-rule does not touch. The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
+rule does not touch. The cases that need the compiled companion are in `tests/native/no_own_value/test_native_routes.py`.
 """
 
 from __future__ import annotations

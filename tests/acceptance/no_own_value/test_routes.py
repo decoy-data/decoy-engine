@@ -4,7 +4,7 @@ AT-N7 (native cells), AT-N12 (native), AT-D2c (native chunked) and the redraw fa
 index kernel. The direct tests call `sample_faker_array`, the one funnel every native route ends
 in, with the pure-Python reference kernel, so they run without the compiled companion. The
 pipeline tests that drive the native chunked route need the companion, so they live in
-`tests/native/test_no_own_value_native_routes.py`, the directory a companion CI job runs.
+`tests/native/no_own_value/test_native_routes.py`, the directory a companion CI job runs.
 """
 
 from __future__ import annotations

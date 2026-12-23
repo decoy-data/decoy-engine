@@ -2,7 +2,7 @@
 
 These cells run with post-validation off and no `leak_check` entry, so only the rule itself can
 keep a row from its own value. The delivered rows are read from the output and compared with the
-scalar oracle of `_cases.py`. The cases that need the compiled companion are in `tests/native/test_no_own_value_native_routes.py`.
+scalar oracle of `_cases.py`. The cases that need the compiled companion are in `tests/native/no_own_value/test_native_routes.py`.
 """
 
 from __future__ import annotations

@@ -50,6 +50,7 @@ from tests.native._chunked_entry_support import (
     make_config,
     split,
 )
+from tests.physical.test_unified_slice_faker import NEEDS_COMPANION as NEEDS_USABLE_COMPANION
 from tests.physical.test_unified_slice_faker import Case, faker_column, string_source
 
 CHOICE = "random_choice"
@@ -261,7 +262,7 @@ def test_at_n18_the_native_route_admits_an_integer_zip_and_delivers_no_own_cell(
 # -- the unified route -------------------------------------------------------------------
 
 
-@NEEDS_COMPANION
+@NEEDS_USABLE_COMPANION
 def test_a_skipped_draw_on_the_unified_route_is_an_invariant_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
