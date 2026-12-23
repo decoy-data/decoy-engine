@@ -366,3 +366,51 @@ def test_a_one_value_pool_refuses_and_a_two_value_pool_that_holds_a_source_swaps
 def test_an_all_null_batch_delivers_null_even_over_a_one_key_pool(mode):
     out = _sample(["Ana"], [None, None], mode)
     assert out.isna().all() and len(out) == 2
+
+
+SET_MODES = [M.UNIQUE, M.MATCH_SOURCE_CARDINALITY, M.SCALE_SOURCE_CARDINALITY]
+
+
+def _sample_typed(pool: list, source: pd.Series, mode: M, key: bytes = KEY) -> pd.Series:
+    return PoolSampler().sample(
+        _real_pool(pool),
+        len(source),
+        mode=mode,
+        seed=key,
+        source=source,
+        namespace=NS,
+        deterministic=True,
+        scale=2.0,
+        table="t",
+        column="c",
+    )
+
+
+@pytest.mark.parametrize("mode", SET_MODES)
+def test_float32_source_in_a_two_value_pool_refuses_as_a_forced_swap_before_any_draw(mode):
+    source = pd.Series([0.1], dtype="float32")
+    with pytest.raises(GenerationError) as info:
+        _sample_typed(["0.1", "safe"], source, mode)
+    assert info.value.code == "own_value_forced_swap"
+
+
+@pytest.mark.parametrize("mode", SET_MODES)
+def test_float32_source_never_receives_its_own_text_when_an_alternative_exists(mode):
+    pool = ["0.1", "safe", "other"]
+    wide = float(np.float32(0.1))
+    # A key whose first pick is "0.1": the draw must move off it, not trip the closing check.
+    key = next(_key(i) for i in range(256) if pool[_first_pick(_key(i), wide, len(pool))] == "0.1")
+    source = pd.Series([0.1, 0.1], dtype="float32")
+    out = _sample_typed(pool, source, mode, key=key)
+    assert "0.1" not in out.tolist() and set(out) <= {"safe", "other"}
+
+
+def test_representatives_are_rows_of_the_source_and_keep_its_dtype():
+    f32 = distinct_sources(pd.Series([0.1, None, 0.2, 0.1], dtype="float32"))
+    assert f32.representatives.dtype == np.float32
+    assert f32.representatives.tolist() == [np.float32(0.1), np.float32(0.2)]
+    zoned = pd.Series(
+        pd.to_datetime(["2020-01-01", None, "2020-01-02"]).tz_localize("Europe/Paris")
+    )
+    kept = distinct_sources(zoned).representatives
+    assert kept.dtype == zoned.dtype
