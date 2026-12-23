@@ -55,6 +55,8 @@ _REFUSED = {
     "%b": "%Y-%b-%d %H:%M",
     "%j": "%Y-%j %H:%M",
     "%Z": "%Y-%m-%d %H:%M %Z",
+    "%Z where an offset goes": "%Y-%m-%d %H:%M%Z",
+    "%f where a fraction could go": "%Y-%m-%d %H:%M:%S.%f",
     "%s": "%Y-%m-%d %H:%M:%s",
     "percent": "%Y-%m-%d %H:%M%%",
     "trailing percent": "%Y-%m-%d %H:%M%",

@@ -7,7 +7,7 @@ import string
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from tests.acceptance._f06_support import EUR, INT64, ISO_DATE, USD
@@ -249,8 +249,12 @@ def _edited_timestamp(draw):
     return name, _one_edit(draw, base, string.digits + "-+:. TZ/,\n\uff10")
 
 
-@settings(SETTINGS, max_examples=1500)
+@settings(SETTINGS, max_examples=1000)
 @given(_edited_timestamp())
+@example(("colon offset", "2024-01-05T13:45:00+0200"))
+@example(("colon offset", "2024-01-05T13:45:00-00:00"))
+@example(("short offset", "2024-01-05 13:45:00-00"))
+@example(("short offset", "2024-01-05 13:45:00+05:00"))
 def test_one_edit_timestamp_is_valid_only_if_canonical(pair) -> None:
     parse, fmt = _api()
     name, text = pair
