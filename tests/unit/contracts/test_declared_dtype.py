@@ -89,3 +89,87 @@ def test_the_alias_table_is_defined_in_one_module() -> None:
         if "_DECLARED_SIMPLE_SAFE_ALIASES" in _assigned_names(p)
     ]
     assert owners == ["contracts/declared_dtype.py"]
+
+
+_VOCABULARY: list[tuple[str, pa.DataType | None]] = [
+    # the simple aliases, in mixed case and with white space around them
+    ("Bool", pa.bool_()),
+    (" BOOLEAN ", pa.bool_()),
+    ("\tString\n", pa.string()),
+    ("Large_String ", pa.large_string()),
+    (" UTF8", pa.string()),
+    ("Str", pa.string()),
+    ("OBJECT", pa.string()),
+    ("Date32", pa.date32()),
+    (" Int8", pa.int8()),
+    ("INT16 ", pa.int16()),
+    ("Int32", pa.int32()),
+    (" iNt64 ", pa.int64()),
+    ("UInt8", pa.uint8()),
+    ("UINT16", pa.uint16()),
+    ("uInt32 ", pa.uint32()),
+    (" Uint64", pa.uint64()),
+    # timestamps: each unit, with and without a zone
+    ("timestamp[s]", pa.timestamp("s")),
+    ("timestamp[ms]", pa.timestamp("ms")),
+    ("timestamp[us]", pa.timestamp("us")),
+    ("timestamp[ns]", pa.timestamp("ns")),
+    ("timestamp[s, tz=UTC]", pa.timestamp("s", tz="UTC")),
+    ("timestamp[ms, tz=+05:30]", pa.timestamp("ms", tz="+05:30")),
+    ("timestamp[us,tz=America/New_York]", pa.timestamp("us", tz="America/New_York")),
+    (" TimeStamp[NS, TZ=Europe/Paris] ", pa.timestamp("ns", tz="Europe/Paris")),
+    # decimals with a width: valid, precision too large, negative scale
+    ("decimal32(9, 2)", pa.decimal32(9, 2)),
+    ("decimal32(10, 2)", None),
+    ("decimal32(9, -2)", pa.decimal32(9, -2)),
+    ("decimal64(18, 4)", pa.decimal64(18, 4)),
+    ("decimal64(19, 4)", None),
+    ("decimal64(18, -4)", pa.decimal64(18, -4)),
+    ("decimal128(38, 10)", pa.decimal128(38, 10)),
+    ("decimal128(39, 10)", None),
+    ("decimal128(38, -10)", pa.decimal128(38, -10)),
+    ("decimal256(76, 20)", pa.decimal256(76, 20)),
+    ("decimal256(77, 20)", None),
+    ("decimal256(76, -20)", pa.decimal256(76, -20)),
+    ("decimal256(10, 2)", pa.decimal256(10, 2)),  # a small precision stays 256-bit
+    (" DECIMAL64( 5 ,1 ) ", pa.decimal64(5, 1)),
+    ("decimal32(0, 0)", None),
+    ("decimal128(99999999999999999999, 2)", None),
+    ("decimal128(10, 99999999999999999999)", None),
+    # decimals without a width are 128-bit
+    ("decimal(10, 2)", pa.decimal128(10, 2)),
+    ("Numeric(38, -3)", pa.decimal128(38, -3)),
+    ("decimal(39, 2)", None),
+    ("numeric(0, 0)", None),
+    # widths and names outside the vocabulary
+    ("decimal16(3, 1)", None),
+    ("decimal512(5, 2)", None),
+    ("decimal128(10)", None),
+    ("decimal128(-1, 0)", None),
+    ("decimal", None),
+    ("numeric", None),
+    ("float64", None),
+    ("double", None),
+    ("binary", None),
+    ("date64", None),
+    ("date", None),
+    ("datetime", None),
+    ("time64[us]", None),
+    ("timestamp", None),
+    ("timestamp[m]", None),
+    ("int", None),
+]
+
+
+@pytest.mark.parametrize(("spelling", "expected"), _VOCABULARY)
+def test_the_whole_vocabulary_resolves_as_recorded(
+    spelling: str, expected: pa.DataType | None
+) -> None:
+    assert declared_arrow_type(spelling) == expected
+
+
+def test_an_absent_decimal_constructor_resolves_to_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(pa, "decimal32")
+    assert declared_arrow_type("decimal32(5, 2)") is None
