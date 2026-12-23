@@ -59,6 +59,9 @@ EXPERIMENTAL_MODULE: Final = "decoy_engine.sdk"
 # Every export of the object, at the root, in `providers` or elsewhere, takes the tier.
 EXPERIMENTAL_OBJECTS: Final[tuple[tuple[str, str], ...]] = (
     ("decoy_engine.contracts.column_shape", "SourceFacts"),
+    ("decoy_engine.declared_casting._catalog", "compile_parser"),
+    ("decoy_engine.declared_casting._catalog", "validate_format_spec"),
+    ("decoy_engine.declared_casting._types", "CastOutcome"),
     ("decoy_engine.internal.faker_setup", "atomic_swap_db_providers"),
     ("decoy_engine.internal.faker_setup", "load_custom_providers"),
     ("decoy_engine.internal.faker_setup", "register_faker_list_provider"),

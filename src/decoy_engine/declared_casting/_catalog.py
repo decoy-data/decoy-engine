@@ -299,6 +299,7 @@ def _resolved_json(blob: str, direction: str) -> Any:
 
 
 def validate_format_spec(spec: Any, *, direction: str = "parse") -> Any:
+    """Experimental: validate a format spec for one direction and return its contract model."""
     return C.validate_format_spec(spec, direction=direction)  # type: ignore[arg-type]
 
 
@@ -399,6 +400,7 @@ def _normalized(value: Any, twin_spec: Any) -> Any:
 
 
 def compile_parser(spec: Any) -> Callable[[Any], CastOutcome]:
+    """Experimental: compile a parse spec into a function from one raw value to a `CastOutcome`."""
     model = _resolve(spec, "parse")
     kernel = descriptor_for(model.id, "parse").kernel
     return lambda raw: kernel(model, raw)

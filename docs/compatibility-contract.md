@@ -1120,6 +1120,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   It also includes `decoy_engine.plan.NO_SOURCES` (SIGNATURE-SENTRY, 2026-11): the value a caller passes
   as the required `sources` argument of `compile_plan` when it holds no tables. `decoy_engine.plan.SourceFacts`,
   the type of that argument, is experimental (3.6) while COLUMN-SHAPE still moves its fields.
+  It also includes the experimental declared-casting names `compile_parser`, `validate_format_spec` and
+  `CastOutcome` under `decoy_engine.declared_casting` (3.6), which the CLI's fit command imports. The other
+  names of that package stay internal.
   The signatures of every frozen and experimental name are checked against the last release tag by the
   signature sentry (`tests/sentry/release/test_public_signatures.py`). A break needs one `Breaking:`
   line in a `changelog.d` fragment that names the object and, for a parameter, the parameter, both in backticks.
@@ -1859,6 +1862,9 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
 - Everything `sdk.py` defines is experimental: each class or function whose `__module__` is `decoy_engine.sdk`, and
   each constant assigned there, so a new `sdk` name starts experimental. The Faker provider registration functions
   live elsewhere and are listed in the registry by identity.
+- `decoy_engine.declared_casting.compile_parser`, `validate_format_spec` and `CastOutcome` are experimental, so
+  the CLI may depend on them across releases and a change to them is announced. The list below holds only names
+  exported by the root, `sdk` or `providers`, so it does not repeat these three.
 - Determinism is never experimental. Output bytes made through an experimental surface (a custom provider's values,
   a connector's rows once masked) follow section 3.3. Stored records are frozen whatever the tier of the code that
   wrote them.

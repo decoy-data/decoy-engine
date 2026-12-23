@@ -147,6 +147,12 @@ def test_experimental_objects_outside_sdk_are_real_exports(walk) -> None:
     assert census.experimental_names(tiers) - listed >= {"FileSource", "SDK_VERSION"}
 
 
+def test_the_declared_casting_names_the_cli_imports_are_experimental(walk) -> None:
+    _, tiers, _ = walk
+    for name in ("CastOutcome", "compile_parser", "validate_format_spec"):
+        assert tiers[("decoy_engine.declared_casting", name)] == st.EXPERIMENTAL, name
+
+
 def test_optional_extra_is_a_declared_extra_of_the_package() -> None:
     """AT-X0e: the registered missing dependency is one the project names as an extra."""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")

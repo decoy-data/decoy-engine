@@ -14,6 +14,8 @@ from decoy_engine.reasons import ReasonCode
 
 @dataclass(frozen=True, slots=True)
 class CastOutcome:
+    """Experimental: the result of casting one value, either a value or a reason code."""
+
     ok: bool
     value: Any = None
     reason: ReasonCode | None = None
