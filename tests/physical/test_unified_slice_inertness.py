@@ -163,6 +163,7 @@ _FRESH_IMPORT_PROBE = """
 import sys
 import pyarrow as pa
 import pyarrow.parquet as pq
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.execution import run_pipeline
 
@@ -178,7 +179,9 @@ raw = {{
     "tables": [{{"name": "t", "columns": [{{"name": "c", "strategy": "passthrough"}}]}}],
 }}
 config = PipelineConfig.model_validate(raw).model_dump()
-run_pipeline(config, {{"t": source}}, engine_version="probe", unified_slice_enabled=False)
+run_pipeline(
+    config, {{"t": source}}, engine_version="probe", tuning=RunTuning(unified_slice=False)
+)
 hits = [name for name in sys.modules if name.startswith("decoy_engine.execution.physical")]
 print(",".join(sorted(hits)))
 """
