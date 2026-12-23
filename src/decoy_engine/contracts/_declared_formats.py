@@ -145,6 +145,96 @@ class DateStrptime(ContractModel):
         return v
 
 
+# Timestamp directives: chrono's names, one spelling per field, so no two dialects can read a
+# format differently (https://docs.rs/chrono/latest/chrono/format/strftime/index.html).
+TIMESTAMP_ISO_FORMAT = "%Y-%m-%dT%H:%M:%S"
+_TIMESTAMP_ZONES = ("%z", "%:z", "%#z")
+_TIMESTAMP_TOKENS = ("%Y", "%m", "%d", "%H", "%M", "%S", "%.f", *_TIMESTAMP_ZONES)
+_TIMESTAMP_SPAN = {"%Y": 4, "%.f": 7, "%z": 5, "%:z": 6, "%#z": 6}
+_TIMESTAMP_LITERALS = _DATE_LITERALS + "TZ"
+MAX_TIMESTAMP_FORMAT = 64
+
+
+def _timestamp_refusal(message: str) -> Any:
+    return violation(_P.DECLARED_CAST_DIRECTIVE_UNSUPPORTED, message)
+
+
+def timestamp_pattern(fmt: str) -> list[str]:
+    """Split a restricted timestamp format into directive tokens and literal characters."""
+    if len(fmt) > MAX_TIMESTAMP_FORMAT:
+        raise _timestamp_refusal("timestamp format is longer than 64 characters.")
+    parts: list[str] = []
+    i = 0
+    while i < len(fmt):
+        token = next((t for t in _TIMESTAMP_TOKENS if fmt.startswith(t, i)), None)
+        if token is None:
+            if fmt[i] not in _TIMESTAMP_LITERALS:
+                raise _timestamp_refusal("timestamp directive or literal is not supported.")
+            token = fmt[i]
+        parts.append(token)
+        i += len(token)
+    _check_timestamp_order(parts)
+    return parts
+
+
+def _check_timestamp_order(parts: list[str]) -> None:
+    fields = [p for p in parts if p.startswith("%")]
+    zones = [p for p in fields if p in _TIMESTAMP_ZONES]
+    clock = [t for t in ("%S", "%.f") if t in fields] + zones[:1]
+    if sorted(fields[:3]) != ["%Y", "%d", "%m"] or fields[3:] != ["%H", "%M", *clock]:
+        raise _timestamp_refusal(
+            "timestamp format needs %Y %m %d, then %H %M, then optional %S, %.f and one offset."
+        )
+    for before, part in itertools.pairwise(["", *parts]):
+        if part == "%.f" and before != "%S":
+            raise _timestamp_refusal("%.f follows %S directly.")
+        if part.startswith("%") and part not in ("%.f", *zones) and before.startswith("%"):
+            raise _timestamp_refusal("timestamp fields need a separator between them.")
+    if zones and (parts[-1] != zones[0] or not parts[-2].startswith("%")):
+        raise _timestamp_refusal("an offset directive ends the format, with no literal before it.")
+    if parts.count("T") > 1 or "Z" in parts[:-1]:
+        raise _timestamp_refusal("at most one literal T, and a literal Z only at the end.")
+
+
+def timestamp_zoned(fmt: str) -> bool:
+    """Whether values of this format carry an offset (a literal ``Z`` means UTC)."""
+    return any(p == "Z" or p in _TIMESTAMP_ZONES for p in timestamp_pattern(fmt))
+
+
+def timestamp_width(fmt: str) -> int:
+    """The longest text the format can write."""
+    return sum(
+        _TIMESTAMP_SPAN.get(p, 2 if p.startswith("%") else 1) for p in timestamp_pattern(fmt)
+    )
+
+
+def _timestamp_format(value: Any) -> str:
+    if not isinstance(value, str):
+        raise _timestamp_refusal("timestamp format must be text.")
+    timestamp_pattern(value)
+    return value
+
+
+class TimestampIso(ContractModel):
+    """Catalog-only, like `boolean/text/v1`: `LogicalType` has no timestamp, so no declared
+    column contract accepts the timestamp formats."""
+
+    id: Literal["timestamp/iso8601/v1"]
+    format: ClassVar[str] = TIMESTAMP_ISO_FORMAT
+    logical = "timestamp"
+
+
+class TimestampStrptime(ContractModel):
+    id: Literal["timestamp/strptime/v1"]
+    format: str
+    logical = "timestamp"
+
+    @field_validator("format", mode="before")
+    @classmethod
+    def _fmt(cls, v: Any) -> str:
+        return _timestamp_format(v)
+
+
 class Currency(_Precision, _Separators):
     id: Literal["currency/explicit/v1"]
     currency_code: str
@@ -340,6 +430,27 @@ class DateStrftime(_Padded):
         return self
 
 
+class TimestampIsoOut(_Padded, TimestampIso):
+    @model_validator(mode="after")
+    def _static(self) -> TimestampIsoOut:
+        if self.width is not None and self.width < timestamp_width(self.format):
+            raise violation(
+                _P.DECLARED_OUTPUT_WIDTH_UNKNOWN, "timestamp/iso8601/v1 renders 19 characters."
+            )
+        return self
+
+
+class TimestampStrftime(_Padded):
+    id: Literal["timestamp/strftime/v1"]
+    format: str
+    logical = "timestamp"
+
+    @field_validator("format", mode="before")
+    @classmethod
+    def _fmt(cls, v: Any) -> str:
+        return _timestamp_format(v)
+
+
 class CurrencyOut(_Padded, Currency):
     pass
 
@@ -356,6 +467,8 @@ PARSE_MODELS: dict[str, type[ContractModel]] = {
         DateIso,
         BooleanText,
         DateStrptime,
+        TimestampIso,
+        TimestampStrptime,
         Currency,
         Overpunch,
         Zoned,
@@ -373,6 +486,8 @@ OUTPUT_MODELS: dict[str, type[ContractModel]] = {
         DateIsoOut,
         BooleanText,
         DateStrftime,
+        TimestampIsoOut,
+        TimestampStrftime,
         CurrencyOut,
         Overpunch,
         Zoned,

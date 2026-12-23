@@ -48,7 +48,7 @@ def test_a_tag_has_one_class() -> None:
 
 def test_the_declared_format_ids_are_a_live_registry() -> None:
     declared = _tags.declared_format_ids()
-    assert len(declared) >= 14
+    assert len(declared) >= 17
     assert declared <= set(_tags.source_tags())
 
 

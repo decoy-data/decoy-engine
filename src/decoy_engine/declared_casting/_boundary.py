@@ -28,7 +28,10 @@ from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
 from decoy_engine.contracts.column_shape import ColumnShape, native_date_shapes
-from decoy_engine.contracts.declared_casting import date_shift_owns_declared_format
+from decoy_engine.contracts.declared_casting import (
+    date_shift_owns_declared_format,
+    timestamp_zoned,
+)
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.declared_casting import (
     _counts as K,  # noqa: N812 -- short alias for the contract namespace
@@ -71,7 +74,11 @@ def arrow_type_for_spec(parse_format: Any) -> pa.DataType:
         return pa.decimal128(parse_format.precision, parse_format.scale)
     if logical == "boolean":
         return pa.bool_()
-    return pa.date32()
+    if logical == "date":
+        return pa.date32()
+    if logical == "timestamp":
+        return pa.timestamp("us", tz="UTC" if timestamp_zoned(parse_format.format) else None)
+    raise ValueError("unknown logical type")
 
 
 def arrow_type(model: C.DeclaredColumnContractV1) -> pa.DataType:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import string
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from hypothesis import HealthCheck, given, settings
@@ -181,3 +181,82 @@ def test_sentinel_matches_only_exact_members(raw: str, values: list[str]) -> Non
 
     spec = {"id": "sentinel/exact/v1", "values": values}
     assert match_sentinel(spec, raw, binary=False) == (raw in values)
+
+
+_TIMESTAMPS = {
+    "naive": "%Y-%m-%dT%H:%M:%S",
+    "fraction": "%Y-%m-%d %H:%M:%S%.f",
+    "colon offset": "%Y-%m-%dT%H:%M:%S%.f%:z",
+    "short offset": "%Y-%m-%d %H:%M:%S%.f%#z",
+}
+
+
+def _timestamp_specs(name: str) -> tuple[dict, dict]:
+    fmt = _TIMESTAMPS[name]
+    return (
+        {"id": "timestamp/strptime/v1", "format": fmt},
+        {"id": "timestamp/strftime/v1", "format": fmt},
+    )
+
+
+@st.composite
+def _timestamps(draw, name: str):
+    fmt = _TIMESTAMPS[name]
+    value = draw(st.datetimes(min_value=datetime(1, 1, 2), max_value=datetime(9999, 12, 30)))
+    if "%.f" not in fmt:
+        value = value.replace(microsecond=0)
+    if fmt.endswith("z"):
+        value = value.replace(tzinfo=timezone(timedelta(minutes=draw(st.integers(-1439, 1439)))))
+    return value
+
+
+def _shortest(text: str) -> str:
+    """``text`` with trailing fraction zeros removed, and a fraction of only zeros removed."""
+    return re.sub(
+        r"(?<=\d\d:\d\d:\d\d)\.([0-9]+)",
+        lambda m: "." + m[1].rstrip("0") if m[1].rstrip("0") else "",
+        text,
+    )
+
+
+@SETTINGS
+@given(
+    st.sampled_from(sorted(_TIMESTAMPS)).flatmap(lambda n: st.tuples(st.just(n), _timestamps(n)))
+)
+def test_timestamp_round_trip(pair) -> None:
+    parse, fmt = _api()
+    name, value = pair
+    parse_spec, output_spec = _timestamp_specs(name)
+    out = fmt(output_spec, value)
+    assert out.ok
+    back = parse(parse_spec, out.value).value
+    assert back == value and back.utcoffset() == value.utcoffset()
+    assert out.value == _shortest(out.value)
+
+
+@st.composite
+def _edited_timestamp(draw):
+    name = draw(st.sampled_from(sorted(_TIMESTAMPS)))
+    value = draw(_timestamps(name))
+    if draw(st.booleans()):
+        value = value.replace(microsecond=0)
+    if value.utcoffset() is not None and draw(st.booleans()):
+        # whole-hour and zero offsets, where the spellings differ most
+        value = value.replace(tzinfo=timezone(timedelta(hours=draw(st.integers(-2, 2)))))
+    from decoy_engine.declared_casting import format_value
+
+    base = format_value(_timestamp_specs(name)[1], value).value
+    return name, _one_edit(draw, base, string.digits + "-+:. TZ/,\n\uff10")
+
+
+@settings(SETTINGS, max_examples=1500)
+@given(_edited_timestamp())
+def test_one_edit_timestamp_is_valid_only_if_canonical(pair) -> None:
+    parse, fmt = _api()
+    name, text = pair
+    parse_spec, output_spec = _timestamp_specs(name)
+    out = parse(parse_spec, text)
+    if out.ok:
+        assert fmt(output_spec, out.value).value == _shortest(text)
+    else:
+        assert str(out.reason) == "declared_timestamp_invalid"

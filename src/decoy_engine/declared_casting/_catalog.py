@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, get_args
@@ -23,7 +23,7 @@ from decoy_engine import reasons
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
-from decoy_engine.declared_casting import _cobol, _date, _numeric
+from decoy_engine.declared_casting import _cobol, _date, _numeric, _timestamp
 from decoy_engine.declared_casting._types import CastOutcome, fail, succeed
 
 _R = reasons.runtime
@@ -93,6 +93,10 @@ _C3 = {"id": "cobol/comp-3/v1", "precision": 5, "scale": 0, "signed": True}
 _STRP = {"id": "date/strptime/v1", "format": "%m/%d/%Y"}
 _STRF = {"id": "date/strftime/v1", "format": "%m/%d/%Y"}
 _ZP = {"id": "integer/zero-pad/v1", "width": 4, "width_unit": "code_points"}
+_TSI = {"id": "timestamp/iso8601/v1"}
+_TSP = {"id": "timestamp/strptime/v1", "format": "%Y-%m-%d %H:%M:%S%.f"}
+_TSF = {"id": "timestamp/strftime/v1", "format": "%Y-%m-%d %H:%M:%S%.f"}
+_TSV = datetime(2026, 2, 1, 13, 45, 0, 500000)
 
 _PARSE: dict[str, tuple[Kernel, str, str, str, tuple[tuple[dict[str, Any], Any, Any], ...]]] = {
     "string/exact/v1": (
@@ -143,6 +147,20 @@ _PARSE: dict[str, tuple[Kernel, str, str, str, tuple[tuple[dict[str, Any], Any, 
         "date/strftime/v1",
         "exact",
         ((_STRP, "01/02/2026", date(2026, 1, 2)),),
+    ),
+    "timestamp/iso8601/v1": (
+        _timestamp.parse_timestamp,
+        "text",
+        "timestamp/iso8601/v1",
+        "exact",
+        ((_TSI, "2026-02-01T13:45:00", _TSV.replace(microsecond=0)),),
+    ),
+    "timestamp/strptime/v1": (
+        _timestamp.parse_timestamp,
+        "text",
+        "timestamp/strftime/v1",
+        "bounded",
+        ((_TSP, "2026-02-01 13:45:00.5", _TSV),),
     ),
     "currency/explicit/v1": (
         _numeric.parse_currency,
@@ -221,6 +239,18 @@ _FORMAT: dict[str, tuple[Kernel, str, str, tuple[tuple[dict[str, Any], Any, Any]
         "date/strptime/v1",
         "exact",
         ((_STRF, date(2026, 1, 2), "01/02/2026"),),
+    ),
+    "timestamp/iso8601/v1": (
+        _timestamp.format_timestamp,
+        "timestamp/iso8601/v1",
+        "exact",
+        ((_TSI, _TSV.replace(microsecond=0), "2026-02-01T13:45:00"),),
+    ),
+    "timestamp/strftime/v1": (
+        _timestamp.format_timestamp,
+        "timestamp/strptime/v1",
+        "bounded",
+        ((_TSF, _TSV, "2026-02-01 13:45:00.5"),),
     ),
     "currency/explicit/v1": (
         _numeric.format_currency,
@@ -350,6 +380,8 @@ def _static_width(model: Any) -> int | None:
         return 10
     if fid == "date/strftime/v1":
         return C.date_width(model.format)
+    if fid == "timestamp/iso8601/v1":
+        return C.timestamp_width(model.format)
     if fid == "cobol/overpunch-ascii-trailing/v1" or fid == "cobol/zoned-ebcdic-trailing/v1":
         return model.precision
     if fid == "cobol/comp-3/v1":
@@ -367,6 +399,8 @@ def max_rendered_width(spec: Any) -> int | None:
     if fid in ("integer/ascii/v1", "integer/zero-pad/v1"):
         lo, hi = _numeric.int_bounds(model.signed, model.bit_width)
         return max(len(str(lo)), len(str(hi)))
+    if fid == "timestamp/strftime/v1":
+        return C.timestamp_width(model.format)
     if fid in ("decimal/plain/v1", "decimal/grouped/v1", "currency/explicit/v1"):
         whole = max(model.precision - model.scale, 1)
         number = whole + (model.scale + 1 if model.scale else 0)
@@ -384,6 +418,9 @@ def max_rendered_width(spec: Any) -> int | None:
 def _same(a: Any, b: Any) -> bool:
     if isinstance(a, Decimal) and isinstance(b, Decimal):
         return a == b and a.is_signed() == b.is_signed()
+    if type(a) is datetime and type(b) is datetime:
+        # Equal instants differ across offsets, and an ambiguous local time never compares equal.
+        return a.utcoffset() == b.utcoffset() and a.replace(tzinfo=None) == b.replace(tzinfo=None)
     return bool(a == b) and type(a) is type(b)
 
 

@@ -19,6 +19,7 @@ __all__ = [
     "DECLARED_INTEGER_INVALID",
     "DECLARED_INTEGER_OVERFLOW",
     "DECLARED_OUTPUT_WIDTH_OVERFLOW",
+    "DECLARED_TIMESTAMP_INVALID",
     "DERIVE_RESULT_LENGTH_MISMATCH",
     "FIXED_WIDTH_RECORD_OVERLONG",
     "PROTECTED_QUARANTINE_ACCESS_DENIED",
@@ -71,6 +72,11 @@ DECLARED_DECIMAL_OVERFLOW = _d(
 )
 DECLARED_DATE_INVALID = _d(
     "declared_date_invalid", "A value is not a valid date under the declared format.", **_VALUE
+)
+DECLARED_TIMESTAMP_INVALID = _d(
+    "declared_timestamp_invalid",
+    "A value is not a valid timestamp under the declared format.",
+    **{**_VALUE, "since": UNRELEASED},
 )
 DECLARED_CURRENCY_INVALID = _d(
     "declared_currency_invalid", "A value does not match the declared currency format.", **_VALUE

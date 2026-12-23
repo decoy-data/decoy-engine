@@ -148,7 +148,11 @@ def test_boolean_text_is_generation_only_and_absent_from_the_declared_surface() 
 
     assert not dc.descriptor_for("boolean/text/v1", "parse").declarable
     assert not dc.descriptor_for("boolean/text/v1", "output").declarable
-    assert all(d.declarable for d in dc.descriptors() if d.format_id != "boolean/text/v1")
+    assert all(
+        d.declarable
+        for d in dc.descriptors()
+        if d.format_id != "boolean/text/v1" and not d.format_id.startswith("timestamp/")
+    )
     assert "boolean/text/v1" not in {f["id"] for f in dc.capability_manifest()["formats"]}
     with pytest.raises(DeclaredCastContractError):
         build_contract({"logical_type": "boolean", "parse_format": BOOL})
