@@ -185,6 +185,7 @@
  "select_execution_adapter": {"reason": "cli:src/decoy/cli/demo.py imported at src/decoy/cli/demo.py:222"},
  "snapshot_joint_warnings": {"reason": "cli:src/decoy/cli/fit/_command.py imported at src/decoy/cli/fit/_command.py:375"},
  "strategy_catalog": {"reason": "cli:src/decoy/lang/_lower.py imported at src/decoy/lang/_lower.py:21"},
+ "table_to_pandas_exact": {"reason": "pairs-with:generated_table_to_pandas the public exact read the frozen name delegates to (EXACT-READ E0)"},
  "unmask_pipeline": {"reason": "cli:src/decoy/cli/unmask.py imported at src/decoy/cli/unmask.py:185"},
  "vault_writer_for_config": {"reason": "cli:src/decoy/cli/run/_prepare.py imported at src/decoy/cli/run/_prepare.py:590"},
  "widened_columns": {"reason": "contract:§3.4 named in contract 3.4, public since 2026-12-01"},

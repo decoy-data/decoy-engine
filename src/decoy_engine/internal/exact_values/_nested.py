@@ -73,7 +73,7 @@ class _Rebuild:
         )
 
     def cells(self, array: pa.Array, *, in_list: bool = False) -> _Cells:
-        """`in_list` is True below a list, where pyarrow reads a null integer as a float."""
+        """`in_list` is True below a list or a struct, where pyarrow reads a null integer through a float."""
         if not needs_exact_nested(array, in_list=in_list):
             return self._default(array)
         if pa.types.is_integer(array.type):
@@ -111,9 +111,9 @@ class _Rebuild:
         cells = self._default(array)
         valid = np.asarray(array.is_valid())
         for field, child in zip(array.type, array.flatten(), strict=True):
-            if not needs_exact_nested(child, in_list=in_list):
+            if not needs_exact_nested(child, in_list=True):
                 continue
-            inner = self.cells(child, in_list=in_list)
+            inner = self.cells(child, in_list=True)
             for i in np.flatnonzero(valid):
                 cells[i][field.name] = inner[i]
         return cells

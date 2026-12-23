@@ -253,6 +253,7 @@ def test_every_routed_file_is_free_of_bare_reads(tree: dict[str, str]) -> None:
         "arrow_to_series",
         "arrow_to_frame_pair",
         "table_to_pandas_exact_ints",
+        "table_to_pandas_exact",
     )
     routed = sorted(
         rel
