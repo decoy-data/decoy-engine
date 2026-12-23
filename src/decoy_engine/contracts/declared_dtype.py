@@ -15,6 +15,7 @@ needs an exact answer calls `declared_arrow_type` and never matches a prefix.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 import pyarrow as pa
 
@@ -79,6 +80,15 @@ _DECIMAL_BARE_WIDTH_DECLARED_RE = re.compile(
     r"^(?:decimal|numeric)\(\s*(\d+)\s*,\s*(-?\d+)\s*\)\Z", re.IGNORECASE
 )
 
+# Keyed by the widths the pattern above admits. A table, so no type is built by a computed name;
+# lambdas, so a PyArrow without a width refuses at the call instead of failing this import.
+_DECIMAL_CONSTRUCTORS: dict[str, Callable[[int, int], pa.DataType]] = {
+    "32": lambda precision, scale: pa.decimal32(precision, scale),
+    "64": lambda precision, scale: pa.decimal64(precision, scale),
+    "128": lambda precision, scale: pa.decimal128(precision, scale),
+    "256": lambda precision, scale: pa.decimal256(precision, scale),
+}
+
 
 def declared_arrow_type(dtype: str) -> pa.DataType | None:
     """The Arrow type an operator-DECLARED dtype string names, or None when unparseable."""
@@ -102,7 +112,7 @@ def declared_arrow_type(dtype: str) -> pa.DataType | None:
     if width_match is not None:
         width, precision, scale = width_match.groups()
         try:
-            return getattr(pa, f"decimal{width}")(int(precision), int(scale))
+            return _DECIMAL_CONSTRUCTORS[width](int(precision), int(scale))
         except _CONSTRUCTOR_REFUSALS:
             return None
 
