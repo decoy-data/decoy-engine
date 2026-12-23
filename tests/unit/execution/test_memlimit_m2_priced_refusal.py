@@ -18,7 +18,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine import reasons, run_pipeline
+from decoy_engine import RunTuning, reasons, run_pipeline
 from decoy_engine.execution import _mem_estimate, _pipeline_routing
 from decoy_engine.execution._errors import ExecutionError, PricedCapacity, UnpricedCapacity
 from decoy_engine.execution.physical._compiler import compile_physical_plan
@@ -126,7 +126,7 @@ def _run_kwargs(allowance: int) -> dict[str, Any]:
     return {
         "out_of_core_budget_bytes": allowance,
         "fidelity_report": True,
-        "use_probe_routing": False,
+        "tuning": RunTuning(probe_routing=False),
     }
 
 

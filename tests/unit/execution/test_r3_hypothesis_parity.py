@@ -35,6 +35,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
+from decoy_engine import RunTuning
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution import (
     ExecutionError,
@@ -323,7 +324,7 @@ def check_case(case: Case) -> None:
         run_kwargs: dict[str, Any] = {
             "engine_version": "r3-hypothesis",
             "auto_chunk": case.auto_chunk,
-            "unified_slice_enabled": case.unified,
+            "tuning": RunTuning(unified_slice=case.unified),
             **route_kwargs,
         }
         if want.reject_code is not None:
