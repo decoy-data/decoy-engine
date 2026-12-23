@@ -255,7 +255,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
             pool_size=20,
         ),
         "sample_faker_array",
-        {**_KEYED, "pool": "<pool>", "namespace": "ns_f", "index_kernel": "<index_kernel>"},
+        {
+            **_KEYED,
+            "pool": "<pool>",
+            "namespace": "ns_f",
+            "index_kernel": "<index_kernel>",
+            "kernel_calls": "<kernel_calls>",
+        },
     ),
     (
         "faker_40",
@@ -267,7 +273,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
             pool_size=40,
         ),
         "sample_faker_array",
-        {**_KEYED, "pool": "<pool>", "namespace": "ns_g", "index_kernel": "<index_kernel>"},
+        {
+            **_KEYED,
+            "pool": "<pool>",
+            "namespace": "ns_g",
+            "index_kernel": "<index_kernel>",
+            "kernel_calls": "<kernel_calls>",
+        },
     ),
     (
         "faker_other_provider",
@@ -275,7 +287,13 @@ SNAPSHOT: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
             "faker", provider="person_last_name", deterministic=True, namespace="ns_h", pool_size=30
         ),
         "sample_faker_array",
-        {**_KEYED, "pool": "<pool>", "namespace": "ns_h", "index_kernel": "<index_kernel>"},
+        {
+            **_KEYED,
+            "pool": "<pool>",
+            "namespace": "ns_h",
+            "index_kernel": "<index_kernel>",
+            "kernel_calls": "<kernel_calls>",
+        },
     ),
     (
         "categorical_uniform",

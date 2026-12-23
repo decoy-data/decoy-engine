@@ -151,7 +151,13 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
         notes=(
             "Deterministic mode of the masking faker strategy on random_int_range and "
             "random_choice. The namespace suffix keeps the draw apart from any pool selection "
-            "in the same column namespace."
+            "in the same column namespace. No row receives its own source value: a self-pick "
+            "is redrawn through keyed_slots under the OWN_SUFFIX namespace. The native route "
+            "reaches it through deterministic_computed_array. The protocol provider for this "
+            "site emulates the first draw only."
+        ),
+        mirror_call_sites=(
+            "execution/native/draw/_computed_batch.py::deterministic_computed_array",
         ),
     ),
     DrawSite(
