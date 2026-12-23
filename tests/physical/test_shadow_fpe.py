@@ -43,6 +43,7 @@ from decoy_engine.execution.physical._shadow_snapshot import capture_shadow_snap
 from decoy_engine.execution.physical._snapshot import capture_physical_plan_inputs
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.plan._types import ColumnSeed
+from tests._run_switch_spy import spy_run_switches
 from tests.parity.native._fpe_checksum_ids import CHARSET, SCHEMES, valid_ids
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
@@ -74,6 +75,18 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
         "run_pipeline",
         functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
     )
+
+
+@_NEEDS_COMPANION
+def test_the_oracle_run_is_the_pandas_lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = spy_run_switches(monkeypatch)
+    source = pa.table({"c": pa.array(_SSNS, type=pa.string())})
+    write_read_only_fixture(tmp_path, source, "fpe")
+    config = build_config(tmp_path, "t", tmp_path / "fpe.parquet", [_fpe_column()])
+    run_shadow_and_oracle(config, "t", source, key_provider=_kp(), batch_size_rows=2)
+    assert seen, "the oracle run never reached build_run_context"
+    assert seen[-1]["unified_slice_enabled"] is False
+    assert seen[-1]["chunked_dispatcher_enabled"] is False
 
 
 def _kp() -> SecretKeyProvider:

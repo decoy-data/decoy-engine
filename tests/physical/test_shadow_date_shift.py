@@ -82,6 +82,7 @@ from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.transforms.date_preserve import DateRangeError
 from tests._date_domain import domain_for
+from tests._run_switch_spy import spy_run_switches
 from tests.physical import _shadow_helpers
 from tests.physical._shadow_helpers import (
     ENGINE_VERSION,
@@ -115,6 +116,18 @@ def _pandas_oracle(monkeypatch: pytest.MonkeyPatch) -> None:
         "run_pipeline",
         functools.partial(run_pipeline, tuning=RunTuning(unified_slice=False)),
     )
+
+
+@_NEEDS_COMPANION
+def test_the_oracle_run_is_the_pandas_lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = spy_run_switches(monkeypatch)
+    source = pa.table({"c": pa.array(["2024-02-15", "2023-11-30"], type=pa.string())})
+    write_read_only_fixture(tmp_path, source, "ds")
+    config = build_config(tmp_path, "t", tmp_path / "ds.parquet", [_ds_column()])
+    run_shadow_and_oracle(config, "t", source, key_provider=_kp(), batch_size_rows=2)
+    assert seen, "the oracle run never reached build_run_context"
+    assert seen[-1]["unified_slice_enabled"] is False
+    assert seen[-1]["chunked_dispatcher_enabled"] is False
 
 
 def _kp() -> SecretKeyProvider:
