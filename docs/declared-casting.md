@@ -71,12 +71,39 @@ protected_quarantine:
 | `decimal/grouped/v1` | text | adds one-character `radix` and `group`, canonical Western 3-digit grouping |
 | `date/iso8601/v1` | text | exactly `YYYY-MM-DD` |
 | `date/strptime/v1`, `date/strftime/v1` | text | `%Y %m %d` once each, separated by `- / . space : _ ,` |
+| `timestamp/iso8601/v1` | text | exactly `YYYY-MM-DDTHH:MM:SS`, no zone |
+| `timestamp/strptime/v1` | parse | a declared `format` (see Timestamps) |
+| `timestamp/strftime/v1` | output | the same `format`, plus the padding fields |
 | `currency/explicit/v1` | text | `currency_code` (3 uppercase letters), `token` (literal, at most 32 UTF-8 bytes), `token_position`, `sign_style` (`leading_minus` or `accounting_parentheses`), precision, scale, radix, optional group |
 | `cobol/overpunch-ascii-trailing/v1` | text | trailing sign in the last character: positive `{ABCDEFGHI`, negative `}JKLMNOPQR` |
 | `cobol/zoned-ebcdic-trailing/v1` | bytes | digit zones `F`; final zone `A C E` (+) / `B D` (-) when signed, `F` when unsigned; output is canonical `C`/`D`/`F` |
 | `cobol/comp-3/v1` | bytes | `ceil((precision+1)/2)` bytes, sign nibble `C` / `D` (or `F` unsigned), leading nibble zero for even precision |
 
 `boolean/text/v1` (parse `true`, `false`, `1`, `0` in any case; write `true` or `false`) is registered for generate columns' `output_type: bool` only. It is not in the manifest, the route matrix or any declared contract: declared source columns have no boolean logical type. `round_to_scale` is the one explicit rounding helper, also for generation (`output_type: decimal(n)`); the parse kernels below never round.
+
+## Timestamps
+
+The three `timestamp/*/v1` formats are registered for callers of `compile_parser` and `compile_formatter` only. Like `boolean/text/v1` they are not declarable in a pipeline config: they are absent from the manifest and the route matrix, and `logical_type` has no `timestamp`.
+
+A `format` (at most 64 characters) holds `%Y %m %d` in any order, then `%H %M`, then optionally `%S`, `%.f` directly after `%S`, and one offset directive at the very end: `%z` (`+HHMM`), `%:z` (`+HH:MM`) or `%#z` (`+HH` when the offset is whole hours, else `+HH:MM`). Literals are `- / . space : _ ,`, one `T`, and a final `Z` (UTC). A literal stands between any two fields, except before `%.f` and the offset, which take none. Every other directive is refused.
+
+`%.f` matches nothing, or a dot and one to six digits; digits not written are zeros. A value is a `datetime` at microsecond resolution, naive without `Z` or an offset directive and fixed-offset aware with one. Nothing is shifted, rounded or truncated. Arrow carries it as `timestamp[us]`, or `timestamp[us, UTC]` for a format with a zone. A bad cell is `declared_timestamp_invalid`. The formatter writes the shortest fraction and refuses a value the format cannot hold.
+
+For a PostgreSQL text export:
+
+| Column type | `format` |
+|---|---|
+| `timestamp` | `%Y-%m-%d %H:%M:%S%.f` |
+| `timestamptz` | `%Y-%m-%d %H:%M:%S%.f%#z` |
+
+Limits, each with its remedy:
+
+- Seven or more fraction digits (SQL Server `datetime2` writes seven by default, nanosecond exports nine) are refused. Cast to six digits in the export query, for example `datetime2(6)`, or keep the column as text.
+- A `,` before the fraction, an offset with seconds (PostgreSQL writes one for dates before standard time), `infinity`, `-infinity` and a `BC` suffix are refused. Export in UTC, or keep the column as text.
+- Named zones and abbreviations, a negative zero offset (`-00:00`), second 60, hour 24, a space before the offset, 12-hour clocks, month names and two-digit years are not supported.
+- `%#z` is narrower than chrono's directive of that name.
+- Years run from 0001 to 9999, and with a zone the UTC instant must lie in that range too.
+- In a `cmd.exe` batch file each `%` is doubled.
 
 Numbers are exact: text becomes an unscaled integer and a declared scale, built as `Decimal(i).scaleb(-s)` inside an engine-pinned `decimal` context, so a caller's or thread's ambient context cannot change a result. There is no float, rounding or locale. A value that would lose a digit, exceed `precision`, or overflow `bit_width` fails with a registered code.
 
@@ -119,4 +146,4 @@ See [Protected quarantine](security/protected-quarantine.md).
 
 ## Not in V1
 
-Ambient locale parsing, Unicode/CLDR currency inference, natural-language dates, time or timezone semantics, exponent notation, arbitrary grouping, rounding modes, permissive COBOL sign nibbles, copybook import, automatic encoding detection, field-level quarantine, and row quarantine on the mixed and out-of-core routes, declared relationship endpoints on the chunked, out-of-core, mixed and unified-slice routes, and streamed (sink) output of a declared table. A truthful refusal is the answer for those, not an approximation.
+Ambient locale parsing, Unicode/CLDR currency inference, natural-language dates, named time zones, exponent notation, arbitrary grouping, rounding modes, permissive COBOL sign nibbles, copybook import, automatic encoding detection, field-level quarantine, and row quarantine on the mixed and out-of-core routes, declared relationship endpoints on the chunked, out-of-core, mixed and unified-slice routes, and streamed (sink) output of a declared table. A truthful refusal is the answer for those, not an approximation.

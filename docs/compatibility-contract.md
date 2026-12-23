@@ -828,8 +828,8 @@ user with **zero error message.**
 **Derivation labels (frozen).** These tags are inputs to a key, a digest or a seed. Changing one changes
 output bytes or a stored digest with no error, so each is part of the determinism guarantee. The list equals
 `decoy_engine.contracts.stability.DERIVATION_LABELS`, and the census fails on a tag that is neither here, in
-3.1, a declared-casting format id (`docs/declared-casting.md`) nor internal. The 14 declared-casting ids (`string/exact/v1`,
-`cobol/comp-3/v1` and the rest) name a format a user declares in config; the F06 parse and output registries own them.
+3.1, a declared-casting format id (`docs/declared-casting.md`) nor internal. The 17 declared-casting ids (`string/exact/v1`,
+`cobol/comp-3/v1` and the rest) name a format of the F06 parse and output registries, which own them. A user declares them in config, except `boolean/text/v1` and the three `timestamp/*/v1` ids, which no declared column contract accepts.
 `fpe-key/v1` is a retired label: no live code uses it, and `ff1-key/v1` replaced it. `ff1-key/v1` is the one label that 3.1 lists too. `vault-key/v1` (`derive(mask_key, "vault", b"vault-key/v1")`) is also a derivation label, but only 3.1 lists it, so it is not in the block below.
 
 ```
