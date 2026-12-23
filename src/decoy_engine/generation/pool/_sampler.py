@@ -311,21 +311,19 @@ class PoolSampler:
                             f"namespace={namespace!r}."
                         ),
                     )
-                if mode is CardinalityMode.REUSE:
-                    return self._deterministic(pool, n, source, seed, namespace)
                 if len(source) != n:
                     raise GenerationError(
                         code=reasons.runtime.SOURCE_LENGTH_MISMATCH,
                         message=f"keyed sample called with source length {len(source)}, n={n}.",
                     )
                 return sample_keyed(
-                    pool.values,
+                    pool,
                     source,
                     mode,
                     mask_key=seed,
                     namespace=namespace,
                     scale=scale,
-                    derive_homes=derive_pool_indices,
+                    derive_slots=derive_pool_indices,
                     table=table,
                     column=column,
                 )
@@ -387,55 +385,6 @@ class PoolSampler:
                 code=reasons.runtime.UNKNOWN_CARDINALITY_MODE,
                 message=f"CardinalityMode {mode!r} is not handled by PoolSampler.",
             )
-        except BaseException:
-            del seed
-            raise
-
-    def _deterministic(
-        self,
-        pool: ValuePool,
-        n: int,
-        source: pd.Series,
-        seed: bytes,
-        namespace: str,
-    ) -> pd.Series:
-        """Batched derive_index path with positional null preservation.
-
-        The per-row `derive_index` loop is replaced by ONE `derive_index_batch`
-        call over the non-null source values (`derive_pool_indices`), the same
-        drop-in that made Phase 2 pool selection ~13x on the masking route. The
-        HMAC that was the irreducible per-row cost is now batched into the
-        compiled kernel (or the byte-identical Python reference when the native
-        companion is absent). Null handling stays POSITIONAL: `source.isna()`
-        rows re-emit `pd.NA`, consume no index, and the surviving rows keep their
-        order. Output is byte-identical to the former per-row path (proven by the
-        legacy-oracle differential tests).
-        """
-        try:
-            if len(source) != n:
-                # Caller error: source length must match n; this is a
-                # contract surface, raise loudly.
-                raise GenerationError(
-                    code=reasons.runtime.SOURCE_LENGTH_MISMATCH,
-                    message=(
-                        f"deterministic sample called with source length {len(source)} "
-                        f"but n={n}; they must match for per-row determinism."
-                    ),
-                )
-            is_null = source.isna().to_numpy()
-            output: list[Any] = [pd.NA] * n
-            nonnull_positions = np.flatnonzero(~is_null)
-            if nonnull_positions.size:
-                idx_np = derive_pool_indices(
-                    source.iloc[nonnull_positions],
-                    seed=seed,
-                    namespace=namespace,
-                    pool_size=pool.size,
-                )
-                selected = pool.values[idx_np]
-                for pos, value in zip(nonnull_positions.tolist(), selected, strict=True):
-                    output[pos] = value
-            return pd.Series(output)
         except BaseException:
             del seed
             raise

@@ -51,9 +51,16 @@ PROVIDER_BACKED_DRAW_SITES: tuple[DrawSite, ...] = (
             "and scale_source_cardinality read the whole distinct set, so a route that splits "
             "the column must see all of it (the out-of-core route declines unique and match). "
             "Computed providers are mask.faker_computed_value and its siblings; the "
-            "position-keyed lanes are not reachable from a supported rule."
+            "position-keyed lanes are not reachable from a supported rule. No row receives its own "
+            "source value: every route draws through keyed_slots, which redraws a self-pick "
+            "under the OWN_SUFFIX namespace over the allowed slots. The native route reaches it "
+            "through run_kernel_step. The protocol provider for this site emulates the first "
+            "draw only."
         ),
-        mirror_call_sites=("generation/pool/_sampler.py::PoolSampler.sample#2",),
+        mirror_call_sites=(
+            "generation/pool/_sampler.py::PoolSampler.sample#2",
+            "execution/native/_operator_step.py::run_kernel_step",
+        ),
     ),
     # -- Generation: Faker value-pool build (build-time draw) ----------------
     DrawSite(

@@ -39,29 +39,29 @@ _JOB = (0x0123456789).to_bytes(8, "big")
 
 
 class _PoolAdapter:
-    """A poolable adapter whose every draw is `entry` (a sole-entry pool of any value type)."""
+    """A poolable adapter whose pool cycles through `entries` (of any value type)."""
 
     backend_type = "test_pool"
     backend_version = "1"
 
-    def __init__(self, provider: str, entry: Any) -> None:
+    def __init__(self, provider: str, entries: tuple[Any, ...]) -> None:
         self._provider = provider
-        self._entry = entry
+        self._entries = entries
 
     def generate(self, provider: str, *, spec: Any, source_value: bytes | None = None) -> Any:
-        return self._entry
+        return self._entries[0]
 
     def generate_batch(self, provider: str, *, spec: Any, count: int) -> list[Any]:
-        return [self._entry] * count
+        return [self._entries[i % len(self._entries)] for i in range(count)]
 
     def capability_matrix(self, provider: str) -> Any:
         return _REG.get_capabilities(self._provider)
 
 
-def _rebound(provider: str, entry: Any) -> Any:
-    """`provider` rebound to a pool binding (person_first_name's) whose sole entry is `entry`."""
+def _rebound(provider: str, *entries: Any) -> Any:
+    """`provider` rebound to a pool binding (person_first_name's) whose pool holds `entries`."""
     caps = _REG.get_capabilities("person_first_name").model_copy(update={"provider": provider})
-    return _REG.override(provider, _PoolAdapter("person_first_name", entry), caps)
+    return _REG.override(provider, _PoolAdapter("person_first_name", entries), caps)
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +147,7 @@ def _uuid_col(when: str) -> dict[str, Any]:
         "provider": "uuid",
         "deterministic": True,
         "namespace": "ns",
-        "pool_size": 1,
+        "pool_size": 2,
         "when": when,
     }
 
@@ -172,8 +172,10 @@ def _run_resident(tmp_path: Path, values: list[Any], typ: Any, registry: Any) ->
 def test_uuid_rebound_to_an_integer_pool_writes_integers_beside_a_retained_integer(
     tmp_path: Path,
 ) -> None:
-    out = _run_resident(tmp_path, [3, 9], pa.int64(), _rebound("uuid", 17))
-    assert out.column("c").to_pylist() == [17, 9]
+    # Two entries: a keyed masking pool of one value is refused as having no alternative.
+    out = _run_resident(tmp_path, [3, 9], pa.int64(), _rebound("uuid", 17, 18))
+    drawn, kept = out.column("c").to_pylist()
+    assert drawn in (17, 18) and kept == 9
     assert out.schema.field("c").type == pa.int64()
 
 
@@ -181,7 +183,7 @@ def test_uuid_rebound_to_an_integer_pool_over_text_is_refused_without_the_value(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(ExecutionError) as exc:
-        _run_resident(tmp_path, ["a", _MARKER], pa.string(), _rebound("uuid", 17))
+        _run_resident(tmp_path, ["a", _MARKER], pa.string(), _rebound("uuid", 17, 18))
     assert exc.value.code == _K
     assert _MARKER not in str(exc.value)
     assert exc.value.__cause__ is None and exc.value.__context__ is None

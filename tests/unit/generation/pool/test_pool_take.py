@@ -139,7 +139,7 @@ def test_a_pool_arrow_cannot_type_builds_and_selects_without_an_arrow_form() -> 
 _REMAINING_GATHERS = {
     "_faker_pool.py::PooledSelector.select": 1,
     "pool/_pool_adapter.py::PoolAdapter.generate": 1,
-    "pool/_sampler.py::PoolSampler._deterministic": 1,
+    "pool/_modes/_value_keyed_modes.py::sample_keyed": 1,
     "pool/_sampler.py::PoolSampler._match_source_cardinality": 1,
     "pool/_sampler.py::PoolSampler.sample_bundle": 2,
     "pool/_value_pool.py::pool_pick": 1,

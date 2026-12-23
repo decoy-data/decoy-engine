@@ -621,12 +621,18 @@ def test_f8_an_empty_table_runs_no_kernel_and_reports_zero_calls(
 
 
 @pytest.mark.parametrize("deterministic", [True, False])
-def test_f8_an_all_null_populated_column_runs_the_kernel_once(
+def test_f8_an_all_null_populated_column_books_the_calls_the_kernel_made(
     deterministic: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seed = faker_seed() if deterministic else positional_seed()
     shape = payload_shape({"f": (strs([None] * 9), seed)})
     trio = run_trio(shape, monkeypatch)
     assert_trio_strict(trio)
-    assert_native_witness(trio.native, "f", calls=1)
+    if deterministic:
+        # A keyed draw skips null rows, so a column of nulls makes no kernel call and names none.
+        entry = faker_entry(trio.native, "f")
+        assert entry["native_calls"] == 0 and "executed_backend" not in entry, entry
+        assert entry["reason"] == "no_rows_hashed", entry
+    else:
+        assert_native_witness(trio.native, "f", calls=1)
     assert trio.native.outputs["P"].column("f").to_pylist() == [None] * 9

@@ -109,6 +109,7 @@ class MarkingFaker:
         mask_key: bytes | None,
         index_kernel: Any,
         native_threads: int | None,
+        kernel_calls: list[int] | None = None,
     ) -> Any:
         self.calls += 1
         if self.calls == self.fail_on_call:
@@ -120,6 +121,7 @@ class MarkingFaker:
             mask_key=mask_key,
             index_kernel=index_kernel,
             native_threads=native_threads,
+            kernel_calls=kernel_calls,
         )
         self.results.append(out)
         return out

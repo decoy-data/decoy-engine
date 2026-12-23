@@ -312,7 +312,11 @@ _MARKER = "zq-retained-marker"
 _GATE_ZERO, _GATE_FIRST, _GATE_BOTH = "g == 99", "g == 1", "g > 0"
 
 
-def _draw_col(when: str, lo: int = 7, hi: int = 7) -> dict[str, Any]:
+# A one-value range is refused as having no alternative, so the drawn rows take 7 or 8.
+_DRAWN = (7, 8)
+
+
+def _draw_col(when: str, lo: int = _DRAWN[0], hi: int = _DRAWN[1]) -> dict[str, Any]:
     return {
         "name": "c",
         "strategy": "faker",
@@ -361,12 +365,13 @@ class TestGatedTextSource:
 
     def test_full_match_replaces_the_whole_column(self, tmp_path: Path) -> None:
         out = _gate_run(tmp_path, ["a", _MARKER], _draw_col(_GATE_BOTH), pa.string())
-        assert out.column("c").to_pylist() == [7, 7]
+        assert all(v in _DRAWN for v in out.column("c").to_pylist())
         assert out.schema.field("c").type == pa.int64()
 
     def test_a_retained_null_stays_in_position(self, tmp_path: Path) -> None:
         out = _gate_run(tmp_path, ["a", None], _draw_col(_GATE_FIRST), pa.string())
-        assert out.column("c").to_pylist() == [7, None]
+        drawn, kept = out.column("c").to_pylist()
+        assert drawn in _DRAWN and kept is None
         assert out.schema.field("c").type == pa.int64()
 
     def test_formula_over_text_is_refused(self, tmp_path: Path) -> None:
@@ -387,7 +392,8 @@ class TestGatedIntegerSource:
 
     def test_same_kind_write_keeps_the_retained_integer_exactly(self, tmp_path: Path) -> None:
         out = _gate_run(tmp_path, [5, 2**53 + 1], _draw_col(_GATE_FIRST), pa.int64())
-        assert out.column("c").to_pylist() == [7, 2**53 + 1]
+        drawn, kept = out.column("c").to_pylist()
+        assert drawn in _DRAWN and kept == 2**53 + 1
         assert out.schema.field("c").type == pa.int64()
 
 

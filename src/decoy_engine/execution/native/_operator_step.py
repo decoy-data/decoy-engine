@@ -62,12 +62,12 @@ from decoy_engine.execution.native._operator_params import (
     TopCodeParams,
     TruncateParams,
     arrow_backend,
-    companion_if_rows,
     derive_result,
     text_backend,
 )
 from decoy_engine.execution.native.draw import _faker_array
 from decoy_engine.kernel import SparseLabels
+from decoy_engine.providers_v2 import FAMILY_UUID
 
 if TYPE_CHECKING:
     from decoy_engine.execution.native._group_key_ext import RawHexDerivationKernel
@@ -90,6 +90,43 @@ def _index_kernel_for(
             "preflight's index probe should have loaded one for any admitted node."
         )
     return index_kernel
+
+
+def _draw_owed(source: pa.Array | pa.ChunkedArray, *, always: bool) -> bool:
+    """Whether a faker draw owes a kernel call for the input it was handed.
+
+    The input is what reached the draw after any `when` selection. A position-keyed draw and a
+    computed uuid hash every row, null or not, so each owes a call for any nonempty input. A
+    source-keyed pool or choice draw owes one only when the input has a valid row."""
+    if len(source) == 0:
+        return False
+    return always or source.null_count < len(source)
+
+
+def _faker_result(
+    out: pa.Array,
+    calls: list[int],
+    backend: str,
+    *,
+    pool_selected: bool,
+    source: pa.Array | pa.ChunkedArray,
+    always: bool,
+) -> StepResult:
+    """A faker step's result, booked from the kernel invocations the draw itself completed.
+
+    No completed call is an idle step, and it is valid only when the batch owed none (see
+    `_draw_owed`): it names no backend and counts as no selection, so it never erases what an
+    earlier chunk observed. An owed draw that completed no call is a skipped draw, and it fails
+    closed here at the kernel boundary, batch by batch, so a later skip cannot hide behind an
+    earlier good call."""
+    if calls:
+        return StepResult(out, backend, pool_selected=pool_selected)
+    if _draw_owed(source, always=always):
+        raise AssertionError(
+            "a faker draw owed a kernel call for its input and completed none; "
+            "the draw was skipped."
+        )
+    return StepResult(out, None, idle=True, nothing_owed=True)
 
 
 def run_kernel_step(
@@ -202,6 +239,7 @@ def run_kernel_step(
                 raise AssertionError("a computed draw source reached a non-faker operator.")
             from decoy_engine.execution.native.draw import computed_faker_step  # cycle
 
+            calls: list[int] = []
             out = computed_faker_step(
                 params,
                 source,
@@ -211,8 +249,16 @@ def run_kernel_step(
                 gate_positions=gate_positions,
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
+                kernel_calls=calls,
             )
-            return companion_if_rows(out, source)
+            return _faker_result(
+                out,
+                calls,
+                RUST_COMPANION,
+                pool_selected=False,
+                source=source,
+                always=params.positional or pool.spec.family == FAMILY_UUID,
+            )
         if isinstance(params, FakerParams) and params.positional:
             if pool is None or job_seed is None or params.selection_namespace is None:
                 # The unified route never builds positional params, and the chunked adapter passes
@@ -222,7 +268,8 @@ def run_kernel_step(
                     "selection namespace."
                 )
             if len(source) == 0:
-                return StepResult(pa.array([], pa.string()), None, idle=True)
+                return StepResult(pa.array([], pa.string()), None, idle=True, nothing_owed=True)
+            calls = []
             out = _faker_array.sample_faker_array_positional(
                 source,
                 pool=pool,
@@ -234,9 +281,12 @@ def run_kernel_step(
                 missing_mask=missing_mask,
                 gate_positions=gate_positions,
                 site="mask.faker_nondeterministic",
+                kernel_calls=calls,
             )
             # The index kernel is the companion's; the draw is also a pool selection.
-            return StepResult(out, RUST_COMPANION, pool_selected=True)
+            return _faker_result(
+                out, calls, RUST_COMPANION, pool_selected=True, source=source, always=True
+            )
         if isinstance(params, FakerParams):
             if (
                 params.namespace is None or pool is None
@@ -244,6 +294,7 @@ def run_kernel_step(
                 raise AssertionError(
                     "FakerParams reached the kernel step with no namespace or pool."
                 )
+            calls = []
             out = _faker_array.sample_faker_array(
                 source,
                 pool=pool,
@@ -251,8 +302,11 @@ def run_kernel_step(
                 mask_key=mask_key,
                 index_kernel=_index_kernel_for(params, index_kernel),
                 native_threads=native_threads,
+                kernel_calls=calls,
             )
-            return StepResult(out, RUST_POOL_SELECT, pool_selected=True)
+            return _faker_result(
+                out, calls, RUST_POOL_SELECT, pool_selected=True, source=source, always=False
+            )
         if isinstance(params, CategoricalParams):
             kernel = _index_kernel_for(params, index_kernel)
             prepared = params.prepared

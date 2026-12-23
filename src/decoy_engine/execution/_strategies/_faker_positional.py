@@ -35,7 +35,9 @@ from decoy_engine.generation.pool import (
     derive_positional_indices,
     faker_key_bytes,
     int_from_index,
+    keyed_slots,
     uuid_from_hex,
+    value_set_of,
 )
 from decoy_engine.kernel import hash_array
 from decoy_engine.providers_v2 import FAMILY_INT, FAMILY_UUID
@@ -111,6 +113,8 @@ def computed_mask_draw(
     namespace: str,
     row_offset: int = 0,
     gate_positions: np.ndarray[Any, Any] | None = None,
+    table: str | None = None,
+    column: str | None = None,
 ) -> pa.Array:
     """One computed value per source row: uuid, bounded integer or element choice.
 
@@ -120,6 +124,10 @@ def computed_mask_draw(
     in both. Index draws go through the shared `derive_pool_indices` (deterministic) and `positional_pool_indices`;
     the uuid draw keys the same `faker_key_bytes`. The key namespace is
     the column's plus the provider, so a computed draw never shares index material with a pool.
+
+    A deterministic integer or choice draw goes through `keyed_slots`, so no row receives its own
+    source value: a first pick that holds it is redrawn over the allowed slots under the same
+    namespace plus `OWN_SUFFIX`. The refusals name `table` and `column` only.
     """
     try:
         n = len(source)
@@ -139,7 +147,20 @@ def computed_mask_draw(
                 tokens = hash_array(keys, seed=seed, namespace=keyed_ns, truncate=32)
             return _expand_nulls(uuid_from_hex(tokens), na_mask, spec.output_type)
         if mode == "deterministic":
-            idx = derive_pool_indices(nonnull, seed=seed, namespace=keyed_ns, pool_size=spec.count)
+            if len(nonnull):
+
+                def _draw(
+                    pos: np.ndarray[Any, Any], suffix: str, size: int
+                ) -> np.ndarray[Any, Any]:
+                    return derive_pool_indices(
+                        nonnull.iloc[pos], seed=seed, namespace=keyed_ns + suffix, pool_size=size
+                    )
+
+                idx = keyed_slots(
+                    nonnull, value_set_of(spec), draw=_draw, table=table, column=column
+                )
+            else:
+                idx = np.empty(0, dtype=np.int64)
         else:
             idx = positional_pool_indices(
                 n,

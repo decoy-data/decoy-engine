@@ -155,6 +155,8 @@ class FakerStrategyHandler:
             namespace=namespace,
             row_offset=ctx.row_offset,
             gate_positions=getattr(ctx, "gate_positions", None),
+            table=getattr(ctx, "current_table", None) or None,
+            column=column,
         )
         df[column] = _arrow_to_column(drawn)
         return df
@@ -253,7 +255,12 @@ class FakerStrategyHandler:
         def draw(values: np.ndarray[Any, Any]) -> pd.Series:
             # An integer pool is sampled in the form its picks stay exact in (see `pool_picks`);
             # the Arrow form is dropped so no gather reads the original cells instead.
-            view = pool if values is pool.values else replace(pool, values=values, arrow=None)
+            view = pool
+            if values is not pool.values:
+                view = replace(pool, values=values, arrow=None)
+                # The view holds the same integers in the same slots, so the pool's prepared
+                # own-value set is exact for it. No general `replace` may assume that.
+                object.__setattr__(view, "own_value_set", pool.own_value_set)
             return PoolSampler().sample(
                 view,
                 n,
