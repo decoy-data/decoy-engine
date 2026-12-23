@@ -451,13 +451,9 @@ def run_mask_pipeline_chunked(
     if vault_writer is not None:
         raise vault_requires_resident_output()
     # Lazy: `_chunked_oracle` imports this module at load time.
-    from decoy_engine.plan.checks import admit_provider_bindings
-    from decoy_engine.providers_v2 import get_default_registry
-
     from . import _chunked_oracle
 
     refuse_unchecked_route(config, "chunked")
-    admit_provider_bindings(config, registry if registry is not None else get_default_registry())
     return _chunked_oracle._mask_pipeline_chunked(
         config,
         chunks,

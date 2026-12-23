@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from decoy_engine.generation.composite import COMPOSITES, admitted_kept_roles, locality
+from decoy_engine.generation.composite import locality
+from decoy_engine.plan.column_access import plan_bindings
 from decoy_engine.validation.post._scan import ScanContext, ScanOutcome, column_values
 from decoy_engine.validation.post._types import CompositeCoherenceReport
 
@@ -40,16 +41,15 @@ def run_composite_coherence(ctx: ScanContext) -> ScanOutcome:
     failed = False
     groups: dict[tuple[str, str], set[str]] = {}
     kept: dict[tuple[str, str], set[str]] = {}
+    bindings = plan_bindings(ctx.plan, ctx.registry)
     for table_name, table_seed in ctx.plan.seed_envelope.per_table:
-        strategies = {name: seed.strategy for name, seed in table_seed.per_column}
-        for col_name, seed in table_seed.per_column:
-            provider = seed.provider
-            if provider is None or not ctx.registry.has(provider):
+        for col_name, _seed in table_seed.per_column:
+            bound = bindings.of(table_name, col_name)
+            if bound is None or not bound.composite or bound.provider is None:
                 continue
-            if ctx.registry.get_capabilities(provider).backend_type == "composite":
-                groups.setdefault((table_name, provider), set()).add(col_name)
-                roles = kept.setdefault((table_name, provider), set())
-                roles |= set(admitted_kept_roles(provider, seed.provider_config, strategies))
+            group = (table_name, bound.provider)
+            groups.setdefault(group, set()).add(col_name)
+            kept[group] = kept.get(group, set()) | set(bound.kept_roles)
 
     for (table_name, provider), _cols in sorted(groups.items()):
         out_table = ctx.outputs.get(table_name)
@@ -71,7 +71,7 @@ def _audit(
     if provider == _NAME_EMAIL:
         return _audit_name_email(out_table)
     if provider == _CITY_STATE_ZIP:
-        return _audit_city_state_zip(out_table, _keeps(provider, kept))
+        return _audit_city_state_zip(out_table, bool(kept))
     # MG-4 (2026-05-31): per-composite audits for the 3 new fixed-output
     # composites. composite_custom is variable-length + its coherence
     # contract is identity-stability (not statistical), so it has no
@@ -79,15 +79,10 @@ def _audit(
     if provider == _PERSON:
         return _audit_person(out_table)
     if provider == _ADDRESS:
-        return _audit_address(out_table, _keeps(provider, kept))
+        return _audit_address(out_table, bool(kept))
     if provider == _PROVIDER:
         return _audit_provider(out_table)
     return None  # unknown composite: no coherence contract to audit here
-
-
-def _keeps(provider: str, kept: set[str] | frozenset[str]) -> bool:
-    """Whether the group keeps its source state: some member asks for a role the provider allows."""
-    return bool(kept & set(COMPOSITES[provider].keep_roles))
 
 
 def _locality_rows(

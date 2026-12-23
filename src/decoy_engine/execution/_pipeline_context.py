@@ -238,7 +238,7 @@ def build_run_context(
     from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.secret_providers import admit_mask_key, assert_plan_requirements_admitted
 
-    # The caller's registry decides each provider binding, before any FK grouping or route pick.
+    # Before any source is read. The work list refuses the same bindings on the compiled plan.
     admit_provider_bindings(config, registry if registry is not None else get_default_registry())
     declared_plan = compile_declared_casting_contract(config)
     if declared_plan is not None:

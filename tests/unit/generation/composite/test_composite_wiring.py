@@ -13,11 +13,18 @@ import pytest
 
 from decoy_engine.generation.composite import composite_wiring_consistent
 from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan.column_access import config_declarations, resolve_provider_bindings
 from decoy_engine.profile._types import Relationship
+from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships import build_namespace_registry
 
 _NE_GROUP = tuple(sorted(("first_name", "last_name", "email")))
 _CSZ_GROUP = tuple(sorted(("city", "state", "zip")))
+
+
+def _bindings(config: dict[str, Any], registry: Any = None) -> Any:
+    registry = get_default_registry() if registry is None else registry
+    return resolve_provider_bindings(config_declarations(config), registry)
 
 
 def _profile(*relationships: Relationship) -> Any:
@@ -129,7 +136,7 @@ class TestRow8CompositeWiring:
     def test_clean_config_passes(self) -> None:
         config = _name_email_config()
         reg = build_namespace_registry(config, _profile())
-        composite_wiring_consistent(config, reg)  # no raise
+        composite_wiring_consistent(config, reg, _bindings(config))  # no raise
 
     def test_coherent_with_missing_column_raises(self) -> None:
         config = {
@@ -148,7 +155,7 @@ class TestRow8CompositeWiring:
         }
         reg = build_namespace_registry(config, _profile())
         with pytest.raises(PlanCompileError) as exc:
-            composite_wiring_consistent(config, reg)
+            composite_wiring_consistent(config, reg, _bindings(config))
         assert exc.value.code == "composite_wiring_inconsistent"
 
     def test_mixed_provider_group_raises(self) -> None:
@@ -178,7 +185,7 @@ class TestRow8CompositeWiring:
         }
         reg = build_namespace_registry(config, _profile())
         with pytest.raises(PlanCompileError) as exc:
-            composite_wiring_consistent(config, reg)
+            composite_wiring_consistent(config, reg, _bindings(config))
         assert exc.value.code == "composite_wiring_inconsistent"
 
     def test_output_columns_mismatch_raises(self) -> None:
@@ -203,7 +210,7 @@ class TestRow8CompositeWiring:
         }
         reg = build_namespace_registry(config, _profile())
         with pytest.raises(PlanCompileError) as exc:
-            composite_wiring_consistent(config, reg)
+            composite_wiring_consistent(config, reg, _bindings(config))
         assert exc.value.code == "composite_wiring_inconsistent"
 
 
@@ -328,10 +335,9 @@ class TestGroupNamespaceResolution:
         assert members == {("t1", "a"), ("t1", "b"), ("t2", "x"), ("t2", "y")}
 
 
-def test_a_lone_column_is_left_to_the_run_registry() -> None:
-    """A caller registry may rebind a composite name to a scalar backend, so the wiring check,
-    which sees only the default catalogue, does not judge a lone column. The composite handler
-    refuses one the bundle does not write (`test_a_lone_column_the_bundle_does_not_write_...`)."""
+def test_a_lone_column_is_left_to_its_binding() -> None:
+    """A lone column is no group, so the wiring check does not judge it. Its binding refuses it
+    when its provider is a composite that does not write it, under the registry of the run."""
     config = {
         "tables": [
             {
@@ -340,7 +346,25 @@ def test_a_lone_column_is_left_to_the_run_registry() -> None:
             }
         ]
     }
-    composite_wiring_consistent(config, build_namespace_registry(config, _profile()))
+    reg = build_namespace_registry(config, _profile())
+    composite_wiring_consistent(config, reg, _bindings(config))
+    assert _bindings(config).refused
+
+
+def test_a_group_on_a_name_rebound_to_a_scalar_backend_is_no_composite_group() -> None:
+    """The registry decides: under a rebinding, `coherent_with` names a provider that is not a
+    composite, which the catalogue alone would have passed."""
+    base = get_default_registry()
+    caps = base.get_capabilities("person_first_name").model_copy(
+        update={"provider": "composite_name_email"}
+    )
+    rebound = base.override("composite_name_email", base.get_adapter("person_first_name"), caps)
+    config = _name_email_config()
+    reg = build_namespace_registry(config, _profile())
+    with pytest.raises(PlanCompileError) as exc:
+        composite_wiring_consistent(config, reg, _bindings(config, rebound))
+    assert exc.value.code == "composite_wiring_inconsistent"
+    assert exc.value.path == "tables.people.columns.first_name.provider"
 
 
 def test_a_column_that_names_itself_in_coherent_with_is_refused() -> None:
@@ -349,5 +373,5 @@ def test_a_column_that_names_itself_in_coherent_with_is_refused() -> None:
     config["tables"][0]["columns"][0]["coherent_with"] = ["first_name", "last_name", "email"]
     reg = build_namespace_registry(config, _profile())
     with pytest.raises(PlanCompileError) as exc:
-        composite_wiring_consistent(config, reg)
+        composite_wiring_consistent(config, reg, _bindings(config))
     assert exc.value.code == "composite_wiring_inconsistent"

@@ -123,6 +123,7 @@ def build_routing_facts(
         # A source-loader table has no descriptor and no profile entry: its schema is the only
         # place its column shapes come from.
         sources=source_facts_of(caller_sources, source_loader_schemas),
+        registry=registry,
     )
     ns_registry = build_namespace_registry(config, profile)
     if profile.relationships:

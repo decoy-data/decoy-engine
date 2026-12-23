@@ -80,9 +80,18 @@ def _composite(key: str) -> tuple[Any, frozenset[str], frozenset[str]]:
         if key == "composite_custom"
         else (),
     )
-    # The deterministic key is the whole source tuple of the group ({t_col, a_co}), so the
-    # resolved operation reads both names, the head `t_col` included.
-    return seed, frozenset(), frozenset({"a_co", "t_col"})
+    # The deterministic key is the whole source tuple of the group (the head and `a_co`), so the
+    # resolved operation reads both names, the head included.
+    return seed, frozenset(), frozenset({"a_co", _column(f"composite:{key}")})
+
+
+def _column(key: str) -> str:
+    """The column a row is declared on. A fixed composite must write its own column (a plan
+    that leaves it unwritten has no work list), so its row sits on the composite's first output."""
+    from decoy_engine.generation.composite import COMPOSITES
+
+    descriptor = COMPOSITES.get(key.split(":", 1)[1]) if key.startswith("composite:") else None
+    return descriptor.output_columns[0] if descriptor and descriptor.output_columns else "t_col"
 
 
 def _rows() -> dict[str, tuple[Any, frozenset[str], frozenset[str]]]:
@@ -97,8 +106,8 @@ def _rows() -> dict[str, tuple[Any, frozenset[str], frozenset[str]]]:
     return rows
 
 
-def _resolve(seed: Any) -> ResolvedOperation:
-    plan = ws.plan([("t_col", seed)])
+def _resolve(seed: Any, column: str = "t_col") -> ResolvedOperation:
+    plan = ws.plan([(column, seed)])
     order = compile_work_order(build_work_list(plan, ws.REG), ws.NO_GRAPH)
     (op,) = order.ops.values()
     return op
@@ -113,13 +122,14 @@ def test_every_scalar_and_composite_key_has_a_representative_row() -> None:
 @pytest.mark.parametrize("key", sorted(_rows()))
 def test_the_declaration_and_the_record_carry_each_sentinel_in_its_phase(key: str) -> None:
     seed, source, masked = _rows()[key]
-    op = _resolve(seed)
+    column = _column(key)
+    op = _resolve(seed, column)
     assert not op.reads_unknown
     assert op.source_reads == source, key
     assert op.masked_reads == masked, key
     # The record is the declaration, unchanged.
     entry = {
-        "name": "t_col",
+        "name": column,
         "strategy": seed.strategy,
         "provider": seed.provider,
         "provider_config": dict(seed.provider_config),
@@ -129,7 +139,7 @@ def test_the_declaration_and_the_record_carry_each_sentinel_in_its_phase(key: st
     access = declared_access(entry, key.startswith("composite:"))
     assert op.source_reads == access.source_reads
     assert access.source_reads <= access.reads
-    own = {"t_col"} if op.kind == "scalar" else set()
+    own = {column} if op.kind == "scalar" else set()
     assert (access.reads - access.source_reads - own) == op.masked_reads
     if key.startswith("scalar:") and op.kind == "scalar":
         assert op.creates == creates_own_target(entry), key

@@ -30,7 +30,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._types import ColumnSeed, GroupSeed
 from decoy_engine.plan.column_access import (
     group_by_sibling,
-    provider_is_composite,
+    plan_bindings,
     source_anchor_sibling,
 )
 
@@ -82,6 +82,8 @@ class WorkNode:
     # None on every existing execution path (build_work_list never sets it), so
     # this is pure addition: no route reads it, and byte output is unchanged.
     requirements: NodeRequirements | None = None
+    # The roles a composite node keeps as the source has them, from its resolved binding.
+    kept_roles: tuple[str, ...] = ()
 
     @property
     def key(self) -> _NodeKey:
@@ -93,16 +95,22 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
 
     Covers single-table no-FK jobs (which `plan.ordering` does not). Composite
     output columns collapse into one bundle node keyed on the sorted union of
-    (column + its coherent_with); a composite is recognized by
-    `provider_is_composite` (registry `backend_type == "composite"`).
+    (column + its coherent_with).
+
+    Every node is built from the plan's provider bindings under `registry`
+    (`plan_bindings`), and a refused binding raises here. This is the only
+    place work nodes are made, so no route can dispatch a plan whose bindings
+    the registry it runs with does not admit.
     """
+    bindings = plan_bindings(plan, registry).runnable()
     work: list[WorkNode] = []
     for table, table_seed in plan.seed_envelope.per_table:
-        composite_groups: dict[_NodeKey, list[ColumnSeed]] = {}
+        # Each group runs from its first declared member (all share the composite provider).
+        composite_heads: dict[_NodeKey, tuple[str, ColumnSeed]] = {}
         for col_name, col_seed in table_seed.per_column:
-            if provider_is_composite(col_seed.provider, registry):
-                group_cols = tuple(sorted({col_name, *col_seed.coherent_with}))
-                composite_groups.setdefault((table, group_cols), []).append(col_seed)
+            bound = bindings.of(table, col_name)
+            if bound is not None and bound.composite:
+                composite_heads.setdefault((table, bound.group), (col_name, col_seed))
             else:
                 work.append(
                     WorkNode(
@@ -114,8 +122,7 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
                         plan_slice=col_seed,
                     )
                 )
-        for (group_table, group_cols), seeds in composite_groups.items():
-            head = seeds[0]  # all members share the composite provider
+        for (group_table, group_cols), (head_name, head) in composite_heads.items():
             work.append(
                 WorkNode(
                     table=group_table,
@@ -124,6 +131,7 @@ def build_work_list(plan: Plan, registry: ProviderRegistry) -> list[WorkNode]:
                     strategy="<composite>",
                     provider=head.provider,
                     plan_slice=head,
+                    kept_roles=bindings.kept_roles(group_table, head_name),
                 )
             )
         for _canonical_key, group_seed in table_seed.per_group:

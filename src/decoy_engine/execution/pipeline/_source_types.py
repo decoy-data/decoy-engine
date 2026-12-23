@@ -270,8 +270,6 @@ def table_from_pandas_keeping_source_types(
     legacy_columns: Collection[str] = (),
     vacated_columns: Collection[str] = (),
     vacated_nodes: Iterable[Any] = (),
-    plan: Any = None,
-    table: str | None = None,
 ) -> pa.Table:
     """The one place a masked pandas frame becomes an output table.
 
@@ -309,12 +307,13 @@ def table_from_pandas_keeping_source_types(
     when every cell is missing, by `repair_all_missing_types`); every other all-missing column
     stays null, as it always did.
 
-    `plan` and `table` name the table whose address groups keep a role (`kept_columns_of`). Each
-    kept role is delivered as the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
+    `vacated_nodes` are the table's work nodes, and the roles its address groups keep come from
+    them too (`kept_columns_of`). Each kept role is delivered as the source stored it, with its exact Arrow type: the text-width narrowing below is for ordinary
     carried text and never touches them."""
     if source is None:
         return _converted(frame, lambda: pa.Table.from_pandas(frame, preserve_index=False))
-    kept_columns = kept_columns_of(plan, table) if plan is not None and table is not None else ()
+    vacated_nodes = list(vacated_nodes)
+    kept_columns = kept_columns_of(vacated_nodes)
     if vacated_columns:
         untouched = [c for c in untouched if c not in vacated_columns]
     # A kept type for a column the frame no longer holds is dropped, as a proof for one is.
@@ -455,18 +454,10 @@ def table_from_pandas_keeping_source_types(
     return pa.Table.from_arrays(columns, schema=schema)
 
 
-def kept_columns_of(plan: Any, table: str) -> frozenset[str]:
-    """The columns of `table` that an admitted address group keeps, from the compiled seeds."""
-    from decoy_engine.generation.composite import admitted_kept_roles
-
-    kept: set[str] = set()
-    for name, seeds in plan.seed_envelope.per_table:
-        if name != table:
-            continue
-        strategies = {column: seed.strategy for column, seed in seeds.per_column}
-        for _column, seed in seeds.per_column:
-            kept |= set(admitted_kept_roles(seed.provider, seed.provider_config, strategies))
-    return frozenset(kept)
+def kept_columns_of(nodes: Iterable[Any]) -> frozenset[str]:
+    """The columns a composite group keeps, from the work nodes of one table. A node carries the
+    kept roles of its resolved binding, so the registry that ran it decides."""
+    return frozenset(role for node in nodes for role in getattr(node, "kept_roles", ()))
 
 
 __all__ = ["empty_frame_for", "kept_columns_of", "table_from_pandas_keeping_source_types"]

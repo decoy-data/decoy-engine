@@ -51,7 +51,6 @@ from decoy_engine.generation.composite._generator import (
     CompositeGenerator,
     composite_capability,
 )
-from decoy_engine.generation.composite._kept import admitted_kept_roles
 from decoy_engine.generation.composite._locality import (
     LOCALITY_FLOOR,
     Locality,
@@ -100,7 +99,6 @@ __all__ = [
     "CompositePerson",
     "CompositeProvider",
     "Locality",
-    "admitted_kept_roles",
     "build_locality",
     "city_key",
     "composite_address",

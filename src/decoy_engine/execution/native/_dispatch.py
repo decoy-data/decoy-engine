@@ -611,11 +611,7 @@ def run_native_or_oracle_chunked(
     dropped silently. This route runs no post-scan, so a model post-scan config is refused
     first (`PostScanRouteError`).
     """
-    from decoy_engine.plan.checks import admit_provider_bindings
-    from decoy_engine.providers_v2 import get_default_registry
-
     refuse_unchecked_route(config, "native_or_oracle_chunked")
-    admit_provider_bindings(config, get_default_registry())  # this entry runs the default one
     # Before `_run_chunked` touches `chunks`: a rejected job must not consume a
     # chunk, and this entry keeps its own route name in the message.
     refuse_unapplied_subset(config)

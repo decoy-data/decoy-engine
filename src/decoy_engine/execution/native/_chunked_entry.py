@@ -611,12 +611,9 @@ def run_mask_chunked(
         raise vault_requires_resident_output()
     # Local imports: the core imports this module at load time.
     from decoy_engine.execution.native.chunked import _core
-    from decoy_engine.plan.checks import admit_provider_bindings
-    from decoy_engine.providers_v2 import get_default_registry
     from decoy_engine.verification.postmask._route_guard import refuse_unchecked_route
 
     refuse_unchecked_route(config, "native_chunked")
-    admit_provider_bindings(config, registry if registry is not None else get_default_registry())
     return _core.mask_chunked(
         config,
         chunks,

@@ -1,18 +1,13 @@
-"""Plan check: each column declaration judged with the run's provider registry.
+"""Plan check: the config's column declarations judged with one provider registry.
 
-Whether a provider name is a composite is the registry's answer (`provider_is_composite`), and a
-caller may rebind a composite name to a scalar backend. `compile_plan` holds no registry, so the
-rules that depend on the binding live here, and every public entry that receives the caller's
-registry calls `admit_provider_bindings` before FK grouping, seed building or route selection
-(`tests/sentry/defects/test_provider_bindings_choke_point.py`). It must come that early: an FK
-child takes its value from the FK dispatch, before the composite handler could see that the
-bundle never writes the column, so a late refusal would let an orphan keep its source key.
+`resolve_provider_bindings` (`plan.column_access`) decides each binding. This module adds the
+rules that need the config beside it: the GEO-KEEP group rules (`check_composite_keep`), which
+read a column's `dtype` and the relationships and so cannot be judged from a compiled plan.
 
-The rules: a lone composite column (no `coherent_with`) is one its bundle writes or keeps, and
-the GEO-KEEP group rules (`check_composite_keep`), whose group scan reads the same predicate.
-Rules that hold whatever the binding (a column naming itself in `coherent_with`) stay in
-`composite_wiring_consistent` at compile. The composite handler keeps its own bundle check as
-defense in depth.
+`config_bindings` is for a caller that reports a refusal itself (`compile_plan`, `decoy
+validate`). `admit_provider_bindings` is for a run entry that holds the config and the caller's
+registry, before any source is read. Neither is what stops an unadmitted plan: `build_work_list`
+resolves the bindings of the plan it is given, so a refused plan has no work list.
 """
 
 from __future__ import annotations
@@ -20,37 +15,30 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from decoy_engine import reasons
-from decoy_engine._execution_error import ExecutionError
-from decoy_engine.generation.composite import kept_roles
 from decoy_engine.plan.checks._composite_keep import check_composite_keep
-from decoy_engine.plan.column_access import column_access, provider_is_composite
+from decoy_engine.plan.column_access import (
+    ProviderBindings,
+    config_declarations,
+    resolve_provider_bindings,
+)
 
-__all__ = ["admit_provider_bindings"]
-
-
-def _check_entry(entry: Mapping[str, Any], registry: Any) -> None:
-    name = entry.get("name")
-    if not isinstance(name, str) or not provider_is_composite(entry.get("provider"), registry):
-        return
-    if entry.get("coherent_with"):
-        return  # a group: compile's wiring check matches it to the provider's outputs
-    access = column_access(entry, registry)
-    if access.writes_unknown:
-        return  # the bundle cannot be named; the handler checks it at run time
-    config = entry.get("provider_config")
-    kept = kept_roles(config) if isinstance(config, Mapping) else ()
-    if name not in access.writes and name not in kept:
-        raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
+__all__ = ["admit_provider_bindings", "config_bindings"]
 
 
-def admit_provider_bindings(config: Mapping[str, Any], registry: Any) -> None:
-    """Refuse the first column declaration that the binding in `registry` cannot honor."""
-    tables = config.get("tables")
-    if not isinstance(tables, list):
-        return
-    for table in tables:
-        for entry in (table.get("columns") or []) if isinstance(table, Mapping) else []:
-            if isinstance(entry, Mapping):
-                _check_entry(entry, registry)
-    check_composite_keep(config, registry=registry)
+def config_bindings(config: Mapping[str, Any], registry: Any) -> ProviderBindings:
+    """The bindings of `config` under `registry`, after the keep-group rules have passed.
+
+    `registry=None` is the default registry, which is what `decoy validate` binds with. A refused
+    binding is left in the result for the caller to render (`checked` or `runnable`)."""
+    if registry is None:
+        from decoy_engine.providers_v2 import get_default_registry
+
+        registry = get_default_registry()
+    bindings = resolve_provider_bindings(config_declarations(config), registry)
+    check_composite_keep(config, bindings=bindings, registry=registry)
+    return bindings
+
+
+def admit_provider_bindings(config: Mapping[str, Any], registry: Any) -> ProviderBindings:
+    """`config_bindings` for a run: a refused binding raises `ExecutionError`."""
+    return config_bindings(config, registry).runnable()

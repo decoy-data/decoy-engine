@@ -331,8 +331,6 @@ class PandasExecutionAdapter:
                     legacy_columns=ctx.legacy_int_columns.get(t, ()),
                     vacated_columns=exact.failed_cells.vacated[t],
                     vacated_nodes=[n for n in ordered if n.table == t],
-                    plan=plan,
-                    table=t,
                 )
                 for t, f in frames.items()
             },

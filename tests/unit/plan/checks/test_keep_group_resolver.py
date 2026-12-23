@@ -1,11 +1,12 @@
-"""GEO-KEEP K3/K4: the keep check reads a composite group through the one column-access resolver."""
+"""GEO-KEEP K3/K4: the keep check reads a composite group from the resolved provider bindings."""
 
 from __future__ import annotations
 
-import pytest
+from typing import Any
 
 from decoy_engine.plan.checks import _composite_keep
-from decoy_engine.plan.column_access import composite_group
+from decoy_engine.plan.column_access import composite_group, resolve_provider_bindings
+from decoy_engine.providers_v2 import get_default_registry
 
 ENTRIES = {
     "city": {"name": "city", "provider": "composite_city_state_zip", "coherent_with": ["zip"]},
@@ -13,19 +14,23 @@ ENTRIES = {
 }
 
 
-def test_the_groups_are_the_resolvers_groups() -> None:
-    assert set(_composite_keep._groups(ENTRIES)) == {composite_group(ENTRIES["city"])}
+def _scalar_rebound() -> Any:
+    base = get_default_registry()
+    caps = base.get_capabilities("person_first_name").model_copy(
+        update={"provider": "composite_city_state_zip"}
+    )
+    return base.override("composite_city_state_zip", base.get_adapter("person_first_name"), caps)
+
+
+def _groups(registry: Any) -> set[tuple[str, ...]]:
+    bindings = resolve_provider_bindings([("t", ENTRIES.values())], registry)
+    return set(_composite_keep._groups("t", ENTRIES, bindings))
+
+
+def test_the_groups_are_the_bindings_groups() -> None:
+    assert _groups(get_default_registry()) == {composite_group(ENTRIES["city"])}
     assert composite_group(ENTRIES["city"]) == ("city", "zip")
 
 
-def test_the_check_asks_the_shared_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A group built here by hand would not follow the resolver: the stub shows who answers."""
-    seen: list[str] = []
-
-    def stub(entry: object) -> tuple[str, ...]:
-        seen.append(str(entry["name"]))  # type: ignore[index]
-        return ("a", "b")
-
-    monkeypatch.setattr(_composite_keep, "composite_group", stub)
-    assert set(_composite_keep._groups(ENTRIES)) == {("a", "b")}
-    assert seen == ["city", "zip"]
+def test_a_name_rebound_to_a_scalar_backend_forms_no_group() -> None:
+    assert _groups(_scalar_rebound()) == set()
