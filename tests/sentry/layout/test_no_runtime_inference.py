@@ -14,9 +14,10 @@ the count can only shrink. It scans all of ``src/`` except the exact files in ``
   without a schema, and every ``Schema.from_pandas`` (a schema built from a frame is inference);
 - an explicit ``dtype=None`` or ``column_types=None`` in any call;
 - any of those names passed as a value (``frame.apply(pd.to_numeric)``), as ``<name>:by-reference``;
-- a call to, or reference to, a function that holds a counted site or reaches one, as
-  ``via:<module.qualname>``. The set of such functions is closed to a fixed point over the call
-  graph and includes the functions of ``SETUP_TIME`` files.
+- a call to, or reference to, a function defined in a ``SETUP_TIME`` file, as
+  ``via:<module.qualname>``. Nothing else is traced: a caller of a scanned helper that holds a
+  site is not counted. Owner rule 2026-12-23: typing the helper clears every caller, so only the
+  guessing site is a debt and a new caller of it adds nothing.
 
 An explicit ``None`` counts as missing, and so does an argument hidden behind ``*args``.
 ``tests/sentry/baselines/runtime-inference.json`` is the only allowlist: ``path::function::call``
@@ -283,8 +284,8 @@ def test_a_re_exported_helper_is_traced_to_its_definition(tmp_path: Path) -> Non
     assert live == {f"pkg/execution/_route.py::route::{VIA}": 1}
 
 
-def test_the_trace_is_closed_over_two_hops(tmp_path: Path) -> None:
-    """``wrap`` holds no site itself; it calls the sniffer. Its caller is still counted."""
+def test_a_caller_of_a_setup_time_wrapper_is_counted_by_the_wrapper(tmp_path: Path) -> None:
+    """``wrap`` lives in the setup-time file, so a call to it is the counted edge."""
     files = {
         "pkg/execution/_route.py": (
             "from pkg.profile._sample import wrap\n\n\ndef route(t):\n    return wrap(t)\n"
@@ -294,7 +295,7 @@ def test_the_trace_is_closed_over_two_hops(tmp_path: Path) -> None:
     assert live == {"pkg/execution/_route.py::route::via:pkg.profile._sample.wrap": 1}
 
 
-def test_a_caller_of_a_scanned_helper_that_holds_a_site_is_counted(tmp_path: Path) -> None:
+def test_a_caller_of_a_scanned_helper_that_holds_a_site_is_not_counted(tmp_path: Path) -> None:
     files = {
         "pkg/io/_arrow.py": (
             "import pyarrow as pa\n\n\ndef convert(f):\n    return pa.Table.from_pandas(f)\n"
@@ -304,13 +305,10 @@ def test_a_caller_of_a_scanned_helper_that_holds_a_site_is_counted(tmp_path: Pat
         ),
     }
     live = _trace(tmp_path, files, skip=(SAMPLER_FILE,))
-    assert live == {
-        "pkg/io/_arrow.py::convert::Table.from_pandas:no-schema": 1,
-        "pkg/execution/_use.py::use::via:pkg.io._arrow.convert": 1,
-    }
+    assert live == {"pkg/io/_arrow.py::convert::Table.from_pandas:no-schema": 1}
 
 
-def test_a_method_forwarded_through_self_is_traced(tmp_path: Path) -> None:
+def test_a_method_forwarded_through_self_is_not_counted(tmp_path: Path) -> None:
     files = {
         "pkg/execution/_cls.py": (
             "import pandas as pd\n\n\nclass R:\n    def a(self, x):\n        return pd.to_numeric(x)\n\n"
@@ -318,27 +316,33 @@ def test_a_method_forwarded_through_self_is_traced(tmp_path: Path) -> None:
         ),
     }
     live = _trace(tmp_path, files, skip=(SAMPLER_FILE,))
-    assert live == {
-        "pkg/execution/_cls.py::R.a::to_numeric": 1,
-        "pkg/execution/_cls.py::R.b::via:pkg.execution._cls.R.a": 1,
+    assert live == {"pkg/execution/_cls.py::R.a::to_numeric": 1}
+
+
+def test_a_chain_of_scanned_callers_is_not_traced(tmp_path: Path) -> None:
+    files = {
+        "pkg/execution/_chain.py": (
+            "import pandas as pd\n\n\ndef a(x):\n    return pd.to_numeric(x)\n\n\n"
+            "def b(x):\n    return a(x)\n\n\ndef c(x):\n    return b(x)\n"
+        ),
     }
+    live = _trace(tmp_path, files, skip=(SAMPLER_FILE,))
+    assert live == {"pkg/execution/_chain.py::a::to_numeric": 1}
 
 
-def test_calling_a_function_with_no_counted_site_is_not_counted(tmp_path: Path) -> None:
+def test_calling_any_setup_time_function_is_counted(tmp_path: Path) -> None:
     files = {
         "pkg/execution/_route.py": (
             "from pkg.profile._sample import verdict\n\n\ndef route(t):\n    return verdict(t)\n"
         ),
     }
-    assert _trace(tmp_path, files, skip=(SAMPLER_FILE,)) == {}
+    live = _trace(tmp_path, files, skip=(SAMPLER_FILE,))
+    assert live == {"pkg/execution/_route.py::route::via:pkg.profile._sample.verdict": 1}
 
 
 def test_a_skipped_file_is_not_counted_itself(tmp_path: Path) -> None:
     assert _trace(tmp_path, {}, skip=(SAMPLER_FILE,)) == {}
-    assert _trace(tmp_path / "all", {}) == {
-        f"{SAMPLER_FILE}::sniff::Sniffer": 1,
-        f"{SAMPLER_FILE}::wrap::via:pkg.profile._sample.sniff": 1,
-    }
+    assert _trace(tmp_path / "all", {}) == {f"{SAMPLER_FILE}::sniff::Sniffer": 1}
 
 
 def test_a_new_package_is_scanned(tmp_path: Path) -> None:
