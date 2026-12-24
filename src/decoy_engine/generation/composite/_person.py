@@ -48,7 +48,11 @@ from decoy_engine.generation._dob_anchor import age_on_anchor
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
+from decoy_engine.generation.composite._frames import (
+    RowLatents,
+    member_inputs_complete,
+    member_slots,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -206,8 +210,11 @@ class CompositePerson:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self, spec: ProviderSpec, latents: RowLatents
     ) -> dict[str, pd.Series]:
+        """Names and dob through `member_slots`; the email is built from the delivered names.
+
+        The generation-only sex branch keeps its own `/ext` derive and never runs when masking."""
         assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
         first_arr, last_arr, dob_arr = self._pools(spec)
         domains = self._resolve_domains(spec)
@@ -215,6 +222,10 @@ class CompositePerson:
         for pool_len in (len(first_arr), len(last_arr), len(dob_arr), len(domains)):
             self._check_pool_size(pool_len)
 
+        first_slots = member_slots(latents, 0, first_arr, "first_name")
+        last_slots = member_slots(latents, 1, last_arr, "last_name")
+        dob_slots = member_slots(latents, 3, dob_arr, "dob")
+        domain_slots = latents.pick(2, len(domains))
         first_vals: list[Any] = []
         last_vals: list[Any] = []
         email_vals: list[Any] = []
@@ -224,8 +235,8 @@ class CompositePerson:
         want_sex = "sex" in self._optional
         want_age = "age" in self._optional
         sex_pools = self._sex_first_pools(spec) if want_sex else {}
-        for frame in frames:
-            if frame is None:
+        for i, present in enumerate(latents.present):
+            if not present:
                 first_vals.append(pd.NA)
                 last_vals.append(pd.NA)
                 email_vals.append(pd.NA)
@@ -233,26 +244,21 @@ class CompositePerson:
                 sex_vals.append(pd.NA)
                 age_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, frame)
-            # 32 bytes / 4 outputs = 8 bytes per slot.
-            first_idx = int.from_bytes(latent[0:8], "big") % len(first_arr)
-            last_idx = int.from_bytes(latent[8:16], "big") % len(last_arr)
-            domain_idx = int.from_bytes(latent[16:24], "big") % len(domains)
-            dob_idx = int.from_bytes(latent[24:32], "big") % len(dob_arr)
             if want_sex:
+                frame = latents.frames[i]
+                assert frame is not None  # noqa: S101 -- a present row has a frame
                 ext = derive(spec.seed, self.coherent_namespace + "/ext", frame)
                 sex = "F" if ext[0] & 1 == 0 else "M"
                 sex_pool = sex_pools[sex]
-                first = sex_pool[int.from_bytes(latent[0:8], "big") % len(sex_pool)]
+                first = sex_pool[latents.pick_at(i, 0, len(sex_pool))]
                 sex_vals.append(sex)
             else:
-                first = first_arr[first_idx]
-            last = last_arr[last_idx]
-            domain = domains[domain_idx]
+                first = first_arr[first_slots[i]]
+            last = last_arr[last_slots[i]]
             first_vals.append(first)
             last_vals.append(last)
-            email_vals.append(self._email(first, last, domain, fmt))
-            dob = dob_arr[dob_idx]
+            email_vals.append(self._email(first, last, domains[domain_slots[i]], fmt))
+            dob = dob_arr[dob_slots[i]]
             dob_vals.append(dob)
             if want_age:
                 age_vals.append(age_on_anchor(dob))
@@ -303,7 +309,14 @@ class CompositePerson:
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_frames(source, frames))
+            latents = RowLatents.build(
+                spec,
+                self.coherent_namespace,
+                source=source,
+                frames=frames,
+                member_sources=member_sources,
+            )
+            return self._generate_deterministic(spec, latents)
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 

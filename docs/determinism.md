@@ -78,7 +78,10 @@ for the full model.
   yields the same masked value.
 - A keyed masking `faker` pick from a set (a pooled provider, `random_choice` or
   `random_int_range`) never delivers the row's own source value (NO-OWN-VALUE S2, decided
-  2026-12-21). `uuid` does not draw from a set and is not covered. A pick that lands on the row's own value is redrawn once from the same keys, under
+  2026-12-21). Composite members (`first_name`, `last_name`, `dob`, `provider_name`,
+  `practice_address`, every `composite_custom` slot and the `composite_address` street) follow the
+  same rule (NO-OWN-VALUE S3a, decided 2026-12-23), keyed under the group namespace plus
+  `/computed:own-value`. `uuid` does not draw from a set and is not covered. A pick that lands on the row's own value is redrawn once from the same keys, under
   the namespace plus `/computed:own-value`, over the values that are left. The redraw is a pure
   function of the mask key, the namespace and the source value, so it is stable across rows, order,
   chunks and routes. The protocol version does not change.

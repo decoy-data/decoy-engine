@@ -33,7 +33,6 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
-    derive,
     resolve_generation_seed,
     seed_bytes_to_int,
 )
@@ -41,7 +40,11 @@ from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._city_state_zip import load_locality_table
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
+from decoy_engine.generation.composite._frames import (
+    RowLatents,
+    member_inputs_complete,
+    member_slots,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -73,6 +76,8 @@ class CompositeProvider:
         self._registry = registry
         self._pool_size = pool_size
         self._locality = load_locality_table()
+        # Formatted once, in locality order and without dedup: a member pool for `member_slots`.
+        self._practice_addresses = [_practice_address(c, st, z) for c, st, z in self._locality]
 
     def _name_pool(self, spec: ProviderSpec) -> np.ndarray:
         """Build the name pool for `spec.seed`. Nothing is memoized (see `_custom.py`)."""
@@ -150,30 +155,27 @@ class CompositeProvider:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self, spec: ProviderSpec, latents: RowLatents
     ) -> dict[str, pd.Series]:
-        assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
+        """Name and practice address through `member_slots`; the npi is part 0 and is not a member."""
         names = self._name_pool(spec)
         self._check_pool_size(len(names))
         self._check_pool_size(len(self._locality))
 
+        name_slots = member_slots(latents, 1, names, "provider_name")
+        addr_slots = member_slots(latents, 2, self._practice_addresses, "practice_address")
         npi_vals: list[Any] = []
         name_vals: list[Any] = []
         addr_vals: list[Any] = []
-        for frame in frames:
-            if frame is None:
+        for i, present in enumerate(latents.present):
+            if not present:
                 npi_vals.append(pd.NA)
                 name_vals.append(pd.NA)
                 addr_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, frame)
-            npi_bytes = latent[0:8]
-            name_idx = int.from_bytes(latent[8:16], "big") % len(names)
-            locality_idx = int.from_bytes(latent[16:24], "big") % len(self._locality)
-            npi_vals.append(self._npi_from_bytes(npi_bytes))
-            name_vals.append(names[name_idx])
-            city, state, zip_ = self._locality[locality_idx]
-            addr_vals.append(_practice_address(city, state, zip_))
+            npi_vals.append(self._npi_from_bytes(latents.part_bytes(i, 0)))
+            name_vals.append(names[name_slots[i]])
+            addr_vals.append(self._practice_addresses[addr_slots[i]])
         return {
             "npi": pd.Series(npi_vals),
             "provider_name": pd.Series(name_vals),
@@ -207,7 +209,14 @@ class CompositeProvider:
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_frames(source, frames))
+            latents = RowLatents.build(
+                spec,
+                self.coherent_namespace,
+                source=source,
+                frames=frames,
+                member_sources=member_sources,
+            )
+            return self._generate_deterministic(spec, latents)
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
 
