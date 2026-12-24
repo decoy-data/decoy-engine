@@ -60,6 +60,7 @@ even spawned (fail fast, not a doomed child). Sprint 1a-part-2 (platform
 from __future__ import annotations
 
 import functools
+import inspect
 import json
 import logging
 import os
@@ -192,10 +193,9 @@ def run_pipeline_isolated(
             spawned, while the run is still in flight. No-op when
             `isolate=False` (there is no child).
         timeout_s: wall-clock bound; a child that outlives it is killed and
-            classified `crashed` with a timeout diagnostic. Defaults to
-            `_DEFAULT_TIMEOUT_S` (30 minutes, MED-2) -- an unconditional
-            safety bound, not a tuned per-job budget; pass `None` only if
-            you have deliberately decided an unbounded hang is acceptable.
+            classified `crashed` with a timeout diagnostic. Defaults to `_DEFAULT_TIMEOUT_S`
+            (30 minutes, MED-2), an unconditional safety bound, not a tuned per-job budget; pass
+            `None` only if you have deliberately decided an unbounded hang is acceptable.
         **run_pipeline_kwargs: forwarded to `run_pipeline` (e.g.
             `engine_version`, `execution_mode`, `native_threads`). See
             `_NOT_SERIALIZABLE_KWARGS` for the excluded subset.
@@ -214,14 +214,14 @@ def run_pipeline_isolated(
     Raises:
         FileAccessUnavailable: a strict policy is installed and the call would spawn a
             child, or names a `staging_dir` or `output_dir` path. Raised before any I/O.
-        ValueError: a non-None `sink`/`source_loader`/`vault_writer`/
-            `registry`/`derive_key` was passed, `rlimit_kind` is not a
-            known kind, or `config`/`run_pipeline_kwargs` is not
-            JSON-serializable. Always raised BEFORE any subprocess is
-            spawned.
-        TypeError: `request` is not a `PublicationRequest`, or its vault writer is not a
+        ValueError: a non-None `sink`/`source_loader`/`vault_writer`/`registry`/`derive_key` was
+            passed, `rlimit_kind` is not a known kind, or `config`/`run_pipeline_kwargs` is not
+            JSON-serializable. Always raised BEFORE any subprocess is spawned.
+        TypeError: a keyword `run_pipeline` does not accept, or `request` is not a `PublicationRequest`, or its vault writer is not a
             `VaultWriter` (`publication.check_request`). Raised before any I/O.
     """
+    # Before any staging or spawn: an unknown keyword would otherwise come back as `crashed`.
+    inspect.signature(run_pipeline).bind_partial(config, sources, **run_pipeline_kwargs)
     _reject_unserializable_kwargs(run_pipeline_kwargs)
     if mem_cap_bytes is not None and rlimit_kind not in RLIMIT_KINDS:
         raise ValueError(f"rlimit_kind={rlimit_kind!r} is not one of {sorted(RLIMIT_KINDS)}")

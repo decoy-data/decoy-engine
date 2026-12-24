@@ -239,7 +239,8 @@ def test_c7_an_unserialisable_config_leaves_the_root_as_it_was(
             sources(run.cfg),
             engine_version=ENGINE_VERSION,
             staging_dir=root,
-            run_pipeline_kwargs={"x": object()},
+            # Forwarded keywords bind against run_pipeline first, so use a real one.
+            now_iso=object(),
         )
     assert snapshot(root) == before
 

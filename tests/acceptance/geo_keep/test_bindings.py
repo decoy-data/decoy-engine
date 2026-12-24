@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from decoy_engine import compile_plan, reasons, select_execution_adapter
+from decoy_engine import RunTuning, compile_plan, reasons, select_execution_adapter
 from decoy_engine.contracts.column_shape import NO_SOURCES
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.plan._compile import run_config_only_checks
@@ -294,7 +294,7 @@ def test_a_rebound_scalar_leaves_its_neighbour_an_ordinary_passthrough(tmp_path:
         {"t": table},
         registry=_address_rebound_registry(),
         auto_chunk=False,
-        unified_slice_enabled=False,
+        tuning=RunTuning(unified_slice=False),
     )
     out = result.outputs["t"]
     assert out.column("state").to_pylist() == ["TX", "CA"]

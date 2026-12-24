@@ -90,17 +90,12 @@ def plan_run(
     chunk_size_rows: int,
     auto_chunk_threshold_rows: int,
     native_threads: int | None,
-    chunked_dispatcher_enabled: bool,
-    multi_table_dispatch_enabled: bool,
     out_of_core_threshold_rows: int,
     full_frame_reject_rows: int,
     out_of_core_budget_bytes: int | None,
     out_of_core_threads: int | None,
-    use_byte_estimate_routing: bool,
-    use_probe_routing: bool,
     key_provider: KeyProvider | None,
     out_of_core_reorder_threshold_rows: int | None,
-    unified_slice_enabled: bool,
     progress: ProgressSink | None,
     quarantine_runtime: Any,
     _provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None,
@@ -108,7 +103,6 @@ def plan_run(
     quarantine_path: str | None,
     base_dir: str | Path | None,
     subset_request: SubsetRequest | Literal["config", "skip"],
-    resident_fallback: bool,
     stream_tables: frozenset[str] | None,
     tuning: RunTuning | None,
     prepare_sources: Callable[..., Any] = prepare_transform_sources,
@@ -117,15 +111,7 @@ def plan_run(
     """Run the prelude, open the run's scopes, decide the route and yield the plan.
 
     `deferred_probes` is `explain_pipeline`'s own recorder. A run leaves it `None` and measures."""
-    tuned = tuning_keywords(
-        tuning,
-        chunked_dispatcher_enabled=chunked_dispatcher_enabled,
-        multi_table_dispatch_enabled=multi_table_dispatch_enabled,
-        unified_slice_enabled=unified_slice_enabled,
-        use_byte_estimate_routing=use_byte_estimate_routing,
-        use_probe_routing=use_probe_routing,
-        resident_fallback=resident_fallback,
-    )
+    tuned = tuning_keywords(tuning)
     _ctx.refuse_vault_with_sink(sink, vault_writer)  # B0, before any config read
     config, stage = resolve_subset(config, subset_request, source_loader)
     detectors = _dispatch.load_post_scan_detectors(config, file_access)
@@ -225,17 +211,12 @@ def explain_pipeline(
     chunk_size_rows: int = _pipeline_finalize.CHUNK_SIZE_ROWS_DEFAULT,
     auto_chunk_threshold_rows: int = _pipeline_finalize.AUTO_CHUNK_THRESHOLD_DEFAULT,
     native_threads: int | None = None,
-    chunked_dispatcher_enabled: bool = True,
-    multi_table_dispatch_enabled: bool = True,
     out_of_core_threshold_rows: int = OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
     full_frame_reject_rows: int = FULL_FRAME_REJECT_ROWS_DEFAULT,
     out_of_core_budget_bytes: int | None = None,
     out_of_core_threads: int | None = None,
-    use_byte_estimate_routing: bool = True,
-    use_probe_routing: bool = True,
     key_provider: KeyProvider | None = None,
     out_of_core_reorder_threshold_rows: int | None = None,
-    unified_slice_enabled: bool = True,
     progress: ProgressSink | None = None,
     quarantine_runtime: Any = None,
     _provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
@@ -243,7 +224,6 @@ def explain_pipeline(
     quarantine_path: str | None = None,
     base_dir: str | Path | None = None,
     subset_request: SubsetRequest | Literal["config", "skip"] = "config",
-    resident_fallback: bool = False,
     stream_tables: frozenset[str] | None = None,
     tuning: RunTuning | None = None,
 ) -> RoutePlan:

@@ -401,12 +401,8 @@ def _forbid_pre_pass(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def test_the_default_runs_no_pre_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # M-E5g: the keyword defaults to False.
-    import inspect
-
-    from decoy_engine.execution import run_pipeline
-
-    assert inspect.signature(run_pipeline).parameters["resident_fallback"].default is False
+    # M-E5g: the switch defaults to False.
+    assert RunTuning().resident_fallback is False
     cfg, lazy, _path = _declared_cast_job(tmp_path)
     calls = _forbid_pre_pass(monkeypatch)
     seen = _spy_context(monkeypatch)
