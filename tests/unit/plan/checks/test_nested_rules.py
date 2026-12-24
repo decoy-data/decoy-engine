@@ -379,3 +379,48 @@ class TestMalformedRuleTypesAreRefusedBeforeShapes:
         for error in _refused(_config({"rules": [rule]}), simple_profile):
             assert error.code == "nested_strategy_unset"
             assert error.path == f"{COL}.provider_config.rules[0].strategy"
+
+
+class TestNestedKeysAreClosed:
+    """Each form of a nested column holds a closed key set: a key outside it is refused, such as
+    an `ner` beside `strategy` or a misspelt `strategy_config`."""
+
+    @pytest.mark.parametrize(
+        "provider_config",
+        [
+            {"target": "$.a", "strategy": "text_redact", "ner": True},
+            {"target": "$.a", "strategy": "text_redact", "provider_config": {"ner": True}},
+            {"target": "$.a", "strategy": "text_redact", "strategy_confg": {"ner": True}},
+            {"target": "$.a", "strategy": "redact", "sk-live-canary": 1},
+            {"rules": [_rule("$.a", "text_redact")], "strategy_config": {"ner": True}},
+            {"rules": [_rule("$.a", "text_redact")], "namespace": "customer"},
+        ],
+        ids=[
+            "flat",
+            "provider_config",
+            "misspelt",
+            "other",
+            "beside_rules",
+            "namespace_beside_rules",
+        ],
+    )
+    def test_a_key_the_reader_drops_is_refused_at_the_mapping(
+        self, provider_config: dict[str, Any], simple_profile: Profile
+    ) -> None:
+        for error in _refused(_config(provider_config), simple_profile):
+            assert error.code == "nested_key_unknown"
+            assert error.path == f"{COL}.provider_config"
+            assert "canary" not in repr(error) + str(error.path)
+            assert_summary_text(error)
+
+    def test_the_four_child_keys_pass_on_the_single_form(self) -> None:
+        run_config_only_checks(
+            _config(
+                {
+                    "target": "$.a",
+                    "strategy": "text_redact",
+                    "strategy_config": {"token": "T"},
+                    "namespace": "customer",
+                }
+            )
+        )

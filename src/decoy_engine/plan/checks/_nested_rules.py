@@ -19,6 +19,8 @@ __all__ = ["check_nested_rules"]
 
 
 _RULE_KEYS = frozenset({"target", "strategy", "strategy_config", "namespace"})
+# The rules form holds its children in `rules`, so no child key belongs beside the list.
+_RULES_FORM_KEYS = frozenset({"rules", "target", "strategy"})
 
 
 def _blank(value: Any) -> bool:
@@ -74,13 +76,21 @@ def _check_written_namespace(
         )
 
 
+def _check_keys(where: str, label: str, pc: dict[str, Any], allowed: frozenset[str]) -> None:
+    """Refuse a key outside `allowed`. The path stops at the mapping: a key is config text."""
+    if any(key not in allowed for key in pc):
+        raise _refuse(reasons.plan.NESTED_KEY_UNKNOWN, f"{where}.provider_config", label)
+
+
 def _check_single_form(where: str, label: str, pc: dict[str, Any]) -> None:
+    _check_keys(where, label, pc, _RULE_KEYS)
     [child] = nested_children(pc)
     _check_written_namespace(where, label, pc, child, None)
 
 
 def _check_column(where: str, label: str, pc: dict[str, Any], *, column_provider: Any) -> None:
     rules = pc["rules"]
+    _check_keys(where, label, pc, _RULES_FORM_KEYS)
     if "target" in pc or "strategy" in pc:
         raise _refuse(
             reasons.plan.NESTED_RULES_AND_TARGET_BOTH_SET, f"{where}.provider_config.rules", label

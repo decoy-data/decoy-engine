@@ -18,8 +18,9 @@ Config (`provider_config`):
                                   precedence).
 
 The token is treated as a string literal: regex metacharacters in it are
-NOT interpreted. Non-string tokens fall back to passthrough (the cell is
-left unchanged) so a misconfigured plan never crashes the run.
+NOT interpreted. The option rule (`transforms.text_options`) says which keys
+and values run; the plan check refuses every other config, and
+`checked_options` raises if one reaches a handler.
 
 Per-cell cost: O(n_detectors) regex scans over each non-null cell. Bounded
 for free-text columns up to ~100k rows of short notes; multi-MB cells need
@@ -37,8 +38,12 @@ presented with...") without losing the clinical content.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import pandas as pd
 
+from decoy_engine import reasons
 from decoy_engine.detection.detectors import Span, iter_spans
 from decoy_engine.execution._adapter import (
     StrategyContext,
@@ -46,6 +51,7 @@ from decoy_engine.execution._adapter import (
     option,
     provider_config_to_dict,
 )
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._ner_config import (
     NER_WIZARD_OPTIONS,
     enforce_ner_model_version,
@@ -53,8 +59,25 @@ from decoy_engine.execution._strategies._ner_config import (
 )
 from decoy_engine.generation.pool._events import QualityWarning
 from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.transforms.text_options import text_redact_option_finding
 
 _DEFAULT_TOKEN = "[REDACTED]"  # noqa: S105 - redaction placeholder, not a credential
+
+
+def checked_options(cfg: Mapping[str, Any]) -> tuple[str, bool, list[str] | None]:
+    """`(token, label_token, detector ids)` of a config the option rule admits.
+
+    The plan check refuses every other config before a run starts, and this resolver raises
+    `runtime.text_option_invalid` for it. An empty or null detector list means every detector.
+    """
+    if text_redact_option_finding(cfg) is not None:
+        raise StrategyError(code=reasons.runtime.TEXT_OPTION_INVALID, strategy="text_redact")
+    detectors = cfg.get("detectors")
+    return (
+        cfg.get("token", _DEFAULT_TOKEN),
+        cfg.get("label_token", False),
+        [*detectors] or None if detectors is not None else None,
+    )
 
 
 class TextRedactHandler:
@@ -78,12 +101,7 @@ class TextRedactHandler:
         ctx: StrategyContext,
     ) -> tuple[pd.DataFrame, list[QualityWarning]]:
         cfg = provider_config_to_dict(plan.provider_config)
-        detectors_cfg = cfg.get("detectors")
-        token = cfg.get("token", _DEFAULT_TOKEN)
-        label_token = bool(cfg.get("label_token", False))
-
-        if not isinstance(token, str):
-            return df, []
+        token, label_token, detector_ids = checked_options(cfg)
 
         # WS2 (2026-06-12): opt-in NER spans for person_name/location, the
         # categories the regex catalog deliberately cannot cover. F14b
@@ -101,19 +119,6 @@ class TextRedactHandler:
             column=column,
             strategy="text_redact",
         )
-
-        detector_ids: list[str] | None
-        if detectors_cfg is None:
-            detector_ids = None
-        elif isinstance(detectors_cfg, (list, tuple)):
-            # Fail-safe (S5c F2): an empty detector list means "all detectors",
-            # NOT "redact nothing". iter_spans treats [] as zero detectors, so a
-            # cleared/empty selection that reaches the handler from any authoring
-            # path (hand-edited YAML, imported manifest) would otherwise leave PHI
-            # silently unredacted. Coerce empty to None so every path runs all.
-            detector_ids = [str(d) for d in detectors_cfg] or None
-        else:
-            return df, []
 
         # SEQ seam, after the config early-returns above so those keep their handler behavior.
         # The RESOLVED detectors go through unchanged: None means all, and () would mean none.

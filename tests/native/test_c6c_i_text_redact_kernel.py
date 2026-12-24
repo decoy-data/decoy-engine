@@ -171,14 +171,11 @@ def test_the_step_reports_ran_only_for_a_compiled_batch() -> None:
         ({"detectors": []}, TextRedactParams(None, DEFAULT_TOKEN, False)),
         ({"detectors": ()}, TextRedactParams(None, DEFAULT_TOKEN, False)),
         ({"detectors": ["email"]}, TextRedactParams(("email",), DEFAULT_TOKEN, False)),
-        ({"detectors": ("a", "b")}, TextRedactParams(("a", "b"), DEFAULT_TOKEN, False)),
-        ({"detectors": ["ssn", 5]}, TextRedactParams(("ssn", "5"), DEFAULT_TOKEN, False)),
+        ({"detectors": ("ssn", "email")}, TextRedactParams(("ssn", "email"), DEFAULT_TOKEN, False)),
         ({"token": "<X>"}, TextRedactParams(None, "<X>", False)),
         ({"token": ""}, TextRedactParams(None, "", False)),
         ({"label_token": True}, TextRedactParams(None, DEFAULT_TOKEN, True)),
-        ({"label_token": 1}, TextRedactParams(None, DEFAULT_TOKEN, True)),
-        ({"label_token": 0}, TextRedactParams(None, DEFAULT_TOKEN, False)),
-        ({"label_token": None}, TextRedactParams(None, DEFAULT_TOKEN, False)),
+        ({"label_token": False}, TextRedactParams(None, DEFAULT_TOKEN, False)),
     ],
 )
 def test_the_resolver_applies_the_oracles_normalization_once(
@@ -186,6 +183,26 @@ def test_the_resolver_applies_the_oracles_normalization_once(
 ) -> None:
     params = resolve_operator_params("text_redact", target="s", provider_config=cfg, namespace=None)
     assert params == expected
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        {"detectors": ("a", "b")},
+        {"detectors": ["ssn", 5]},
+        {"detectors": "email"},
+        {"label_token": 1},
+        {"label_token": None},
+        {"token": 7},
+        {"tokn": "x"},
+    ],
+)
+def test_the_resolver_raises_for_an_option_the_rule_refuses(cfg: dict[str, Any]) -> None:
+    from decoy_engine.execution._errors import StrategyError
+
+    with pytest.raises(StrategyError) as info:
+        resolve_operator_params("text_redact", target="s", provider_config=cfg, namespace=None)
+    assert info.value.code == "text_option_invalid"
 
 
 def test_the_resolver_default_token_is_the_oracles_own_constant() -> None:
@@ -280,12 +297,20 @@ def test_the_predicate_admits_every_plain_config(name: str) -> None:
 
 @pytest.mark.parametrize(
     "cfg",
-    [{"ner": False}, {"ner": None}, {"ner": {}}, {"ner": 0}, {"ner": ""}],
-    ids=["false", "none", "empty_dict", "zero", "empty_string"],
+    [{"ner": False}, {"ner": None}],
+    ids=["false", "none"],
 )
-def test_a_falsy_ner_value_is_not_an_ner_config(cfg: dict[str, Any]) -> None:
-    # The oracle's `if ner_cfg:` never loads a model for these, so neither does the gate.
+def test_an_off_ner_value_is_not_an_ner_config(cfg: dict[str, Any]) -> None:
     assert text_redact_config_rejection("s", cfg) is None
+
+
+@pytest.mark.parametrize("cfg", [{"ner": {}}, {"ner": 0}, {"ner": ""}])
+def test_an_ner_value_the_rule_refuses_raises_in_the_predicate(cfg: dict[str, Any]) -> None:
+    from decoy_engine.execution._errors import StrategyError
+
+    with pytest.raises(StrategyError) as info:
+        text_redact_config_rejection("s", cfg)
+    assert info.value.code == "text_option_invalid"
 
 
 @pytest.mark.parametrize("name", sorted(EXCLUDED_CONFIGS))
