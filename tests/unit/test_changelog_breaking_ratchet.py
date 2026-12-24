@@ -32,6 +32,45 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.20", "A `composite_custom` slot with fewer than two values, or two"): (
+        "the Breaking bullet on the own-value refusals covers it: the same own_value_no_alternative and own_value_forced_swap refusals, now raised for a composite_custom slot"
+    ),
+    ("0.28.20", "The six rollout switches are set only through `tuning=RunTun"): (
+        "the Breaking bullet on the six removed run_pipeline keywords covers the TypeError"
+    ),
+    ("0.28.20", "The pool byte budgets now count each masking pool's own-valu"): (
+        "the Breaking bullet on the masking pool byte budgets covers pool_exceeds_cache_budget and out_of_core_faker_pool_budget_exceeded"
+    ),
+    ("0.28.20", "`composite_city_state_zip` and `composite_address` take `pro"): (
+        "a new opt-in option: composite_keep_invalid applies only to the new keep setting, so no 0.28.19 config is refused; the Breaking bullet on keep covers it"
+    ),
+    ("0.28.20", "Every address-group draw now leaves out the rows of the sour"): (
+        "the Breaking bullet on generate_bundle with frames covers the member_sources refusal, and the Breaking bullet on masked output changing once covers the address change"
+    ),
+    ("0.28.20", "#### Changed (a composite column its group does not write is"): (
+        "the Breaking bullet on a composite column its group does not write covers runtime/composite_output_column_missing"
+    ),
+    ("0.28.20", "A column whose provider is a composite under the registry of"): (
+        "the Breaking bullet on a composite column its group does not write covers it"
+    ),
+    ("0.28.20", "A field with no declaration is refused with the new reason c"): (
+        "the Breaking bullet on parent_window_respected covers runtime/validator_date_binding_undeclared"
+    ),
+    ("0.28.20", "`RunTuning.from_json` builds a `RunTuning` from a decoded JS"): (
+        "a new constructor; its refusals apply only to the new call, and the Breaking bullet on the six removed run_pipeline keywords covers the isolated worker"
+    ),
+    ("0.28.20", "`run_pipeline_isolated` could not pass a `RunTuning` to its "): (
+        "a relaxation: tuning= now works through run_pipeline_isolated; the refusal of a dict, an unknown field and a non-boolean value applies only to the new tuning path, and the Breaking bullet on the six removed run_pipeline keywords covers it"
+    ),
+    ("0.28.20", "The shipped table `us_zip5_city_state` now holds 40,977 rows"): (
+        "the Breaking bullet on the shipped reference table covers joint_mask_column_not_in_reference"
+    ),
+    ("0.28.20", "A masking `faker` pool now keeps an index of its values (its"): (
+        "the Breaking bullet on the masking pool byte budgets covers it"
+    ),
+    ("0.28.20", "A `code_set` column over an integer source could not be asse"): (
+        "the Breaking bullet on a cell a handler could not mask covers RowErrorsFailedError, quarantine and the two new row-error refusals; the masked_output_not_convertible stop it describes is removed, not added"
+    ),
     ("0.28.19", "A `nested` child now takes its scope in this order: its own "): (
         "the Breaking bullet on nested namespace_ambiguity and nested_rule_namespace_invalid covers it"
     ),

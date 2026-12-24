@@ -61,12 +61,12 @@ _d = _catalog.warning("QualityWarning")
 LOCALITY_KEEP_UNKNOWN_VALUE = _d(
     "locality_keep_unknown_value",
     "Rows of an address group that keeps its state had a null or unknown state, so the address was drawn from the whole table.",
-    since=UNRELEASED,
+    since="1.47.0",
 )
 LOCALITY_SMALL_CANDIDATE_SET = _d(
     "locality_small_candidate_set",
     "Rows of an address group that keeps its state drew from fewer than twenty candidate rows.",
-    since=UNRELEASED,
+    since="1.47.0",
 )
 CARDINALITY_COLLISIONS = _d("cardinality_collisions", "Cardinality collisions.", since="1.30.0")
 CARDINALITY_MATCH_DEVIATION = _d("cardinality_match_deviation", "Cardinality match deviation.")
