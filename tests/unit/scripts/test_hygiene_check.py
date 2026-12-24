@@ -20,6 +20,7 @@ from scripts.release import hygiene_check as hc
 
 REPO = Path(__file__).resolve().parents[3]
 RULES = hc.load_rules(REPO)
+CLASSES = RULES.classes()
 
 
 def run(files: dict[str, str | None]) -> list[hc.Finding]:
@@ -60,7 +61,7 @@ def test_m4_a_gitignore_without_the_claude_row_is_missing_that_row() -> None:
     assert hc.missing_ignore_rows(full, RULES) == []
     short = "\n".join(r for r in RULES.deny if r != ".claude/") + "\n"
     assert [RULES.deny[f.line - 1] for f in hc.missing_ignore_rows(short, RULES)] == [".claude/"]
-    assert len(hc.missing_ignore_rows(None, RULES)) == len(RULES.deny)
+    assert len(hc.missing_ignore_rows("", RULES)) == len(RULES.deny)
 
 
 @pytest.fixture
@@ -96,30 +97,31 @@ def test_archive_mode_reads_a_wheel_without_stripping_a_root(tmp_path: Path) -> 
 
 
 def _finding(path: str, marker: str, line: int = 1) -> hc.Finding:
-    return hc.Finding(path, line, marker, hc.marker_class(marker))
+    return hc.Finding(path, line, marker, RULES.classes()[marker])
 
 
 def test_m6_a_baseline_count_with_no_matching_line_is_red() -> None:
     live = [_finding("a.md", "agent-name"), _finding("a.md", "agent-name", 2)]
-    assert hc.ratchet_problems(live, {"a.md::agent-name": 2}) == []
-    raised = hc.ratchet_problems(live, {"a.md::agent-name": 3})
+    assert hc.ratchet_problems(live, {"a.md::agent-name": 2}, CLASSES) == []
+    raised = hc.ratchet_problems(live, {"a.md::agent-name": 3}, CLASSES)
     assert "count fell to 2, baseline holds 3" in raised[0]
     assert hc.WRITE_COMMAND in raised[-1]
 
 
 def test_a_count_that_rose_and_a_new_file_are_red() -> None:
     live = [_finding("a.md", "agent-name", 4), _finding("b.md", "verdict", 9)]
-    out = hc.ratchet_problems(live, {"a.md::agent-name": 0, "c.md::verdict": 1})
+    out = hc.ratchet_problems(live, {"a.md::agent-name": 0, "c.md::verdict": 1}, CLASSES)
     assert any("a.md: class B agent-name: count rose, 1 found, 0 allowed" in p for p in out)
     assert any("b.md: class B verdict: new hit, 1 found, 0 allowed (lines 9)" in p for p in out)
     assert any("c.md: class B verdict: count fell" in p for p in out)
-    assert hc.ratchet_problems(live[:1], {"a.md::agent-name": 0}) != []
+    assert hc.ratchet_problems(live[:1], {"a.md::agent-name": 0}, CLASSES) != []
 
 
 def test_m7_a_gitignore_comment_is_scanned_but_the_exact_deny_rows_are_not() -> None:
     assert ids(run({".gitignore": "build/\n# Codex notes\n"})) == {(".gitignore", "agent-name")}
     rows = "\n".join(RULES.deny)
-    assert run({".gitignore": f"build/\n{rows}\n  CLAUDE.md  \n"}) == []
+    assert run({".gitignore": f"build/\n{rows}\nCLAUDE.md  \n"}) == []
+    assert ids(run({".gitignore": "  CLAUDE.md\n"})) == {(".gitignore", "agent-name")}
     assert ids(run({".gitignore": "CLAUDE.md local copy\n"})) == {(".gitignore", "agent-name")}
 
 
@@ -159,7 +161,7 @@ def test_findings_hold_no_file_text() -> None:
     found = run({"docs/a.md": "secret-word Codex R2 GO (owner 2026-12-10) Cam\n"})
     shown = "\n".join(f.render() for f in found)
     assert found and "secret-word" not in shown and "2026" not in shown
-    for problem in hc.ratchet_problems(found, {}):
+    for problem in hc.ratchet_problems(found, {}, CLASSES):
         assert "secret-word" not in problem
 
 
@@ -218,7 +220,7 @@ def _repo(tmp_path: Path, files: dict[str, str]) -> Path:
 
 
 def test_the_walk_sees_a_tracked_file_under_a_dot_directory(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {".cursor/rules/a.txt": "x\n", "src/x.py": "x = 1\n"})
+    root = _repo(tmp_path, {".cursor/rules/a.txt": "x\n", ".gitignore": "build/\n"})
     found = hc.tree_findings(root, hc.load_rules(root))
     assert ("/".join((".cursor", "rules", "a.txt")), "path-deny") in ids(found)
 
@@ -227,7 +229,7 @@ def test_tree_mode_writes_the_baseline_and_then_holds_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _repo(tmp_path, {"docs/a.md": "Codex\nCodex\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree"]) == 1  # no baseline yet: every hit is new
+    assert hc.main(["--root", str(root), "tree"]) == 2  # no baseline file yet
     assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
     doc = json.loads((root / hc.BASELINE).read_text(encoding="utf-8"))
     assert doc["entries"] == {"docs/a.md::agent-name": {"reason": hc.BASELINE_REASON, "max": 2}}
@@ -264,3 +266,94 @@ def test_file_mode_names_a_path_given_inside_the_root(tmp_path: Path) -> None:
 
 def test_a_missing_rule_file_is_a_precondition_failure(tmp_path: Path) -> None:
     assert hc.main(["--root", str(tmp_path), "gitignore"]) == 2
+
+
+# --- review fixes: whitespace, links, spelling, missing inputs, strict counts --------------------
+
+
+def test_an_indented_ignore_row_does_not_count_and_git_agrees(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {".gitignore": "  .claude/\n"})
+    rows = [RULES.deny[f.line - 1] for f in hc.missing_ignore_rows("  .claude/\n", RULES)]
+    assert ".claude/" in rows
+    check = ["git", "-C", str(root), "check-ignore", "-q", ".claude/x"]
+    assert subprocess.run(check, check=False).returncode == 1  # noqa: S603
+    (root / ".gitignore").write_text(".claude/   \n", encoding="utf-8")
+    assert subprocess.run(check, check=False).returncode == 0  # noqa: S603
+    assert ".claude/" not in [
+        RULES.deny[f.line - 1] for f in hc.missing_ignore_rows(".claude/   \n", RULES)
+    ]
+
+
+def test_a_link_named_like_a_denied_path_is_found_in_an_archive(tmp_path: Path) -> None:
+    out = tmp_path / "pkg-1.0.tar.gz"
+    with tarfile.open(out, "w:gz") as tar:
+        link = tarfile.TarInfo("pkg-1.0/docs/handoffs/x.md")
+        link.type, link.linkname = tarfile.SYMTYPE, "/nowhere"
+        tar.addfile(link)
+    found = hc.scan(hc.archive_names(out), hc._no_text, RULES)
+    assert ids(found) == {("docs/handoffs/x.md", "path-deny")}
+
+
+def test_a_tracked_dangling_link_with_a_denied_name_is_found(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"src/x.py": "x = 1\n", ".gitignore": "build/\n"})
+    (root / "docs/handoffs").mkdir(parents=True)
+    (root / "docs/handoffs/x.md").symlink_to("/nowhere")
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)  # noqa: S603, S607
+    found = hc.tree_findings(root, hc.load_rules(root))
+    assert ("docs/handoffs/x.md", "path-deny") in ids(found)
+
+
+def test_file_mode_normalises_the_spelling_of_a_named_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, {"docs/records/a.jsonl": '{"note": "Codex"}\n'})
+    monkeypatch.chdir(root)
+    for spelling in (
+        "docs/records/a.jsonl",
+        "./docs/records/a.jsonl",
+        "docs/../docs/records/a.jsonl",
+    ):
+        assert hc.main(["--root", str(root), "file", spelling]) == 1, spelling
+
+
+def test_file_mode_fails_on_a_missing_or_outside_path(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n"})
+    assert hc.main(["--root", str(root), "file", str(root / "docs/none.md")]) == 2
+    assert hc.main(["--root", str(root), "file", "/etc/hostname"]) == 2
+
+
+def test_a_missing_gitignore_or_baseline_is_an_error_not_an_empty_input(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n"})
+    assert hc.main(["--root", str(root), "tree"]) == 2  # no .gitignore
+    assert hc.main(["--root", str(root), "gitignore"]) == 2
+    (root / ".gitignore").write_text("\n".join(RULES.deny) + "\n", encoding="utf-8")
+    assert hc.main(["--root", str(root), "tree"]) == 2  # no baseline
+
+
+@pytest.mark.parametrize("count", ['"3"', "true", "0", "1.5", "-1"])
+def test_a_baseline_count_that_is_not_a_positive_integer_is_refused(count: str) -> None:
+    text = f'{{"entries": {{"a.md::agent-name": {{"max": {count}}}}}}}'
+    with pytest.raises(ValueError):
+        hc.load_baseline(text)
+
+
+def test_an_empty_baseline_cannot_be_grown_by_the_writer(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n", ".gitignore": "\n".join(RULES.deny)})
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
+    (root / "docs/a.md").write_text("Codex\n", encoding="utf-8")
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 1
+    doc = json.loads((root / hc.BASELINE).read_text(encoding="utf-8"))
+    assert doc["entries"] == {}
+
+
+def test_a_path_that_holds_the_key_separator_is_reported_by_its_last_part() -> None:
+    odd = "docs/a::b.md"
+    out = hc.ratchet_problems([_finding(odd, "verdict", 3)], {}, CLASSES)
+    assert out == [f"{odd}: class B verdict: new hit, 1 found, 0 allowed (lines 3)"]
+    assert hc.ratchet_problems([], {f"{odd}::verdict": 1}, CLASSES)[0].startswith(f"{odd}: class B")
+
+
+def test_a_marker_without_a_class_is_refused() -> None:
+    text = (REPO / hc.RULES).read_text(encoding="utf-8").replace('class = "B"\n', "", 1)
+    with pytest.raises(hc.RulesError):
+        hc.parse_rules(text)

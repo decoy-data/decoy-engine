@@ -22,7 +22,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "hygiene.yml"
 
 # The hash of the rule file without `scan.exempt`. The CLI repo keeps an equal file and pins the
 # same value, so a change in one repo is red until the other follows (`hygiene_check.py digest`).
-PEER_DIGEST = "1f8075355cb3ce895b5c33cfce2664c5c8656fa139c6d365256238035194ca5e"
+PEER_DIGEST = "4bec7c03bfbbe3db1b2f75498ca850409c9486dea8943bac44b0d9e2ebdee810"
 
 
 def _baseline() -> dict[str, int]:
@@ -30,8 +30,9 @@ def _baseline() -> dict[str, int]:
 
 
 def test_the_tracked_tree_equals_the_baseline() -> None:
-    findings = hc.tree_findings(ROOT, hc.load_rules(ROOT))
-    assert hc.ratchet_problems(findings, _baseline()) == []
+    rules = hc.load_rules(ROOT)
+    findings = hc.tree_findings(ROOT, rules)
+    assert hc.ratchet_problems(findings, _baseline(), rules.classes()) == []
 
 
 def test_the_command_line_check_agrees_with_the_guard() -> None:

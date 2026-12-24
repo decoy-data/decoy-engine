@@ -28,6 +28,7 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,7 +47,6 @@ BASELINE_REASON = "existing hit when the hygiene check started; a sweep removes 
 PATH_MARKER = "path-deny"
 GITIGNORE_MARKER = "gitignore-row"
 WRITE_COMMAND = "python scripts/release/hygiene_check.py tree --write-baseline"
-_OWNER_PREFIX = "owner-"
 
 
 class RulesError(ValueError):
@@ -56,6 +56,7 @@ class RulesError(ValueError):
 @dataclass(frozen=True)
 class Marker:
     id: str
+    cls: str
     pattern: re.Pattern[str]
 
 
@@ -65,6 +66,14 @@ class Rules:
     markers: tuple[Marker, ...]
     data: tuple[str, ...]
     exempt: frozenset[str]
+
+    def classes(self) -> dict[str, str]:
+        """Marker id to class, for every id a finding or a baseline key can carry."""
+        return {
+            PATH_MARKER: "A",
+            GITIGNORE_MARKER: "A",
+            **{m.id: m.cls for m in self.markers},
+        }
 
 
 @dataclass(frozen=True, order=True)
@@ -81,11 +90,10 @@ class Finding:
         return f"{where}: class {self.cls} {self.marker}"
 
 
-def marker_class(marker_id: str) -> str:
-    """A for a denied path or an ignore row, C for owner text, B for review history."""
-    if marker_id in (PATH_MARKER, GITIGNORE_MARKER):
-        return "A"
-    return "C" if marker_id.startswith(_OWNER_PREFIX) else "B"
+def _marker(row: dict[str, str]) -> Marker:
+    if row["class"] not in ("B", "C"):
+        raise KeyError("class")
+    return Marker(row["id"], row["class"], re.compile(row["pattern"]))
 
 
 def parse_rules(text: str) -> Rules:
@@ -96,7 +104,7 @@ def parse_rules(text: str) -> Rules:
         scan_table = doc["scan"]
         return Rules(
             deny=tuple(doc["paths"]["deny"]),
-            markers=tuple(Marker(m["id"], re.compile(m["pattern"])) for m in doc["marker"]),
+            markers=tuple(_marker(m) for m in doc["marker"]),
             data=tuple(scan_table["data"]),
             exempt=frozenset(scan_table["exempt"]),
         )
@@ -112,7 +120,9 @@ def load_rules(root: Path) -> Rules:
 
 
 def digest(text: str) -> str:
-    """Hash of the rule file without `scan.exempt`, the one declared difference between repos."""
+    """Hash of the rule file without `scan.exempt`, the one declared difference between repos.
+
+    Canonical JSON (sorted keys, no spaces) so the two repos hash the same bytes."""
     doc = tomllib.loads(text)
     doc.get("scan", {}).pop("exempt", None)
     canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"))
@@ -184,19 +194,19 @@ def scan(
             continue
         is_ignore = path.rsplit("/", 1)[-1] == ".gitignore"
         for number, line in enumerate(text.splitlines(), 1):
-            if is_ignore and line.strip() in deny_rows:
+            if is_ignore and line.rstrip() in deny_rows:
                 continue  # the ignore row that names a denied path is not a marker hit
             out += [
-                Finding(path, number, m.id, marker_class(m.id))
-                for m in rules.markers
-                if m.pattern.search(line)
+                Finding(path, number, m.id, m.cls) for m in rules.markers if m.pattern.search(line)
             ]
     return sorted(out)
 
 
-def missing_ignore_rows(gitignore_text: str | None, rules: Rules) -> list[Finding]:
+def missing_ignore_rows(gitignore_text: str, rules: Rules) -> list[Finding]:
     """One finding per `paths.deny` row that `.gitignore` does not hold as a whole line."""
-    have = {line.strip() for line in (gitignore_text or "").splitlines()}
+    # Git keeps leading spaces in a pattern and drops unescaped trailing ones, so only the end is
+    # trimmed: an indented row does not ignore the path.
+    have = {line.rstrip() for line in gitignore_text.splitlines()}
     return [
         Finding(".gitignore", number, GITIGNORE_MARKER, "A")
         for number, row in enumerate(rules.deny, 1)
@@ -217,8 +227,12 @@ def counts(findings: Iterable[Finding]) -> dict[str, int]:
 
 
 def load_baseline(text: str) -> dict[str, int]:
-    doc = json.loads(text)
-    return {k: int(v["max"]) for k, v in doc["entries"].items()}
+    """`<path>::<marker id>` to its allowed count; a count that is not an integer is refused."""
+    entries = json.loads(text)["entries"]
+    out = {k: v["max"] for k, v in entries.items()}
+    if not all(type(n) is int and n > 0 for n in out.values()):
+        raise ValueError("a baseline count is not a positive integer")
+    return out
 
 
 def baseline_text(live: dict[str, int]) -> str:
@@ -227,7 +241,9 @@ def baseline_text(live: dict[str, int]) -> str:
     return json.dumps(doc, indent=1) + "\n"
 
 
-def ratchet_problems(findings: Sequence[Finding], baseline: dict[str, int]) -> list[str]:
+def ratchet_problems(
+    findings: Sequence[Finding], baseline: dict[str, int], classes: dict[str, str]
+) -> list[str]:
     """Why the tree and the baseline disagree: a new file with a hit, a count that rose, or a
     count that fell and was not written back. Empty when they are equal."""
     live = counts(findings)
@@ -239,7 +255,7 @@ def ratchet_problems(findings: Sequence[Finding], baseline: dict[str, int]) -> l
     for key in sorted(set(live) | set(baseline)):
         have, allowed = live.get(key, 0), baseline.get(key, 0)
         path, _, marker = key.rpartition("::")
-        head = f"{path}: class {marker_class(marker)} {marker}"
+        head = f"{path}: class {classes.get(marker, '?')} {marker}"
         if have > allowed:
             where = ",".join(str(n) for n in lines_of[key] if n) or "-"
             kind = "new hit" if key not in baseline else "count rose"
@@ -279,6 +295,25 @@ def tracked_names(root: Path) -> list[str]:
     return [n.decode("utf-8", "surrogateescape") for n in res.stdout.split(b"\0") if n]
 
 
+def read_required(root: Path, name: str) -> str:
+    """A file the check cannot run without: a missing or unreadable one is an error, not empty."""
+    text = read_utf8(root)(name)
+    if text is None:
+        raise RulesError(f"cannot read {name}")
+    return text
+
+
+def repo_relative(root: Path, given: str) -> str:
+    """A named path as the repo-relative, `/`-separated name `git ls-files` would give it."""
+    base = Path(os.path.normpath(root.resolve()))
+    full = Path(os.path.normpath(Path(given) if Path(given).is_absolute() else Path.cwd() / given))
+    if not full.is_relative_to(base):
+        raise RulesError("a named file is outside the repository")
+    if not os.path.lexists(full):
+        raise RulesError("a named file does not exist")
+    return full.relative_to(base).as_posix()
+
+
 def archive_names(path: Path) -> list[str]:
     """Member paths of a wheel, an sdist or a tar bundle, repo-relative for an sdist.
 
@@ -289,8 +324,9 @@ def archive_names(path: Path) -> list[str]:
         with zipfile.ZipFile(path) as z:
             return [n for n in z.namelist() if not n.endswith("/")]
     with tarfile.open(path) as t:
+        # Every member that is not a folder counts, links included, and none is opened.
         members = [m.name for m in t.getmembers() if not m.isdir()]
-    return [n.split("/", 1)[1] for n in members if "/" in n]
+    return [n.split("/", 1)[1] if "/" in n else n for n in members]
 
 
 def _no_text(_name: str) -> None:
@@ -303,7 +339,7 @@ def _no_text(_name: str) -> None:
 def tree_findings(root: Path, rules: Rules) -> list[Finding]:
     read = read_utf8(root)
     found = scan(tracked_names(root), read, rules)
-    return sorted(found + missing_ignore_rows(read(".gitignore"), rules))
+    return sorted(found + missing_ignore_rows(read_required(root, ".gitignore"), rules))
 
 
 def run_tree(root: Path, write: bool) -> int:
@@ -319,7 +355,10 @@ def run_tree(root: Path, write: bool) -> int:
         raise RulesError(f"{BASELINE} is not a baseline file") from None
     if write:
         live = counts(findings)
-        grown = sorted(k for k, v in live.items() if v > (baseline or live).get(k, 0))
+        # The first write records today's hits; after that a key may only fall.
+        grown = (
+            [] if baseline is None else sorted(k for k, v in live.items() if v > baseline.get(k, 0))
+        )
         for key in grown:
             print(f"{key.rpartition('::')[0]}: the baseline would grow; fix the tree instead")
         if grown:
@@ -328,7 +367,9 @@ def run_tree(root: Path, write: bool) -> int:
         path.write_text(baseline_text(live), encoding="utf-8")
         print(f"wrote {BASELINE}: {len(live)} entries, {sum(live.values())} hits")
         return 0
-    problems = ratchet_problems(findings, baseline or {})
+    if baseline is None:
+        raise RulesError(f"cannot read {BASELINE}")
+    problems = ratchet_problems(findings, baseline, rules.classes())
     for line in problems:
         print(line)
     return 1 if problems else 0
@@ -336,7 +377,7 @@ def run_tree(root: Path, write: bool) -> int:
 
 def run_gitignore(root: Path) -> int:
     rules = load_rules(root)
-    missing = missing_ignore_rows(read_utf8(root)(".gitignore"), rules)
+    missing = missing_ignore_rows(read_required(root, ".gitignore"), rules)
     for f in missing:
         print(f"{f.path}: class A {f.marker}: deny row {f.line} is not a line of .gitignore")
     return 1 if missing else 0
@@ -354,11 +395,7 @@ def run_archive(files: Sequence[str], root: Path) -> int:
 
 def run_file(paths: Sequence[str], root: Path) -> int:
     rules = load_rules(root)
-    base = root.resolve()
-    names = [
-        full.relative_to(base).as_posix() if full.is_relative_to(base) else p
-        for p, full in ((p, Path(p).resolve()) for p in paths)
-    ]
+    names = [repo_relative(root, p) for p in paths]
     findings = scan(names, read_utf8(root), rules)
     for f in findings:
         print(f.render())
