@@ -554,3 +554,27 @@ def test_header_scan_handles_a_crlf_split_across_the_chunk_edge(tmp_path: Path, 
     with pytest.raises(PipelineValidationError) as info:
         read_csv_source(path, CsvDialect(), table="t", dtype=str)
     assert info.value.code == CODES.SOURCE_FILE_LONE_CR
+
+
+_BOUNDED_PAST_LINES = {
+    "blank_lines_then_nul": (b"\n\n\nid,v\n\n\n1,a\n\n2,b\x00c\n", CODES.SOURCE_FILE_NUL_BYTE),
+    "blank_lines_then_lone_cr": (
+        b"\n\n\nid,v\n\n\n1,a\n\n2,b\r3,c\n",
+        CODES.SOURCE_FILE_LONE_CR,
+    ),
+    "multiline_quote_then_nul": (b'id,v\n1,"a\nb\nc"\n2,b\x00c\n', CODES.SOURCE_FILE_NUL_BYTE),
+    "multiline_quote_then_lone_cr": (
+        b'id,v\n1,"a\nb\nc"\n2,b\r3,c\n',
+        CODES.SOURCE_FILE_LONE_CR,
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(_BOUNDED_PAST_LINES))
+def test_bounded_header_scan_counts_records_not_lines(tmp_path: Path, kind: str) -> None:
+    raw, code = _BOUNDED_PAST_LINES[kind]
+    path = tmp_path / "x.csv"
+    path.write_bytes(raw)
+    with pytest.raises(PipelineValidationError) as info:
+        read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
+    assert info.value.code == code

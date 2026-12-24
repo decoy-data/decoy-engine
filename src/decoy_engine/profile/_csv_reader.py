@@ -251,20 +251,25 @@ _LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line ending
 
 def _scan_header_bytes(
     open_handle: OpenHandle,
+    dialect: CsvDialect,
     *,
     table: str,
     nrows: int | None,
     compression: str | None = "infer",
 ) -> None:
-    """Refuse a NUL byte or a lone CR in a file that has a header, at bytes speed.
+    """Refuse a NUL byte or a lone CR in a file that has a header.
 
     The headerless scan tokenizes every record to count fields. With a header pandas owns the
-    width rules, so only the two byte-level refusals are needed and a chunked byte search does
-    them without the Python-level csv parser. Like the headerless scan it works on lines, so a
-    lone CR inside a quoted field is refused in both branches. A bounded read (`nrows`) stops
-    after the header line and `nrows` more lines, so a sample does not walk a huge file.
+    width rules, so only the two refusals are needed. An unbounded read does them with a chunked
+    byte search, no Python-level csv parser. Like the headerless scan it works on lines, so a
+    lone CR inside a quoted field is refused in both branches. A bounded read (`nrows`) goes
+    through `_scan_header_records`, which stops by records so a sample does not walk a huge file.
     """
-    lines_left = None if nrows is None else nrows + 1
+    if nrows is not None:
+        _scan_header_records(
+            open_handle, dialect, table=table, nrows=nrows, compression=compression
+        )
+        return
     carry = b""
     with (
         open_handle() as handle,
@@ -279,30 +284,52 @@ def _scan_header_bytes(
             # A trailing CR may be the first half of a CRLF split across chunks.
             carry = data[-1:] if data.endswith(b"\r") else b""
             body = data[: len(data) - len(carry)]
-            if lines_left is not None:
-                cut = _nth_newline_end(body, lines_left)
-                if cut is not None:
-                    body = body[:cut]
             if b"\x00" in body:
                 raise source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL)
             if _has_lone_cr(body):
                 raise source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL)
-            if lines_left is not None:
-                lines_left -= body.count(b"\n")
-                if lines_left <= 0:
-                    return
     if carry:
         raise source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL)
 
 
-def _nth_newline_end(body: bytes, n: int) -> int | None:
-    """The offset just past the `n`th LF in `body`, or None when it holds fewer."""
-    pos = -1
-    for _ in range(n):
-        pos = body.find(b"\n", pos + 1)
-        if pos < 0:
-            return None
-    return pos + 1
+def _scan_header_records(
+    open_handle: OpenHandle,
+    dialect: CsvDialect,
+    *,
+    table: str,
+    nrows: int,
+    compression: str | None,
+) -> None:
+    """The bounded header scan: stop by the records pandas consumes, not by lines.
+
+    pandas skips blank lines and a quoted field can span lines, so a line count would stop
+    early. The record reader skips blank records as pandas does; the header is the first
+    non-blank record and `nrows` more follow. Only a bounded sample pays the per-record cost.
+    """
+    consumed = -1  # the header record is not a data row
+    try:
+        with (
+            open_handle() as handle,
+            handle.open_binary() as raw,
+            decompressed(raw, compression) as plain,
+        ):
+            text = io.TextIOWrapper(plain, encoding="utf-8-sig", newline="")
+            reader = _record_reader(
+                text,
+                dialect.delimiter,
+                on_nul=lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
+                on_lone_cr=lambda: source_refusal(
+                    CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL
+                ),
+            )
+            for record in reader:
+                if _is_blank_record(record):
+                    continue
+                consumed += 1
+                if consumed >= nrows:
+                    return
+    except UnicodeDecodeError:
+        return  # pandas reads the same bytes next and reports the bad encoding itself
 
 
 def _has_lone_cr(body: bytes) -> bool:
@@ -502,7 +529,9 @@ def _read_rows(
         use, kept = _projection(dialect, columns)
     if dialect.has_header:
         if nrows != 0:
-            _scan_header_bytes(open_handle, table=table, nrows=nrows, compression=compression)
+            _scan_header_bytes(
+                open_handle, dialect, table=table, nrows=nrows, compression=compression
+            )
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())
