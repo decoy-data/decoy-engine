@@ -325,7 +325,7 @@ The written rule, following the pandas convention for unnamed and repeated heade
 
 Probe: on 38,884 generated headers the rule gave the names pandas gives in 36,846 and refused the other 2,038 under rule 3. A projection is resolved against the ruled names and turned into positions; a projected name that is missing or given twice is a `ValueError` that quotes no name. Probe: on a header `a,a,b` the projection `a.1, b` returns the second and third fields; on a header of three blanks, `Unnamed: 2, Unnamed: 0` returns the third and first.
 
-Batches are built with `pa.concat_arrays` and `pa.RecordBatch.from_arrays(arrays, names=ruled)`. The design uses no `RecordBatch.rename_columns`, `pa.concat_batches` or `RecordBatch.set_column`, none of which exists in pyarrow 14.0.2. The floor stays `pyarrow>=14.0.0`, and the S1 acceptance file must pass on 14.0.2 (section 21).
+Batches are built with `pa.concat_arrays` and `pa.RecordBatch.from_arrays(arrays, names=ruled)`. The design uses no `RecordBatch.rename_columns`, `pa.concat_batches` or `RecordBatch.set_column`, none of which exists in pyarrow 14.0.2. The reader uses no API newer than pyarrow 14.0.2. The engine itself does not import below 16.0.0 today (`safe_output/_file_metadata.py` names `pyarrow.types.is_list_view`), so the declared floor needs its own fix. This row does not change the floor (section 21).
 
 ### 7.6 Codecs
 
@@ -430,6 +430,11 @@ What S2 changes for a user, measured on the CLI today (`--no-native`, exit codes
 | Latin-1 bytes | exit 3, the decode refusal | unchanged |
 | Headerless file, wrong field count | exit 1, `source_file.column_count_mismatch`, "line N" | the same code; "row N" |
 
+Two differences S2 must also handle:
+
+- `read_csv_names` reads the header prefix only. On `a,b`, 80 KB of rows and then a NUL byte it returns the names, while `read_csv_text` refuses the file. A caller that takes facts from the names alone has not checked the file.
+- A truncated `.zst` file. With `zstandard` installed today's reader can return a short table with no error (18,884 of 20,000 rows in a probe with 20 bytes cut off); the new reader gives the decode refusal. A run that succeeds today then fails.
+
 The reader raises two exception families (`PipelineValidationError` through `source_refusal`, and the `BoundedReadError` conditions), which may map to different exit codes. S2's test pins the exit code and the code text per cause, for every cause of section 7.7, on each route. The values, and which of routing or reading reports first, are measured in S2 and written into its release note; they are not asserted here.
 
 Stop marks.
@@ -469,7 +474,7 @@ S1, written first; each fails before the module exists. A leading blank line fol
 | AT8 | `test_input_that_ends_inside_a_quote_is_refused` (in the last block; right after an opening quote; after a doubled quote; one column; a marker-shaped line followed by an unterminated quote; inside the header) and `test_the_framer_agrees` | code and cause; a one-column file whose real last cell equals the marker is read with the cell kept; the framer raises `CsvUnterminatedQuote` on the refused bytes and on no accepted file of the corpus | accept a marker found anywhere in the piece |
 | AT9 | `test_nul_and_lone_cr_are_refused` | both codes; a CR that is the last byte of one read followed by a non-LF first byte of the next is refused; a CR that is the last byte of the file is refused; a CR ending one read with an LF starting the next is read; CRLF inside a quoted cell is read | forget the trailing CR between reads. The cases above include one that only this state catches |
 | AT10 | `test_a_quoted_crlf_reads_whole_at_every_offset` (64-byte and 64 KiB blocks; the cell placed at every byte offset from two bytes before a read boundary to two after, and across two boundaries) | the cell is `\r\n` exactly, at every offset; no refusal | give the library a `block_size` smaller than the piece. Probe: the mutated read fails or returns `\r` |
-| AT11 | `test_the_memory_bound` (the shapes of section 6, with the 4,096-column shape, records of 0.99 `B` and of 1.99 `B`, many short rows followed by one record of 1.9 `B`, and a refused record of 3.2 `B`; `block_bytes` 64 KiB; `batch_rows` 256; file of at least 200 blocks where the shape allows; the pool object kept alive; `io.csv_framer` imported before `tracemalloc` starts, because a first import inside the measured read shows as about 70 MiB) | `pool.max_memory() <= 16 * B + 4096 * C + 2 * largest batch`; `tracemalloc` peak `<= 6 * B + 2 MiB` for the shapes with no record over `B` and `<= 10 * B + 2 MiB` for the others | collect every piece before yielding |
+| AT11 | `test_the_memory_bound` (the shapes of section 6, at 64 KiB and, for the empty-cell and long-record shapes, at 1 MiB, where the fixed 2 MiB of the Python bound no longer hides held blocks; the long-record shapes there also hold the Arrow peak under 6 and 10 blocks; with the 4,096-column shape, records of 0.99 `B` and of 1.99 `B`, many short rows followed by one record of 1.9 `B`, and a refused record of 3.2 `B`; `block_bytes` 64 KiB; `batch_rows` 256; file of at least 200 blocks where the shape allows; the pool object kept alive; `io.csv_framer` imported before `tracemalloc` starts, because a first import inside the measured read shows as about 70 MiB) | `pool.max_memory() <= 16 * B + 4096 * C + 2 * largest batch`; `tracemalloc` peak `<= 6 * B + 2 MiB` for the shapes with no record over `B` and `<= 10 * B + 2 MiB` for the others | collect every piece before yielding |
 | AT12 | `test_the_record_and_column_limits` | a record of exactly `block_bytes` is read at 16 start offsets; a record of `3 * block_bytes + 1` is refused with the record code at each; a header longer than `block_bytes` is refused with the record code; 4,096 columns are read; 4,097 are refused with `source_file.column_limit`, also headerless | raise `MAX_COLUMNS` in the check only |
 | AT13 | `test_no_refusal_holds_a_value_or_a_cause` (every refusal; canary cell `123-45-6789`, canary header) | the canaries are absent from `str`, `repr`, `args` and `detail`; `__cause__ is None and __context__ is None` | `raise ... from exc` |
 | AT14 | `test_empty_header_only_and_no_data_files` | no bytes and only blank lines are refused; a header with and without a final line break gives `[0]` as the list of batch sizes, the names, all `string`; a one-column header-only file the same; a headerless file with no data row is refused with today's sentence | return no batch for zero rows |
@@ -489,6 +494,8 @@ S1, written first; each fails before the module exists. A leading blank line fol
 |---|---|---|---|
 | PT1 | `test_corpus_verdicts` (every row of section 5.2 and the "same on both" list; batch sizes 1, 2, 3 and 65,536; block sizes 64 bytes and the default; plain and each codec; with and without a projection) | each case has a recorded verdict: `equal` by section 5.1, `refused:<code>` with the old reader's result beside it, or `new_accepts:<class>` for rows 17 and 22. A verdict that changes fails. The oracle equals `CsvLazySource.iter_batches` on every case | remove `NULL` from the null list |
 | PT2 | `test_generated_files_never_differ_silently` (the generator of section 5.3 with its full cell pool: U+FEFF, cells of many line breaks, quotes inside unquoted cells; fixed seeds; 64, 96 and 256-byte blocks; `batch_rows` 1, 2, 3 and 65,536) | allowed outcomes: equal; both refuse; new refuses and the generator's own record of injected defects holds a defect of that class; old refuses and the new accepts and the file is headerless, one column, with every record blank to `str.strip()`. Anything else fails with the bytes. The test prints the count of each outcome and fails if "both accept, equal" is under half of the files, so it cannot pass by refusing | make the one-column whitespace check a no-op |
+
+The cases of `_corpus.py` stand in the order of the rows of section 5.2, then the "same on both" list.
 
 The class predicates are independent of the reader: they read the generator's record of what it injected, not the file through any code of `csv_text`. The harness has its own copy of the six lines of `_batch`. PT1 is enumerated; PT2 is a property over generated files and does not prove real-world files. Neither test runs a route: S3 to S5 do.
 
@@ -518,12 +525,13 @@ Type inference: the adapter's one `read_csv` site is a counted baseline entry (d
 |---|---|---|---|
 | `src/decoy_engine/io/source_refusals.py` (S0) | `src/decoy_engine/io/` (5 modules, limit 25) | package table, "Bounded source readers" | `io/bounded_reader.py` |
 | `src/decoy_engine/io/csv_text.py` (S1) | the same | the same. "Where Things Go" has no row for `io/`: S1 adds one, "Bounded source readers (bytes to Arrow batches): `src/decoy_engine/io/`, `<format>_<concern>.py`, tests in `tests/unit/io/`, sentries: the file-access registry". This is a map change | `io/bounded_reader.py` |
-| `tests/unit/io/test_csv_text.py` and, if the file passes 600 lines, `test_csv_text_refusals.py` | `tests/unit/io/` | "Unit tests": mirrors `src/` | `tests/unit/io/test_csv_framer.py` |
+| `src/decoy_engine/io/csv_batches.py` (S1) | the same | the same | `io/csv_text.py` |
+| `tests/unit/io/test_csv_text.py`, `test_csv_text_{refusals,boundaries,codecs}.py`, `_csv_text_support.py` | `tests/unit/io/` | "Unit tests": mirrors `src/` | `tests/unit/io/test_csv_framer.py` |
 | `tests/parity/csv_text/` (`__init__.py`, `_corpus.py`, `_generate.py`, `test_reader_parity.py`) | `tests/parity/` | "Parity notes" and the unit-test row's named exception for `tests/parity/` | `tests/parity/SEMANTIC_DIFFERENCES.md` |
 | `tests/sentry/source_read/test_csv_run_reads.py` (S5) | `tests/sentry/source_read/` | "Source readers": sentries | `tests/sentry/source_read/test_boundary.py` |
 | `changelog.d/io-arrow-csv-s1.md` | `changelog.d/` | `changelog.d/README.md` | other fragments |
 
-Changed files in S1: `io/csv_framer.py` (one keyword), `fileaccess/adapters/arrow.py` (461 lines, about 500 after), `fileaccess/adapters/serial.py` (73, about 125), the reasons config part and its generated fixtures and reference (one code), `tests/sentry/test_csv_scan_single_copy.py`, `tests/sentry/baselines/runtime-inference.json` (one entry). No adapter module is added, so `file_access_modules.toml` does not change.
+Changed files in S1: `io/csv_framer.py` (one keyword), `fileaccess/adapters/arrow.py` (461 lines, 512 after), `fileaccess/adapters/serial.py` (73, 165), the reasons config part and its generated fixtures and reference (one code), `tests/sentry/test_csv_scan_single_copy.py`, `tests/sentry/baselines/runtime-inference.json` (one entry). No adapter module is added, so `file_access_modules.toml` does not change.
 
 Consumer pairing: `csv_text` has no production caller in S1. S2 is its first. The row does not close before S5.
 
@@ -534,17 +542,18 @@ Consumer pairing: `csv_text` has no production caller in S1. S2 is its first. Th
 | S0 | `src/decoy_engine/io/source_refusals.py` | 0 | about 20 |
 | S0 | `profile/_csv_reader.py` | 595 | about 592 |
 | S0 | three importers, four pins | - | one line each |
-| S1 | `src/decoy_engine/io/csv_text.py` | 0 | about 380 |
+| S1 | `src/decoy_engine/io/csv_text.py` | 0 | 568 |
+| S1 | `src/decoy_engine/io/csv_batches.py` | 0 | 55 |
 | S1 | `io/csv_framer.py` (the `delimiter` keyword) | - | about 6 changed |
-| S1 | `fileaccess/adapters/arrow.py` | 461 | about 500 |
-| S1 | `fileaccess/adapters/serial.py` | 73 | about 125 |
+| S1 | `fileaccess/adapters/arrow.py` | 461 | 512 |
+| S1 | `fileaccess/adapters/serial.py` | 73 | 165 |
 | S1 | reasons: one code, fixtures and reference regenerated | - | about 10 hand-written |
-| S1 | `tests/unit/io/test_csv_text*.py` | 0 | about 880 |
-| S1 | `tests/parity/csv_text/` | 0 | about 520 |
-| S1 | sentry list and baseline entries | - | about 8 |
+| S1 | `tests/unit/io/test_csv_text*.py` and its support file | 0 | about 1,310 |
+| S1 | `tests/parity/csv_text/` | 0 | about 690 |
+| S1 | sentry list, baseline entries and ratchet tests | - | about 80 |
 | S1 | docs and changelog | - | about 20 |
 
-S1 is about 1,950 hand-written lines in two commits. The prototype of the reader core is 272 lines without docstrings, refusal texts or the adapter split. Names added: `CsvTextRead`, `read_csv_text`, `read_csv_names`, `csv_codec`, `DEFAULT_BLOCK_BYTES`, `MAX_COLUMNS`, three adapter functions, one reason code. No root export, no `io/__init__.py` export, no size-census entry. A build past about 2,200 lines stops and explains.
+S1 was planned at about 1,950 hand-written lines and built at about 2,900; the excess is tests. The prototype of the reader core is 272 lines without docstrings, refusal texts or the adapter split. Names added: `ExactBatches`, `CsvTextRead`, `read_csv_text`, `read_csv_names`, `csv_codec`, `DEFAULT_BLOCK_BYTES`, `MAX_COLUMNS`, four adapter functions, one reason code. No root export, no `io/__init__.py` export, no size-census entry. A build past about 2,200 lines stops and explains; this one did and was accepted as one slice.
 
 S2 to S6 are about 40 to 120 lines of source each plus their tests. S5 deletes about 60 lines. S7 is about 30 lines in the CLI.
 
@@ -616,7 +625,7 @@ Technical choices; each can be reversed in code review.
 20. The proposals are kept in front of the exact cut although the exact cut alone would be correct: the proposals cost one `count` and one `rfind` per read, the framer walks every record.
 21. The Arrow adapter has a second function, `csv_text_columns`, which builds the positional names and convert options once per read; `read_csv_text_piece` takes its result in place of `names`, `null_values` and `include`.
 22. A library parse error on a piece is `runtime.csv_malformed` with cause `parse_error`.
-23. `ValueError` also for `block_bytes` under 4, `batch_rows` under 1, an unknown codec name and an empty projection.
+23. `ValueError` also for `block_bytes` under 4, `batch_rows` under 1, an unknown codec name and an empty projection. `read_csv_text` raises for wrong arguments at the call; a projected name missing from a file's header is known only once the header is read.
 24. A header pass that has seen only blank lines at its largest prefix keeps reading; blank lines longer than a block are not a record over the limit.
 25. The acceptance tests are four files, `tests/unit/io/test_csv_text.py` and `test_csv_text_{refusals,boundaries,codecs}.py`.
 26. Two more pins move: the `pyarrow.csv` importer set of `tests/unit/profile/test_duplicate_header_readers.py` gains `fileaccess/adapters/arrow.py`, with a cell that records the renaming (R15), and the AT11 tests carry the `serial` mark.
@@ -689,7 +698,12 @@ Budget:       PT2 at 21,000 files took about four minutes in the probe, most of 
               T1 runs 3,000 files; the full 21,000 run under a slow marker and at the gate
 Mutations:    the nineteen of the AT table and the two of the PT table, on the final head
 14.0.2 run:   a second virtual environment with pyarrow==14.0.2; the acceptance file must pass there.
+              The reader uses no API newer than 14.0.2, but the engine does not import below 16.0.0
+              today (safe_output/_file_metadata.py), so the run needs stand-ins for the missing type
+              predicates, and the declared floor needs its own fix
               If the CI matrix has no such job, the run is done by hand and its output is attached
+Full parity:  the 21,000-file run is a hand run at the gate (`pytest -m slow tests/parity/csv_text`);
+              no CI lane runs it
 ```
 
 S2 to S5 are route changes: each runs its named byte test, the affected route's package tests, and the full suite at the gate (trigger: a change to what every route reads).
