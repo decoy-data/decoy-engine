@@ -44,11 +44,11 @@ partitionable.
 
 ## Summary
 
-- 48 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
+- 49 catalogued draw sites (plus 45 mirror call sites: the pandas substrate,
   the out-of-core batched path, the delegation handlers, and the 9 identifier
   provider adapters).
-- 30 partitionable, 18 not.
-- Family breakdown: `source_keyed_hmac` 17, `numpy_pcg64` 11, `faker_seed_instance`
+- 31 partitionable, 18 not.
+- Family breakdown: `source_keyed_hmac` 18, `numpy_pcg64` 11, `faker_seed_instance`
   6, `python_mt19937` 6, `per_row_reseed` 3, `position_keyed_aes` 3,
   `per_group_stream` 1, `gen_derive_context` 1.
 - GP2 (2026-09-17) added `gen.faker_pool_build` / `gen.faker_pool_selection`: a
@@ -376,6 +376,13 @@ stream-positional, so NOT partitionable. Mirror: `generation/pool/_sampler.py:13
 the saved state, calls `advance(offset * words)` and reads `size * words` words. Index is
 `word % count`. Partitionable by global row number.
 
+### gen.composite_member_draw
+`generation/composite/_frames.py::RowLatents.build`. One `derive(seed, namespace, frame)` per framed
+row, read as four big-endian 64-bit words that select the members of a keyed composite (address,
+person, name_email, custom). A null frame draws nothing. When masking, a member whose first pick
+equals the cell's own source value takes one redraw under `namespace + OWN_SUFFIX`
+(`RowLatents.latent`, the mirror call site). Keyed on the source frame, so partitionable.
+
 ### gen.identifier_nondeterministic
 `providers_v2/identifiers/_ssn.py:165`. Every identifier adapter has two unseeded
 `np.random.default_rng()` draws: one in `generate()` (per row) and one in
@@ -682,7 +689,7 @@ The `unit_float_from_bits53(raw_u64)` primitive extracts the upper 53 bits of a
 FULL 64-bit value (`(raw_u64 >> 11) / 2**53`), matching NumPy's own `random()`
 construction and always `< 1.0` (the all-ones input maps to `(2**53 - 1) / 2**53`).
 
-Registry: exactly one provider per catalogued `draw_site_id` (48 sites; 30
+Registry: exactly one provider per catalogued `draw_site_id` (49 sites; 31
 partitionable, 18 not). An import-time invariant fails if the registry drifts
 from `DRAW_SITES`.
 
@@ -718,6 +725,7 @@ from `DRAW_SITES`.
 | mask.formula                      | per_row_reseed      | yes           | seed_protocol_v7; formula value-keyed seed (S5, 2026-12-20) |
 | gen.identifier_deterministic      | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | gen.pool_deterministic            | source_keyed_hmac   | yes           | seed_protocol_v7 |
+| gen.composite_member_draw         | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.bucket_perturb               | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.categorical_deterministic    | source_keyed_hmac   | yes           | seed_protocol_v7 |
 | mask.categorical_nondeterministic | position_keyed_aes  | yes           | seed_protocol_v7 |
