@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 
-from tests.parity.type_roundtrip.test_type_roundtrip_matrix import SIBLING_CELLS, _cells
+from tests.parity.type_roundtrip._cells import SIBLING_CELLS, _cells
 
 PINNED = "4b2614fbb242e0f80bec9970b6dbbdbecb6a404d9b1d929d8aeab51444a2248b"
 
