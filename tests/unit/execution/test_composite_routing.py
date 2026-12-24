@@ -312,20 +312,20 @@ class TestCompositeCustomRouting:
 
 
 class _StubAdapter:
-    """A BackendAdapter that generates one constant sentinel, reusing the real
+    """A BackendAdapter that cycles through fixed sentinels, reusing the real
     capability matrix so the pool path accepts it as a drop-in sub-provider."""
 
     backend_type = "test_stub"
     backend_version = "stub-1"
 
-    def __init__(self, value: str) -> None:
-        self._value = value
+    def __init__(self, *values: str) -> None:
+        self._values = values
 
     def generate(self, provider: str, *, spec: Any, source_value: Any = None) -> str:
-        return self._value
+        return self._values[0]
 
     def generate_batch(self, provider: str, *, spec: Any, count: int) -> list[str]:
-        return [self._value] * count
+        return [self._values[i % len(self._values)] for i in range(count)]
 
     def capability_matrix(self, provider: str) -> Any:
         return get_default_registry().get_capabilities(provider)
@@ -433,7 +433,11 @@ class TestCompositeHonorsCustomRegistry:
             plan_slice=_col(provider, tuple(c for c in cols if c != out_col), pc),
         )
         ns = _ns_registry("t", cols, "reg_ns")
-        stub = _StubAdapter("ZZZ")
+        # A masked member needs an alternative to its own value, so every pool but the
+        # one-value street pool below gets two sentinels.
+        stub = (
+            _StubAdapter("ZZZ") if provider == "composite_address" else _StubAdapter("ZZZ", "YYY")
+        )
         registry = get_default_registry().override(
             sub_provider, stub, stub.capability_matrix(sub_provider)
         )
@@ -446,7 +450,7 @@ class TestCompositeHonorsCustomRegistry:
             assert refusal.value.code == "own_value_no_alternative"
             return
         out, _ = CompositeHandler().run(df, node, _ctx_with(registry, ns))
-        assert out[out_col].tolist() == ["ZZZ"] * len(df)
+        assert set(out[out_col].tolist()) <= {"ZZZ", "YYY"}
 
 
 class TestCompositeSourceKeying:
