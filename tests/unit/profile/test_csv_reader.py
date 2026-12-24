@@ -618,7 +618,7 @@ def test_headed_and_headerless_branches_refuse_the_same_code(tmp_path: Path, kin
     path = tmp_path / "x.csv"
     path.write_bytes(raw)
     headless = CsvDialect(has_header=False, column_names=("a", "b"))
-    outcomes = []
+    outcomes: list[str | None] = []
     for dialect, data in (
         (CsvDialect(), raw),
         (headless, raw.split(b"\n", 1)[1] if kind != "crlf_then_clean" else b"1,2\r\n"),
