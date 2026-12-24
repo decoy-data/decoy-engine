@@ -177,7 +177,7 @@ class RowLatents:
 
 
 def member_slots(
-    latents: RowLatents, part: int, values: Sequence[object], column: str
+    latents: RowLatents, part: int, values: Sequence[object] | np.ndarray, column: str
 ) -> np.ndarray:
     """One pool slot per row for a member: the first pick, and when masking never the cell's own value.
 
