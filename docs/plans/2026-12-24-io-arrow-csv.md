@@ -137,7 +137,7 @@ Found by 58 hand-written byte cases, 17 codec cases, and the generated files of 
 |---|---|---|---|
 | 1 | A data row with fewer fields than the header | The missing cells are null | Refused, `source_file.column_count_mismatch`, row number and the two counts |
 | 2 | Every row of the first chunk has more fields than the header (for example a trailing delimiter on data rows only) | The leading field of each row becomes a row index and is not returned; the other fields move one column left | Refused, same code |
-| 3 | A later row has more fields than the header | `ParserError` | Refused by both. The class and text change to the coded refusal |
+| 3 | A later row has more fields than the header | `ParserError`. In one-row chunks (`chunksize=1`) it reads the file and drops the extra field | Refused, `source_file.column_count_mismatch`, at every batch size. Where the old reader refuses too, the class and text change to the coded refusal |
 | 4 | A line of only spaces or tabs, file with two or more columns | Skipped | Refused, same code (the line is a record of one field) |
 | 5 | A line of only spaces or tabs (not counting a space or tab that is the delimiter), file with one column: the first line, a middle line, the last line with or without a line break, after a BOM, ending in LF or CRLF | Skipped (a first such line is skipped and the next line is the header) | Refused, `runtime.csv_malformed`. Detected by the byte scan (section 7.2). Limit: the scan works on physical lines, so such a line inside a quoted multi-line cell of a one-column file is refused too (default 15) |
 | 6 | A carriage return that is not part of CRLF, anywhere, including the last byte of the file | A record end | Refused, `source_file.lone_cr`, as a headerless file is today |
@@ -346,7 +346,7 @@ gzip, bzip2 and xz decode through `gzip.GzipFile`, `bz2.BZ2File` and `lzma.LZMAF
 | Record over the limit | `CsvRecordExceedsMaxRowBytes(table=..., max_row_bytes=B)` | the code, the table name and `B` |
 | A parsed piece whose schema is not all `string` | `AssertionError` | none; it is a defect of the reader, not of the file |
 
-`runtime.csv_malformed` carries six causes with one outcome class. Telling them apart is the `cause` word, which is part of the text and of the exception's `detail`. Splitting them into codes is not part of this row.
+`runtime.csv_malformed` carries these causes (and `parse_error`, default 22) with one outcome class. Telling them apart is the `cause` word, which is part of the text and of the exception's `detail`. Splitting them into codes is not part of this row.
 
 Decoder failures are not refusals of the reader. They are classified at one place, in the caller's layer, as today:
 
@@ -453,7 +453,7 @@ Tickets. One per slice; the title starts with the repo.
 
 ## 11. Acceptance tests
 
-S0: the four pins of the slice table pass after the move; `rg source_refusal src` shows one definition; the refusal text baseline differs by one re-keyed entry. Mutation: leave a second copy in `profile/_csv_reader.py`; the helper-identity pin fails.
+S0: the four pins of the slice table pass after the move; `rg source_refusal src` shows one definition; the refusal text baseline differs by one re-keyed entry. Mutation: leave a second copy in `profile/_csv_reader.py`; `test_no_ad_hoc_reason_codes` fails, which is what guards the single definition.
 
 S1, written first; each fails before the module exists. A leading blank line followed by a header longer than the first prefix is one more case of AT14 (read, not refused). `tests/unit/io/test_csv_text.py`, which must pass on pyarrow 14.0.2 as well as the locked version:
 
@@ -587,7 +587,7 @@ Slow shapes, measured at 1 MiB blocks against 129 MB/s for the same rows without
 - Class 8, one input, one trust class: file names and header names are user-chosen. The codec table lower-cases a suffix and nothing else. Header names are never put in a refusal, and never reach a library option.
 - Class 9, mutations on the final head: each mutation of section 11 is rerun on the slice's last commit.
 - Class 10, allowlisted helpers. This is growth of a closed list and is stated as such. `PASS_THROUGH_CALLERS` in S1: `guarded_with_parser_errors` gains `fileaccess/adapters/arrow.py` and `fileaccess/adapters/serial.py`; `decoder_passthrough` gains `fileaccess/adapters/serial.py` (run: these are exactly the three additions the sentry asks for on the planned shape). Two keys are added so the set stays closed over the new doors: `read_csv_text_piece` and `read_piece`, each allowed in its adapter and in `io/csv_text.py` only. The module that must replace what passes through is `io/csv_text.py` for parser classes (AT13, AT18) and the profile binding for decoder failures (AT16). `HELPER_SINKS` keeps one identity for `source_refusal`; S0 changes its file, not its count.
-- Class 11, no raised caps. Two counted lists grow by one reviewed entry each and no cap is raised: the inference baseline (87 to 88, default 14) and the reason registry (one code). The file-access registry does not grow (run). If the review rejects the inference entry, the alternative is recorded in default 14.
+- Class 11, no raised caps. Two counted lists grow by one reviewed entry each and no cap is raised: the inference baseline (87 to 88, default 14) and the reason registry (one code). The file-access registry does not grow (run). If the review rejects the inference entry, the alternative is recorded in default 14. The ratchet needs an `approved_growth` row in `scripts/dev/sentry_registry.toml` for a re-homed or new baseline key.
 - Classes 1, 2, 4 and 7 do not apply: no value validated by pattern, no persisted model, no versioned format, no CI change.
 
 ## 17. Defaults taken
@@ -614,6 +614,11 @@ Technical choices; each can be reversed in code review.
 18. The header pass opens the file a second time. A one-shot stream is not served.
 19. The exact cut reuses `io/csv_framer.py` and adds a `delimiter` keyword to `iter_csv_records` (default: comma, so existing callers are unchanged). The alternative, a second small state machine inside `csv_text`, would be a second copy of the framing rules.
 20. The proposals are kept in front of the exact cut although the exact cut alone would be correct: the proposals cost one `count` and one `rfind` per read, the framer walks every record.
+21. The Arrow adapter has a second function, `csv_text_columns`, which builds the positional names and convert options once per read; `read_csv_text_piece` takes its result in place of `names`, `null_values` and `include`.
+22. A library parse error on a piece is `runtime.csv_malformed` with cause `parse_error`.
+23. `ValueError` also for `block_bytes` under 4, `batch_rows` under 1, an unknown codec name and an empty projection.
+24. A header pass that has seen only blank lines at its largest prefix keeps reading; blank lines longer than a block are not a record over the limit.
+25. The acceptance tests are four files, `tests/unit/io/test_csv_text.py` and `test_csv_text_{refusals,boundaries,codecs}.py`.
 
 ## 18. Open decisions
 
