@@ -6,7 +6,7 @@ Date: 2026-12-24. Base: engine `origin/main` `592fdd057` (0.28.19) plus the two 
 
 Plan path: `docs/plans/2026-12-24-output-schema.md` in the engine repo. Roadmap row: 5 OUTPUT-SCHEMA in CLI `docs/roadmap/no-guessing.md`; the row gets a link to this plan when the plan lands. V1 is not released. This plan is work ahead: S0a and S0b are tests only and change nothing a run reads or writes.
 
-Scope of this plan: what is decided. S0a is built. S0b, a census of published column types, is planned in full. The declaration itself (the function that states a column's type before any cell is read) is not planned here: section 7 records the facts any design must satisfy, the two candidate inputs, and the condition for planning it. Every later slice is a blocked row in section 8.
+Scope of this plan: what is decided. S0a and S0b, a census of published column types, are built and held on a branch until 1.0.0 is out. The declaration itself (the function that states a column's type before any cell is read) is not planned here: section 7 records the facts any design must satisfy, the two candidate inputs, and the condition for planning it. Every later slice is a blocked row in section 8.
 
 Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `architecture.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `documentation.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/compatibility-contract.md` (section 4.7 change class B), `docs/strategies.md` ("Output type"); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule").
 
@@ -395,7 +395,7 @@ The declaration is planned when all of these hold:
 | Slice | What | Risk | Contract bucket | State |
 |---|---|---|---|---|
 | S0a (engine) | Pin the matrix inputs; move the builders to `_cells.py` | R1 | tests only | built: `b0255b444`, `b57253627` |
-| S0b (engine) | Delete the S0a pin test; the census of section 6: one baseline, one data file, three registry rows | R1 | tests only | ready; needs S0a |
+| S0b (engine) | Delete the S0a pin test; the census of section 6: one baseline, one data file, three registry rows | R1 | tests only | built; held until 1.0.0 |
 | S1 (engine) | The declaration | | | to be planned (section 7.3) |
 | S2 (engine) | The existing answers A1 to A6 read the declaration; their tables are deleted | R2 | no visible change | blocked by S1; by other in-flight work on the handler files; by 1.0.0 (it touches route files) |
 | S3 (engine) | The assemblers write the declared schema, so all-null, zero-row and all-failed columns leave with it | R2 | contract 4.7 class B | blocked by S2; an engine release |
