@@ -700,3 +700,48 @@ def test_the_scan_flags_a_bare_draw_in_member_slots() -> None:
     assert scan_member_slots(modulo)
     stray = _read(FRAMES) + "\n\ndef other(latents):\n    return latents.latent(0, 'x')\n"
     assert scan_member_slots(stray)
+
+
+# --------------------------------------------------------------------------------------------
+# Live cells: each of the five generators has an acceptance cell that delivers a row through it
+# --------------------------------------------------------------------------------------------
+
+_COMPOSITE_CELLS = "acceptance/no_own_value/test_composite.py"
+# Generator module -> (test file under tests/, test function) that delivers a self-picked member.
+COMPOSITE_LIVE_CELLS: dict[str, tuple[str, str]] = {
+    NAME_EMAIL: (
+        _COMPOSITE_CELLS,
+        "test_at_c2_name_email_pipeline_delivers_no_own_row",
+    ),
+    PERSON: (
+        _COMPOSITE_CELLS,
+        "test_at_c2_a_pinned_self_picking_member_is_never_delivered",
+    ),
+    PROVIDER: (
+        _COMPOSITE_CELLS,
+        "test_at_c2_provider_practice_address_pipeline_delivers_no_own_row",
+    ),
+    CUSTOM: (
+        _COMPOSITE_CELLS,
+        "test_at_c1_the_pipeline_with_a_pinned_key_keeps_neither_slot",
+    ),
+    ADDRESS: (
+        _COMPOSITE_CELLS,
+        "test_at_c6_a_grouped_address_keeps_its_locality_and_redraws_a_self_picked_street",
+    ),
+}
+
+
+def test_every_composite_generator_has_a_live_acceptance_cell() -> None:
+    from tests.sentry.defects.value_keyed.test_keyed_faker_choke_point import live_cell_problems
+
+    assert live_cell_problems(COMPOSITE_LIVE_CELLS, GENERATORS) == []
+
+
+def test_a_composite_generator_without_a_live_cell_is_reported() -> None:
+    from tests.sentry.defects.value_keyed.test_keyed_faker_choke_point import live_cell_problems
+
+    without = {k: v for k, v in COMPOSITE_LIVE_CELLS.items() if k != CUSTOM}
+    assert live_cell_problems(without, GENERATORS) == [f"{CUSTOM}: no acceptance cell"]
+    gone = {**COMPOSITE_LIVE_CELLS, CUSTOM: (_COMPOSITE_CELLS, "test_no_such_cell")}
+    assert len(live_cell_problems(gone, GENERATORS)) == 1

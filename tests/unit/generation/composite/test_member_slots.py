@@ -18,6 +18,7 @@ from decoy_engine.generation.composite import _frames as frames_module
 from decoy_engine.generation.composite._frames import RowLatents, member_slots
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
 from decoy_engine.providers_v2 import ProviderSpec
+from tests._derive_spy import derive_calls
 
 SEED = bytes(range(32))
 NS = "ns/members"
@@ -38,18 +39,6 @@ def _build(frames: list[bytes | None], sources: dict[str, pd.Series] | None) -> 
 
 def _word(frame: bytes, part: int, namespace: str = NS) -> int:
     return int.from_bytes(derive(SEED, namespace, frame)[8 * part : 8 * part + 8], "big")
-
-
-def _count_derives(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    calls: list[str] = []
-    real = frames_module.derive
-
-    def counting(seed: bytes, namespace: str, frame: bytes) -> bytes:
-        calls.append(namespace)
-        return real(seed, namespace, frame)
-
-    monkeypatch.setattr(frames_module, "derive", counting)
-    return calls
 
 
 def test_pick_equals_the_big_endian_word_modulo_size() -> None:
@@ -73,7 +62,7 @@ def test_generation_path_returns_first_picks_and_draws_nothing_more(
     source = pd.Series([f"v{i}" for i in range(50)], dtype=object)
     latents = RowLatents.build(_spec(), NS, source=source, frames=None, member_sources=None)
     assert latents.masking is False
-    calls = _count_derives(monkeypatch)
+    calls = derive_calls(monkeypatch)
     slots = member_slots(latents, 1, POOL, "last_name")
     assert calls == []
     assert slots.tolist() == latents.pick(1, len(POOL)).tolist()
@@ -147,7 +136,7 @@ def test_the_redraw_cache_holds_only_redrawn_rows(monkeypatch: pytest.MonkeyPatc
         [pool[first1[i]] if i in own_rows else "elsewhere" for i in range(40)], dtype=object
     )
     latents = _build(frames, {"a": cells0, "b": cells1})
-    calls = _count_derives(monkeypatch)
+    calls = derive_calls(monkeypatch)
     slots0 = member_slots(latents, 0, pool, "a")
     assert calls == [NS + OWN_SUFFIX] * 10
     assert sorted(r for r, _ in latents.redraws) == own_rows
