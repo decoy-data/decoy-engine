@@ -161,6 +161,21 @@ def _enclosing(node: ast.AST, parents: dict[ast.AST, ast.AST], kind: type) -> li
     return found
 
 
+def _in_true_arm(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+    """Inside the `body` (not the `else`) of an `if want_sex`."""
+    child = node
+    while child in parents:
+        parent = parents[child]
+        if (
+            isinstance(parent, ast.If)
+            and ast.unparse(parent.test) == "want_sex"
+            and any(child is stmt for stmt in parent.body)
+        ):
+            return True
+        child = parent
+    return False
+
+
 def _root_name(node: ast.expr) -> str | None:
     while isinstance(node, ast.Subscript):
         node = node.value
@@ -201,13 +216,26 @@ def _rule1(tree: ast.AST, path: str, parents: dict[ast.AST, ast.AST]) -> list[st
                 or any(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in node.args)
             ):
                 found.append(f"R1 wrapped {callee} at line {line}")
+    if path == PERSON:
+        sex_derives = [
+            n
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Call)
+            and _callee(n) == "derive"
+            and _allowed_call(n, "derive", path, parents)
+        ]
+        if len(sex_derives) != 1:
+            found.append(f"R1 the person sex derive must appear once, found {len(sex_derives)}")
     return found
 
 
 def _allowed_call(node: ast.Call, callee: str, path: str, parents: dict[ast.AST, ast.AST]) -> bool:
     if callee == "derive" and path == PERSON:
-        guarded = any(ast.unparse(i.test) == "want_sex" for i in _enclosing(node, parents, ast.If))
-        return guarded and len(node.args) > 1 and ast.unparse(node.args[1]) == SEX_DERIVE_NAMESPACE
+        return (
+            _in_true_arm(node, parents)
+            and len(node.args) > 1
+            and ast.unparse(node.args[1]) == SEX_DERIVE_NAMESPACE
+        )
     if callee == "from_bytes" and path == PROVIDER:
         owners = _enclosing(node, parents, ast.FunctionDef)
         return any(o.name == "_npi_from_bytes" for o in owners if isinstance(o, ast.FunctionDef))
@@ -241,27 +269,60 @@ def _args_ok(call: ast.Call) -> tuple[int, str] | None:
     return part.value, column.value
 
 
-def _delivered(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> bool:
-    """The member result is bound once and then used to index a pool, or appended to a list that is."""
+def _bound_name(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> str | None:
+    """The one name that holds the member result: a single-store assignment, or the list appended to."""
     parent = parents[call]
     function = _enclosing(call, parents, ast.FunctionDef)[0]
     if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
         target = parent.targets[0]
         name = target.id if isinstance(target, ast.Name) else None
-        assigned = sum(
+        stores = sum(
             isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Store)
             for n in ast.walk(function)
         )
-        if assigned != 1:
-            return False
-    elif isinstance(parent, ast.Call) and _callee(parent) == "append":
+        return name if stores == 1 else None
+    if isinstance(parent, ast.Call) and _callee(parent) == "append":
         owner = parent.func.value if isinstance(parent.func, ast.Attribute) else None  # type: ignore[union-attr]
-        name = owner.id if isinstance(owner, ast.Name) else None
-    else:
+        return owner.id if isinstance(owner, ast.Name) else None
+    return None
+
+
+def _slot_uses(function: ast.AST, name: str) -> list[ast.Subscript]:
+    """Every `pool[<name>...]`: a subscript whose index is rooted at the member result."""
+    return [
+        n
+        for n in ast.walk(function)
+        if isinstance(n, ast.Subscript)
+        and isinstance(n.slice, ast.Subscript)
+        and _root_name(n.slice) == name
+    ]
+
+
+def _delivered(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> bool:
+    """The result indexes the very pool the call drew from, and only that pool.
+
+    Tying the slots to their own pool keeps a member's exclusion on the value it delivers: slot
+    arrays swapped between two members would index one pool with the other's exclusion."""
+    name = _bound_name(call, parents)
+    if name is None or len(call.args) != 4:
         return False
-    return any(
-        isinstance(n, ast.Subscript) and _root_name(n.value) == name for n in ast.walk(function)
-    )
+    function = _enclosing(call, parents, ast.FunctionDef)[0]
+    pool = call.args[2]
+    uses = _slot_uses(function, name)
+    if not uses:
+        return False
+    for use in uses:
+        if ast.unparse(use.value) != ast.unparse(pool):
+            return False
+        if isinstance(pool, ast.Subscript):
+            # `pools[s][slot_picks[s][i]]`: the slot array's own index must be the pool's index.
+            inner = use.slice.value if isinstance(use.slice, ast.Subscript) else None
+            if not (
+                isinstance(inner, ast.Subscript)
+                and ast.unparse(inner.slice) == ast.unparse(pool.slice)
+            ):
+                return False
+    return True
 
 
 def _rule3(tree: ast.AST, path: str, parents: dict[ast.AST, ast.AST]) -> list[str]:
@@ -307,6 +368,39 @@ def _check_custom(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> list[str]:
     found = [] if ok else [f"R3 custom slot binding at line {call.lineno}"]
     if not _delivered(call, parents):
         found.append(f"R3 member result not delivered at line {call.lineno}")
+    found += _custom_output(call, parents)
+    return found
+
+
+def _custom_output(call: ast.Call, parents: dict[ast.AST, ast.AST]) -> list[str]:
+    """Slot k lands in the list for slot k, which is returned under column k."""
+    function = _enclosing(call, parents, ast.FunctionDef)[0]
+    name = _bound_name(call, parents)
+    found: list[str] = []
+    for use in _slot_uses(function, name or ""):
+        index = ast.unparse(use.value.slice) if isinstance(use.value, ast.Subscript) else None
+        appends = [
+            a
+            for a in _enclosing(use, parents, ast.Call)
+            if isinstance(a, ast.Call) and _callee(a) == "append"
+        ]
+        owner = (
+            appends[0].func.value
+            if appends and isinstance(appends[0].func, ast.Attribute)
+            else None
+        )
+        if not (isinstance(owner, ast.Subscript) and ast.unparse(owner.slice) == index):
+            found.append(f"R3 custom slot not appended to its own list at line {use.lineno}")
+    for n in ast.walk(function):
+        if isinstance(n, ast.DictComp):
+            key, value = n.key, n.value
+            arg = value.args[0] if isinstance(value, ast.Call) and value.args else None
+            if not (
+                isinstance(key, ast.Subscript)
+                and isinstance(arg, ast.Subscript)
+                and ast.unparse(key.slice) == ast.unparse(arg.slice)
+            ):
+                found.append(f"R3 custom column not paired with its slot list at line {n.lineno}")
     return found
 
 
@@ -348,9 +442,7 @@ def _rule4(tree: ast.AST, path: str, parents: dict[ast.AST, ast.AST]) -> list[st
             found.append(f"R4 variable part at line {node.lineno}")
             continue
         divisor = ast.unparse(node.args[size_at]) if size_at and len(node.args) > size_at else None
-        under_sex = any(
-            ast.unparse(i.test) == "want_sex" for i in _enclosing(node, parents, ast.If)
-        )
+        under_sex = _in_true_arm(node, parents)
         consumers = _consumer(node, parents)
         keys = {(method, part.value, divisor, c, under_sex) for c in consumers}
         if len(keys) != 1 or not keys <= OTHER_PICKS.get(path, set()):
@@ -502,6 +594,49 @@ def test_the_scan_flags_a_second_person_derive_and_a_derive_outside_the_sex_bran
     )
     assert unguarded != source
     assert "R1" in _rules(scan_generator(unguarded, PERSON))
+
+
+def test_the_scan_flags_slot_arrays_swapped_between_members() -> None:
+    for path, old, new in (
+        (NAME_EMAIL, "first_arr[first_slots[i]]", "first_arr[last_slots[i]]"),
+        (NAME_EMAIL, "last_arr[last_slots[i]]", "last_arr[first_slots[i]]"),
+        (PERSON, "dob_arr[dob_slots[i]]", "dob_arr[last_slots[i]]"),
+        (PERSON, "last_arr[last_slots[i]]", "last_arr[first_slots[i]]"),
+        (PROVIDER, "names[name_slots[i]]", "names[addr_slots[i]]"),
+        (ADDRESS, "member_slots(latents, 0, streets,", "member_slots(latents, 0, self._locality,"),
+    ):
+        assert "R3" in _rules(scan_generator(_seeded(path, old, new), path)), (path, old)
+    # Both slot arrays swapped in one edit, as a real mutation would.
+    source = _seeded(NAME_EMAIL, "first_arr[first_slots[i]]", "first_arr[last_slots[i]]")
+    source = source.replace("last_arr[last_slots[i]]", "last_arr[first_slots[i]]", 1)
+    assert "R3" in _rules(scan_generator(source, NAME_EMAIL))
+
+
+def test_the_scan_flags_a_custom_slot_wired_to_the_wrong_slot() -> None:
+    for old, new in (
+        ("pools[s][slot_picks[s][i]]", "pools[s][slot_picks[0][i]]"),
+        ("pools[s][slot_picks[s][i]]", "pools[0][slot_picks[s][i]]"),
+        ("per_slot_values[s].append(", "per_slot_values[0].append("),
+        ("pd.Series(per_slot_values[s])", "pd.Series(per_slot_values[0])"),
+    ):
+        assert "R3" in _rules(scan_generator(_seeded(CUSTOM, old, new), CUSTOM)), old
+
+
+def test_the_scan_flags_a_sex_derive_outside_the_one_true_arm() -> None:
+    source = _read(PERSON)
+    line = '                ext = derive(spec.seed, self.coherent_namespace + "/ext", frame)\n'
+    assert line in source
+    twice = source.replace(line, line + line, 1)
+    assert "R1" in _rules(scan_generator(twice, PERSON))
+    other_arm = source.replace(
+        "            else:\n                first = first_arr[first_slots[i]]\n",
+        "            else:\n                frame = latents.frames[i]\n"
+        + line.replace("                ext", "                ext")
+        + "                first = first_arr[first_slots[i]]\n",
+        1,
+    )
+    assert other_arm != source
+    assert "R1" in _rules(scan_generator(other_arm, PERSON))
 
 
 def test_the_scan_flags_a_member_through_an_allowed_pick() -> None:
