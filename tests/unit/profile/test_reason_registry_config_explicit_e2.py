@@ -48,7 +48,7 @@ def test_config_explicit_e2_reasons_equal_the_frozen_fixture() -> None:
 
 
 def test_the_declaration_refusals_are_scanned_and_registry_backed() -> None:
-    helpers = frozenset({("profile/_csv_reader.py", "source_refusal")})
+    helpers = frozenset({("io/source_refusals.py", "source_refusal")})
     sites = [
         s
         for s in scan.scan(scan.SRC, helpers)

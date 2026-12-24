@@ -162,7 +162,7 @@ ADAPTERS: dict[tuple[str, str], str] = {
         "forwards the registered plan symbol a frozen requirement descriptor holds; the descriptor "
         "table is the only place those symbols are written"
     ),
-    ("profile/_csv_reader.py", "source_refusal"): _HELPER,
+    ("io/source_refusals.py", "source_refusal"): _HELPER,
     ("publication/_publish.py", "_receipt"): _HELPER,
     ("plan/_checks_top_code.py", "_reject_unusable_bound"): _HELPER,
     ("quality/snapshot.py", "_check_int_param"): _HELPER,
@@ -914,7 +914,7 @@ def test_the_unchecked_ratchet_fails_swap_regrowth_and_collision() -> None:
 
 def test_every_forwarding_helper_is_checked_or_a_listed_follow_up() -> None:
     assert UNCHECKED_HELPERS <= HELPER_IDENTITIES, UNCHECKED_HELPERS - HELPER_IDENTITIES
-    assert ("profile/_csv_reader.py", "source_refusal") in HELPER_SINKS
+    assert ("io/source_refusals.py", "source_refusal") in HELPER_SINKS
     assert len(UNCHECKED_HELPERS) <= 5  # in-suite floor; the registered baseline is the ratchet
 
 

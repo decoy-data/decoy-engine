@@ -51,6 +51,7 @@ from decoy_engine.errors import ConfigError, PipelineValidationError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import pandas as pandas_adapter
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle
+from decoy_engine.io.source_refusals import source_refusal
 from decoy_engine.profile._csv_columns import _projection, _shaped
 from decoy_engine.profile._csv_decode import (
     csv_compression,
@@ -202,11 +203,6 @@ def _names_file_refusal(table: str, phrase: str) -> PipelineValidationError:
         table,
         f"column_names_file is not a one-record header file ({phrase})",
     )
-
-
-def source_refusal(code: str, table: str, detail: str) -> PipelineValidationError:
-    """The one constructor of this module's refusals: coded, names the table, no value."""
-    return PipelineValidationError(f"{code}: source {table} {detail}", code=code)
 
 
 def _is_blank_record(record: Sequence[str]) -> bool:

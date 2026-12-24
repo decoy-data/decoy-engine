@@ -37,8 +37,8 @@ from decoy_engine.generation.composite import (
     kept_roles,
 )
 from decoy_engine.generation.pool._events import QualityWarning
+from decoy_engine.io.source_refusals import source_refusal
 from decoy_engine.plan._types import ColumnSeed
-from decoy_engine.profile._csv_reader import source_refusal
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 
