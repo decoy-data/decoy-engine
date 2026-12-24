@@ -1,7 +1,7 @@
 """E2a: `RunTuning` holds the six rollout switches of `run_pipeline` (pre-freeze plan 4.3).
 
-AT-E2a: a `tuning=` field reaches the run exactly as its old keyword does.
-AT-E2b: a non-default old keyword together with `tuning=` is a `TypeError` naming both.
+AT-E2a: a `tuning=` field reaches the run context under the name the context reads.
+AT-E2b (E2c): an old keyword is no longer accepted; it is a `TypeError`.
 AT-E2c: the stability census places `RunTuning` in the experimental tier.
 """
 
@@ -87,7 +87,7 @@ def test_run_tuning_is_frozen() -> None:
 
 
 @pytest.mark.parametrize(("field", "keyword", "context_keyword", "value"), SWITCHES)
-def test_at_e2a_tuning_field_equals_the_old_keyword(
+def test_at_e2a_tuning_field_reaches_the_run_context(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     field: str,
@@ -95,14 +95,10 @@ def test_at_e2a_tuning_field_equals_the_old_keyword(
     context_keyword: str,
     value: bool,
 ) -> None:
-    via_keyword, summary_keyword = _run(monkeypatch, tmp_path, **{keyword: value})
-    via_tuning, summary_tuning = _run(monkeypatch, tmp_path, tuning=RunTuning(**{field: value}))
+    via_tuning, _ = _run(monkeypatch, tmp_path, tuning=RunTuning(**{field: value}))
     baseline, _ = _run(monkeypatch, tmp_path)
-    expected = {**DEFAULT_CONTEXT, context_keyword: value}
-    assert via_keyword == expected
-    assert via_tuning == expected
+    assert via_tuning == {**DEFAULT_CONTEXT, context_keyword: value}
     assert baseline == DEFAULT_CONTEXT
-    assert summary_tuning == summary_keyword
 
 
 def test_at_e2a_no_tuning_runs_as_before(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -111,49 +107,12 @@ def test_at_e2a_no_tuning_runs_as_before(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
 
 @pytest.mark.parametrize(("field", "keyword", "context_keyword", "value"), SWITCHES)
-def test_at_e2b_tuning_with_a_non_default_old_keyword_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    field: str,
-    keyword: str,
-    context_keyword: str,
-    value: bool,
+def test_at_e2b_an_old_keyword_is_refused(
+    tmp_path: Path, field: str, keyword: str, context_keyword: str, value: bool
 ) -> None:
     cfg, sources = _job(tmp_path)
-    with pytest.raises(TypeError) as err:
-        run_pipeline(cfg, sources, tuning=RunTuning(), **support.run_kwargs(**{keyword: value}))
-    assert "tuning" in str(err.value)
-    assert keyword in str(err.value)
-    assert str(value) not in str(err.value)
-
-
-@pytest.mark.parametrize(("field", "keyword", "context_keyword", "value"), SWITCHES)
-def test_tuning_with_a_default_valued_old_keyword_is_allowed(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    field: str,
-    keyword: str,
-    context_keyword: str,
-    value: bool,
-) -> None:
-    """The six old keywords cannot tell "unset" from "default"; only a non-default value conflicts."""
-    seen, _ = _run(
-        monkeypatch, tmp_path, tuning=RunTuning(**{field: value}), **{keyword: not value}
-    )
-    assert seen[context_keyword] is value
-
-
-def test_the_refusal_names_every_conflicting_keyword(tmp_path: Path) -> None:
-    cfg, sources = _job(tmp_path)
-    with pytest.raises(TypeError) as err:
-        run_pipeline(
-            cfg,
-            sources,
-            tuning=RunTuning(),
-            **support.run_kwargs(unified_slice_enabled=False, resident_fallback=True),
-        )
-    assert "unified_slice_enabled" in str(err.value)
-    assert "resident_fallback" in str(err.value)
+    with pytest.raises(TypeError, match=keyword):
+        run_pipeline(cfg, sources, **support.run_kwargs(**{keyword: value}))  # type: ignore[arg-type]
 
 
 def test_tuning_of_the_wrong_type_is_refused(tmp_path: Path) -> None:

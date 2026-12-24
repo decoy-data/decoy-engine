@@ -169,8 +169,9 @@ def _run(payload: dict[str, Any]) -> dict[str, Any]:
         # streams writes bounded batches straight through it; full_frame never touches it
         # (see `_finalize_outputs`). The worker does not know the route in advance.
         sink = StagingSink(staging_output_dir)
-        kwargs = _decode_kwargs(payload["kwargs"])
-        result = run_pipeline(payload["config"], sources, sink=sink, **kwargs)
+        # Set once in the mapping: an explicit `sink: null` in the payload must not collide.
+        kwargs = {**_decode_kwargs(payload["kwargs"]), "sink": sink}
+        result = run_pipeline(payload["config"], sources, **kwargs)
         # Staging allocates too, so a memory failure here must self-report as well.
         staged_tables = _finalize_outputs(result, sink)
         row_errors = _row_errors(result.row_errors)
