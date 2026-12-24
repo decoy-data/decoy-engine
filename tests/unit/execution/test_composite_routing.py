@@ -450,7 +450,7 @@ class TestCompositeHonorsCustomRegistry:
             assert refusal.value.code == "own_value_no_alternative"
             return
         out, _ = CompositeHandler().run(df, node, _ctx_with(registry, ns))
-        assert set(out[out_col].tolist()) <= {"ZZZ", "YYY"}
+        assert set(out[out_col].tolist()).issubset({"ZZZ", "YYY"})
 
 
 class TestCompositeSourceKeying:

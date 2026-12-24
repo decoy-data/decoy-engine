@@ -57,10 +57,10 @@ def _no_city_block(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_street_exclusion(monkeypatch: pytest.MonkeyPatch) -> None:
     """Switch the street exclusion off: the first keyed draw is delivered as drawn."""
 
-    def first_draw(source: Any, values: Any, *, draw: Any, **kw: Any) -> Any:
-        return np.asarray(draw(np.arange(len(source)), "", values.size))
+    def first_draw(latents: Any, part: int, values: Any, column: str) -> Any:
+        return latents.pick(part, len(values))
 
-    monkeypatch.setattr(_address, "keyed_slots", first_draw)
+    monkeypatch.setattr(_address, "member_slots", first_draw)
 
 
 def _pool_with_duplicates(monkeypatch: pytest.MonkeyPatch) -> None:
