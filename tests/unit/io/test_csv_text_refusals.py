@@ -13,7 +13,7 @@ from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io import csv_framer, csv_text
 from decoy_engine.io.bounded_reader import CsvMalformed, CsvRecordExceedsMaxRowBytes
 
-from ._csv_text_support import MARK_LINE, batches, opener, rows, spec
+from ._csv_text_support import MARK_LINE, batches, rows, spec
 
 _COUNT = "source_file.column_count_mismatch"
 _NUL = "source_file.nul_byte"
