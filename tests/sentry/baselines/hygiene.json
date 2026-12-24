@@ -98,10 +98,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "CODEMAP.md::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "CONTRIBUTING.md::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -2730,10 +2726,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 3
   },
-  "docs/plans/2026-11-25-deliv-be0.md::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "docs/plans/2026-11-25-deliv-be0.md::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -3312,7 +3304,7 @@
   },
   "docs/plans/test-speed-e1-e2.md::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
+   "max": 2
   },
   "docs/plans/test-speed-threads-serial-lock.md::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
@@ -4518,10 +4510,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 3
   },
-  "src/decoy_engine/declared_casting/_eligibility.py::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "src/decoy_engine/detection/_ner_rate.py::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -5055,10 +5043,6 @@
    "max": 1
   },
   "src/decoy_engine/subset/_preflight.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/telemetry/_recorder.py::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },

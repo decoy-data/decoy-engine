@@ -22,7 +22,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "hygiene.yml"
 
 # The hash of the rule file without `scan.exempt`. The CLI repo keeps an equal file and pins the
 # same value, so a change in one repo is red until the other follows (`hygiene_check.py digest`).
-PEER_DIGEST = "4bec7c03bfbbe3db1b2f75498ca850409c9486dea8943bac44b0d9e2ebdee810"
+PEER_DIGEST = "f5532b5c15bb976e3ca256f6cbf9b65da526646897acb97a792416e0c26c79ab"
 
 
 def _baseline() -> dict[str, int]:

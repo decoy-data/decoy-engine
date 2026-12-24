@@ -43,7 +43,7 @@ pattern = '''\(owner,? ?(on )?20\d\d-\d\d-\d\d|\b[Oo]wner,? (on )?20\d\d-\d\d-\d
 [[marker]]
 id = "owner-addressed"
 class = "C"
-pattern = '''[Oo]wner (question|Q\d|decision|call|answer|approv\w*|said|asked|wants|review)|\b(asks?|asked|tell|told|flag(ged)?|escalated?|report(ed)?|questions?|decision|handoff|note) (for|to|with) the owner|[Oo]pen owner'''
+pattern = '''[Oo]wner (question|Q\d|decision|call\b|answer|approv\w*|said|asked|wants|review)|\b(asks?|asked|tell|told|flag(ged)?|escalated?|report(ed)?|questions?|decision|handoff|note) (for|to|with) the owner|[Oo]pen owner'''
 
 [[marker]]
 id = "owner-name"

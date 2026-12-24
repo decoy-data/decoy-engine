@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -38,6 +39,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 RULES = "ci/hygiene.toml"
 BASELINE = "tests/sentry/baselines/hygiene.json"
@@ -193,8 +195,8 @@ def scan(
         if text is None:
             continue
         is_ignore = path.rsplit("/", 1)[-1] == ".gitignore"
-        for number, line in enumerate(text.splitlines(), 1):
-            if is_ignore and line.rstrip() in deny_rows:
+        for number, line in enumerate(split_lines(text), 1):
+            if is_ignore and line in deny_rows:
                 continue  # the ignore row that names a denied path is not a marker hit
             out += [
                 Finding(path, number, m.id, m.cls) for m in rules.markers if m.pattern.search(line)
@@ -202,11 +204,23 @@ def scan(
     return sorted(out)
 
 
+def split_lines(text: str) -> list[str]:
+    """The lines of a file as git and the marker patterns see them.
+
+    Only `\\n` ends a line (so line numbers match an editor and `git`), a CRLF ending counts as
+    `\\n`, leading spaces stay and trailing spaces go.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [line.rstrip(" ") for line in lines]
+
+
 def missing_ignore_rows(gitignore_text: str, rules: Rules) -> list[Finding]:
     """One finding per `paths.deny` row that `.gitignore` does not hold as a whole line."""
     # Git keeps leading spaces in a pattern and drops unescaped trailing ones, so only the end is
     # trimmed: an indented row does not ignore the path.
-    have = {line.rstrip() for line in gitignore_text.splitlines()}
+    have = set(split_lines(gitignore_text))
     return [
         Finding(".gitignore", number, GITIGNORE_MARKER, "A")
         for number, row in enumerate(rules.deny, 1)
@@ -226,13 +240,31 @@ def counts(findings: Iterable[Finding]) -> dict[str, int]:
     return out
 
 
+def _registered_parser() -> Callable[[str], Any]:
+    """`parse_baseline` of the ratchet helper, loaded by path: the one strict reader of a baseline
+    file (exact types, no duplicate key), shared with the registered sentry."""
+    path = Path(__file__).resolve().parents[2] / "tests" / "sentry" / "_ratchet.py"
+    spec = importlib.util.spec_from_file_location("_hygiene_ratchet", path)
+    if spec is None or spec.loader is None:
+        raise RulesError("cannot load the baseline reader")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # the helper's dataclasses look themselves up here
+    spec.loader.exec_module(module)
+    return module.parse_baseline  # type: ignore[no-any-return]
+
+
 def load_baseline(text: str) -> dict[str, int]:
-    """`<path>::<marker id>` to its allowed count; a count that is not an integer is refused."""
-    entries = json.loads(text)["entries"]
-    out = {k: v["max"] for k, v in entries.items()}
+    """`<path>::<marker id>` to its allowed count, read by the registered strict parser.
+
+    This check adds one rule: every entry carries a `max` that is a positive integer.
+    """
+    parsed = _registered_parser()(text)
+    if parsed.sentry_id != BASELINE_ID:
+        raise ValueError("the baseline names another sentry")
+    out = {k: parsed.reasons[k].get("max") for k in parsed.keys}
     if not all(type(n) is int and n > 0 for n in out.values()):
         raise ValueError("a baseline count is not a positive integer")
-    return out
+    return out  # type: ignore[return-value]
 
 
 def baseline_text(live: dict[str, int]) -> str:
@@ -272,13 +304,25 @@ def ratchet_problems(
 
 
 def read_utf8(root: Path) -> Callable[[str], str | None]:
+    """Text of a tracked file, or None when only its name can be checked.
+
+    None for a link, a folder or special file, a file deleted from the work tree, a file with a
+    NUL byte and a file that is not UTF-8. A read error on a regular file is an error.
+    """
+
     def read(name: str) -> str | None:
         path = root / name
         try:
             if path.is_symlink() or not path.is_file():
                 return None
-            return path.read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+            data = path.read_bytes()
+        except OSError:
+            raise RulesError(f"cannot read {name}") from None
+        if b"\0" in data:
+            return None
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
             return None
 
     return read
@@ -304,13 +348,18 @@ def read_required(root: Path, name: str) -> str:
 
 
 def repo_relative(root: Path, given: str) -> str:
-    """A named path as the repo-relative, `/`-separated name `git ls-files` would give it."""
+    """A named path as the repo-relative, `/`-separated name `git ls-files` would give it.
+
+    A relative name is read against `root`, never against the working directory.
+    """
     base = Path(os.path.normpath(root.resolve()))
-    full = Path(os.path.normpath(Path(given) if Path(given).is_absolute() else Path.cwd() / given))
+    full = Path(os.path.normpath(Path(given) if Path(given).is_absolute() else base / given))
     if not full.is_relative_to(base):
         raise RulesError("a named file is outside the repository")
     if not os.path.lexists(full):
         raise RulesError("a named file does not exist")
+    if full.is_dir() and not full.is_symlink():
+        raise RulesError("a named path is a folder, not a file")
     return full.relative_to(base).as_posix()
 
 
@@ -348,11 +397,16 @@ def run_tree(root: Path, write: bool) -> int:
     path = root / BASELINE
     baseline: dict[str, int] | None
     try:
-        baseline = load_baseline(path.read_text(encoding="utf-8"))
-    except OSError:
-        baseline = None
-    except (ValueError, KeyError, TypeError):
-        raise RulesError(f"{BASELINE} is not a baseline file") from None
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        baseline = None  # the first write; check mode refuses this below
+    except (OSError, UnicodeDecodeError):
+        raise RulesError(f"cannot read {BASELINE}") from None
+    else:
+        try:
+            baseline = load_baseline(text)
+        except (ValueError, KeyError, TypeError, RecursionError):
+            raise RulesError(f"{BASELINE} is not a baseline file") from None
     if write:
         live = counts(findings)
         # The first write records today's hits; after that a key may only fall.

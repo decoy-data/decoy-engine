@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -357,3 +358,109 @@ def test_a_marker_without_a_class_is_refused() -> None:
     text = (REPO / hc.RULES).read_text(encoding="utf-8").replace('class = "B"\n', "", 1)
     with pytest.raises(hc.RulesError):
         hc.parse_rules(text)
+
+
+# --- review round 1 ---------------------------------------------------------------------------
+
+
+def test_the_singular_owner_call_arm_needs_a_word_boundary() -> None:
+    clean = "# the route owner calls it\n# the owner calls close() once\n"
+    assert run({"src/decoy_engine/a.py": clean}) == []
+    both = run({"src/decoy_engine/a.py": clean + "Owner call: ship it\n"})
+    assert [(f.line, f.marker) for f in both] == [(3, "owner-addressed")]
+
+
+def test_lines_split_on_newline_only_and_keep_leading_spaces() -> None:
+    assert hc.split_lines("a\x0cb\r\nCodex  \n  x\n") == ["a\x0cb", "Codex", "  x"]
+    found = run({"docs/a.md": "a\x0cb\nCodex\n"})
+    assert [(f.line, f.marker) for f in found] == [(2, "agent-name")]
+
+
+def test_a_crlf_gitignore_is_read_like_git(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {".gitignore": "\r\n".join(RULES.deny) + "\r\n"})
+    assert hc.main(["--root", str(root), "gitignore"]) == 0
+    assert not [
+        f for f in hc.tree_findings(root, hc.load_rules(root)) if f.marker == "gitignore-row"
+    ]
+    check = ["git", "-C", str(root), "check-ignore", "-q", ".claude/x"]
+    assert subprocess.run(check, check=False).returncode == 0  # noqa: S603
+
+
+def test_a_binary_file_with_a_nul_byte_is_checked_by_name_only(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"data/blob.bin": "Codex\x00tail"})
+    assert hc.read_utf8(root)("data/blob.bin") is None
+    assert hc.scan(["data/blob.bin"], hc.read_utf8(root), hc.load_rules(root)) == []
+
+
+def test_a_read_error_on_a_regular_file_is_exit_two(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n", ".gitignore": "build/\n"})
+    real = Path.read_bytes
+
+    def broken(self: Path) -> bytes:
+        if self.name == "a.md":
+            raise PermissionError("denied")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", broken)
+    monkeypatch.chdir(root)
+    assert hc.main(["--root", str(root), "file", "docs/a.md"]) == 2
+    assert hc.main(["--root", str(root), "tree"]) == 2
+
+
+def test_a_named_directory_is_exit_two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n"})
+    monkeypatch.chdir(root)
+    assert hc.main(["--root", str(root), "file", "docs"]) == 2
+
+
+def test_a_relative_name_resolves_against_root_not_the_working_directory(tmp_path: Path) -> None:
+    root = _repo(tmp_path / "repo", {"docs/a.md": "Codex\n"})
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    script = REPO / "scripts" / "release" / "hygiene_check.py"
+    run_ = subprocess.run(  # noqa: S603
+        [sys.executable, str(script), "--root", str(root), "file", "docs/a.md"],
+        cwd=elsewhere,
+        check=False,
+        capture_output=True,
+    )
+    assert run_.returncode == 1, run_.stderr
+
+
+def test_the_baseline_reader_is_the_strict_registered_parser(tmp_path: Path) -> None:
+    good = '{"sentry_id": "hygiene", "created_in": "X", "entries": {"a.md::verdict": {"reason": "kept for now", "max": 1}}}'
+    assert hc.load_baseline(good) == {"a.md::verdict": 1}
+    dup = '{"sentry_id": "hygiene", "entries": {"a::verdict": {"reason": "r", "max": 1}, "a::verdict": {"reason": "r", "max": 1}}}'
+    for bad in (
+        dup,
+        '{"entries": {}}',  # no sentry id
+        '{"sentry_id": "other", "entries": {}}',
+        '{"sentry_id": "hygiene", "entries": {"a::verdict": {"max": 1}}}',  # no reason
+    ):
+        with pytest.raises(ValueError):
+            hc.load_baseline(bad)
+
+
+def test_a_missing_first_baseline_is_written_but_an_unreadable_one_is_not(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "ok\n", ".gitignore": "\n".join(RULES.deny)})
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0  # first write
+    path = root / hc.BASELINE
+    path.write_text("{ not json", encoding="utf-8")
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 2
+    assert path.read_text(encoding="utf-8") == "{ not json"
+    path.unlink()
+    path.mkdir()  # exists but cannot be read as a file
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 2
+
+
+def test_growth_is_decided_from_counts_whatever_the_file_name(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"docs/ok.md": "fine\n", ".gitignore": "\n".join(RULES.deny)})
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
+    before = (root / hc.BASELINE).read_bytes()
+    odd = root / "docs/Why throughput fell from peak.md"
+    odd.write_text("Codex\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)  # noqa: S603, S607
+    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 1
+    assert (root / hc.BASELINE).read_bytes() == before
