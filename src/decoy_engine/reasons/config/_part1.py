@@ -75,6 +75,7 @@ __all__ = [
     "SOURCE_FILE_BAD_HAS_HEADER_TYPE",
     "SOURCE_FILE_BAD_ROW_LIMIT",
     "SOURCE_FILE_COLUMN_COUNT_MISMATCH",
+    "SOURCE_FILE_COLUMN_LIMIT",
     "SOURCE_FILE_COLUMN_NAMES_FILE_INVALID",
     "SOURCE_FILE_COLUMN_NAMES_SOURCE_CONFLICT",
     "SOURCE_FILE_COLUMN_NAMES_WITH_HEADER",
@@ -147,6 +148,9 @@ ENDPOINT_URL_INVALID = _d(
 )
 POST_SCAN_INACTIVE = _d("post_scan_inactive", "Post-scan inactive.", since="1.8.0")
 PRE_SCAN_NER_INACTIVE = _d("pre_scan_ner_inactive", "Pre-scan NER inactive.", since="1.8.0")
+SOURCE_FILE_COLUMN_LIMIT = _d(
+    "source_file.column_limit", "Source file column limit.", since=UNRELEASED
+)
 SOURCE_FILE_COLUMN_COUNT_MISMATCH = _d(
     "source_file.column_count_mismatch", "Source file column count mismatch."
 )
