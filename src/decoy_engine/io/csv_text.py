@@ -133,7 +133,7 @@ class _Scan:
         missing = size
         while missing:
             piece = serial_adapter.read_piece(
-                self._handle, self._stream, missing, self._decoder_failure
+                self._handle, self._stream, missing, decoder_passthrough=self._decoder_failure
             )
             if not piece:
                 self.eof = True
@@ -375,7 +375,9 @@ def _scanning(
 ) -> Iterator[_Scan]:
     """One open of the file, its decoded stream closed on every exit."""
     with open_handle() as handle:
-        stream = serial_adapter.decoded_stream(handle, read.codec, decoder_failure)
+        stream = serial_adapter.decoded_stream(
+            handle, read.codec, decoder_passthrough=decoder_failure
+        )
         if stream is None:
             raise CsvMalformed(table=table, cause="archive_members")
         try:

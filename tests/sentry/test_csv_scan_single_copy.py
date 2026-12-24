@@ -12,7 +12,10 @@ import ast
 import inspect
 from pathlib import Path
 
+import pytest
+
 from decoy_engine.fileaccess._errors import guarded_iter, guarded_with_parser_errors
+from decoy_engine.fileaccess.adapters.serial import decoded_stream, read_piece
 
 SRC = Path(__file__).parents[2] / "src" / "decoy_engine"
 READER = "profile/_csv_reader.py"
@@ -90,7 +93,8 @@ PASS_THROUGH_CALLERS: dict[str, frozenset[str]] = {
     # the Arrow CSV piece parse passes two Arrow parser errors through, and only the text reader
     # replaces them
     "read_csv_text_piece": frozenset({"fileaccess/adapters/arrow.py", TEXT_READER}),
-    # one guarded read of a decoded stream, with the caller's decoder predicate
+    # opening and reading a decoded stream under the guard, with the caller's decoder predicate
+    "decoded_stream": frozenset({"fileaccess/adapters/serial.py", TEXT_READER}),
     "read_piece": frozenset({"fileaccess/adapters/serial.py", TEXT_READER}),
     # the keyword that lets a decoder failure through (`guarded` forwards it by **kwargs, so any
     # adapter call passing it is a caller): the same closed set, as an argument or a keyword
@@ -100,6 +104,7 @@ PASS_THROUGH_CALLERS: dict[str, frozenset[str]] = {
             "fileaccess/adapters/pandas.py",
             "fileaccess/adapters/serial.py",
             READER,
+            TEXT_READER,
         }
     ),
 }
@@ -127,15 +132,37 @@ def pass_through_references(source: str, names: frozenset[str]) -> dict[str, lis
     return found
 
 
-def test_pass_through_callers_are_the_allowlisted_modules() -> None:
+def pass_through_offenders(root: Path) -> dict[str, list[str]]:
+    """Names of `PASS_THROUGH_CALLERS` used under `root` by a module their set does not hold."""
     names = frozenset(PASS_THROUGH_CALLERS)
     offenders: dict[str, list[str]] = {}
-    for path in sorted(SRC.rglob("*.py")):
-        rel = path.relative_to(SRC).as_posix()
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
         for name in pass_through_references(path.read_text(encoding="utf-8"), names):
             if rel not in PASS_THROUGH_CALLERS[name]:
                 offenders.setdefault(name, []).append(rel)
+    return offenders
+
+
+def test_pass_through_callers_are_the_allowlisted_modules() -> None:
+    offenders = pass_through_offenders(SRC)
     assert not offenders, f"strict-policy pass-through used outside its callers: {offenders}"
+
+
+@pytest.mark.parametrize(
+    ("call", "name"),
+    [
+        ('serial.decoded_stream(handle, "zip", lambda exc: True)', "decoded_stream"),
+        ("serial.read_piece(handle, stream, 1)", "read_piece"),
+    ],
+)
+def test_a_new_caller_of_a_decoder_door_is_an_offender(
+    call: str, name: str, tmp_path: Path
+) -> None:
+    seeded = tmp_path / "profile" / "_lazy_csv.py"
+    seeded.parent.mkdir()
+    seeded.write_text(f"from decoy_engine.fileaccess.adapters import serial\n{call}\n")
+    assert pass_through_offenders(tmp_path) == {name: ["profile/_lazy_csv.py"]}
 
 
 def test_the_allowlist_has_no_stale_entry() -> None:
@@ -166,6 +193,6 @@ def test_the_pass_through_walk_sees_a_seeded_passthrough_keyword() -> None:
 
 
 def test_decoder_passthrough_is_keyword_only() -> None:
-    for guard in (guarded_iter, guarded_with_parser_errors):
+    for guard in (guarded_iter, guarded_with_parser_errors, decoded_stream, read_piece):
         parameter = inspect.signature(guard).parameters["decoder_passthrough"]
         assert parameter.kind is inspect.Parameter.KEYWORD_ONLY, guard.__name__

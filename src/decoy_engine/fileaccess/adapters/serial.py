@@ -131,6 +131,7 @@ def _open_decoded(handle: FileHandle, codec: str | None) -> _Decoded | None:
 def decoded_stream(
     handle: FileHandle,
     codec: str | None,
+    *,
     decoder_passthrough: Callable[[Exception], bool] | None = None,
 ) -> BinaryIO | None:
     """The decoded bytes of `handle` as a stream, read in sized reads only; None when a zip or
@@ -150,6 +151,7 @@ def read_piece(
     handle: FileHandle,
     stream: BinaryIO,
     size: int,
+    *,
     decoder_passthrough: Callable[[Exception], bool] | None = None,
 ) -> bytes:
     """One `stream.read(size)` of a stream opened from `handle`."""
