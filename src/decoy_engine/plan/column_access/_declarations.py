@@ -292,9 +292,12 @@ def _composite(outputs: Callable[[Mapping[str, Any]], frozenset[str] | None]) ->
         # The deterministic key is the whole source tuple of the group, so every member is read.
         # A `coherent_with` member the provider does not output is read as part of the group
         # identity but never written. A kept role is a column of the table, outside the group:
-        # it joins the key, so it is read, and it is never written.
+        # it joins the key, so it is read, and it is never written. The handler also reads the
+        # typed source of every output column, to refuse a draw with an incomplete map, so each
+        # resolved output is read even when it sits outside the group (a lone city head, a
+        # custom bundle slot).
         kept = frozenset(kept_roles(_provider_config(entry)))
-        reads = frozenset(composite_group(entry)) | kept
+        reads = frozenset(composite_group(entry)) | kept | (written or frozenset())
         if written is None:
             return ColumnAccess(reads=reads, writes_unknown=True)
         return ColumnAccess(reads=reads, writes=written - kept)
