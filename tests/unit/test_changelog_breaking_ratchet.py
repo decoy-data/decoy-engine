@@ -44,7 +44,7 @@ TRIAGED: dict[tuple[str, str], str] = {
     ("0.28.20", "`composite_city_state_zip` and `composite_address` take `pro"): (
         "the Breaking bullet on keep covers it, including a stray free-form keep that 0.28.19 ignored and composite_keep_invalid can now refuse"
     ),
-    ("0.28.20", "Every address-group draw now leaves out the rows of the sour"): (
+    ("0.28.20", "In framed masking with `composite_address` and `composite_ci"): (
         "the Breaking bullet on generate_bundle with frames covers the member_sources refusal, and the Breaking bullet on masked output changing once covers the address change"
     ),
     ("0.28.20", "#### Changed (a composite column its group does not write is"): (
