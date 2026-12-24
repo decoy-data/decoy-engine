@@ -571,7 +571,7 @@ S1a, `tests/parity/type_roundtrip/test_declaration_agrees_with_census.py` (no ce
 | AT-D2 | `test_an_answered_input_is_published_by_two_agreeing_routes` | every answered job has at least two census routes publishing with values | Answer `shuffle` with the source type. Answer every pool provider with `string`. |
 | AT-D3 | `test_no_answer_outside_the_census` | the source-type axis and the entry axis of 7.5, with their counts | Drop the source-type restriction of the choice draw. Remove the measured-type check. Ignore `vault`. |
 | AT-D4 | `test_the_drift_cells_are_the_counted_ones` | the degenerate counts of 7.5 (conform, drift, refused) per group, as literals | Change a census token of an all-null cell. |
-| AT-D5 | `test_one_added_element_leaves_no_column_answered` | the job-shape axis of 7.5: each addition to each census job it fits, every column `Undeclared`; the counts 6,750 and 35,661 | Turn off fence 1, fence 2, the table count, the one-relationship check, the distinct-tables check, the bare non-key check or the parent-gate check, one at a time. |
+| AT-D5 | `test_one_added_element_leaves_no_column_answered` | the job-shape axis of 7.5: each addition to each census job it fits, every column `Undeclared`; the counts 6,750 and 35,661 | Turn off fence 2, the table count, the one-relationship check, the distinct-tables check, the bare non-key check or the parent-gate check, one at a time. Fence 1 cannot turn this test red, because every addition also meets another fence; AT-D1 to AT-D4 and AT-U4 hold it. |
 
 S1b:
 
@@ -610,7 +610,7 @@ Done when: AT-U1 to AT-U7, AT-N1 and AT-D1 to AT-D5 pass with the literals of 7.
 |---|---|---|---|---|
 | S0a (engine) | Pin the matrix inputs; move the builders to `_cells.py` | R1 | tests only | built: `b0255b444`, `b57253627` |
 | S0b (engine) | Delete the S0a pin test; the census of section 6: one baseline, one data file, three registry rows | R1 | tests only | built; held until 1.0.0 |
-| S1a (engine) | `plan/_output_type/_mask.py` as 7.1 to 7.4, dark; its unit tests; the census agreement test; the no-importer test; methodology-registry entry; `CODEMAP.md` rows and the `_MAP.md` row; a changelog fragment. Section 7.8 is the build sheet | R2 | no visible change, no public name; the fragment says so | may be built on the work branch after S0b; merge is gated on the census files being on the main branch with the companion token sets and AT-D1 green in the companion lane (7.5) |
+| S1a (engine) | `plan/_output_type/_mask.py` as 7.1 to 7.4, dark; its unit tests; the census agreement test; the no-importer test; methodology-registry entry; `CODEMAP.md` rows and the `_MAP.md` row; a changelog fragment. Section 7.8 is the build sheet | R2 | no visible change, no public name; the fragment says so | built on the work branch, not merged: merge is gated on the census files being on the main branch with the companion token sets and AT-D1 green in the companion lane (7.5) |
 | S1b (engine) | The matrix's `_expected` reads the declaration; `type-roundtrip-drift.json` shrinks | R1 | tests only | needs S1a merged |
 | S0c (engine) | Census extensions of 7.6: every column's type in the token; a group of one-table jobs with several masked columns; a masked payload column in the `linked` group; the directly called chunked entry as a route of the `declared` group | R1 | tests only | independent of S1; blocks S4 and any widening of the one-link rules |
 | S2 (engine) | The existing answers A1 to A6 read the declaration where it answers and keep their own answer where it is `Undeclared`; the tables that become unread are deleted, with the copied `group_key` rule and AT-U6, and AT-N1 | R2 | no visible change | blocked by S1a; by other in-flight work on the handler files; by 1.0.0 (it touches route files) |
@@ -625,7 +625,7 @@ S2 to S6 are bound by promise 4 of 7.1.
 
 S0a, S0b and S1a are held on the work branch until 1.0.0 is out. Rebase: if the pin test fails when S0a alone is rebased, the matrix inputs changed on main; S0b's first commit deletes the test, so nothing is re-pinned. Regenerate both census files from the rebased tree in both environments; the id is still new in the diff, so it is still a first inventory. Then rerun AT-D1 to AT-D5: a census token that moved under an answered row is a finding, and the rule becomes `Undeclared` unless the cause is named. `scripts/dev/sentry_registry.toml` is also edited by other work in flight; the conflict is one row, keep both sides.
 
-Size and stop marks. S1a: the module is about 415 lines as designed (limit 600 without a size-census entry); stop past 470. Unit tests about 260, agreement test about 240, no-importer test 30; stop past 1,100 hand-written in all. Stop also if any guard of 7.3 needs a new list entry: that means a fact is being restated. S1b: about 30 changed lines in `_cells.py` and the matrix module; stop if any key is added to the drift baseline or if the counts below differ after a rebase without a named cause.
+Size and stop marks. S1a: the module is about 415 lines as designed (limit 600 without a size-census entry); stop past 470. Unit tests about 260, agreement test about 240, no-importer test 30; stop past 1,100 hand-written in all. Built: module 421, unit tests 481, agreement test 319, 1,222 in all, past that mark. Stop also if any guard of 7.3 needs a new list entry: that means a fact is being restated. S1b: about 30 changed lines in `_cells.py` and the matrix module; stop if any key is added to the drift baseline or if the counts below differ after a rebase without a named cause.
 
 Baselines and sentries moved:
 
@@ -674,7 +674,7 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 - Sibling independence in a one-table job (7.6): the census records one masked column beside `passthrough` siblings. Outside the census, 7,004 one-table jobs with two masked columns and one table of 90 columns were run and every answered column was published with its declared type. Other combinations were not run.
 - A generate table beside a mask table was not run. The declaration answers `Undeclared` for every column of such a job.
 - The four answered declared labels on the directly called chunked entry were measured once (`string`), outside the census.
-- The import tiers of the S1a module were read from `.importlinter`, not checked by the tool. Type checking was not run on it. Of the S1a mutations, the ones against the census comparison and the no-importer scan were run; the unit-vector and matrix mutations were not.
+- The import tiers of the S1a module were read from `.importlinter`, not checked by the tool. The S1a mutations of 7.7 were applied to the built module; the S1b matrix mutations were not run.
 - The S1b count is arithmetic over the committed drift baseline, not a run of the matrix with a changed expectation.
 
 ## 13. Open points
