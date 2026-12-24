@@ -236,6 +236,9 @@ approved_growth = [
 [[sentry]]
 id = "runtime-inference"
 baseline = "tests/sentry/baselines/runtime-inference.json"
+approved_growth = [
+  { key = "decoy_engine/fileaccess/adapters/arrow.py::read_csv_text_piece::read_csv:by-reference", decision = "owner 2026-12-24 IO-ARROW-CSV A5: the piece parser passes every column as string, nothing is inferred; one site" },
+]
 
 [[sentry]]
 id = "table-kind-truth-tests"
