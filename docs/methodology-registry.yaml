@@ -19,6 +19,9 @@
 # Multi-line additions (design notes, deferral rationale) follow.
 
 modules:
+  - path: src/decoy_engine/plan/_output_type/_mask.py
+    pattern: declared return type
+    source: Apache DataFusion ScalarUDFImpl::return_type (Apache-2.0); Dask DataFrame meta (BSD-3-Clause)
   # S22-CL-V1GRAPHRUNNER (2026-05-30): removed transforms/hash.py +
   # transforms/faker_based.py + transforms/format_preservation.py from
   # the registry. Those V1 transform modules were deleted alongside the

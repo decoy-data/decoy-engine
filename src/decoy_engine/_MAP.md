@@ -10,6 +10,7 @@ sentry (`tests/sentry/test_package_map_paths.py`) asserts every path here exists
 | `config/` | `PipelineConfig` and the source/target/table/relationship models |
 | `config/policy/` | The pipeline `policy` block: selector grammar, 5-level precedence, pure expansion, prohibitions and the `policy-expansion/v1` explanation (F16; wired into `PipelineConfig` in slice E3) |
 | `plan/` | `compile_plan` -> frozen `Plan`, seed envelope, plan-time checks |
+| `plan/_output_type/` | The declared output type of a masked column, from the config and the source schemas (`mask_output_types`); internal by path, no caller |
 | `execution/` | `run_pipeline` spine, routes (full-frame oracle, unified slice, chunked dispatcher, sequential and out-of-core FK), strategy handlers, native companion bridge, transactional sink, capacity |
 | `progress.py`, `_progress_events.py` | Progress contract: `ProgressSink`, the channel, value-free versioned events (`_progress_events.py` holds the event types and serializers), `use_progress` |
 | `_canonical/` | The one canonical JSON owner: `canonical_json_bytes` (digests) and `seed_fingerprint_bytes` (the frozen seed form); `_strict_spec.py` holds the strict persisted-reader specs the publication descriptor and the resume records share |
