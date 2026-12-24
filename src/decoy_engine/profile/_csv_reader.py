@@ -42,7 +42,7 @@ import stat
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, BinaryIO, cast, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, TextIO, cast, overload
 
 import pandas as pd
 
@@ -65,7 +65,7 @@ from decoy_engine.profile._csv_guard import GuardedBytes, GuardedHandle
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
-    pass
+    import _csv
 
 # The scan tokenizes with the stdlib csv parser, which caps a field at 131072 characters;
 # pandas has no such cap. Raise it to the platform maximum so a large text or JSON field is
@@ -159,7 +159,7 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
             lambda: _names_file_refusal(table, "lone carriage return"),
         )
         text = io.TextIOWrapper(cast("BinaryIO", guard), encoding="utf-8-sig", newline="")
-        reader = csv.reader(text, delimiter=delimiter)
+        reader = _record_reader(text, delimiter)
         records = [record for record in reader if not _is_blank_record(record)]
     except UnicodeDecodeError:
         failure = "not UTF-8 text"
@@ -217,6 +217,12 @@ def _is_blank_record(record: Sequence[str]) -> bool:
     return len(record) <= 1 and (not record or not record[0].strip())
 
 
+def _record_reader(text: TextIO, delimiter: str) -> _csv.Reader:
+    """The module's one `csv.reader`. The NUL and lone-CR refusals live in the byte guard under
+    `text`, so every reader of this module shares that one decision."""
+    return csv.reader(text, delimiter=delimiter)
+
+
 def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, dict[int, type]]:
     """Headerless files key converters by position, so map the declared names onto it."""
     return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
@@ -258,7 +264,7 @@ def _scan_record_widths(
     expected = len(dialect.column_names or ())
     consumed = 0
     with _guarded(open_handle, compression, table) as guarded:
-        reader = csv.reader(guarded.text("utf-8-sig"), delimiter=dialect.delimiter)
+        reader = _record_reader(guarded.text("utf-8-sig"), dialect.delimiter)
         for record in reader:
             if _is_blank_record(record):
                 continue
