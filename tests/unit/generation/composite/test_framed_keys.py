@@ -414,6 +414,20 @@ def test_frames_without_member_sources_are_refused_before_any_draw(
     assert exc.value.code == "deterministic_requires_source_and_seed"
 
 
+@pytest.mark.parametrize("name", sorted(COMPOSITES))
+def test_a_member_source_of_the_wrong_length_is_refused_without_its_value(name: str) -> None:
+    """Every required role is present and exactly one Series has the wrong length, so only the
+    length check can refuse. The canary sits in that Series and must not reach the message."""
+    gen = _generator(name)
+    roles = sorted(gen.output_columns)
+    sources = {r: pd.Series([None], dtype=object) for r in roles}
+    sources[roles[0]] = pd.Series([CANARY, CANARY], dtype=object)
+    with pytest.raises(CompositeError) as exc:
+        gen.generate_bundle(_spec(), 1, frames=[b"k"], deterministic=True, member_sources=sources)
+    assert exc.value.code == "deterministic_requires_source_and_seed"
+    _assert_value_free(exc.value)
+
+
 @pytest.mark.parametrize("name", ["composite_city_state_zip", "composite_address"])
 def test_a_kept_state_without_its_typed_source_is_refused_missing_kept_state(name: str) -> None:
     """A kept role with no typed source would be read as null, and the draw could leave the
