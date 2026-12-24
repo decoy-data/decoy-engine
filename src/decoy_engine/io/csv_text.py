@@ -18,7 +18,9 @@ own only when the piece did not end inside a quoted field, so the library's toke
 from __future__ import annotations
 
 import codecs
+import contextlib
 import io
+import os
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -44,6 +46,18 @@ _BOM = b"\xef\xbb\xbf"
 # Control bytes outside the delimiter domain, so no file's dialect can produce the marker.
 _MARK = "\x1e\x1f\x1e\x1f\x1e\x1f\x1e\x1f"
 _MARK_LINE = b"\n" + _MARK.encode() + b"\n"
+# The codec of a declared file name, by its lower-cased suffix.
+_CODECS = (
+    (".tar", "tar"),
+    (".tar.gz", "tar"),
+    (".tar.bz2", "tar"),
+    (".tar.xz", "tar"),
+    (".gz", "gzip"),
+    (".bz2", "bz2"),
+    (".zip", "zip"),
+    (".xz", "xz"),
+    (".zst", "zstd"),
+)
 _LONE_CR = re.compile(rb"\r(?!\n)")
 
 
@@ -64,6 +78,14 @@ class CsvTextRead:
             raise ValueError("the delimiter is one printable ASCII character or a tab, not a quote")
         if self.block_bytes < 4:
             raise ValueError("block_bytes must be at least 4")
+        if self.codec not in (None, *(codec for _, codec in _CODECS)):
+            raise ValueError("unknown codec")
+
+
+def csv_codec(path: str | os.PathLike[str]) -> str | None:
+    """The codec a declared file name asks for, or None."""
+    name = os.fspath(path).lower()
+    return next((codec for suffix, codec in _CODECS if name.endswith(suffix)), None)
 
 
 class _Piece(NamedTuple):
@@ -80,10 +102,17 @@ class _Scan:
     `blank_delimiter` is given, a line of only spaces and tabs."""
 
     def __init__(
-        self, handle: FileHandle, stream: BinaryIO, table: str, blank_delimiter: str | None = None
+        self,
+        handle: FileHandle,
+        stream: BinaryIO,
+        table: str,
+        decoder_failure: Callable[[Exception], bool] | None,
+        blank_delimiter: str | None = None,
     ) -> None:
         self._handle = handle
+        self.display = handle.display
         self._stream = stream
+        self._decoder_failure = decoder_failure
         self._table = table
         self._first = True
         self._decoder = codecs.getincrementaldecoder("utf-8")()
@@ -108,7 +137,9 @@ class _Scan:
         parts: list[bytes] = []
         missing = size
         while missing:
-            piece = serial_adapter.read_piece(self._handle, self._stream, missing)
+            piece = serial_adapter.read_piece(
+                self._handle, self._stream, missing, self._decoder_failure
+            )
             if not piece:
                 self.eof = True
                 break
@@ -339,40 +370,52 @@ def _check_width(width: int, table: str) -> None:
         )
 
 
+@contextlib.contextmanager
+def _scanning(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    table: str,
+    decoder_failure: Callable[[Exception], bool] | None,
+    blank_delimiter: str | None = None,
+) -> Iterator[_Scan]:
+    """One open of the file, its decoded stream closed on every exit."""
+    with open_handle() as handle:
+        stream = serial_adapter.decoded_stream(handle, read.codec, decoder_failure)
+        if stream is None:
+            raise CsvMalformed(table=table, cause="archive_members")
+        try:
+            yield _Scan(handle, stream, table, decoder_failure, blank_delimiter)
+        finally:
+            stream.close()
+
+
 def _header_names(
     open_handle: Callable[[], FileHandle],
     read: CsvTextRead,
-    parser_for: Callable[[str], _Parser],
     table: str,
+    decoder_failure: Callable[[Exception], bool] | None,
+    memory_pool: pa.MemoryPool | None,
 ) -> list[str]:
     """The written names of the first record, read from a prefix of the file."""
     sizes = [size for size in _HEADER_BYTES if size < read.block_bytes]
     # One byte past a block: a header of exactly a block and no line feed is then at the end.
     sizes.append(read.block_bytes + 1)
     for size in sizes:
-        with open_handle() as handle:
-            stream = serial_adapter.decoded_stream(handle)
-            try:
-                scan = _Scan(handle, stream, table)
-                prefix = scan.read(size)
-                parser = parser_for(handle.display)
-                while True:
-                    found = _header_record(prefix, scan.eof, read, parser, table)
-                    if found is None:
-                        break
-                    record, end = found
-                    if record is not None:
-                        return record
-                    if scan.eof:
-                        raise CsvMalformed(table=table, cause="no_record")
-                    if size != sizes[-1]:
-                        break  # only blank lines so far: the next size is tried
-                    prefix = prefix[end:]
-                    prefix += scan.read(size - len(prefix))
+        with _scanning(open_handle, read, table, decoder_failure) as scan:
+            parser = _Parser(read, table, memory_pool, scan.display)
+            prefix = scan.read(size)
+            while found := _header_record(prefix, scan.eof, read, parser, table):
+                record, end = found
+                if record is not None:
+                    return record
                 if scan.eof:
-                    raise CsvMalformed(table=table, cause="unterminated_quote")
-            finally:
-                stream.close()
+                    raise CsvMalformed(table=table, cause="no_record")
+                if size != sizes[-1]:
+                    break  # only blank lines so far: the next size is tried
+                prefix = prefix[end:]
+                prefix += scan.read(size - len(prefix))
+            if scan.eof:
+                raise CsvMalformed(table=table, cause="unterminated_quote")
     raise CsvRecordExceedsMaxRowBytes(table=table, max_row_bytes=read.block_bytes)
 
 
@@ -394,15 +437,32 @@ def _header_record(
     return None
 
 
-def _cut(
-    buf: bytes, delimiter: str, parser: _Parser, columns: arrow_adapter.CsvTextColumns
-) -> tuple[_Piece, int] | None:
-    """The first verified piece of `buf` that ends a record, and where it ends."""
-    for end in _cut_ends(buf, delimiter):
-        got = parser.verify(buf[:end], columns)
-        if got is not None:
-            return got, end
-    return None
+def _pieces(
+    scan: _Scan,
+    parser: _Parser,
+    columns: arrow_adapter.CsvTextColumns,
+    read: CsvTextRead,
+    table: str,
+) -> Iterator[_Piece]:
+    """The verified pieces of the whole file, in order. Only the last may hold no record."""
+    buf = b""
+    while True:
+        buf += scan.read(read.block_bytes)
+        if scan.eof:
+            piece = parser.verify(buf, columns)
+            if piece is None:
+                raise CsvMalformed(table=table, cause="unterminated_quote")
+            yield piece
+            return
+        for end in _cut_ends(buf, read.delimiter):
+            piece = parser.verify(buf[:end], columns)
+            if piece is not None:
+                buf = buf[end:]
+                yield piece
+                break
+        else:
+            if len(buf) > 2 * read.block_bytes:
+                raise CsvRecordExceedsMaxRowBytes(table=table, max_row_bytes=read.block_bytes)
 
 
 class _Batcher:
@@ -474,9 +534,7 @@ def read_csv_names(
     if read.column_names is not None:
         _check_width(len(read.column_names), table)
         return read.column_names
-    written = _header_names(
-        open_handle, read, lambda display: _Parser(read, table, None, display), table
-    )
+    written = _header_names(open_handle, read, table, decoder_failure, None)
     return tuple(_ruled_names(written, table))
 
 
@@ -492,78 +550,48 @@ def read_csv_text(
     """The file's rows as batches of `batch_rows` rows of text, the last one shorter."""
     if batch_rows < 1:
         raise ValueError("batch_rows must be at least 1")
-
-    def parser_for(display: str) -> _Parser:
-        return _Parser(read, table, memory_pool, display)
-
     headerless = read.column_names is not None
     if read.column_names is None:
-        written = _header_names(open_handle, read, parser_for, table)
+        written = _header_names(open_handle, read, table, decoder_failure, memory_pool)
         names = _ruled_names(written, table)
     else:
         written = names = list(read.column_names)
         _check_width(len(written), table)
     picked = list(range(len(names)))
     include = None
-    out = names
     if read.columns is not None:
         picked = _positions_of(names, read.columns)
         include = [str(index) for index in picked]
-        out = [names[index] for index in picked]
     columns = arrow_adapter.csv_text_columns(_positions(len(written)), read.null_values, include)
-    batcher = _Batcher(batch_rows, out)
-    with open_handle() as handle:
-        stream = serial_adapter.decoded_stream(handle)
-        try:
-            blank = read.delimiter if len(written) == 1 else None
-            scan = _Scan(handle, stream, table, blank)
-            parser = parser_for(handle.display)
-            buf = b""
-            records = 0
-            header_due = not headerless
-            while True:
-                buf += scan.read(read.block_bytes)
-                if scan.eof:
-                    got = parser.verify(buf, columns)
-                    if got is None:
-                        raise CsvMalformed(table=table, cause="unterminated_quote")
-                    found: tuple[_Piece, int] | None = got, len(buf)
-                else:
-                    found = _cut(buf, read.delimiter, parser, columns)
-                    if found is None:
-                        if len(buf) > 2 * read.block_bytes:
-                            raise CsvRecordExceedsMaxRowBytes(
-                                table=table, max_row_bytes=read.block_bytes
-                            )
-                        continue
-                piece, end = found
-                if piece.bad is not None:
-                    row, fields = piece.bad
-                    declarer = "column_names" if headerless else "the header"
-                    raise source_refusal(
-                        reasons.config.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
-                        table,
-                        f"row {records + row} has {fields} fields "
-                        f"but {declarer} declares {len(written)}",
-                    )
-                records += piece.records
-                buf = buf[end:]
-                rows = piece.rows
-                if header_due and rows.num_rows:
-                    _check_header(rows, [written[i] for i in picked], read.null_values, table)
-                    rows = rows.slice(1)
-                    header_due = False
-                yield from batcher.add(rows)
-                if scan.eof:
-                    break
-            if header_due:
-                raise CsvMalformed(table=table, cause="header_changed")
-            if headerless and not batcher.total:
+    batcher = _Batcher(batch_rows, [names[index] for index in picked])
+    blank = read.delimiter if len(written) == 1 else None
+    with _scanning(open_handle, read, table, decoder_failure, blank) as scan:
+        parser = _Parser(read, table, memory_pool, scan.display)
+        records = 0
+        header_due = not headerless
+        for piece in _pieces(scan, parser, columns, read, table):
+            if piece.bad is not None:
+                row, fields = piece.bad
+                declarer = "column_names" if headerless else "the header"
                 raise source_refusal(
                     reasons.config.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
                     table,
-                    f"has no data rows to read against its {len(written)} declared column_names",
+                    f"row {records + row} has {fields} fields "
+                    f"but {declarer} declares {len(written)}",
                 )
-            yield from batcher.rest()
-        finally:
-            stream.close()
+            records += piece.records
+            rows = piece.rows
+            if header_due and rows.num_rows:
+                _check_header(rows, [written[i] for i in picked], read.null_values, table)
+                rows = rows.slice(1)
+                header_due = False
+            yield from batcher.add(rows)
+        if header_due:
+            raise CsvMalformed(table=table, cause="header_changed")
+        if headerless and not batcher.total:
+            raise source_refusal(
+                reasons.config.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+                table,
+                f"has no data rows to read against its {len(written)} declared column_names",
+            )
+        yield from batcher.rest()

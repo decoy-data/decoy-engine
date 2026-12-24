@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import bz2
 import errno
+import gzip
 import json
+import lzma
 import os
+import tarfile
+import zipfile
+from collections.abc import Callable
 from typing import Any, BinaryIO
 
+import pyarrow as pa
 import yaml
 
-from decoy_engine.fileaccess._errors import guarded
+from decoy_engine.fileaccess._errors import guarded, guarded_with_parser_errors
 from decoy_engine.fileaccess._types import FileHandle, StageDir
 
 
@@ -73,11 +80,84 @@ def write_durable(fd: int, data: bytes) -> None:
     os.close(fd)
 
 
-def decoded_stream(handle: FileHandle) -> BinaryIO:
-    """The bytes of `handle` as a stream."""
-    return guarded(handle.display, _strict(handle), handle.open_binary)
+class _Decoded:
+    """A decoding stream and what lies under it: closing it closes them all."""
+
+    def __init__(self, stream: Any, *owners: Any) -> None:
+        self._stream = stream
+        self._owners = owners
+
+    def read(self, size: int) -> bytes:
+        return self._stream.read(size)
+
+    def close(self) -> None:
+        for part in (self._stream, *self._owners):
+            part.close()
 
 
-def read_piece(handle: FileHandle, stream: BinaryIO, size: int) -> bytes:
+def _open_decoded(handle: FileHandle, codec: str | None) -> _Decoded | None:
+    raw = handle.open_binary()
+    opened = False
+    try:
+        if codec == "zip":
+            archive = zipfile.ZipFile(raw)
+            names = archive.namelist()
+            if len(names) != 1:
+                return None
+            stream = _Decoded(archive.open(names[0]), archive, raw)
+        elif codec == "tar":
+            tar = tarfile.open(fileobj=raw, mode="r:*")  # noqa: SIM115 -- closed by _Decoded
+            members = tar.getmembers()
+            if len(members) != 1 or not members[0].isfile():
+                return None
+            stream = _Decoded(tar.extractfile(members[0]), tar, raw)
+        elif codec == "gzip":
+            stream = _Decoded(gzip.GzipFile(fileobj=raw), raw)
+        elif codec == "bz2":
+            stream = _Decoded(bz2.BZ2File(raw), raw)
+        elif codec == "xz":
+            stream = _Decoded(lzma.LZMAFile(raw), raw)  # noqa: SIM115 -- closed by _Decoded
+        elif codec == "zstd":
+            stream = _Decoded(pa.CompressedInputStream(raw, "zstd"), raw)
+        else:
+            stream = _Decoded(raw)
+        opened = True
+        return stream
+    finally:
+        if not opened:
+            raw.close()
+
+
+def decoded_stream(
+    handle: FileHandle,
+    codec: str | None,
+    decoder_passthrough: Callable[[Exception], bool] | None = None,
+) -> BinaryIO | None:
+    """The decoded bytes of `handle` as a stream, read in sized reads only; None when a zip or
+    tar does not hold exactly one member. A zip or tar is opened here and can fail here."""
+    return guarded_with_parser_errors(  # type: ignore[return-value]
+        handle.display,
+        _strict(handle),
+        (),
+        _open_decoded,
+        handle,
+        codec,
+        decoder_passthrough=decoder_passthrough,
+    )
+
+
+def read_piece(
+    handle: FileHandle,
+    stream: BinaryIO,
+    size: int,
+    decoder_passthrough: Callable[[Exception], bool] | None = None,
+) -> bytes:
     """One `stream.read(size)` of a stream opened from `handle`."""
-    return guarded(handle.display, _strict(handle), stream.read, size)
+    return guarded_with_parser_errors(
+        handle.display,
+        _strict(handle),
+        (),
+        stream.read,
+        size,
+        decoder_passthrough=decoder_passthrough,
+    )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from collections.abc import Callable
 from typing import Any
 
@@ -236,6 +237,14 @@ _CANARY = "123-45-6789"
 _HEADER_CANARY = "secretheader"
 
 
+def _zip_of_two() -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(f"{_HEADER_CANARY}.csv", _CANARY)
+        archive.writestr("b.csv", _CANARY)
+    return out.getvalue()
+
+
 def _lines(*lines: str) -> bytes:
     return "".join(f"{line}\n" for line in lines).encode()
 
@@ -248,6 +257,7 @@ _REFUSALS: dict[str, Callable[[], object]] = {
     "lone cr": lambda: batches(_lines(f"{_HEADER_CANARY}", f"{_CANARY}\r{_CANARY}")),
     "unterminated": lambda: batches(_lines(f"{_HEADER_CANARY},b", f'{_CANARY},"{_CANARY}')),
     "no record": lambda: batches(b"\n"),
+    "archive": lambda: batches(_zip_of_two(), codec="zip"),
     "whitespace": lambda: batches(_lines(_HEADER_CANARY, _CANARY, "  ")),
     "collision": lambda: batches(_lines(f"{_HEADER_CANARY},{_HEADER_CANARY},{_HEADER_CANARY}.1")),
     "header changed": lambda: _read_two(
