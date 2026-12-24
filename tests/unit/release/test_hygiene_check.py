@@ -360,9 +360,6 @@ def test_a_marker_without_a_class_is_refused() -> None:
         hc.parse_rules(text)
 
 
-# --- review round 1 ---------------------------------------------------------------------------
-
-
 def test_the_singular_owner_call_arm_needs_a_word_boundary() -> None:
     clean = "# the route owner calls it\n# the owner calls close() once\n"
     assert run({"src/decoy_engine/a.py": clean}) == []
