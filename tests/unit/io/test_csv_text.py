@@ -24,6 +24,9 @@ def test_every_column_is_text_whatever_the_cells_hold() -> None:
         ("-2", "3e10", "2021-12-31", "False", "007"),
     ]
     assert all(f.type == pa.string() for b in batches(data, batch_rows=1) for f in b.schema)
+    # Headerless, so that no header row in the parsed piece already makes every column text.
+    body = data.split(b"\n", 1)[1]
+    assert rows(body, column_names=("i", "d", "day", "flag", "zip")) == rows(data)
 
 
 def test_null_spellings_are_the_ones_passed() -> None:
