@@ -64,6 +64,11 @@ HISTORY: tuple[Allowed, ...] = (
     Allowed("docs/records/*", "dated build, gate and audit records"),
     Allowed("docs/archive/*", "archived reviews and discussions"),
     Allowed("docs/decisions/*", "ADRs and the dated module-size census history"),
+)
+
+# Files whose keys are the paths of history files, so they spell the name those paths carry. Each
+# entry goes when the sweeps D1 to D6 have deleted the keys that need it.
+KEYED_BY_HISTORY: tuple[Allowed, ...] = (
     Allowed(
         "tests/sentry/baselines/hygiene.json",
         "its keys are the paths of history files that still hold hits; the sweeps D1 to D6 delete"
@@ -94,7 +99,7 @@ def _without_external_paths(text: str) -> str:
 
 
 def _history(rel: str) -> bool:
-    return any(fnmatch.fnmatch(rel, h.glob) for h in HISTORY)
+    return any(fnmatch.fnmatch(rel, h.glob) for h in (*HISTORY, *KEYED_BY_HISTORY))
 
 
 # A released section has a version and a date in its heading. Everything else in CHANGELOG.md (the
