@@ -1324,10 +1324,9 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   chunked source reports `text_redact_source_type_not_string`. An option key or value outside the
   `text_redact` rule (docs/strategies.md) is refused at compile with
   `mask.text_redact_option_invalid` and reaches no route; the route reasons
-  `text_redact_token_not_string` and `text_redact_detectors_malformed` are no longer produced. A table that was already declined to the oracle
-  chunked leg by one of these now gets the `string` pin only when its text_redact config is
-  native-admissible, so an oracle-routed degenerate chunk of such a column is `string` where it
-  was `null` or `double` before.
+  `text_redact_token_not_string` and `text_redact_detectors_malformed` are not produced. The
+  `string` pin applies only to a native-admissible text_redact config; a column with `ner` keeps
+  the type its route produces.
   Non-deterministic `reuse` Faker joined the chunked route on 2026-10-06 (slice C5b-ii). It
   keeps the position-keyed draw of slice C5b-i, taken at the chunk's global row offset, so
   chunked output equals the whole-frame run for any chunk size. A column is admitted when it

@@ -1658,6 +1658,12 @@ fractional numbers. Each rule collects its matches across the column before appl
 Faker unique and match place distinct values across that batch. Scale keeps fixed draws and checks
 whether the batch meets its cardinality target.
 
+The keys of a nested `provider_config` are a closed set. The single-child form holds only `target`,
+`strategy`, `strategy_config` and `namespace`. The rules form holds only `rules`, and each rule
+holds only `target`, `strategy`, `strategy_config` and `namespace`. Any other key is refused at
+compile (`plan.nested_key_unknown` on the column's mapping, `plan.nested_rule_key_unknown` on a
+rule).
+
 A cell that is not valid JSON, repeats an object key, or is over the size or depth limit records a
 `format_error` row error. The cell is not written to the output: the run fails, or the row is
 quarantined when quarantine covers `format_error`.

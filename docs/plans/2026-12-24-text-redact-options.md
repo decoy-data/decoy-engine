@@ -1,4 +1,4 @@
-Status: plan
+Status: built
 
 # TEXT-REDACT-OPTIONS: text_redact and text_mask options are validated at compile
 
@@ -58,7 +58,7 @@ A `nested` column's `provider_config` is one of two closed forms: the single for
 - No change to which text a detector matches, to the span overlap rule, to NER inference or to the native kernels.
 - No new option and no renamed option.
 - No type rule for the seven `text_mask` keys other than `ner`, and no option rule for any other strategy.
-- The two route reasons `route.text_redact_token_not_string` and `route.text_redact_detectors_malformed` stay registered and are no longer produced: the admission predicate raises for those configs. Retiring the two identities is a registry change with its own decision (section 12).
+- The two route reasons `route.text_redact_token_not_string` and `route.text_redact_detectors_malformed` stay registered and are not produced: the admission predicate raises for those configs. Retiring the two identities is a registry change with its own decision (section 12).
 - No pydantic model for `provider_config`. Section 3 says why.
 - No CLI change to how a refusal position is printed (section 12).
 
@@ -174,13 +174,13 @@ All four are `since=UNRELEASED`, named in the changelog fragment and described i
 
 | Reader of 4.1 | After |
 |---|---|
-| 1 `TextRedactHandler.run` | calls `checked_options`; its own type tests and normalization are deleted |
-| 2 `text_redact_array` | calls `checked_options`; `_text_redact_detector_ids` and `_passthrough_values` are deleted |
+| 1 `TextRedactHandler.run` | calls `checked_options` |
+| 2 `text_redact_array` | calls `checked_options` |
 | 3 `_operator_params.py` | calls `checked_options` |
-| 4 `_text_redact_native.decline_reason` | calls `checked_options`; its unreachable decline is deleted |
+| 4 `_text_redact_native.decline_reason` | calls `checked_options` |
 | 5 `_chunked_group_key.py` | calls `checked_options`, then returns `string` |
-| 6 `_mask_group_b.py` output type | calls `checked_options`, then returns `string`; the source-type branch is deleted |
-| 7 `text_redact_config_rejection` | calls `checked_options` first; the two type tests and their two declines are deleted; `ner` is still the one decline |
+| 6 `_mask_group_b.py` output type | calls `checked_options`, then returns `string` |
+| 7 `text_redact_config_rejection` | calls `checked_options` first; `ner` is the one decline |
 
 `text_mask`: `TextMaskHandler.run`, the out-of-core `text_mask` entry (`_mask_group_c.py`) and `text_mask_config_rejection` call `checked_text_mask_options` before reading `ner`.
 
@@ -223,7 +223,7 @@ Each test names the mutation that must turn it red.
 
 Source (new): `transforms/text_options/__init__.py`, `transforms/text_options/_rule.py`, `plan/checks/_text_options.py`.
 
-Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`; docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
+Source (changed): `plan/checks/_required_settings.py`, `plan/checks/_nested_rules.py`, `reasons/config/_part1.py`, `reasons/plan/_nested_rules.py`, `reasons/runtime/_part1.py`, `execution/_strategies/_text_redact.py`, `execution/_strategies/_ner_config.py`, `execution/_strategies/_text_mask.py`, `execution/_chunked_group_key.py`, `execution/native/_operator_params.py`, `execution/native/_operator_config_rejections.py`, `execution/out_of_core/_mask_group_b.py`, `execution/out_of_core/_mask_group_c.py`, `execution/out_of_core/_text_redact_native.py`, `plan/checks/_strategy_sites.py` (`tables` as any sequence), `detection/ner.py` (`ner` as any mapping), `transforms/text_mask.py` (`DATE_BOUND_KEYS`); docstrings only in `execution/native/_chunked_schema_rule.py` and `execution/_sequential_native_ops.py`.
 
 Docs: `docs/strategies.md` (the rule table under `text_redact`, the key list under `text_mask`), `docs/reasons.md` (one paragraph, placed before the GEN-REL E1 paragraph), `docs/compatibility-contract.md` (the `text_redact` route paragraph), `CODEMAP.md` (the Transforms row), `src/decoy_engine/_MAP.md`, `changelog.d/text-redact-options.md` (`### Changed`), this plan.
 
@@ -247,10 +247,10 @@ These move to the rule in the same commit as the code they pin, and assert the r
 |---|---|
 | `tests/unit/execution/test_text_redact.py` (`TestBadConfig`) | two tests become one parametrized raise test |
 | `tests/unit/execution/test_group_key_chunked.py` | the two `text_redact` cells assert the compile refusal |
-| `tests/physical/test_c6c_i_text_redact_unified.py`, `tests/native/test_c6c_i_text_redact_chunked.py`, `tests/native/_c6c_i_support.py` | two detector-list shapes leave the admitted set; the excluded-config cells become `REFUSED_CONFIGS`, asserted as refused at compile |
+| `tests/physical/test_c6c_i_text_redact_unified.py`, `tests/native/test_c6c_i_text_redact_chunked.py`, `tests/native/_c6c_i_support.py` | the rule refuses two detector-list shapes; the `REFUSED_CONFIGS` cells assert the compile refusal |
 | `tests/parity/test_phase_d_text_redact_seq.py` | the admit and T4b cells assert the raise |
 | `tests/parity/test_out_of_core_group_b_parity.py` | one test asserts the raise on both routes |
-| `tests/parity/test_ooc_text_redact_native_routing.py` | four declined-config cells leave the decline table; new raise tests on every mode and on `decline_reason` |
+| `tests/parity/test_ooc_text_redact_native_routing.py` | a config the rule refuses raises `runtime.text_option_invalid` on every mode and on `decline_reason`; those configs have no decline cell |
 | `tests/sentry/defects/test_config_rejection_codes.py` | the two decline rows become raise rows |
 | `tests/native/test_c6c_i_text_redact_kernel.py` | five resolver rows and three `ner` rows that the rule refuses move to raise tests |
 | `tests/native/test_c8_i_when_declines.py`, `tests/native/test_c8_i_when_auto_route.py` | the declined `when:` column is a `passthrough` column instead of a refused `text_redact` option |
