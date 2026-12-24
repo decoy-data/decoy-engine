@@ -42,7 +42,7 @@ TRIAGED: dict[tuple[str, str], str] = {
         "the Breaking bullet on the masking pool byte budgets covers pool_exceeds_cache_budget and out_of_core_faker_pool_budget_exceeded"
     ),
     ("0.28.20", "`composite_city_state_zip` and `composite_address` take `pro"): (
-        "a new opt-in option: composite_keep_invalid applies only to the new keep setting, so no 0.28.19 config is refused; the Breaking bullet on keep covers it"
+        "the Breaking bullet on keep covers it, including a stray free-form keep that 0.28.19 ignored and composite_keep_invalid can now refuse"
     ),
     ("0.28.20", "Every address-group draw now leaves out the rows of the sour"): (
         "the Breaking bullet on generate_bundle with frames covers the member_sources refusal, and the Breaking bullet on masked output changing once covers the address change"
