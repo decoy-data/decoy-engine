@@ -27,7 +27,7 @@ sentry (`tests/sentry/test_package_map_paths.py`) asserts every path here exists
 | `generation/` | The generation core (resident and streamed), pinned generation, pools |
 | `generators/` | `ColumnGenerator` (formula and cardinality bounds the V2 core reuses) |
 | `kernel/` | Backend-neutral Arrow masking kernels (hash, redact, truncate, passthrough) |
-| `transforms/` | Transform implementations the strategy handlers reuse (fpe, text_mask, code_set, derived, joint_mask, geo_generalize, group_key, windowed_date) |
+| `transforms/` | Transform implementations the strategy handlers reuse (fpe, text_mask, code_set, derived, joint_mask, geo_generalize, group_key, windowed_date); `transforms/text_options/` holds the `text_redact` and `text_mask` option rule |
 | `expressions/` | Closed-grammar parsers (`derived`, `when`) and the `formula` safe-eval |
 | `detection/` | PII detectors, patterns, validators, NER, name hints |
 | `profiling/` | Column profiler, classification, sentinels, recommendations, starter config rules (`starter/`), ML model pack, eval, `scan-diff/v1` and the bound baseline (`scan_diff.py`, `scan_set_read.py`, `bound_baseline.py`) |
