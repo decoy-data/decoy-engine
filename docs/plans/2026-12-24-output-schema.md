@@ -166,7 +166,7 @@ Each item names what was run. "Lane" is `run_pipeline` with auto-chunking on (th
    - A `filter` no row passes and `limit` 0 give the zero-row type for a table that has rows: `hash` is `double` in all four shapes.
    - `derive` adds a column; `o * 2` over an `int64` column is `int64` in all four shapes.
    - `drop_column` was not measured: the config refuses dropping a column that has a strategy.
-10. Other column keys. The column model (`config/_tables.py:66-150`, `extra="forbid"`) has 21 fields. Thirteen labels were run over four source types, with values and all null, on both matrix routes, changing one key at a time (measured at the base commit). No key other than `strategy`, `provider`, `provider_config`, `when` and the declared-casting keys changed a published type. `cardinality_mode` other than `reuse` made the entry refuse `faker` while full-frame published.
+10. Other column keys. The column model (`config/_tables.py:66-150`, `extra="forbid"`) has 21 fields. Thirteen labels were run over four source types, with values and all null, on both matrix routes, changing one key at a time (measured at the base commit). No key other than `strategy`, `provider`, `provider_config`, `when` and the declared-casting keys changed a published type. `coherent_with` is not covered by that statement: set alone on a column it is refused, so its effect on a type is not measured. `cardinality_mode` other than `reuse` made the entry refuse `faker` while full-frame published.
 11. `global_settings`. All eleven fields of the model (`config/_global_settings.py:114-124`), 13 settings, over six labels (`hash`, `passthrough`, `redact` with `0`, `faker`, `categorical`, `bucket_perturb`), three source types, four shapes and three routes: 2,808 cells compared with the same cell under the default settings. None differed.
 12. Repeatability. The four largest groups of section 6.3 (8,136 cells) were run twice, once on a copy of the base tree and once at `b57253627`, and gave the same token in every cell. The linked group was run twice with the same result.
 
@@ -206,7 +206,7 @@ Commit 2 creates:
 ### 6.2 Rows, tokens and the two files
 
 - A row is `<group>|<label>|<source>|<route>`. Each row has four cells: `nonull`, `null` (one null among the values), `allnull`, `empty` (zero rows).
-- A cell's token is the matrix's: the Arrow type, `chunks:<types>`, `refused:<code>`, `error:<class>`. A `lane` cell whose run did not report `chunked_route` in its quality metrics carries the suffix `@full-frame`; the suffix is recorded and is ignored when tokens are compared for equality between shapes. A linked cell's token is `<parent key type>><child key type>`. A `joint_mask` cell's token is the three target types joined by `/` and the key column's type. A transform cell's token is the masked column's type, and the derived column's type for `derive`.
+- A cell's token is the matrix's token without the `!values` suffix (the census pins types; the matrix pins values): the Arrow type, `chunks:<types>`, `refused:<code>`, `error:<class>`. A `lane` cell whose run did not report `chunked_route` in its quality metrics carries the suffix `@full-frame`; the suffix is recorded and is ignored when tokens are compared for equality between shapes. A linked cell's token is `<parent key type>><child key type>`; it records types only, not which route `auto` took. A `joint_mask` cell's token is the three target types joined by `/` and the key column's type. A transform cell's token is the masked column's type, and the derived column's type for `derive`.
 - A row is shape-dependent when its four tokens are not all equal or any of them is a `chunks:` token.
 - Shape-dependent rows are the keys of `tests/sentry/baselines/output-type-census.json`, each with the reason `nonull=<token>; null=<token>; allnull=<token>; empty=<token>; retired by OUTPUT-SCHEMA`. The test compares the reason text for equality, so a changed token fails.
 - Every other row is a line of `tests/parity/type_roundtrip/uniform_rows.json`: row key to its one token (to its four tokens when they differ only by the `@full-frame` suffix). The test compares the group's whole mapping for equality.
@@ -225,19 +225,19 @@ The census runs the matrix's existing check on error text (`_leaked`) over every
 
 ### 6.3 Groups, labels, sources and routes
 
-| Group | Labels | Sources | Routes | Rows | Shape-dependent rows (measured, no companion) | Fixture time (measured) |
+| Group | Labels | Sources | Routes | Rows | Shape-dependent rows (measured, no companion) | Fixture setup time (measured, `-n 4 --dist loadfile`) |
 |---|---|---|---|---|---|---|
-| `matrix` | the 29 matrix labels (`_strategies()`) | the 21 source types | `full`, `chunked` | 1,218 | 407 | 119 s |
-| `variant` | 6 | the 21 source types | `full`, `chunked` | 252 | 78 | 14 s |
-| `gated` | 10 | the 21 source types | `full`, `chunked` | 420 | 178 | 44 s |
-| `provider` | 36 | `c_str`, `c_i64_null` | `full`, `chunked` | 144 | 36 | 107 s |
+| `matrix` | the 29 matrix labels (`_strategies()`) | the 21 source types | `full`, `chunked` | 1,218 | 407 | about 130 to 147 s |
+| `variant` | 6 | the 21 source types | `full`, `chunked` | 252 | 78 | about 17 s |
+| `gated` | 10 | the 21 source types | `full`, `chunked` | 420 | 178 | about 50 s |
+| `provider` | 36 | `c_str`, `c_i64_null` | `full`, `chunked` | 144 | 36 | about 135 to 156 s |
 | `declared` | 8 | a text column of 40 rows | `full`, `lane` | 16 | 6 | 1 s |
-| `linked` | 9 | key types `int64`, `string`, `date32`, 40 rows | `full_frame`, `sequential`, `out_of_core`, `auto` | 108 | 90 | 47 s |
-| `joint_mask` | 2 | target sources `string`, `int64`, 40 rows | `full`, `lane`, `entry` | 12 | 8 | 3 s |
-| `transform` | 21 | `string`, `int64`, 40 rows | `full`, `lane`, `entry` | 126 | 20 | 7 s |
-| Total | 121 | | | 2,296 | 823 | 342 s |
+| `linked` | 9 | key types `int64`, `string`, `date32`, 40 rows | `full_frame`, `sequential`, `out_of_core`, `auto` | 108 | 90 | about 51 s |
+| `joint_mask` | 2 | target sources `string`, `int64`, 40 rows | `full`, `lane`, `entry` | 12 | 8 | 1 s |
+| `transform` | 21 | `string`, `int64`, 40 rows | `full`, `lane`, `entry` | 126 | 20 | about 5 s |
+| Total | 121 | | | 2,296 | 823 | folder wall: about 393 to 416 s |
 
-The 9,184 cells include 2,436 cells with values for the 29 matrix labels. The census runs them itself: under `--dist loadfile` and file-level shards a fixture is per worker and per file, so the census file cannot reuse the matrix file's run. The `matrix` fixture time above includes them (61 s) and the two degenerate shapes (58 s).
+The 9,184 cells include 2,436 cells with values for the 29 matrix labels. The census runs them itself: under `--dist loadfile` and file-level shards a fixture is per worker and per file, so the census file cannot reuse the matrix file's run. The `matrix` fixture time above includes them and the two degenerate shapes.
 
 Exact labels:
 
@@ -250,7 +250,7 @@ Exact labels:
 - `joint_mask`: `joint_mask` (key column `c` is `passthrough`) and `joint_mask+hash(c)` (key column is `hash`). Targets `zip`, `city`, `state`, each `strategy: joint_mask` with `provider_config: {columns: [zip, city, state], reference: us_zip5_city_state, key_by: c}`; the key column is text; the three targets have the row's source type.
 - `transform` (op `+` strategy): the ops `derive` (`column: m`, `expression: "o * 2"`, with `m` declared `passthrough`), `filter` (`o >= 5`), `filter-none` (`o < 0`), `sort` (by `o`, descending), `limit` (`n: 20`), `limit0` (`n: 0`), `dedupe` (`columns: [k]`), each with `hash`, `passthrough` and `redact[0]` on column `c`. Siblings: `k` (text, five distinct values) and `o` (`int64`, the row index).
 
-Not in the census, with the reason: `global_settings` keys and the other column keys (measured to change no type, section 4.6 items 10 and 11; AT-C3 keeps the list of keys closed); `drop_column` (not measured); the chunked lane for linked jobs (no linked run took it); generate tables; composite groups; a linked job with transforms.
+Not in the census, with the reason: `global_settings` keys and the other column keys (measured to change no type, section 4.6 items 10 and 11); `coherent_with` (not measured: set alone on a column it is refused; listed with the composite keys as not censused); the generate-only table keys `generate_columns`, `row_count` and `unique_together` (not censused; AT-C3 keeps every list of keys closed); `drop_column` (not measured); the chunked lane for linked jobs (no linked run took it); generate tables; composite groups; a linked job with transforms.
 
 ### 6.4 Executors
 
@@ -272,11 +272,11 @@ Every group's fixture patches `_resident_fit.kill_ceiling` to return `None`, as 
 |---|---|---|---|
 | AT-C1 | `test_every_shape_dependent_row_is_listed_with_its_exact_tokens[group]` | the group's shape-dependent rows are exactly the baseline's keys for that group, and each reason equals the row's tokens for this environment (section 6.2) | Pass `schema=` with `string` fields to the `from_pandas` call at `_source_types.py:414` for `hash` columns: the listed full-frame `hash` rows become uniform and fail as stale. Delete one baseline entry: an unlisted row. Edit one token in one reason. |
 | AT-C2 | `test_every_other_row_has_its_pinned_token[group]` | the group's remaining rows equal the group's part of `uniform_rows.json`, key for key and token for token | Make `category_output_type` (`contracts/value_keyed.py:528`) return `string` for integer labels: the `categorical[int]` rows change. Delete one line of the file. |
-| AT-C3 | `test_the_census_covers_what_it_lists` | the keys of the two files together are exactly the product of each group's labels, sources and routes, and no key is in both; the `matrix` labels are a superset of `SCALAR_HANDLERS`; the `provider` labels are exactly the default registry's providers; every `gated` entry has a non-blank `when`; every `linked` config has one `relationships` entry; the `transform` ops plus the named exclusion `drop_column` are exactly the ops of the transform model; every field of the column model, the table model and the global-settings model is either read by a census group or in the test's named list of keys measured to change no type | Drop the `empty` shape from a reason. Remove `when` from the gated entries. Register a provider in the default registry. Add a field to the global-settings model. |
-| AT-C4 | `test_no_sibling_value_reaches_an_error_of_a_census_cell[group]` | no canary of the source or sibling columns on any rendered error surface of the group's cells | Add a sibling cell value to one refusal message raised for an all-null column. |
+| AT-C3 | `test_the_census_covers_what_it_lists` | the keys of the two files together are exactly the product of each group's labels, sources and routes, and no key is in both; the `matrix` labels are a superset of `SCALAR_HANDLERS`; the `provider` labels are exactly the default registry's providers; every `gated` entry has a non-blank `when`; every `linked` config has one `relationships` entry; the `transform` ops plus the named exclusion `drop_column` are exactly the ops of the transform model; every field of the column model, the table model and the global-settings model is either read by a census group or in one of the test's named lists: keys measured to change no type, composite column keys, and generate-table keys | Drop the `empty` shape from a reason. Remove `when` from the gated entries. Register a provider in the default registry. Add a field to the global-settings model. |
+| AT-C4 | `test_no_sibling_value_reaches_an_error_of_a_census_cell[group]` | no canary of the source or sibling columns on any rendered error surface of the group's cells | Chain a cause carrying a sibling cell value to one refusal raised for an all-null column (the refusal type drops values placed in its message). |
 | AT-C5 | the registry and ratchet tests on the committed S0b head | `tests/sentry/ratchet/` and `tests/sentry/test_baseline_registry.py` pass; a case of `test_source_matches_its_registered_baseline` for another sentry may be excused only if it is red on the merge base in the same environment with the same missing keys; `scripts/dev/ratchet_check.py` prints `output-type-census: first inventory, <n> key(s), review required` and no finding (`<n>` is 823 plus the rows that gained a `with companion` set) | Remove the `Source` row: `test_registry_has_no_source_less_sentry` fails. Remove the identity row: `test_the_identity_table_covers_the_registry_exactly` fails. |
 
-What this is: a census. It pins today's tokens for an enumerated list of inputs. It does not prove any token is right, and it says nothing about inputs outside the list. AT-C3's last clause makes the list of config keys closed: a new key fails the test until it is given a census label or added to the named list, and the named list is a record of one-time measurements (section 4.6 items 10 and 11), not something the suite re-measures.
+What this is: a census. It pins today's tokens for an enumerated list of inputs. It does not prove any token is right, and it says nothing about inputs outside the list. AT-C3's last clause makes the list of config keys closed: a new key fails the test until it is given a census label or added to a named list. The list of keys measured to change no type is a record of one-time measurements (section 4.6 items 10 and 11), not something the suite re-measures. The composite and generate-table lists name keys that are not censused. AT-C4 has two limits: the integer source values of the `declared` group are not searched for, because they cannot be told from counts, and log records emitted during a refused run are not scanned.
 
 ### 6.6 Registry rows
 
@@ -291,15 +291,17 @@ Measured on a copy of the base tree with a stand-in baseline under another id: t
 
 | Part | Hand-written lines | Generated |
 |---|---|---|
-| `_census.py` | about 320 | |
-| `test_output_type_census.py` | about 180 | |
-| registry, `Source` and identity rows | 13 | |
+| `_census.py` | 462 | |
+| `test_output_type_census.py` | 174 | |
+| registry, `Source` and identity rows | 14 | |
 | `output-type-census.json` | | 823 keys |
 | `uniform_rows.json` | | 1,473 lines |
 
-Run time. Measured with probe scripts on the planning machine, one process, nothing else running, no companion: the fixture times of section 6.3, 342 seconds in all (5 minutes 42 seconds). In CI the census file is one file on one worker, so it adds about that much worker time to the one shard that owns it in the regression gate, and again in `core-companion-wide`. It was not measured under `-n 4` or with the companion.
+The hand-written total is 650 lines, which is the stop mark below.
 
-The 300-second limit. Fixture setup counts toward the first test that uses the fixture, so one fixture for the whole census (342 s) would exceed it. With one fixture per group the largest setup is `matrix` at 119 seconds and `provider` at 107 seconds, each under half the limit. No `timeout` mark is planned. If a group's first test passes 200 seconds in CI, split that group's fixture in two (`matrix` by route, `provider` by source column) before considering a mark.
+Run time. Measured with the built test module under `-n 4 --dist loadfile`: the group setup times of section 6.3, and about 393 to 416 seconds wall for the folder. In CI the census file is one file on one worker, so it adds its group setup time to the one shard that owns it in the regression gate, and again in `core-companion-wide`. It was not measured in CI or with the companion.
+
+The 300-second limit. Fixture setup counts toward the first test that uses the fixture, so one fixture for the whole census would exceed it. With one fixture per group the two largest setups are `matrix` at about 130 to 147 seconds and `provider` at about 135 to 156 seconds, about half the limit on the measuring machine (the upper `provider` figure is slightly over half). A worker about 1.5 times slower passes the 200 second split trigger. No `timeout` mark is planned. If a group's first test passes 200 seconds in CI, split that group's fixture in two (`matrix` by route, `provider` by source column) before considering a mark.
 
 Stop marks. Stop and report, before adding a marker or dropping a label, if any of these holds:
 
@@ -343,7 +345,7 @@ Each is measured (section 4.6) and each has a place in the code where it acts.
 | Route | full-frame infers, the chunked rule pins, out-of-core resolves; `auto` picks one from the job | `execution/pipeline/_source_types.py:414`; `execution/native/_chunked_schema_rule.py:84`; `execution/out_of_core/_mask.py:214`; `execution/_pipeline_routing.py:425` |
 | Row shape and chunk boundaries | all-null, zero-row, and a chunk no gated row matches | sections 4.1 and 4.6 item 3 |
 
-Measured not to be inputs: the other column keys, and every `global_settings` key (section 4.6 items 10 and 11).
+Measured not to be inputs: the other column keys, and every `global_settings` key (section 4.6 items 10 and 11). `coherent_with` is not measured (item 10).
 
 The goal removes the last two rows (route and row shape must stop being inputs). A declaration has to take every other row as an argument, or answer "no declared type" for a column where one of them is present.
 
@@ -425,10 +427,9 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 ## 12. Unverified
 
 - The native companion was not installed. Every `chunked`, `entry` and `lane` token is the engine without it. What `core-companion-wide` publishes for any census cell could not be determined. That the existing matrix is green there with its single baseline is inferred from the job covering `tests/parity`, not observed. The fallback is section 6.2: the census forces exactly what the matrix forces, and records a second token set for any row the companion changes.
-- The 300-second limit: the group times were measured unloaded and in one process. Under `-n 4`, on CI hardware, or with the companion they were not measured; 6.7 names the split to make if a group passes 200 seconds.
+- The 300-second limit: the group times were measured under `-n 4 --dist loadfile` on one machine. On CI hardware or with the companion they were not measured; 6.7 names the split to make if a group passes 200 seconds.
 - Whether `core-companion-wide` can be dispatched on a branch head by the builder was read from the workflow's trigger comment only.
-- The run time was measured with probe scripts, not with the test module, and not in CI. That a parametrized module-scoped fixture charges each group's setup to that group's first test is pytest's documented behavior and was not run here.
-- The S0b test module is not written. Of its mutations, only the two registry-row removals and the first-inventory line were run, on a stand-in baseline with a different id.
+- Of the mutations of section 6.5, this plan ran only the two registry-row removals and the first-inventory line, on a stand-in baseline with a different id.
 - The linked group is one parent, one child, a single-column key, `orphan_policy: preserve`, three key types, 40 rows. Composite keys, chains of more than two tables, other orphan policies and larger tables (where `auto` may choose differently) were not run.
 - `joint_mask` was run on full-frame, the lane and the entry only, with one reference table.
 - Transforms were run on single-table jobs only. `drop_column` was not measured.
@@ -442,7 +443,7 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 
 1. Which candidate of section 7.2 the declaration takes.
 2. The published type of `bucket_perturb` over a typed date source, where the routes differ for a column with values (section 4.6 item 2).
-3. Whether the `provider` group keeps both source columns. It is 107 of the census's 342 seconds.
+3. Whether the `provider` group keeps both source columns. Its setup takes about 135 to 156 seconds; the whole folder takes about 393 to 416 seconds wall.
 4. Whether the declaration reads an FK child's own entry at all; today the child's published type follows the parent key column.
 
 ## 14. Test depth
