@@ -372,6 +372,7 @@ def test_the_singular_owner_call_arm_needs_a_word_boundary() -> None:
 
 def test_lines_split_on_newline_only_and_keep_leading_spaces() -> None:
     assert hc.split_lines("a\x0cb\r\nCodex  \n  x\n") == ["a\x0cb", "Codex", "  x"]
+    assert hc.split_lines("a\rb\n") == ["a\rb"]  # a lone CR is part of its line, as in git
     found = run({"docs/a.md": "a\x0cb\nCodex\n"})
     assert [(f.line, f.marker) for f in found] == [(2, "agent-name")]
 
