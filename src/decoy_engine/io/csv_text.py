@@ -35,6 +35,7 @@ from decoy_engine.fileaccess.adapters import serial as serial_adapter
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io import csv_framer
 from decoy_engine.io.bounded_reader import CsvMalformed, CsvRecordExceedsMaxRowBytes
+from decoy_engine.io.csv_batches import ExactBatches
 from decoy_engine.io.source_refusals import source_refusal
 
 MAX_COLUMNS = 4096
@@ -462,54 +463,6 @@ def _pieces(
                 raise CsvRecordExceedsMaxRowBytes(table=table, max_row_bytes=read.block_bytes)
 
 
-class _Batcher:
-    """Rows in, batches of exactly `size` rows out."""
-
-    def __init__(self, size: int, names: list[str]) -> None:
-        self._size = size
-        self._names = names
-        self._pending: list[pa.RecordBatch] = []
-        self._held = 0
-        self.total = 0
-
-    def add(self, rows: pa.Table) -> Iterator[pa.RecordBatch]:
-        if not rows.num_rows:
-            return
-        self.total += rows.num_rows
-        self._held += rows.num_rows
-        self._pending.extend(rows.to_batches())
-        while self._held >= self._size:
-            yield self._take(self._size)
-
-    def rest(self) -> Iterator[pa.RecordBatch]:
-        if not self.total:
-            empty = [pa.array([], pa.string()) for _ in self._names]
-            yield pa.RecordBatch.from_arrays(empty, names=self._names)
-        elif self._held:
-            yield self._take(self._held)
-
-    def _take(self, count: int) -> pa.RecordBatch:
-        parts: list[pa.RecordBatch] = []
-        missing = count
-        while missing:
-            head = self._pending[0]
-            if head.num_rows <= missing:
-                parts.append(self._pending.pop(0))
-                missing -= head.num_rows
-            else:
-                parts.append(head.slice(0, missing))
-                self._pending[0] = head.slice(missing)
-                missing = 0
-        self._held -= count
-        arrays = [
-            parts[0].column(i)
-            if len(parts) == 1
-            else pa.concat_arrays([p.column(i) for p in parts])
-            for i in range(len(self._names))
-        ]
-        return pa.RecordBatch.from_arrays(arrays, names=self._names)
-
-
 def _check_header(
     rows: pa.Table, expected: list[str], null_values: tuple[str, ...], table: str
 ) -> None:
@@ -555,9 +508,24 @@ def read_csv_text(
     decoder_failure: Callable[[Exception], bool] | None = None,
     memory_pool: pa.MemoryPool | None = None,
 ) -> Iterator[pa.RecordBatch]:
-    """The file's rows as batches of `batch_rows` rows of text, the last one shorter."""
+    """The file's rows as batches of `batch_rows` rows of text, the last one shorter. What the
+    arguments alone show to be wrong is raised here; the file is read as the result is iterated."""
     if batch_rows < 1:
         raise ValueError("batch_rows must be at least 1")
+    if read.columns is not None:
+        # A name missing from a file's header is only known once the header is read.
+        _positions_of(list(read.column_names or read.columns), read.columns)
+    return _batches(open_handle, read, table, batch_rows, decoder_failure, memory_pool)
+
+
+def _batches(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    table: str,
+    batch_rows: int,
+    decoder_failure: Callable[[Exception], bool] | None,
+    memory_pool: pa.MemoryPool | None,
+) -> Iterator[pa.RecordBatch]:
     headerless = read.column_names is not None
     written, names = _declared_names(open_handle, read, table, decoder_failure, memory_pool)
     picked = list(range(len(names)))
@@ -566,7 +534,7 @@ def read_csv_text(
         picked = _positions_of(names, read.columns)
         include = [str(index) for index in picked]
     columns = arrow_adapter.csv_text_columns(_positions(len(written)), read.null_values, include)
-    batcher = _Batcher(batch_rows, [names[index] for index in picked])
+    batcher = ExactBatches(batch_rows, [names[index] for index in picked])
     blank = read.delimiter if len(written) == 1 else None
     with _scanning(open_handle, read, table, decoder_failure, blank) as scan:
         parser = _Parser(read, table, memory_pool, scan.display)

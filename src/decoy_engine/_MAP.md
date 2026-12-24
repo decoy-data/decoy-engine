@@ -33,7 +33,7 @@ sentry (`tests/sentry/test_package_map_paths.py`) asserts every path here exists
 | `profiling/` | Column profiler, classification, sentinels, recommendations, starter config rules (`starter/`), ML model pack, eval, `scan-diff/v1` and the bound baseline (`scan_diff.py`, `scan_set_read.py`, `bound_baseline.py`) |
 | `verification/` | Post-mask integrity checks |
 | `profile/` | Source profiling, readers (CSV, Parquet, fixed-width), fixed-width writer |
-| `io/` | Bounded source readers shared by CLI and platform: CSV record framer, Parquet/CSV byte-budget chunk cutter (`ChunkBudget`); `source_refusals.py`, the constructor of coded source-table refusals (`source_refusal`); `csv_text.py`, the Arrow reader of a declared CSV dialect (text columns only, no caller yet) |
+| `io/` | Bounded source readers shared by CLI and platform: CSV record framer, Parquet/CSV byte-budget chunk cutter (`ChunkBudget`); `source_refusals.py`, the constructor of coded source-table refusals (`source_refusal`); `csv_text.py`, the Arrow reader of a declared CSV dialect (text columns only, no caller yet), with `csv_batches.py` for its exact batch sizes |
 | `quality/` | Fidelity report, distribution snapshot, DP fit |
 | `anonymize/` | Anonymity enforcement: `type_family` (value identity) and `hierarchies/` (generalization hierarchies, `check_hierarchy`, the level-vector `Lattice`); library only, reached by import |
 | `validators/` | Job-level validators (`validators:` block) |

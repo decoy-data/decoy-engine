@@ -9,6 +9,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
+from decoy_engine.fileaccess.adapters.memory import MemoryHandle
 from decoy_engine.io import csv_text
 from decoy_engine.io.bounded_reader import PANDAS_DEFAULT_NA_VALUES, CsvMalformed
 
@@ -146,6 +147,28 @@ def test_a_bad_projection_is_a_value_error_that_quotes_no_name(columns: tuple[st
     with pytest.raises(ValueError) as caught:
         batches(b"a,b\n1,2\n", columns=columns)
     assert "secret_name" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"batch_rows": 0},
+        {"columns": ()},
+        {"columns": ("a", "a")},
+        {"column_names": ("a", "b"), "columns": ("z",)},
+    ],
+)
+def test_arguments_that_are_wrong_by_themselves_are_refused_at_the_call(kw: dict) -> None:
+    opened: list[int] = []
+
+    def open_handle() -> MemoryHandle:
+        opened.append(1)
+        return opener(b"a,b\n1,2\n")()
+
+    batch_rows = kw.pop("batch_rows", 10)
+    with pytest.raises(ValueError):
+        csv_text.read_csv_text(open_handle, spec(**kw), table="t", batch_rows=batch_rows)
+    assert not opened
 
 
 @pytest.mark.parametrize(
