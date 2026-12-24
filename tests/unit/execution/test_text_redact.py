@@ -12,6 +12,8 @@ Locks the cell-level behavior of `TextRedactHandler`:
 
 from __future__ import annotations
 
+from types import MappingProxyType
+
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -23,7 +25,7 @@ from decoy_engine.detection.detectors import Span
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._text_redact import TextRedactHandler
 from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
-from decoy_engine.plan._types import ColumnSeed
+from decoy_engine.plan._types import ColumnSeed, freeze_json
 from tests._ner import needs_ner
 
 
@@ -400,6 +402,13 @@ class TestNerConfigResolution:
         assert captured.get("called") is True
         assert captured["model"] == "custom_test_model"
         assert captured["entities"] == ["person_name", "location"]
+
+    def test_ner_frozen_mapping_model_and_entities_forwarded(self, monkeypatch):
+        frozen = freeze_json({"model": "custom_test_model", "entities": ["location"]})
+        assert isinstance(frozen, MappingProxyType)
+        captured = self._run_with_ner_spy(monkeypatch, frozen)
+        assert captured["model"] == "custom_test_model"
+        assert captured["entities"] == ["location"]
 
     def test_ner_dict_without_entities_forwards_none(self, monkeypatch):
         captured = self._run_with_ner_spy(monkeypatch, {"model": "custom_test_model"})

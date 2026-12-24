@@ -18,9 +18,14 @@ import pytest
 from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.detection import ner
+from decoy_engine.detection.detectors import Span
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._errors import StrategyError
+from decoy_engine.execution._strategies import _text_redact
+from decoy_engine.execution.native import _operator_config_rejections, _operator_params
 from decoy_engine.execution.native._chunked_entry import run_mask_chunked
+from decoy_engine.execution.out_of_core import _mask_group_b, _text_redact_native
+from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.plan.checks import _required_settings
 from tests.native._chunked_entry_support import key_provider
 from tests.unit.execution import _auto_chunk_support as support
@@ -122,6 +127,26 @@ def test_admitted_options_are_applied_on_every_route(
     assert _on_route(column, TEXT, route, tmp_path) == [email, ssn, "clean", None] * 10
 
 
+@pytest.mark.parametrize("route", SINGLE + LINKED)
+def test_the_given_ner_model_and_entities_are_applied_on_every_route(
+    route: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked: list[tuple[str | None, list[str] | None]] = []
+
+    def spans(texts: Any, *, model: str | None = None, entities: Any = None) -> list[list[Span]]:
+        asked.append((model, entities))
+        found = (Span("person_name", 0, 5, "Alice"), Span("location", 9, 14, "Paris"))
+        return [[s for s in found if entities is None or s.detector_id in entities] for _ in texts]
+
+    monkeypatch.setattr(ner, "ensure_ner_available", lambda model=None, surface=None: None)
+    monkeypatch.setattr(ner, "iter_ner_spans_batch", spans)
+    options = {"token": "<X>", "ner": {"model": "stub_model", "entities": ["location"]}}
+    column = {"strategy": "text_redact", "provider_config": options}
+    assert _on_route(column, ["Alice in Paris"] * 10, route, tmp_path) == ["Alice in <X>"] * 10
+    assert asked
+    assert all(call == ("stub_model", ["location"]) for call in asked)
+
+
 @pytest.fixture
 def check_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """No option check at compile, and NER reads as installed so a compile reaches the run."""
@@ -201,3 +226,45 @@ def test_a_group_key_over_a_refused_text_column_raises_with_the_check_off(
     ]
     table = pa.table({"c": pa.array(TEXT, pa.string()), "g": ["x"] * len(TEXT)})
     _raises_the_resolver_code(lambda: _single(columns, table, route, tmp_path))
+
+
+# The full-frame cell does not ask for the sibling's type, so it is not one of these.
+@pytest.mark.parametrize("route", ["lane", "entry"])
+def test_the_group_key_sibling_type_raises_for_a_refused_text_column(
+    route: str, tmp_path: Path, check_off: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every other resolver binding admits the config, so the sibling type is what raises."""
+    for module in (
+        _text_redact,
+        _operator_config_rejections,
+        _operator_params,
+        _text_redact_native,
+        _mask_group_b,
+    ):
+        monkeypatch.setattr(module, "checked_options", lambda cfg: ("[REDACTED]", False, None))
+    columns = [
+        {"name": "c", "strategy": "text_redact", "provider_config": {"token": 5}},
+        {"name": "g", "strategy": "group_key", "provider_config": {"group_by": "c"}},
+    ]
+    table = pa.table({"c": pa.array(TEXT, pa.string()), "g": ["x"] * len(TEXT)})
+    _raises_the_resolver_code(lambda: _single(columns, table, route, tmp_path))
+
+
+def _redact_seed() -> ColumnSeed:
+    return ColumnSeed(
+        namespace=None,
+        strategy="text_redact",
+        provider=None,
+        backend_type="decoy_native",
+        backend_version="1",
+        cardinality_mode="bijective",
+        deterministic=False,
+    )
+
+
+def test_the_out_of_core_output_type_of_a_text_redact_column() -> None:
+    seed = _redact_seed()
+    assert _mask_group_b.group_b_output_type(seed, {"token": "<X>"}, pa.int64()) == pa.string()
+    _raises_the_resolver_code(
+        lambda: _mask_group_b.group_b_output_type(seed, {"token": 5}, pa.string())
+    )

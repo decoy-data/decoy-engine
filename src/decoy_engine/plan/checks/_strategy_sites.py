@@ -13,7 +13,7 @@ nested children or `rules` on its own.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -109,7 +109,7 @@ def column_sites(
 def strategy_sites(config: Mapping[str, Any]) -> Iterator[StrategySite]:
     """Every strategy site of a config, in config order."""
     tables = config.get("tables")
-    for table in tables if isinstance(tables, list) else ():
+    for table in tables if isinstance(tables, Sequence) else ():
         if not isinstance(table, Mapping):
             continue
         for col in table.get("columns") or ():
