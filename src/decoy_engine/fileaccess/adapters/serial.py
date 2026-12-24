@@ -5,7 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import os
-from typing import Any
+from typing import Any, BinaryIO
 
 import yaml
 
@@ -71,3 +71,13 @@ def write_durable(fd: int, data: bytes) -> None:
             except OSError:
                 pass
     os.close(fd)
+
+
+def decoded_stream(handle: FileHandle) -> BinaryIO:
+    """The bytes of `handle` as a stream."""
+    return guarded(handle.display, _strict(handle), handle.open_binary)
+
+
+def read_piece(handle: FileHandle, stream: BinaryIO, size: int) -> bytes:
+    """One `stream.read(size)` of a stream opened from `handle`."""
+    return guarded(handle.display, _strict(handle), stream.read, size)

@@ -16,6 +16,7 @@ from decoy_engine.fileaccess._errors import guarded_iter, guarded_with_parser_er
 
 SRC = Path(__file__).parents[2] / "src" / "decoy_engine"
 READER = "profile/_csv_reader.py"
+TEXT_READER = "io/csv_text.py"
 _CALLS = {"reader", "DictReader"}
 
 
@@ -76,11 +77,14 @@ def test_the_walk_sees_a_seeded_bypass() -> None:
 PASS_THROUGH_CALLERS: dict[str, frozenset[str]] = {
     # the helper, `guarded`, `guarded_iter`, and the pandas adapter that wraps it
     "guarded_with_parser_errors": frozenset(
-        {"fileaccess/_errors.py", "fileaccess/adapters/pandas.py"}
+        {"fileaccess/_errors.py", "fileaccess/adapters/pandas.py", "fileaccess/adapters/arrow.py"}
     ),
     # the adapter defines the reads; only the CSV reader turns their errors into a refusal
     "read_csv_parser_errors": frozenset({"fileaccess/adapters/pandas.py", READER}),
     "read_csv_chunks_parser_errors": frozenset({"fileaccess/adapters/pandas.py", READER}),
+    # the Arrow CSV piece parse passes two Arrow parser errors through, and only the text reader
+    # replaces them
+    "read_csv_text_piece": frozenset({"fileaccess/adapters/arrow.py", TEXT_READER}),
     # the keyword that lets a decoder failure through (`guarded` forwards it by **kwargs, so any
     # adapter call passing it is a caller): the same closed set, as an argument or a keyword
     "decoder_passthrough": frozenset(

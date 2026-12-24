@@ -1,0 +1,383 @@
+"""A CSV file as Arrow record batches of text, read from a declared dialect.
+
+The dialect is RFC 4180 section 2 (a quoted field, a doubled quote inside it). The parse options
+are those of the Arrow CSV documentation (https://arrow.apache.org/docs/python/csv.html), and the
+order of work is the one of ``io/csv_framer.py``: find record ends first, then parse the framed
+bytes.
+
+The library is never handed a stream, because of two behaviors observed on pyarrow 14.0.2,
+24.0.0 and 26.0.1: a quoted CRLF that a block boundary splits between the CR and the LF comes
+back as CR only, and the bytes EF BB BF are dropped at the start of any input, not only of a
+file. So the reader cuts the decoded bytes at a record end and parses each piece from memory, in
+one block, behind one line feed.
+
+A piece is verified by an end marker parsed after it: the marker comes back as a record of its
+own only when the piece did not end inside a quoted field, so the library's tokenizer decides.
+"""
+
+from __future__ import annotations
+
+import codecs
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, BinaryIO, NamedTuple
+
+import pyarrow as pa
+
+from decoy_engine import reasons
+from decoy_engine.fileaccess import FileHandle
+from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
+from decoy_engine.fileaccess.adapters import serial as serial_adapter
+from decoy_engine.fileaccess.adapters.memory import MemoryHandle
+from decoy_engine.io.bounded_reader import CsvMalformed, CsvRecordExceedsMaxRowBytes
+from decoy_engine.io.source_refusals import source_refusal
+
+MAX_COLUMNS = 4096
+DEFAULT_BLOCK_BYTES = 16 * 1024 * 1024
+
+# Prefix sizes of the header pass; the block size is the last one.
+_HEADER_BYTES = (1 << 16, 1 << 20)
+_BOM = b"\xef\xbb\xbf"
+# Control bytes outside the delimiter domain, so no file's dialect can produce the marker.
+_MARK = "\x1e\x1f\x1e\x1f\x1e\x1f\x1e\x1f"
+_MARK_LINE = b"\n" + _MARK.encode() + b"\n"
+
+
+@dataclass(frozen=True)
+class CsvTextRead:
+    """What to read. Every field is declared by the caller; nothing is taken from cells."""
+
+    delimiter: str
+    column_names: tuple[str, ...] | None
+    null_values: tuple[str, ...]
+    columns: tuple[str, ...] | None = None
+    codec: str | None = None
+    block_bytes: int = DEFAULT_BLOCK_BYTES
+
+    def __post_init__(self) -> None:
+        d = self.delimiter
+        if len(d) != 1 or d == '"' or not (d == "\t" or " " <= d <= "~"):
+            raise ValueError("the delimiter is one printable ASCII character or a tab, not a quote")
+        if self.block_bytes < 4:
+            raise ValueError("block_bytes must be at least 4")
+
+
+class _Piece(NamedTuple):
+    """A verified piece: its rows, how many records it holds and its first bad one, if any."""
+
+    rows: pa.Table
+    records: int
+    bad: tuple[int, int] | None  # (record number in the piece, its field count)
+
+
+class _Scan:
+    """The decoded stream of one open, with the byte checks the library has no option for."""
+
+    def __init__(self, handle: FileHandle, stream: BinaryIO) -> None:
+        self._handle = handle
+        self._stream = stream
+        self._first = True
+        self._decoder = codecs.getincrementaldecoder("utf-8")()
+        self.eof = False
+
+    def read(self, size: int) -> bytes:
+        """`size` bytes, or what is left of the file."""
+        parts: list[bytes] = []
+        missing = size
+        while missing:
+            piece = serial_adapter.read_piece(self._handle, self._stream, missing)
+            if not piece:
+                self.eof = True
+                break
+            parts.append(piece)
+            missing -= len(piece)
+        data = parts[0] if len(parts) == 1 else b"".join(parts)
+        if self._first:
+            self._first = False
+            data = data.removeprefix(_BOM)
+        self._decoder.decode(data, self.eof)  # raises UnicodeDecodeError, a decoder failure
+        return data
+
+
+def _last_line_feed(buf: bytes, parity: int, end: int) -> int:
+    """The last line feed before `end` that an even (0) or odd (1) count of quotes precedes."""
+    current = buf.count(b'"', 0, end) % 2
+    while True:
+        quote = buf.rfind(b'"', 0, end)
+        if current == parity:
+            found = buf.rfind(b"\n", quote + 1, end)
+            if found >= 0:
+                return found
+        if quote < 0:
+            return -1
+        end = quote
+        current ^= 1
+
+
+def _proposed_cuts(buf: bytes) -> Iterator[int]:
+    """Line feeds to try as the end of the last whole record, most likely first. A file quoted as
+    RFC 4180 describes needs only the first."""
+    even = _last_line_feed(buf, 0, len(buf))
+    if even >= 0:
+        yield even
+    odd = _last_line_feed(buf, 1, len(buf))
+    if odd >= 0:
+        yield odd
+    for parity, end in ((0, even), (1, odd)):
+        if end >= 0:
+            found = _last_line_feed(buf, parity, end)
+            if found >= 0:
+                yield found
+
+
+class _Parser:
+    """The parses of one read."""
+
+    def __init__(self, read: CsvTextRead, table: str, pool: pa.MemoryPool | None, display: str):
+        self._delimiter = read.delimiter
+        self._table = table
+        self._pool = pool
+        self._display = display
+
+    def parse(
+        self, piece: bytes, columns: arrow_adapter.CsvTextColumns
+    ) -> tuple[pa.Table, list[tuple[int, int, bool]]]:
+        """`piece` as rows, and (record number, field count, is the marker) of each record the
+        library skipped for its field count. The leading line feed keeps a U+FEFF that starts the
+        piece from being dropped as a file BOM."""
+        skipped: list[tuple[int, int, bool]] = []
+
+        def skip(row: Any) -> str:
+            skipped.append((row.number, row.actual_columns, row.text == _MARK))
+            return "skip"
+
+        handle = MemoryHandle(b"".join((b"\n", piece, _MARK_LINE)), self._display)
+        parsed = arrow_adapter.read_csv_text_piece(
+            handle,
+            delimiter=self._delimiter,
+            columns=columns,
+            on_invalid_row=skip,
+            memory_pool=self._pool,
+        )
+        if any(field.type != pa.string() for field in parsed.schema):
+            raise AssertionError("a parsed CSV piece holds a field that is not string")
+        return parsed, skipped
+
+    def width(self, piece: bytes) -> int:
+        """The field count of the first record, with one column declared so that a very wide
+        record costs nothing per column."""
+        _, skipped = self.parse(piece, arrow_adapter.csv_text_columns(["0"], (), None))
+        return skipped[0][1] if skipped and skipped[0][0] == 1 else 1
+
+    def verify(self, piece: bytes, columns: arrow_adapter.CsvTextColumns) -> _Piece | None:
+        """The rows of `piece`, or None when it does not end between two records."""
+        parsed, skipped = self.parse(piece, columns)
+        parsed = parsed.combine_chunks()
+        records = parsed.num_rows + len(skipped)
+        if len(columns.names) == 1:
+            # Every line has one field, so the marker comes back as the last row.
+            last = parsed.num_rows - 1
+            if last < 0 or parsed.column(0)[last].as_py() != _MARK:
+                return None
+            bad = skipped[0][:2] if skipped else None
+            return _Piece(parsed.slice(0, last), records - 1, bad)
+        marks = [c for c in skipped if c[2] and c[1] == 1]
+        if not marks or marks[-1][0] != records:
+            return None
+        others = [c for c in skipped if c is not marks[-1]]
+        return _Piece(parsed, records - 1, others[0][:2] if others else None)
+
+
+def _positions(width: int) -> list[str]:
+    """The names the library is given: written names never reach a library option."""
+    return [str(index) for index in range(width)]
+
+
+def _header_names(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    parser_for: Callable[[str], _Parser],
+    table: str,
+) -> list[str]:
+    """The written names of the first record, read from a prefix of the file."""
+    sizes = [size for size in _HEADER_BYTES if size < read.block_bytes]
+    # One byte past a block: a header of exactly a block and no line feed is then at the end.
+    sizes.append(read.block_bytes + 1)
+    for size in sizes:
+        with open_handle() as handle:
+            stream = serial_adapter.decoded_stream(handle)
+            try:
+                scan = _Scan(handle, stream)
+                prefix = scan.read(size)
+                parser = parser_for(handle.display)
+                while True:
+                    found = _header_record(prefix, scan.eof, read, parser, table)
+                    if found is None:
+                        break
+                    record, end = found
+                    if record is not None:
+                        return record
+                    if scan.eof:
+                        raise CsvMalformed(table=table, cause="no_record")
+                    if size != sizes[-1]:
+                        break  # only blank lines so far: the next size is tried
+                    prefix = prefix[end:]
+                    prefix += scan.read(size - len(prefix))
+                if scan.eof:
+                    raise CsvMalformed(table=table, cause="unterminated_quote")
+            finally:
+                stream.close()
+    raise CsvRecordExceedsMaxRowBytes(table=table, max_row_bytes=read.block_bytes)
+
+
+def _header_record(
+    prefix: bytes, eof: bool, read: CsvTextRead, parser: _Parser, table: str
+) -> tuple[list[str] | None, int] | None:
+    """(names of the first record, bytes consumed) of `prefix`; the names are None when those
+    bytes hold blank lines only. None when `prefix` holds no whole record."""
+    cuts = [len(prefix)] if eof else (cut + 1 for cut in _proposed_cuts(prefix))
+    for end in cuts:
+        piece = prefix[:end]
+        width = parser.width(piece)
+        if width > MAX_COLUMNS:
+            raise source_refusal(
+                reasons.config.SOURCE_FILE_COLUMN_LIMIT,
+                table,
+                f"has {width} columns; at most {MAX_COLUMNS} can be read",
+            )
+        got = parser.verify(piece, arrow_adapter.csv_text_columns(_positions(width), (), None))
+        if got is None:
+            continue
+        if not got.rows.num_rows:
+            return None, end
+        return [column[0].as_py() or "" for column in got.rows.columns], end
+    return None
+
+
+def _cut(
+    buf: bytes, parser: _Parser, columns: arrow_adapter.CsvTextColumns
+) -> tuple[_Piece, int] | None:
+    """The longest verified piece of `buf` that ends a record, and where it ends."""
+    for cut in _proposed_cuts(buf):
+        got = parser.verify(buf[: cut + 1], columns)
+        if got is not None:
+            return got, cut + 1
+    return None
+
+
+class _Batcher:
+    """Rows in, batches of exactly `size` rows out."""
+
+    def __init__(self, size: int, names: list[str]) -> None:
+        self._size = size
+        self._names = names
+        self._pending: list[pa.RecordBatch] = []
+        self._held = 0
+        self.total = 0
+
+    def add(self, rows: pa.Table) -> Iterator[pa.RecordBatch]:
+        if not rows.num_rows:
+            return
+        self.total += rows.num_rows
+        self._held += rows.num_rows
+        self._pending.extend(rows.to_batches())
+        while self._held >= self._size:
+            yield self._take(self._size)
+
+    def rest(self) -> Iterator[pa.RecordBatch]:
+        if not self.total:
+            empty = [pa.array([], pa.string()) for _ in self._names]
+            yield pa.RecordBatch.from_arrays(empty, names=self._names)
+        elif self._held:
+            yield self._take(self._held)
+
+    def _take(self, count: int) -> pa.RecordBatch:
+        parts: list[pa.RecordBatch] = []
+        missing = count
+        while missing:
+            head = self._pending[0]
+            if head.num_rows <= missing:
+                parts.append(self._pending.pop(0))
+                missing -= head.num_rows
+            else:
+                parts.append(head.slice(0, missing))
+                self._pending[0] = head.slice(missing)
+                missing = 0
+        self._held -= count
+        arrays = [
+            parts[0].column(i)
+            if len(parts) == 1
+            else pa.concat_arrays([p.column(i) for p in parts])
+            for i in range(len(self._names))
+        ]
+        return pa.RecordBatch.from_arrays(arrays, names=self._names)
+
+
+def read_csv_text(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    *,
+    table: str,
+    batch_rows: int,
+    decoder_failure: Callable[[Exception], bool] | None = None,
+    memory_pool: pa.MemoryPool | None = None,
+) -> Iterator[pa.RecordBatch]:
+    """The file's rows as batches of `batch_rows` rows of text, the last one shorter."""
+    if batch_rows < 1:
+        raise ValueError("batch_rows must be at least 1")
+
+    def parser_for(display: str) -> _Parser:
+        return _Parser(read, table, memory_pool, display)
+
+    headerless = read.column_names is not None
+    if read.column_names is None:
+        written = _header_names(open_handle, read, parser_for, table)
+    else:
+        written = list(read.column_names)
+    names = written
+    include = None
+    out = names
+    columns = arrow_adapter.csv_text_columns(_positions(len(written)), read.null_values, include)
+    batcher = _Batcher(batch_rows, out)
+    with open_handle() as handle:
+        stream = serial_adapter.decoded_stream(handle)
+        try:
+            scan = _Scan(handle, stream)
+            parser = parser_for(handle.display)
+            buf = b""
+            records = 0
+            header_due = not headerless
+            while True:
+                buf += scan.read(read.block_bytes)
+                if scan.eof:
+                    got = parser.verify(buf, columns)
+                    if got is None:
+                        raise CsvMalformed(table=table, cause="unterminated_quote")
+                    found: tuple[_Piece, int] | None = got, len(buf)
+                else:
+                    found = _cut(buf, parser, columns)
+                    if found is None:
+                        if len(buf) > 2 * read.block_bytes:
+                            raise CsvRecordExceedsMaxRowBytes(
+                                table=table, max_row_bytes=read.block_bytes
+                            )
+                        continue
+                piece, end = found
+                records += piece.records
+                buf = buf[end:]
+                rows = piece.rows
+                if header_due and rows.num_rows:
+                    rows = rows.slice(1)
+                    header_due = False
+                yield from batcher.add(rows)
+                if scan.eof:
+                    break
+            if headerless and not batcher.total:
+                raise source_refusal(
+                    reasons.config.SOURCE_FILE_COLUMN_COUNT_MISMATCH,
+                    table,
+                    f"has no data rows to read against its {len(written)} declared column_names",
+                )
+            yield from batcher.rest()
+        finally:
+            stream.close()

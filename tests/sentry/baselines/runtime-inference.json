@@ -142,6 +142,10 @@
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 3
   },
+  "decoy_engine/fileaccess/adapters/arrow.py::read_csv_text_piece::read_csv:by-reference": {
+   "reason": "every column is named in column_types as string; the scan cannot see a pyarrow ConvertOptions",
+   "max": 1
+  },
   "decoy_engine/fileaccess/adapters/arrow.py::read_staged_table::read_table:by-reference": {
    "reason": "existing run-time type inference at 1.x row 0; typed replacements delete it, never add",
    "max": 1

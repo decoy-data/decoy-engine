@@ -6,10 +6,11 @@ import json
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 import pandas as pd
 import pyarrow as pa
+import pyarrow.csv as pacsv
 import pyarrow.dataset as pads
 import pyarrow.ipc
 import pyarrow.parquet as pq
@@ -17,7 +18,7 @@ import pyarrow.parquet as pq
 from decoy_engine._field_names import repeated_names
 from decoy_engine._pandas_meta import stored_attrs
 from decoy_engine.errors import ParquetFixedListNullError
-from decoy_engine.fileaccess._errors import guarded, guarded_iter
+from decoy_engine.fileaccess._errors import guarded, guarded_iter, guarded_with_parser_errors
 from decoy_engine.fileaccess._types import FileHandle, StageDir, WritableDir
 from decoy_engine.safe_output import output_schema, output_table
 
@@ -62,6 +63,56 @@ def ipc_read_path(handle: FileHandle) -> pa.Table:
         reader = guarded("isolated.sources", True, pa.ipc.open_stream, source)
         chunks = guarded("isolated.sources", True, _stream_chunks, reader)
         return pa.Table.from_batches(chunks, schema=reader.schema)
+
+
+class CsvTextColumns(NamedTuple):
+    """What every piece of one CSV read is parsed with."""
+
+    names: list[str]
+    convert_options: Any
+
+
+def csv_text_columns(
+    names: list[str], null_values: tuple[str, ...], include: list[str] | None
+) -> CsvTextColumns:
+    """Every column of `names` is read as text; `include` projects and sets the order."""
+    options = pacsv.ConvertOptions(
+        column_types={name: pa.string() for name in names},
+        null_values=list(null_values),
+        strings_can_be_null=True,
+        include_columns=include,
+    )
+    return CsvTextColumns(names, options)
+
+
+def read_csv_text_piece(
+    handle: FileHandle,
+    *,
+    delimiter: str,
+    columns: CsvTextColumns,
+    on_invalid_row: Callable[[Any], str],
+    memory_pool: pa.MemoryPool | None,
+) -> pa.Table:
+    """Parse the CSV bytes a handle holds in memory, in one block on the calling thread. The
+    two parser errors pass a strict policy, because the caller replaces them."""
+    source = handle.library_path()
+    # One block larger than the input: the library never meets a boundary inside a record.
+    block_size = handle.stat().st_size + 1
+    return guarded_with_parser_errors(
+        handle.display,
+        _strict(handle),
+        (pa.ArrowInvalid, pa.ArrowKeyError),
+        pacsv.read_csv,
+        source,
+        read_options=pacsv.ReadOptions(
+            use_threads=False, block_size=block_size, column_names=columns.names
+        ),
+        parse_options=pacsv.ParseOptions(
+            delimiter=delimiter, newlines_in_values=True, invalid_row_handler=on_invalid_row
+        ),
+        convert_options=columns.convert_options,
+        memory_pool=memory_pool,
+    )
 
 
 def read_table(handle: FileHandle, **kwargs: Any) -> pa.Table:
