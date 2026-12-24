@@ -782,6 +782,15 @@ SOURCES: tuple[Source, ...] = (
         ),
     ),
     Source(
+        "output-type-census",
+        "tests/sentry/baselines/output-type-census.json",
+        lambda: set(
+            json.loads((BASELINES / "output-type-census.json").read_text(encoding="utf-8"))[
+                "entries"
+            ]
+        ),
+    ),
+    Source(
         "root-surface",
         "tests/sentry/baselines/root-surface.json",
         _root_surface_keys,

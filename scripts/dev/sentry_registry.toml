@@ -499,6 +499,10 @@ approved_growth = [
 ]
 
 [[sentry]]
+id = "output-type-census"
+baseline = "tests/sentry/baselines/output-type-census.json"
+
+[[sentry]]
 id = "closed-sources"
 baseline = "tests/sentry/baselines/closed-sources.json"
 approved_growth = [
