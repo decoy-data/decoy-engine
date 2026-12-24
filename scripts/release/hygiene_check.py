@@ -250,7 +250,7 @@ def _registered_parser() -> Callable[[str], Any]:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # the helper's dataclasses look themselves up here
     spec.loader.exec_module(module)
-    return module.parse_baseline  # type: ignore[no-any-return]
+    return module.parse_baseline
 
 
 def load_baseline(text: str) -> dict[str, int]:
@@ -264,7 +264,7 @@ def load_baseline(text: str) -> dict[str, int]:
     out = {k: parsed.reasons[k].get("max") for k in parsed.keys}
     if not all(type(n) is int and n > 0 for n in out.values()):
         raise ValueError("a baseline count is not a positive integer")
-    return out  # type: ignore[return-value]
+    return out
 
 
 def baseline_text(live: dict[str, int]) -> str:
