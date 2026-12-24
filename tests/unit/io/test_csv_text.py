@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import random
+
+import pandas as pd
 import pyarrow as pa
 import pytest
 
 from decoy_engine.io import csv_text
 from decoy_engine.io.bounded_reader import PANDAS_DEFAULT_NA_VALUES, CsvMalformed
 
-from ._csv_text_support import batches, names, rows, table
+from ._csv_text_support import batches, names, opener, rows, spec, table
 
 
 def test_every_column_is_text_whatever_the_cells_hold() -> None:
@@ -112,3 +116,75 @@ def test_blank_lines_longer_than_a_block_are_not_a_record_limit() -> None:
     data = b"\n" * 500 + b"a,b\n1,2\n"
     assert names(data, block_bytes=64) == ["a", "b"]
     assert rows(data, block_bytes=64) == [("1", "2")]
+
+
+def test_projection_is_by_position() -> None:
+    data = b"a,b,c\n1,2,3\n"
+    assert names(data, columns=("c", "a")) == ["c", "a"]
+    assert rows(data, columns=("c", "a")) == [("3", "1")]
+    assert rows(b"a,a,b\n1,2,3\n", columns=("a.1", "b")) == [("2", "3")]
+    assert names(b"a,a,b\n1,2,3\n", columns=("a.1", "b")) == ["a.1", "b"]
+    blank = b",,\n1,2,3\n"
+    assert rows(blank, columns=("Unnamed: 2", "Unnamed: 0")) == [("3", "1")]
+    assert names(blank, columns=("Unnamed: 2", "Unnamed: 0")) == ["Unnamed: 2", "Unnamed: 0"]
+    headerless = b"1,2,3\n"
+    got = rows(headerless, column_names=("x", "y", "z"), columns=("z",))
+    assert got == [("3",)]
+
+
+def test_a_projection_without_rows_keeps_its_columns() -> None:
+    got = batches(b"a,b,c\n", columns=("c", "a"))
+    assert [b.num_rows for b in got] == [0]
+    assert got[0].schema.names == ["c", "a"]
+
+
+@pytest.mark.parametrize("columns", [("secret_name",), ("secret_name", "secret_name"), ()])
+def test_a_bad_projection_is_a_value_error_that_quotes_no_name(columns: tuple[str, ...]) -> None:
+    with pytest.raises(ValueError) as caught:
+        batches(b"a,b\n1,2\n", columns=columns)
+    assert "secret_name" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("a,,c", ["a", "Unnamed: 1", "c"]),
+        (",,", ["Unnamed: 0", "Unnamed: 1", "Unnamed: 2"]),
+        ("a,a,a", ["a", "a.1", "a.2"]),
+        ("a,b,a,b", ["a", "b", "a.1", "b.1"]),
+        ("a.1,a", ["a.1", "a"]),
+        ('NA,"x\ny",1', ["NA", "x\ny", "1"]),
+    ],
+)
+def test_header_names_follow_the_written_rule(header: str, expected: list[str]) -> None:
+    data = f"{header}\n".encode()
+    assert names(data) == expected
+    assert list(csv_text.read_csv_names(opener(data), spec(), table="t")) == expected
+
+
+@pytest.mark.parametrize("header", ["a,a,a.1", "a.1,a,a", "Unnamed: 1,,x,y", ",Unnamed: 0,x,y"])
+def test_a_made_name_that_collides_is_refused(header: str) -> None:
+    with pytest.raises(CsvMalformed) as caught:
+        batches(f"{header}\n1,2,3,4\n".encode())
+    assert caught.value.detail == {"table": "t", "cause": "header_collision"}
+
+
+def test_read_names_returns_given_names() -> None:
+    read = spec(column_names=("x", "y"))
+    assert list(csv_text.read_csv_names(opener(b""), read, table="t")) == ["x", "y"]
+
+
+def test_header_rule_agrees_with_pandas_where_it_answers() -> None:
+    pool = ["", "a", "a.1", "b", "Unnamed: 0", "Unnamed: 1", "a.2", "1", "x y", "a"]
+    rng = random.Random(20261224)
+    answered = 0
+    for _ in range(3000):
+        header = [rng.choice(pool) for _ in range(rng.randint(2, 6))]
+        data = (",".join(header) + "\n").encode()
+        try:
+            got = list(csv_text.read_csv_names(opener(data), spec(), table="t"))
+        except CsvMalformed:
+            continue
+        answered += 1
+        assert got == [str(c) for c in pd.read_csv(io.BytesIO(data), dtype=str).columns], header
+    assert answered > 1500

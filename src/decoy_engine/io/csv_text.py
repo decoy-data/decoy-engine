@@ -193,6 +193,41 @@ def _positions(width: int) -> list[str]:
     return [str(index) for index in range(width)]
 
 
+def _ruled_names(written: list[str], table: str) -> list[str]:
+    """Blank and repeated header cells renamed as pandas names them (`mangle_dupe_cols`): a blank
+    name at position i is `Unnamed: i`, the k-th repeat of a name is `name.k`. A made name equal to
+    another column's name is refused."""
+    given = set(written)
+    names: list[str] = []
+    seen: dict[str, int] = {}
+    renumbered: list[str] = []
+    for index, name in enumerate(written):
+        if not name:
+            name = f"Unnamed: {index}"
+            # pandas numbers the unnamed cells last, so a clash here has no one answer.
+            if name in given:
+                raise CsvMalformed(table=table, cause="header_collision")
+        repeats = seen.get(name, 0)
+        seen[name] = repeats + 1
+        if repeats:
+            name = f"{name}.{repeats}"
+            renumbered.append(name)
+        names.append(name)
+    if len(set(names)) != len(names) or any(name in given for name in renumbered):
+        raise CsvMalformed(table=table, cause="header_collision")
+    return names
+
+
+def _positions_of(names: list[str], columns: tuple[str, ...]) -> list[int]:
+    """Where the projected `columns` stand in `names`. The errors quote no name."""
+    if not columns or len(set(columns)) != len(columns):
+        raise ValueError("a projection names at least one column, each once")
+    index = {name: position for position, name in reversed(list(enumerate(names)))}
+    if any(column not in index for column in columns):
+        raise ValueError("a projected column is not in the file")
+    return [index[column] for column in columns]
+
+
 def _header_names(
     open_handle: Callable[[], FileHandle],
     read: CsvTextRead,
@@ -313,6 +348,22 @@ class _Batcher:
         return pa.RecordBatch.from_arrays(arrays, names=self._names)
 
 
+def read_csv_names(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    *,
+    table: str,
+    decoder_failure: Callable[[Exception], bool] | None = None,
+) -> tuple[str, ...]:
+    """Every column name of the file, in file order, after the name rule."""
+    if read.column_names is not None:
+        return read.column_names
+    written = _header_names(
+        open_handle, read, lambda display: _Parser(read, table, None, display), table
+    )
+    return tuple(_ruled_names(written, table))
+
+
 def read_csv_text(
     open_handle: Callable[[], FileHandle],
     read: CsvTextRead,
@@ -332,11 +383,15 @@ def read_csv_text(
     headerless = read.column_names is not None
     if read.column_names is None:
         written = _header_names(open_handle, read, parser_for, table)
+        names = _ruled_names(written, table)
     else:
-        written = list(read.column_names)
-    names = written
+        written = names = list(read.column_names)
     include = None
     out = names
+    if read.columns is not None:
+        picked = _positions_of(names, read.columns)
+        include = [str(index) for index in picked]
+        out = [names[index] for index in picked]
     columns = arrow_adapter.csv_text_columns(_positions(len(written)), read.null_values, include)
     batcher = _Batcher(batch_rows, out)
     with open_handle() as handle:
