@@ -99,6 +99,7 @@ def _measure(data: bytes) -> tuple[int, int, int]:
     return pool.max_memory(), python_peak, largest
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_the_memory_bound(shape: str) -> None:
     assert csv_framer.iter_csv_records  # imported before tracemalloc starts
@@ -109,6 +110,7 @@ def test_the_memory_bound(shape: str) -> None:
     assert python_peak <= factor * _B + 2 * 1024 * _KIB, python_peak / _B
 
 
+@pytest.mark.serial
 def test_the_memory_bound_of_a_refused_record() -> None:
     data = b"a,b\n" + b"1,2\n" * 1000 + b"x," + b"y" * int(3.2 * _B) + b"\n"
     tracemalloc.start()

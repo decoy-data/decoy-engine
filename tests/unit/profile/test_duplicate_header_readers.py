@@ -267,7 +267,7 @@ def test_r6_cloud_parquet_descriptor_is_refused_before_profiling(
     assert profiled == []
 
 
-# ------------------------------------------------------------------ R13, R14 streaming readers
+# ------------------------------------------------------------------ R13 to R15 streaming readers
 
 
 def test_r13_engine_streaming_readers_keep_the_duplicate(tmp_path: Path) -> None:
@@ -287,6 +287,17 @@ def test_r13_engine_streaming_readers_keep_the_duplicate(tmp_path: Path) -> None
     ]
 
 
+def test_r15_the_arrow_text_reader_renames_a_repeated_header() -> None:
+    from decoy_engine.fileaccess.adapters.memory import MemoryHandle
+    from decoy_engine.io import csv_text
+
+    read = csv_text.CsvTextRead(delimiter=",", column_names=None, null_values=())
+    batches = csv_text.read_csv_text(
+        lambda: MemoryHandle(DUP_CSV, "source.path"), read, table="t", batch_rows=1
+    )
+    assert [b.schema.names for b in batches] == [RENAMED, RENAMED]
+
+
 _PA_CSV = re.compile(
     r"^\s*(import pyarrow\.csv\b|from pyarrow import (.*\b)?csv\b|from pyarrow\.csv import )",
     re.MULTILINE,
@@ -294,10 +305,10 @@ _PA_CSV = re.compile(
 
 
 def test_r14_only_the_bounded_reader_imports_pyarrow_csv() -> None:
-    """Ratchet: a new `pyarrow.csv` importer preserves duplicates and must be added to the
-    reader table and to a covered path."""
+    """Ratchet: a new `pyarrow.csv` importer can preserve duplicates and must be added to the
+    reader table and to a covered path. The adapter parses for R15, which renames them."""
     src = Path(__file__).parents[3] / "src" / "decoy_engine"
     importers = {
         str(p.relative_to(src)) for p in src.rglob("*.py") if _PA_CSV.search(p.read_text("utf-8"))
     }
-    assert importers == {"io/bounded_reader.py"}
+    assert importers == {"io/bounded_reader.py", "fileaccess/adapters/arrow.py"}

@@ -619,6 +619,7 @@ Technical choices; each can be reversed in code review.
 23. `ValueError` also for `block_bytes` under 4, `batch_rows` under 1, an unknown codec name and an empty projection.
 24. A header pass that has seen only blank lines at its largest prefix keeps reading; blank lines longer than a block are not a record over the limit.
 25. The acceptance tests are four files, `tests/unit/io/test_csv_text.py` and `test_csv_text_{refusals,boundaries,codecs}.py`.
+26. Two more pins move: the `pyarrow.csv` importer set of `tests/unit/profile/test_duplicate_header_readers.py` gains `fileaccess/adapters/arrow.py`, with a cell that records the renaming (R15), and the AT11 tests carry the `serial` mark.
 
 ## 18. Open decisions
 
