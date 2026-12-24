@@ -71,6 +71,16 @@ def test_a_refused_text_mask_option_has_the_code_and_the_path(options: Any, path
 
 
 @pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
+def test_validate_refuses_a_bad_option_under_tables_given_as_a_tuple(strategy: str) -> None:
+    config = _config(strategy, {"ner": {}})
+    config["tables"] = tuple(config["tables"])
+    with pytest.raises(PlanCompileError) as info:
+        run_config_only_checks(config)
+    assert info.value.code == f"mask.{strategy}_option_invalid"
+    assert info.value.path == f"{BASE}.ner"
+
+
+@pytest.mark.parametrize("strategy", ["text_redact", "text_mask"])
 def test_validate_refuses_what_the_check_refuses(strategy: str) -> None:
     with pytest.raises(PlanCompileError) as info:
         run_config_only_checks(_config(strategy, {"ner": {}}))

@@ -404,7 +404,7 @@ class TestNestedKeysAreClosed:
             "namespace_beside_rules",
         ],
     )
-    def test_a_key_the_reader_drops_is_refused_at_the_mapping(
+    def test_a_key_outside_the_form_is_refused_at_the_mapping(
         self, provider_config: dict[str, Any], simple_profile: Profile
     ) -> None:
         for error in _refused(_config(provider_config), simple_profile):

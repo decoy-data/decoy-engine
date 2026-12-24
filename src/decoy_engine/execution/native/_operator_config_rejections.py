@@ -469,11 +469,10 @@ def text_mask_config_rejection(
     The native ARROW_PYTHON wrapper runs the FULL shipped handler per cell, including the faker,
     date_shift, fpe and sub-floor span branches, so the only config that declines is a TRUTHY
     `ner`: only the `ner` branch loads a spaCy model and supplies `extra_spans`, which the native
-    wrapper does not reproduce (C6b-ii territory). Unlike text_redact, a non-string token or a
-    malformed `detectors` does NOT decline here: text_mask normalizes a non-list `detectors` to
-    "all detectors" and `str()`-coerces the token, the same as the oracle, so admitting them keeps
-    byte parity. A key the strategy does not read, or an `ner` option the rule refuses, raises.
-    Both config dispatchers call this ONE predicate."""
+    wrapper does not reproduce (C6b-ii territory). The values of `token` and `detectors` are not
+    tested here: the handler reads a non-list `detectors` as "all detectors" and `str()`-coerces
+    the token, on the native wrapper as on the oracle. A key the strategy does not read, or an
+    `ner` option the rule refuses, raises. Both config dispatchers call this ONE predicate."""
     checked_text_mask_options(provider_config)
     if provider_config.get("ner"):
         return _reject(Decline.TEXT_MASK_NER_NOT_NATIVE, name)

@@ -120,7 +120,7 @@ class TextRedactHandler:
             strategy="text_redact",
         )
 
-        # SEQ seam, after the config early-returns above so those keep their handler behavior.
+        # SEQ seam, after the options are resolved and the NER model version is checked.
         # The RESOLVED detectors go through unchanged: None means all, and () would mean none.
         seq = getattr(ctx, "seq_native", None)
         if seq is not None:

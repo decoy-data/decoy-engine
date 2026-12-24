@@ -123,7 +123,7 @@ def resolve_column_ner(ner_value: object) -> tuple[str | None, list[str] | None]
     """
     if not ner_value:
         return None, None
-    if not isinstance(ner_value, dict):
+    if not isinstance(ner_value, Mapping):
         return resolve_ner_model(None), None
     model = resolve_ner_model(None if ner_value.get("model") is None else str(ner_value["model"]))
     raw_entities = ner_value.get("entities")

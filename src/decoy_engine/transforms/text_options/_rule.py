@@ -22,6 +22,7 @@ from typing import Any
 
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
 from decoy_engine.detection.ner import NER_ENTITY_MAP
+from decoy_engine.transforms.text_mask import DATE_BOUND_KEYS
 
 __all__ = [
     "NER_ENTITY_IDS",
@@ -42,8 +43,7 @@ TEXT_MASK_OPTION_KEYS: tuple[str, ...] = (
     "per_detector_strategy",
     "unmatched_span_policy",
     "sub_floor_span",
-    "min_days",
-    "max_days",
+    *DATE_BOUND_KEYS,
     "ner",
 )
 NER_KEYS: tuple[str, ...] = ("model", "entities")
