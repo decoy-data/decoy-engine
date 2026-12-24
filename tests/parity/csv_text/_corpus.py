@@ -132,6 +132,7 @@ CASES: list[Case] = [
     Case("row09 blank header name", b"a,,c\n1,2,3\n"),
     Case("row09 quoted blank header name", b'"",b\n1,2\n'),
     Case("row10 repeated header", b"a,a,a\n1,2,3\n"),
+    Case("row10 made unnamed collision", b"Unnamed: 1,\n1,2\n", _MALFORMED + "header_collision"),
     Case("row10 collision", b"a,a,a.1\n1,2,3\n", _MALFORMED + "header_collision"),
     Case("row11 quote delimiter", b'a"b\n1"2\n', "refused:delimiter", dialect=_tab('"')),
     Case("row11 non ascii delimiter", "a\xe9b\n1\xe92\n".encode(), "refused:delimiter", dialect=_tab("\xe9")),

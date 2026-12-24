@@ -89,6 +89,7 @@ _EXPLAINS = {
     "source_file.nul_byte": {"nul"},
     "csv_malformed:unterminated_quote": {"unterminated"},
     "csv_malformed:whitespace_line": {"ws_line"},
+    "csv_malformed:header_collision": {"colliding_header"},
     "csv_record_exceeds_max_row_bytes": {"long_record", "unterminated"},
 }
 

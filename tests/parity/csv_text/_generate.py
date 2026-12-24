@@ -89,6 +89,9 @@ def generate(rng: random.Random) -> Generated:
         names = [f"c{i}" for i in range(width)]
         if rng.random() < 0.2:
             names[0] = rng.choice(('"c\n0"', f"{_BOM}c0", '"c,0"', "7", ""))
+        if width > 1 and rng.random() < 0.03:  # a made name that is also a written one
+            names[:2] = ['"Unnamed: 1"', '""']
+            defects.add("colliding_header")
         records.insert(0, delimiter.join(names))
 
     injected = rng.choices((0, 1, 2), weights=(70, 25, 5))[0]
