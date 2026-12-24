@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import functools
 import itertools
-import struct
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 
@@ -21,6 +20,7 @@ import pyarrow as pa
 from decoy_engine.determinism import derive, derive_index
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
+from decoy_engine.generation.composite import frame_members
 from decoy_engine.generation.pool import (
     PoolBuilder,
     ValuePool,
@@ -37,7 +37,7 @@ from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._delivery import Spelling, text_spelling
 from tests.native._b8_support import Run
 
-CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 200))
+CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 201))
 JOB = (0x0123456789).to_bytes(8, "big")
 NS = "ns"
 TABLE = "t"
@@ -194,16 +194,19 @@ def stock_pool(provider: str, key: bytes, namespace: str) -> tuple[Any, ...]:
     return tuple(built.values.tolist())
 
 
-def tuple_frame(values: Sequence[Any]) -> bytes:
-    """One row's frame: a presence byte per member, then length and `faker_key_bytes` if present."""
-    parts: list[bytes] = []
-    for value in values:
-        if value is None:
-            parts.append(b"\x00")
-            continue
-        body = faker_key_bytes(value)
-        parts += [b"\x01", struct.pack(">I", len(body)), body]
-    return b"".join(parts)
+def frames_of(rows: Sequence[Sequence[Any]]) -> list[bytes | None]:
+    """The engine's own frame of each candidate row, in one batch: `None` for an all-null row,
+    which the engine does not draw for."""
+    width = len(rows[0]) if rows else 0
+    members = [pd.Series([row[i] for row in rows], dtype=object) for i in range(width)]
+    return frame_members(members)
+
+
+def row_frame(row: Sequence[Any]) -> bytes:
+    """The frame of one row that has at least one value (an all-null row has no frame)."""
+    (frame,) = frames_of([row])
+    assert frame is not None, "an all-null row has no frame and no draw"
+    return frame
 
 
 def latent_word(key: bytes, namespace: str, frame: bytes, part: int) -> int:
@@ -229,13 +232,18 @@ def member_oracle(
 
     The frame is `row`. The cell is `row[position]`, or `cell` for a member outside the group
     (its source is not part of the frame)."""
-    frame = tuple_frame(row)
+    (frame,) = frames_of([row])
+    if frame is None:
+        return None  # the engine makes no draw for an all-null row
     cell = row[position] if cell is _FROM_ROW else cell
     first = pool[latent_word(key, namespace, frame, part) % len(pool)]
     if cell is None or spelling(first) != spelling(cell):
         return first
     allowed = [v for v in pool if spelling(v) != spelling(cell)]
     return allowed[latent_word(key, namespace + OWN_SUFFIX, frame, part) % len(allowed)]
+
+
+_BATCH = 512  # candidate rows framed per `frame_members` call
 
 
 def self_picking_tuple(
@@ -248,14 +256,16 @@ def self_picking_tuple(
     """The first candidate tuple whose every targeted member draws its own value on the first pick.
 
     `targets` holds (position in the tuple, word of the first latent, the member's pool)."""
-    for row in candidates:
-        frame = tuple_frame(row)
-        if all(
-            spelling(pool[latent_word(key, namespace, frame, part) % len(pool)])
-            == spelling(row[pos])
-            for pos, part, pool in targets
-        ):
-            return tuple(row)
+    iter_candidates = iter(candidates)
+    batches = iter(lambda: list(itertools.islice(iter_candidates, _BATCH)), [])
+    for batch in batches:
+        for row, frame in zip(batch, frames_of(batch), strict=True):
+            if frame is not None and all(
+                spelling(pool[latent_word(key, namespace, frame, part) % len(pool)])
+                == spelling(row[pos])
+                for pos, part, pool in targets
+            ):
+                return tuple(row)
     raise AssertionError("no candidate tuple draws its own value on every targeted member")
 
 

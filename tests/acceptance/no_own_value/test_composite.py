@@ -27,9 +27,7 @@ from decoy_engine.contracts.value_keyed import (
     COMPOSITE_DOMAIN_POOL_DEFAULT,
     COMPOSITE_EMAIL_FORMAT_DEFAULT,
 )
-from decoy_engine.execution._chunked import check_chunked_compatibility
-from decoy_engine.execution._errors import ExecutionError
-from decoy_engine.execution._runner import WorkNode
+from decoy_engine.execution import ExecutionError, WorkNode, check_chunked_compatibility
 from decoy_engine.execution._strategies._composite import CompositeHandler
 from decoy_engine.generation.composite import (
     CompositeError,
@@ -41,7 +39,6 @@ from decoy_engine.generation.composite import (
     frame_members,
     load_locality_table,
 )
-from decoy_engine.generation.composite import _frames as frames_module
 from decoy_engine.generation.composite._locality import CandidateMemo, locality
 from decoy_engine.generation.pool import GenerationError, faker_key_bytes
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
@@ -49,6 +46,7 @@ from decoy_engine.plan import PlanCompileError
 from decoy_engine.providers_v2 import ProviderSpec, get_default_registry
 from decoy_engine.relationships import build_namespace_registry
 from tests._declared_schema import UNDECLARED_ON_PURPOSE_SETTINGS
+from tests._derive_spy import derive_calls
 from tests.acceptance.geo_keep._delivery import (
     TABLE,
     deliver,
@@ -65,9 +63,9 @@ from tests.acceptance.no_own_value._cases import (
     latent_word,
     member_oracle,
     own_cells,
+    row_frame,
     self_picking_tuple,
     stock_pool,
-    tuple_frame,
     varied_candidates,
 )
 from tests.acceptance.no_own_value._delivery import assert_delivered_clean, text_spelling
@@ -164,7 +162,7 @@ def test_at_c2_a_pinned_self_picking_member_is_never_delivered(cell: str) -> Non
         varied_candidates(order, column, pool, _filler),
         [(position, part, pool)],
     )
-    assert pool[latent_word(KEY, NS, tuple_frame(pinned), part) % len(pool)] == pinned[position]
+    assert pool[latent_word(KEY, NS, row_frame(pinned), part) % len(pool)] == pinned[position]
     delivered = run_generator(make(), order, [pinned] * 3)[column]
     assert own_cells(pd.Series([pinned[position]] * 3, dtype=object), pd.Series(delivered)) == 0
     expected = member_oracle(KEY, NS, pinned, position, part, pool)
@@ -234,7 +232,8 @@ BUNDLE_STATE_FIRST = [
 def test_at_c1_no_candidate_key_lets_a_custom_member_keep_its_value() -> None:
     """The small `address_state` slot (index 0) and the large first-name slot (index 1)."""
     states = stock_pool("address_state", KEY, NS + "#0")
-    data = [(s, f"x{i}") for i, s in enumerate(sorted(set(states)))] * 2
+    firsts = stock_pool("person_first_name", KEY, NS + "#1")
+    data = [(s, firsts[(37 * i) % len(firsts)]) for i, s in enumerate(sorted(set(states)))] * 2
     for key in CANDIDATE_KEYS[:200]:
         out = run_generator(
             composite_custom(coherent_namespace=NS, bundle=BUNDLE_STATE_FIRST),
@@ -338,7 +337,7 @@ def test_at_c3_email_is_built_from_the_delivered_names_and_allowed_picks_keep_th
     for i, row in enumerate(data):
         first = member_oracle(KEY, NS, row, 1, 0, first_pool)
         last = member_oracle(KEY, NS, row, 2, 1, last_pool)
-        frame = tuple_frame(row)
+        frame = row_frame(row)
         domains = COMPOSITE_DOMAIN_POOL_DEFAULT
         domain = domains[latent_word(KEY, NS, frame, 2) % len(domains)]
         assert (out["first_name"][i], out["last_name"][i]) == (first, last)
@@ -381,7 +380,7 @@ def test_at_c7_the_second_draw_follows_the_own_value_oracle_on_two_members_at_on
         for i, row in enumerate(data):
             assert out[column][i] == member_oracle(KEY, NS, row, s, s, pools[s])
     assert out["a"][0] != pinned[0] and out["b"][0] != pinned[1]
-    frame = tuple_frame(pinned)
+    frame = row_frame(pinned)
     allowed = [v for v in pools[0] if v != pinned[0]]
     assert out["a"][0] == allowed[latent_word(KEY, NS + OWN_SUFFIX, frame, 0) % len(allowed)]
 
@@ -391,19 +390,12 @@ def test_at_c4_each_framed_row_derives_once_and_each_redrawn_row_derives_once_fo
 ) -> None:
     _, data = _two_state_fixture()
     pools = [stock_pool("address_state", KEY, NS + f"#{s}") for s in (0, 1)]
-    calls: list[str] = []
-    real = frames_module.derive
-
-    def counting(seed: bytes, namespace: str, frame: bytes) -> bytes:
-        calls.append(namespace)
-        return real(seed, namespace, frame)
-
-    monkeypatch.setattr(frames_module, "derive", counting)
+    calls = derive_calls(monkeypatch)
     generator = composite_custom(coherent_namespace=NS, bundle=BUNDLE_TWO_STATES)
     run_generator(generator, ORDER_ABC, data)
     self_rows = sum(
         any(
-            pools[s][latent_word(KEY, NS, tuple_frame(row), s) % len(pools[s])] == row[s]
+            pools[s][latent_word(KEY, NS, row_frame(row), s) % len(pools[s])] == row[s]
             for s in (0, 1)
         )
         for row in data
@@ -486,16 +478,12 @@ def test_at_c4_masking_a_person_with_the_sex_field_is_refused_before_any_draw(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The sex pick would replace the keyed first name, so masking never takes optional fields."""
-    calls: list[str] = []
-    real = frames_module.derive
-
-    def counting(seed: bytes, namespace: str, frame: bytes) -> bytes:
-        calls.append(namespace)
-        return real(seed, namespace, frame)
-
-    monkeypatch.setattr(frames_module, "derive", counting)
-    generator = composite_person(coherent_namespace=NS, optional_fields=frozenset({"sex", "age"}))
+    calls = derive_calls(monkeypatch)
     row = ("1990-01-01", "e@x.test", "Ann", "Lee")
+    run_generator(composite_person(coherent_namespace=NS), PERSON_ORDER, [row])
+    assert calls, "the spy must see the derives of a run that is not refused"
+    calls.clear()
+    generator = composite_person(coherent_namespace=NS, optional_fields=frozenset({"sex", "age"}))
     with pytest.raises(CompositeError) as info:
         run_generator(generator, PERSON_ORDER, [row])
     assert info.value.code == reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED
@@ -572,7 +560,7 @@ def test_at_c6_a_grouped_address_keeps_its_locality_and_redraws_a_self_picked_st
     table = source_table([pinned[0]] * n, [pinned[1]] * n, [pinned[3]] * n, streets=[pinned[2]] * n)
     result = deliver(columns, table, tmp_path / "run", extras=VALIDATE)
     memo = CandidateMemo(locality(), keep=False).get(pinned[1], pinned[0], pinned[3])
-    frame = tuple_frame(pinned)
+    frame = row_frame(pinned)
     city, state, zip_ = load_locality_table()[
         int(memo.rows(latent_word(KEY, ns, frame, 1) % memo.size))
     ]
@@ -591,14 +579,7 @@ def test_at_c6_a_grouped_address_keeps_its_locality_and_redraws_a_self_picked_st
 def test_at_c8_the_generation_path_keeps_its_first_picks_and_makes_no_second_draw(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[str] = []
-    real = frames_module.derive
-
-    def counting(seed: bytes, namespace: str, frame: bytes) -> bytes:
-        calls.append(namespace)
-        return real(seed, namespace, frame)
-
-    monkeypatch.setattr(frames_module, "derive", counting)
+    calls = derive_calls(monkeypatch)
     source = pd.Series(["Texas", "Ohio", "Maine", "Utah", "Iowa", "Idaho"] * 20, dtype=object)
     generator = composite_custom(coherent_namespace=NS, bundle=BUNDLE_STATE_FIRST)
     out = generator.generate_bundle(_spec(), len(source), deterministic=True, source=source)
@@ -667,7 +648,7 @@ def test_at_c11_a_lone_name_email_head_redraws_an_off_group_last_name(tmp_path: 
     ns = group_namespace(columns, tmp_path, ("first_name",), **LONE_SETTINGS)
     lasts = stock_pool("person_last_name", KEY, ns)
     firsts = [f"Zq{i}" for i in range(60)]
-    own_last = [lasts[latent_word(KEY, ns, tuple_frame((f,)), 1) % len(lasts)] for f in firsts]
+    own_last = [lasts[latent_word(KEY, ns, row_frame((f,)), 1) % len(lasts)] for f in firsts]
     table = text_table(
         first_name=firsts, last_name=own_last, email=[f"old{i}@x.test" for i in range(60)]
     )
@@ -691,7 +672,7 @@ def test_at_c11_a_custom_slot_outside_the_group_redraws_its_own_source(tmp_path:
     a = [f"Ax{i}" for i in range(60)]
     b = [f"Bx{i}" for i in range(60)]
     c = [
-        pool_c[latent_word(KEY, ns, tuple_frame((x, y)), 2) % len(pool_c)]
+        pool_c[latent_word(KEY, ns, row_frame((x, y)), 2) % len(pool_c)]
         for x, y in zip(a, b, strict=True)
     ]
     result = deliver(columns, text_table(a=a, b=b, c=c), tmp_path / "run", extras=LONE_SETTINGS)
@@ -708,7 +689,7 @@ def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path)
     memo = CandidateMemo(locality(), keep=False)
     pinned_rows: list[tuple[str, str, str]] = []
     for city, state, zip_ in load_locality_table():
-        w = latent_word(KEY, ns, tuple_frame((city,)), 1)
+        w = latent_word(KEY, ns, row_frame((city,)), 1)
         full, part = memo.get(state, city, zip_), memo.get(None, city, None)
         # A row where the full source map and the city alone pick different localities.
         if int(full.rows(w % full.size)) != int(part.rows(w % part.size)):
@@ -717,8 +698,7 @@ def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path)
             break
     assert len(pinned_rows) == 40
     own_street = [
-        streets[latent_word(KEY, ns, tuple_frame((c,)), 0) % len(streets)]
-        for c, _, _ in pinned_rows
+        streets[latent_word(KEY, ns, row_frame((c,)), 0) % len(streets)] for c, _, _ in pinned_rows
     ]
     table = pa.table(
         {
@@ -732,7 +712,7 @@ def test_at_c11_a_lone_address_head_reads_every_off_group_source(tmp_path: Path)
     got = rows(deliver(columns, table, tmp_path / "run", extras=LONE_SETTINGS))
     for i, (city, state, zip_) in enumerate(pinned_rows):
         full = memo.get(state, city, zip_)
-        index = int(full.rows(latent_word(KEY, ns, tuple_frame((city,)), 1) % full.size))
+        index = int(full.rows(latent_word(KEY, ns, row_frame((city,)), 1) % full.size))
         want = load_locality_table()[index]
         assert (got[i]["city"], got[i]["state"], got[i]["zip"]) == tuple(want)
         assert got[i]["street_address"] != own_street[i]
