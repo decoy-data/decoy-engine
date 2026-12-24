@@ -495,3 +495,62 @@ def test_shaped_closes_the_inner_iterator_on_exhaustion_and_on_error() -> None:
     with pytest.raises(ValueError):
         list(_csv_reader._shaped(bad, ["zz"]))
     assert bad.closed == 1
+
+
+# QA-CONNECT-1: the NUL and lone-CR refusal holds with a header too
+
+_HEADER_MISFITS = {
+    "nul": (b"id,v\n1,a\n2,b\x00c\n", CODES.SOURCE_FILE_NUL_BYTE),
+    "lone_cr": (b"id,v\n1,a\n2,b\r3,c\n", CODES.SOURCE_FILE_LONE_CR),
+    "nul_in_header": (b"i\x00d,v\n1,a\n", CODES.SOURCE_FILE_NUL_BYTE),
+}
+
+
+@pytest.mark.parametrize("chunksize", [None, 2], ids=["whole", "chunked"])
+@pytest.mark.parametrize("kind", list(_HEADER_MISFITS))
+def test_header_refusals_are_coded_and_value_free(
+    tmp_path: Path, kind: str, chunksize: int | None
+) -> None:
+    raw, code = _HEADER_MISFITS[kind]
+    path = tmp_path / "events_secret_name.csv"
+    path.write_bytes(raw)
+    with pytest.raises(PipelineValidationError) as info:
+        _consume(read_csv_source(path, CsvDialect(), table="events", chunksize=chunksize))
+    err = info.value
+    assert err.code == code
+    assert str(err).startswith(f"{code}: source events ")
+    assert path.name not in str(err) and str(tmp_path) not in str(err)
+    assert err.__cause__ is None and err.__context__ is None
+
+
+def test_header_scan_reads_only_the_rows_nrows_consumes(tmp_path: Path) -> None:
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"id,v\n1,a\n2,b\n3,c\x00\n")
+    got = read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
+    assert len(got) == 2
+
+
+def test_header_only_and_clean_files_still_read(tmp_path: Path) -> None:
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"id,v\r\n1,a\r\n")
+    assert len(read_csv_source(path, CsvDialect(), table="t", dtype=str)) == 1
+    path.write_bytes(b"id,v\n")
+    assert list(read_csv_source(path, CsvDialect(), table="t", dtype=str).columns) == ["id", "v"]
+
+
+@pytest.mark.parametrize("pad", [0, 1, 2], ids=["cr_last", "lf_first", "cr_before_last"])
+def test_header_scan_handles_a_crlf_split_across_the_chunk_edge(tmp_path: Path, pad: int) -> None:
+    from decoy_engine.profile import _csv_reader
+
+    edge = _csv_reader._SCAN_CHUNK
+    head = b"id,v\n"
+    # Put the CR of one CRLF on the last byte of the first chunk, its LF on the first of the next.
+    filler = b"x" * (edge - len(head) - 1 - pad)
+    clean = head + filler + b"\r\n1,a\r\n"
+    path = tmp_path / "x.csv"
+    path.write_bytes(clean)
+    read_csv_source(path, CsvDialect(), table="t", dtype=str)
+    path.write_bytes(head + filler + b"\r" + b"1,a\n")
+    with pytest.raises(PipelineValidationError) as info:
+        read_csv_source(path, CsvDialect(), table="t", dtype=str)
+    assert info.value.code == CODES.SOURCE_FILE_LONE_CR

@@ -244,6 +244,77 @@ def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str,
     return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
 
 
+_SCAN_CHUNK = 1 << 20
+_NUL_DETAIL = "contains a NUL byte, which is not valid in a text delimited file"
+_LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line endings are supported)"
+
+
+def _scan_header_bytes(
+    open_handle: OpenHandle,
+    *,
+    table: str,
+    nrows: int | None,
+    compression: str | None = "infer",
+) -> None:
+    """Refuse a NUL byte or a lone CR in a file that has a header, at bytes speed.
+
+    The headerless scan tokenizes every record to count fields. With a header pandas owns the
+    width rules, so only the two byte-level refusals are needed and a chunked byte search does
+    them without the Python-level csv parser. Like the headerless scan it works on lines, so a
+    lone CR inside a quoted field is refused in both branches. A bounded read (`nrows`) stops
+    after the header line and `nrows` more lines, so a sample does not walk a huge file.
+    """
+    lines_left = None if nrows is None else nrows + 1
+    carry = b""
+    with (
+        open_handle() as handle,
+        handle.open_binary() as raw,
+        decompressed(raw, compression) as plain,
+    ):
+        while True:
+            chunk = plain.read(_SCAN_CHUNK)
+            if not chunk:
+                break
+            data = carry + chunk
+            # A trailing CR may be the first half of a CRLF split across chunks.
+            carry = data[-1:] if data.endswith(b"\r") else b""
+            body = data[: len(data) - len(carry)]
+            if lines_left is not None:
+                cut = _nth_newline_end(body, lines_left)
+                if cut is not None:
+                    body = body[:cut]
+            if b"\x00" in body:
+                raise source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL)
+            if _has_lone_cr(body):
+                raise source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL)
+            if lines_left is not None:
+                lines_left -= body.count(b"\n")
+                if lines_left <= 0:
+                    return
+    if carry:
+        raise source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL)
+
+
+def _nth_newline_end(body: bytes, n: int) -> int | None:
+    """The offset just past the `n`th LF in `body`, or None when it holds fewer."""
+    pos = -1
+    for _ in range(n):
+        pos = body.find(b"\n", pos + 1)
+        if pos < 0:
+            return None
+    return pos + 1
+
+
+def _has_lone_cr(body: bytes) -> bool:
+    """True when a CR in `body` is not directly followed by LF (a CR ending `body` counts)."""
+    pos = body.find(b"\r")
+    while pos >= 0:
+        if body[pos + 1 : pos + 2] != b"\n":
+            return True
+        pos = body.find(b"\r", pos + 2)
+    return False
+
+
 def _scan_record_widths(
     open_handle: OpenHandle,
     dialect: CsvDialect,
@@ -268,16 +339,8 @@ def _scan_record_widths(
         reader = _record_reader(
             text,
             dialect.delimiter,
-            on_nul=lambda: source_refusal(
-                CODES.SOURCE_FILE_NUL_BYTE,
-                table,
-                "contains a NUL byte, which is not valid in a text delimited file",
-            ),
-            on_lone_cr=lambda: source_refusal(
-                CODES.SOURCE_FILE_LONE_CR,
-                table,
-                "contains a lone carriage return (only LF and CRLF line endings are supported)",
-            ),
+            on_nul=lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
+            on_lone_cr=lambda: source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL),
         )
         for record in reader:
             if _is_blank_record(record):
@@ -438,6 +501,8 @@ def _read_rows(
     if columns is not None:
         use, kept = _projection(dialect, columns)
     if dialect.has_header:
+        if nrows != 0:
+            _scan_header_bytes(open_handle, table=table, nrows=nrows, compression=compression)
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())
