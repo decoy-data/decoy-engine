@@ -54,19 +54,19 @@ def test_a_quoted_cell_across_two_boundaries(offset: int) -> None:
 _B = 64 * _KIB
 
 
-def _table_of(columns: int, cell: bytes, blocks: int = 200) -> bytes:
+def _table_of(columns: int, cell: bytes, blocks: int = 200, block: int = _B) -> bytes:
     header = b",".join(b"c%d" % i for i in range(columns))
     row = b",".join([cell] * columns)
-    return header + b"\n" + (row + b"\n") * (blocks * _B // (len(row) + 1) + 1)
+    return header + b"\n" + (row + b"\n") * (blocks * block // (len(row) + 1) + 1)
 
 
 def _records_of(size: int, count: int) -> bytes:
     return b"a,b\n" + (b"x," + b"y" * (size - 3) + b"\n") * count
 
 
-def _short_then_long() -> bytes:
+def _short_then_long(block: int = _B) -> bytes:
     short = b"a,b\n" + b"1,2\n" * 100_000
-    return short + b"x," + b"y" * int(1.9 * _B) + b"\n" + b"1,2\n" * 10
+    return short + b"x," + b"y" * int(1.9 * block) + b"\n" + b"1,2\n" * 10
 
 
 _SHAPES: dict[str, tuple[Any, int, int]] = {
@@ -81,15 +81,15 @@ _SHAPES: dict[str, tuple[Any, int, int]] = {
 }
 
 
-def _measure(data: bytes) -> tuple[int, int, int]:
+def _measure(data: bytes, block: int = _B, batch_rows: int = 256) -> tuple[int, int, int]:
     """(Arrow peak of the pool, Python peak, largest batch) of one read, batches dropped."""
     pool = pa.proxy_memory_pool(pa.default_memory_pool())
-    read = spec(block_bytes=_B)
+    read = spec(block_bytes=block)
     largest = 0
     tracemalloc.start()
     try:
         for batch in csv_text.read_csv_text(
-            opener(data), read, table="t", batch_rows=256, memory_pool=pool
+            opener(data), read, table="t", batch_rows=batch_rows, memory_pool=pool
         ):
             largest = max(largest, batch.get_total_buffer_size())
             del batch
@@ -108,6 +108,29 @@ def test_the_memory_bound(shape: str) -> None:
     arrow_peak, python_peak, largest = _measure(data)
     assert arrow_peak <= 16 * _B + 4096 * columns + 2 * largest, (arrow_peak, largest)
     assert python_peak <= factor * _B + 2 * 1024 * _KIB, python_peak / _B
+
+
+_MIB = 1024 * _KIB
+# At 64 KiB the fixed 2 MiB of the Python bound is 32 blocks, too loose to see a few held blocks.
+# (bytes, batch_rows, Python blocks allowed, Arrow ceiling in blocks or None for the stated bound)
+_AT_ONE_MIB: dict[str, tuple[Any, int, int, int | None]] = {
+    "empty cells": (lambda: _table_of(8, b"", 40, _MIB), 256, 6, None),
+    "records of 0.99 B": (lambda: _records_of(int(0.99 * _MIB), 40), 1, 6, 6),
+    "records of 1.99 B": (lambda: _records_of(int(1.99 * _MIB), 20), 1, 10, 10),
+    "short rows then 1.9 B": (lambda: _short_then_long(_MIB), 1, 10, None),
+}
+
+
+@pytest.mark.serial
+@pytest.mark.parametrize("shape", sorted(_AT_ONE_MIB))
+def test_the_memory_bound_at_one_mib(shape: str) -> None:
+    build, batch_rows, factor, ceiling = _AT_ONE_MIB[shape]
+    arrow_peak, python_peak, largest = _measure(build(), _MIB, batch_rows)
+    assert python_peak <= factor * _MIB + 2 * _MIB, python_peak / _MIB
+    assert arrow_peak <= 16 * _MIB + 4096 * 8 + 2 * largest, (arrow_peak, largest)
+    # Under the stated bound on purpose: a long record needs a few blocks, so held ones show.
+    if ceiling is not None:
+        assert arrow_peak <= ceiling * _MIB, arrow_peak / _MIB
 
 
 @pytest.mark.serial
