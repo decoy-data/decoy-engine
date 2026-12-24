@@ -153,6 +153,16 @@ export holding the six rollout switches (`chunked_dispatcher_enabled`, `multi_ta
 names. `None` leaves every run unchanged. Passing `tuning` together with one of those keywords set away from its default
 raises `TypeError`. The six keywords stay for now; their removal is a separate pre-GA change.
 
+**Pre-GA removal with PRE-FREEZE E2c (2026-12-23).** `run_pipeline` and `explain_pipeline` lose the six keywords
+`chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`, `unified_slice_enabled`, `use_byte_estimate_routing`,
+`use_probe_routing` and `resident_fallback`, so `run_pipeline` has 39 frozen parameters (the 45 above minus six). `explain_pipeline` (experimental tier,
+`contracts/stability.py`) mirrors the `run_pipeline` signature and loses the same six.
+`tuning=RunTuning(...)` is the only way to set them; the fields are `chunked_dispatcher`, `multi_table_dispatch`,
+`unified_slice`, `byte_estimate_routing`, `probe_routing` and `resident_fallback`. An old keyword raises `TypeError`
+(unexpected keyword argument). `run_pipeline_isolated` binds its forwarded keywords against the `run_pipeline`
+signature before any staging or spawn, so it raises the same `TypeError` and starts no worker. A
+`RunTuning` crossing its JSON boundary still goes through `RunTuning.from_json`. Removed pre-GA with no shim.
+
 **Pre-GA additive type with ROUTE-LABEL-TRUTH 1b-ii-b (2026-12-01).** `decoy_engine.execution.pipeline.RouteDecline`
 is a new frozen dataclass: `table`, `column`, `strategy`, `code` and `summary`, with `column` and `strategy` `None` for a
 table-wide cause. `RouteSummary` gains `declines: tuple[RouteDecline, ...]` and `executed_backends: tuple[str, ...]`,

@@ -135,17 +135,12 @@ def run_pipeline(
     chunk_size_rows: int = _pipeline_finalize.CHUNK_SIZE_ROWS_DEFAULT,
     auto_chunk_threshold_rows: int = _pipeline_finalize.AUTO_CHUNK_THRESHOLD_DEFAULT,
     native_threads: int | None = None,
-    chunked_dispatcher_enabled: bool = True,
-    multi_table_dispatch_enabled: bool = True,
     out_of_core_threshold_rows: int = _OUT_OF_CORE_THRESHOLD_DEFAULT,
     full_frame_reject_rows: int = _FULL_FRAME_REJECT_DEFAULT,
     out_of_core_budget_bytes: int | None = None,
     out_of_core_threads: int | None = None,
-    use_byte_estimate_routing: bool = True,
-    use_probe_routing: bool = True,
     key_provider: KeyProvider | None = None,
     out_of_core_reorder_threshold_rows: int | None = None,
-    unified_slice_enabled: bool = True,
     progress: ProgressSink | None = None,
     quarantine_runtime: Any = None,
     _provider_snapshot: Mapping[str, Callable[[Faker], Any]] | None = None,
@@ -153,7 +148,6 @@ def run_pipeline(
     quarantine_path: str | None = None,
     base_dir: str | Path | None = None,
     subset_request: SubsetRequest | Literal["config", "skip"] = "config",
-    resident_fallback: bool = False,
     stream_tables: frozenset[str] | None = None,
     tuning: RunTuning | None = None,
 ) -> ExecutionResult:
@@ -210,13 +204,12 @@ def run_pipeline(
 
     Execution routing (`execution_mode`, `sink`, `source_loader`, `auto_chunk`,
     `chunk_size_rows`, `auto_chunk_threshold_rows`, `native_threads`,
-    `chunked_dispatcher_enabled`, `multi_table_dispatch_enabled`, `out_of_core_threshold_rows`,
-    `full_frame_reject_rows`, `out_of_core_budget_bytes`, `explain_plan`) is
+    `out_of_core_threshold_rows`, `full_frame_reject_rows`, `out_of_core_budget_bytes`, `explain_plan`) is
     documented in full on `_pipeline_routing` (the decisions, in a fixed order:
     relationship routing with SC2's fail-closed reject-before-read, then
     auto-chunk routing) and `_pipeline_auto_chunk` (the chunked lane: `native_threads`
-    is its kernel thread budget, `chunked_dispatcher_enabled=False` its kill switch;
-    `multi_table_dispatch_enabled=False` keeps multi-table jobs whole; with a `sink` the lane
+    is its kernel thread budget, `tuning=RunTuning(chunked_dispatcher=False)` its kill switch;
+    `multi_table_dispatch=False` keeps multi-table jobs whole; with a `sink` the lane
     and a fully dispatched split stream into it, see `_chunked_output_sink`). They are runtime kwargs, never `config` fields: resource policies
     stay out of the profile-hashed, frozen-surface data contract. Masked values are route-neutral; on the
     auto-chunk route schema, types, nullability and metadata follow guarantee 3
@@ -227,7 +220,7 @@ def run_pipeline(
     (`execution.pipeline._stream`).
 
     Sprint B2 (docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §3.3/§11/§13):
-    `use_probe_routing` (TB-5 default `True`; no effect without `use_byte_estimate_routing=True`,
+    `probe_routing` (TB-5 default `True`; no effect without `byte_estimate_routing=True`,
     also default `True`; force either `False` to roll back) is the two-point micro-probe's fast-path
     RECOVERY for a job the static estimate over-downgrades. See `decide_execution_route` and
     `_pipeline_routing_signals.resolve_probe_recovery`.
@@ -268,7 +261,7 @@ def run_pipeline(
     refusal. An undeclared job has no such key, and a forced `execution_mode` still refuses
     instead of falling back.
 
-    `unified_slice_enabled` (default True since 2026-09-20; admission is the safety
+    `unified_slice` (default True since 2026-09-20; admission is the safety
     gate, pass False for legacy): see `_unified_slice.maybe_run_unified_slice`.
 
     `_provider_snapshot` (5a-faker) is a private, test/harness-only hook: an already-captured
@@ -276,8 +269,10 @@ def run_pipeline(
     forwarded straight to the `generate_tables` call below, so the shadow-parity harness can pin
     this oracle call to the SAME registry snapshot as its own coordinator-side call. `None` (every
     real caller) resolves against the live registry.
-    `resident_fallback`: a plain `auto` run reads whole each lazy source it cannot keep lazy.
-    `tuning` (experimental): the six switches as one `RunTuning`; also setting one away from its default is a `TypeError`.
+    `tuning` (experimental): the six rollout switches (`chunked_dispatcher`, `multi_table_dispatch`,
+    `unified_slice`, `byte_estimate_routing`, `probe_routing`, `resident_fallback`) as one `RunTuning`;
+    `resident_fallback` makes a plain `auto` run read whole each lazy source it cannot keep lazy.
+    They are not keywords of their own; an old keyword name is a `TypeError`.
     `stream_tables` (only with `execution_mode="stream"`): a frozenset of mask table names. Admission
     still reads the whole config; only the named tables are read, masked and handed to the sink, and
     `sources` holds just those tables. The out-of-core route masks every table, so a narrowed run

@@ -272,6 +272,19 @@ class TestNormalJobCompletes:
         assert result.peak_rss_mb is not None
         assert 0 < result.peak_rss_mb < 3000
 
+    @pytest.mark.serial
+    def test_an_explicit_none_sink_completes(self, tmp_path):
+        """`sink=None` is a legal value (the default); the worker supplies its own sink once."""
+        cfg = _mask_config(tmp_path, n_cols=2)
+        sources = _mask_sources(tmp_path, n_rows=50, n_cols=2)
+
+        result = run_pipeline_isolated(cfg, sources, engine_version=_ENGINE_VERSION, sink=None)
+
+        assert result.outcome == "completed"
+        assert result.error is None
+        assert result.outputs is not None
+        assert result.outputs["customers"].num_rows == 50
+
     def test_disallowed_kwargs_reject_before_spawning_a_subprocess(self, tmp_path):
         """sink/source_loader/vault_writer/registry/derive_key cannot cross
         the process boundary (they are callables/objects, not JSON). This

@@ -113,7 +113,7 @@ does not attempt.
 - **Off-arm lane identity is worker-self-reported, not observed (MEDIUM-2).** The
   harness trusts the worker's `execution_mode` / `unified_slice_activated` fields
   to prove the off arm ran the legacy route. If the unified lane ever executed
-  under `unified_slice_enabled=False`, the off arm would still self-report
+  under `RunTuning(unified_slice=False)`, the off arm would still self-report
   `legacy_full_frame` / `False` and both arms could benchmark the same lane. The
   worker is frozen (out of scope for this harness) and flag-off inertness is
   proven separately by `tests/physical/test_unified_slice_inertness.py`, so this
