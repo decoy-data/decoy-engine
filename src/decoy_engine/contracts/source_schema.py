@@ -107,8 +107,7 @@ def typed_source_table(data: pa.Table, resolved: pa.Schema) -> pa.Table:
     ):
         raise ValueError("the resolved schema does not describe this table")
     if not data.num_columns:  # only batches keep the row count of a table with no columns
-        batches = [batch.replace_schema_metadata(resolved.metadata) for batch in data.to_batches()]
-        return pa.Table.from_batches(batches, schema=resolved)
+        return pa.Table.from_batches(data.to_batches(), schema=resolved)
     columns = [
         column.cast(target.type) if pa.types.is_null(column.type) else column
         for column, target in zip(data.columns, resolved, strict=True)
