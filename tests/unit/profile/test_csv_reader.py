@@ -7,6 +7,7 @@ arguments, never the shared core, so a wrong core cannot vouch for itself.
 from __future__ import annotations
 
 import inspect
+import io
 import json
 import os
 from collections.abc import Iterator
@@ -523,11 +524,40 @@ def test_header_refusals_are_coded_and_value_free(
     assert err.__cause__ is None and err.__context__ is None
 
 
-def test_header_scan_reads_only_the_rows_nrows_consumes(tmp_path: Path) -> None:
+_FAR = b"z\n" * (3 << 20)  # over 4 MiB of short rows, past any read-ahead pandas does
+
+
+def _head_read(tmp_path: Path, raw: bytes, **kwargs: Any) -> Any:
     path = tmp_path / "x.csv"
-    path.write_bytes(b"id,v\n1,a\n2,b\n3,c\x00\n")
-    got = read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
-    assert len(got) == 2
+    path.write_bytes(raw)
+    return read_csv_source(path, CsvDialect(), table="t", dtype=str, **kwargs)
+
+
+def test_nrows_zero_refuses_a_nul_in_the_header(tmp_path: Path) -> None:
+    with pytest.raises(PipelineValidationError) as info:
+        _head_read(tmp_path, b"id\x00suffix\n1\n", nrows=0)
+    assert info.value.code == CODES.SOURCE_FILE_NUL_BYTE
+
+
+def test_nrows_zero_does_not_walk_a_nul_far_after_the_header(tmp_path: Path) -> None:
+    got = _head_read(tmp_path, b"id\n" + _FAR + b"\nx\x00y\n", nrows=0)
+    assert list(got.columns) == ["id"]
+
+
+def test_a_quoted_empty_row_is_a_row_and_a_far_nul_is_not_read(tmp_path: Path) -> None:
+    got = _head_read(tmp_path, b'id\n""\n' + _FAR + b"\nlater\x00tail\n", nrows=1)
+    assert len(got) == 1
+
+
+def test_a_nul_in_the_first_data_row_refuses_at_nrows_one(tmp_path: Path) -> None:
+    with pytest.raises(PipelineValidationError) as info:
+        _head_read(tmp_path, b"id\nab\x00c\n" + _FAR + b"\n", nrows=1)
+    assert info.value.code == CODES.SOURCE_FILE_NUL_BYTE
+
+
+def test_a_clean_file_larger_than_one_read_is_read_whole(tmp_path: Path) -> None:
+    body = b"1,a\r\n" * 200_000
+    assert len(_head_read(tmp_path, b"id,v\r\n" + body)) == 200_000
 
 
 def test_header_only_and_clean_files_still_read(tmp_path: Path) -> None:
@@ -538,22 +568,79 @@ def test_header_only_and_clean_files_still_read(tmp_path: Path) -> None:
     assert list(read_csv_source(path, CsvDialect(), table="t", dtype=str).columns) == ["id", "v"]
 
 
-@pytest.mark.parametrize("pad", [0, 1, 2], ids=["cr_last", "lf_first", "cr_before_last"])
-def test_header_scan_handles_a_crlf_split_across_the_chunk_edge(tmp_path: Path, pad: int) -> None:
-    from decoy_engine.profile import _csv_reader
+def test_the_guard_carries_a_cr_across_a_read_boundary() -> None:
+    from decoy_engine.profile._csv_guard import GuardedBytes
 
-    edge = _csv_reader._SCAN_CHUNK
-    head = b"id,v\n"
-    # Put the CR of one CRLF on the last byte of the first chunk, its LF on the first of the next.
-    filler = b"x" * (edge - len(head) - 1 - pad)
-    clean = head + filler + b"\r\n1,a\r\n"
+    def refuse(code: str) -> Any:
+        return lambda: PipelineValidationError(code, code=code)
+
+    def drain(pieces: list[bytes]) -> bytes:
+        it = iter(pieces)
+
+        class Src(io.RawIOBase):
+            def readable(self) -> bool:
+                return True
+
+            def read(self, size: int = -1) -> bytes:
+                return next(it, b"")
+
+        guard = GuardedBytes(
+            lambda: Src(),  # type: ignore[arg-type,return-value]
+            refuse(CODES.SOURCE_FILE_NUL_BYTE),
+            refuse(CODES.SOURCE_FILE_LONE_CR),
+        )
+        return guard.read()
+
+    assert drain([b"a\r", b"\nb\r\n"]) == b"a\r\nb\r\n"
+    for bad, code in (
+        ([b"a\r", b"b"], CODES.SOURCE_FILE_LONE_CR),
+        ([b"a\r"], CODES.SOURCE_FILE_LONE_CR),
+        ([b"a\r\r", b"\n"], CODES.SOURCE_FILE_LONE_CR),
+        ([b"ab", b"\x00"], CODES.SOURCE_FILE_NUL_BYTE),
+    ):
+        with pytest.raises(PipelineValidationError) as info:
+            drain(bad)
+        assert info.value.code == code
+
+
+_PARITY = {
+    "crlf_then_clean": (b"a,b\r\n1,2\r\n", None),
+    "lone_cr_at_eof": (b"a,b\r\n1,2\r", CODES.SOURCE_FILE_LONE_CR),
+    "cr_in_quotes": (b'a,b\n1,"x\ry"\n', CODES.SOURCE_FILE_LONE_CR),
+    "nul": (b"a,b\n1,2\x00\n", CODES.SOURCE_FILE_NUL_BYTE),
+    "invalid_utf8_then_nul": (b"a,b\n\xff,2\x00\n", CODES.SOURCE_FILE_NUL_BYTE),
+}
+
+
+@pytest.mark.parametrize("kind", list(_PARITY))
+def test_headed_and_headerless_branches_refuse_the_same_code(tmp_path: Path, kind: str) -> None:
+    raw, code = _PARITY[kind]
     path = tmp_path / "x.csv"
-    path.write_bytes(clean)
-    read_csv_source(path, CsvDialect(), table="t", dtype=str)
-    path.write_bytes(head + filler + b"\r" + b"1,a\n")
+    path.write_bytes(raw)
+    headless = CsvDialect(has_header=False, column_names=("a", "b"))
+    outcomes = []
+    for dialect, data in (
+        (CsvDialect(), raw),
+        (headless, raw.split(b"\n", 1)[1] if kind != "crlf_then_clean" else b"1,2\r\n"),
+    ):
+        path.write_bytes(data)
+        try:
+            read_csv_source(path, dialect, table="t", dtype=str)
+            outcomes.append(None)
+        except PipelineValidationError as exc:
+            outcomes.append(exc.code)
+    assert outcomes == [code, code]
+
+
+@pytest.mark.parametrize("chunksize", [None, 2], ids=["whole", "chunked"])
+def test_a_gzip_file_with_a_nul_is_refused(tmp_path: Path, chunksize: int | None) -> None:
+    import gzip
+
+    path = tmp_path / "x.csv.gz"
+    path.write_bytes(gzip.compress(b"id,v\n1,a\n2,b\x00c\n"))
     with pytest.raises(PipelineValidationError) as info:
-        read_csv_source(path, CsvDialect(), table="t", dtype=str)
-    assert info.value.code == CODES.SOURCE_FILE_LONE_CR
+        _consume(read_csv_source(path, CsvDialect(), table="t", chunksize=chunksize))
+    assert info.value.code == CODES.SOURCE_FILE_NUL_BYTE
 
 
 _BOUNDED_PAST_LINES = {
@@ -571,7 +658,9 @@ _BOUNDED_PAST_LINES = {
 
 
 @pytest.mark.parametrize("kind", list(_BOUNDED_PAST_LINES))
-def test_bounded_header_scan_counts_records_not_lines(tmp_path: Path, kind: str) -> None:
+def test_bounded_header_read_refuses_a_bad_byte_in_the_rows_it_pulls(
+    tmp_path: Path, kind: str
+) -> None:
     raw, code = _BOUNDED_PAST_LINES[kind]
     path = tmp_path / "x.csv"
     path.write_bytes(raw)

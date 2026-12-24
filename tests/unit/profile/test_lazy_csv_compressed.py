@@ -303,8 +303,6 @@ def test_a_zstd_backend_error_is_the_coded_refusal_without_the_backend(
 
     stand_in.ZstdError = ZstdError  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "zstandard", stand_in)
-    # The stand-in has no decompressor, so the byte pre-scan is out of scope for this mapping test.
-    monkeypatch.setattr(csv_reader, "_scan_header_bytes", lambda *_a, **_k: None)
 
     def _raise(*_a: Any, **_k: Any) -> Any:
         raise ZstdError("frame header b'LEAKCELL,secret@x.com'")
@@ -328,7 +326,6 @@ def test_a_rooted_zstd_error_after_a_valid_batch_is_the_coded_refusal_without_th
 
     stand_in.ZstdError = ZstdError  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "zstandard", stand_in)
-    monkeypatch.setattr(csv_reader, "_scan_header_bytes", lambda *_a, **_k: None)
 
     def _chunks() -> Iterator[pd.DataFrame]:
         yield pd.DataFrame({"a": ["1"] * 7, "b": ["x"] * 7})
