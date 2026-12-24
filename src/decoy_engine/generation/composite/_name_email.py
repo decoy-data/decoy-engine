@@ -38,14 +38,17 @@ from decoy_engine.contracts.value_keyed import (
 )
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
-    derive,
     resolve_generation_seed,
     seed_bytes_to_int,
 )
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import member_inputs_complete, row_frames
+from decoy_engine.generation.composite._frames import (
+    RowLatents,
+    member_inputs_complete,
+    member_slots,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -157,35 +160,32 @@ class CompositeNameEmail:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self, spec: ProviderSpec, latents: RowLatents
     ) -> dict[str, pd.Series]:
-        assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
+        """First and last name through `member_slots`; the email is built from the delivered names."""
         first_arr, last_arr = self._name_pools(spec)
         domains = self._resolve_domains(spec)
         fmt = str(spec.extra.get("email_format", _DEFAULT_EMAIL_FORMAT))
-        fp_size, lp_size, dp_size = len(first_arr), len(last_arr), len(domains)
-        for pool_len in (fp_size, lp_size, dp_size):
+        for pool_len in (len(first_arr), len(last_arr), len(domains)):
             self._check_pool_size(pool_len)
 
+        first_slots = member_slots(latents, 0, first_arr, "first_name")
+        last_slots = member_slots(latents, 1, last_arr, "last_name")
+        domain_slots = latents.pick(2, len(domains))
         first_vals: list[Any] = []
         last_vals: list[Any] = []
         email_vals: list[Any] = []
-        for frame in frames:
-            if frame is None:
+        for i, present in enumerate(latents.present):
+            if not present:
                 first_vals.append(pd.NA)
                 last_vals.append(pd.NA)
                 email_vals.append(pd.NA)
                 continue
-            latent = derive(spec.seed, self.coherent_namespace, frame)
-            first_idx = int.from_bytes(latent[0:8], "big") % fp_size
-            last_idx = int.from_bytes(latent[8:16], "big") % lp_size
-            domain_idx = int.from_bytes(latent[16:24], "big") % dp_size
-            first = first_arr[first_idx]
-            last = last_arr[last_idx]
-            domain = domains[domain_idx]
+            first = first_arr[first_slots[i]]
+            last = last_arr[last_slots[i]]
             first_vals.append(first)
             last_vals.append(last)
-            email_vals.append(self._email(first, last, domain, fmt))
+            email_vals.append(self._email(first, last, domains[domain_slots[i]], fmt))
         return {
             "first_name": pd.Series(first_vals),
             "last_name": pd.Series(last_vals),
@@ -219,7 +219,14 @@ class CompositeNameEmail:
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_frames(source, frames))
+            latents = RowLatents.build(
+                spec,
+                self.coherent_namespace,
+                source=source,
+                frames=frames,
+                member_sources=member_sources,
+            )
+            return self._generate_deterministic(spec, latents)
         # Non-deterministic: draw coherent bundles from the pool.
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler
