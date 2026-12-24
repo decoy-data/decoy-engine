@@ -18,6 +18,7 @@ own only when the piece did not end inside a quoted field, so the library's toke
 from __future__ import annotations
 
 import codecs
+import io
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from decoy_engine.fileaccess import FileHandle
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.fileaccess.adapters import serial as serial_adapter
 from decoy_engine.fileaccess.adapters.memory import MemoryHandle
+from decoy_engine.io import csv_framer
 from decoy_engine.io.bounded_reader import CsvMalformed, CsvRecordExceedsMaxRowBytes
 from decoy_engine.io.source_refusals import source_refusal
 
@@ -92,7 +94,17 @@ class _Scan:
             self._blank = _BlankLines(blank_delimiter)
 
     def read(self, size: int) -> bytes:
-        """`size` bytes, or what is left of the file, checked."""
+        """`size` bytes, or what is left of the file, checked. A file BOM is not counted."""
+        data = self._fill(size)
+        if self._first:
+            self._first = False
+            if data.startswith(_BOM):
+                data = data[len(_BOM) :] + self._fill(len(_BOM))
+        self._decoder.decode(data, self.eof)  # raises UnicodeDecodeError, a decoder failure
+        self._check(data)
+        return data
+
+    def _fill(self, size: int) -> bytes:
         parts: list[bytes] = []
         missing = size
         while missing:
@@ -102,13 +114,7 @@ class _Scan:
                 break
             parts.append(piece)
             missing -= len(piece)
-        data = parts[0] if len(parts) == 1 else b"".join(parts)
-        if self._first:
-            self._first = False
-            data = data.removeprefix(_BOM)
-        self._decoder.decode(data, self.eof)  # raises UnicodeDecodeError, a decoder failure
-        self._check(data)
-        return data
+        return parts[0] if len(parts) == 1 else b"".join(parts)
 
     def _check(self, data: bytes) -> None:
         if b"\x00" in data:
@@ -189,6 +195,35 @@ def _proposed_cuts(buf: bytes) -> Iterator[int]:
             found = _last_line_feed(buf, parity, end)
             if found >= 0:
                 yield found
+
+
+def _exact_cut(buf: bytes, delimiter: str) -> int:
+    """The line feed that ends the last whole record of `buf`, found by the record framer (a quote
+    opens a field only at field start). `buf` starts at a record start. -1 when it holds none."""
+    # The framer takes a leading U+FEFF for a file BOM, so it is given a line feed first.
+    lead = 1 if buf.startswith(_BOM) else 0
+    end = -lead
+    try:
+        for record in csv_framer.iter_csv_records(
+            io.BytesIO(b"\n" + buf if lead else buf),
+            max_record_bytes=len(buf) + 1,
+            delimiter=delimiter,
+        ):
+            if not record.endswith(b"\n"):
+                break
+            end += len(record)
+    except csv_framer.CsvUnterminatedQuote:
+        pass  # the whole records before the open quote are the answer
+    return end - 1 if end > 0 else -1
+
+
+def _cut_ends(buf: bytes, delimiter: str) -> Iterator[int]:
+    """Where to try ending a piece of `buf`: the proposals, then the framer's answer."""
+    for cut in _proposed_cuts(buf):
+        yield cut + 1
+    cut = _exact_cut(buf, delimiter)
+    if cut >= 0:
+        yield cut + 1
 
 
 class _Parser:
@@ -295,6 +330,15 @@ def _positions_of(names: list[str], columns: tuple[str, ...]) -> list[int]:
     return [index[column] for column in columns]
 
 
+def _check_width(width: int, table: str) -> None:
+    if width > MAX_COLUMNS:
+        raise source_refusal(
+            reasons.config.SOURCE_FILE_COLUMN_LIMIT,
+            table,
+            f"has {width} columns; at most {MAX_COLUMNS} can be read",
+        )
+
+
 def _header_names(
     open_handle: Callable[[], FileHandle],
     read: CsvTextRead,
@@ -337,16 +381,10 @@ def _header_record(
 ) -> tuple[list[str] | None, int] | None:
     """(names of the first record, bytes consumed) of `prefix`; the names are None when those
     bytes hold blank lines only. None when `prefix` holds no whole record."""
-    cuts = [len(prefix)] if eof else (cut + 1 for cut in _proposed_cuts(prefix))
-    for end in cuts:
+    for end in [len(prefix)] if eof else _cut_ends(prefix, read.delimiter):
         piece = prefix[:end]
         width = parser.width(piece)
-        if width > MAX_COLUMNS:
-            raise source_refusal(
-                reasons.config.SOURCE_FILE_COLUMN_LIMIT,
-                table,
-                f"has {width} columns; at most {MAX_COLUMNS} can be read",
-            )
+        _check_width(width, table)
         got = parser.verify(piece, arrow_adapter.csv_text_columns(_positions(width), (), None))
         if got is None:
             continue
@@ -357,13 +395,13 @@ def _header_record(
 
 
 def _cut(
-    buf: bytes, parser: _Parser, columns: arrow_adapter.CsvTextColumns
+    buf: bytes, delimiter: str, parser: _Parser, columns: arrow_adapter.CsvTextColumns
 ) -> tuple[_Piece, int] | None:
-    """The longest verified piece of `buf` that ends a record, and where it ends."""
-    for cut in _proposed_cuts(buf):
-        got = parser.verify(buf[: cut + 1], columns)
+    """The first verified piece of `buf` that ends a record, and where it ends."""
+    for end in _cut_ends(buf, delimiter):
+        got = parser.verify(buf[:end], columns)
         if got is not None:
-            return got, cut + 1
+            return got, end
     return None
 
 
@@ -434,6 +472,7 @@ def read_csv_names(
 ) -> tuple[str, ...]:
     """Every column name of the file, in file order, after the name rule."""
     if read.column_names is not None:
+        _check_width(len(read.column_names), table)
         return read.column_names
     written = _header_names(
         open_handle, read, lambda display: _Parser(read, table, None, display), table
@@ -463,6 +502,7 @@ def read_csv_text(
         names = _ruled_names(written, table)
     else:
         written = names = list(read.column_names)
+        _check_width(len(written), table)
     picked = list(range(len(names)))
     include = None
     out = names
@@ -489,7 +529,7 @@ def read_csv_text(
                         raise CsvMalformed(table=table, cause="unterminated_quote")
                     found: tuple[_Piece, int] | None = got, len(buf)
                 else:
-                    found = _cut(buf, parser, columns)
+                    found = _cut(buf, read.delimiter, parser, columns)
                     if found is None:
                         if len(buf) > 2 * read.block_bytes:
                             raise CsvRecordExceedsMaxRowBytes(
