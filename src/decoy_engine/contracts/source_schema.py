@@ -63,7 +63,7 @@ def resolve_source_schema(
         unresolved.append(UnresolvedColumn(index + 1, len(physical), kind, column))
     if unresolved:
         return SourceSchemaResolution(None, tuple(unresolved))
-    return SourceSchemaResolution(_without_pandas_key(schema), ())
+    return SourceSchemaResolution(_without_schema_metadata(schema), ())
 
 
 def unresolved_text(table: str, item: UnresolvedColumn) -> str:
@@ -115,12 +115,9 @@ def typed_source_table(data: pa.Table, resolved: pa.Schema) -> pa.Table:
     return pa.Table.from_arrays(columns, schema=resolved)
 
 
-def _without_pandas_key(schema: pa.Schema) -> pa.Schema:
-    """A frame's dtype record is stale once the schema is resolved, and engine readers trust it."""
-    metadata = dict(schema.metadata or {})
-    if metadata.pop(b"pandas", None) is None:
-        return schema
-    return schema.with_metadata(metadata) if metadata else schema.remove_metadata()
+def _without_schema_metadata(schema: pa.Schema) -> pa.Schema:
+    """A source's schema keys are not the engine's to carry, and a frame's dtype record is stale."""
+    return schema.remove_metadata() if schema.metadata else schema
 
 
 def _holds_null(dtype: pa.DataType) -> bool:

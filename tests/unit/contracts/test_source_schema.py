@@ -69,9 +69,7 @@ def test_null_field_takes_its_declared_dtype(declared: str, expected: pa.DataTyp
     result = resolve_source_schema([{"name": "a", "dtype": declared}], physical)
 
     assert result.unresolved == ()
-    want = pa.schema(
-        [pa.field("a", expected, metadata={b"f": b"1"}), other], metadata={b"owner": b"x"}
-    )
+    want = pa.schema([pa.field("a", expected, metadata={b"f": b"1"}), other])
     assert result.schema is not None
     assert result.schema.equals(want, check_metadata=True)
     assert result.schema.field("a").metadata == {b"f": b"1"}
@@ -248,13 +246,13 @@ def test_untyped_nested_field_is_unresolved(dtype: pa.DataType, has_entry: bool)
         assert header not in text and header not in repr(result)
 
 
-def test_the_pandas_key_is_always_dropped() -> None:
+def test_schema_metadata_is_always_dropped() -> None:
     physical = pa.schema([("a", pa.int64())], metadata={b"pandas": b"{}", b"owner": b"x"})
 
     result = resolve_source_schema([], physical)
 
     assert result.schema is not None
-    assert result.schema.metadata == {b"owner": b"x"}
+    assert result.schema.metadata is None
     alone = resolve_source_schema([], pa.schema([("a", pa.int64())], metadata={b"pandas": b"{}"}))
     assert alone.schema is not None
     assert alone.schema.metadata is None

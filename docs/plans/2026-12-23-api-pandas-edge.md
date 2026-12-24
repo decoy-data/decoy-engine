@@ -138,7 +138,7 @@ An F06 contract is read first, and then `dtype` is not consulted: under a contra
 
 An Arrow extension type is not looked inside. An extension over `null`, `list<null>` or a struct with a `null` child counts as typed. pandas cannot produce these.
 
-When nothing is unresolved, `schema` is `physical` with each `null` field replaced by `field.with_type(resolved)`. Field order, nullability, field metadata and schema metadata are kept, except the `b"pandas"` schema key, which is always dropped. That blob describes a frame's dtypes; after resolution it is stale or redundant, and about 20 engine modules would read it (section 4, point 12).
+When nothing is unresolved, `schema` is `physical` with each `null` field replaced by `field.with_type(resolved)`. Field order, nullability and field metadata are kept. Schema metadata is always dropped: a source's own keys reach an engine schema only through the output functions, and the `b"pandas"` blob describes a frame's dtypes; after resolution it is stale or redundant, and about 20 engine modules would read it (section 4, point 12).
 
 Columns the config knows without a `columns` entry. A `drop_column` target and a composite relationship child pass the name gate (section 4, point 8) but have no `dtype` field. If such a column is typed in the data, it resolves like any typed column. If it is `null`, it is unresolved with `column` set to `None`. The remedy that always works is in the text: give the column a typed dtype before the call. S3 may drop `drop_column` targets from a frame before it converts; that is a choice for the CLI plan.
 
