@@ -90,8 +90,6 @@ def _zstd(data: bytes) -> bytes:
     return out.getvalue().to_pybytes()
 
 
-# AT16
-
 _FAILURES: dict[str, tuple[bytes, str | None]] = {
     "latin-1 cell": (b"a,b\n1,caf\xe9\n", None),
     "latin-1 header": (b"caf\xe9,b\n1,2\n", None),
@@ -160,8 +158,6 @@ def test_a_character_split_across_two_reads_is_read(policy: FileAccess, tmp_path
         )
         assert pa.Table.from_batches(got).column(1)[-1].as_py() == "xx" + "é" * 40
 
-
-# AT17
 
 _CODECS: dict[str, tuple[str, Callable[[bytes], bytes]]] = {
     "gzip": ("gzip", gzip.compress),
@@ -281,9 +277,6 @@ def test_the_stream_is_closed(codec: str | None) -> None:
     assert opened and all(stream.closed for stream in opened)
 
 
-# AT18
-
-
 def _strict_refusal(access: FileAccess, tmp_path: Path, data: bytes, **kw: Any) -> str:
     with pytest.raises((errors.PipelineValidationError, CsvMalformed)) as caught:
         list(
@@ -383,9 +376,6 @@ def test_the_process_exits_cleanly(case: str) -> None:
         out, err = process.communicate(timeout=120)
         assert process.returncode == 0, err[-2000:]
         assert out.decode().strip() == _EXPECTED[case]
-
-
-# AT19
 
 
 def _names_the_reader(tree: ast.AST) -> bool:

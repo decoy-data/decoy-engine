@@ -1,4 +1,4 @@
-"""PT1 and PT2: the Arrow CSV text reader against the pandas reader a run uses today."""
+"""The Arrow CSV text reader never differs silently from the pandas reader a run uses today."""
 
 from __future__ import annotations
 
@@ -27,11 +27,11 @@ def _codecs(case: Case) -> tuple[str | None, ...]:
 
 
 def _expected(case: Case, codec: str | None) -> str:
-    if case.verdict.startswith("new_accepts:row17") and _HAS_ZSTANDARD:
+    if case.verdict.startswith("new_accepts:zstd") and _HAS_ZSTANDARD:
         return "equal"
-    # pandas needs the optional zstandard package for `.zst` (row 17).
+    # pandas needs the optional zstandard package for `.zst`.
     if codec == "zstd" and case.codec is None and case.verdict == "equal" and not _HAS_ZSTANDARD:
-        return "new_accepts:row17"
+        return "new_accepts:zstd"
     return case.verdict
 
 
@@ -122,12 +122,19 @@ def _run_generated(count: int, tmp_path: Path) -> None:
                 counts[f"new refuses: {new.code}"] += 1
             else:
                 assert made.blank_headerless_column, ("unclassified new accept", detail, old)
-                counts["new accepts: row22"] += 1
+                counts["new accepts: headerless blank cells"] += 1
     total = sum(value for key, value in counts.items() if key != "oracle compared")
     print(f"\n{total} files")
     for key, value in sorted(counts.items()):
         print(f"  {key}: {value} ({value / total:.2%})")
     assert counts["equal"] * 2 > total, counts
+
+
+def test_a_one_column_file_is_never_recorded_as_holding_a_short_row() -> None:
+    # A record cannot have fewer than one field, so nothing was injected there.
+    rng = random.Random(1)
+    made = [generate(rng) for _ in range(3000)]
+    assert [m.data for m in made if m.width == 1 and "short" in m.defects] == []
 
 
 def test_generated_files_never_differ_silently(tmp_path: Path) -> None:

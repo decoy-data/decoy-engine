@@ -1,6 +1,6 @@
-"""The enumerated byte cases of PT1 and the verdict recorded for each.
+"""Enumerated byte cases and the verdict recorded for each.
 
-A verdict is `equal`, `new_accepts:<row>` (the old reader refuses, the new one reads), or
+A verdict is `equal`, `new_accepts:<why>` (the old reader refuses, the new one reads), or
 `refused:<code>` of the new reader with what the old reader does in `old`.
 """
 
@@ -113,14 +113,14 @@ _WIDER = ",".join(f"c{i}" for i in range(4097)) + "\n" + ",".join(["1"] * 4097) 
 _ROWS = b"a,b\n" + b"".join(b"%d,some text %d\n" % (i, i) for i in range(2000))
 
 CASES: list[Case] = [
-    # section 5.2
-    Case("row01 short row", b"a,b,c\n1,2,3\n4,5\n", _COUNT),
-    Case("row02 trailing delimiter on every data row", b"a,b\n1,2,\n3,4,\n", _COUNT),
-    Case("row03 later long row", b"a,b\n1,2\n3,4,5\n", _COUNT, "ParserError", old_in_single_rows="reads"),
-    Case("row04 spaces line two columns", b"a,b\n1,2\n  \n3,4\n", _COUNT),
-    Case("row04 tab line two columns", b"a,b\n1,2\n\t\n3,4\n", _COUNT),
+    # inputs the two readers treat differently, or could
+    Case("short row", b"a,b,c\n1,2,3\n4,5\n", _COUNT),
+    Case("trailing delimiter on every data row", b"a,b\n1,2,\n3,4,\n", _COUNT),
+    Case("later long row", b"a,b\n1,2\n3,4,5\n", _COUNT, "ParserError", old_in_single_rows="reads"),
+    Case("spaces line two columns", b"a,b\n1,2\n  \n3,4\n", _COUNT),
+    Case("tab line two columns", b"a,b\n1,2\n\t\n3,4\n", _COUNT),
     *(
-        Case(f"row05 whitespace line one column {name}", data, _MALFORMED + "whitespace_line")
+        Case(f"whitespace line one column {name}", data, _MALFORMED + "whitespace_line")
         for name, data in (
             ("first", b" \na\n1\n"),
             ("middle", b"a\n1\n \t\n2\n"),
@@ -130,42 +130,42 @@ CASES: list[Case] = [
             ("crlf", b"a\r\n1\r\n \r\n2\r\n"),
         )
     ),
-    Case("row06 lone cr", b"a,b\n1,2\r3,4\n", _LONE_CR),
-    Case("row06 lone cr last byte", b"a,b\n1,2\r", _LONE_CR),
-    Case("row07 nul", b"a,b\n1,x\x00y\n", _NUL),
-    Case("row08 unterminated quote", b'a,b\n1,"2\n', _MALFORMED + "unterminated_quote", "ParserError"),
-    Case("row09 blank header name", b"a,,c\n1,2,3\n"),
-    Case("row09 quoted blank header name", b'"",b\n1,2\n'),
-    Case("row10 repeated header", b"a,a,a\n1,2,3\n"),
-    Case("row10 made unnamed collision", b"Unnamed: 1,\n1,2\n", _MALFORMED + "header_collision"),
-    Case("row10 collision", b"a,a,a.1\n1,2,3\n", _MALFORMED + "header_collision"),
-    Case("row11 quote delimiter", b'a"b\n1"2\n', "refused:delimiter", dialect=_tab('"')),
-    Case("row11 non ascii delimiter", "a\xe9b\n1\xe92\n".encode(), "refused:delimiter", dialect=_tab("\xe9")),
-    Case("row12 long record", b"a,b\n1," + b"x" * 300 + b"\n", _TOO_LONG, blocks=(64,)),
-    Case("row12 long record default block", b"a,b\n1," + b"x" * 300 + b"\n", blocks=(_DEFAULT_BLOCK,)),
-    Case("row12 long header", b"a" * 200 + b",b\n1,2\n", _TOO_LONG, blocks=(64,)),
-    Case("row13 empty", b"", _MALFORMED + "no_record", "EmptyDataError"),
-    Case("row13 blank lines only", b"\n\r\n\n", _MALFORMED + "no_record", "EmptyDataError"),
-    Case("row14 header only", b"a,b\n"),
-    Case("row14 header only no line feed", b"a,b"),
-    Case("row15 latin-1 cell", b"a,b\n1,caf\xe9\n", _DECODE, "ExecutionError"),
-    Case("row15 latin-1 header", b"caf\xe9,b\n1,2\n", _DECODE, "ExecutionError"),
-    Case("row15 latin-1 later block", b"a,b\n" + b"1,2\n" * 100 + b"1,\xe9\n", _DECODE, "ExecutionError"),
-    Case("row16 truncated gzip", gzip.compress(_ROWS)[:-20], _DECODE, "ExecutionError", codec="gzip"),
-    Case("row16 text named gz", b"a,b\n1,2\n", _DECODE, "ExecutionError", codec="gzip"),
-    Case("row16 gzip with junk", gzip.compress(_ROWS) + b"junk", _DECODE, "ExecutionError", codec="gzip"),
-    Case("row17 zst", zstd(_ROWS), "new_accepts:row17", codec="zstd"),
-    Case("row18 zip of two", zipped(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="zip"),
-    Case("row18 tar of two", tarred(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="tar"),
-    Case("row19 all null column", b"a,b\n1,\n2,NA\n"),
-    Case("row20 headerless short row", b"1,2\n3\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("row20 headerless long row", b"1,2\n3,4,5\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("row20 headerless nul", b"1,\x00\n", _NUL, "PipelineValidationError", _headerless("a", "b")),
-    Case("row20 headerless lone cr", b"1,2\r3,4\n", _LONE_CR, "PipelineValidationError", _headerless("a", "b")),
-    Case("row21 headerless empty", b"", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("row21 headerless blank lines", b"\n\n", _COUNT, "PipelineValidationError", _headerless("a")),
+    Case("lone cr", b"a,b\n1,2\r3,4\n", _LONE_CR),
+    Case("lone cr last byte", b"a,b\n1,2\r", _LONE_CR),
+    Case("nul", b"a,b\n1,x\x00y\n", _NUL),
+    Case("unterminated quote", b'a,b\n1,"2\n', _MALFORMED + "unterminated_quote", "ParserError"),
+    Case("blank header name", b"a,,c\n1,2,3\n"),
+    Case("quoted blank header name", b'"",b\n1,2\n'),
+    Case("repeated header", b"a,a,a\n1,2,3\n"),
+    Case("made unnamed collision", b"Unnamed: 1,\n1,2\n", _MALFORMED + "header_collision"),
+    Case("collision", b"a,a,a.1\n1,2,3\n", _MALFORMED + "header_collision"),
+    Case("quote delimiter", b'a"b\n1"2\n', "refused:delimiter", dialect=_tab('"')),
+    Case("non ascii delimiter", "a\xe9b\n1\xe92\n".encode(), "refused:delimiter", dialect=_tab("\xe9")),
+    Case("long record", b"a,b\n1," + b"x" * 300 + b"\n", _TOO_LONG, blocks=(64,)),
+    Case("long record default block", b"a,b\n1," + b"x" * 300 + b"\n", blocks=(_DEFAULT_BLOCK,)),
+    Case("long header", b"a" * 200 + b",b\n1,2\n", _TOO_LONG, blocks=(64,)),
+    Case("empty", b"", _MALFORMED + "no_record", "EmptyDataError"),
+    Case("blank lines only", b"\n\r\n\n", _MALFORMED + "no_record", "EmptyDataError"),
+    Case("header only", b"a,b\n"),
+    Case("header only no line feed", b"a,b"),
+    Case("latin-1 cell", b"a,b\n1,caf\xe9\n", _DECODE, "ExecutionError"),
+    Case("latin-1 header", b"caf\xe9,b\n1,2\n", _DECODE, "ExecutionError"),
+    Case("latin-1 later block", b"a,b\n" + b"1,2\n" * 100 + b"1,\xe9\n", _DECODE, "ExecutionError"),
+    Case("truncated gzip", gzip.compress(_ROWS)[:-20], _DECODE, "ExecutionError", codec="gzip"),
+    Case("text named gz", b"a,b\n1,2\n", _DECODE, "ExecutionError", codec="gzip"),
+    Case("gzip with junk", gzip.compress(_ROWS) + b"junk", _DECODE, "ExecutionError", codec="gzip"),
+    Case("zst", zstd(_ROWS), "new_accepts:zstd", codec="zstd"),
+    Case("zip of two", zipped(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="zip"),
+    Case("tar of two", tarred(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="tar"),
+    Case("all null column", b"a,b\n1,\n2,NA\n"),
+    Case("headerless short row", b"1,2\n3\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
+    Case("headerless long row", b"1,2\n3,4,5\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
+    Case("headerless nul", b"1,\x00\n", _NUL, "PipelineValidationError", _headerless("a", "b")),
+    Case("headerless lone cr", b"1,2\r3,4\n", _LONE_CR, "PipelineValidationError", _headerless("a", "b")),
+    Case("headerless empty", b"", _COUNT, "PipelineValidationError", _headerless("a", "b")),
+    Case("headerless blank lines", b"\n\n", _COUNT, "PipelineValidationError", _headerless("a")),
     *(
-        Case(f"row22 {name}", data, "new_accepts:row22", dialect=_headerless("a"))
+        Case(f"blank cells {name}", data, "new_accepts:blank-cells", dialect=_headerless("a"))
         for name, data in (
             ("vertical tab", b"\x0b\n"),
             ("form feed", b"\x0c\n"),
@@ -175,16 +175,16 @@ CASES: list[Case] = [
             ("quoted blank", b'"  "\n'),
         )
     ),
-    Case("row23 4097 columns", _WIDER.encode(), "refused:source_file.column_limit", blocks=(_DEFAULT_BLOCK,)),
-    Case("row24 quoted crlf", b'a,b\r\n"x\r\ny",2\r\n'),
-    Case("row24 quoted crlf across reads", b"a,b\n" + b'1,"' + b"x" * 30 + b'\r\ny"\r\n' * 1),
-    Case("row25 gzip zero padding", gzip.compress(_ROWS) + b"\x00" * 512, codec="gzip"),
-    Case("row25 gzip two members", gzip.compress(_ROWS) + gzip.compress(b"9,9\n"), codec="gzip"),
-    Case("row25 bzip2 trailing bytes", bz2.compress(_ROWS) + b"trailing", codec="bz2"),
-    Case("row25 xz trailing bytes", lzma.compress(_ROWS) + b"trailing", codec="xz"),
-    Case("row26 second bom", b"\xef\xbb\xbf\xef\xbb\xbfa,b\n1,2\n"),
-    Case("row26 bom inside", "a,b\n\ufeff1,x\ufeffy\n".encode()),
-    Case("row26 concatenated exports", '\ufeffa,b\n1,2\n\ufeff"Smith, J\nSuite 4",x\n'.encode()),
+    Case("4097 columns", _WIDER.encode(), "refused:source_file.column_limit", blocks=(_DEFAULT_BLOCK,)),
+    Case("quoted crlf", b'a,b\r\n"x\r\ny",2\r\n'),
+    Case("quoted crlf across reads", b"a,b\n" + b'1,"' + b"x" * 30 + b'\r\ny"\r\n' * 1),
+    Case("gzip zero padding", gzip.compress(_ROWS) + b"\x00" * 512, codec="gzip"),
+    Case("gzip two members", gzip.compress(_ROWS) + gzip.compress(b"9,9\n"), codec="gzip"),
+    Case("bzip2 trailing bytes", bz2.compress(_ROWS) + b"trailing", codec="bz2"),
+    Case("xz trailing bytes", lzma.compress(_ROWS) + b"trailing", codec="xz"),
+    Case("second bom", b"\xef\xbb\xbf\xef\xbb\xbfa,b\n1,2\n"),
+    Case("bom inside", "a,b\n\ufeff1,x\ufeffy\n".encode()),
+    Case("concatenated exports", '\ufeffa,b\n1,2\n\ufeff"Smith, J\nSuite 4",x\n'.encode()),
     # the same on both
     Case("crlf", b"a,b\r\n1,2\r\n"),
     Case("bom", b"\xef\xbb\xbfa,b\n1,2\n"),

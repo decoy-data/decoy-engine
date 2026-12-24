@@ -33,9 +33,6 @@ def malformed(data: bytes, **kw: Any) -> str:
     return got.detail["cause"]
 
 
-# AT7
-
-
 @pytest.mark.parametrize(
     ("data", "row", "actual", "expected"),
     [
@@ -68,9 +65,6 @@ def test_the_row_number_is_counted_over_the_whole_file(bad_at: int) -> None:
 def test_a_headerless_wrong_count_names_column_names() -> None:
     got = refusal(b"1,2\n3\n", column_names=("x", "y"))
     assert str(got) == (f"{_COUNT}: source t row 2 has 1 fields but column_names declares 2")
-
-
-# AT8
 
 
 @pytest.mark.parametrize(
@@ -122,9 +116,6 @@ def test_the_framer_agrees(data: bytes, unterminated: bool) -> None:
         batches(data)
 
 
-# AT9
-
-
 @pytest.mark.parametrize(
     ("data", "code"),
     [
@@ -155,9 +146,6 @@ def test_a_crlf_split_between_two_reads_is_read() -> None:
     data = head + b"y" * (cut - len(head) - 1) + b"\r\n" + b"z\n"
     assert rows(data, block_bytes=64)[-2:] == [("y" * (cut - len(head) - 1),), ("z",)]
     assert rows(b'a,b\n"x\r\ny",2\r\n') == [("x\r\ny", "2")]
-
-
-# AT15
 
 
 @pytest.mark.parametrize(
@@ -200,9 +188,6 @@ def test_lines_that_are_not_blank_to_a_csv_parser_are_cells() -> None:
     assert refusal(b"a,b\n1,2\n  \n").code == _COUNT
 
 
-# AT23
-
-
 def _two_opens(first: bytes, second: bytes) -> Callable[[], MemoryHandle]:
     seen: list[int] = []
 
@@ -241,8 +226,6 @@ def test_the_same_header_with_other_rows_is_read() -> None:
     with pytest.raises(CsvMalformed):
         _read_two(null_name, b"x,b\n1,2\n")
 
-
-# AT13
 
 _CANARY = "123-45-6789"
 _HEADER_CANARY = "secretheader"

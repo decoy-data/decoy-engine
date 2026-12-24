@@ -1,6 +1,6 @@
 """Files built from rows, each with the generator's own record of the defects it put in.
 
-The record is what the outcome classes of PT2 are judged by: nothing here reads a file back
+The record is what the outcome classes are judged by: nothing here reads a file back
 through the code under test.
 """
 
@@ -33,6 +33,7 @@ class Generated:
     dialect: Dialect
     block_bytes: int
     batch_rows: int
+    width: int
     defects: set[str] = field(default_factory=set)
     blank_headerless_column: bool = False
 
@@ -104,7 +105,9 @@ def generate(rng: random.Random) -> Generated:
         elif at == len(records):
             continue
         elif kind == "short":
-            records[at] = delimiter.join(["s"] * (width - 1)) if width > 1 else records[at]
+            if width == 1:
+                continue  # no record has fewer than one field
+            records[at] = delimiter.join(["s"] * (width - 1))
         elif kind == "long":
             records[at] += delimiter + "extra"
         elif kind == "split":
@@ -144,6 +147,7 @@ def generate(rng: random.Random) -> Generated:
         dialect=Dialect(delimiter, tuple(f"c{i}" for i in range(width)) if headerless else None),
         block_bytes=block,
         batch_rows=rng.choice(BATCH_SIZES),
+        width=width,
         defects=defects,
         blank_headerless_column=blank_column,
     )

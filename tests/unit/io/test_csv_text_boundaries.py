@@ -30,9 +30,6 @@ def _fill_to(data: bytes, offset: int) -> bytes:
     return bytes(out)
 
 
-# AT10
-
-
 @pytest.mark.parametrize("block", [64, 64 * _KIB])
 @pytest.mark.parametrize("boundary", [3, 5])
 @pytest.mark.parametrize("offset", range(-5, 4))
@@ -48,8 +45,6 @@ def test_a_quoted_cell_across_two_boundaries(offset: int) -> None:
     data = _fill_to(b"a,b\n", 4 * 128 + offset) + f'"{cell}",z\ny,y\n'.encode()
     assert rows(data, block_bytes=128)[-2:] == [(cell, "z"), ("y", "y")]
 
-
-# AT11
 
 _B = 64 * _KIB
 
@@ -146,9 +141,6 @@ def test_the_memory_bound_of_a_refused_record() -> None:
     assert peak <= 10 * _B + 2 * 1024 * _KIB, peak / _B
 
 
-# AT12
-
-
 @pytest.mark.parametrize("offset", range(16))
 def test_the_record_and_column_limits(offset: int) -> None:
     block = 256
@@ -186,8 +178,6 @@ def test_the_column_limit() -> None:
             "source_file.column_limit: source t has 4097 columns; at most 4096 can be read"
         )
 
-
-# AT20
 
 _PIECES = [b"a", b" ", b"\t", b",", b'"', b'""', b"\n", b"\r\n", _BOM, "é".encode(), b"NA"]
 _WEIGHTS = [8, 2, 1, 5, 3, 2, 5, 2, 4, 1, 1]
@@ -259,8 +249,6 @@ def test_a_piece_parsed_alone_equals_the_bytes_in_context(seed: int) -> None:
     assert read_equal > 100
 
 
-# AT21
-
 _LED = {
     "quoted with a line break": _BOM + b'"Smith, J\nSuite 4",x\n',
     "quoted": _BOM + b'"Smith",x\n',
@@ -322,9 +310,6 @@ def test_a_bom_led_header_that_only_the_exact_cut_ends() -> None:
     row = f'5" x,"{cell}",z\n'.encode()
     data = _BOM + _BOM + b'"h,b,c\n' + row + b"1,2,3\n"
     assert len(_same_as_one_piece(data, len(row))) == 2
-
-
-# AT22
 
 
 def _stray_quote_rows(delimiter: str, every: bool, size: int) -> tuple[bytes, int]:
