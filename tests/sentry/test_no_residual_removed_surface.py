@@ -64,6 +64,11 @@ HISTORY: tuple[Allowed, ...] = (
     Allowed("docs/records/*", "dated build, gate and audit records"),
     Allowed("docs/archive/*", "archived reviews and discussions"),
     Allowed("docs/decisions/*", "ADRs and the dated module-size census history"),
+    Allowed(
+        "tests/sentry/baselines/hygiene.json",
+        "its keys are the paths of history files that still hold hits; the sweeps D1 to D6 delete"
+        " those keys and so retire this entry",
+    ),
 )
 
 

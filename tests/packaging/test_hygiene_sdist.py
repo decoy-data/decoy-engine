@@ -25,12 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Spelled in parts: the written path would itself be a hit of the rule it exercises.
 AGENT_SEED = ".clau" + "de/x"
 HANDOFF_SEED = "docs/hand" + "offs/x.md"
-# Hatch leaves the handoff folder in until its sdist exclude list names it (slice A2 or P1). The
-# strict marker flips this to a failure the day that line is added, so the marker is then removed.
-HANDOFF_LEAK = pytest.mark.xfail(
-    strict=True, reason="pyproject sdist exclude does not name docs/handoffs yet"
-)
-SEEDS = [AGENT_SEED, pytest.param(HANDOFF_SEED, marks=HANDOFF_LEAK)]
+SEEDS = [AGENT_SEED, HANDOFF_SEED]
 
 
 def _checkout(dest: Path) -> None:

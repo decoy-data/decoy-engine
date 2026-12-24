@@ -5,7 +5,7 @@ caller holds a pattern). This guard walks `git ls-files`, so a file under a dot 
 where a text search of the working tree would miss it. Every count the scanner finds must equal
 the entry in `baselines/hygiene.json`. A new file with a hit, a count that rose and a count that
 fell without a write-back each fail here. `scripts/dev/ratchet_check.py` stops the baseline itself
-from growing. The scanner's own cases are in `tests/unit/scripts/test_hygiene_check.py`.
+from growing. The scanner's own cases are in `tests/unit/release/test_hygiene_check.py`.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from scripts.release import hygiene_check as hc
 
 from tests.sentry._allowlist import load_allowlist
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "hygiene.yml"
 
 # The hash of the rule file without `scan.exempt`. The CLI repo keeps an equal file and pins the

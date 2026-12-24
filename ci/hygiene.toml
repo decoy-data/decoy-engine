@@ -57,6 +57,6 @@ data = ["*.csv", "*.tsv", "*.jsonl", "*.parquet", "*.lock"]
 # because its keys are the paths of the files it counts, and two of those paths are markers.
 exempt = [
   "ci/hygiene.toml",
-  "tests/unit/scripts/test_hygiene_check.py",
+  "tests/unit/release/test_hygiene_check.py",
   "tests/sentry/baselines/hygiene.json",
 ]
