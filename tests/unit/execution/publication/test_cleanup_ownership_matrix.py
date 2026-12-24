@@ -239,8 +239,8 @@ def test_c7_an_unserialisable_config_leaves_the_root_as_it_was(
             sources(run.cfg),
             engine_version=ENGINE_VERSION,
             staging_dir=root,
-            # A real keyword: an unknown one is now a TypeError before the JSON check.
-            run_pipeline_kwargs={"now_iso": object()},
+            # Forwarded keywords bind against run_pipeline first, so use a real one.
+            now_iso=object(),
         )
     assert snapshot(root) == before
 
