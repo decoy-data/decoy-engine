@@ -197,7 +197,7 @@ That ticket may add the code under the current registry rule. `CONTRIBUTING.md:5
 ## 7. Behavior
 
 - Same inputs, same result. The answer does not depend on row count or cell values.
-- A table with no `null` field and no `b"pandas"` key resolves to its own schema, and `typed_source_table` returns the same table object.
+- A table with no `null` field and no schema metadata resolves to its own schema, and `typed_source_table` returns the same table object.
 - An all-null `null` column with `dtype: decimal128(10, 2)` becomes a `decimal128(10, 2)` column of nulls with the same length.
 - Two unresolved columns give two items, in schema order.
 - Nothing is logged. S0 and S1 add no log line, so the logging item of the done-state has nothing to wire.
