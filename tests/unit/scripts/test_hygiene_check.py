@@ -64,7 +64,7 @@ def test_m4_a_gitignore_without_the_claude_row_is_missing_that_row() -> None:
 
 
 @pytest.fixture
-def make_sdist(tmp_path: Path):  # type: ignore[no-untyped-def]
+def make_sdist(tmp_path: Path):
     def build(members: dict[str, str]) -> Path:
         out = tmp_path / "pkg-1.0.tar.gz"
         with tarfile.open(out, "w:gz") as tar:
@@ -78,7 +78,7 @@ def make_sdist(tmp_path: Path):  # type: ignore[no-untyped-def]
     return build
 
 
-def test_m5_a_denied_path_inside_an_sdist_is_found_under_the_repo_path(make_sdist) -> None:  # type: ignore[no-untyped-def]
+def test_m5_a_denied_path_inside_an_sdist_is_found_under_the_repo_path(make_sdist) -> None:
     clean = make_sdist({"src/x.py": "x = 1\n"})
     assert hc.scan(hc.archive_names(clean), hc._no_text, RULES) == []
     bad = make_sdist({"src/x.py": "x = 1\n", "docs/handoffs/x.md": "h\n", ".claude/x": "c\n"})
