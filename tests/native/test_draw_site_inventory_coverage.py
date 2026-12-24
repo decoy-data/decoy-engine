@@ -295,11 +295,6 @@ _ALLOWLIST = frozenset(
         # incrementally, not new ones; `synthesize.py` and `_synthesize_derived.py` keep the
         # catalogued entries for the legacy whole-table path.
         "generation/_column_streams.py",
-        # NO-OWN-VALUE S3a (2026-12-24): `RowLatents` and `member_slots` hold the per-row
-        # composite `derive` that each composite generator used to call itself. The draw moved
-        # here from those generator files, which stay catalogued, so this is a re-home of the
-        # same draw, not a new output site.
-        "generation/composite/_frames.py",
     }
 )
 

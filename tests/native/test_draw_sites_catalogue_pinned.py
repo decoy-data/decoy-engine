@@ -19,7 +19,7 @@ def _digest(value: object) -> str:
 
 
 def test_catalogue_length_and_order_are_unchanged() -> None:
-    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 48
+    assert len(protocol.DRAW_SITES) == len(_ORDERED_IDS) == 49
     assert [site.draw_site_id for site in protocol.DRAW_SITES] == _ORDERED_IDS
 
 
@@ -95,7 +95,9 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # Re-pinned: MVK S6 corrects value-key metadata for categorical, faker, code_set and formula.
 # Re-pinned for NO-OWN-VALUE S2-bind-native: mask.faker and mask.faker_computed_value gain the native caller
 # mirrors and name the own-value redraw (metadata only).
-_CATALOGUE_DIGEST = "6e468aabd3f60c5be046abe833acac1a96595415e1fa4b53cfddc6eb1fa7bc2e"
+# Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
+# keyed composite member draw, previously only covered by file); no existing entry digest moves.
+_CATALOGUE_DIGEST = "6de534d37a6230d55beb8cd1a7b0e3eb2f9f7d7cfce41ba48ded5dbcefb73c17"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -146,6 +148,7 @@ _ORDERED_IDS = [
     "mask.faker_computed_uuid_value",
     "mask.faker_computed_uuid_position",
     "gen.computed_draw",
+    "gen.composite_member_draw",
 ]
 
 _ENTRY_DIGESTS = [
@@ -198,6 +201,7 @@ _ENTRY_DIGESTS = [
     "b4389c0f85b4922068f795798b8b68386f469f30336e3fa46c376cec9f5d2576",  # mask.faker_computed_uuid_value
     "e1056e7c7ef8f58361c8ff9fe8c03e3f76aaa956e5f386f0ec2a92d6d3eb5bb0",  # mask.faker_computed_uuid_position
     "5245c72798c2787408831e878434dbfe100f64013efaee5bcb7d66208369c1d9",  # gen.computed_draw
+    "a80cc3152e0f3803b6f9c3e69e46b2e7a5b29e3e7a20489b31aa0ad0164f2584",  # gen.composite_member_draw
 ]
 
 _MAP_DIGESTS = {
