@@ -265,7 +265,7 @@ S1, written first; each fails before the module exists. `tests/unit/contracts/te
 | AT6 | `test_a_matched_unsafe_name_is_withheld_in_text` | a URL-shaped name that has an entry prints as `<name>`; `column` holds the entry's name as written |
 | AT7 | `test_null_field_with_no_entry_is_shown_by_position` | "column 2 of 3"; `column is None`; with the header `123-45-6789` that text is absent from the message and from `repr` of the result |
 | AT8 | `test_untyped_nested_field_is_unresolved` (`list<null>`, struct child, `dictionary<values=null>`; each with an entry and with none) | kind `nested`; with an entry the name is in the text; with none, `column is None` and the header `123-45-6789` is absent from the text and from `repr` of the result |
-| AT9 | `test_the_pandas_key_is_always_dropped` | a typed physical schema with a `b"pandas"` key and another key resolves to a schema with only the other key |
+| AT9 | `test_schema_metadata_is_always_dropped` | a typed physical schema with a `b"pandas"` key and another key resolves to a schema with no schema metadata |
 | AT10 | `test_all_null_column_becomes_typed_nulls` | type, length, null count; untouched columns have the same buffer addresses as the input |
 | AT11 | `test_an_equal_table_is_returned_unchanged` | `is` the input when schemas are equal with metadata |
 | AT12 | `test_a_schema_for_another_table_is_a_value_error` | `ValueError` |
@@ -381,7 +381,7 @@ Mutations, rerun on the final head (recurring defect 9), each with the test that
 | S1 | Set `column` from the header when no entry matched | AT7, AT8 |
 | S1 | Put the `dtype` value in the text | AT5 |
 | S1 | Skip `name_text` for a matched name | AT6 |
-| S1 | Keep the `b"pandas"` key | AT9 |
+| S1 | Keep schema metadata | AT9 |
 | S1 | Return a schema when one column is unresolved | AT4 |
 | S1 | Add `pa.array(values)` to the module | inference sentry (section 11) |
 | S1 | Add `import pandas` to the module | pandas sentry |
