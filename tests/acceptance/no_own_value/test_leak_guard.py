@@ -19,6 +19,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from decoy_engine import RunTuning
 from decoy_engine.config import PipelineConfig
 from decoy_engine.determinism import seed_bytes_to_int
 from decoy_engine.errors import ValidatorFailedError
@@ -264,7 +265,7 @@ def _choice_cells() -> list[str | None]:
     [
         (WHOLE, {"route": "full_frame"}),
         # The dispatcher is off so a companion host cannot take the native lane here.
-        ({**CHUNKED, "chunked_dispatcher_enabled": False}, {"chunked": True}),
+        ({**CHUNKED, "tuning": RunTuning(chunked_dispatcher=False)}, {"chunked": True}),
     ],
     ids=["whole", "chunked"],
 )
