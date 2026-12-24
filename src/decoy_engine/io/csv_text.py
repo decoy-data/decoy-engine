@@ -48,10 +48,7 @@ _MARK = "\x1e\x1f\x1e\x1f\x1e\x1f\x1e\x1f"
 _MARK_LINE = b"\n" + _MARK.encode() + b"\n"
 # The codec of a declared file name, by its lower-cased suffix.
 _CODECS = (
-    (".tar", "tar"),
-    (".tar.gz", "tar"),
-    (".tar.bz2", "tar"),
-    (".tar.xz", "tar"),
+    *((suffix, "tar") for suffix in (".tar", ".tar.gz", ".tar.bz2", ".tar.xz")),
     (".gz", "gzip"),
     (".bz2", "bz2"),
     (".zip", "zip"),
@@ -118,9 +115,7 @@ class _Scan:
         self._decoder = codecs.getincrementaldecoder("utf-8")()
         self.eof = False
         self._held_cr = False
-        self._blank: _BlankLines | None = None
-        if blank_delimiter is not None:
-            self._blank = _BlankLines(blank_delimiter)
+        self._blank = None if blank_delimiter is None else _BlankLines(blank_delimiter)
 
     def read(self, size: int) -> bytes:
         """`size` bytes, or what is left of the file, checked. A file BOM is not counted."""
@@ -523,6 +518,21 @@ def _check_header(
             raise CsvMalformed(table=table, cause="header_changed")
 
 
+def _declared_names(
+    open_handle: Callable[[], FileHandle],
+    read: CsvTextRead,
+    table: str,
+    decoder_failure: Callable[[Exception], bool] | None,
+    memory_pool: pa.MemoryPool | None,
+) -> tuple[list[str], list[str]]:
+    """Every column as (written name, ruled name); given names are both."""
+    if read.column_names is None:
+        written = _header_names(open_handle, read, table, decoder_failure, memory_pool)
+        return written, _ruled_names(written, table)
+    _check_width(len(read.column_names), table)
+    return list(read.column_names), list(read.column_names)
+
+
 def read_csv_names(
     open_handle: Callable[[], FileHandle],
     read: CsvTextRead,
@@ -531,11 +541,7 @@ def read_csv_names(
     decoder_failure: Callable[[Exception], bool] | None = None,
 ) -> tuple[str, ...]:
     """Every column name of the file, in file order, after the name rule."""
-    if read.column_names is not None:
-        _check_width(len(read.column_names), table)
-        return read.column_names
-    written = _header_names(open_handle, read, table, decoder_failure, None)
-    return tuple(_ruled_names(written, table))
+    return tuple(_declared_names(open_handle, read, table, decoder_failure, None)[1])
 
 
 def read_csv_text(
@@ -551,12 +557,7 @@ def read_csv_text(
     if batch_rows < 1:
         raise ValueError("batch_rows must be at least 1")
     headerless = read.column_names is not None
-    if read.column_names is None:
-        written = _header_names(open_handle, read, table, decoder_failure, memory_pool)
-        names = _ruled_names(written, table)
-    else:
-        written = names = list(read.column_names)
-        _check_width(len(written), table)
+    written, names = _declared_names(open_handle, read, table, decoder_failure, memory_pool)
     picked = list(range(len(names)))
     include = None
     if read.columns is not None:
