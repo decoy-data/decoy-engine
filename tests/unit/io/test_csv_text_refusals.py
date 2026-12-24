@@ -83,6 +83,9 @@ def test_a_headerless_wrong_count_names_column_names() -> None:
         b'a\n"open\n',
         f'a\n{MARK_LINE}\n"open\n'.encode(),
         b'a,"b\n1,2\n',
+        # A marker-shaped line in a wide file, then a quote that swallows the real marker: only
+        # the last record of a piece can be the marker.
+        f'a,b\n1,2\n{MARK_LINE}\n3,"open\n'.encode(),
     ],
 )
 def test_input_that_ends_inside_a_quote_is_refused(data: bytes) -> None:
@@ -215,10 +218,18 @@ def _read_two(first: bytes, second: bytes, **kw: Any) -> list[Any]:
     return list(reader)
 
 
-@pytest.mark.parametrize("second", [b"a,c\n1,2\n", b"b,a\n1,2\n", b"", b"\n\n"])
+@pytest.mark.parametrize(
+    "second", [b"a,c\n1,2\n", b"b,a\n1,2\n", b"", b"\n\n", b"a,\n1,2\n", b"a,NA\n1,2\n"]
+)
 def test_the_data_pass_checks_the_header(second: bytes) -> None:
     with pytest.raises(CsvMalformed) as caught:
         _read_two(b"a,b\n1,2\n", second)
+    assert caught.value.detail == {"table": "t", "cause": "header_changed"}
+
+
+def test_the_data_pass_checks_the_header_of_a_projected_read() -> None:
+    with pytest.raises(CsvMalformed) as caught:
+        _read_two(b"a,b\n1,2\n", b"a,c\n1,2\n", columns=("b",))
     assert caught.value.detail == {"table": "t", "cause": "header_changed"}
 
 
