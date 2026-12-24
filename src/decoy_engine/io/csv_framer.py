@@ -11,7 +11,7 @@ at record terminators outside quoted fields, then hand whole records to the
 parser.
 
 The dialect is the one the engine's CSV reads accept (PyArrow defaults:
-delimiter ``,``, quote ``"``, doubled quote, no escape character) with four
+delimiter ``,`` unless the caller names another, quote ``"``, doubled quote, no escape character) with four
 framing states:
 
 * field start,
@@ -46,7 +46,6 @@ DEFAULT_BLOCK_SIZE = 1024 * 1024
 _BOM = b"\xef\xbb\xbf"
 _TERMINATORS = re.compile(rb"\r\n|\r|\n")
 _QUOTE = 0x22
-_COMMA = 0x2C
 _CR = 0x0D
 _LF = 0x0A
 
@@ -73,16 +72,23 @@ class CsvUnterminatedQuote(DecoyError):  # noqa: N818 -- coded condition, name f
 
 
 def iter_csv_records(
-    fh: BinaryIO, *, max_record_bytes: int, block_size: int = DEFAULT_BLOCK_SIZE
+    fh: BinaryIO,
+    *,
+    max_record_bytes: int,
+    block_size: int = DEFAULT_BLOCK_SIZE,
+    delimiter: str = ",",
 ) -> Iterator[bytes]:
     """Yield each logical record's bytes, terminator included.
 
     Raises ``CsvRecordTooLarge`` as soon as the record in progress is longer
     than ``max_record_bytes`` (terminator excluded), without reading another
     block, and ``CsvUnterminatedQuote`` at end of file inside a quoted field.
+    ``delimiter`` is one ASCII character; a quote opens a field only after it or
+    after a record end.
     """
     if block_size < 4:
         raise ValueError("block_size must be at least 4")
+    delimiter_byte = ord(delimiter)
     state = _CLEAN
     at_start = True  # in _CLEAN: the next byte begins a field
     pieces: list[bytes] = []  # slices of the record in progress from earlier blocks
@@ -153,7 +159,7 @@ def iter_csv_records(
                 rec_start = cursor = end
                 at_start = True
             if cursor < scan_end:
-                at_start = block[scan_end - 1] == _COMMA
+                at_start = block[scan_end - 1] == delimiter_byte
             if q < 0:
                 pos = n
                 break

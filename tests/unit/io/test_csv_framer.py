@@ -85,3 +85,33 @@ def test_split_record_fields_handles_quotes_and_bom() -> None:
     assert framer.split_record_fields(b'\xef\xbb\xbf"a,1",b,"c""d"\r\n') == ["a,1", "b", 'c"d']
     assert framer.split_record_fields(b"a,b,\n") == ["a", "b", ""]
     assert framer.split_record_fields(b'"open\n') is None
+
+
+@pytest.mark.parametrize("delimiter", ["\t", "|", ";", " "])
+def test_a_quote_opens_a_field_after_the_declared_delimiter(delimiter: str) -> None:
+    d = delimiter.encode()
+    data = b"a" + d + b'"q\nr"\n' + b"c" + d + b"d\n"
+    got = list(framer.iter_csv_records(io.BytesIO(data), max_record_bytes=99, delimiter=delimiter))
+    assert got == [b"a" + d + b'"q\nr"\n', b"c" + d + b"d\n"]
+
+
+@pytest.mark.parametrize("block", [4, 5, 7])
+def test_the_delimiter_that_ends_a_block_still_starts_a_field(block: int) -> None:
+    data = b'ab|"q\nr"|x\ny|z\n'
+    got = list(
+        framer.iter_csv_records(
+            io.BytesIO(data), max_record_bytes=99, block_size=block, delimiter="|"
+        )
+    )
+    assert got == [b'ab|"q\nr"|x\n', b"y|z\n"]
+
+
+def test_with_another_delimiter_a_comma_does_not_start_a_field() -> None:
+    got = list(
+        framer.iter_csv_records(io.BytesIO(b'a,"q\nr\n'), max_record_bytes=99, delimiter="\t")
+    )
+    assert got == [b'a,"q\n', b"r\n"]
+
+
+def test_the_default_delimiter_is_the_comma() -> None:
+    assert records(b'a,"q\nr"\n') == [b'a,"q\nr"\n']
