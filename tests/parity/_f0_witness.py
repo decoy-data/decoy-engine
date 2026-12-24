@@ -22,8 +22,8 @@ python_index_reference     the same function when the compiled kernel is absent 
                            value class (`_sampler.py:135-157` reference fallback)
 python_rng_selection       `random.Random.choices` / `.choice` (categorical `synthesize.py:365`,
                            reference `_synthesize_derived.py:146-162`)
-composite_direct_derive    `derive(...)` + modulo in `composite/_person.py:171` and
-                           `_name_email.py`, which bypass `_sampler` entirely
+composite_direct_derive    `derive(...)` + modulo in `composite/_frames.py::RowLatents.build`, which the
+                           composites read through, bypassing `_sampler` entirely
 live_provider_generation   unpooled `_faker`: one provider call per output ROW
 no_selection               `sequence`, `derived`, `derived_aggregate`: no selection at all
 formula_expression         an evaluated `formula` (the expression may draw from its own per-row
@@ -74,6 +74,7 @@ from decoy_engine.generation import (
     _synthesize_derived,
     synthesize,
 )
+from decoy_engine.generation.composite import _frames
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.generation.pool._sampler import PoolSampler
@@ -836,20 +837,20 @@ class CompositeWitness:
     """Observes a composite `generate_bundle(deterministic=True)` run.
 
     Pools are replaced by marked arrays (`⟦i⟧...`) so the index each output column picked can be
-    decoded, and `derive` is wrapped so the latent each row was handed is recorded. The witness then
+    decoded, and `derive` is wrapped where `RowLatents` looks it up (`_frames.derive`) so the latent
+    each row was handed is recorded. The witness then
     requires that every output column's decoded index equals the recorded latent slice modulo the
     pool length, and that the shared index kernel in `_sampler` was NEVER called (the composite path
     does not use it; F3 routing `_sampler` would not change composite output).
     """
 
-    # Latent byte slice per marked output column (`_person.py:171`, `_name_email.py`).
+    # Latent byte slice per marked output column (the word `RowLatents.pick` reads).
     PERSON_SLICES = {"first_name": (0, 8), "last_name": (8, 16), "dob": (24, 32)}
     NAME_EMAIL_SLICES = {"first_name": (0, 8), "last_name": (8, 16)}
 
     def __init__(
         self,
         mp: pytest.MonkeyPatch,
-        module: Any,
         cls: Any,
         *,
         pools_method: str = "_pools",
@@ -862,14 +863,14 @@ class CompositeWitness:
         self.index_kernel_calls = 0
         self.pool_len = pool_len
         outer = self
-        real_derive = module.derive
+        real_derive = _frames.derive
 
         def derive(*a: Any, **kw: Any) -> bytes:
             latent = real_derive(*a, **kw)
             outer.derive_events.append(latent)
             return latent
 
-        mp.setattr(module, "derive", derive)
+        mp.setattr(_frames, "derive", derive)
 
         def marked(label: str) -> Any:
             arr = np.empty(pool_len, dtype=object)
