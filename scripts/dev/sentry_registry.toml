@@ -1,12 +1,12 @@
 # Binds each sentry id to exactly one baseline file under tests/sentry/baselines/.
 # scripts/dev/ratchet_check.py compares every baseline with its merge-base copy and fails
-# when keys are added. An entry may list `approved_growth` rows (exact key plus a dated owner
-# decision, `owner YYYY-MM-DD <text>`); only a listed key may be added without failing.
+# when keys are added. An entry may list `approved_growth` rows (exact key plus a dated
+# decision, `decided YYYY-MM-DD <text>`; the old `owner YYYY-MM-DD <text>` form still parses); only a listed key may be added without failing.
 # A new sentry adds its row here in the slice that introduces it.
 # The F29 reason baseline is registered below and also frozen by
 # tests/sentry/test_reason_baseline_frozen.py.
 # A row takes only `id`, `baseline` and `approved_growth`; any other key fails the ratchet.
-# Removing a sentry or deleting a sentry test file needs a dated owner decision in the tables at
+# Removing a sentry or deleting a sentry test file needs a dated decision in the tables at
 # the end of this file (`[retired]` by id, `[retired_files]` by path). Builders never write them.
 # `sentry-limits` records the scalar caps (`max`) and floors (`min`) the sentries compare against.
 # Its keys are guards: dropping one needs an `approved_growth` row, and retiring the id needs a
@@ -505,7 +505,11 @@ approved_growth = [
 id = "reason-summary-literals"
 baseline = "tests/sentry/baselines/reason-summary-literals.json"
 
-# Owner decisions, each `"<id or path>" = "owner YYYY-MM-DD <reason of 15+ chars>"`. Printed by
+[[sentry]]
+id = "hygiene"
+baseline = "tests/sentry/baselines/hygiene.json"
+
+# Dated decisions, each `"<id or path>" = "decided YYYY-MM-DD <reason of 15+ chars>"`. Printed by
 # `ratchet_check.py` as `decision` lines. A name already on the merge base does not count again.
 [retired]
 

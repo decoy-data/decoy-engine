@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.sentry._ratchet import decision_problem
 from tests.sentry.layout import MAX_VALUE_CASES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -574,6 +575,32 @@ def _approve(repo: Path, rows: list[tuple[str, str]], sid: str = "a", path: str 
 
 def _grow(repo: Path, *keys: str) -> None:
     _write(repo, A, _baseline("a", ["m::f", "m::g", *keys]))
+
+
+def test_a_decided_decision_admits_growth_like_the_old_word(repo: Path) -> None:
+    _grow(repo, "m::new")
+    _approve(repo, [("m::new", "decided 2026-12-10 census rows for sign_signing_input")])
+    res = _run(repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "approved growth m::new" in res.stdout
+
+
+@pytest.mark.parametrize("word", ["decided", "own" + "er"])
+def test_the_decision_grammar_accepts_both_words(word: str) -> None:
+    assert decision_problem(f"{word} 2026-12-10 census rows for sign_signing_input") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "decided 2026-13-40 census rows for sign_signing_input",  # not a calendar day
+        "decided 2026-12-10 short",  # reason under the minimum
+        "agreed 2026-12-10 census rows for sign_signing_input",  # another word
+        "decided census rows for sign_signing_input",  # no date
+    ],
+)
+def test_the_decision_grammar_still_refuses_a_bad_form(text: str) -> None:
+    assert decision_problem(text) is not None
 
 
 def test_unlisted_growth_still_fails(repo: Path) -> None:

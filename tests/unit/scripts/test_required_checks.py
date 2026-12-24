@@ -69,6 +69,7 @@ MERGE = {
     "docs.yml": ["docs-build"],
     "compat-preflight.yml": ["compat-preflight"],
     "changelog-fragment.yml": ["changelog-fragment"],
+    "hygiene.yml": ["hygiene"],
 }
 
 
@@ -264,7 +265,7 @@ def test_contexts_prints_the_merge_tier_as_json(
     out = capsys.readouterr().out
     got = json.loads(out)
     assert sorted(got) == sorted(n for names in MERGE.values() for n in names)
-    assert len(got) == len(set(got)) == 23
+    assert len(got) == len(set(got)) == 24
 
 
 # --- AT-21: verify --tier merge -------------------------------------------------------------

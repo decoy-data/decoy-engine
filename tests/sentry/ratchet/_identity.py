@@ -110,4 +110,5 @@ NO_INFERENCE: dict[str, str] = {
     "type-roundtrip-drift": "a matrix cell id, not a site",
     "closed-sources": "a function key with a body hash, not a site that moves; an edit is a new key",
     "reason-summary-literals": "empty baseline",
+    "hygiene": "a file and a marker id, not a site in source",
 }

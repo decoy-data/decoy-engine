@@ -528,6 +528,12 @@ SOURCES: tuple[Source, ...] = (
         lambda: set(_own_counts("runtime-inference")),
         maxes=lambda: _own_counts("runtime-inference"),
     ),
+    Source(  # counted hits of the baseline itself; test_hygiene.py compares them with the tree
+        "hygiene",
+        "tests/sentry/baselines/hygiene.json",
+        lambda: set(_own_counts("hygiene")),
+        maxes=lambda: _own_counts("hygiene"),
+    ),
     Source(
         "public-import-boundary",
         "test_public_import_boundary.py",

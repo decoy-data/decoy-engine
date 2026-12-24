@@ -1,0 +1,48 @@
+schema = 1
+
+[paths]            # class A, gitignore-style globs
+deny = [
+  "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "GEMINI.md",
+  ".claude/", ".codex/", ".cursor/", ".cursorrules", ".aider*", ".aiignore", ".mcp.json",
+  ".github/copilot-instructions.md",
+  "docs/handoffs/", "docs/superpowers/", "docs/overnight-dev/",
+  "**/*plangate*", "**/*-brief.md", "**/*-prompt.md",
+]
+
+[[marker]]         # class B, review history
+id = "agent-name"
+pattern = '''\b([Dd]ennis|[Cc]odex|[Bb]arry|Claude|Opus \d|Sonnet|Haiku|Fable \d|GPT-\d|gpt-\d)\b|CLAUDE\.md|AGENTS\.md|\bclaude/[a-z0-9]'''
+
+[[marker]]
+id = "verdict"
+pattern = '''\bNO-GO\b|\bR\d+ (GO|NO-GO)\b|\bGO-WITH'''
+
+[[marker]]
+id = "gate-round"
+pattern = '''[Pp]lan gate|plan-gate|plangate|\b[Rr]e-?gate[ds]?\b|[Rr]eview round|[Ff]ix round|[Gg]ate table|double gate|cross-model|\b(gate|review) (round|R) ?\d'''
+
+[[marker]]
+id = "agent-role"
+pattern = '''\b(subagent|sub-agent|slice runner|agentic)\b'''
+
+[[marker]]         # class C, owner text
+id = "owner-tag"
+pattern = '''\(owner,? ?(on )?20\d\d-\d\d-\d\d|\b[Oo]wner,? (on )?20\d\d-\d\d-\d\d|^Owner:|\*\*Owner:?\*\*'''
+
+[[marker]]
+id = "owner-addressed"
+pattern = '''[Oo]wner (question|Q\d|decision|call|answer|approv\w*|said|asked|wants|review)|\b(asks?|asked|tell|told|flag(ged)?|escalated?|report(ed)?|questions?|decision|handoff|note) (for|to|with) the owner|[Oo]pen owner'''
+
+[[marker]]
+id = "owner-name"
+pattern = '''\bCam\b|CAM-STEPS|/home/cam\b'''
+
+[scan]
+# Outside docs/, these file types get the class A path check only.
+data = ["*.csv", "*.tsv", "*.jsonl", "*.parquet", "*.lock"]
+# Per repo. The only lines that may differ between the two repos.
+exempt = [
+  "ci/hygiene.toml",
+  "tests/unit/scripts/test_hygiene_check.py",
+  "tests/sentry/baselines/hygiene.json",   # its own keys are file names that carry markers
+]
