@@ -8,27 +8,36 @@ no-own-value rule is red for a certain reason.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import functools
+import itertools
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from decoy_engine.determinism import derive_index
+from decoy_engine.determinism import derive, derive_index
 from decoy_engine.execution._adapter import StrategyContext
 from decoy_engine.execution._strategies._faker import FakerStrategyHandler
-from decoy_engine.generation.pool import ValuePool, computed_selection_namespace, faker_key_bytes
+from decoy_engine.generation.composite import frame_members
+from decoy_engine.generation.pool import (
+    PoolBuilder,
+    ValuePool,
+    computed_selection_namespace,
+    faker_key_bytes,
+)
 from decoy_engine.generation.pool._cache import PoolCache
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
 from tests.acceptance.no_own_value._delivery import Spelling, text_spelling
 from tests.native._b8_support import Run
 
-CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 200))
+CANDIDATE_KEYS: tuple[bytes, ...] = tuple(bytes([i]) * 32 for i in range(1, 201))
 JOB = (0x0123456789).to_bytes(8, "big")
 NS = "ns"
 TABLE = "t"
@@ -161,3 +170,114 @@ def own_cells(source: pd.Series, delivered: pd.Series) -> int:
     src = source[keep].reset_index(drop=True)
     out = pd.Series(delivered[keep].tolist(), dtype=object)
     return int(np.count_nonzero(own_value_rows(src, out)))
+
+
+# -- composite members (NO-OWN-VALUE S3a) -----------------------------------------------------------
+# Oracles for the composite generators. They read the 32 bytes of `derive` as four big-endian words
+# and scan plain lists; nothing here calls the generators or `keyed_slots`.
+
+PIPELINE_KEY = THROWAWAY_KEY_PROVIDER.mask_key()  # the mask key of every pipeline run in tests
+POOL_SIZE = 10_000  # the pool size every composite generator builds with
+
+
+@functools.cache
+def stock_pool(provider: str, key: bytes, namespace: str) -> tuple[Any, ...]:
+    """The stock pool a composite builds for `provider`: job seed = mask key, the group namespace."""
+    built = PoolBuilder(get_default_registry()).build(
+        provider=provider,
+        size=POOL_SIZE,
+        job_seed=key,
+        locale="en_US",
+        config={},
+        namespace=namespace,
+    )
+    return tuple(built.values.tolist())
+
+
+def frames_of(rows: Sequence[Sequence[Any]]) -> list[bytes | None]:
+    """The engine's own frame of each candidate row, in one batch: `None` for an all-null row,
+    which the engine does not draw for."""
+    width = len(rows[0]) if rows else 0
+    members = [pd.Series([row[i] for row in rows], dtype=object) for i in range(width)]
+    return frame_members(members)
+
+
+def row_frame(row: Sequence[Any]) -> bytes:
+    """The frame of one row that has at least one value (an all-null row has no frame)."""
+    (frame,) = frames_of([row])
+    assert frame is not None, "an all-null row has no frame and no draw"
+    return frame
+
+
+def latent_word(key: bytes, namespace: str, frame: bytes, part: int) -> int:
+    return int.from_bytes(derive(key, namespace, frame)[8 * part : 8 * part + 8], "big")
+
+
+_FROM_ROW = object()
+
+
+def member_oracle(
+    key: bytes,
+    namespace: str,
+    row: Sequence[Any],
+    position: int,
+    part: int,
+    pool: Sequence[Any],
+    spelling: Spelling = text_spelling,
+    *,
+    cell: Any = _FROM_ROW,
+) -> Any:
+    """The delivered member: the first pick, or when it is the cell the second pick over the slots
+    whose value is not the cell, in pool order, keyed under `OWN_SUFFIX`.
+
+    The frame is `row`. The cell is `row[position]`, or `cell` for a member outside the group
+    (its source is not part of the frame)."""
+    (frame,) = frames_of([row])
+    if frame is None:
+        return None  # the engine makes no draw for an all-null row
+    cell = row[position] if cell is _FROM_ROW else cell
+    first = pool[latent_word(key, namespace, frame, part) % len(pool)]
+    if cell is None or spelling(first) != spelling(cell):
+        return first
+    allowed = [v for v in pool if spelling(v) != spelling(cell)]
+    return allowed[latent_word(key, namespace + OWN_SUFFIX, frame, part) % len(allowed)]
+
+
+_BATCH = 512  # candidate rows framed per `frame_members` call
+
+
+def self_picking_tuple(
+    key: bytes,
+    namespace: str,
+    candidates: Iterable[Sequence[Any]],
+    targets: Sequence[tuple[int, int, Sequence[Any]]],
+    spelling: Spelling = text_spelling,
+) -> tuple[Any, ...]:
+    """The first candidate tuple whose every targeted member draws its own value on the first pick.
+
+    `targets` holds (position in the tuple, word of the first latent, the member's pool)."""
+    iter_candidates = iter(candidates)
+    batches = iter(lambda: list(itertools.islice(iter_candidates, _BATCH)), [])
+    for batch in batches:
+        for row, frame in zip(batch, frames_of(batch), strict=True):
+            if frame is not None and all(
+                spelling(pool[latent_word(key, namespace, frame, part) % len(pool)])
+                == spelling(row[pos])
+                for pos, part, pool in targets
+            ):
+                return tuple(row)
+    raise AssertionError("no candidate tuple draws its own value on every targeted member")
+
+
+def varied_candidates(
+    order: Sequence[str],
+    column: str,
+    values: Sequence[Any],
+    filler: Callable[[str, int], Any],
+    *,
+    rounds: int = 40,
+) -> Iterator[tuple[Any, ...]]:
+    """Tuples with `column` taking each distinct value of `values` and every companion varied."""
+    distinct = list(dict.fromkeys(values))
+    for j, value in itertools.product(range(rounds), distinct):
+        yield tuple(value if c == column else filler(c, j) for c in order)

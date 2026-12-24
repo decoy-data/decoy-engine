@@ -80,9 +80,14 @@ def _composite(key: str) -> tuple[Any, frozenset[str], frozenset[str]]:
         if key == "composite_custom"
         else (),
     )
-    # The deterministic key is the whole source tuple of the group (the head and `a_co`), so the
-    # resolved operation reads both names, the head included.
-    return seed, frozenset(), frozenset({"a_co", _column(f"composite:{key}")})
+    # The deterministic key is the whole source tuple of the group (the head and `a_co`), and the
+    # handler reads the typed source of every output, so the resolved operation reads the group
+    # and every output column.
+    from decoy_engine.generation.composite import COMPOSITES
+
+    descriptor = COMPOSITES.get(key)
+    outputs = frozenset(descriptor.output_columns) if descriptor else frozenset({"t_col"})
+    return seed, frozenset(), frozenset({"a_co", _column(f"composite:{key}")}) | outputs
 
 
 def _column(key: str) -> str:

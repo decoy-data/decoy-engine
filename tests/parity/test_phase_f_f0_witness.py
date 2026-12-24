@@ -42,7 +42,7 @@ from decoy_engine.execution.native._index_ext import (
     reference_index_derivation,
 )
 from decoy_engine.generation import _faker_pool, synthesize
-from decoy_engine.generation.composite import _name_email, _person
+from decoy_engine.generation.composite import _frames, _name_email, _person
 from decoy_engine.generation.pool import _sampler
 from decoy_engine.generation.pool._cardinality import CardinalityMode
 from decoy_engine.generation.pool._sampler import PoolSampler
@@ -719,11 +719,8 @@ def test_unwrapped_production_sampler_really_uses_the_compiled_kernel(
 # --------------------------------------------------------------------------------------------
 
 _COMPOSITES = [
+    pytest.param(_person.CompositePerson, "_pools", w.CompositeWitness.PERSON_SLICES, id="person"),
     pytest.param(
-        _person, _person.CompositePerson, "_pools", w.CompositeWitness.PERSON_SLICES, id="person"
-    ),
-    pytest.param(
-        _name_email,
         _name_email.CompositeNameEmail,
         "_name_pools",
         w.CompositeWitness.NAME_EMAIL_SLICES,
@@ -734,39 +731,38 @@ _COMPOSITES = [
 
 def _composite_run(
     monkeypatch: pytest.MonkeyPatch,
-    module: Any = _person,
     cls: Any = _person.CompositePerson,
     pools_method: str = "_pools",
     slices: dict[str, tuple[int, int]] | None = None,
 ) -> tuple[w.CompositeWitness, dict[str, pd.Series]]:
-    witness = w.CompositeWitness(monkeypatch, module, cls, pools_method=pools_method, slices=slices)
+    witness = w.CompositeWitness(monkeypatch, cls, pools_method=pools_method, slices=slices)
     gen = cls(coherent_namespace="f0_ns", pool_size=64)
     source = pd.Series(["a", "b", None, "c", "a"])
     spec = fx._composite_spec(deterministic=True)
     return witness, gen.generate_bundle(spec, len(source), source=source, deterministic=True)
 
 
-@pytest.mark.parametrize(("module", "cls", "pools_method", "slices"), _COMPOSITES)
+@pytest.mark.parametrize(("cls", "pools_method", "slices"), _COMPOSITES)
 def test_composite_derivation_is_observed_and_bypasses_the_index_kernel(
-    monkeypatch: pytest.MonkeyPatch, module: Any, cls: Any, pools_method: str, slices: Any
+    monkeypatch: pytest.MonkeyPatch, cls: Any, pools_method: str, slices: Any
 ) -> None:
-    witness, bundle = _composite_run(monkeypatch, module, cls, pools_method, slices)
+    witness, bundle = _composite_run(monkeypatch, cls, pools_method, slices)
     report = witness.classify(bundle)
     assert report.label == w.COMPOSITE_DERIVE
     assert (report.index_kernel_calls, report.derive_calls) == (0, 4)
 
 
-@pytest.mark.parametrize(("module", "cls", "pools_method", "slices"), _COMPOSITES)
+@pytest.mark.parametrize(("cls", "pools_method", "slices"), _COMPOSITES)
 def test_composite_discarded_derive_trips(
-    monkeypatch: pytest.MonkeyPatch, module: Any, cls: Any, pools_method: str, slices: Any
+    monkeypatch: pytest.MonkeyPatch, cls: Any, pools_method: str, slices: Any
 ) -> None:
-    witness = w.CompositeWitness(monkeypatch, module, cls, pools_method=pools_method, slices=slices)
-    inner = module.derive
+    witness = w.CompositeWitness(monkeypatch, cls, pools_method=pools_method, slices=slices)
+    inner = _frames.derive
 
     def other_latent(*a: Any, **kw: Any) -> bytes:
         return bytes(reversed(inner(*a, **kw)))  # the recorded latent is real; the one used differs
 
-    monkeypatch.setattr(module, "derive", other_latent)
+    monkeypatch.setattr(_frames, "derive", other_latent)
     gen = cls(coherent_namespace="f0_ns", pool_size=64)
     source = pd.Series(["a", "b", None, "c", "a"])
     bundle = gen.generate_bundle(

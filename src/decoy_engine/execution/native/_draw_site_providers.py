@@ -201,6 +201,7 @@ _SOURCE_KEYED_PRIMITIVE: dict[str, str] = {
     # Keyed by the row number through the positional PRF, not by a source value.
     "mask.categorical_nondeterministic": "position_index",
     "gen.pool_deterministic": "derive_index",
+    "gen.composite_member_draw": "derive",
     "mask.faker": "derive_index",
     "gen.identifier_deterministic": "derive_value",
 } | TOKENIZE_PRIMITIVE

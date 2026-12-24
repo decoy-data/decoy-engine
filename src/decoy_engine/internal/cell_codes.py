@@ -50,6 +50,7 @@ __all__ = [
     "is_object_column",
     "join_keys",
     "lane_column",
+    "null_mask",
     "row_codes",
 ]
 
@@ -181,9 +182,18 @@ def has_null(column: Column) -> bool:
     """True when any cell is null."""
     if isinstance(column, (pa.Array, pa.ChunkedArray)):
         return bool(column.null_count)
+    return bool(null_mask(column).any())
+
+
+def null_mask(column: pd.Series) -> np.ndarray:
+    """One bool per cell, true where the cell is null.
+
+    The one null predicate of a keyed draw: `has_null` is its `any()`, so a draw that picks the
+    rows to key and the guard inside `keyed_slots` cannot disagree. An object column is read cell
+    by cell with `is_null`, which also names a boxed null that `isna` misses."""
     if is_object_column(column):
-        return any(is_null(c) for c in column.tolist())
-    return bool(column.isna().any())
+        return np.asarray([is_null(c) for c in column.tolist()], dtype=bool)
+    return np.asarray(column.isna().to_numpy(), dtype=bool)
 
 
 def lane_column(column: Column) -> tuple[Column, pa.Array] | None:

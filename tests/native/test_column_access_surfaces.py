@@ -726,14 +726,31 @@ def _custom(name: str, coherent: list[str], bundle_columns: list[str]) -> dict[s
 
 def test_composite_reads_every_group_column_and_writes_the_bundle() -> None:
     # The group key is the whole source tuple, so every member is a read.
+    # The handler also reads the typed source of every output, so an off-group slot is read too.
     access = column_access(_custom("b", ["a"], ["a", "b", "c"]), REG)
-    assert access.reads == {"a", "b"}
+    assert access.reads == {"a", "b", "c"}
     assert access.writes == {"a", "b", "c"}
     lone = column_access(
         {"name": "first_name", "strategy": "<composite>", "provider": "composite_name_email"},
         REG,
     )
-    assert lone.reads == {"first_name"}
+    assert lone.reads == {"first_name", "last_name", "email"}
+
+
+def test_a_lone_city_state_zip_head_reads_state_and_zip() -> None:
+    # The handler reads state and zip to refuse a draw with an incomplete map.
+    lone = column_access(
+        {"name": "city", "strategy": "<composite>", "provider": "composite_city_state_zip"},
+        REG,
+    )
+    assert lone.reads == {"city", "state", "zip"}
+    assert lone.writes == {"city", "state", "zip"}
+
+
+def test_a_custom_bundle_with_an_off_group_slot_reads_that_slot() -> None:
+    access = column_access(_custom("a", ["b"], ["a", "b", "c"]), REG)
+    assert access.reads == {"a", "b", "c"}
+    assert access.writes == {"a", "b", "c"}
 
 
 def test_composite_writes_exclude_a_coherent_member_outside_the_bundle() -> None:
