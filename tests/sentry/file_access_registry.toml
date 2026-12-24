@@ -36,15 +36,6 @@ owner = "cam"
 reason = "the shipped disguise YAML directory"
 
 [[entry]]
-module = "decoy_engine/contracts/declared_dtype.py"
-function = "declared_arrow_type"
-sink = "<dynamic>"
-ordinal = 0
-rule = "`getattr(pyarrow, f\"decimal{width}\")` where width matched a regex of 32|64|128|256"
-owner = "cam"
-reason = "an Arrow decimal type constructor, never a file API"
-
-[[entry]]
 module = "decoy_engine/execution/_governor_monitor.py"
 function = "_read_child_status"
 sink = "open"
