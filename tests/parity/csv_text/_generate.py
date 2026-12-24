@@ -83,8 +83,6 @@ def generate(rng: random.Random) -> Generated:
     ]
     if headerless and width == 1 and rng.random() < 0.05:
         rows = [[rng.choice((_quoted(""), Cell("\x0c", "\x0c"), _quoted("  ")))] for _ in rows]
-    blank_column = headerless and width == 1 and bool(rows)
-    blank_column = blank_column and all(not row[0].value.strip() for row in rows)
 
     records = [delimiter.join(cell.text for cell in row) for row in rows]
     if not headerless:
@@ -124,6 +122,11 @@ def generate(rng: random.Random) -> Generated:
 
     body = ending.join(records) + (ending if rng.random() < 0.8 and records else "")
     bom = _BOM * rng.choice((0, 0, 0, 1, 1, 2))
+    values = [row[0].value for row in rows] if headerless and width == 1 else []
+    # With no BOM written, a U+FEFF that opens the first cell is read as the file's BOM.
+    if values and not bom and body.startswith(_BOM):
+        values[0] = values[0].removeprefix(_BOM)
+    blank_column = bool(values) and not any(value.strip() for value in values)
     # After a second BOM the first quote is mid-field, so what it quoted splits the record.
     if len(bom) == 2 and records and records[0].startswith('"'):
         inside = records[0][1:].split('"', 1)[0]
