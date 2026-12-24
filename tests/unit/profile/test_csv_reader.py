@@ -578,3 +578,21 @@ def test_bounded_header_scan_counts_records_not_lines(tmp_path: Path, kind: str)
     with pytest.raises(PipelineValidationError) as info:
         read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
     assert info.value.code == code
+
+
+@pytest.mark.parametrize(
+    ("bad", "code"),
+    [
+        (b"2,b\x00c\n", CODES.SOURCE_FILE_NUL_BYTE),
+        (b"2,b\r3,c\n", CODES.SOURCE_FILE_LONE_CR),
+    ],
+    ids=["nul", "lone_cr"],
+)
+def test_bounded_header_scan_ignores_invalid_utf8_after_the_rows(
+    tmp_path: Path, bad: bytes, code: str
+) -> None:
+    path = tmp_path / "x.csv"
+    path.write_bytes(b"id,v\n1,a\n" + bad + b"3,\xff\xfe\n")
+    with pytest.raises(PipelineValidationError) as info:
+        read_csv_source(path, CsvDialect(), table="t", dtype=str, nrows=2)
+    assert info.value.code == code

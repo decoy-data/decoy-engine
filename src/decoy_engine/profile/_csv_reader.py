@@ -305,31 +305,28 @@ def _scan_header_records(
     pandas skips blank lines and a quoted field can span lines, so a line count would stop
     early. The record reader skips blank records as pandas does; the header is the first
     non-blank record and `nrows` more follow. Only a bounded sample pays the per-record cost.
+    Bytes that are not UTF-8 are escaped, not refused, so the scan does not depend on encoding
+    validity; pandas reports a bad encoding in the rows it consumes.
     """
     consumed = -1  # the header record is not a data row
-    try:
-        with (
-            open_handle() as handle,
-            handle.open_binary() as raw,
-            decompressed(raw, compression) as plain,
-        ):
-            text = io.TextIOWrapper(plain, encoding="utf-8-sig", newline="")
-            reader = _record_reader(
-                text,
-                dialect.delimiter,
-                on_nul=lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
-                on_lone_cr=lambda: source_refusal(
-                    CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL
-                ),
-            )
-            for record in reader:
-                if _is_blank_record(record):
-                    continue
-                consumed += 1
-                if consumed >= nrows:
-                    return
-    except UnicodeDecodeError:
-        return  # pandas reads the same bytes next and reports the bad encoding itself
+    with (
+        open_handle() as handle,
+        handle.open_binary() as raw,
+        decompressed(raw, compression) as plain,
+    ):
+        text = io.TextIOWrapper(plain, encoding="utf-8-sig", errors="surrogateescape", newline="")
+        reader = _record_reader(
+            text,
+            dialect.delimiter,
+            on_nul=lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
+            on_lone_cr=lambda: source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL),
+        )
+        for record in reader:
+            if _is_blank_record(record):
+                continue
+            consumed += 1
+            if consumed >= nrows:
+                return
 
 
 def _has_lone_cr(body: bytes) -> bool:
