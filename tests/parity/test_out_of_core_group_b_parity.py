@@ -25,6 +25,7 @@ import pyarrow as pa
 import pytest
 
 from decoy_engine.execution import PandasExecutionAdapter
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._runner import build_work_list, order_work
 from decoy_engine.execution.out_of_core import run_fk_out_of_core
 from decoy_engine.execution.out_of_core._compat import check_out_of_core_compatibility
@@ -310,23 +311,22 @@ def test_group_b_payload_actually_transforms(kind: str) -> None:
     assert changed, f"{kind}: masked payload never differs from source (no-op port?)"
 
 
-def test_text_redact_non_string_token_passthrough_parity() -> None:
-    """SC4 carry-forward (SC3 MEDIUM): a non-string token makes the text_redact
-    handler pass the column through unchanged. Pin that the out-of-core kernel's
-    passthrough matches the oracle rather than, e.g., stringifying the token."""
+def test_text_redact_non_string_token_raises_on_both_routes() -> None:
+    """A token the option rule refuses raises in the oracle and in the out-of-core kernel: neither
+    route publishes the column."""
     seed = _seed("text_redact", provider_config=(("token", 0),))
     plan, sources, graph = _payload_edge_job(
         seed,
         ["ssn 123-45-6789", "x", None, "415-555-1234", "plain", "y"],
         policy=OrphanPolicy.PRESERVE,
     )
-    assert _gate_admits(plan, graph)
-    oracle = PandasExecutionAdapter().run(
-        plan, sources, registry=_REG, relationship_graph=graph, namespace_registry=_NS
-    )
-    ooc = run_fk_out_of_core(plan, sources, config={}, registry=_REG, relationship_graph=graph)
-    for table in oracle.outputs:
-        _assert_value_equal(oracle.outputs[table], ooc.outputs[table], f"nonstr_token:{table}")
+    with pytest.raises(StrategyError) as oracle:
+        PandasExecutionAdapter().run(
+            plan, sources, registry=_REG, relationship_graph=graph, namespace_registry=_NS
+        )
+    with pytest.raises(StrategyError) as ooc:
+        run_fk_out_of_core(plan, sources, config={}, registry=_REG, relationship_graph=graph)
+    assert oracle.value.code == ooc.value.code == "text_option_invalid"
 
 
 @needs_ner

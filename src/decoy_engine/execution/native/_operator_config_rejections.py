@@ -20,6 +20,8 @@ from decoy_engine.contracts.bucketize_width import is_oversized_integer_width
 from decoy_engine.contracts.column_shape import ColumnShape
 from decoy_engine.contracts.value_keyed import resolve_deterministic
 from decoy_engine.execution._operator_registry import OPERATORS
+from decoy_engine.execution._strategies._ner_config import checked_text_mask_options
+from decoy_engine.execution._strategies._text_redact import checked_options
 from decoy_engine.execution.native._capabilities import StrategyCapabilities
 from decoy_engine.execution.native._categorical_prepared import prepare_categorical
 from decoy_engine.execution.native._requirements import resolve_input_arrow_type
@@ -392,18 +394,13 @@ def text_redact_config_rejection(
 ) -> ConfigRejection | None:
     """The rejection of a `text_redact` column that cannot run natively, or None.
 
-    The native operator is the plain configuration: no `ner` (a model load per run), a string
-    `token`, and `detectors` absent, null, a list or a tuple. The oracle leaves the source
-    column untouched for a non-string token or a malformed `detectors`, so admitting either
-    would stringify cells it never touches. Both config dispatchers call this ONE predicate.
+    The native operator is the plain configuration: no `ner` (a model load per run). A config
+    the option rule refuses raises here, as it does in every handler, so no route is chosen for
+    it. Both config dispatchers call this ONE predicate.
     """
+    checked_options(provider_config)
     if provider_config.get("ner"):
         return _reject(Decline.TEXT_REDACT_NER_NOT_NATIVE, name)
-    if "token" in provider_config and not isinstance(provider_config["token"], str):
-        return _reject(Decline.TEXT_REDACT_TOKEN_NOT_STRING, name)
-    detectors = provider_config.get("detectors")
-    if detectors is not None and not isinstance(detectors, (list, tuple)):
-        return _reject(Decline.TEXT_REDACT_DETECTORS_MALFORMED, name)
     return None
 
 
@@ -475,7 +472,9 @@ def text_mask_config_rejection(
     wrapper does not reproduce (C6b-ii territory). Unlike text_redact, a non-string token or a
     malformed `detectors` does NOT decline here: text_mask normalizes a non-list `detectors` to
     "all detectors" and `str()`-coerces the token, the same as the oracle, so admitting them keeps
-    byte parity. Both config dispatchers call this ONE predicate."""
+    byte parity. A key the strategy does not read, or an `ner` option the rule refuses, raises.
+    Both config dispatchers call this ONE predicate."""
+    checked_text_mask_options(provider_config)
     if provider_config.get("ner"):
         return _reject(Decline.TEXT_MASK_NER_NOT_NATIVE, name)
     return None

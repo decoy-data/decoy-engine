@@ -33,9 +33,8 @@ by definition the rule pins one type per column for the whole call:
 - a text_redact column whose config the native operator takes (no `ner`, a string `token`,
   list-or-null `detectors`, no `when:`): `string`, by the same cast. Its output is always
   strings or nulls, so pandas' empty -> float64 and all-null -> null are inference artifacts.
-  A rejected config keeps the type its route produced: a non-string token or malformed
-  detectors is a silent pass-through in the oracle (source column and type survive), and `ner`
-  still masks but runs only on the oracle. Config only, so both legs agree.
+  A declined config (`ner` on) still masks, on the oracle only, and keeps the type that route
+  produced. An option the rule refuses never reaches here. Config only, so both legs agree.
   The whole-frame route still resolves an empty or all-null column to Arrow `null`, the same
   recorded route-dependent difference (docs/compatibility-contract.md, ROUTE-OUTPUT-CONTRACT).
 - a faker column the chunked route admits as a position-keyed draw (non-deterministic REUSE, a string-output provider, no `when:`): `string`, by the same cast. Its

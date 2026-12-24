@@ -753,7 +753,27 @@ intact. Deterministic by construction. This is what lets you sanitize a
   NER output is deterministic per model version, and the compiled plan stamps
   the installed version (`ner_model_version`) for the audit trail.
 
+Option values are validated at compile; a key the strategy does not read and a
+value of the wrong type are refused by `decoy validate` and `decoy run` with
+`mask.text_redact_option_invalid`. The path names the option, never its value.
+
+| Key | Accepted |
+|---|---|
+| `token` | a string (the empty string deletes each matched span) |
+| `label_token` | `true` or `false` |
+| `detectors` | null, or a list of built-in span detector ids (`email`, `iban`, `icd10`, `ipv4`, `npi`, `pan`, `ssn`, `street_address`, `url`, `us_phone`, `us_zip`); null and an empty list run every detector |
+| `ner` | null, `true`, `false`, or a non-empty mapping with only `model` (a string) and `entities` (a list of `person_name` and `location`; null or empty means both) |
+
+Types are exact: `"false"` is not `false`, `1` is not `true`, and a string is not
+a one-item list. The same rule holds for a `text_redact` child of a `nested`
+column (`strategy_config`).
+
 ### text_mask
+
+`text_mask` reads `token`, `detectors`, `per_detector_strategy`,
+`unmatched_span_policy`, `sub_floor_span`, `min_days`, `max_days` and `ner`. Any
+other key, and an `ner` value outside the `text_redact` rule above, is refused at
+compile with `mask.text_mask_option_invalid`.
 
 Span-level PII masking for free-text columns: scans each cell with the detector library
 (`iter_spans`) and masks only the PII-bearing spans,

@@ -7,18 +7,22 @@ Locks the cell-level behavior of `TextRedactHandler`:
 - Custom token strings work, including metacharacters (literal).
 - Null cells pass through.
 - Subset detector_ids only redacts the listed detectors.
-- Non-string token + non-list detectors fall back to passthrough.
+- An option the rule refuses raises before any cell is read.
 """
 
 from __future__ import annotations
 
 import pandas as pd
+import pyarrow as pa
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 import decoy_engine.execution._strategies._text_redact as txr_mod
 from decoy_engine.detection.detectors import Span
 from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._strategies._text_redact import TextRedactHandler
+from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
 from decoy_engine.plan._types import ColumnSeed
 from tests._ner import needs_ner
 
@@ -149,23 +153,26 @@ class TestOverlapAndSelection:
 
 
 class TestBadConfig:
-    def test_text_redact_non_string_token_falls_back_to_passthrough(self):
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"token": 42},
+            {"token": None},
+            {"detectors": "email"},
+            {"detectors": ["emial"]},
+            {"detectors": ["email", 5]},
+            {"label_token": "false"},
+            {"tokn": "X"},
+            {"ner": {}},
+            {"ner": {"entities": ["PERSON"]}},
+        ],
+    )
+    def test_text_redact_raises_for_an_option_the_rule_refuses(self, options):
         df = pd.DataFrame({"notes": ["alice@example.com"]})
-        handler = TextRedactHandler()
-        out, _ = handler.run(df.copy(), "notes", _seed({"token": 42}), _FakeCtx())
-        # Bad config -> unchanged.
-        assert out["notes"].iloc[0] == "alice@example.com"
-
-    def test_text_redact_non_list_detectors_falls_back_to_passthrough(self):
-        df = pd.DataFrame({"notes": ["alice@example.com"]})
-        handler = TextRedactHandler()
-        out, _ = handler.run(
-            df.copy(),
-            "notes",
-            _seed({"detectors": "email"}),  # str, not list
-            _FakeCtx(),
-        )
-        assert out["notes"].iloc[0] == "alice@example.com"
+        with pytest.raises(StrategyError) as exc:
+            TextRedactHandler().run(df.copy(), "notes", _seed(options), _FakeCtx())
+        assert exc.value.code == "text_option_invalid"
+        assert exc.value.strategy == "text_redact"
 
     def test_text_redact_token_with_regex_metacharacters_treated_as_literal(self):
         df = pd.DataFrame({"notes": ["alice@example.com"]})
@@ -487,3 +494,44 @@ def test_text_redact_ner_redacts_person_name_and_location():
     cell = out["notes"].iloc[0]
     assert "Jane Doe" not in cell
     assert "Boston" not in cell
+
+
+# ── an admitted option is applied as written ─────────────────────────
+
+_PLANTED = {
+    "email": "alice@example.com",
+    "ssn": "123-45-6789",
+    "ipv4": "10.20.30.40",
+}
+
+
+class TestAdmittedOptionsAreApplied:
+    @given(
+        selected=st.one_of(
+            st.none(), st.lists(st.sampled_from(sorted(_PLANTED)), max_size=3, unique=True)
+        ),
+        token=st.text(alphabet="XYZ#[]", min_size=1, max_size=6),
+        label=st.booleans(),
+    )
+    def test_each_selected_span_is_replaced_by_the_token_on_both_python_paths(
+        self, selected, token, label
+    ):
+        cells = [f"note {value} end" for value in _PLANTED.values()]
+        options = {"token": token, "label_token": label, "detectors": selected}
+        seed = _seed(options)
+        df = pd.DataFrame({"notes": cells})
+        out, _ = TextRedactHandler().run(df.copy(), "notes", seed, _FakeCtx())
+        arrow = text_redact_array(pa.array(cells, pa.string()), plan=seed).to_pylist()
+        assert list(out["notes"]) == arrow
+        for detector, value, got in zip(_PLANTED, _PLANTED.values(), arrow, strict=True):
+            if selected and detector not in selected:
+                assert got == f"note {value} end"
+                continue
+            assert value not in got
+            assert (f"[REDACTED:{detector}]" if label else token) in got
+
+    def test_a_token_equal_to_the_matched_text_is_applied_like_any_other(self):
+        seed = _seed({"token": "alice@example.com", "detectors": ["email"]})
+        df = pd.DataFrame({"notes": ["mail alice@example.com now", "mail bob@example.com now"]})
+        out, _ = TextRedactHandler().run(df.copy(), "notes", seed, _FakeCtx())
+        assert list(out["notes"]) == ["mail alice@example.com now", "mail alice@example.com now"]

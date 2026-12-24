@@ -1319,12 +1319,12 @@ pinned version for every locale. The rules for a Faker bump in a 1.x release:
   entry, or the checked legacy splice); candidates alone and the hybrid FF1 path report `arrow_python`. Its chunked output type is pinned to `string`
   on both chunked legs, with or without the companion. Under ROUTE-OUTPUT-CONTRACT the unified
   full-frame route still resolves an empty or all-null column to `null`, while the chunked route
-  yields `string`; values are unchanged. `ner`, a non-string `token` and a `detectors` value that
-  is neither null, a list nor a tuple (the oracle leaves the source column unchanged for the last
-  two), a non-`string` source and `when:` keep their oracle path; the first three report
-  `text_redact_ner_not_native`, `text_redact_token_not_string` and
-  `text_redact_detectors_malformed` on the eligibility report, and a non-`string` chunked source
-  reports `text_redact_source_type_not_string`. A table that was already declined to the oracle
+  yields `string`; values are unchanged. `ner`, a non-`string` source and `when:` keep their oracle
+  path; `ner` reports `text_redact_ner_not_native` on the eligibility report, and a non-`string`
+  chunked source reports `text_redact_source_type_not_string`. An option key or value outside the
+  `text_redact` rule (docs/strategies.md) is refused at compile with
+  `mask.text_redact_option_invalid` and reaches no route; the route reasons
+  `text_redact_token_not_string` and `text_redact_detectors_malformed` are no longer produced. A table that was already declined to the oracle
   chunked leg by one of these now gets the `string` pin only when its text_redact config is
   native-admissible, so an oracle-routed degenerate chunk of such a column is `string` where it
   was `null` or `double` before.

@@ -7,6 +7,7 @@ from decoy_engine.reasons._types import UNRELEASED as UNRELEASED
 from decoy_engine.reasons._types import Phase
 
 __all__ = [
+    "NESTED_KEY_UNKNOWN",
     "NESTED_RULES_AND_TARGET_BOTH_SET",
     "NESTED_RULES_CODE_SET_REPEATED",
     "NESTED_RULES_EMPTY",
@@ -68,4 +69,10 @@ NESTED_RULE_PROVIDER_INVALID = _d(
     "A nested rule sets a provider that is not a non-blank string.",
     phases=_BOTH,
     since="1.42.0",
+)
+NESTED_KEY_UNKNOWN = _d(
+    "nested_key_unknown",
+    "A nested column sets a key other than rules, or other than target, strategy, strategy_config or namespace.",
+    phases=_BOTH,
+    since=UNRELEASED,
 )

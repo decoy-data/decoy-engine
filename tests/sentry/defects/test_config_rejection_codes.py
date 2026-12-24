@@ -528,12 +528,7 @@ def test_group_key_sibling_type_carries_the_types() -> None:
     ("config", "legacy", "code"),
     [
         ({"ner": True}, "text_redact_ner_not_native:c", C.TEXT_REDACT_NER_NOT_NATIVE),
-        ({"token": 3}, "text_redact_token_not_string:c", C.TEXT_REDACT_TOKEN_NOT_STRING),
-        (
-            {"detectors": "x"},
-            "text_redact_detectors_malformed:c",
-            C.TEXT_REDACT_DETECTORS_MALFORMED,
-        ),
+        ({"ner": {"model": "m"}}, "text_redact_ner_not_native:c", C.TEXT_REDACT_NER_NOT_NATIVE),
     ],
 )
 def test_text_redact_reason_text_and_code(
@@ -542,8 +537,29 @@ def test_text_redact_reason_text_and_code(
     assert rejections.text_redact_config_rejection("c", config) == ConfigRejection(legacy, code)
 
 
+@pytest.mark.parametrize(
+    ("predicate", "config"),
+    [
+        (rejections.text_redact_config_rejection, {"token": 3}),
+        (rejections.text_redact_config_rejection, {"detectors": "x"}),
+        (rejections.text_redact_config_rejection, {"detectors": ["emial"]}),
+        (rejections.text_redact_config_rejection, {"tokn": "x"}),
+        (rejections.text_mask_config_rejection, {"ner": 1}),
+        (rejections.text_mask_config_rejection, {"ner_model": "m"}),
+    ],
+)
+def test_a_text_option_the_rule_refuses_raises_instead_of_choosing_a_route(
+    predicate: Any, config: dict[str, Any]
+) -> None:
+    from decoy_engine.execution._errors import StrategyError
+
+    with pytest.raises(StrategyError) as info:
+        predicate("c", config)
+    assert info.value.code == "text_option_invalid"
+
+
 def test_text_mask_bucketize_hash_redact_and_truncate() -> None:
-    assert rejections.text_mask_config_rejection("c", {"ner": 1}) == ConfigRejection(
+    assert rejections.text_mask_config_rejection("c", {"ner": True}) == ConfigRejection(
         "text_mask_ner_not_native:c", C.TEXT_MASK_NER_NOT_NATIVE
     )
     assert rejections.bucketize_config_rejection("c", {"declared_integer_output": True}) == (

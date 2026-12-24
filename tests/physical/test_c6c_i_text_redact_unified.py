@@ -27,7 +27,7 @@ from decoy_engine.keyprovider import SecretKeyProvider
 from tests.native._c6c_i_support import (
     ADMITTED_CONFIGS,
     CORPUS,
-    PASS_THROUGH_CONFIGS,
+    REFUSED_CONFIGS,
     SHAPES,
     tr_col,
 )
@@ -89,9 +89,7 @@ def test_unified_route_equals_the_oracle(
 ) -> None:
     columns = [tr_col("s", **ADMITTED_CONFIGS[config]), _PASS]
     nodes = lane_nodes(tmp_path, _source(SHAPES[shape]), columns, monkeypatch)
-    # No requested detector has a Rust implementation, so nothing can splice there.
-    ran_in_rust = [] if config == "detectors_unknown_is_noop" else SHAPES[shape]
-    _assert_text_redact_evidence(nodes, values=ran_in_rust, rows=SHAPES[shape])
+    _assert_text_redact_evidence(nodes, values=SHAPES[shape], rows=SHAPES[shape])
 
 
 # ---------------------------------------------------------------------------
@@ -239,15 +237,15 @@ def _assert_declined_and_equal(off: ExecutionResult, on: ExecutionResult) -> Non
     assert off.outputs["t"].to_pylist() == on.outputs["t"].to_pylist()
 
 
-@pytest.mark.parametrize("name", sorted(PASS_THROUGH_CONFIGS))
-def test_an_excluded_config_declines_the_lane_and_leaves_the_column_unchanged(
+@pytest.mark.parametrize("name", sorted(REFUSED_CONFIGS))
+def test_a_refused_config_is_refused_at_compile_with_the_lane_on_and_off(
     tmp_path: Path, name: str
 ) -> None:
-    cfg, _code = PASS_THROUGH_CONFIGS[name]
-    source = _source(CORPUS)
-    off, on = _run_both(tmp_path, source, [tr_col("s", **cfg), _PASS])
-    _assert_declined_and_equal(off, on)
-    assert on.outputs["t"].column("s").to_pylist() == CORPUS
+    from decoy_engine.plan._errors import PlanCompileError
+
+    with pytest.raises(PlanCompileError) as info:
+        _run_both(tmp_path, _source(CORPUS), [tr_col("s", **REFUSED_CONFIGS[name]), _PASS])
+    assert info.value.code == "mask.text_redact_option_invalid"
 
 
 def test_a_non_string_source_declines_the_lane_and_equals_the_oracle(tmp_path: Path) -> None:

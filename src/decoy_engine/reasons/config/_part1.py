@@ -52,7 +52,9 @@ __all__ = [
     "MASK_FORMULA_MISSING",
     "MASK_REFERENCE_MISSING",
     "MASK_TEXT_MASK_DETECTOR_UNKNOWN",
+    "MASK_TEXT_MASK_OPTION_INVALID",
     "MASK_TEXT_MASK_STRATEGY_UNSUPPORTED",
+    "MASK_TEXT_REDACT_OPTION_INVALID",
     "MASK_UNKNOWN_COLUMN",
     "MASK_UNKNOWN_STRATEGY",
     "NAMESPACE_AMBIGUITY",
@@ -366,6 +368,22 @@ MASK_TEXT_MASK_STRATEGY_UNSUPPORTED = _d(
     "mask.text_mask_strategy_unsupported",
     "A text_mask strategy cannot be applied to this detector.",
     since="1.32.0",
+)
+
+# text_redact and text_mask: an option key the strategy does not read, or a value the option does
+# not accept. The path names the column and the option, never a value or a key the config wrote.
+MASK_TEXT_REDACT_OPTION_INVALID = _d(
+    "mask.text_redact_option_invalid",
+    "A text_redact option is not one of token (a string), label_token (true or false), "
+    "detectors (a list of detector ids) or ner (true, false, or a mapping of model and entities).",
+    since=UNRELEASED,
+)
+MASK_TEXT_MASK_OPTION_INVALID = _d(
+    "mask.text_mask_option_invalid",
+    "A text_mask option is not one of token, detectors, per_detector_strategy, "
+    "unmatched_span_policy, sub_floor_span, min_days, max_days or ner, or its ner option is not "
+    "true, false, or a mapping of model and entities.",
+    since=UNRELEASED,
 )
 
 # mask formula: text that does not parse, or syntax the evaluator cannot run. The text names the

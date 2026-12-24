@@ -50,8 +50,6 @@ ADMITTED_CONFIGS: dict[str, dict[str, Any]] = {
     "detectors_one": {"detectors": ["email"]},
     "detectors_several": {"detectors": ["email", "ssn", "ipv4"]},
     "detectors_empty_list_means_all": {"detectors": []},
-    "detectors_unknown_is_noop": {"detectors": ["no_such_detector"]},
-    "detectors_known_and_unknown": {"detectors": ["ssn", "no_such_detector"]},
     "detectors_tuple": {"detectors": ("email", "ssn")},
     "token_custom": {"token": "<X>"},
     "token_regex_metacharacters": {"token": "\\1$&(?i)"},
@@ -67,15 +65,16 @@ ADMITTED_CONFIGS: dict[str, dict[str, Any]] = {
 EXCLUDED_CONFIGS: dict[str, tuple[dict[str, Any], str]] = {
     "ner_true": ({"ner": True}, "text_redact_ner_not_native"),
     "ner_dict": ({"ner": {"model": "en_core_web_sm"}}, "text_redact_ner_not_native"),
-    "token_int": ({"token": 7}, "text_redact_token_not_string"),
-    "token_none": ({"token": None}, "text_redact_token_not_string"),
-    "detectors_string": ({"detectors": "email"}, "text_redact_detectors_malformed"),
-    "detectors_int": ({"detectors": 3}, "text_redact_detectors_malformed"),
 }
 
-# The subset that runs end to end without spaCy; each leaves the source column unchanged.
-PASS_THROUGH_CONFIGS: dict[str, tuple[dict[str, Any], str]] = {
-    name: spec for name, spec in EXCLUDED_CONFIGS.items() if not name.startswith("ner")
+# Configurations the option rule refuses: the plan check refuses each, so none reaches a route.
+REFUSED_CONFIGS: dict[str, dict[str, Any]] = {
+    "token_int": {"token": 7},
+    "token_none": {"token": None},
+    "detectors_string": {"detectors": "email"},
+    "detectors_int": {"detectors": 3},
+    "detectors_unknown": {"detectors": ["no_such_detector"]},
+    "detectors_known_and_unknown": {"detectors": ["ssn", "no_such_detector"]},
 }
 
 

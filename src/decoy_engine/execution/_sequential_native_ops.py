@@ -456,7 +456,7 @@ def _load_text_redact(native_threads: int | None) -> Any:
 
 def _text_redact_admit(column: str, input_type: pa.DataType, seed: ColumnSeed) -> str | None:
     """Why a text_redact column stays on Python, or None: the route-neutral config predicate
-    (ner, non-string token, malformed detectors), then the exact-`string` source."""
+    (`ner` on), then the exact-`string` source."""
     rejection = text_redact_config_rejection(column, provider_config_to_dict(seed.provider_config))
     if rejection is not None:
         return rejection.reason

@@ -36,7 +36,7 @@ from decoy_engine.execution._strategies import (
     resolve_top_code_settings,
 )
 from decoy_engine.execution._strategies._faker_positional import faker_selection_namespace
-from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN
+from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN, checked_options
 from decoy_engine.execution.native._categorical_prepared import PreparedCategorical
 from decoy_engine.generation.pool import ComputedDrawSpec
 from decoy_engine.transforms._fpe_checksum import raw_keep_bin
@@ -290,14 +290,9 @@ def resolve_operator_params(
             cfg.get("mask_char"),
         )
     if strategy == "text_redact":
-        # The oracle's normalization (`TextRedactHandler.run`): an empty list means every
-        # detector, never none, and a value that is not a list or tuple means every detector
-        # too (admission excludes it, so only the all-detectors reading is reachable).
-        raw = cfg.get("detectors")
-        detectors = tuple(str(d) for d in raw) or None if isinstance(raw, (list, tuple)) else None
-        return TextRedactParams(
-            detectors, cfg.get("token", _DEFAULT_TOKEN), bool(cfg.get("label_token", False))
-        )
+        # The one resolver every route shares: it raises for a config the option rule refuses.
+        token, label_token, ids = checked_options(cfg)
+        return TextRedactParams(None if ids is None else tuple(ids), token, label_token)
     if strategy == "text_mask":
         # Mirrors `TextMaskHandler.run`'s cfg reading: detectors normalize as text_redact's do
         # (empty list / non-list means every detector), the token and unmatched policy coerce to

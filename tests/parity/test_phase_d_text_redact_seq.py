@@ -20,6 +20,7 @@ import pytest
 from decoy_engine.detection import detectors as detectors_mod
 from decoy_engine.detection import ner as ner_mod
 from decoy_engine.execution import _sequential_native, _sequential_native_ops
+from decoy_engine.execution._errors import StrategyError
 from decoy_engine.execution._pipeline import run_pipeline
 from decoy_engine.execution._pipeline_routing import decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import out_of_core_admission
@@ -92,8 +93,10 @@ def test_the_admit_reasons_are_coded_and_value_free() -> None:
     assert admit("c", string, tr_seed(detectors=None)) is None
     assert admit("c", string, tr_seed(ner=True)) == "text_redact_ner_not_native:c"
     assert admit("c", string, tr_seed(ner={"model": "m"})) == "text_redact_ner_not_native:c"
-    assert admit("c", string, tr_seed(token=5)) == "text_redact_token_not_string:c"
-    assert admit("c", string, tr_seed(detectors="email")) == "text_redact_detectors_malformed:c"
+    for refused in (tr_seed(token=5), tr_seed(detectors="email"), tr_seed(detectors=["emial"])):
+        with pytest.raises(StrategyError) as exc:
+            admit("c", string, refused)
+        assert exc.value.code == "text_option_invalid"
     assert admit("c", pa.int64(), tr_seed()) == "text_redact_source_type_not_string:c:int64"
     assert admit("c", pa.large_string(), tr_seed()) == (
         "text_redact_source_type_not_string:c:large_string"
@@ -166,34 +169,24 @@ def _text_redact_kernel_missing() -> bool:
     return _text_redact_kernel.load_text_redact_kernel() is None
 
 
-# T4b (handler level): config errors early-return in the handler and NEVER reach the seam.
+# T4b (handler level): a config the option rule refuses raises before the seam is consulted.
 
 
 @pytest.mark.parametrize(
-    ("config", "reason"),
-    [
-        ({"token": 5}, "text_redact_token_not_string:t"),
-        ({"detectors": "email"}, "text_redact_detectors_malformed:t"),
-        ({"detectors": 7}, "text_redact_detectors_malformed:t"),
-    ],
+    "config",
+    [{"token": 5}, {"detectors": "email"}, {"detectors": 7}],
     ids=["non-string-token", "string-detectors", "int-detectors"],
 )
-def test_t4b_handler_config_errors_are_unchanged_and_never_reach_the_seam(
-    config: dict[str, Any], reason: str, monkeypatch: pytest.MonkeyPatch
+def test_t4b_refused_options_raise_and_never_reach_the_seam(
+    config: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def seam_reached(*_a: Any, **_k: Any) -> None:
-        raise AssertionError("a handler early-return must not consult the SEQ seam")
+        raise AssertionError("a refused config must not consult the SEQ seam")
 
     monkeypatch.setattr(_sequential_native.SeqNativeRun, "text_redact_column", seam_reached)
-    shape = _shape(**config)
-    result = _equals_oracle(shape)
-    # The handler leaves the column untouched, exactly as the oracle does.
-    assert result.outputs["P"].column("t").to_pylist() == PII
-    # Not a SEQ decline: the seam booked no rows and made no call.
-    entry = tr_entry(result, "t")
-    assert "executed_backend" not in entry
-    assert entry["native_calls"] == 0
-    assert entry["reason"] == _declined_as(reason)
+    with pytest.raises(StrategyError) as exc:
+        _equals_oracle(_shape(**config))
+    assert exc.value.code == "text_option_invalid"
 
 
 # T_key (decline half): text_redact configured on an FK key stays Python.

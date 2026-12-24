@@ -73,7 +73,10 @@ from decoy_engine.execution._strategies._ner_config import (
     enforce_ner_model_version,
     resolve_ner_config,
 )
-from decoy_engine.execution._strategies._text_redact import _DEFAULT_TOKEN, _splice
+from decoy_engine.execution._strategies._text_redact import (
+    _splice,
+    checked_options,
+)
 from decoy_engine.execution.out_of_core._categorical_native import categorical_source_admitted
 from decoy_engine.kernel._scalar import _array_to_pylist, _is_missing
 from decoy_engine.transforms._fpe_checksum import (
@@ -241,20 +244,6 @@ def fpe_array(
 # ---------------------------------------------------------------------------
 
 
-def _text_redact_detector_ids(detectors_cfg: Any) -> tuple[list[str] | None, bool]:
-    """Resolve the detector-id list. Returns (ids, ok); ok=False => passthrough.
-
-    Mirrors `_text_redact.TextRedactHandler.run`: None => all detectors; a
-    list/tuple (empty coerces to all, fail-safe never "redact nothing"); any
-    other type => the handler leaves the column unchanged.
-    """
-    if detectors_cfg is None:
-        return None, True
-    if isinstance(detectors_cfg, (list, tuple)):
-        return ([str(d) for d in detectors_cfg] or None), True
-    return None, False
-
-
 def text_redact_array(
     values: pa.Array | pa.ChunkedArray, *, plan: ColumnSeed, column: str | None = None
 ) -> pa.Array:
@@ -265,15 +254,7 @@ def text_redact_array(
     key, so it is never masked without one).
     """
     cfg = provider_config_to_dict(plan.provider_config)
-    token = cfg.get("token", _DEFAULT_TOKEN)
-    label_token = bool(cfg.get("label_token", False))
-    if not isinstance(token, str):
-        # Handler passes the column through unchanged for a non-string token.
-        return _passthrough_values(values)
-
-    detector_ids, ok = _text_redact_detector_ids(cfg.get("detectors"))
-    if not ok:
-        return _passthrough_values(values)
+    token, label_token, detector_ids = checked_options(cfg)
 
     # Shared with the full-frame handler via `_ner_config` so config resolution
     # and the version guard cannot drift between routes (2026-10-25 de-dup).
@@ -323,12 +304,6 @@ def text_redact_array(
             spans = iter_spans(text, detector_ids, extra_spans=extra, keep_partial_tails=True)
             out[pos] = text if not spans else _splice(text, spans, token, label_token)
     return pa.array(out, type=pa.string())
-
-
-def _passthrough_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
-    if isinstance(values, pa.ChunkedArray):
-        return values.combine_chunks()
-    return values
 
 
 # ---------------------------------------------------------------------------
@@ -406,14 +381,7 @@ def group_b_output_type(
         _fpe_charset(cfg)  # validate-only; a valid fpe always emits string.
         return pa.string()
     if seed.strategy == "text_redact":
-        token = cfg.get("token", _DEFAULT_TOKEN)
-        if not isinstance(token, str):
-            if source_type is None:
-                raise ExecutionError(
-                    code=reasons.runtime.OUT_OF_CORE_SOURCE_SCHEMA_REQUIRED,
-                    message="text_redact with a non-string token passes the source type through.",
-                )
-            return source_type
+        checked_options(cfg)  # raises for a config the option rule refuses
         return pa.string()
     # categorical: the masked type is the category values' type.
     categories, _weights = _categorical_config(cfg)

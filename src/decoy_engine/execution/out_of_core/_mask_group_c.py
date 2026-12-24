@@ -94,6 +94,7 @@ from decoy_engine.execution._errors import (
 )
 from decoy_engine.execution._strategies._code_set import _PER_VALUE_CODE_SET_ERRORS
 from decoy_engine.execution._strategies._ner_config import (
+    checked_text_mask_options,
     enforce_ner_model_version,
     resolve_ner_config,
 )
@@ -316,6 +317,7 @@ def _text_mask_ner(
 
     The pin check is the shared `enforce_ner_model_version`, so the whole-frame and out-of-core
     routes raise the same text, and `resolve_ner_config` is the one config parse."""
+    checked_text_mask_options(cfg)
     ner_model, ner_entities = resolve_ner_config(cfg)
 
     enforce_ner_model_version(

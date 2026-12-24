@@ -537,10 +537,8 @@ class TestCacheCollisionFloatSignedZero:
 
 
 class TestTextRedactMaskedGroupByRoutesToOracle:
-    """End-to-end guard against the cache-collision hazard: a float group_by
-    masked by a text_redact whose config makes it a passthrough (malformed
-    detectors, or a non-string token) keeps the float type, so the auto route
-    must fall back to the oracle rather than stream a byte-divergent job."""
+    """A float group_by masked by a text_redact whose options the rule refuses never reaches a
+    route: the plan check refuses the config before the group_key type is resolved."""
 
     def _cfg(self, tmp_path, text_redact_pc: dict):
         n = 20
@@ -564,24 +562,25 @@ class TestTextRedactMaskedGroupByRoutesToOracle:
     @pytest.mark.parametrize(
         "text_redact_pc",
         [
-            {"token": "[X]", "detectors": 123},  # malformed detectors (reproduced passthrough)
-            {"token": 123},  # non-string token
+            {"token": "[X]", "detectors": 123},
+            {"token": 123},
         ],
     )
-    def test_auto_route_falls_back_to_oracle(self, tmp_path, text_redact_pc) -> None:
+    def test_refused_options_never_reach_a_route(self, tmp_path, text_redact_pc) -> None:
         cfg, sources = self._cfg(tmp_path, text_redact_pc)
         with mock.patch(
             "decoy_engine.execution._chunked_oracle._mask_pipeline_chunked",
             wraps=_chunked_oracle._mask_pipeline_chunked,
         ) as spy:
-            result = run_pipeline(
-                cfg,
-                sources=sources,
-                engine_version=_ENGINE_VERSION,
-                auto_chunk_threshold_rows=_LOW_THRESHOLD,
-                chunk_size_rows=4,
-            )
-        assert result.quality_metrics["auto_chunk"]["mode"] == "full_frame"
+            with pytest.raises(PlanCompileError) as exc:
+                run_pipeline(
+                    cfg,
+                    sources=sources,
+                    engine_version=_ENGINE_VERSION,
+                    auto_chunk_threshold_rows=_LOW_THRESHOLD,
+                    chunk_size_rows=4,
+                )
+        assert exc.value.code == "mask.text_redact_option_invalid"
         spy.assert_not_called()
 
 
@@ -1143,21 +1142,21 @@ class TestEffectiveTypeUnitBranches:
         eff = group_by_effective_type(ordered, schema, table="people", group_key_node=gk)
         assert eff is None
 
-    def test_text_redact_non_string_token_keeps_source_type(self) -> None:
-        # A text_redact mask with a NON-STRING token is a no-op passthrough
-        # that keeps the source value/type, so a float64 group_by stays float64
-        # (unsafe) -- it must NOT be treated as always-string. Guards the real
-        # parity hole a "text_redact -> string" shortcut would open.
+    @pytest.mark.parametrize(
+        "options",
+        [(("token", 123),), (("token", "[X]"), ("detectors", 123)), (("tokn", "[X]"),)],
+    )
+    def test_text_redact_options_the_rule_refuses_raise(self, options: tuple) -> None:
+        # The type a sibling sees is read through the one option resolver, so a seed that
+        # compile would have refused cannot be given a type here.
+        from decoy_engine.execution._errors import StrategyError
+
         gk = self._gk_node()
-        ordered = [
-            _scalar_node("people", "amount", "text_redact", provider_config=(("token", 123),)),
-            gk,
-        ]
+        ordered = [_scalar_node("people", "amount", "text_redact", provider_config=options), gk]
         schema = pa.schema([("amount", pa.float64())])
-        eff = group_by_effective_type(ordered, schema, table="people", group_key_node=gk)
-        assert eff == pa.float64()
-        # ...and the collector therefore rejects it (float is unsafe).
-        assert unsafe_group_key_group_by_columns(ordered, schema, table="people") == ["gk"]
+        with pytest.raises(StrategyError) as info:
+            group_by_effective_type(ordered, schema, table="people", group_key_node=gk)
+        assert info.value.code == "text_option_invalid"
 
     def test_text_redact_string_token_is_string(self) -> None:
         # With a string token AND well-formed detectors, text_redact runs and
@@ -1175,26 +1174,6 @@ class TestEffectiveTypeUnitBranches:
         schema = pa.schema([("amount", pa.float64())])
         eff = group_by_effective_type(ordered, schema, table="people", group_key_node=gk)
         assert eff == pa.string()
-
-    def test_text_redact_malformed_detectors_keeps_source_type(self) -> None:
-        # A malformed `detectors` (not None / list / tuple) is text_redact's
-        # SECOND passthrough condition: the handler returns the frame unchanged,
-        # so a float64 group_by stays float64 (unsafe). A string token alone
-        # does not make it safe. (the reproduced collision.)
-        gk = self._gk_node()
-        ordered = [
-            _scalar_node(
-                "people",
-                "amount",
-                "text_redact",
-                provider_config=(("token", "[X]"), ("detectors", 123)),
-            ),
-            gk,
-        ]
-        schema = pa.schema([("amount", pa.float64())])
-        eff = group_by_effective_type(ordered, schema, table="people", group_key_node=gk)
-        assert eff == pa.float64()
-        assert unsafe_group_key_group_by_columns(ordered, schema, table="people") == ["gk"]
 
 
 class TestUnsafeColumnsUnitBranches:

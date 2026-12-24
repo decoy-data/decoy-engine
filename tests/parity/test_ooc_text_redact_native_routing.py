@@ -21,10 +21,10 @@ import pytest
 
 from decoy_engine.detection import detectors as detectors_mod
 from decoy_engine.detection import ner as ner_mod
-from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution._errors import ExecutionError, StrategyError
 from decoy_engine.execution._operator_registry import PYTHON_SCALAR, RUST_COMPANION
 from decoy_engine.execution._pipeline import run_pipeline
-from decoy_engine.execution.out_of_core import _mask
+from decoy_engine.execution.out_of_core import _mask, _text_redact_native
 from decoy_engine.execution.out_of_core._hash_run import OocHashRun
 from decoy_engine.execution.out_of_core._mask_group_b import text_redact_array
 from decoy_engine.plan._types import SeedEnvelope, TableSeed
@@ -236,9 +236,8 @@ def test_a_detector_subset_is_sent_as_given_and_only_those_are_masked(
         ({"token": ""}, "", False),
         ({"label_token": True}, "[REDACTED]", True),
         ({"token": "X", "label_token": True}, "X", True),
-        ({"label_token": 1}, "[REDACTED]", True),
     ],
-    ids=["default", "custom", "empty-token", "label", "custom-label", "truthy-label"],
+    ids=["default", "custom", "empty-token", "label", "custom-label"],
 )
 def test_token_and_label_token_reach_the_kernel_resolved(
     config: dict[str, Any], token: str, label: bool, monkeypatch: pytest.MonkeyPatch
@@ -275,14 +274,6 @@ _PII = _payload(["mail alice@example.com", None, "Bob 415-555-0132", "", "ssn 12
 _DECLINES = {
     "ner": (tr_seed(ner=True), _PII, "text_redact_ner_not_native:a"),
     "ner_mapping": (tr_seed(ner={"model": "xx_m"}), _PII, "text_redact_ner_not_native:a"),
-    "token_not_string": (tr_seed(token=5), _PII, "text_redact_token_not_string:a"),
-    "token_none": (tr_seed(token=None), _PII, "text_redact_token_not_string:a"),
-    "detectors_string": (
-        tr_seed(detectors="email"),
-        _PII,
-        "text_redact_detectors_malformed:a",
-    ),
-    "detectors_dict": (tr_seed(detectors={"x": 1}), _PII, "text_redact_detectors_malformed:a"),
     "large_string": (
         tr_seed(),
         pa.table({"a": pa.array(["mail alice@example.com", None, "x"], pa.large_string())}),
@@ -322,7 +313,7 @@ def test_declined_columns_take_the_python_path_byte_identical(
 
 
 def test_a_declined_column_runs_the_real_python_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    seed, payload, _ = _DECLINES["token_not_string"]
+    seed, payload, _ = _DECLINES["large_string"]
     install_marking(monkeypatch)
     real = _mask.text_redact_array
     seen = {"calls": 0}
@@ -333,18 +324,45 @@ def test_a_declined_column_runs_the_real_python_loop(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(_mask, "text_redact_array", counting)
     run = run_chain(payload, (("a", seed),), batch_rows=2)
-    assert seen["calls"] == 3
-    # The oracle passes the column through unchanged for a non-string token; so does the route.
-    assert run.tables["t"].column("a").to_pylist() == payload.column("a").to_pylist()
+    assert seen["calls"] == 2
+    assert run.tables["t"].column("a").to_pylist() == reference(payload.column("a").to_pylist())
 
 
-def test_a_declined_malformed_detector_selection_passes_through_like_the_oracle(
-    monkeypatch: pytest.MonkeyPatch,
+_REFUSED = {
+    "token_not_string": {"token": 5},
+    "token_none": {"token": None},
+    "detectors_string": {"detectors": "email"},
+    "detectors_dict": {"detectors": {"x": 1}},
+    "detector_unknown": {"detectors": ["emial"]},
+    "label_not_boolean": {"label_token": 1},
+    "key_unknown": {"tokn": "X"},
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("name", list(_REFUSED))
+def test_refused_options_raise_and_write_nothing(
+    name: str, mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seed, payload, _ = _DECLINES["detectors_string"]
-    install_marking(monkeypatch)
-    run = run_chain(payload, (("a", seed),), batch_rows=2)
-    assert run.tables["t"].column("a").to_pylist() == payload.column("a").to_pylist()
+    kernel = install_marking(monkeypatch)
+    with pytest.raises(StrategyError) as exc:
+        run_chain(
+            _PII,
+            (("a", tr_seed(**_REFUSED[name])),),
+            batch_rows=2,
+            **mode_kwargs(mode, tmp_path / "d"),
+        )
+    assert exc.value.code == "text_option_invalid"
+    assert kernel.calls == []
+
+
+@pytest.mark.parametrize("name", list(_REFUSED))
+def test_the_native_decline_reason_raises_for_refused_options(name: str) -> None:
+    with pytest.raises(StrategyError) as exc:
+        _text_redact_native.decline_reason(
+            "a", pa.schema([("a", pa.string())]), tr_seed(**_REFUSED[name])
+        )
+    assert exc.value.code == "text_option_invalid"
 
 
 # --- companion absent -----------------------------------------------------------------------
@@ -481,16 +499,17 @@ def test_one_declined_text_redact_column_does_not_move_its_neighbour(
             "n": pa.array(values, pa.string()),
         }
     )
-    seeds = (("a", tr_seed()), ("b", tr_seed()), ("n", tr_seed(token=7)))
+    seeds = (("a", tr_seed()), ("b", tr_seed()), ("n", tr_seed()))
+    payload = payload.set_column(2, "n", pa.array(values, pa.large_string()))
     run = run_chain(payload, seeds)
     assert entry(run, "a")["executed_backend"] == splice_backend(values)
     assert entry(run, "b")["executed_backend"] == PYTHON_SCALAR
     assert entry(run, "b")["reason"] == "text_redact_source_type_not_string:b:large_string"
-    assert entry(run, "n")["reason"] == "text_redact_token_not_string:n"
+    assert entry(run, "n")["reason"] == "text_redact_source_type_not_string:n:large_string"
     assert len(kernel.calls) == 1
     assert run.tables["t"].column("a").to_pylist() == reference(values)
     assert run.tables["t"].column("b").to_pylist() == reference(values)
-    assert run.tables["t"].column("n").to_pylist() == values  # non-string token: unchanged
+    assert run.tables["t"].column("n").to_pylist() == reference(values)
 
 
 def test_text_redact_is_not_on_the_hash_key_surface(monkeypatch: pytest.MonkeyPatch) -> None:
