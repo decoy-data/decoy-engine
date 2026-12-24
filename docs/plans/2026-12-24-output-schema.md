@@ -6,15 +6,15 @@ Date: 2026-12-24. Base: engine `origin/main` `592fdd057` (0.28.19) plus the two 
 
 Plan path: `docs/plans/2026-12-24-output-schema.md` in the engine repo. Roadmap row: 5 OUTPUT-SCHEMA in CLI `docs/roadmap/no-guessing.md`; the row gets a link to this plan when the plan lands. V1 is not released. This plan is work ahead: S0a and S0b are tests only and change nothing a run reads or writes.
 
-Scope of this plan: what is decided. S0a and S0b, a census of published column types, are built and held on a branch until 1.0.0 is out. The declaration itself (the function that states a column's type before any cell is read) is not planned here: section 7 records the facts any design must satisfy, the two candidate inputs, and the condition for planning it. Every later slice is a blocked row in section 8.
+Scope of this plan: what is decided. S0a and S0b, a census of published column types, are built and held on a branch until 1.0.0 is out. The declaration (the function that states a column's type before any cell is read) is designed in section 7 on the census evidence and is slice S1a: a dark module that answers a type only where the census shows two routes agreeing, and `Undeclared` everywhere else. Every later slice is a blocked row in section 8.
 
 Rules consulted: dev-rules `README.md` (routing table), `00-universal.md`, `development-loop.md` (PLAN), `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `architecture.md`, `testing.md` (Test depth), `api-and-compatibility.md`, `documentation.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md`, `CODEMAP.md` ("Where Things Go"), `CONTRIBUTING.md`, `docs/compatibility-contract.md` (section 4.7 change class B), `docs/strategies.md` ("Output type"); CLI `docs/roadmap/no-guessing.md`, `post-1.0-plan.md` ("The rule").
 
-Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `tests/`, `docs/` and `scripts/` are engine repository paths. Line numbers are at commit `b57253627`.
+Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `tests/`, `docs/` and `scripts/` are engine repository paths. Line numbers are at commit `b57253627`, except in section 7, which says its own.
 
 Probes: every statement about what a run publishes was measured with the engine venv (pyarrow 24.0.0, pandas 2.3.3, polars 1.42.0) on a copy of the tree at `b57253627`, with the type-roundtrip builders in `tests/parity/type_roundtrip/_cells.py`. The native companion was not installed where the probes ran (section 12).
 
-Risk: S0a and S0b are R1 (tests, one baseline, one data file, three registry rows).
+Risk: S0a and S0b are R1 (tests, one baseline, one data file, three registry rows). S1a is R2: a new module under `src/` that nothing imports.
 
 ## 1. Goal and the pinned guarantee
 
@@ -33,7 +33,7 @@ Not promised: any type for a label, source, route or shape outside section 6.3; 
 
 ## 2. Non-goals
 
-- No declaration function, no rule table, no new module under `src/`. Section 7.
+- No caller for the declaration. S1a adds one module under `src/` that nothing imports (section 7); no run reads it.
 - No executor, handler, assembler or route change. No config key. No reason code.
 - No all-failed shape. A column whose every cell failed is typed from the handler by `repair_all_missing_types` (`execution/_row_errors.py:373`) and guarded by `tests/sentry/defects/test_all_failed_type_declared.py`.
 - No generated columns. Generation has its own declared `output_type` (`generation/kinds/_output_type.py:99`).
@@ -323,72 +323,286 @@ Stop marks. Stop and report, before adding a marker or dropping a label, if any 
 | A row becomes shape-dependent | The ratchet reports baseline growth; it needs an `approved_growth` row with a decision. |
 | The companion gives a different token | The row carries a `with companion` set (section 6.2). It is recorded, never skipped. |
 
-## 7. Declaration: open design
+## 7. Declaration: the design
 
-The function that states a column's published type before any cell is read is not designed in this plan. A signature of one column entry and one source type does not hold every input section 4.6 measured. This section records what a design has to satisfy.
+Line numbers in this section are at commit `1326deb0d`, the head with the census built.
 
-### 7.1 Inputs any design must account for
+### 7.1 What the declaration is, and what it promises
 
-Each is measured (section 4.6) and each has a place in the code where it acts.
+One function in a new private sub-package `decoy_engine.plan._output_type`, module `_mask.py`:
 
-| Input | Effect on the published type | Where it acts |
+```python
+@dataclass(frozen=True)
+class Undeclared:
+    reason: str
+
+def mask_output_types(
+    config: Mapping[str, Any],
+    source_schemas: Mapping[str, pa.Schema],
+) -> dict[tuple[str, str], pa.DataType | Undeclared]: ...
+
+MEASURED_SOURCE_TYPES: tuple[pa.DataType, ...]
+RULED_STRATEGIES: frozenset[str]
+```
+
+`config` is the validated pipeline config: `tables` (each with its column entries and `transforms`) and `relationships`. `source_schemas` holds each mask table's physical Arrow schema, before any declared cast. The result has one key per configured column of every mask table.
+
+Promises:
+
+1. **What a type means.** If the job is admitted and the column is published, a column with values has this type on every route the census runs for that job shape. It is not yet what a route writes for an all-null or zero-row column; that is S3.
+2. **Declared-contract columns.** A `passthrough` column with a declared contract and no output format is `Undeclared`. The full-frame route and the lane publish the contract's cast type; `run_mask_chunked` called directly does not apply the contract and publishes the uncast type. The column stays `Undeclared` until that entry applies the contract. The declared labels that are answered (`hash`, `top_code`, and `passthrough` with a zero-pad output format, all `string`) were measured as `string` on that entry too, once and outside the census; S0c adds the entry to the census for this group (7.6).
+3. **An answer is not admission.** A column can be answered in a job every route refuses (an out-of-range option, an orphan under a hashed parent). The function never says a job runs, and no test of S1 reads an answer as "this job is admitted": a refused cell is counted apart, never as agreement.
+4. **Undeclared means no claim.** It is not a guess, a default or an error. For an undeclared column S2 keeps the existing answer, S3 leaves today's published type, S5 does not check the column. No slice may default an undeclared column to a type or refuse a job because a column is undeclared.
+5. **When a type is given.** Only for a job shape, a column entry and a source type the census measures on at least two routes that agree for a column with values. Everything else is `Undeclared` with the reason. Nothing is declared because it is probably right.
+6. **The job shape comes first.** Whether the job has a measured shape is decided before any column rule (7.4). A job outside the two measured shapes has no answered column.
+7. **No data.** The function reads no cell, no row count and no route.
+8. **One owner per fact.** A fact that already has an owner is read from the owner, never restated (7.3). One exception: the `group_key` rule, whose owner is in the tier above, is written in the module and held to the owner by a test (AT-U6). S2 removes the copy and the test together.
+9. **Unknown strategy.** A strategy name with no rule and no named `Undeclared` entry raises `KeyError`, whatever else the job holds: the check runs before every fence.
+10. **Dark.** In S1 no module under `src/decoy_engine` outside the sub-package imports it, by statement or by name in a string.
+11. **Default provider registry.** The job fence reads the default provider registry to learn what an entry writes. A job run with a caller-supplied registry is outside the claim. A registry parameter is not added: the census runs the default registry only, so an answer for another registry would have no census row.
+
+The name is not `declared_output_types`: generation already has a function of that name for generate tables (`generation/kinds/_output_type.py:105`). S4 joins the two answers on the plan. Text under `src/` does not name the census, which is a test artifact: the module's docstring and reasons say "measured" and "not measured".
+
+### 7.2 Why the input is the validated config and the source schemas
+
+Both candidate inputs were recorded for every census cell: each of the 9,184 cells was run with the census's own executors while every `compile_plan` call was captured (the config it received, the source schemas it received, the plan it returned). The answer was then computed from three inputs and compared: the census builders' raw column entries, the validated config compile received, and a config rebuilt from the compiled plan alone (column seeds, `relationships`, `declared_casting`).
+
+| Finding | Count | Meaning |
 |---|---|---|
-| Strategy and its options | the written type | the handlers and A1 to A6 (section 4.3) |
-| The value type of an option, not only the key | `redact_with` literal kind; `categorical` label kind | `execution/_strategies/_redact.py:49-52`; `contracts/value_keyed.py:512-528` |
-| `provider` | `person_dob` is `date32`; computed draws carry their own type | `providers_v2/_faker_adapter.py:65`; `execution/native/_provider_class.py:151` |
-| Source Arrow type | source-preserving strategies; which sources a strategy admits | `execution/pipeline/_source_types.py:30-54`; the refusals of section 4.6 |
-| `when` | chunk-by-chunk types on the entry; a different type or a refusal on full-frame | `execution/native/_chunked_schema_rule.py:87`; `contracts/value_keyed.py:592-600` |
-| Declared casting keys | the type the strategy reads and the rendered type | `execution/_pipeline_auto_chunk.py:244-255`; `plan/_types.py:472-491` |
-| Membership in a relationship | an FK child has the parent key column's type; the child entry's own strategy does not set it | `execution/pipeline/_lifecycle_inputs.py:220-262`; `execution/_fk_resolve.py:101` |
-| Membership in a `joint_mask` group | target columns are `string` whatever their source type | `execution/_strategies/_joint_mask.py:8-17`; `transforms/joint_mask.py:345` |
-| Table transforms | which routes admit the table; a table with rows can reach masking with none; `derive` adds a column | `execution/_transforms_gate.py:90`; `execution/_chunked.py:306`; `config/_transforms.py:99-113` |
-| Route | full-frame infers, the chunked rule pins, out-of-core resolves; `auto` picks one from the job | `execution/pipeline/_source_types.py:414`; `execution/native/_chunked_schema_rule.py:84`; `execution/out_of_core/_mask.py:214`; `execution/_pipeline_routing.py:425` |
-| Row shape and chunk boundaries | all-null, zero-row, and a chunk no gated row matches | sections 4.1 and 4.6 item 3 |
+| A published cell without a compiled plan | 0 | Both inputs exist wherever something is published. 2,656 cells are refused before or at compile and publish nothing. |
+| Raw entries and validated config give different answers | 0 of 4,931 cells | Defaults filled by validation do not move an answer. |
+| Validated config and plan-only give different answers | 336 cells, all in the `transform` group | The plan has no field for table transforms (`plan/_types.py:303-341`; the config has one, `config/_tables.py:378`). Plan-only gives a type the run does not publish with values in 16 cells (a filter no row passes, `limit` 0), and cannot place the derived column in 48. |
+| The last plan compiled in a run does not hold the masked column | 1,597 cells, all on the `chunked` route | `run_mask_chunked` compiles zero to five times per run, some of them for a reduced column set. "The compiled plan" is not one object on that route. |
+| Source schemas compile receives for a declared column | physical type on full-frame; physical and cast type across the compiles of one lane run | The schema handed to compile is not consistently before or after the declared cast, so the declaration takes the physical schema and reads the contract itself. |
+| Facts only the plan carries | `declared_integer_output` added to `bucketize` options under an integer contract (16 cells); `column_shapes` (268 cells) | No rule the census supports needs either. |
 
-Measured not to be inputs: the other column keys, and every `global_settings` key (section 4.6 items 10 and 11). `coherent_with` is not measured (item 10).
+What each census group's rule needs, and where each input carries it:
 
-The goal removes the last two rows (route and row shape must stop being inputs). A declaration has to take every other row as an argument, or answer "no declared type" for a column where one of them is present.
+| Group | The rule needs | In the validated config | In the compiled plan |
+|---|---|---|---|
+| `matrix`, `variant` | strategy, options with their value kinds, source type | column entry (`config/_tables.py:66-150`) | `ColumnSeed.strategy`, `provider_config` (`plan/_types.py:84`, `:93`); source type in neither, passed beside |
+| `provider` | `provider` | column entry | `ColumnSeed.provider` (`:88`) |
+| `gated` | whether a gate is present | `when` on the entry | `ColumnSeed.when` (`:112`) |
+| `declared` | the contract and the physical type | `logical_type`, `parse_format`, `output_format` on the entry | `Plan.declared_casting` (`:472-491`, `:338`) |
+| `linked` | the whole job: its tables, its one relationship, every column entry of both tables | `tables`, `relationships` (`config/_relationships.py:41-53`) | `Plan.relationships` (`:211-232`, `:325`), seeds |
+| `joint_mask` | that a column writes other columns | column entries | column seeds |
+| `transform` | that a table has transforms | `transforms` on the table (`config/_tables.py:378`) | not carried |
 
-### 7.2 Two candidate inputs
+Decision: the validated config plus the physical source schemas. It carries everything a rule needs for all eight groups; the plan carries the same facts for seven and lacks the eighth. Compile holds both arguments when it runs (`plan/_compile.py:126-136`), so the later slice that puts an output schema on the plan (S4) calls this function during compile: the plan becomes the carrier of the answer, not its input.
 
-Candidate A: the column's config entry plus table context. The function reads the raw column entry, the source type, and a context object the caller builds: the column's role in `relationships`, its `joint_mask` group, whether the table has transforms.
+What neither input carries, and the answer there:
 
-- It can sit at the `contracts` tier, below `plan`, `generation` and `execution` (`.importlinter:19-27`), and be called before a plan exists.
-- It has to resolve again what compile already resolves: which column is whose FK child, which declared contract applies, whether a gate is present. `attach_outputs` shows the size of that work for one answer (`_lifecycle_inputs.py:220-262`).
-- Each input of section 7.1 that is not in the column entry is one more field of the context object.
-
-Candidate B: the compiled plan. The function reads a `Plan` (`plan/_types.py:303-341`) and a table's source schema, and returns the table's output schema.
-
-What the compiled plan already carries, read from the types and checked on a plan compiled for a linked job with one gated column and one declared column:
-
-| Fact | Where on the plan |
+| Not carried | Answer |
 |---|---|
-| Per column: `strategy`, `provider`, `provider_config` (as a tuple of pairs), `namespace`, `cardinality_mode`, `deterministic`, `coherent_with` | `ColumnSeed`, `plan/_types.py:67-102`, under `seed_envelope.per_table[*].per_column` (`:174-189`, `:192-204`) |
-| The gate, as its expression text | `ColumnSeed.when`, `plan/_types.py:112` |
-| Composite groups and their members | `TableSeed.per_group`, `per_group_member`, `plan/_types.py:157-189` |
-| Key links: parent table and columns, each child table and columns, in matching order | `Plan.relationships`, `PlanRelationship`, `plan/_types.py:211-232`, `:325` |
-| Masking order (parents before children) | `Plan.ordering`, `plan/_types.py:268-276`, `:327` |
-| Declared casting: per declared column, the frozen contract (`logical_type`, `parse_format`, `sentinel_to_null`, `error_policy`, `output_format`) and the strategy it was proved against | `Plan.declared_casting`, `PlanDeclaredColumn`, `plan/_types.py:472-491`, `:338` |
-| A coarse shape class per column under a shape-reading strategy | `Plan.column_shapes`, `plan/_types.py:341-350`; empty in the plan measured |
+| The route | The answer is route-independent by construction: a type is given only where every census route that publishes with values agrees, and at least two do. |
+| Row counts and cell values | Not read. The all-null and zero-row types of today are counted as drift (7.5), not declared. |
+| The effect of table transforms on rows | `Undeclared` for every column of a job with a transform. |
 
-Measured on that plan: the child FK column's seed still names the child entry's own strategy (`redact` with `redact_with: 0`) while the published child column is `string`, the parent's type. So the link has to be followed through `relationships`; the seed alone does not give the child's type.
+### 7.3 Facts read from their owners, and the placement that follows
 
-What the compiled plan does not carry: the source Arrow types (compile receives them as `SourceFacts`, `contracts/column_shape.py:68-75`, `plan/_compile.py:126-136`, and does not store them); the table's transforms (they stay in the config, `config/_tables.py:378`); the route; any row count.
+Six single-owner guards forbid a second copy of a fact this function needs: `tests/sentry/defects/test_faker_native_allowlist_total.py` (the list of text-pool providers), `tests/sentry/generation/test_faker_draw_contract_choke_point.py` (computed draw names), `tests/sentry/test_date_shift_window_reader.py` (window keys), `tests/sentry/test_deterministic_default_readers.py`, `tests/sentry/test_f06_declared_casting.py` (format ids) and `tests/sentry/test_table_kind_classifier.py`. A rule table held as literals in the module fails all six. The design reads each fact from its owner and adds no entry to any of those guards' lists.
 
-- It reuses the resolution compile has done for gates, casts and key links.
-- It sits above `contracts`, so generation and compile-time callers reach it only through `plan`.
-- It still needs the source schema and the transforms as arguments.
+| Fact | Owner | Tier | How the function uses it |
+|---|---|---|---|
+| The columns an entry writes | `column_access` (`plan/column_access/_declarations.py:402`) | plan | imported; the job fence |
+| The `deterministic` flag | `resolve_deterministic` (`contracts/value_keyed.py:144`) | contracts | imported |
+| The declared contract and its format classes | `build_contract`, `CONTRACT_FIELDS` (`contracts/declared_casting.py:221`, `:230`); `IntegerAscii`, `DateIso`, `IntegerZeroPad` (`contracts/_declared_formats.py:41`, `:121`, `:372`) | contracts | imported |
+| The type a contract casts to | `arrow_type` (`declared_casting/_boundary.py:84`) | plan | imported |
+| The computed Faker draws and their families | `faker_draw_contract`, `FAMILY_UUID`, `FAMILY_CHOICE` (`providers_v2/_faker_draw_contracts.py:93`, `:32-34`) | plan | imported |
+| The date-shift window keys | `WINDOW_BOUND_KEYS` (`transforms/date_shift.py:38`) | plan | imported |
+| An ungated `group_key` column is `string` | `group_key_pinned_columns` (`execution/native/_chunked_schema_rule.py:274-284`) | execution | cannot be imported from the plan tier; the rule is written in the module and a test holds every answered column inside the owner's set (AT-U6, promise 8) |
+| The value type of a pool provider | no owner. The list of providers whose pool holds text is the native operator's admission list (`execution/_operator_registry.py:244`) | execution | `Undeclared` |
+| The type `windowed_date` writes | no owner. One code comment says string (`execution/_chunked_group_key.py:177`); no function or rule states it | | `Undeclared` |
 
-No choice is made here.
+A strategy is answered from the census alone only where the answer is the source type or follows from an option's value kind. `group_key` and `windowed_date` write a fixed type whatever the source; the first has a stated rule outside the census and is answered, the second has none and is `Undeclared` although both census routes agree.
 
-### 7.3 Exit condition for planning the declaration
+Placement. The owners sit at the `contracts` row and the `plan` row of the tier contract (`.importlinter:19-27`), so the module sits at the `plan` row. Three more guards shape where and how:
 
-The declaration is planned when all of these hold:
+- `plan/` is a frozen over-size package (`tests/sentry/layout/test_package_fanout.py:40`: 30 modules, may only shrink), so the module goes in a new sub-package, and the same guard requires the sub-package to be named in the "Where Things Go" section of `CODEMAP.md`.
+- A sub-package with a public name is counted as public surface (`tests/sentry/release/test_public_census.py`). The declaration is not public, so the sub-package is `plan/_output_type/`; its `__init__.py` holds a docstring only.
+- Inside `plan`, no module may test an Arrow type for a date, timestamp or decimal family; that is a shape decision owned by `contracts/column_shape.py` (`tests/sentry/test_column_shape_classifier.py`). The `hash`, `date_shift` and `bucketize` rules therefore name exact source types and compare for equality. The `top_code`, `fpe` and choice-draw rules use integer, float and string family tests; they are exact only because the measured-type check (rule 4) runs first, so a family test never sees a type outside the 20.
 
-1. The S0b baseline and `uniform_rows.json` exist on the main branch, with the companion job's tokens recorded.
-2. For every census group and every row of the table in 7.1, the design states either a rule (the type, from named inputs) or an explicit "no declared type".
-3. The proposed rule table is evaluated by a script against every census row it covers: for each row and each of its four cells the script prints the rule's answer, the recorded token and whether they agree. The result has zero unexplained disagreements; each explained one names the later slice that removes it (for example an all-null full-frame cell that S3 changes). The script and its output are attached to the declaration's plan.
-4. No rule covers a cell the census lacks. A rule for an input with no census row means the census is extended first, in its own change.
+### 7.4 The rules
+
+In this order. The first match decides.
+
+0. Any entry names a strategy with no rule: `KeyError`.
+
+Job fences. If one matches, every column of the job is `Undeclared`:
+
+1. A table of the job has `transforms`.
+2. An entry of the job writes a column other than its own, or cannot name what it writes (`column_access`): a `joint_mask` group, a composite provider, `nested`.
+3. The job is neither of the two measured shapes:
+   - **one table**: exactly one mask table and no relationship (a generate table beside it makes two tables);
+   - **one link**: exactly one relationship with one child, a single-column key on each side, `orphan_policy: preserve`, parent table distinct from child table, and no table in the job besides those two.
+
+Columns of a one-link job:
+
+- Every column that is not one of the two key columns must be a `passthrough` with no option, gate or contract; if one is not, both keys are `Undeclared`. Those columns are themselves `Undeclared` (the census does not record them).
+- The parent key answers its own rule when its strategy is `hash` or `passthrough` with no options, no gate and no contract, both keys have the same source type and it is `int64`, `string` or `date32`, the child entry has no gate and no contract, and the (parent strategy, child strategy) pair is one the census runs (`hash` with `passthrough`, `hash`, `truncate`, `redact` with an integer or a text literal; `passthrough` with `passthrough`, `hash`, `redact` with an integer literal). Otherwise both keys are `Undeclared`.
+- The child key takes the parent key's answer.
+
+Columns of a one-table job, each by its own entry:
+
+4. The source type is not one of `MEASURED_SOURCE_TYPES` (the 20 distinct types of the census catalogue, compared for equality): `Undeclared`.
+5. A column key the census does not vary is set (`cardinality_mode`, `scale`, `coherent_with`, `backend_type`, `backend_version`, `pool_size`, `vault`, `allow_collisions`, `dtype`, `sentinel_to_null`, an `error_policy` other than `fail`): `Undeclared`.
+6. The column has a gate: `passthrough` with no options and no contract answers the source type; anything else is `Undeclared`.
+7. The column has a declared contract: only over a `string` source and only for the three contract shapes the census runs: an ASCII integer parse that casts to `int64`, an ISO date parse, and the first with a zero-pad output format. `passthrough` with the output format answers `string`; `passthrough` without one is `Undeclared` (promise 2). `hash` without an output format answers `string`. `top_code` over the integer contract answers `string`. Anything else is `Undeclared`.
+8. Otherwise the strategy's rule:
+
+| Strategy | Options accepted | Source types | Declared |
+|---|---|---|---|
+| `passthrough` | none | all 20 | the source type; `large_string` as `string` |
+| `hash` | none | all but `float`, `double`, `timestamp[ns]` (17), each by equality | `string` |
+| `truncate` | `length`, `mask_char`; `keep: tail` | all 20 | `string` |
+| `redact` | `redact_with` absent or a text, integer (in the `int64` range), finite float or boolean literal | all 20 | `string`, `int64`, `double`, `bool` by literal kind |
+| `text_redact` | no options, or a text `token` with `label_token: true` | all 20 | `string` |
+| `text_mask` | a text `token`; `unmatched_span_policy: replace_with_token` | `string`, `large_string` | `string` |
+| `group_key` | `group_by` | all 20 | `string` (7.3) |
+| `categorical` | `categories` of one kind (text, integer, float), `weights`; deterministic | all 20 | `string`, `int64`, `double` by label kind |
+| `date_shift` | the two window keys; `date_format: "%Y-%m-%d"` | `date32`, `date64`, `timestamp[ms, tz=UTC]` | the source type |
+| `top_code` | `cap`, `over_label`, `floor`, `under_label` | integers and floats (6) | `string` |
+| `bucketize` | `width`; `format` `range` or `lower` | `float`, `double`, `decimal128(12, 2)`, `int8`, `int32` | `string` |
+| `fpe` | `charset: digits`, `preserve_separators: false` | `int32`, `int64`, `uint64` | `string` |
+| `faker`, deterministic, no options, a computed draw of the uuid family | | all 20 | `string` |
+| `faker`, same, a computed draw of the choice family | | `string`, `int64` | `string` |
+| `faker`, any other provider (every pool provider; the integer draw) | | | `Undeclared` |
+
+An option key outside the "accepted" column, or an accepted option at another value where the table fixes one, is `Undeclared`. `bucket_perturb`, `windowed_date`, `code_set`, `derived`, `derived_aggregate`, `formula`, `geo_generalize`, `grouped_series`, `shuffle`, `joint_mask`, `nested` and `tokenize` are `Undeclared` for every input.
+
+How the design answers each input that moved a type in section 4.6:
+
+| Input | Answer |
+|---|---|
+| Gate | Rule 6. A gated `passthrough` is the source type in all four shapes on both routes (42 rows); every other gated column is `Undeclared` (378 rows). A gate on a parent key leaves both keys `Undeclared`. |
+| `faker` provider | The answer comes from the provider's draw contract, not from the strategy name. Two computed families are answered. Every pool provider is `Undeclared` until its value type has an owner. |
+| Declared casting | Rule 7 builds the contract with its owner. Four of the eight census labels are answered, all `string`. The two `passthrough` labels that take the cast type are `Undeclared` (promise 2); the two `bucketize` labels are published by one route. |
+| Relationships | The one-link shape only. The child's own strategy does not set its type. Every other relationship shape is `Undeclared` for the whole job. |
+| A sibling that rewrites a column | Fence 2, checked before any key or column rule, for every table of the job. |
+| Option value kinds | The literal and label kinds are read; any option outside the table is `Undeclared`. |
+| A cell one route publishes | `Undeclared` (`shuffle`, `formula`, `derived`, `geo_generalize`, `text_mask` over non-text, `joint_mask`, every job with a transform, the integer draw). |
+| Routes that differ with values | `bucket_perturb` over a typed date is `Undeclared` by name: the two census routes agree, and the out-of-core route, which the census does not run for it, publishes another type. A hashed key the out-of-core route refuses is answered: a refusal publishes nothing, and the three routes that publish agree. |
+
+### 7.5 The evaluation against the census
+
+What a declared type is compared with: for one row (label, source, route), the two cells with values (`nonull`, `null`). A cell that publishes must have exactly the declared type; a `chunks:` token counts as a disagreement; a refused cell publishes nothing and is counted apart (promise 3). The two degenerate cells (`allnull`, `empty`) are not part of the agreement: they are counted as already conforming, as drift (the cells S3 changes), or as refused. A lane cell marked `@full-frame` counts as a full-frame run when routes are counted.
+
+Result, all 2,296 rows of both files (1,098 jobs, one per pair of label and source; 412 answered; four cells per row):
+
+| Group | Rows | Rows answered | Rows `Undeclared` | With values: agree | With values: refused | With values: disagree | Degenerate: conform | Degenerate: drift | Degenerate: refused |
+|---|---|---|---|---|---|---|---|---|---|
+| `matrix` | 1,218 | 498 | 720 | 976 | 20 | 0 | 684 | 292 | 20 |
+| `variant` | 252 | 220 | 32 | 420 | 20 | 0 | 316 | 104 | 20 |
+| `gated` | 420 | 42 | 378 | 84 | 0 | 0 | 84 | 0 | 0 |
+| `provider` | 144 | 8 | 136 | 16 | 0 | 0 | 16 | 0 | 0 |
+| `declared` | 16 | 8 | 8 | 16 | 0 | 0 | 6 | 10 | 0 |
+| `linked` | 108 | 96 | 12 | 172 | 20 | 0 | 12 | 160 | 20 |
+| `joint_mask` | 12 | 0 | 12 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `transform` | 126 | 0 | 126 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Total | 2,296 | 872 | 1,424 | 1,684 | 60 | 0 | 1,118 | 566 | 60 |
+
+- Disagreements: zero. Every answered job is published with values by at least two census routes.
+- The 566 drift cells are what S3 has to change for the answered rows; the 60 refused cells with values are 40 where one of the two shapes with values is refused and 20 hashed keys the out-of-core route refuses.
+- `Undeclared` rows by reason: gated 336; one route publishes 374 (`matrix`), 4 (`declared`), 4 (the integer draw); a declared `passthrough` without an output format 4; a table has transforms 126; an entry writes other columns 42 (`nested`), 20 (composite providers), 12 (`joint_mask` group); no measured route publishes the source type or the label 136 + 42 (`matrix`), 32 (`variant`), 12 (`linked`, a key masked by `redact`); a pool provider 42 (`matrix`) + 112 (`provider`); `windowed_date` 42; a route outside the census publishes another type 84 (`bucket_perturb`, gated and not).
+- Jobs left `Undeclared` although two census routes agree with values: 94. They are 55 pool-provider jobs, 21 `windowed_date`, 14 gated text-writing labels over text sources, `bucket_perturb` over the two date types and the two declared `passthrough` labels. All are deliberate.
+- The counts in this section are over the token set taken without the native companion. Once a row carries a `with companion` set, AT-D1 holds two sets of literals, one per token set, each named by the lane that produces it.
+
+The fences are tested, not argued. Three sets of questions are asked beside the comparison, and each must come back `Undeclared`:
+
+| Axis | Questions | Answered (must be 0) |
+|---|---|---|
+| Source type: every census label over the 20 measured types and 10 types outside them | 3,630, of which 411 are answered and each of those is an entry and source type the census runs | 0 outside the census |
+| Entry: every answered column again with each unvaried column key set, an unknown option, a gate and an unknown contract; for a one-link job on the parent key and on the child key | 5,706 | 0 (a gate on `passthrough` in a one-table job excepted) |
+| Job shape: every one of the 1,098 census jobs with one element added | 6,750 jobs, 35,661 columns | 0 |
+
+The job-shape additions, each applied to every job it fits: another mask table (1,098 jobs); a transform on another table (1,098); a generate table (1,098); a `joint_mask` group on the first table (1,098); a self-reference (1,098); a relationship plus a third table (1,071 one-table jobs); and for the 27 one-link jobs: a `joint_mask` group on the child table, a second child, a second relationship, a gate on the parent key, a masked non-key column, the child key as a `joint_mask` target, the parent key as a `joint_mask` target of a sibling. No column of any of them is answered.
+
+One of these shapes was also run. A one-link job whose parent key is a target of a sibling's `joint_mask` group publishes `string` for both keys on the full-frame, sequential and auto routes for `int64`, `string` and `date32` keys (the out-of-core route refuses). A function that looks at siblings only for non-key columns answers `int64` and `date32` there; with fence 2 ahead of the key rules both keys are `Undeclared`. The mirrored job, a child key that is a `joint_mask` target, is refused by every route for all three key types, and is `Undeclared`.
+
+What the evaluation cannot see: an answer for an input where the census routes agree and something else decides. Answering `bucket_perturb` over dates with the source type, `windowed_date` with `string`, or a declared `passthrough` with its cast type leaves every check above green. Those three are held by their named entries and unit vectors (AT-U1, AT-U7).
+
+Merge gate. The census files were taken without the native companion and hold no second token set. S1a may be built on the work branch. It may not merge until the two census files are on the main branch with the companion job's token sets recorded and AT-D1 is green in the companion lane, reading a row's `with companion` set where one exists. If the companion lane shows a disagreement, the rule becomes `Undeclared`; no token is edited.
+
+### 7.6 What the census does not vary
+
+Each is an `Undeclared` condition in the rules above, or needs a census group before a rule may exist.
+
+| Not varied | Today's answer | To lift it |
+|---|---|---|
+| Any job shape but the two of fence 3: a second table without a relationship, a second child, a second relationship, a self-reference, a chain, a third table beside a link, a composite key, an orphan policy other than `preserve` | `Undeclared`, whole job | a census group for the shape |
+| A masked non-key column in a one-link job; non-key columns of a one-link job | `Undeclared` | a `linked` group with a masked payload column, recording every column's type; it also settles `bucket_perturb` |
+| An entry that writes other columns beside any answered column (`joint_mask`, composite providers, `nested`) | `Undeclared`, whole job | a second publishing route for such a job |
+| Table transforms, in any table of the job | `Undeclared`, whole job | a second route that publishes a transformed table |
+| Generate tables beside mask tables | `Undeclared`, whole job | S4 joins generation's own answer (`generation/kinds/_output_type.py:105`), after a census group runs the mixed job |
+| Combinations of column keys; the keys of rule 5; key types beyond three; key strategies beyond `hash` and `passthrough` | `Undeclared` when set | a census group that sets them |
+| `tokenize`; `windowed_date`; pool providers | `Undeclared` | an owner that states the type (7.3) |
+| Contract shapes beyond the three; a zero-pad width other than the one the census runs | `Undeclared`; the width is not read | more `declared` labels |
+| A declared `passthrough` without an output format | `Undeclared` (promise 2) | the directly called chunked entry applying the contract, and a census route that shows it |
+| The directly called chunked entry for the four answered declared labels | assumed `string`; measured once, outside the census | S0c adds the entry route to the `declared` group |
+| Sibling columns of a one-table job: the census records the masked column only, beside `passthrough` siblings | assumed independent: each is answered by its own entry; fence 2 removes the siblings known to write other columns | S0c: every column's type in the census token, and a group of one-table jobs with several masked columns |
+| Columns the config does not name | no key in the result | S4 |
+| The native companion | not measured | the merge gate (7.5) |
+| Source types outside the 20 | `Undeclared` | more catalogue types |
+
+None of these blocks building S1: the function is dark. Every row but two is answered `Undeclared`. The two are assumptions the census does not test: the answered declared labels on the directly called chunked entry, and sibling independence in a one-table job. For the second there is evidence outside the census: 7,004 one-table jobs with two masked columns and one table of 90 columns were run, and every answered column was published with its declared type. S0c turns both into census rows; S4, which needs whole-table schemas, is blocked on it.
+
+### 7.7 Acceptance tests of S1
+
+No test below asserts that a job runs, and none counts a refused cell as agreement (promise 3).
+
+S1a, `tests/unit/plan/test_mask_output_type.py`:
+
+| Id | Test | Asserts | Mutation that must turn it red |
+|---|---|---|---|
+| AT-U1 | `test_each_rule_declares_its_type` | one vector per row of the table in 7.4 and one per `Undeclared` condition of rules 4 to 7, with the exact type or reason; `bucket_perturb` over `date32` and `windowed_date` are `Undeclared` | Return `pa.binary()` for `hash`. Test `int` before `bool` in the literal map. Answer `bucket_perturb` with the source type. Answer `windowed_date` with `string`. |
+| AT-U2 | `test_there_is_one_rule_or_one_named_reason_per_registered_strategy` | `RULED_STRATEGIES == set(SCALAR_HANDLERS)`; an unknown name raises `KeyError` alone, with a gate, over an unmeasured source type and inside a fenced job | Remove `tokenize` from the named list. Move the unknown-name check after the fences. |
+| AT-U3 | `test_an_unvaried_key_or_option_declares_nothing` | every answered vector with each key of rule 5, an unknown option, a gate and an unknown contract set in turn is `Undeclared` (a gate on `passthrough` excepted) | Ignore `vault`. Ignore an unknown option of `truncate`. |
+| AT-U4 | `test_only_the_two_measured_job_shapes_are_answered` | the eight census pairs over the three key types answer, child from parent; each of these leaves every column `Undeclared`: a composite key, a chain, a second child, a second relationship, a self-reference, a third table, another orphan policy, a gated parent, a gated child, a masked non-key column, a `joint_mask` group in the parent table, in the child table, on the parent key, on the child key, a transform in either table, a second mask table without a relationship, a generate table | Answer the child from its own entry. Check siblings only for non-key columns. Drop the table count of fence 3. |
+| AT-U5 | `test_the_answer_needs_no_data` | the module's own import statements name no `pandas`, no `decoy_engine.execution` and no `decoy_engine.generation` (direct imports only; what those modules import is not in scope); the function has the two parameters of 7.1 | Add `import pandas`. Add a `rows` parameter. |
+| AT-U6 | `test_an_answered_group_key_is_pinned_by_the_chunked_schema_rule` | every answered `group_key` vector's column is in `group_key_pinned_columns` of its table (answered is a subset of pinned, not equal: the function also declines for unvaried keys and options); a gated one is in neither. Removed by S2 with the copied rule | Answer a gated `group_key`. On the execution side, make `group_key_pinned_columns` return an empty set. |
+| AT-U7 | `test_a_declared_passthrough_without_an_output_format_is_undeclared` | `passthrough` with the integer contract and with the date contract over `string` are `Undeclared`, with the reason; with the zero-pad output format the answer is `string`. This is the line S3 turns green when the directly called chunked entry applies the contract | Answer the contract's cast type. |
+| AT-N1 | `test_nothing_outside_the_sub_package_names_the_declaration` (an AST scan of `src/decoy_engine`) | outside `plan/_output_type/`, no import statement and no string constant names the sub-package (this covers `importlib.import_module` and `__import__` with a literal); `plan/__init__.py` does not export it | Add the import to `execution/_strategies/__init__.py`. Add `importlib.import_module("decoy_engine.plan._output_type._mask")` to any module. |
+
+S1a, `tests/parity/type_roundtrip/test_declaration_agrees_with_census.py` (no cell is run; it reads the two committed files and builds inputs with `_census.groups()`, `Group.columns`, `linked_config` and `TRANSFORMS`):
+
+| Id | Test | Asserts | Mutation that must turn it red |
+|---|---|---|---|
+| AT-D1 | `test_no_cell_with_values_differs_from_its_declared_type` | for every one of the 2,296 rows: a published cell with values has the declared type; no `chunks:` token on an answered row; the per-group counts of 7.5 as literals, named as the counts of the token set without the companion, with a second set of literals for the `with companion` tokens once they exist | Declare the uuid draw as `binary`. Answer a gated `hash`. Answer the child from its own entry. Answer a zero-pad contract with `int64`. |
+| AT-D2 | `test_an_answered_input_is_published_by_two_agreeing_routes` | every answered job has at least two census routes publishing with values | Answer `shuffle` with the source type. Answer every pool provider with `string`. |
+| AT-D3 | `test_no_answer_outside_the_census` | the source-type axis and the entry axis of 7.5, with their counts | Drop the source-type restriction of the choice draw. Remove the measured-type check. Ignore `vault`. |
+| AT-D4 | `test_the_drift_cells_are_the_counted_ones` | the degenerate counts of 7.5 (conform, drift, refused) per group, as literals | Change a census token of an all-null cell. |
+| AT-D5 | `test_one_added_element_leaves_no_column_answered` | the job-shape axis of 7.5: each addition to each census job it fits, every column `Undeclared`; the counts 6,750 and 35,661 | Turn off fence 1, fence 2, the table count, the one-relationship check, the distinct-tables check, the bare non-key check or the parent-gate check, one at a time. |
+
+S1b:
+
+| Id | Test | Asserts | Mutation that must turn it red |
+|---|---|---|---|
+| AT-M1 | the existing matrix tests, with `_expected` reading the declaration | the drift baseline equals the matrix's findings; `git diff --stat` on the baseline shows deletions and the ten rewritten reasons only | Declare `group_key` as `int64`: 76 cells become unlisted drifts. |
+| AT-M2 | `test_a_baseline_key_on_a_declared_cell_is_a_refusal` | the twenty named keys, and that each reads `observed refused:` | Narrow the `truncate` rule to text sources. |
+
+What these are: AT-U1 to AT-U7 are enumerated vectors, the written rule. AT-D1 to AT-D5 are the evaluation kept as a test: they prove the declaration matches every census row it answers, and that one step away from a census job, in source type, entry or job shape, it answers nothing. They prove nothing about inputs further away, which the fences answer `Undeclared`, and nothing about the three cases named at the end of 7.5. AT-N1 is the dark guarantee and is removed by S2.
+
+### 7.8 S1a: what is built
+
+Files added:
+
+| File | Content |
+|---|---|
+| `src/decoy_engine/plan/_output_type/__init__.py` | a docstring only |
+| `src/decoy_engine/plan/_output_type/_mask.py` | `Undeclared`, `mask_output_types`, `MEASURED_SOURCE_TYPES`, `RULED_STRATEGIES`; the rules of 7.4 in that order; the docstring carries the `Pattern:` line `declared return type (Apache DataFusion ScalarUDFImpl::return_type, Apache-2.0; Dask DataFrame meta, BSD-3-Clause)` |
+| `tests/unit/plan/test_mask_output_type.py` | AT-U1 to AT-U7, AT-N1 |
+| `tests/parity/type_roundtrip/test_declaration_agrees_with_census.py` | AT-D1 to AT-D5 |
+| `changelog.d/output-schema-s1a.md` | one `### Added` block: the module states the type a masked column is published with from the config and the source schemas; it is internal by path, nothing calls it, no behavior changes |
+
+Files edited: `docs/methodology-registry.yaml` (one entry, `pattern: declared return type`); `CODEMAP.md` (the sub-package named in the "Plan compile and checks" row of "Where Things Go", and a module row); `src/decoy_engine/_MAP.md`.
+
+Names: nothing is exported from `decoy_engine.plan` or from the package root. The four names above are importable only by the module path. No reason code, no config key and no public signature changes.
+
+The module imports: `pyarrow`; `column_access` from `decoy_engine.plan.column_access`; `get_default_registry` from `decoy_engine.providers_v2`; `faker_draw_contract`, `FAMILY_UUID`, `FAMILY_CHOICE` from `decoy_engine.providers_v2._faker_draw_contracts`; `resolve_deterministic` from `decoy_engine.contracts.value_keyed`; `build_contract`, `CONTRACT_FIELDS`, `DeclaredCastContractError` from `decoy_engine.contracts.declared_casting`; `IntegerAscii`, `DateIso`, `IntegerZeroPad` from `decoy_engine.contracts._declared_formats`; `arrow_type` from `decoy_engine.declared_casting`; `WINDOW_BOUND_KEYS` from `decoy_engine.transforms.date_shift`. Nothing from `execution`, `generation` or `pandas`.
+
+Behavior: the eleven promises of 7.1 and the rules of 7.4. Reasons are short fixed strings that say "measured" and "not measured"; no text under `src/` names the census.
+
+Done when: AT-U1 to AT-U7, AT-N1 and AT-D1 to AT-D5 pass with the literals of 7.5; each listed mutation was applied once and seen red; the checks of "Baselines and sentries moved" in section 8 pass; the size is under the stop mark. Merge is gated as 7.5 says.
 
 ## 8. Slices
 
@@ -396,18 +610,31 @@ The declaration is planned when all of these hold:
 |---|---|---|---|---|
 | S0a (engine) | Pin the matrix inputs; move the builders to `_cells.py` | R1 | tests only | built: `b0255b444`, `b57253627` |
 | S0b (engine) | Delete the S0a pin test; the census of section 6: one baseline, one data file, three registry rows | R1 | tests only | built; held until 1.0.0 |
-| S1 (engine) | The declaration | | | to be planned (section 7.3) |
-| S2 (engine) | The existing answers A1 to A6 read the declaration; their tables are deleted | R2 | no visible change | blocked by S1; by other in-flight work on the handler files; by 1.0.0 (it touches route files) |
-| S3 (engine) | The assemblers write the declared schema, so all-null, zero-row and all-failed columns leave with it | R2 | contract 4.7 class B | blocked by S2; an engine release |
-| S4 (engine) | One output schema per table on the compiled plan; generation reads the same declaration | R2 | minor | blocked by S3 |
-| S5 (engine) | The check before delivery, with one coded, value-free refusal | R2 | a new refusal | blocked by S4 |
+| S1a (engine) | `plan/_output_type/_mask.py` as 7.1 to 7.4, dark; its unit tests; the census agreement test; the no-importer test; methodology-registry entry; `CODEMAP.md` rows and the `_MAP.md` row; a changelog fragment. Section 7.8 is the build sheet | R2 | no visible change, no public name; the fragment says so | may be built on the work branch after S0b; merge is gated on the census files being on the main branch with the companion token sets and AT-D1 green in the companion lane (7.5) |
+| S1b (engine) | The matrix's `_expected` reads the declaration; `type-roundtrip-drift.json` shrinks | R1 | tests only | needs S1a merged |
+| S0c (engine) | Census extensions of 7.6: every column's type in the token; a group of one-table jobs with several masked columns; a masked payload column in the `linked` group; the directly called chunked entry as a route of the `declared` group | R1 | tests only | independent of S1; blocks S4 and any widening of the one-link rules |
+| S2 (engine) | The existing answers A1 to A6 read the declaration where it answers and keep their own answer where it is `Undeclared`; the tables that become unread are deleted, with the copied `group_key` rule and AT-U6, and AT-N1 | R2 | no visible change | blocked by S1a; by other in-flight work on the handler files; by 1.0.0 (it touches route files) |
+| S3 (engine) | The assemblers write the declared schema for answered columns, so their all-null, zero-row and all-failed columns leave with it; an undeclared column leaves as today | R2 | contract 4.7 class B | blocked by S2; an engine release |
+| S4 (engine) | One output schema per table on the compiled plan, computed by the declaration during compile; generation's own answer joined in | R2 | minor | blocked by S3 and S0c |
+| S5 (engine) | The check before delivery for answered columns, with one coded, value-free refusal; an undeclared column is not checked | R2 | a new refusal | blocked by S4 |
 | S6 (CLI) | The CLI writer reads the compiled schema | R2 | patch or minor | blocked by an engine release with S4 and the CLI minimum pin |
 
-S0a and S0b are held on the work branch until 1.0.0 is out. Rebase: if the pin test fails when S0a alone is rebased, the matrix inputs changed on main; S0b's first commit deletes the test, so nothing is re-pinned. Regenerate both census files from the rebased tree in both environments; the id is still new in the diff, so it is still a first inventory. `scripts/dev/sentry_registry.toml` is also edited by other work in flight; the conflict is one row, keep both sides.
+To be planned, not a slice yet: a stated value type for pool providers, so that 55 jobs can be answered. It needs a decision on where the fact lives (the provider capability row, or elsewhere at the `providers_v2` tier) and on its contract bucket. The same applies to `windowed_date`: a stated rule first, then the answer.
+
+S2 to S6 are bound by promise 4 of 7.1.
+
+S0a, S0b and S1a are held on the work branch until 1.0.0 is out. Rebase: if the pin test fails when S0a alone is rebased, the matrix inputs changed on main; S0b's first commit deletes the test, so nothing is re-pinned. Regenerate both census files from the rebased tree in both environments; the id is still new in the diff, so it is still a first inventory. Then rerun AT-D1 to AT-D5: a census token that moved under an answered row is a finding, and the rule becomes `Undeclared` unless the cause is named. `scripts/dev/sentry_registry.toml` is also edited by other work in flight; the conflict is one row, keep both sides.
+
+Size and stop marks. S1a: the module is about 415 lines as designed (limit 600 without a size-census entry); stop past 470. Unit tests about 260, agreement test about 240, no-importer test 30; stop past 1,100 hand-written in all. Stop also if any guard of 7.3 needs a new list entry: that means a fact is being restated. S1b: about 30 changed lines in `_cells.py` and the matrix module; stop if any key is added to the drift baseline or if the counts below differ after a rebase without a named cause.
+
+Baselines and sentries moved:
+
+- S1a moves no baseline and adds no entry to any guard's list. Its one registered addition is the `CODEMAP.md` row the package guard requires. Measured on a copy of the tree with the module, its registry entry, both `CODEMAP.md` rows and the fragment committed as a `feat` commit: `scripts/dev/ratchet_check.py` exits 0 with no finding; `scripts/dev/check_fragment.py` exits 0 (1 without the fragment); the nine guards of 7.3, `tests/sentry/layout/test_no_runtime_inference.py`, `tests/sentry/test_module_size.py`, `tests/sentry/test_public_import_boundary.py` and `tests/sentry/test_methodology_citations.py` pass. `docs/methodology-registry.yaml` gains the module's entry with `pattern: declared return type`, the text of the docstring's `Pattern:` line.
+- S1b, recounted by script over all 2,436 matrix cells with the declaration as the expectation: `type-roundtrip-drift.json` goes from 1,516 to 1,310 keys. Removed: 206 (`group_key` 76, `categorical` 66, `top_code` 28, `bucketize` 20, `fpe` 16). Reasons rewritten in their `expected` part: 10 (`categorical`). Added: 0. Twenty surviving keys sit on a declared cell (10 `categorical`, 10 `truncate`); each is a refusal. The one `approved_growth` key of the registry row survives. The 76 `faker` keys and the 76 `windowed_date` keys stay until those types have an owner.
 
 ## 9. Choke point
 
-S0 adds no rule to production code. The guards it leaves are the two census files (S0b); the S0a pin is deleted once the move is merged with it. The mutation that shows the census is live is AT-C1's first: give the full-frame assembler a stated type for `hash` columns and the listed rows fail as stale.
+S0 adds no rule to production code. The guards it leaves are the two census files (S0b); the S0a pin is deleted once the move is merged with it. S1a adds one function and no caller: its choke point is the function itself, held to the census by AT-D1 to AT-D5 and kept without callers by AT-N1. The mutation that shows the census is live is AT-C1's first: give the full-frame assembler a stated type for `hash` columns and the listed rows fail as stale.
 
 ## 10. Placement
 
@@ -416,12 +643,17 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 | `_census.py`, `test_output_type_census.py`, `uniform_rows.json` | `tests/parity/type_roundtrip/` | `test_type_roundtrip_matrix.py`, `_cells.py` |
 | `output-type-census.json` | `tests/sentry/baselines/` | `type-roundtrip-drift.json` |
 
-`CODEMAP.md` has no row for `tests/parity/type_roundtrip/` today and S0 adds none.
+| `_mask.py`, `__init__.py` (S1a) | `src/decoy_engine/plan/_output_type/` (new) | `plan/column_access/`, `plan/checks/` |
+| `test_mask_output_type.py` (S1a) | `tests/unit/plan/` | the other plan unit tests |
+| `test_declaration_agrees_with_census.py` (S1a) | `tests/parity/type_roundtrip/` | `test_output_type_census.py` |
+
+`CODEMAP.md` has no row for `tests/parity/type_roundtrip/` today and S0 adds none. S1a adds the rows 7.8 names. Why the module is in a private sub-package of `plan` is in 7.3.
 
 ## 11. Recurring-defect classes touched
 
 - A type taken from data (the inference row of section 4.2): S0b counts where it shows; it does not remove it.
-- Parallel tables kept in step by hand (the seven answers): unchanged by S0.
+- Parallel tables kept in step by hand (the seven answers): unchanged by S0. S1a adds an eighth answer that nothing reads; it is the one the others are replaced by in S2, and until then one copied rule (`group_key`) is held to its owner by AT-U6.
+- A second source for a fact that has an owner: S1a reads owners (7.3); nine guards fail if it restates one.
 - A test that stays green when its inputs change: the S0a pin closed it for the builder move only. After S0b the census tokens are what a changed input shows up in.
 
 ## 12. Unverified
@@ -438,13 +670,21 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 - `Plan.column_shapes` was empty in the plan examined; what it holds for a shape-reading strategy was read from the type only.
 - Generate tables, `nested`, `tokenize` and composite `faker` groups have no census row.
 - Polars constructor documentation, Spark `pandas_udf`, DuckDB and PostgreSQL were not read.
+- The declaration against the native companion: the census files hold no companion token set, so no answer of section 7 was compared with what that lane publishes. Section 7.5 makes this a merge gate for S1a.
+- Sibling independence in a one-table job (7.6): the census records one masked column beside `passthrough` siblings. Outside the census, 7,004 one-table jobs with two masked columns and one table of 90 columns were run and every answered column was published with its declared type. Other combinations were not run.
+- A generate table beside a mask table was not run. The declaration answers `Undeclared` for every column of such a job.
+- The four answered declared labels on the directly called chunked entry were measured once (`string`), outside the census.
+- The import tiers of the S1a module were read from `.importlinter`, not checked by the tool. Type checking was not run on it. Of the S1a mutations, the ones against the census comparison and the no-importer scan were run; the unit-vector and matrix mutations were not.
+- The S1b count is arithmetic over the committed drift baseline, not a run of the matrix with a changed expectation.
 
 ## 13. Open points
 
-1. Which candidate of section 7.2 the declaration takes.
-2. The published type of `bucket_perturb` over a typed date source, where the routes differ for a column with values (section 4.6 item 2).
+1. Where the value type of a pool provider is stated, and its contract bucket (section 7.3, section 8). The same for `windowed_date`.
+2. The published type of `bucket_perturb` over a typed date source, where the routes differ for a column with values (section 4.6 item 2). The declaration answers `Undeclared` until this is settled and a census group runs it on the out-of-core route.
 3. Whether the `provider` group keeps both source columns. Its setup takes about 135 to 156 seconds; the whole folder takes about 393 to 416 seconds wall.
-4. Whether the declaration reads an FK child's own entry at all; today the child's published type follows the parent key column.
+4. Whether the directly called chunked entry applies a declared contract. Until it does, a declared `passthrough` without an output format stays `Undeclared` (promise 2 of 7.1).
+
+Closed by section 7: the declaration takes the validated config and the source schemas, not the compiled plan (7.2); an FK child's own entry does not set its type, and is read only to check that the pair is a measured one (7.4).
 
 ## 14. Test depth
 
@@ -455,4 +695,8 @@ S0 adds no rule to production code. The guards it leaves are the two census file
 | Error text | AT-C4 | The census raises refusals the matrix never raised (all-null and gated cells). |
 | Registry | AT-C5 | A new sentry id has three rows that fail closed. |
 
-No unit test is added: S0b adds no function under `src/`.
+| Unit (S1a) | AT-U1 to AT-U7: enumerated vectors | The rule table is a pure function of a config and schemas; a vector per rule is the written rule. |
+| Comparison (S1a) | AT-D1 to AT-D5: the declaration against every census row and three perturbation axes, no cell run | The census already holds what whole runs publish; the test only has to compare. |
+| Structure (S1a) | AT-N1 | Dark is a property of the import graph. |
+
+S0b adds no unit test: it adds no function under `src/`.
