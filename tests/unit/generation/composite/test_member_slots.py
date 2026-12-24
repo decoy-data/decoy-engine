@@ -17,7 +17,7 @@ from decoy_engine.generation.composite import CompositeError
 from decoy_engine.generation.composite import _frames as frames_module
 from decoy_engine.generation.composite._frames import RowLatents, member_slots
 from decoy_engine.generation.pool._own_value import OWN_SUFFIX
-from decoy_engine.providers_v2._adapter import ProviderSpec
+from decoy_engine.providers_v2 import ProviderSpec
 
 SEED = bytes(range(32))
 NS = "ns/members"

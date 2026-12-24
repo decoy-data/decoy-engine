@@ -28,7 +28,7 @@ from decoy_engine.generation.composite._errors import CompositeError
 from decoy_engine.generation.pool import SlotSet, keyed_slots
 from decoy_engine.generation.pool._canonicalize import faker_key_bytes
 from decoy_engine.internal.cell_codes import null_mask
-from decoy_engine.providers_v2._adapter import ProviderSpec
+from decoy_engine.providers_v2 import ProviderSpec
 
 __all__ = [
     "RowLatents",
