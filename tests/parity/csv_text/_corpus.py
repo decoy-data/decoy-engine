@@ -16,8 +16,6 @@ from dataclasses import dataclass, field
 
 import pyarrow as pa
 
-from decoy_engine.io.bounded_reader import PANDAS_DEFAULT_NA_VALUES
-
 from ._oracle import Dialect
 
 _DEFAULT_BLOCK = 16 * 1024 * 1024
@@ -97,8 +95,15 @@ def _headerless(*names: str, delimiter: str = ",") -> Dialect:
     return Dialect(delimiter, names)
 
 
+# Written out: the corpus must not move with the constant the reader is given.
+_SPELLINGS = (
+    "", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN",
+    "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null",
+)  # fmt: skip
+
+
 def _nulls() -> bytes:
-    cells = [*PANDAS_DEFAULT_NA_VALUES, " NA", "NA ", "Na", "nAn", "NUL"]
+    cells = [*_SPELLINGS, " NA", "NA ", "Na", "nAn", "NUL"]
     lines = [f'{text},"{text}"' for text in cells]
     return ("a,b\n" + "\n".join(lines) + "\n").encode()
 

@@ -290,6 +290,15 @@ def test_a_bom_led_quoted_record_that_needs_the_exact_cut() -> None:
     assert len(got) == 30
 
 
+def test_a_bom_led_header_that_only_the_exact_cut_ends() -> None:
+    # The header pass ends inside the first row, where every line feed has the header's quote
+    # parity, so no proposed cut verifies.
+    cell = "\n".join(["line"] * 200)
+    row = f'5" x,"{cell}",z\n'.encode()
+    data = _BOM + _BOM + b'"h,b,c\n' + row + b"1,2,3\n"
+    assert len(_same_as_one_piece(data, len(row))) == 2
+
+
 # AT22
 
 
