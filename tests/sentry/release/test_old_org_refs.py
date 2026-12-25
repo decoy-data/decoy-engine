@@ -37,6 +37,7 @@ GATE_WORKFLOW = "gate-selfhosted.yml"
 OLD_ORG = "louis" + "keep"
 _PATTERN = re.compile(OLD_ORG, re.IGNORECASE)
 _GROUP = re.compile(r"\([^()]*\)")
+_EQUALS = re.compile(r"\s*==\s*")
 
 
 def stored_bytes(path: Path) -> bytes | None:
@@ -77,6 +78,7 @@ def findings(live: Mapping[str, int], allowed: Mapping[str, Mapping[str, object]
 
 def requires_actor(guard: str, trusted: str) -> bool:
     """True when the `if` names github.actor once, as `== trusted`, in a term of its outer `&&`."""
+    guard = _EQUALS.sub(" == ", guard)
     outer, groups = guard, 1
     while groups:
         outer, groups = _GROUP.subn("_", outer)
@@ -91,6 +93,17 @@ def requires_actor(guard: str, trusted: str) -> bool:
 def job_guards(workflow: str) -> dict[str, str]:
     jobs = yaml.safe_load(workflow)["jobs"]
     return {name: str(job.get("if", "")) for name, job in jobs.items()}
+
+
+def step_guards(workflow: str) -> dict[str, str]:
+    """Every step `if` that names the actor, keyed by job and step number."""
+    jobs = yaml.safe_load(workflow)["jobs"]
+    return {
+        f"{name} step {number}": str(step["if"])
+        for name, job in jobs.items()
+        for number, step in enumerate(job.get("steps") or [], start=1)
+        if "github.actor" in str(step.get("if", ""))
+    }
 
 
 def guard_findings(guards: Mapping[str, str], trusted: str) -> list[str]:
@@ -121,6 +134,7 @@ def test_other_workflows_that_test_the_actor_require_the_same_one() -> None:
     for path in sorted(WORKFLOWS.glob("*.y*ml")):
         guards = job_guards(path.read_text(encoding="utf-8"))
         named = {job: guard for job, guard in guards.items() if "github.actor" in guard}
+        named |= step_guards(path.read_text(encoding="utf-8"))
         assert guard_findings(named, gate_tree_proof.TRUSTED_ACTOR) == [], path.name
 
 
@@ -181,3 +195,15 @@ def test_a_symlink_is_counted_by_the_link_text_git_stores(tmp_path: Path) -> Non
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)  # noqa: S607
     (tmp_path / "dangling").symlink_to(f"gone-{OLD_ORG}.md")
     assert live_counts(tracked_files(tmp_path)) == {"dangling": 1}
+
+
+def test_a_seeded_step_guard_with_another_login_fails() -> None:
+    workflow = "jobs:\n  a:\n    steps:\n      - run: x\n      - run: y\n        if: github.actor == 'other'\n"
+    assert guard_findings(step_guards(workflow), "trusted") == [
+        "job a step 2: the `if` must require github.actor to equal TRUSTED_ACTOR"
+    ]
+
+
+@pytest.mark.parametrize("guard", ["github.actor=='trusted'", "github.actor  ==  'trusted' && x"])
+def test_spacing_around_the_comparison_does_not_matter(guard: str) -> None:
+    assert requires_actor(guard, "trusted")

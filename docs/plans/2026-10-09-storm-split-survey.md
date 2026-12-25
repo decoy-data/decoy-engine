@@ -61,7 +61,7 @@ Web (`web/src/...`) imports **no** engine symbols — only the `run_storm` wire 
 
 ### C.4 CLI install workflows + floor (finding 1 — the gap)
 - Floor only: `pyproject.toml:88` `"decoy-engine>=0.6.0"` — **no `==` pin, no version/ownership gate.** Extras `ner/ml/cloud/vault/native` (`:116-128`) map to engine extras (`decoy-engine[...]`), KEEP.
-- CI installs engine from a **moving `@main`**: `.github/workflows/ci.yml:114`, `:162`, `:231` (`pip install "git+https://github.com/louiskeep/decoy-engine@main"`); `.github/workflows/release-smoke.yml:80` (same). These are what break the instant the engine rename lands on `main`, because they pull HEAD, not a pinned artifact.
+- CI installs engine from a **moving `@main`**: `.github/workflows/ci.yml:114`, `:162`, `:231` (`pip install "git+https://github.com/<old organization>/decoy-engine@main"`); `.github/workflows/release-smoke.yml:80` (same). These are what break the instant the engine rename lands on `main`, because they pull HEAD, not a pinned artifact.
 
 ---
 
