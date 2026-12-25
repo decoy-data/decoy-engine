@@ -1,6 +1,6 @@
 Status: plan. The engine half is merged (engine #329) and the platform and CLI have moved to the new names; the remaining acceptance checks are not confirmed. Original plan status below.
 
-Status: plan (rev 4, plan review approved 2026-10-10; execution deferred to pre-release / §PREGA per the maintainer)
+State on 2026-10-10: plan (rev 4, plan review approved 2026-10-10; execution deferred to pre-release / §PREGA per the maintainer)
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, refactoring, architecture, api-and-compatibility, release-and-rollback, config-secrets-and-supply-chain, verification, testing, documentation; the repo guide "internal means internal".
 

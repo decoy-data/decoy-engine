@@ -612,7 +612,7 @@ Expected behavior: a job never creates more Rust worker threads than its approve
 
 Exit gate: unit tests cover precedence, invalid values, concurrent jobs, and report output.
 
-**STATUS (2026-09-10): engine-native half DONE + gated (reviewer approved); cross-repo remainder
+**State on 2026-09-10: engine-native half DONE + gated (reviewer approved); cross-repo remainder
 CARRIED FORWARD, NOT complete.** The engine crate ships `NativeThreadBudget` (validates
 invalid values: `native_threads_zero`/`negative`/`excessive`) + `NativeThreadPool` (one
 long-lived rayon pool) + the `native_threads` PyO3 arg, with the invalid-value tests. OWED

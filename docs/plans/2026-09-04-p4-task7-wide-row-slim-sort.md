@@ -4,7 +4,7 @@ Status: record
 Shipped: src/decoy_engine/execution/out_of_core/_key_width.py:1-20 (slim sorter row, SlimRowWidthTracker)
 3 P1 + P2/P3 plan-precision findings incorporated, "suitable for approval once
 incorporated"). Author: senior, 2026-09-04.
-Held target branch `feat/native-phase3`; merges with the Phase-4 bundle.
+Held on `feat/native-phase3` until it merged with the Phase-4 bundle.
 Supersedes the incomplete masked-width admission guard (commit 969ddbe4).
 
 ## 0. Why this exists

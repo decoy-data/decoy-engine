@@ -1,7 +1,7 @@
 # Job-time estimator: a shared advisory `estimate_job` primitive (PLAN)
 
-Status: plan. The engine slices are merged (engine #328); the CLI preflight slice is open. Head-start plan, independent
-plan review required before DEVELOP. Risk: **R2** (new public engine primitive shared by CLI +
+Status: plan. The engine slices are merged (engine #328); the CLI preflight slice is open. Head-start plan.
+Risk: **R2** (new public engine primitive shared by CLI +
 platform; adds a calibrated runtime model; advisory, never a gate).
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, architecture, api-and-compatibility,
@@ -132,7 +132,7 @@ within the confidence band. **Open input:** the bench JSON/records to calibrate 
 located runs but not a single machine-readable corpus — confirm the source or capture a small one).
 
 ### Slice 2 — `estimate_job` primitive + public export
-STATUS: **BUILT 2026-10-23** (the `job-time-estimator` branch). New `execution/_job_estimate.py`:
+State on 2026-10-23: **BUILT** (the `job-time-estimator` branch). New `execution/_job_estimate.py`:
 public `estimate_job(config, base_dir) -> JobEstimate{route, priceable, peak_bytes, runtime,
 notes}`, exported from `decoy_engine` (+ `execution`). Composes the route
 (`decide_execution_route`, row-count path — the byte-estimate promotion is left to capacity.py by

@@ -6,12 +6,12 @@ implementation guidance now folded in: predicate 12 is a two-stage
 declared(gate)+real(per-chunk runtime) check; safe set refined (scale>=0,
 zoneinfo-resolvable tz, reject dict-wrappers before unwrap, preserve pa.null
 carveout); many existing chunked-FK/DE-10 passthrough/redact fixtures must be
-rebased to hash. Ready for the builder build.
+rebased to hash.
 Prior plan review narrowed the strategy allowlist; the maintainer then chose hash-only,
 and the Polars-hash review required the EXACT-dtype companion (predicate
 12). This plan DEPENDS ON the Polars-hash fix (`2026-09-02-polars-hash-kernel-
-parity.md`) landing first; its own plan review runs after that. Held target
-branch `feat/native-phase3`; merges with the Phase-4 bundle. CORRECTNESS fix,
+parity.md`) landing first; its own plan review runs after that. It was held on
+branch `feat/native-phase3` and merged with the Phase-4 bundle. CORRECTNESS fix,
 independent of the FK reorder-route work (Task 4/6/7)
 and the deferred FK-4a fast path.
 

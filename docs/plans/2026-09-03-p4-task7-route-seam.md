@@ -2,7 +2,7 @@
 
 Status: record
 Shipped: CHANGELOG.md:2117 (Task 6 + Task 7 auto-routed reorder); docs/plans/2026-09-03-phase4-merge-readiness.md; PR #126 (cd6e993d)
-Author: senior, 2026-09-03. Held target branch `feat/native-phase3`; merges with
+Author: senior, 2026-09-03. Held on `feat/native-phase3` until it merged with
 the Phase-4 bundle. Route-selection behavior change (R2).
 
 The maintainer decision (2026-09-03): fix the reorder job's safety gaps now, then wire the

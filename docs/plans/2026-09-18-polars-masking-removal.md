@@ -8,7 +8,7 @@ is deleted there is no second substrate to compare against, so the check is moot
 (pandas/native) path's correctness is already covered by the golden-gate test-flight + property/
 mutation + acceptance suites. So D7b = RETIRE (delete the harness + its CI + fixtures + report),
 preserving the historical baseline JSON + report as a dated `record` for evidence. This resolves the
-V2-harness entanglement behind the two prior second reviewer rejections. Ready to re-review + build. Roadmap: Stage C
+V2-harness entanglement behind the two prior second reviewer rejections. Roadmap: Stage C
 item 13 (later than Stage A/B in the master order — sequence with the maintainer). Author: senior. the maintainer-decided
 2026-09-18: keep Polars for subsetting, delete the dormant Polars masking adapter. Pre-GA hard-delete
 is in force (`release.py` pre-ga; engine the repo guide "Pre-GA = hard delete"). `substrate` /

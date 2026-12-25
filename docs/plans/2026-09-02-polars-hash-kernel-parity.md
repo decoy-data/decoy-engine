@@ -6,8 +6,8 @@ The maintainer right-size: the handler fix is confirmed a STRICT no-regression
 and the exotic divergences are pre-existing. Review
 findings applied: test #1 parameterized over the full common set; the one blocker
 is cross-plan (the cascade plan must carry the exact-dtype restriction, section 6)
-and is tracked in the cascade-safety plan's rescope, not here. Ready to build. Held target branch `feat/native-phase3`;
-merges with the Phase-4 bundle. ENGINE correctness fix, foundational for the
+and is tracked in the cascade-safety plan's rescope, not here. Held on `feat/native-phase3` until it
+merged with the Phase-4 bundle. ENGINE correctness fix, foundational for the
 hash-only chunked-FK cascade fix (`2026-09-02-chunked-fk-cascade-safety.md`).
 
 ## Scope decision (decided 2026-09-02)

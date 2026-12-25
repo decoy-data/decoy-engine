@@ -3,7 +3,7 @@
 Status: record
 Feature: F24 (full-lifecycle capacity estimation), advisory, ENGINE primitive only.
 Tier: R2 (new public engine API surface + a perf-shaped claim). Plan check order: tech-lead review -> independent review.
-Branch to continue: the `job-time-estimator` branch (engine, built Slices 1+2).
+Branch used: the `job-time-estimator` branch (engine, built Slices 1+2).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
 

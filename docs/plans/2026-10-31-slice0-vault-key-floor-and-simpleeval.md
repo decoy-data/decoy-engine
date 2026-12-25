@@ -35,7 +35,7 @@ Review fixes on PR #511 (round 1 on `c3dc6251`):
 - V2-LOG, not fixed here: the run-entry guards in `_pipeline_context.py` (source preparation and profiling) and `_chunked_oracle.py` (first chunk) run after some source reads, so a writer whose key was mutated after construction can cause those reads before `weak_mask_secret`; a nonconforming programmatic `KeyProvider` result is coerced by `bytearray(...)` in `secret_providers/_preflight.py` before the vault check sees it; this plan has no Placement table, and its kept-verbatim "plan only" header reads oddly after the implementation record.
 - Round 2 on `cc800567` (no V1): the DESIGN item is the move above. Its V2-LOG item, `docs/security/token-vault.md` still saying "at least 32 bytes", is fixed; the older plan text above is kept verbatim and still says "at least", which the V1 fix supersedes.
 
-Status: plan only, revision 3. No implementation or release approval is granted by this document.
+Original state: plan only, revision 3. No implementation or release approval is granted by this document.
 
 Summary: The token vault refuses any key shorter than the 32-byte mask root at construction and admission, and revalidates the key on every write, every key-match check and every load, stores key material as immutable `bytes`, `vault_writer_for_config` never keys a vault on the public 8-byte `job_seed` (keyed or not), the committed compatibility-corpus vault is regenerated under a 32-byte synthetic key, seed-keyed vaults stop opening by owner ruling (pre-release, no migration, regenerate), and the `simpleeval` floor is raised to the advisory-fixed release with a sentry that proves the lock satisfies it.
 

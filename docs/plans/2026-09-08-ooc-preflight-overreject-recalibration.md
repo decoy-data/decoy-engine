@@ -6,8 +6,8 @@ the row-independence premise of v1-v4; v5 established the correct row-linear,
 advisory, no-classifier direction (second reviewer validated it); v6 folds in v5's gate
 findings: calibrate in DuckDB-completion-cap units (not peak RSS), make the fan-in
 refusal hard end-to-end (it is not today), and declare the public FIT semantic
-change. Cross-repo: decoy-engine + the decoy CLI. Not started; build proceeds under
-the two build-phase gates (reviewer, second-review-final); merge on the maintainer's go.
+change. Cross-repo: decoy-engine + the decoy CLI. The build ran under
+the two build-phase gates (reviewer, second-review-final).
 
 ## Frame
 

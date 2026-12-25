@@ -4,7 +4,7 @@ Rules consulted: 00-universal, development-loop, feature-dev, testing (for the 2
 
 # PLAN: Close the host-file read/write class at the engine's open calls (engine + platform)
 
-Status: plan, rev 3.1 (senior, 2026-10-02). Build-ready pending maintainer acknowledgement (second reviewer plan review
+State on 2026-10-02: plan, rev 3.1 (senior, 2026-10-02). Build-ready pending maintainer acknowledgement (second reviewer plan review
 reached its cap; final patches applied). Risk class R3
 (authorization boundary; a wrong design fails silently as a leaked or overwritten file).
 

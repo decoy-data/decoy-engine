@@ -4,8 +4,8 @@ Status: record
 Shipped: CHANGELOG.md:2117 (Phase 4 Task 6 reorder driver); docs/records/2026-10-10-ooc-reorder-liveness.md; PR #126 (cd6e993d)
 All review findings are closed; the last, a stale Task-A wording, was fixed
 verbatim per the reviewer's prescription ("complete
-buildable acceptance contract"). Ready for the builder build.
-Held target branch `feat/native-phase3`; merges with the Phase-4 bundle.
+buildable acceptance contract").
+Held on `feat/native-phase3` until it merged with the Phase-4 bundle.
 Greenlit by the maintainer after the route A/B: the reorder route is ~flat wall time as
 parent-key count grows while `_batch_join` scales super-linearly (4.5x slower at
 10M parent keys), so it is worth building for THROUGHPUT at the 100M-row target
@@ -13,7 +13,7 @@ parent-key count grows while `_batch_join` scales super-linearly (4.5x slower at
 `scripts/route_reorder_vs_batchjoin_ab.py`, results measured in
 `scripts/route_ab_results_large.json` (10M child rows: reorder 83.0s vs
 `_batch_join` 369.0s at 10M parent keys = 4.45x; `parity_ok: true` in every run). This slice builds the STANDALONE driver; wiring it into the
-live route is Task 7 (deferred).
+live route was left to Task 7.
 
 ## 1. Why this slice
 
