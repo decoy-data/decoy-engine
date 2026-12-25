@@ -6,6 +6,7 @@ This folder contains dated build, review, and verification records. Current arch
 
 ## Active review records
 
+- [2026-12-03 Engine Duplication Audit](2026-12-03-duplication-audit.md)
 - [2026-11-25 Thermo-Nuclear Code Quality Review](2026-11-25-thermo-nuclear-code-quality-review.md)
   - [Remediation register](2026-11-25-thermo-nuclear-remediation.md)
   - [Python architecture evidence](2026-11-25-thermo-nuclear-python-architecture.md)
