@@ -1,0 +1,39 @@
+# Release hygiene check.
+#
+# No AI workflow path, review-history marker or owner marker may reach main. The rule is
+# ci/hygiene.toml; scripts/release/hygiene_check.py reads it with the standard library only, so the
+# job needs no install. It runs on every pull request and on every push to main, and ci.yml stays
+# as it is.
+
+name: Hygiene
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          # The next steps run Python the PR controls: leave no token in .git/config.
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Hygiene check
+        run: python scripts/release/hygiene_check.py tree

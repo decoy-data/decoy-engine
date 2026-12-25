@@ -33,7 +33,8 @@ from typing import Any
 REGISTRY = "scripts/dev/sentry_registry.toml"
 BASELINE_DIR = "tests/sentry/baselines"
 MIN_REASON = 15
-DECISION = re.compile(r"^owner \d{4}-\d{2}-\d{2} .{10,}$")
+# `owner` is the old word; both parse until the data rows move to `decided`.
+DECISION = re.compile(r"^(?:owner|decided) \d{4}-\d{2}-\d{2} .{10,}$")
 _GLOB_CHARS = frozenset("*?[]")
 PLACEHOLDERS = frozenset({"todo", "tbd", "fixme", "xxx", "n/a", "none"})
 # Only sentries whose last key segment is a message digest may re-key; for any other sentry a
@@ -125,7 +126,7 @@ def parse_registry(doc: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
 
 
 def _decision_ok(decision: object) -> bool:
-    """A dated owner decision: the whole string matches and the date is a real calendar day."""
+    """A dated decision: the whole string matches and the date is a real calendar day."""
     if not isinstance(decision, str) or not DECISION.fullmatch(decision):
         return False
     try:
@@ -151,7 +152,7 @@ def _approval_rows(
         elif decision_problem(decision):
             findings.append(
                 f"{sid}: {label} for {key} needs a decision "
-                f"'owner YYYY-MM-DD <reason of {MIN_REASON}+ chars>'"
+                f"'decided YYYY-MM-DD <reason of {MIN_REASON}+ chars>'"
             )
         elif key in out.get(sid, {}):
             findings.append(f"{sid}: {label} key {key} appears twice")
@@ -164,7 +165,7 @@ def parse_approvals(doc: dict[str, Any]) -> tuple[dict[str, dict[str, str]], lis
     """``{sentry id: {key: decision}}`` from ``approved_growth`` rows, and findings for bad rows.
 
     A row is ``{ key, decision }``; the key compares exactly (no glob or prefix) and the decision
-    must name a dated owner decision. Growth of a baseline passes only through a row here.
+    must name a dated decision. Growth of a baseline passes only through a row here.
     """
     out: dict[str, dict[str, str]] = {}
     findings: list[str] = []
@@ -191,9 +192,9 @@ def parse_retired_growth(doc: dict[str, Any]) -> tuple[dict[str, dict[str, str]]
 
 
 def decision_problem(decision: object) -> str | None:
-    """Why ``decision`` is not an acceptable owner decision, or ``None`` when it is."""
+    """Why ``decision`` is not an acceptable dated decision, or ``None`` when it is."""
     if not _decision_ok(decision):
-        return f"needs a decision 'owner YYYY-MM-DD <reason of {MIN_REASON}+ chars>'"
+        return f"needs a decision 'decided YYYY-MM-DD <reason of {MIN_REASON}+ chars>'"
     if weak_reason(str(decision).split(" ", 2)[2]):
         return f"reason is empty, a placeholder or under {MIN_REASON} chars"
     return None
