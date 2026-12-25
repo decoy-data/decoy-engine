@@ -11,13 +11,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from decoy_engine.determinism import derive
-from decoy_engine.execution import run_pipeline
 from decoy_engine.generation.pool._canonicalize import _canonicalize_source
-from tests._declared_schema import declare_rest
 from tests.native._b8_support import identical
 from tests.native._chunked_date_shift_support import (
     assert_same_as_oracle,
@@ -31,9 +28,7 @@ from tests.native._chunked_date_shift_support import (
     source,
 )
 from tests.native._chunked_entry_support import (
-    ENGINE_VERSION,
     NEEDS_COMPANION,
-    TABLE,
     column_values,
     key_provider,
     split,
@@ -260,45 +255,3 @@ def test_output_bytes_do_not_depend_on_the_thread_count() -> None:
         other = run_one(config, chunks, native_threads=threads).out
         assert len(other) == len(first.out)
         assert all(identical(a, b) for a, b in zip(first.out, other, strict=True)), threads
-
-
-# ---------------------------------------------------------------------------
-# 4. Post checks judge the published cell, not the booked shift.
-# ---------------------------------------------------------------------------
-
-
-def test_a_year_only_format_that_hides_the_shift_is_a_leak(tmp_path: Path) -> None:
-    """A one-day shift written as `%Y` publishes the source year back: the cell did not move.
-
-    The shift is nonzero, so a count taken before `strftime` would call every row moved. The
-    count is read from the published cell, positionally against its own source cell.
-    """
-    from types import SimpleNamespace
-
-    from decoy_engine.validation.post._checks._leakage import _positional_counts
-
-    values = ["2020", "2020", "2020"]
-    config = make_config([ds_col(date_format="%Y", min_days=1, max_days=1), passthrough("p")])
-    table = source(values)
-    path = str(tmp_path / "source.parquet")
-    pq.write_table(table, path)
-    config["sources"][TABLE] = {"type": "file", "format": "parquet", "path": path}
-    config["targets"][TABLE] = {"type": "file", "format": "parquet", "path": path + ".out"}
-    declare_rest(config, {TABLE: table})
-    result = run_pipeline(
-        config,
-        {TABLE: table},
-        engine_version=ENGINE_VERSION,
-        execution_mode="full_frame",
-        auto_chunk=False,
-        key_provider=key_provider(),
-        post_validation=True,
-    )
-    out = result.outputs[TABLE]
-    assert out.column("d").to_pylist() == values
-    counts = _positional_counts(SimpleNamespace(declared_casting=None), table, out, TABLE, "d")
-    assert counts == (3, 3)
-    summary = result.quality_metrics["quality_summary"]
-    assert "leakage" in summary["failed_checks"]
-    leaks = [w for w in summary["quality_warnings"] if w["code"] == "source_value_leak"]
-    assert [w["column"] for w in leaks] == ["d"]

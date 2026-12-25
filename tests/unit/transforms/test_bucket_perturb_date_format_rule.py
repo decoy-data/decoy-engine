@@ -35,6 +35,12 @@ _REJECTED: list[Any] = [
     "%Y %Q",  # date plus unknown
     "%Y%",  # date plus dangling percent
     "%Y-%m-%d %",
+    "%Y",  # year only
+    "100%% %Y",
+    "%%%Y",  # an escape, then %Y
+    "%%Q %Y",  # a literal %Q
+    "%A %d %B %G",  # ISO year without an ISO week
+    "%U %w %a",  # week number without a year
     0,  # falsy non-string
     False,
     7,
@@ -46,21 +52,20 @@ _REJECTED: list[Any] = [
 _ACCEPTED: list[str | None] = [
     "%Y-%m-%d",
     "%d/%m/%Y",
-    "%Y",
     "%x",
     "%c",
-    "100%% %Y",
-    "%%%Y",  # an escape, then %Y
+    "100%% %Y-%m-%d",
+    "%%%Y-%m-%d",  # an escape, then a date
     "%Y-%m-%dT%H:%M:%S%z",
     "%Y-%m-%d %f",
     "%Y-%m-%d %Z",
     "%Y-%m-%d %X",  # locale time beside a date
-    "%%Q %Y",  # a literal %Q
+    "%%Q %Y-%m-%d",  # a literal %Q
     "%j-%Y",
     "%d-%b-%Y",
     "%m/%d/%y",
-    "%A %d %B %G",
-    "%U %w %a",
+    "%A %d %B %Y",
+    "%Y %U %w",
     None,  # autodetect, unchanged
     "",  # autodetect, unchanged
 ]
@@ -68,17 +73,17 @@ _ACCEPTED: list[str | None] = [
 
 @pytest.mark.parametrize("fmt", _REJECTED, ids=[repr(f) for f in _REJECTED])
 def test_unwritable_format_is_rejected_with_a_reason(fmt: Any) -> None:
-    reason = date_format_problem(fmt)
+    reason = date_format_problem(fmt, bucket="month")
     assert isinstance(reason, str) and reason
 
 
 @pytest.mark.parametrize("fmt", _ACCEPTED, ids=[repr(f) for f in _ACCEPTED])
 def test_writable_or_autodetect_format_is_accepted(fmt: str | None) -> None:
-    assert date_format_problem(fmt) is None
+    assert date_format_problem(fmt, bucket="month") is None
 
 
 def test_the_reason_asks_for_a_concrete_pattern() -> None:
-    reason = date_format_problem("mixed")
+    reason = date_format_problem("mixed", bucket="month")
     assert reason is not None
     assert "%Y-%m-%d" in reason
 

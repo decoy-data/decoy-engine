@@ -307,7 +307,8 @@ def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | Non
 
     Raises:
         ValueError: ``bucket`` is missing or not a supported value,
-            ``date_format`` cannot write a date back, or ``preserve_values`` is invalid.
+            ``date_format`` cannot write a date back or is too coarse for the bucket, or
+            ``preserve_values`` is invalid.
     """
     bucket = cfg.get("bucket")
     if not bucket:
@@ -320,7 +321,7 @@ def validate_bucket_perturb_config(cfg: dict[str, Any], shape: ColumnShape | Non
             f"Supported values: {sorted(_VALID_BUCKETS)}."
         )
     if "date_format" in cfg:
-        problem = date_format_problem(cfg["date_format"])
+        problem = date_format_problem(cfg["date_format"], bucket=bucket)
         if problem is not None:
             raise ValueError(f"bucket_perturb: {problem}")
     problem = preserve_config_problem(cfg, shape)

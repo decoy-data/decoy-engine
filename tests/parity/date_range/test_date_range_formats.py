@@ -17,6 +17,7 @@ import pytest
 from pandas.errors import OutOfBoundsDatetime
 
 from decoy_engine.errors import RowErrorsFailedError
+from decoy_engine.plan import PlanCompileError
 from decoy_engine.transforms.dates._days import _out_of_bounds, _parse_text
 from tests.parity.date_range._routes import column, config, run_route, source_table
 from tests.parity.date_range.test_date_range_review1 import EMPTY, narrow_text_range
@@ -73,7 +74,8 @@ def test_the_far_date_verdict_equals_pandas(fmt: str, text: str, expected: Verdi
 
 @pytest.mark.parametrize("route", ["full_frame", "chunked"])
 @pytest.mark.parametrize(
-    ("fmt", "text"), [(f, t) for f, t, v in TABLE if v == "far" and "%z" not in f]
+    ("fmt", "text"),
+    [(f, t) for f, t, v in TABLE if v == "far" and "%z" not in f and f != "%Y-%m"],
 )
 def test_a_far_date_refuses_the_whole_job(tmp_path: Path, route: str, fmt: str, text: str) -> None:
     table = source_table([text], pa.string())
@@ -85,6 +87,16 @@ def test_a_far_date_refuses_the_whole_job(tmp_path: Path, route: str, fmt: str, 
         quarantine=tmp_path / "q.jsonl",
     )
     assert_refused(refusal(route, cfg, table), strategy="date_shift")
+
+
+@pytest.mark.parametrize("route", ["full_frame", "chunked"])
+def test_a_month_only_format_is_refused_at_compile(tmp_path: Path, route: str) -> None:
+    table = source_table(["2024-03"], pa.string())
+    provider_config = {"min_days": -30, "max_days": 30, "date_format": "%Y-%m"}
+    cfg = config(tmp_path, table, strategy="date_shift", provider_config=provider_config)
+    with pytest.raises(PlanCompileError) as exc:
+        run_route(route, cfg, table)
+    assert exc.value.code == "date_shift_date_format_unsupported"
 
 
 @pytest.mark.parametrize("route", ["full_frame", "chunked"])

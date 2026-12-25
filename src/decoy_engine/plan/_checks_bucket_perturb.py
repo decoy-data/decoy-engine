@@ -1,9 +1,9 @@
 """Plan-compile check for bucket_perturb columns whose `date_format` cannot write a date back.
 
 bucket_perturb parses each value with `date_format` and writes the perturbed
-date back with the same format. A format with no date directive (`ISO8601`,
-`mixed`, `foo`) makes `strftime` return its own text, so every parsed date was
-silently replaced by that text. The rule lives in
+date back with the same format. The format must have a date directive, hold
+no week form the parser refuses, and be fine enough for the bucket. The rule
+lives in
 `transforms.dates._format_rule.date_format_problem`; the handlers and
 the native gate apply the same rule as a backstop. Same compile-plus-backstop
 shape as `_checks_truncate`.
@@ -36,7 +36,9 @@ def _reject_if_unwritable(
     if not isinstance(provider_config, dict):
         return
     if "date_format" in provider_config:
-        problem = date_format_problem(provider_config["date_format"])
+        # The bucket as the handlers read it (absent means month), so both judge one pair.
+        bucket = str(provider_config.get("bucket", "month"))
+        problem = date_format_problem(provider_config["date_format"], bucket=bucket)
         if problem is not None:
             raise PlanCompileError(
                 code=reasons.plan.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED,
@@ -56,7 +58,8 @@ def _reject_if_unwritable(
 
 def check_bucket_perturb_config(config: dict[str, Any], shapes: ColumnShapes | None = None) -> None:
     """Reject bucket_perturb columns (and nested bucket_perturb children) whose
-    `date_format` has no date directive, an unknown directive or a dangling `%`, or whose
+    `date_format` breaks the shared format rule (no date directive, an unknown directive, a
+    dangling `%`, a week form the parser refuses, or too coarse for the bucket), or whose
     `preserve_values` is malformed or lacks a usable `date_format`.
 
     Config-only (no profile, no source data): safe in both compile branches and
