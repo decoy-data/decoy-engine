@@ -6,13 +6,19 @@ Each test states the main-branch result or the range code it must give.
 
 from __future__ import annotations
 
+import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pytest
 
-from tests.parity.date_range._routes import column, config, run_route, source_table
+from decoy_engine.execution._strategies._date_shift import _offsets
+from decoy_engine.transforms import date_preserve
+from tests.native._chunked_entry_support import key_provider
+from tests.parity.date_range._routes import NS, column, config, run_route, source_table
 from tests.parity.date_range.test_date_range_sentinel import assert_refused, refusal
 
 ROUTES = ["full_frame", "chunked"]
@@ -63,36 +69,58 @@ def test_2_ordinary_rows_on_one_offset_beside_a_sentinel_on_another(
     assert got[:2] != ordinary
 
 
+EMPTY = {"jitter_days": 36_523, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
+
+
+def narrow_text_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A text date range narrower than the widest window, so that no date is computable."""
+    monkeypatch.setitem(
+        date_preserve._BASE_RANGE, "text", (datetime.date(2000, 1, 1), datetime.date(2100, 1, 1))
+    )
+
+
 @pytest.mark.parametrize("route", ROUTES)
 def test_3_an_empty_compute_range_still_keeps_sentinels_and_nulls(
-    tmp_path: Path, route: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    provider = {"jitter_days": 106751, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
-    cfg, table = _job(tmp_path, ["9999-12-31", None], provider)
+    narrow_text_range(monkeypatch)
+    cfg, table = _job(tmp_path, ["9999-12-31", None], EMPTY)
     assert column(run_route(route, cfg, table)) == ["9999-12-31", None]
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_3_an_empty_compute_range_refuses_an_ordinary_date(tmp_path: Path, route: str) -> None:
-    provider = {"jitter_days": 106751, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
-    cfg, table = _job(tmp_path, ["9999-12-31", "2024-03-05"], provider)
+def test_3_an_empty_compute_range_refuses_an_ordinary_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    narrow_text_range(monkeypatch)
+    cfg, table = _job(tmp_path, ["9999-12-31", "2024-03-05"], EMPTY)
     assert_refused(refusal(route, cfg, table), strategy="date_shift")
 
 
 EDGE = "2262-04-11 23:00 -1000"
 EDGE_FORMAT = "%Y-%m-%d %H:%M %z"
-ZERO = {"min_days": 0, "max_days": 0, "date_format": EDGE_FORMAT}
+# A window that holds 0 and reaches only downwards, under which the edge date draws 0.
+AT_EDGE = {"min_days": -10, "max_days": 0, "date_format": EDGE_FORMAT}
+
+
+def assert_the_edge_date_draws_zero() -> None:
+    ctx = SimpleNamespace(mask_key=key_provider().mask_key())
+    low, high = AT_EDGE["min_days"], AT_EDGE["max_days"]
+    drawn = _offsets([EDGE], np.array([0]), None, ctx, NS, low, high - low + 1)
+    assert list(drawn) == [0]
 
 
 @pytest.mark.parametrize("route", ROUTES)
 def test_4_a_declared_offset_edge_date_is_returned_as_written(tmp_path: Path, route: str) -> None:
-    cfg, table = _job(tmp_path, [EDGE], {**ZERO, "preserve_values": ["2262-04-11"]})
+    assert_the_edge_date_draws_zero()
+    cfg, table = _job(tmp_path, [EDGE], {**AT_EDGE, "preserve_values": ["2262-04-11"]})
     assert column(run_route(route, cfg, table)) == [EDGE]
 
 
 @pytest.mark.parametrize("route", ROUTES)
 def test_4_an_undeclared_offset_edge_date_is_refused_value_free(tmp_path: Path, route: str) -> None:
-    cfg, table = _job(tmp_path, [EDGE], ZERO)
+    assert_the_edge_date_draws_zero()
+    cfg, table = _job(tmp_path, [EDGE], AT_EDGE)
     exc = refusal(route, cfg, table)
     assert_refused(exc, strategy="date_shift")
     assert "2262" not in str(exc)

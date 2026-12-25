@@ -441,10 +441,10 @@ class TestWindowedDateCompileVocab:
 
     @pytest.mark.parametrize("field", ["min_days", "max_days"])
     def test_mask_column_window_past_date_range_rejected_at_compile(self, field: str) -> None:
-        """A mask-kind column gets the same 106751-day refusal as a generate column."""
+        """A mask-kind column gets the same 36523-day refusal as a generate column."""
         from decoy_engine.plan._checks_windowed_date import check_windowed_date_refs
 
-        pc = {"anchor": "start", "min_days": -5, "max_days": 5, field: 106_752}
+        pc = {"anchor": "start", "min_days": -5, "max_days": 5, field: 36_524}
         cfg = {
             "tables": [
                 {
@@ -459,8 +459,8 @@ class TestWindowedDateCompileVocab:
         with pytest.raises(PlanCompileError) as exc:
             check_windowed_date_refs(cfg)
         assert exc.value.code == "windowed_date_window_out_of_range"
-        assert exc.value.path == f"provider_config.{field}"
-        assert "106752" not in str(exc.value)
+        assert exc.value.path == f"tables.t.columns.end.provider_config.{field}"
+        assert "36524" not in str(exc.value)
 
     def test_valid_distribution_passes_compile(self) -> None:
         """Known distributions pass the compile check."""
@@ -652,9 +652,9 @@ class TestWindowedDateCodedFailures:
             ("2200-12-01", 31),
             ("1700-01-01", -1),
             ("1700-01-31", -31),
-            # The widest window the config accepts (106751 days, the Timedelta limit).
-            ("2000-01-01", 106751),
-            ("1800-01-01", -106751),
+            # The widest window the config accepts (36523 days).
+            ("2150-01-01", 36523),
+            ("1750-01-01", -36523),
         ],
     )
     def test_an_offset_that_crosses_either_end_is_offset_out_of_range(

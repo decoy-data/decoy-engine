@@ -26,6 +26,7 @@ from decoy_engine.generation.pool._errors import GenerationError
 from decoy_engine.plan._types import ColumnSeed
 from decoy_engine.relationships._graph import RelationshipGraph
 from decoy_engine.relationships._namespace import NamespaceRegistry
+from decoy_engine.transforms.date_shift import shift_window_problem
 
 _SEED = (0x42).to_bytes(8, "big")
 _NS = "ds_ns"
@@ -205,7 +206,8 @@ def test_frame_identity_astype_str_branch_with_parseable_values() -> None:
 
 
 def test_large_integer_and_wide_range() -> None:
-    _compare(_frame(GOOD), _plan(min_days=-50000, max_days=50000))
+    _compare(_frame(GOOD), _plan(min_days=-36_523, max_days=36_523))
+    assert shift_window_problem({"min_days": -50000, "max_days": 50000}) == "min_days_out_of_range"
     _compare(_frame(GOOD), _plan(min_days=5, max_days=-5))
 
 

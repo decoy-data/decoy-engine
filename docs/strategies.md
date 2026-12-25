@@ -397,11 +397,13 @@ parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
-  reversed, they are swapped. Each must be a whole number of days within
-  +/- 106,751.
-- `jitter_days`: `N` means the range `[-N, N]`. A non-negative integer up to
-  106,751. It cannot be combined with `min_days` or `max_days`; the plan is
-  refused (`date_shift_window_invalid`) if it is.
+  reversed, they are swapped. Each must be an integer from -36,523 to 36,523.
+  A boolean, a float (`1.0` included), a string and a null are refused. The
+  window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
+  with one day such as `min_days: 5, max_days: 5`, is accepted.
+- `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,523. It
+  cannot be combined with `min_days` or `max_days`. A window that breaks a rule
+  is refused at plan compile (`date_shift_window_invalid`).
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
   it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
@@ -787,6 +789,10 @@ clinical notes or support tickets.
   (`email`, `ssn`, `us_phone`, `us_zip`, `pan`, `iban`, `ipv4`, `icd10`, `npi`,
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
+- `min_days` / `max_days`: the offset range of a span masked with `date_shift`
+  (defaults -365 and 365), under the `date_shift` bound and window rules: integers
+  from -36,523 to 36,523, not both 0, in either order. A value outside them is
+  refused at plan compile (`date_shift_window_invalid`).
 - `per_detector_strategy` (dict): per-detector strategy overrides. Keys are
   detector IDs; values are `fpe`, `faker`, `date_shift`, `redact`, or
   `passthrough`. Unspecified detectors fall back to the built-in
@@ -1599,9 +1605,12 @@ Writes a date inside a window around an anchor date in another column of the
 same row, for example a discharge date a few days after an admission date.
 
 - `anchor` (required): the column that holds the anchor date.
-- `max_days` (required): the largest offset in days.
-- `min_days`: the smallest offset in days. Default 0. It may be negative and must
-  not exceed `max_days`.
+- `max_days` (required): the largest offset in days, an integer from -36,523 to
+  36,523.
+- `min_days`: the smallest offset in days, an integer in the same range. Default 0.
+  It may be negative and must not exceed `max_days`.
+- A column whose `anchor`, read as text, is its own name refuses the window
+  `min_days: 0` (or absent), `max_days: 0`.
 - `distribution`: `uniform` (default), `early` (offsets near `min_days` are more
   likely) or `late` (offsets near `max_days` are more likely).
 - `preserve_values`: a list of ISO dates (`YYYY-MM-DD`) that are sentinels when they
@@ -1634,6 +1643,7 @@ clamped. The column is refused when the run has no mask secret.
 
 Refusals at compile time: `windowed_date_anchor_missing`,
 `windowed_date_max_days_missing`, `windowed_date_min_exceeds_max`, `windowed_date_window_out_of_range`,
+`windowed_date_days_not_int`, `windowed_date_self_anchor_window_zero`,
 `windowed_date_distribution_invalid` and `windowed_date_missing_anchor_ref`.
 At run time `windowed_date_position_out_of_domain` refuses a row position it
 cannot encode, and `windowed_date_row_number_out_of_range` refuses a global row number below 0 or at

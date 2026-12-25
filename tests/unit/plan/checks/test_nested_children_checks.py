@@ -72,7 +72,7 @@ CASES = [
     ),
     (
         "date_shift",
-        {"min_days": 1.5},
+        {"min_days": 1},
         "date_shift_requires_date_format",
         "strategy_config.date_format",
     ),
