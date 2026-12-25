@@ -1898,6 +1898,9 @@ change in any release. The registry is `src/decoy_engine/contracts/stability.py`
   copy of the rule. `is_experimental_export` takes a third argument, a function from module name to source text, so the
   caller does the file read and `contracts` does none. Renaming or moving any of these names needs a CLI repin in the same release train.
 
+- The national identifier scheme names that `decoy_engine.checksums` accepts are experimental: `gb_nhs`, `ca_sin`,
+  `in_aadhaar`, `au_tfn`, `de_idnr`, `fr_nir`, `es_dni`, `es_nie` and `it_codice_fiscale`. They are string values, not
+  exports, so the registry and the list below do not carry them. No config key reaches them.
 - `explain_pipeline` returns a `RoutePlan` whose `probe_required` field is true when a run with the same inputs
   would attempt a memory measurement. The plan starts no probe and authorizes no run. When measurement is the only
   chance of admitting a job, the plan is a provisional `full_frame` with the reason that explains the bounded routes
