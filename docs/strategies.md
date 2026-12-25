@@ -1058,12 +1058,24 @@ where the source names the table, the reference and the target columns. Each
 `joint_mask` group therefore draws its own stream: two groups of one run never
 pick the same reference row index. `joint_mask` runs on the whole-frame route only.
 
-Config validation runs at execution time, before any data is mutated
+Rules for `columns`, checked at plan compile and again when the strategy runs:
+
+- it is a list of non-empty column names, each named once;
+- it names the column that declares the strategy;
+- every name is a declared column of the same table;
+- `joint_mask` is not available as a `nested` child strategy.
+
+A list that breaks one of the first three rules is refused with
+`joint_mask_columns_invalid`, and a nested child with
+`joint_mask_unsupported_in_nested`. A listed column may declare a strategy of its own.
+
+Config validation also runs at execution time, before any data is mutated
 (fail-closed). Raises `PlanCompileError` on missing `columns`, missing
 `key_by`, unknown `reference`, or a column name absent from the reference table.
 Error codes: `joint_mask_columns_missing`, `joint_mask_key_by_missing`,
 `joint_mask_reference_missing`, `joint_mask_reference_not_found`,
-`joint_mask_reference_invalid`, `joint_mask_column_not_in_reference`.
+`joint_mask_reference_invalid`, `joint_mask_column_not_in_reference`,
+`joint_mask_columns_invalid`, `joint_mask_unsupported_in_nested`.
 
 **Cross-version keyed-access caveat (inherited from SP-06
 `ReferenceTable.keyed_row`).** `keyed_row` selects at position
@@ -1080,6 +1092,10 @@ columns:
       columns: [zip, city, state]
       reference: us_zip5_city_state
       key_by: patient_id
+  - name: city
+    strategy: passthrough
+  - name: state
+    strategy: passthrough
 ```
 
 Use it when a group of columns must stay internally consistent after masking
