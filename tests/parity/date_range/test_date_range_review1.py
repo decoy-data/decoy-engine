@@ -69,7 +69,7 @@ def test_2_ordinary_rows_on_one_offset_beside_a_sentinel_on_another(
     assert got[:2] != ordinary
 
 
-EMPTY = {"jitter_days": 36_523, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
+EMPTY = {"jitter_days": 36_500, "date_format": "%Y-%m-%d", "preserve_values": ["9999-12-31"]}
 
 
 def narrow_text_range(monkeypatch: pytest.MonkeyPatch) -> None:
