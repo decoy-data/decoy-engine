@@ -75,6 +75,10 @@ KEYED_BY_HISTORY: tuple[Allowed, ...] = (
         "its keys are the paths of history files that still hold hits; the sweeps D1 to D6 delete"
         " those keys and so retire this entry",
     ),
+    Allowed(
+        "tests/sentry/baselines/old-org-refs.json",
+        "its keys are the paths of dated history files that keep the old organization name",
+    ),
 )
 
 
@@ -356,10 +360,11 @@ def test_every_history_glob_is_under_a_history_root() -> None:
 
 
 KEYED_PATH = "tests/sentry/baselines/hygiene.json"
+KEYED_PATHS = [KEYED_PATH, "tests/sentry/baselines/old-org-refs.json"]
 
 
-def test_keyed_by_history_holds_one_literal_path() -> None:
-    assert [k.glob for k in KEYED_BY_HISTORY] == [KEYED_PATH]
+def test_keyed_by_history_holds_only_literal_paths() -> None:
+    assert [k.glob for k in KEYED_BY_HISTORY] == KEYED_PATHS
     assert all(k.purpose and not set("*?[]") & set(k.glob) for k in KEYED_BY_HISTORY)
 
 
