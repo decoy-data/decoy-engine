@@ -984,7 +984,7 @@ gate tooling only.
   Put the "Test scope" block in the builder report.
 - Never raise a module-size ceiling. Every touched file stays at or under 600 lines, or does not
   grow if it is already over (`test_ratchet_check.py` takes no new tests).
-- Builders never write an maintainer decision row (`approved_growth`, `[retired_growth]`, `[retired]`, `[retired_files]`,
+- Builders never write a maintainer decision row (`approved_growth`, `[retired_growth]`, `[retired]`, `[retired_files]`,
   `[checker_change]`). When a change needs one, raise it on the vault `OWNER-QUESTIONS.md` with
   options and a recommendation, and write the row only with the owner's dated answer. Test
   fixtures inside `tmp_path` repos are not decision rows.

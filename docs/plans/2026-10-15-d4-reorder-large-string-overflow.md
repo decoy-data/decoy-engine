@@ -2,7 +2,7 @@
 
 Status: plan
 Roadmap item: Phase D4 (FK scale to 100M), reorder/external-reorder lane
-Author: Opus
+Author: planner
 Date: 2026-10-15
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, autonomous-operation, feature-dev, testing
 

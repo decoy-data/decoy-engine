@@ -715,7 +715,6 @@ red.
 ## 16. Follow-ups (recorded, not in this row)
 
 - Categorical `top_values` have consent but no count floor; whether they move to the same `K`
-  floor is an maintainer decision for a later row.
+  floor is a maintainer decision for a later row.
 - Coarsening the raw `min`/`max`/`bin_edges`/`quantiles` of a plain (non-redacted) snapshot.
 
-Verdict: GO
