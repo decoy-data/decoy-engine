@@ -2,7 +2,7 @@ Status: plan
 
 # GEN-COND-CAP: a raisable `condition_on` joint cap and two warnings (roadmap row 24w)
 
-Owner: Cam. Date: 2026-11-10. Revision 3 (Dennis round 1, then Codex round 1: 2 HIGH, 1 MEDIUM, 4 V2-LOG items folded in).
+Accountable: maintainer. Date: 2026-11-10. Revision 3 (2 HIGH, 1 MEDIUM, 4 V2-LOG items folded in).
 Scope: engine plus CLI, V1, blocks V1. Source: DI models QA 2026-11-10 item H1 (CLI
 `docs/records/2026-11-10-cli-qa-generation-distribution-models.md`). Base: engine `1a5b36e5`
 (includes #442 and #445), CLI `8c5a1a1`. Risk: E1, E1b and C1 are all R2 (a disclosure refusal,
@@ -121,12 +121,12 @@ never a CLI flag name (L1). The CLI builds its own text from `code` and `detail`
 - Withheld joint (M2): a joint is withheld when `doc["value_policy"] == "flagged-redacted/v1"` and
   `set(doc["redacted_columns"]) & set(joint["columns"])` is non-empty. Such a joint gets no
   truncation record; #420 already governs it.
-- Cap versus policy (Codex H2): `cell_count` counts every nonzero cell, and `_joint_snapshot` picks
+- Cap versus policy: `cell_count` counts every nonzero cell, and `_joint_snapshot` picks
   its head before the writer applies any redaction, so `cap_dropped` is exactly what the cap cut.
   `cells_kept` reads the file, so it stays true when row 24f folds singleton cells into
   `other_count` after the head is chosen; that difference is reported as `policy_dropped` and never
   as a reason to raise the cap.
-- One table selection (Codex H1): today the sampler picks each row's table inline
+- One table selection: today the sampler picks each row's table inline
   (`_sample.py:364-366`): `parent_values[i]`, or None past the end of the list, then
   `conditional.get(str(parent), marginal)`. E1b moves exactly that into one helper,
   `_select_table(conditional, marginal, parent_values, i) -> (values, weights, fell_back)`, and
@@ -252,10 +252,10 @@ Mutations (core logic only): drop the bound check (AT-4 red); drop the kind chec
 
 | Slice | Repo | Content | Size | Gate |
 |---|---|---|---|---|
-| E1 | engine `feat/gen-cond-cap-e1` | `MAX_CONTINGENCY_TOP_K` and the bound check (docstring trimmed to keep `snapshot.py` at or under 600); the kind refusal; `snapshot_joint_warnings` and its export; codes `quality.contingency_top_k_invalid`, `quality.contingency_top_k_kind_unsupported`, `warning.fit_joint_cells_truncated`; fragment; AT-1, AT-2a, AT-3a, AT-4, AT-5, AT-6, AT-13 | S, about 90 lines plus tests | Dennis then Codex; full suite (registry, public API) |
-| E1b | engine `feat/gen-cond-cap-e1b` | `_conditional_lookup` and `_select_table` (the sampler's own selection moved, bytes unchanged), `conditional_fallback_counts`, the emission in `_generate_tables_from_config`; code `warning.generation_condition_parent_unseen` and the `QualityWarning` docstring list; fragment; AT-2b, AT-3b, AT-3s, AT-3n, AT-6, AT-7, AT-8, AT-12, AT-14 | S, about 60 lines plus tests | Dennis then Codex; full suite (registry) |
+| E1 | engine `feat/gen-cond-cap-e1` | `MAX_CONTINGENCY_TOP_K` and the bound check (docstring trimmed to keep `snapshot.py` at or under 600); the kind refusal; `snapshot_joint_warnings` and its export; codes `quality.contingency_top_k_invalid`, `quality.contingency_top_k_kind_unsupported`, `warning.fit_joint_cells_truncated`; fragment; AT-1, AT-2a, AT-3a, AT-4, AT-5, AT-6, AT-13 | S, about 90 lines plus tests | two reviews; full suite (registry, public API) |
+| E1b | engine `feat/gen-cond-cap-e1b` | `_conditional_lookup` and `_select_table` (the sampler's own selection moved, bytes unchanged), `conditional_fallback_counts`, the emission in `_generate_tables_from_config`; code `warning.generation_condition_parent_unseen` and the `QualityWarning` docstring list; fragment; AT-2b, AT-3b, AT-3s, AT-3n, AT-6, AT-7, AT-8, AT-12, AT-14 | S, about 60 lines plus tests | two reviews; full suite (registry) |
 | R | engine | one release carrying E1 and E1b (owner release train) | n/a | release checks |
-| C1 | CLI `feat/gen-cond-cap-c1` | engine pin bump; `--joint-max-cells` and its usage order; fit warnings on stderr and in `--json`; run-summary text for the generation code; `cli-reference.md`; guide `03-fit-and-generate.md` (a flag row; line 170 now says the run warns; the categorical-only rule for a raised cap); CHANGELOG; AT-9, AT-10, AT-11, AT-15 | S, about 90 lines plus tests | Dennis then Codex; full suite (version pin) |
+| C1 | CLI `feat/gen-cond-cap-c1` | engine pin bump; `--joint-max-cells` and its usage order; fit warnings on stderr and in `--json`; run-summary text for the generation code; `cli-reference.md`; guide `03-fit-and-generate.md` (a flag row; line 170 now says the run warns; the categorical-only rule for a raised cap); CHANGELOG; AT-9, AT-10, AT-11, AT-15 | S, about 90 lines plus tests | two reviews; full suite (version pin) |
 
 Order and hard gates:
 - E1 has no dependency and can build now.
@@ -292,7 +292,7 @@ E1b, <date>)`. C1 adds an `Added` entry to the CLI CHANGELOG.
 If a top-level import of `QualityWarning` in `_snapshot_values.py` makes an import cycle, it uses a
 lazy import, as the file already does for `scrub_cell_format`.
 
-## 10. Owner questions
+## 10. Maintainer questions
 
 - OQ1. Should categorical joint cells with a count of one follow row 24f's count-of-one rule, and
   be folded into `other_count` in a plain snapshot unless values are opted in? Recommended: yes,

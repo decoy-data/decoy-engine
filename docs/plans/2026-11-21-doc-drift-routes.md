@@ -2,13 +2,13 @@ Status: plan
 
 # DOC-DRIFT-ROUTES: route docs that disagree with the code (record section 7, items 1 to 5)
 
-Owner: Cam. Author: Opus plan agent. Date: 2026-11-21. Roadmap row: DOC-DRIFT-ROUTES (CLI `docs/roadmap/groups/run.md:27`). Source record: `docs/records/2026-11-19-engine-speed-and-route-completeness.md` (engine #715), section 7. Item 6 is a CLI roadmap question (record Q5) and item 7 is already fixed in the roadmap, so this plan covers items 1 to 5.
+Accountable: maintainer. Author: plan author. Date: 2026-11-21. Roadmap row: DOC-DRIFT-ROUTES (CLI `docs/roadmap/groups/run.md:27`). Source record: `docs/records/2026-11-19-engine-speed-and-route-completeness.md` (engine #715), section 7. Item 6 is a CLI roadmap question (record Q5) and item 7 is already fixed in the roadmap, so this plan covers items 1 to 5.
 
 Anchors: all paths are in this repository (decoy-engine) unless marked `C:` (decoy CLI). Read at engine `origin/main` `035543388` and CLI `origin/main` `8d17419c`. Every item below was re-checked at that head: all five drifts are still present.
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `documentation.md` (records stay as history; current docs are corrected), `verification.md`, `proportionality.md`, `scope-discipline.md`, `testing.md` (full-suite triggers), `profiles/local-operations.md`, `workspace-and-vcs.md`. Engine `CODEMAP.md` "Where Things Go".
 
-Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: one round, Codex. Code gate: Codex only.
+Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: one round, one review. Code check: one review only.
 
 ## 1. Frame
 
@@ -21,7 +21,7 @@ Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: on
 | 2 | `docs/execution-backends.md:95` (out-of-core table), `:199`, `:234-235` | OOC `text_mask` is a Python per-cell loop | native: `native_text_mask_array` is imported at `src/decoy_engine/execution/out_of_core/_mask_group_c.py:99` and used when `text_mask_native` is set (`:224-227`); kernel module `src/decoy_engine/execution/out_of_core/_text_mask_native.py` |
 | 2b | `docs/records/2026-10-16-d-audit-compute-matrix.md:70` | same | same |
 | 3 | `docs/records/2026-09-30-rust-coverage-evidence-audit.md` headline 2 | the chunked executor has no production caller; categorical, bucket_perturb, group_key and date_shift are vetoed | the chunked dispatcher is on by default (`run_pipeline(..., chunked_dispatcher_enabled: bool = True)`, `src/decoy_engine/execution/_pipeline.py:141`); `CHUNKED_ROUTE_VETOED_STRATEGIES` is empty (`src/decoy_engine/execution/native/_requirements.py:145`) |
-| 4 | `docs/relationships.md:270-278` | "Cross-table FK cycles support (Cam decision pending)" | decided: V1 keeps the automatic full-frame fallback; first-class cycle support is a V2 candidate (record section 2.2; `C:docs/roadmap/groups/run.md:63`) |
+| 4 | `docs/relationships.md:270-278` | "Cross-table FK cycles support (maintainer decision pending)" | decided: V1 keeps the automatic full-frame fallback; first-class cycle support is a V2 candidate (record section 2.2; `C:docs/roadmap/groups/run.md:63`) |
 | 5a | `decoy-engine-native/src/lib.rs:1-9` | the companion exports `abi_version`, `derive_batch`, `derive_index_batch`; "everything else stays pure Python" | it also exports `resolve_native_threads`, `derive_hex_raw_batch`, `fpe_transform_batch` (`decoy-engine-native/src/arrow_ffi.rs:608-614`), eight `text_redact_*` functions (`text_redact/pyboundary.rs:179-186`) and `text_mask_splice_spans` (`text_mask.rs:245`) |
 | 5b | `decoy-engine-native/src/threads.rs:1-19` | the pool is built but "execution stays sequential"; wiring is "Task 1.5's job" | the shared pool runs the batch loops: `shared_native_pool()` is called at `decoy-engine-native/src/batch/ranges.rs:52` and `decoy-engine-native/src/fpe.rs:442` |
 
@@ -31,7 +31,7 @@ Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: on
 - G2. The two records keep their text. Each gets one dated correction note under its `Status: record` line that names the stale claim and points at the current doc. Records are history (`documentation.md`), so they are not rewritten.
 - G3. No source line other than Rust `//!` and `///` doc comments changes. No output, no test and no public name changes.
 
-Non-goals: a sentry that checks route tables against the operator registry (Q1); record item 6 (CLI generation tiers, owner Q5); the `Status:` header on `docs/execution-backends.md` (not drift).
+Non-goals: a sentry that checks route tables against the operator registry (Q1); record item 6 (CLI generation tiers, maintainer Q5); the `Status:` header on `docs/execution-backends.md` (not drift).
 
 ## 2. Established solutions
 
@@ -51,7 +51,7 @@ N/A: a doc correction needs no design. The record-correction note follows the en
 5. `decoy-engine-native/src/lib.rs:1-9`: list the exports by group (hash, index, raw hex, FF1, text redact spans, both text mask exports `text_mask_splice_spans` and `text_mask_detect_splice`, thread resolver, ABI tag) and drop "Everything else the engine does stays pure Python". Replace it with one sentence: the engine keeps a pure-Python oracle for every kernel.
 6. `decoy-engine-native/src/threads.rs:1-19` and the stale Task 1.5 `///` comments at `:257-262,270-273,296-297,310-317`: replace the Task 1.3 and 1.5 history with the current fact: `shared_native_pool` is the one process pool, sized once to host capacity (the per-call budget limits work ranges), and the batch loops (`batch/ranges.rs`, `fpe.rs`) run on it.
 
-7. Same-document cleanup (Codex V2-LOG): `docs/relationships.md` generate-only wording; `docs/execution-backends.md` routing narrative (byte-estimate routing ignores `out_of_core_threshold_rows`; OOC admits multi-parent children) and the OOC faker text (only non-admitted shapes decline).
+7. Same-document cleanup: `docs/relationships.md` generate-only wording; `docs/execution-backends.md` routing narrative (byte-estimate routing ignores `out_of_core_threshold_rows`; OOC admits multi-parent children) and the OOC faker text (only non-admitted shapes decline).
 
 Size: about 170 changed lines in 7 files, plus this plan.
 
@@ -130,7 +130,7 @@ No new rule: docs only. A doc-claim sentry is Q1.
 
 ## 7. Acceptance tests, red first
 
-- AT-1 (fails on `035543388`, passes after): `git grep -n "SEQ has no native admission" -- docs/execution-backends.md` returns nothing; `git grep -n "Cam decision pending" -- docs/relationships.md` returns nothing; `git grep -n "stays pure Python" -- decoy-engine-native/src/lib.rs` returns nothing; `git grep -n "Task 1.5's job" -- decoy-engine-native/src/threads.rs` returns nothing; each record has a line starting "Correction 2026-11-21".
+- AT-1 (fails on `035543388`, passes after): `git grep -n "SEQ has no native admission" -- docs/execution-backends.md` returns nothing; `git grep -n "[C]am decision pending" -- docs/relationships.md` returns nothing; `git grep -n "stays pure Python" -- decoy-engine-native/src/lib.rs` returns nothing; `git grep -n "Task 1.5's job" -- decoy-engine-native/src/threads.rs` returns nothing; each record has a line starting "Correction 2026-11-21".
 - AT-2: `git diff origin/main -- '*.rs' | grep '^[+-][^+-]' | grep -vE '^[+-]\s*//[/!]'` is empty.
 - AT-3: on a VM, `~/bin/vm-run engine <wt> '$PY -m pytest tests/unit/execution/pipeline/test_lifecycle_generate.py -q'` passes.
 - AT-4: the PR's native-companion workflow (`cargo fmt --check`, `clippy`, `cargo test`) is green.
@@ -156,7 +156,7 @@ None. Full-suite trigger: no (docs and Rust doc comments; no test, fixture, lock
 
 | Slice | Repo | Content | Size | Risk | Gate |
 |---|---|---|---|---|---|
-| D1 | engine | the six edits in section 3, one docs PR (`docs(routes): ...`) with a changelog fragment | about 170 lines, 7 files plus this plan | R1 | Codex |
+| D1 | engine | the six edits in section 3, one docs PR (`docs(routes): ...`) with a changelog fragment | about 170 lines, 7 files plus this plan | R1 | one review |
 
 After merge: CLI row 27 state to DONE with the PR number.
 
@@ -164,10 +164,10 @@ After merge: CLI row 27 state to DONE with the PR number.
 
 - Do not rewrite a record body; add the correction note only.
 - Do not touch Rust code lines; doc comments only.
-- Do not add item 6 (CLI generation tiers); it waits on owner Q5.
+- Do not add item 6 (CLI generation tiers); it waits on maintainer Q5.
 - Stop and report if any cited code line no longer says what section 1.1 says.
 
-## 12. Owner questions (recommended option first)
+## 12. Maintainer questions (recommended option first)
 
 1. Q1. Add a sentry that derives the route tables in `docs/execution-backends.md` from the operator registry and the SEQ and OOC op tables, so this drift cannot recur? Recommended: not in V1. The row is docs only, and doc drift does not meet the V1 bar. Record a V2-LOG line.
 

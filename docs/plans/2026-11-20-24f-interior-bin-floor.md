@@ -2,10 +2,10 @@ Status: plan
 
 # 24f interior bin floor: no plain-fit numeric bin holds 1 to 9 rows, and `numeric_bins` has a ceiling (roadmap row 24f, amendment)
 
-Owner: Cam. Author: Opus plan agent. Date of decision: 2026-11-20. Revision 3, after reviewer
-round 2 (NO-GO). The change map is in section 15.
+Accountable: maintainer. Author: plan author. Date of decision: 2026-11-20. Revision 3, after reviewer
+round 2. The change map is in section 15.
 
-Rules consulted: `/home/cam/dev-rules/README.md`, `00-universal.md`, `risk-and-exceptions.md`,
+Rules consulted: `dev-rules/README.md`, `00-universal.md`, `risk-and-exceptions.md`,
 `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established
 solutions), `reuse-first.md`, `proportionality.md`, `cross-cutting-concerns.md`,
 `api-and-compatibility.md`, `testing.md` (test depth and full-suite triggers), `architecture.md`,
@@ -22,14 +22,14 @@ Bases (2026-11-20): engine `origin/main` `017b168be` (release 0.28.1 plus later 
 `origin/main` `c87ab295`. Line numbers are read at these bases.
 
 Risk: E2 is R2 (value-leak class; changes the bytes of plain snapshots; adds a refusal to a frozen
-surface). C2 is R1 (CLI option text, forwarding, tests, docs). Plan review: Dennis, then Codex.
-Code gate: E2 Dennis and Codex; C2 Codex.
+surface). C2 is R1 (CLI option text, forwarding, tests, docs). Plan review: two reviews.
+Code check: E2 two reviews; C2 one review.
 
 ## 1. Frame
 
 ### 1.1 Evidence
 
-Dennis HIGH-1 on CLI PR #340 (2026-11-20). PR #340 let a plain (non-DP) `decoy fit
+HIGH-1 on CLI PR #340 (2026-11-20). PR #340 let a plain (non-DP) `decoy fit
 --numeric-bins N` forward N to `distribution_snapshot_document` with no upper bound. Probe on
 engine 0.28.1: 501 rows, with an unflagged `salary` column of 181 distinct values plus one outlier.
 
@@ -53,7 +53,7 @@ count-1 bin names one row's exact value. The same flaw exists at the default of 
 or skewed column can have an interior bin of 1 to 9 rows.
 
 A per-bin repair does not close it. Revision 1 merged adjacent bins greedily until each held K.
-Dennis showed that a greedy fold closes a group at the first sub-bin where the running total
+It was shown that a greedy fold closes a group at the first sub-bin where the running total
 reaches K, so every released interior edge says the sub-bin just below it holds at least one row.
 With ages 18 to 90, `--numeric-bins 100` and a step of 0.5, an edge at 47.5 proves that someone is
 exactly 47. Any edge chosen bin by bin from the counts has this fault. The edges must not depend
@@ -590,7 +590,7 @@ then C2 (plain `--numeric-bins`)."
 8. More than 8 production files or 400 changed lines in E2 is a stop.
 9. Either 1M-row timing in 4.1 over 2 seconds per column is a stop and a report.
 
-## 12. Owner questions (recommended option first)
+## 12. Maintainer questions (recommended option first)
 
 - Q1. Ceiling. (a) Recommended: a fixed `MAX_NUMERIC_BINS = 1000`, the same figure as
   `MAX_CONTINGENCY_TOP_K`, together with the level search. Memory is bounded before any data is
@@ -634,7 +634,7 @@ then C2 (plain `--numeric-bins`)."
 
 ## 15. Revision map
 
-### Revision 2 (Dennis r1: NO-GO, 1 HIGH, 3 MEDIUM, 5 LOW)
+### Revision 2 (r1 items: 1 HIGH, 3 MEDIUM, 5 LOW)
 
 | # | Finding | Change |
 |---|---|---|
@@ -648,7 +648,7 @@ then C2 (plain `--numeric-bins`)."
 | LOW-4 | CLI and engine DP code parity | stated in 4.3; AT-C4 covers `--epsilon --numeric-bins 1` |
 | LOW-5 | `__all__` and module size | `NUMERIC_BINS_INVALID` in `__all__` (4.2, AT-26); the trim-or-census route stays |
 
-### Revision 3 (reviewer r2: NO-GO, 2 HIGH, 2 MEDIUM, 3 LOW)
+### Revision 3 (r2 items: 2 HIGH, 2 MEDIUM, 3 LOW)
 
 | # | Finding | Change |
 |---|---|---|

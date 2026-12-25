@@ -2,14 +2,14 @@ Status: plan
 
 # GEN-NUM-SHAPE: fitted number columns survive outliers, skew and few distinct values (roadmap row 24u)
 
-Owner: Cam. Author: Opus plan agent. Date: 2026-11-10. Revision 3. Scope: engine only, V1, blocks V1.
+Accountable: maintainer. Author: plan author. Date: 2026-11-10. Revision 3. Scope: engine only, V1, blocks V1.
 
 Rules consulted: `dev-rules/README.md` (routing), `00-universal.md`, `risk-and-exceptions.md`,
 `development-loop.md` (Proportion; PLAN: guarantee, design notes, choke point, Placement,
 Established solutions), `code-review.md`, `testing.md` (Test depth, full-suite triggers),
 `architecture.md`, `security.md`, `documentation.md`, `catalogs/recurring-defects.md`,
 `api-and-compatibility.md` (snapshot format consumers), `workspace-and-vcs.md` (Commit messages);
-engine `CLAUDE.md` (cite the
+engine contributor rules (cite the
 method; modules aim for 600 lines, hard max 700, census above 600); engine
 `docs/compatibility-contract.md:124-166` (a `distribution-snapshot/v1` artifact is a contract; new
 fields are additive and optional, old readers ignore them) and `:204` (same input plus same seed
@@ -32,7 +32,7 @@ the matching empirical quantiles. A **low-distinct** column has at most
 
 ## 0. Findings map
 
-### Revision 2 (Dennis r1: NO-GO, 3 HIGH, 5 MEDIUM, 5 LOW)
+### Revision 2 (3 HIGH, 5 MEDIUM, 5 LOW items)
 
 | Finding | Bar | Design | Resolution |
 |---|---|---|---|
@@ -42,14 +42,14 @@ the matching empirical quantiles. A **low-distinct** column has at most
 | M1 `quality/snapshot.py` is at 599 after #456 | V2-LOG | DESIGN (change-created) | Re-budgeted from 599 with two named trims; `MIN_RELEASE_COUNT` moves to `profiling/_value_redaction.py`; the decoder and all checks live in `_numeric_shape.py`, so `_spec.py` gains call lines only (section 12) |
 | M2 wrong 24f reference | V2-LOG | none | 24f is QA-FIT-REDACT (`2026-11-08-qa-fit-redact.md`, engine half merged in #420) and has no count floor. Section 4.4, Q2 and Q4 rewritten. Row 24w (#456, `2026-11-10-gen-cond-cap.md`) is named only for the line budget |
 | M3 dp clause in AT-3b | V2-LOG | none | AT-3b is gone with the consent gate; the carrier rule is AT-15a/b only |
-| M4 review order | V2-LOG | none | Dennis, then Codex |
+| M4 review order | V2-LOG | none | two reviews |
 | M5 tests that do not bite | V2-LOG | none | `assert "quantile_grid" in stats` precondition in AT-10, AT-11a, AT-15a, AT-16; AT-12 asserts the key is present and `None` |
 | L1 ladder and point count | V1 | none | Ladder written out as a list; `n = 100` gives 9 points (measured) |
 | L2 ascending vs non-decreasing | V1 | none | Grid values are non-decreasing; the decoder accepts equal neighbours; AT-14a refuses only a decrease; the withheld check counts non-null keys only |
 | L3 exception chaining | V2-LOG | none | Decoder translations raise only after the `except` block closes; AT-14a/b assert both cause and context are `None` |
 | L4 wording | V2-LOG | none | "Every interval between grid points holds at least `K` rows" |
 
-### Codex r1 (NO-GO, 2 HIGH, 4 LOW)
+### Second r1 pass (2 HIGH, 4 LOW items)
 
 | Finding | Bar | Design | Resolution |
 |---|---|---|---|
@@ -60,7 +60,7 @@ the matching empirical quantiles. A **low-distinct** column has at most
 | L5 AT-18 missed the low-distinct rare-share branch | V2-LOG | none | The rare-share case now has 30 total distinct values: 25 values repeated 10 times plus five singletons |
 | L6 rounding evidence incorrect | V2-LOG | none | All evidence now says `_round` uses 12 decimal places. AT-22 is only an integer-formatting and floor test |
 
-### Codex self-review r2 (GO)
+### Self-check r2
 
 | Finding | Bar | Design | Resolution |
 |---|---|---|---|
@@ -95,7 +95,7 @@ needs no consent. Old snapshots generate byte-identical output.
 
 Non-goals: the categorical, datetime and freetext samplers (categorical consent is unchanged);
 joints and `condition_on` for numbers; the DP fit and DP sampler path; the operator-authored
-`strategy: distribution` generator (`generators/_distribution.py`, owner question Q5);
+`strategy: distribution` generator (`generators/_distribution.py`, maintainer question Q5);
 coarsening the existing raw `min`, `max`, `bin_edges` and `quantiles` of a plain snapshot (a plain
 snapshot is the operator's own data, as today; the redacted fit of row 24f already coarsens
 sensitive columns); the CLI (no CLI change needed, section 9); the platform (parked).
@@ -336,7 +336,7 @@ Row 24w (GEN-COND-CAP, #456, `2026-11-10-gen-cond-cap.md`) is named only because
   the outer intervals, so the output range is about p10 to p90. Accepted: it is what the floor
   costs. Under 100 rows nothing changes from today (unless exact mode applies).
 - F2 Trimmed mean. A lone extreme row is not reproduced, so the output mean is the mean without
-  it (AT-1: about 100 against a source mean of 150). Intended; owner question Q4.
+  it (AT-1: about 100 against a source mean of 150). Intended; maintainer question Q4.
 - F3 A far cluster of `K` or more rows is smeared across its grid interval (AT-5: 0.46% of rows
   above 200 against 0.25%). Bounded by the interval width; the ladder is finer in the tails to
   keep it small.
@@ -352,7 +352,7 @@ Row 24w (GEN-COND-CAP, #456, `2026-11-10-gen-cond-cap.md`) is named only because
   table grows by under 0.5 MB.
 - F8 A builder loosens a bound or re-pins a golden to pass. Every bound in section 8 is fixed;
   section 10 lists the only goldens that may move.
-- F9 Old snapshots keep the C2 defect until re-fit. Changelog says so; owner question Q6.
+- F9 Old snapshots keep the C2 defect until re-fit. Changelog says so; maintainer question Q6.
 - F10 Int64 above 2**53 on the grid path loses exactness to float64 (AT-23). Accepted: the floor
   still holds as floats, and an exact column keeps exact ints.
 
@@ -663,7 +663,7 @@ and the whole row stays M.
 
 | Slice | Branch | Size | Content | Tests and gate |
 |---|---|---|---|---|
-| GEN-NUM-SHAPE | `feat/gen-num-shape` | M | public `CATEGORICAL_DISTINCT_CAP`, `MIN_RELEASE_COUNT`, both registry entries, `_numeric_shape.py` (grid and exact fit, clamp, decoder, withheld check), sampler branches, `_spec.py` call lines, `snapshot.py` call and trim, draw-site text and re-pin, registry sentry fixture, `numeric_only` re-pin and `numeric_low_distinct` golden, docs, CODEMAP, fragment. All ATs in section 8. | T0 per edit; T1 `tests/unit/generation`, `tests/unit/quality`, `tests/unit/profiling`, `tests/unit/plan`, `tests/sentry/profiling`, `tests/snapshots`, `tests/native/test_draw_sites_catalogue_pinned.py`, `tests/integration/compat_corpus`. Full suite on the merge head (triggers: serialization of a frozen artifact, a shared test fixture), Mac first, diffed against the saved main baseline. Review: Dennis, then Codex. |
+| GEN-NUM-SHAPE | `feat/gen-num-shape` | M | public `CATEGORICAL_DISTINCT_CAP`, `MIN_RELEASE_COUNT`, both registry entries, `_numeric_shape.py` (grid and exact fit, clamp, decoder, withheld check), sampler branches, `_spec.py` call lines, `snapshot.py` call and trim, draw-site text and re-pin, registry sentry fixture, `numeric_only` re-pin and `numeric_low_distinct` golden, docs, CODEMAP, fragment. All ATs in section 8. | T0 per edit; T1 `tests/unit/generation`, `tests/unit/quality`, `tests/unit/profiling`, `tests/unit/plan`, `tests/sentry/profiling`, `tests/snapshots`, `tests/native/test_draw_sites_catalogue_pinned.py`, `tests/integration/compat_corpus`. Full suite on the merge head (triggers: serialization of a frozen artifact, a shared test fixture), Mac first, diffed against the saved main baseline. Review: two reviews. |
 
 Risk: R2 (artifact format and generated output change; value-bearing keys in a snapshot). Not
 Breaking.
@@ -673,13 +673,13 @@ final line `cam`; T0/T1 per `testing.md` "Test depth"; never widen a bound, skip
 an unlisted golden to pass; mutate each mechanism once (section 8) and show the named test goes
 red.
 
-## 14. Owner questions (recommended answer first)
+## 14. Maintainer questions (recommended answer first)
 
 1. Q1 Consent for exact values. Recommend: none. Exact mode has a true per-value `K` floor. A
    plain grid can already expose a singleton interior knot, just as today's plain snapshot
    quantiles and bin edges can, while a redacted fit nulls both new value-bearing keys. A consent
    flag on `exact_values` would not change that artifact boundary and would make the change
-   Breaking. Recommended by Dennis r1; owner accepted the recommendation (proceeding on
+   Breaking. Recommended at r1; the recommendation was accepted (proceeding on
    go-recommended).
    Alternative: reuse `allow_real_categories` (blocks every re-fitted low-distinct column, for no
    added protection).
@@ -715,7 +715,7 @@ red.
 ## 16. Follow-ups (recorded, not in this row)
 
 - Categorical `top_values` have consent but no count floor; whether they move to the same `K`
-  floor is an owner decision for a later row.
+  floor is an maintainer decision for a later row.
 - Coarsening the raw `min`/`max`/`bin_edges`/`quantiles` of a plain (non-redacted) snapshot.
 
 Verdict: GO

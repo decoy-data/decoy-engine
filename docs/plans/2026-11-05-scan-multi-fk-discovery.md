@@ -2,7 +2,7 @@ Status: plan
 
 # SCAN-MULTI: one scan over many tables, one starter pipeline YAML
 
-Owner: Cam. Date: 2026-11-05. Scope: CLI V1 (engine and CLI repos).
+Accountable: maintainer. Date: 2026-11-05. Scope: CLI V1 (engine and CLI repos).
 
 Rules consulted: `dev-rules/README.md`, `00-universal.md`,
 `risk-and-exceptions.md`, `development-loop.md`, `feature-dev.md`,
@@ -13,7 +13,7 @@ Risk: R2. The work adds public engine API, a new persisted artifact tag, a new
 optional config field, a CLI flag surface, a saved scan record (stored by LIB
 L2) and a
 file-reading entry point under the file-access policy, and its output must stay
-value-free. Nothing here is destructive or irreversible. Approver: Cam.
+value-free. Nothing here is destructive or irreversible. Approver: maintainer.
 
 ## Revision note (gap fix, 2026-11-06)
 
@@ -49,7 +49,7 @@ Owner direction, 2026-11-05:
   relationships the user declares) and stores its result as a versioned
   snapshot in a local library that the YAML can reference as a baseline.
 
-## Revision note (Codex remediation, 2026-11-06)
+## Revision note (2026-11-06)
 
 | Round-3 finding | Change |
 |---|---|
@@ -66,9 +66,9 @@ in section 7. V1 infers no relationships of any kind, and the name-only
 cross-file walk (`decoy_engine.walks.run_cross_file_walk`) is not wired into the
 CLI.
 
-## Revision 7 (2026-11-06): Codex round 2 on LIB 3585cc0f and SCAN-MULTI 6103684e
+## Revision 7 (2026-11-06): changes to LIB 3585cc0f and SCAN-MULTI 6103684e
 
-Codex returned GO-WITH-FIXES on both. Claims checked against CLI and engine
+Claims checked against CLI and engine
 `origin/main` (8fba6af, 41a86f47); all held. LIB carries the matching
 Revision 7 (export link closure, L0 reopen checks, L0 made universal).
 
@@ -80,9 +80,9 @@ Revision 7 (export link closure, L0 reopen checks, L0 made universal).
 | V2-LOG failure row | The "spill directory cannot be created" row now names `scratch_acl_failed` and `scratch_unsafe`, not the DuckDB error. |
 | V2-LOG Totals | The duplicate header rows in Totals are removed. |
 
-## Revision 6 (2026-11-05): joint Codex review of LIB e636baaf and SCAN-MULTI bcb25eb5
+## Revision 6 (2026-11-05): joint changes to LIB e636baaf and SCAN-MULTI bcb25eb5
 
-Codex returned GO-WITH-FIXES on both plans. Each claim was checked against
+Each claim was checked against
 engine `origin/main` 41a86f47 and CLI `origin/main` 8fba6af; all held. LIB
 carries the matching Revision 6.
 
@@ -95,9 +95,9 @@ carries the matching Revision 6.
 | V2-LOG estimates | Estimates now count source, tests and docs, at about 15 lines per unit case and 25 to 35 per end-to-end case. S1a, S1c, S3-engine and S3a-cli are cut into parts (`.1`, `.2`), each under about 800; see each slice and Totals. |
 | V2-LOG 5.0 "identical" | 5.0 is now word-for-word the same in both plans; LIB's OS-lane text moved to its own 5.1. 5.0 also gains L0, the RESULT rows and the part names. |
 
-## Revision 5 (2026-11-05): joint Dennis review of LIB 6b50e729 and SCAN-MULTI 9b7cd9ab
+## Revision 5 (2026-11-05): joint changes to LIB 6b50e729 and SCAN-MULTI 9b7cd9ab
 
-Dennis returned GO-WITH-FIXES on both plans. This revision and LIB Revision 5
+This revision and LIB Revision 5
 (CLI branch `plan/local-record-library`) were written in one pass so the two
 plans agree. Each claim was checked against engine `origin/main` 41a86f47 and
 CLI `origin/main` 8fba6af before the fix was adopted.
@@ -121,7 +121,7 @@ CLI `origin/main` 8fba6af before the fix was adopted.
 | SL1 | `leading_zero_count` is computed for `head` and `full` only; `random` stores `null` and the card says "not checked". New test T1-leading-zero-random. |
 | SL2 | T5-bounded uses 40-character text keys (key data about three times the memory limit) and asserts the spill through `duckdb_temporary_files()` sampled at a test seam, plus a non-empty spill directory. |
 | SL3 | Decided: no `record_id` member on `scan_baseline`. The object path encodes the id, and `load_scan_set` checks that the record's id matches its file name. |
-| SL4, prior M1 | Closed. Prior M1 was "the plan hard-codes registry 1.6.0" (Dennis review of 2a391193, which itself marked it "[27c5: fixed]"). Revision 2 item 8 removed the literal at 27c52a49. Section 5.0 now states the chain. |
+| SL4, prior M1 | Closed. Prior M1 was "the plan hard-codes registry 1.6.0" (noted against 2a391193, which itself marked it "[27c5: fixed]"). Revision 2 item 8 removed the literal at 27c52a49. Section 5.0 now states the chain. |
 | Owner rule (2026-11-05) | New subsection "Central registries and sizing" before Totals: existing copies found in the CLI and engine and what each slice reuses (the engine's `engine_scratch_root` for the spill, LIB's shared atomic writer for `--output` and the YAML, one saved-scan reader), the choke point and guard for each rule, and per-slice file sizes; touched files over 800 lines must not grow. |
 
 Why SH2 skips rather than bounds: cloud CSV has no bounded read path today, so
@@ -132,9 +132,9 @@ until CLI-CLOUD lands (Revision 4 item 12), so integrity facts for a cloud
 source would describe a pipeline the CLI cannot run yet. The Parquet range path
 is the first step when CLI-CLOUD is planned.
 
-## Revision 4 (2026-11-05): Dennis review of 2a391193, applied on 27c52a49
+## Revision 4 (2026-11-05): changes against 2a391193, applied on 27c52a49
 
-Dennis returned NO-GO (1 blocker, 4 high, 8 medium, 6 low). Each item below
+Each item below
 names the finding it answers.
 
 1. **B1, new dependency CLI-DIALECT.** `decoy run` reads CSV with
@@ -237,7 +237,7 @@ For the reviewer's delta. Everything else is unchanged.
    in explicit `--output` files.
 6. **Slices re-cut.** S1 becomes S1a (engine scan), S1b (engine integrity),
    S1c (CLI scan), S1d (CLI library). Sizes in section 5.
-7. **Owner answers recorded.** Q2 keep `decoy init FILE` as the one-file form;
+7. **Maintainer answers recorded.** Q2 keep `decoy init FILE` as the one-file form;
    Q3 files only; Q4 local output directory for targets that cannot sit beside
    the source; Q5 keep the legacy strategy table until the platform resumes;
    Q6 fail the whole scan, `--keep-going` later.
@@ -295,7 +295,7 @@ database).
    commented-out `relationships:` template naming the scanned tables. The file
    passes `decoy validate config` and `decoy validate compile`, except in one
    case by design: a declared relationship with no namespace gets a placeholder
-   namespace that validation refuses until the user sets it (owner answer
+   namespace that validation refuses until the user sets it (maintainer answer
    Q11).
 7. No human output, `--json` output, library record or emitted YAML contains a
    cell value. Column names are printed by design, since they come from the
@@ -319,16 +319,16 @@ database).
   relationships; the YAML gives a commented template only.
 - No orphan or key checks for relationships the user has not declared.
 - No cross-table re-identification risk.
-- No database tables in V1 scan selection (owner answer Q3).
+- No database tables in V1 scan selection (maintainer answer Q3).
 - No decision on how scan relates to the in-run pre-scan, post-scan and
   data-integrity checks, on which YAML features are standard versus opt-in, or
   on whether `decoy run` reads `scan_baseline`. A separate UX discussion
   settles that. Section 4 shows how S1 and S3 work with either answer.
 - No behavioral change to the engine's legacy
   `DEFAULT_STRATEGY_BY_DETECTOR` public mapping, which the paused platform
-  still reads (owner answer Q5). S3-engine.1 derives that same mapping from
+  still reads (maintainer answer Q5). S3-engine.1 derives that same mapping from
   the one detector descriptor registry so the starter does not add a copy.
-- No record pruning in V1 (owner answer Q10). Retention belongs to the local
+- No record pruning in V1 (maintainer answer Q10). Retention belongs to the local
   record library plan.
 - No new masking behavior.
 
@@ -348,7 +348,7 @@ database).
 | Nulls in a declared child key | Excluded from orphans and counted separately (SQL `MATCH SIMPLE`, the dbt `relationships` rule). |
 | Duplicate keys in a declared parent | Reported as a count; the relationship is still checked. |
 | Self-reference or cycle in declared relationships | Checked like any other edge; scan does not reject a cycle (the compiler does when the user runs the config). |
-| One table fails to read or profile | Exit 3, naming the table and the exception class only (never `str(exc)`, which can carry cell data). No `--output`, record or `--emit-config` file is written (owner answer Q6). |
+| One table fails to read or profile | Exit 3, naming the table and the exception class only (never `str(exc)`, which can carry cell data). No `--output`, record or `--emit-config` file is written (maintainer answer Q6). |
 | Library not writable, or the record save fails | LIB 4.17: one warning naming the library root and the error class, `--json` carries `library: {status: "failed", code}`, and the exit code is unchanged. `--emit-config` still writes the YAML, with no `scan_baseline` and a comment saying the save failed (the `--no-save` shape). |
 | Baseline ref cannot be set (`library_busy`, `library_lock_unavailable`) | The record is saved and `scan_baseline` is written; one warning says prune does not protect the record until the ref is set with `decoy library ref`. Exit code unchanged. |
 | Declared relationship names a cloud table | Status `skipped_cloud`, no counts, one line on the card. No cloud read happens for integrity. |
@@ -416,7 +416,7 @@ No custom algorithm remains in V1. The V2 FK survey is in section 7.
   types and a declared-relationship integrity pass, one engine starter-config
   builder, one optional config field, and one CLI YAML
   renderer shared by `decoy init FILE` and `decoy scan --emit-config`.
-- **Library code does not know its callers** (engine `CLAUDE.md`): the engine
+- **Library code does not know its callers** (engine contributor rules): the engine
   returns data (`ScanSet`, `StarterConfig`); the CLI owns cards, flags, the
   library root, comment wrapping and file writes. The platform can call
   the same engine functions and store results its own way.
@@ -995,7 +995,7 @@ S3-engine.1 depends on S1a and CONFIG-EXPLICIT E2 because both edit
   detector table. The CLI `_INFERENCE_TABLE`
   (`src/decoy/cli/_init_inference.py:71`) and
   `_NAMESPACE_REQUIRED_STRATEGIES` (`src/decoy/cli/init.py:180`) are deleted
-  in S3a.1. The fallback stays `redact` (owner answer Q9). The port is
+  in S3a.1. The fallback stays `redact` (maintainer answer Q9). The port is
   behavior-exact: the decision
   function keeps the CLI's `confidence_bucket` handling, its 0.1 ambiguity
   window and its integer-column rule as they are at CLI 8fba6af. Any later fix
@@ -1044,19 +1044,19 @@ def starter_config(
   `column_names_file` when the scan used one.
 - Targets: local file sources get `<stem>.masked.<ext>` beside the input
   (today's init rule). Cloud sources get a local `masked/` directory next to
-  the emitted YAML (owner answer Q4), with a REVIEW note.
+  the emitted YAML (maintainer answer Q4), with a REVIEW note.
 - Tables: one entry per table and one column entry for every column. Detector
   suggestions come from the strategy table; a column with no suggestion gets
   `strategy: redact` and a REVIEW note saying no PII was detected, so the
   column is redacted until the user picks `passthrough` or another strategy.
   Namespaced strategies get
   `namespace: <column name>`.
-- Key columns of a declared relationship (owner answer Q11).
+- Key columns of a declared relationship (maintainer answer Q11).
   Every column named in a declared relationship's `parent.columns` or any
   `children[].columns` gets `strategy: hash` and one namespace shared by the
   whole relationship, overriding the detector suggestion and the `redact`
   fallback. `redact` would turn every key into one constant and destroy the
-  join the user declared (Dennis probe: such a config compiles today). The
+  join the user declared (probe: such a config compiles today). The
   shared namespace satisfies the engine's same-FK, same-mask rule
   (`relationships/_namespace.py`, `namespace_ambiguity`). The namespace is the
   relationship's own `namespace` when declared; otherwise it is the
@@ -1102,7 +1102,7 @@ def starter_config(
 | T3-placeholder | the same relationship with no namespace: every key column gets `decoy-set-namespace-1`; `PipelineConfig.model_validate` raises `namespace_placeholder_unset` naming each column path; replacing the placeholder with any other value validates and compiles | M3-no-guard: drop the placeholder validator; M3-split-ns: give the child a different placeholder from the parent |
 | T3-placeholder-error-value-free | the validation error names the field path and the code only | M3-echo: put the whole value in the message |
 
-**S3-engine.2 amendment (2026-11-14, after Codex review r1).** These
+**S3-engine.2 amendment (2026-11-14, review r1).** These
 rules replace the matching text above where they differ.
 
 - Signature: `starter_config(scan, *, baseline_path=None, targets=None,
@@ -1146,13 +1146,13 @@ rules replace the matching text above where they differ.
   any two tables with the same target path (explicit or default) are a
   builder input error naming both tables. Builder input errors raise
   `ValueError` with names only.
-- Destination identity (Codex r2). Add `target_identity(target) -> tuple[str,
+- Destination identity. Add `target_identity(target) -> tuple[str,
   ...]` to `config/_targets.py`, the one definition of "same destination". It
   takes the validated target models only (`FileTarget | S3Target | GCSTarget`),
   so an unknown type cannot reach it: file `("file", os.path.normpath(path))`,
   S3 `("s3", endpoint, bucket, key)` where endpoint is `endpoint_url`
   with trailing slashes removed and lowercased, or `""` for the AWS default (so
-  two S3-compatible stores never collide; Codex r3), GCS `("gcs", bucket,
+  two S3-compatible stores never collide), GCS `("gcs", bucket,
   object)`; region and credentials are not identity. The builder refuses
   shared destinations after validation, on the validated config's targets,
   comparing identities, not `path`. Filesystem aliasing (symlinks,
@@ -1203,7 +1203,7 @@ S3a.1 deletes after preserving AT-C6 behavior through the shared renderer.
 - `src/decoy/cli/scan.py`: `--emit-config PATH`, `--yes`; option wiring only.
   Net line change at or below zero (the moved init helpers and old single-file
   emit path pay for it).
-- `src/decoy/cli/init.py`: `decoy init FILE` (kept, owner answer Q2) now needs
+- `src/decoy/cli/init.py`: `decoy init FILE` (kept, maintainer answer Q2) now needs
   the same header flags, builds a one-table scan through `scan_sources` and
   renders with `_scaffold_yaml`. The old builder, `_load_dataframe` and
   `_init_inference.py` are deleted. Init's error paths report the table and the
@@ -1420,7 +1420,7 @@ corpus (S1a); the CLI slices move the engine pin. These are escalation
 triggers, so each merge head gets the full suite diffed against the saved main
 baseline.
 
-## 6. Owner questions
+## 6. Maintainer questions
 
 Answered on 2026-11-05 and applied: Q1 (explicit headers, owner rule), Q2 keep
 `decoy init FILE`, Q3 files only, Q4 local output directory, Q5 keep the legacy
@@ -1444,7 +1444,7 @@ Status: pending owner confirm.
 
 ## 7. V2: value-based foreign key discovery (parked)
 
-Parked by the owner on 2026-11-05 ("users can set up their own FKs"). Kept as
+Parked (decided 2026-11-05; "users can set up their own FKs"). Kept as
 the starting design. Today's engine inference (`walks.inference.infer_edges`,
 `walks.cross_file.infer_cross_file_edges`) is name-only and never checks
 values. S1b's anti-join already computes containment for a declared pair, so
