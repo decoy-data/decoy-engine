@@ -87,7 +87,7 @@ Time, fraction and zone directives beside a full date are accepted (`%Y-%m-%d %H
 
 ### 1.5 What this row promises
 
-1. `run_config_only_checks`, `compile_plan`, `run_pipeline` (every execution mode) and `run_mask_chunked` refuse a `date_shift` format outside Rule R or Rule 1 with `plan.date_shift_date_format_unsupported`, and a `bucket_perturb` format outside Rule R or Rule 2 with `plan.bucket_perturb_date_format_unsupported`, for a column and for a `nested` child.
+1. `run_config_only_checks`, `compile_plan`, `run_pipeline` (every execution mode) and `run_mask_chunked` refuse a `date_shift` format outside Rule R or Rule 1 with `plan.date_shift_date_format_unsupported`, and a `bucket_perturb` format outside Rule R or Rule 2 with `plan.bucket_perturb_date_format_unsupported`, for a column and for a `nested` child. The two chunked entries refuse a `nested` column as not chunk safe.
 2. The `date_shift` handler refuses the same formats on a text column when called without compile (`runtime.date_shift_requires_date_format`). The `bucket_perturb` handlers (in-memory, out-of-core) refuse them with `runtime.bucket_perturb_invalid_config`, and native admission declines them with `route.bucket_perturb_date_format_unsupported`.
 3. A config the rules accept gets the output bytes it gets at the base commit. The pins are the existing suites, which pass apart from the rows of section 9: `tests/vectors/date_shift_kat.json`, `tests/parity/date_range/`, `tests/native/test_chunked_date_shift_parity.py`, `tests/parity/test_phase_d_d1b1_bucket_baseline.py`.
 4. The rules agree with the parser on every set of one to four date directives, in the three statements of test D4.
