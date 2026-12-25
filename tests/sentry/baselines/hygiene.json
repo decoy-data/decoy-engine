@@ -2,34 +2,6 @@
  "sentry_id": "hygiene",
  "created_in": "RELEASE-HYGIENE-S1",
  "entries": {
-  ".aiignore::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  ".claude/hooks/decoy-gate-pass.sh::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  ".claude/hooks/decoy-gate-pass.sh::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  ".claude/hooks/decoy-quality-gate.sh::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  ".claude/hooks/decoy-quality-gate.sh::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  ".claude/settings.json::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  ".claude/settings.json::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   ".github/workflows/ci.yml::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -46,31 +18,7 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  ".gitignore::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  ".gitignore::gitignore-row": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 19
-  },
   ".mergify.yml::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "AGENTS.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 6
-  },
-  "AGENTS.md::agent-role": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "AGENTS.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "CAM-STEPS.md::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
@@ -86,27 +34,7 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 3
   },
-  "CLAUDE.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "CLAUDE.md::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "CLAUDE.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "CONTRIBUTING.md::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "SC1-REVIEW-NOTES.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "SC1-REVIEW-NOTES.md::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
@@ -329,18 +257,6 @@
   "docs/design/per-column-routing-concept.md::gate-round": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "docs/handoffs/inputs/blissful-goldberg-parked.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/handoffs/inputs/blissful-goldberg-parked.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/index.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
   },
   "docs/license-policy.md::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
@@ -3014,42 +2930,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "docs/plans/codex-phase2-plangate.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/plans/codex-phase2-plangate.md::agent-role": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/plans/codex-phase2-plangate.md::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/plans/codex-phase2-plangate.md::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
-  "docs/plans/codex-phase2-plangate.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/plans/codex-phase2-plangate.md::verdict": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "docs/plans/codex-phase3-plangate.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 5
-  },
-  "docs/plans/codex-phase3-plangate.md::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 5
-  },
-  "docs/plans/codex-phase3-plangate.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "docs/plans/evidence/2026-10-29-f06-build-evidence.md::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
@@ -4373,22 +4253,6 @@
   "docs/strategies.md::owner-addressed": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
-  },
-  "docs/superpowers/plans/2026-06-13-custom-strategy-sdk.md::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "docs/superpowers/plans/2026-06-13-custom-strategy-sdk.md::agent-role": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "docs/superpowers/plans/2026-06-13-custom-strategy-sdk.md::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "docs/superpowers/plans/2026-06-13-custom-strategy-sdk.md::path-deny": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
   },
   "docs/what-we-cannot-prove.md::gate-round": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",

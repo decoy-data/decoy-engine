@@ -59,6 +59,28 @@ It runs every test not marked `serial` with `-n N --dist loadfile`, then the `se
 - Before merging, run `python scripts/release/reason_release_pin.py --check` and `python scripts/dev/registry_renumber.py --check --main origin/main`.
 - A branch started before this rule that claims a numeric minor: merge `origin/main`, run `python scripts/dev/registry_renumber.py --to-unreleased --main origin/main`, then the `--check` above. It converts identity additions only. A branch that deprecates or corrects an existing reason (alone or with additions) is redone on a fresh branch from `origin/main`: reapply only the intended source edits in the pending form, add or update the fragment, copy none of the old branch's version, fixture, contract or pin changes, and confirm `git diff --name-status origin/main...HEAD -- 'tests/fixtures/f29/reason-manifest-v*.json'` prints nothing.
 
+## Engineering rules
+
+Documents and code comments state decisions and designs, not who reviewed them. Write a dated decision as `(decided DATE)`.
+
+### Core rule for non-trivial engine work
+
+**Use established methodology.** For crypto, FK preservation, synth strategies, statistical methods, hash-for-joinability and other non-trivial primitives: survey how established tools or standards approach the problem before designing, and cite the source pattern in the implementing module's docstring. We use HKDF-SHA256, Faker, pyarrow, Polars, pandas and SDV's HMA1 pattern; we do not roll our own.
+
+### Engineering best practices
+
+- Snapshot before extraction (the V2.0-A snapshot harness is mandatory).
+- Validation never mutates; mutation has a name; reports are frozen; land the assertion test first.
+- `internal/` means internal (regex sentry enforced: `tests/sentry/test_public_import_boundary.py`).
+- Library code does not know its callers. CLI and platform helpers live in their own repos.
+- Modules aim for 600 LOC with a hard max of 700. Over 600 needs a census entry, a ceiling with up to 20 lines of headroom (`tests/sentry/test_module_size.py`); over-max legacy files stay an exact match and may only shrink.
+- Use established methodology (the rule above).
+- Pre-GA means hard delete (V2.1 framing). The switch is `decoy_engine.release.RELEASE_PHASE` (`release.py`); `is_pre_ga()` is what the CI gates branch on. Flipping it to `"ga"` at launch makes the [compatibility contract](docs/compatibility-contract.md) binding.
+
+### Comments
+
+Explain why, not what. One line unless a real invariant needs more. No references to the current task, PR or author.
+
 ## Pre-merge gate for large engine blocks
 
 Before merging a large block of strategy, relationship, or generation work,

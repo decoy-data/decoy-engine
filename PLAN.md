@@ -1,6 +1,6 @@
 # decoy-engine plan
 
-Short-loop planning for `decoy-engine` lives privately while the project is in pre-1.0 development; this file exists as a placeholder so contributors know where to look.
+The roadmap for the engine and the CLI is [`docs/ROADMAP.md`](https://github.com/decoy-data/decoy/blob/main/docs/ROADMAP.md) in the CLI repository. Engine implementation plans are in [`docs/plans/`](docs/plans/).
 
 Public-facing planning surfaces:
 
