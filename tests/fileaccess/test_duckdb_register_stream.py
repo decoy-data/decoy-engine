@@ -90,7 +90,7 @@ _FAILURES: dict[str, tuple[Callable[[], BaseException], type[BaseException]]] = 
         lambda: TransientError(_SENTINEL, kind=_SENTINEL),  # type: ignore[arg-type]
         TransientError,
     ),
-    "interrupt": (KeyboardInterrupt, KeyboardInterrupt),
+    "interrupt": (lambda: KeyboardInterrupt(_SENTINEL), KeyboardInterrupt),
 }
 
 

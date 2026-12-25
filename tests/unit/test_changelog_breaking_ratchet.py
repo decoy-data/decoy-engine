@@ -32,6 +32,9 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.22", "A failure while one of these streams is read now keeps its t"): (
+        "the Breaking bullet on key stream failures covers it"
+    ),
     ("0.28.22", "The test registries write a dated decision as `decided DATE`"): (
         "the refusal is a repository test's, on the wording of the test registries; no public call changes"
     ),

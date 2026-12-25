@@ -14,13 +14,13 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 ### Breaking for consumers
 
 - the package now needs `duckdb` 1.5.0 or later (below 1.5.5); an environment that pins an older DuckDB must upgrade it
-- a failure while the engine reads one of its key streams (the out-of-core foreign key join, its parent key build, and `column_distinct`) raises a different exception class. 0.28.21 raised `duckdb.InvalidInputException` or `FileAccessReadError` (`file could not be read: engine.scratch`). Now a full disk raises `OSError` and exhausted memory raises `MemoryError`, and neither is a `DecoyError`. An `ExecutionError` keeps its reason code, and a connector error keeps its kind. Code that caught the old classes around an out-of-core run or `column_distinct` must also catch these
+- a failure of a key stream the engine reads (the out-of-core foreign key join, its parent key build, and `column_distinct`, which the post-mask check calls) reaches the caller as a different class. In 0.28.21 the join's own scans of the child keys raised `duckdb.InvalidInputException`, and the parent key build and `column_distinct` raised `FileAccessReadError` (`file could not be read: engine.scratch`). Now a full disk or quota raises `OSError` and exhausted memory raises `MemoryError` (an Arrow memory error keeps its Arrow class), and neither is a `DecoyError`. An `ExecutionError` keeps its reason code. A connector error keeps its kind: an unknown kind reads as `unexpected`, and a subclass arrives as the engine class it derives from. A `KeyboardInterrupt` from the stream stays one, so `except Exception` does not catch it. Any other failure raises `FileAccessReadError`. Code that caught the old classes around an out-of-core run or `column_distinct` must catch these. The post-mask run no longer raises `FileAccessReadError` when a full disk, memory or connector failure hits a distinct count: its report carries an error finding that names the exception class, in place of the rows it could not compute
 
 ### Changed (dated decisions have one form, RELEASE-HYGIENE, 2026-12-25)
 
 The test registries write a dated decision as `decided DATE`, and the ratchet check refuses the
 earlier wording. Notes about the development process are gone from comments, docstrings and records.
-No code or package behavior changes.
+The installed package behaves as before.
 
 ### Changed (DuckDB 1.5.0 is the lowest supported version, OOC-STREAM, 2026-12-25)
 
@@ -28,9 +28,9 @@ The declared range is now `duckdb>=1.5.0,<1.5.5`; it was `>=0.10.0,<1.5.5`. The 
 
 ### Fixed (out-of-core reads no longer load a whole key stream into memory, OOC-STREAM, 2026-12-25)
 
-The out-of-core foreign key join writes the child table's keys to disk and joins them one batch at a time. DuckDB read that file through a pyarrow scanner that loads ahead in the background, so most of the file could be in memory at once, outside the engine's memory budget. The join now reads each batch only when it needs it. In the 3-million-row memory test the peak fell from 602-704 MB to 492-511 MB. The parent key build and the distinct count of the post-mask check read their input the same way and have the same fix. Output is unchanged.
+The out-of-core foreign key join writes the child table's keys to disk and joins them one batch at a time. DuckDB read that file through a pyarrow scanner that loads ahead in the background, so most of the file could be in memory at once, outside the engine's memory budget. The join now reads each batch only when it needs it. In the 3-million-row memory test the peak on one 4-CPU host fell from about 610 or 690 MB to 492-511 MB. The parent key build and the distinct count of the post-mask check read their input the same way and have the same fix. The output of a run that succeeds is unchanged.
 
-A failure while one of these streams is read now keeps its type. An out-of-memory or full-disk error, or an `ExecutionError` with its reason code, came back as a DuckDB input error or as `file could not be read: engine.scratch`. The DuckDB error could also carry the text of the original failure; that text is no longer shown.
+A failure while one of these streams is read now keeps its type when it is an out-of-memory or full-disk error, an `ExecutionError`, a connector error or a cancellation; any other failure raises `FileAccessReadError`. Before, these failures came back as a DuckDB input error or as `file could not be read: engine.scratch`. The DuckDB error could also carry the text of the original failure; that text is no longer shown.
 
 ### Changed (native companion release public key, KEY-PIN-ENGINE, 2026-12-25)
 
@@ -41,7 +41,7 @@ anything besides the one public key.
 
 ### Changed (old GitHub organization name, CLI-REL-E1, 2026-12-25)
 
-The links that pointed at the former GitHub organization now use `decoy-data`, and the onboarding
+The current links that pointed at the former GitHub organization now use `decoy-data`, and the onboarding
 tour names private platform documents as plain paths. The trusted login of the self-hosted gate has
 one definition, `TRUSTED_ACTOR` in `scripts/dev/gate_tree_proof.py`, and a new sentry checks each
 workflow job guard against it. The same sentry holds the remaining uses of the old name, in dated
@@ -52,7 +52,7 @@ history and in those guards, to a list that can only shrink.
 The repository no longer tracks editor and assistant instruction files, their settings, handoff
 notes or two internal note files at the root. `.gitignore` now refuses the paths listed under
 `paths.deny` in `ci/hygiene.toml`. The engineering rules from the instruction file are in
-`CONTRIBUTING.md` under "Engineering rules". No code or package behavior changes.
+`CONTRIBUTING.md` under "Engineering rules". The installed package behaves as before.
 
 ## [0.28.21] - 2026-12-25
 

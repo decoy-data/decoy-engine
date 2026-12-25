@@ -32,6 +32,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine._execution_error import ExecutionError, postmask_not_inspectable
 from decoy_engine.detection.detectors import counting_scope, decide_detector, run_all_detectors
+from decoy_engine.errors import ConnectorError
 from decoy_engine.internal.cell_identity import (
     CellNotComparableError,
     Column,
@@ -244,6 +245,7 @@ class _Tally:
 _NOT_INSPECTABLE_CODE = reasons.runtime.POSTMASK_COLUMN_NOT_INSPECTABLE
 _DISTINCT_LIMIT_CODE = reasons.quality.HIGH_CARDINALITY_DISTINCT_LIMIT_EXCEEDED
 _LENGTH_MISMATCH_CODE = reasons.runtime.POSTMASK_SOURCE_LENGTH_MISMATCH
+_STREAM_FAILURES = (ConnectorError, MemoryError, OSError)  # a failed read, not a bad column
 
 
 def _column(batch: pa.RecordBatch, column: str) -> pa.Array:
@@ -374,7 +376,7 @@ def _counted(table: TableBatches) -> tuple[TableBatches, Callable[[], None]]:
     return replace(table, read=read), verify
 
 
-def _count_or_error(count: Callable[[], int]) -> tuple[int, str | None]:
+def _count_or_error(count: Callable[[], int], *abort: type) -> tuple[int, str | None]:
     """`count()` and no error, or zero and the class name of an uncoded failure of that count. A
     count over its memory budget is its own reason, never an out-of-memory."""
     try:
@@ -382,7 +384,7 @@ def _count_or_error(count: Callable[[], int]) -> tuple[int, str | None]:
     except DistinctBudgetError:
         return 0, _DISTINCT_LIMIT_CODE
     except Exception as exc:
-        if passes_through(exc):
+        if passes_through(exc) or isinstance(exc, abort):
             raise
         return 0, type(exc).__name__
 
@@ -408,7 +410,8 @@ def _distinct_or_error(
         count, error = _count_or_error(
             lambda: column_distinct(
                 key_batches(counted, [column]), scratch=scratch, memory_limit=limit
-            )
+            ),
+            *_STREAM_FAILURES,
         )
     else:
         count, error = _count_or_error(lambda: _exact_distinct(counted, column, limit))
