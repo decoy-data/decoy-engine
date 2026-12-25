@@ -1,4 +1,4 @@
-Status: draft for plan-review GO
+Status: draft for plan approval
 
 # Phase 0 Task 0.4: Acceptance matrix
 
@@ -82,14 +82,14 @@ The route inventory surfaced contract risks the matrix must also pin:
   compiler's shadow-mode gate (Task 4.3/4.4) must match every current route decision
   in the acceptance corpus before it owns the decision.
 
-## 8. Phase 1 parallel-execution criteria (Phase 0 gate additions, Codex)
+## 8. Phase 1 parallel-execution criteria (Phase 0 gate additions)
 
 Binding on Tasks 1.4-1.6 (GIL release + Rayon), beyond the batch x thread parity
 matrix in §2:
 
 | Criterion | Case | Expected |
 |---|---|---|
-| GIL-release proof | run W copies of a fixed-work native batch serially then on W threads; a pure-Python GIL-held loop is the in-test control | median kernel wall-clock speedup clears an absolute floor AND a margin over the live control (proves `Python::detach`; concurrent-call agreement alone does not). NOTE: superseded the original sentinel-progress criterion, which Codex showed non-discriminating (a GIL-holding call with a tuned `sys.setswitchinterval` sprinkles sentinel activity into any fixed interior window); wall-clock overlap of fixed work cannot be faked by switch-interval tuning. See task 1.4 record. |
+| GIL-release proof | run W copies of a fixed-work native batch serially then on W threads; a pure-Python GIL-held loop is the in-test control | median kernel wall-clock speedup clears an absolute floor AND a margin over the live control (proves `Python::detach`; concurrent-call agreement alone does not). NOTE: superseded the original sentinel-progress criterion, which was shown non-discriminating (a GIL-holding call with a tuned `sys.setswitchinterval` sprinkles sentinel activity into any fixed interior window); wall-clock overlap of fixed work cannot be faked by switch-interval tuning. See task 1.4 record. |
 | Multi-error arbitration | failures placed in DIFFERENT Rayon ranges and batches | the reported first error is the minimum global row index, never task-completion order |
 | Worker panic | panic injected INSIDE a Rayon worker | coded engine error, no partial array crosses the boundary |
 | Threaded scratch | per-batch transient scratch at threads {1,2,4,8}, frozen 50k batch | <= 2x input Arrow bytes, excluding the returned output buffer, at every thread count |
@@ -103,5 +103,5 @@ arbitration survivors"; each equivalent or unreachable mutant is documented
 individually, not left as an unreviewed survivor.
 
 ## 9. Exit gate
-This matrix passes plan-review GO with all BLOCKER/HIGH findings closed (dennis +
-Codex). It is the correctness contract Phases 1-6 build against.
+This matrix passed plan review with all BLOCKER/HIGH findings closed (two
+reviews). It is the correctness contract Phases 1-6 build against.

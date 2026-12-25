@@ -10,7 +10,7 @@ Status: record
   functions and the compiled/reference keyed-derivation kernel); this batch grades only the
   wrapper's own branches (validation order, type stabilization, config resolution), not the
   delegated logic those other modules already own.
-- **Branch:** `docs/native-efficiency-test-plan`, worktree `.claude/worktrees/native-test-plan`.
+- **Branch:** `docs/native-efficiency-test-plan`, worktree `native-test-plan`.
 - **Harness reused, not re-derived:** `scripts/native-testing/python_mutation_pilot.py` (T0).
   `_kernels_keyed.py` is keyed-hash (crypto-adjacent), so its run used `--readjudicate-killed`
   per T0's carry-forward; `_kernels_scalar.py` has no crypto surface, matching T0's own pilot run

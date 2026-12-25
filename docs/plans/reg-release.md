@@ -56,7 +56,7 @@ stamp of "unreleased" markers (Django's `versionadded` filled at release, Rust's
     `reasons/_registry.py`.
 
   The stamp sets `deprecated_in` to the selected release registry version and clears
-  `PENDING_SUMMARY_EDITS`. Owner question R1 remains open; this plan uses the recommended **yes**.
+  `PENDING_SUMMARY_EDITS`. Maintainer question R1 remains open; this plan uses the recommended **yes**.
 - **One transition table.** `registry_transition(live, pin, pending_summaries)` in
   `scripts/release/reason_manifest_policy.py` is the only decision point used by the stamp, checks
   and tests. It returns the current version or the next release version, never a second caller-owned
@@ -177,7 +177,7 @@ stamp of "unreleased" markers (Django's `versionadded` filled at release, Rust's
 ## Migration of in-flight PRs
 
 - E1 merges first and changes nothing about registry pending-edit policy or stamping. It is useful
-  even if owner question R1 changes: in-flight PRs only move their `[Unreleased]` text into a
+  even if maintainer question R1 changes: in-flight PRs only move their `[Unreleased]` text into a
   fragment when they next merge main.
 - When E2 merges, a PR that has bumped to a new minor converts with
   `registry_renumber.py --to-unreleased`: it reverts `REGISTRY_VERSION` and the docs sentence to
@@ -280,10 +280,10 @@ changes for the two previously unmapped artifact kinds and the new workflow, not
 - A release with new codes takes exactly one registry minor, however many slices added codes.
 - A release with only declared deprecations and/or summaries takes one patch; with nothing pending,
   the registry does not move.
-- Recovery is clean-tree plus rollback from git, not resume, after three review rounds found
+- Recovery is clean-tree plus rollback from git, not resume, after three rounds found
   recovery-provenance holes.
 
-## Owner questions
+## Maintainer questions
 
 1. **Changing a released code.** Deprecations and summary fixes after release are declared as
    pending (`deprecated_in=UNRELEASED`, `PENDING_SUMMARY_EDITS`) and stamped at release, with every

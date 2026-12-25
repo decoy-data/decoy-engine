@@ -2,7 +2,7 @@
 
 Status: plan
 Date: 2026-11-28
-Author: Opus planner
+Author: planner
 Roadmap row: TEST-SPEED (slices `TEST-SPEED--threads`, `TEST-SPEED--serial-lock`)
 Repos: decoy-engine (both slices); one deploy step in `~/bin/vm-run` on the devbox (not in a repo)
 Risk: R1 (test tooling only, no product code, no frozen surface)
@@ -273,7 +273,7 @@ that run is also the proof run.
 - The runner's 90-minute total limit can end a queued serial pass before the 5400 s wait bound.
 - Native masking pool size per worker (needs an engine thread-budget knob, not an env var).
 
-## Owner questions
+## Maintainer questions
 
 None blocking. Choice recorded under standing approval: the lock is a new file, not
 `pytest-one.lock` (deadlock with the gate workflow and whole-gate waits rule the shared file out).
