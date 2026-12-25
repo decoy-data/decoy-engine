@@ -206,8 +206,8 @@ def check_fpe_checksum_scheme(config: dict[str, Any]) -> None:
                     at_checksum,
                     Problem.NOT_ALLOWED,
                     hint=(
-                        "strategy fpe has an unknown checksum scheme. Check for typos; valid "
-                        "fpe checksum schemes are luhn, npi, vin, isbn13, ean13, gtin "
+                        "strategy fpe has an unknown or FPE-unsupported checksum scheme. Check "
+                        "for typos; valid fpe checksum schemes are luhn, npi, vin, isbn13, ean13, gtin "
                         "(iban is not supported for FPE mode)"
                     ),
                 )

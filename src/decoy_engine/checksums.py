@@ -1,6 +1,7 @@
 """Check-digit registry for structured identifier schemes (SP-04 / P5.INFRA.1).
 
-Pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779).
+Pattern: Check-digit validation (python-stdnum + NPPES + ISO 3779; ISO 7064,
+Luhn, Verhoeff and weighted modulus 11 for the national identifiers).
 python-stdnum (LGPL) backs luhn/iban/ean/isbn/gtin; the CMS NPPES NPI Check
 Digit Procedure backs npi; ISO 3779 / NHTSA 49 CFR 565 Appendix B backs vin.
 
@@ -42,6 +43,11 @@ gtin    GTIN (Global Trade Item Number, GS1; 8/12/13/14-digit variants).
         Uses python-stdnum 2.2 stdnum.ean which handles all four lengths.
         Body = all digits except the trailing check digit.
 
+National identifier schemes: ``gb_nhs``, ``ca_sin``, ``in_aadhaar``,
+``au_tfn``, ``de_idnr``, ``fr_nir``, ``es_dni``, ``es_nie`` and
+``it_codice_fiscale`` (see ``_checksums_national``). FPE checksum mode admits
+only ``_FPE_CHECKSUM_SCHEMES``.
+
 Dependencies
 ------------
 python-stdnum >= 2.2  (core dependency, declared in pyproject.toml).
@@ -63,6 +69,8 @@ import stdnum.ean as _ean
 import stdnum.iban as _iban
 import stdnum.isbn as _isbn
 import stdnum.luhn as _luhn
+
+from decoy_engine._checksums_national import NATIONAL_CALCULATORS, NATIONAL_VALIDATORS
 
 # ---------------------------------------------------------------------------
 # Luhn
@@ -308,6 +316,7 @@ _VALIDATORS: dict[str, Callable[[str], bool]] = {
     "isbn13": _isbn13_validate,
     "ean13": _ean13_validate,
     "gtin": _gtin_validate,
+    **NATIONAL_VALIDATORS,
 }
 
 _CHECK_DIGIT_FUNCS: dict[str, Callable[[str], str]] = {
@@ -318,6 +327,7 @@ _CHECK_DIGIT_FUNCS: dict[str, Callable[[str], str]] = {
     "isbn13": _isbn13_calc_check_digit,
     "ean13": _ean13_calc_check_digit,
     "gtin": _gtin_calc_check_digit,
+    **NATIONAL_CALCULATORS,
 }
 
 # Valid length(s) per scheme, shared by the FPE strategy and the native companion's check-digit
@@ -344,6 +354,12 @@ def scheme_length_ok(scheme: str, n: int) -> bool:
 
 _KNOWN_SCHEMES: frozenset[str] = frozenset(_VALIDATORS.keys())
 
+# Kept apart from _KNOWN_SCHEMES so registering a scheme never admits it to FPE.
+# iban stays in the set so FPE refuses it with its own verdict, not "unknown".
+_FPE_CHECKSUM_SCHEMES: frozenset[str] = frozenset(
+    {"luhn", "npi", "iban", "vin", "isbn13", "ean13", "gtin"}
+)
+
 # Recognized for validation but never permutable under FPE: per-country BBAN structure cannot be
 # satisfied by a format-preserving permutation.
 FPE_UNSUPPORTED_SCHEMES: frozenset[str] = frozenset({"iban"})
@@ -367,11 +383,12 @@ def recognized_schemes() -> list[str]:
 def classify_fpe_scheme(scheme: object) -> Literal["supported", "unsupported", "unknown"]:
     """The one FPE verdict on a configured checksum scheme.
 
-    ``unknown``: not a string, or not in the registry. ``unsupported``: recognized but never
+    ``unknown``: not a string, or not a scheme FPE knows (``_FPE_CHECKSUM_SCHEMES``, so a
+    validate-only scheme is ``unknown``). ``unsupported``: recognized but never
     permutable under FPE (``iban``). ``supported``: FPE can mask it. Plan compile, the runtime
     permutation and unmask each map a verdict to their own error code, so the three cannot
     disagree on which schemes are refused."""
-    if not isinstance(scheme, str) or scheme not in _KNOWN_SCHEMES:
+    if not isinstance(scheme, str) or scheme not in _FPE_CHECKSUM_SCHEMES:
         return "unknown"
     return "unsupported" if scheme in FPE_UNSUPPORTED_SCHEMES else "supported"
 
@@ -407,8 +424,7 @@ def validate(scheme: str, value: str) -> bool:
     """Return True iff ``value`` has a valid check digit for ``scheme``.
 
     Args:
-        scheme: One of ``'luhn'``, ``'npi'``, ``'iban'``, ``'vin'``,
-                ``'isbn13'``, ``'ean13'``, ``'gtin'``.
+        scheme: A registered scheme (see the module docstring).
         value:  The full value including its check digit(s).
 
     Returns:
@@ -433,17 +449,19 @@ def calc_check_digit(scheme: str, body: str) -> str:
       BBAN (no check digits, no spaces).  Returns a 2-character string.
     * ``vin``: body is the 16 non-check characters (positions 0-7 and 9-16
       of the 17-character VIN).  Returns a single character ('0'-'9' or 'X').
+    * national schemes (``gb_nhs`` and the rest): body shape per the module
+      docstring; a malformed body raises ``ValueError``.
 
     Args:
-        scheme: One of ``'luhn'``, ``'npi'``, ``'iban'``, ``'vin'``,
-                ``'isbn13'``, ``'ean13'``, ``'gtin'``.
+        scheme: A registered scheme (see the module docstring).
         body:   The non-check portion of the value (see above).
 
     Returns:
         The check digit string (1 character for most schemes; 2 for IBAN).
 
     Raises:
-        ValueError: If ``scheme`` is not a recognised checksum scheme.
+        ValueError: If ``scheme`` is not a recognised checksum scheme, or a
+            national scheme's body is malformed or has no valid check digit.
     """
     if scheme not in _KNOWN_SCHEMES:
         raise ValueError(f"unknown checksum scheme. Known schemes: {sorted(_KNOWN_SCHEMES)}")

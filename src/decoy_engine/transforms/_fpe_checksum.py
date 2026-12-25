@@ -307,7 +307,6 @@ def _fpe_checksum_permute(
         from decoy_engine.checksums import (
             calc_check_digit,
             classify_fpe_scheme,
-            recognized_schemes,
             validate,
         )
 
@@ -316,8 +315,7 @@ def _fpe_checksum_permute(
         # H2: unknown scheme - fail closed.
         if verdict == "unknown":
             raise FpeChecksumError(
-                "FPE checksum mode received an unknown scheme. "
-                f"Known schemes: {recognized_schemes()}. "
+                "FPE checksum mode received an unknown or unsupported scheme. "
                 "Check your config for typos; valid fpe checksum schemes are "
                 "luhn, npi, vin, isbn13, ean13, gtin (iban is not supported for FPE).",
                 scheme=scheme,
