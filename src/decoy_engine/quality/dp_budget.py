@@ -26,7 +26,7 @@ Two libraries split responsibility for one fit's privacy accounting
   tighter mechanism-specific PLD -- the composed result is a valid, if
   looser, upper bound (guide section 3.3).
 
-Source patterns (cited per CLAUDE.md's "use established methodology"
+Source patterns (cited per CONTRIBUTING.md's "use established methodology"
 rule): OpenDP's [transformation user guide](
 https://docs.opendp.org/en/stable/api/user-guide/transformations/index.html)
 and [thresholded noise mechanisms](
@@ -284,7 +284,7 @@ def _binary_search_endpoint_aware(predicate: Any, *, bounds: tuple[Any, Any], T:
 # is a pure function of exactly those inputs and never of any value. So the
 # scalar allocation RESULT is cacheable. The cache stores ONLY that scalar
 # (never a Measurement and never a certificate -- those must always be read from
-# the object actually invoked, guide section 4/BLOCKER A2); a cache hit skips the
+# the object actually invoked, guide section 4/A2); a cache hit skips the
 # search but release-time still rebuilds and re-certifies every measurement.
 _ALLOCATION_CACHE: dict[tuple[object, ...], float] = {}
 
@@ -338,7 +338,7 @@ class _OpenDpBackend(Protocol):
     A test double supplies released values and a certificate that comes
     from a `.map()`-shaped object on the double itself (`_FakeMeasurement`
     below); it must never fabricate an epsilon or delta out of thin air,
-    because the property BLOCKER A2 pins -- "the recorded certificate is
+    because the property A2 pins -- "the recorded certificate is
     `measurement.map(1)` on the object actually invoked, never the
     calibration target" -- is only checkable if the double's `.map()` is
     itself the source of truth the test asserts against.

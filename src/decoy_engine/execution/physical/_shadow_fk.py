@@ -63,8 +63,8 @@ def classify_fk_node(
     either (`admitted_edges_by_child` is empty), so this always returns
     `None` for it, unchanged.
 
-    Never infers admission from `relationship_graph.parents_of` alone (Codex
-    5b-ii plan-gate correction #4): the allowlist lookup runs FIRST, and only
+    Never infers admission from `relationship_graph.parents_of` alone (slice
+    5b-ii correction #4): the allowlist lookup runs FIRST, and only
     a MISS falls through to the graph-derived "is this an unadmitted FK
     child" defensive check.
     """

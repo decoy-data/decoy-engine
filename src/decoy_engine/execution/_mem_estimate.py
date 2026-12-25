@@ -1,6 +1,6 @@
 """Pure, schema-derived peak-memory estimator (OOM-avoidance routing redesign,
 Sprint B1a -- docs/plans/2026-07-10-oom-avoidance-routing-redesign.md §3.2/§3.3/
-§3.6, corrected per §11; k-constant premise corrected again per the dennis BLOCK
+§3.6, corrected per §11; k-constant premise corrected again after
 on the initial B1a pass, 2026-07-11 -- see `K_FULL_FRAME_SLOPE` below).
 
 This module computes bytes; it does not route. `decide_execution_route`
@@ -208,7 +208,7 @@ def raw_data_bytes(tables: Sequence[TableSizeSpec]) -> RawBytesResult:
 # ---------------------------------------------------------------------------
 # Peak-memory model -- MEASURED intercept + per-route slope.
 # History: cold-start guesses (2026-07-10) -> k-premise corrected (2026-07-11,
-# dennis BLOCK) -> MEASURED two-point slopes pinned (TB-4, 2026-07-13) -> fixed
+# measurement) -> MEASURED two-point slopes pinned (TB-4, 2026-07-13) -> fixed
 # INTERCEPT term added (TB-5 precondition, issue #72, 2026-07-13).
 # ---------------------------------------------------------------------------
 #
@@ -276,7 +276,7 @@ K_CALIBRATION_ERROR_BAND = 0.30
 # (4,448 MB @ 1M rows -> 24,768 MB @ 6M; see the calibration test for the
 # closed-form reproduction). Because that fixture pools cells from only 4096
 # distinct strings, `raw_data_bytes` over-prices it ~8.5x, so 1.156 is a
-# pooled-shape ARTIFACT, NOT schema-invariant (dennis BLOCK). TB-4's
+# pooled-shape ARTIFACT, NOT schema-invariant. TB-4's
 # intercept-free pooled full_frame slope (2.11) is higher than 1.156 because
 # it prices against a leaner 4-column pooled fixture; both are far below the
 # numeric worst case. Never read this constant for a routing decision;

@@ -61,7 +61,7 @@ from decoy_engine.errors import DecoyError
 # NF1/NF2). No manifests exist in the wild (pre-GA), so v1 marks the
 # pre-correction era and v2 is the corrected baseline.
 #
-# QA walks/generators F3 (2026-06-01, HIGH correctness + perf, PO
+# QA walks/generators F3 (2026-06-01, correctness + perf,
 # Q-F3=b): bump to v3. The null-injection path in
 # generators/columns.py::generate_column swapped from
 # Python random.Random(column_seed + i) per-row to
@@ -70,9 +70,9 @@ from decoy_engine.errors import DecoyError
 # (which specific rows are nulled) differs because numpy and Python
 # random produce different floats for the same integer seed. This
 # changes byte-output for any pipeline with null_probability > 0.
-# Pre-GA, no manifests to break (PO Q-F3=b 2026-06-01 confirmed).
+# Pre-GA, no manifests to break (Q-F3=b, decided 2026-06-01).
 #
-# Formula-hash migration (2026-06-01, PO confirmed): bump to v4. The
+# Formula-hash migration (decided 2026-06-01): bump to v4. The
 # formula sandbox `hash()` function swapped from the legacy
 # deterministic_hash (SHA256(value + str(seed))) to HMAC-SHA256
 # keyed by the per-row local_seed (_formula_hash_keyed in
@@ -375,7 +375,7 @@ class Domain(Protocol):
        or call order (across days, across engine versions).
 
     These properties are NOT enforced at the Protocol type level
-    (Python protocols cannot enforce purity); S6's reviewer enforces at
+    (Python protocols cannot enforce purity); S6 enforces at
     PR time. The contract test pattern S6 must include for every
     concrete Domain:
 

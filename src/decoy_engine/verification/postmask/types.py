@@ -162,7 +162,7 @@ class PostMaskReport:
     # produces a report row so the FE can show "Post-scan pass failed:
     # ModuleNotFoundError" rather than silently dropping.
     pass_failed_with: str | None = None
-    # Dennis M23 fix (2026-06-01): the JobPostScanIntegrityReport row carries
+    # M23 fix (2026-06-01): the JobPostScanIntegrityReport row carries
     # generated_at + the FE typings expect it on the payload too, but
     # the engine never emitted the field. Set by run_post_mask
     # at the moment it tallies counters; ISO-8601 string. Keep

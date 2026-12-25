@@ -11,7 +11,7 @@ Shape: a per-run flag, a conservative admission predicate, and an early return o
 `ExecutionResult` when admitted, `None` (a single value, not a tuple -- see
 `maybe_run_unified_slice`'s docstring) when not.
 
-D1 (CRITICAL, Codex): imports are kept local so a flag-off caller never pulls in
+D1 (critical): imports are kept local so a flag-off caller never pulls in
 `execution.physical`. Every
 function below that reaches into `decoy_engine.execution.physical` (which imports eagerly,
 `physical/__init__.py:62-97`) does so import-local, and NONE of those functions run before
@@ -21,8 +21,8 @@ already admitted. A flag-off caller therefore never imports `execution.physical`
 proved by `tests/physical/test_unified_slice_inertness.py`.
 
 The admission predicate itself (D3) lives in `_unified_slice_admission.py`, split out to hold
-this module's own size under the ~600-LOC orchestration cap (CLAUDE.md "Engineering best
-practices"); this module owns D6/D7/D8's execution + activation + exception-boundary concerns
+this module's own size under the ~600-LOC orchestration cap (CONTRIBUTING.md);
+this module owns D6/D7/D8's execution + activation + exception-boundary concerns
 and the one `run_pipeline` call site.
 
 The full_frame executor (`_pipeline_full_frame.run_full_frame_route`) is the one caller. It

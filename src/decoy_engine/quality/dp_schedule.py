@@ -1,7 +1,7 @@
 """The fixed, public DP query schedule shape (DPS Scope B, guide section
 4.3.1).
 
-Split out of `quality/dp_budget.py` on a size-cap crossing (CLAUDE.md's
+Split out of `quality/dp_budget.py` on a size-cap crossing (the
 ~600 LOC orchestration cap): these are plain, frozen data shapes with no
 OpenDP dependency of their own -- the schedule a fit commits to before any
 value is examined, not the session that enforces and certifies it. Guide

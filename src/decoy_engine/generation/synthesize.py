@@ -235,7 +235,7 @@ def _topo_sort(deps: Mapping[str, Iterable[str]]) -> list[str]:
     is not in deps) are tolerated -- the validator would have caught a
     genuinely missing parent before we got here.
 
-    QA finding fix (2026-06-02, engine FC-1 review Finding 1): the
+    FC-1 fix (2026-06-02): the
     prior implementation used recursive Python DFS, which hits the
     default 1000-frame recursion limit on long reference chains
     (>~1000 generate tables) and crashes with RecursionError at

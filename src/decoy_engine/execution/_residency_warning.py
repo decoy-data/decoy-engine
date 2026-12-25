@@ -6,8 +6,8 @@ every source a `LazySource` (never fully materialized) AND a sink that consumes
 `write_batches` incrementally without retaining the stream (`ParquetTransactional
 Sink` is the production-proven such sink). A resident `pa.Table` source, a
 missing sink, or a `source_loader` is caller-managed: the route runs it unchanged,
-but its peak memory is the caller's responsibility. Four cross-model plan-gate
-rounds established that a precise fail-closed byte guard cannot make the bound
+but its peak memory is the caller's responsibility. Repeated design analysis
+established that a precise fail-closed byte guard cannot make the bound
 absolute for arbitrary in-process callers, so the route signals these shapes
 rather than policing them.
 

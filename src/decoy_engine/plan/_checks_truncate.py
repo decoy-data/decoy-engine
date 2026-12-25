@@ -5,7 +5,7 @@ ceiling (see the SP-10 comment in tests/sentry/test_module_size.py: the
 _checks.py module decomposes into per-strategy sub-modules as new strategies
 land; this is the coercion-13 S3 slice for truncate).
 
-Sprint 13 finding 0.4 (CONFIRMED live on main): `TruncateHandler.run`
+Sprint 13 (CONFIRMED live on main): `TruncateHandler.run`
 (`execution/_strategies/_truncate.py`) had THREE silent-
 passthrough exits: an invalid `length`, an unrecognized `keep`, and a
 multi-character or non-string `mask_char`. On any of the three, the
@@ -43,7 +43,7 @@ def check_truncate_config(config: dict[str, Any]) -> None:
 
     Compile-check ownership table row #22 (Sprint 13 / coercion-13 S3,
     2026-07-03). A masking primitive must never emit source values on
-    misconfiguration (Sprint 13 finding 0.4); the three checks below close
+    misconfiguration (Sprint 13); the three checks below close
     every silent-passthrough exit that existed in ``TruncateHandler.run``:
 
     1. ``length`` missing or not an ``int >= 1``: the handler cannot compute

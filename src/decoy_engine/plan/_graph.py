@@ -30,14 +30,14 @@ def _build_relationships(
     """Convert profile.relationships into Plan-side PlanRelationship tuples,
     pulling orphan_policy from the config when available.
 
-    QA walks/generators F5 (2026-06-01, MEDIUM design): the orphan-policy
+    QA walks/generators F5 (2026-06-01, design): the orphan-policy
     lookup is passed in from compile_plan, where it was produced by
     check_orphan_fk_policy_completeness. Pre-fix this function re-parsed
     config.relationships independently; the two parses could drift.
     Single source of truth: check_orphan_fk_policy_completeness owns
     the parse; _build_relationships consumes the lookup.
 
-    S13-rebaseline P1 (2026-06-01, BLOCKER fix): lookup key now
+    S13-rebaseline fix (2026-06-01): lookup key now
     includes child_table + child_cols so per-(parent, child) policies
     are honored. Pre-fix the lookup was per-parent only, which
     silently collapsed two children of the same parent with different

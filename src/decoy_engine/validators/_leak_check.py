@@ -1,7 +1,7 @@
 """leak_check: post-mask residual-value verification (Sprint 2 honesty pack,
 S2 / p5-j-validators-extended, the load-bearing slice).
 
-Established methodology (CLAUDE.md core rule): commercial masking tools
+Established methodology (CONTRIBUTING.md): commercial masking tools
 verify masking by comparing pre/post values per column and reporting the
 percentage unchanged against a threshold (Delphix and Informatica "masking
 verification" reports; Microsoft Presidio's evaluator counts residual
@@ -183,7 +183,7 @@ class LeakCheckFold:
             col = self._plan.columns[position]
             state = self._state[position]
             if col.kind == "unclassified":
-                # Fail CLOSED (dennis review 2026-07-04): an unclassified strategy reaching here
+                # Fail CLOSED (2026-07-04): an unclassified strategy reaching here
                 # means the drift sentry was bypassed, and silently skipping the column would
                 # manufacture false confidence in a privacy product.
                 raise ValueError(

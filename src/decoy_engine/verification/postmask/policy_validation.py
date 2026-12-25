@@ -104,7 +104,7 @@ def _check_one_column(
     src_distinct, src_error = cells_distinct_or_error(src_col)
     out_distinct, out_error = cells_distinct_or_error(out_col)
 
-    # Dennis M13 fix (2026-06-01): row-count mismatch is its own
+    # M13 fix (2026-06-01): row-count mismatch is its own
     # finding -- the comparison below assumes aligned indexes, and a
     # row that was dropped during masking becomes invisible to the
     # bytes-identical check.
@@ -113,7 +113,7 @@ def _check_one_column(
             table, column, strategy, len(src_col), len(out_col), src_distinct, out_distinct
         )
 
-    # Dennis M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
+    # M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
     # a clean "output differs as expected". The class name only: its text can carry a cell.
     identity = compare_or_failure(src_col, out_col)
     if isinstance(identity, IdentityFailure):

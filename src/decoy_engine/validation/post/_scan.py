@@ -2,8 +2,8 @@
 
 Each scan in `_checks/` is a callable `(ScanContext) -> ScanOutcome`. The runner
 walks the registered scans, merges every `ScanOutcome` into one `QualitySummary`
-at a single site, and populates `failed_checks` from the outcomes (Dennis S10
-slice-1-2 review, ruling d). `ScanContext` + `ScanOutcome` are INTERNAL to
+at a single site, and populates `failed_checks` from the outcomes (S10
+slice-1-2, ruling d). `ScanContext` + `ScanOutcome` are INTERNAL to
 `validation.post` (not manifest types; not in the top-level `__all__`).
 """
 

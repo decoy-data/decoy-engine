@@ -26,14 +26,14 @@ def _formula_hash_keyed(value: str, local_seed: int) -> str:
     path with HMAC-SHA256(key, value) where the key is derived from
     `local_seed`.
 
-    Carry from QA-internal-synth-providers F12 (PO 2026-06-01 follow-on
+    Carry from QA-internal-synth-providers F12 (2026-06-01 follow-on
     to the M1 shim): the legacy `deterministic_hash` was reversible given
     a known (value, hash) pair plus the seed. New code paths must use
     keyed primitives (HMAC-SHA256 via `internal.crypto.hmac_hex`).
 
     SEED_PROTOCOL_VERSION 3 -> 4 in the same change because the per-
     row byte output of `hash(col)` formulas changes (HMAC vs raw
-    SHA256). Pre-GA, no manifests to break (PO confirmed).
+    SHA256). Pre-GA, no manifests to break.
 
     `local_seed` is the int the existing formula sandbox already builds
     as `column_seed + row_index` so this swap is wire-compatible with
@@ -351,7 +351,7 @@ class _FormulaMixin:
             "str": str,
             "int": int,
             "float": float,
-            # Formula-hash migration (PO Q-formula-hash 2026-06-01):
+            # Formula-hash migration (Q-formula-hash, decided 2026-06-01):
             # hash() in the formula sandbox now uses HMAC-SHA256 keyed
             # by the per-row local_seed (see _formula_hash_keyed at
             # module top). Replaces the M1 shim around the legacy

@@ -1,6 +1,6 @@
 """Pure carrier/shape evidence helpers for the DP generate verifier.
 
-Split out of `plan/_checks_dp.py` on a size-cap crossing (CLAUDE.md's ~600-LOC
+Split out of `plan/_checks_dp.py` on a size-cap crossing (the ~600-LOC
 orchestration cap) when the L-1 per-column identity check landed. These are
 data-independent pure functions over a `dps-marginal/v3` artifact's own `dp`
 and `columns` blocks -- `verify_dp_snapshots` (in `_checks_dp.py`) is their sole
@@ -57,7 +57,7 @@ def schema_matches_legacy(
     categorical_cols: list[Any],
     numeric_domains: dict[str, Any],
 ) -> bool:
-    """MEDIUM-5: the v3 `column_schema` must agree with the artifact's own legacy
+    """The v3 `column_schema` must agree with the artifact's own legacy
     `categorical_columns`/`numeric_domains` declaration per column in name,
     carrier, KIND, and (for a `number` carrier) the numeric bounds -- not merely
     in carrier and set membership. A reconstructed count agreeing is necessary
@@ -96,7 +96,7 @@ def schema_matches_legacy(
 def column_block_matches_schema(
     col_snap: dict[str, Any], column_schema: dict[str, Any], source_column: str
 ) -> bool:
-    """HIGH-2: the per-column `columns` block's own `carrier`/`kind` -- which
+    """The per-column `columns` block's own `carrier`/`kind` -- which
     `load_spec` (`_spec.py`) reads onto `StatisticalSpec.carrier` and the
     sampler dispatches on -- must equal the `dp.column_schema` entry for the
     same column. If they disagree, a `flag` release could be relabelled
@@ -142,7 +142,7 @@ def check_flag_tokens_canonical(
 ) -> None:
     """Raising wrapper around `_flag_tokens_are_canonical`, kept here (not in
     `_checks_dp.py`) so `verify_dp_snapshots`'s own call site stays a single
-    expression -- that module is the orchestrator CLAUDE.md's ~600-LOC cap
+    expression -- that module is the orchestrator the ~600-LOC cap
     applies to. A no-op for anything but a `flag` categorical column."""
     if kind != "categorical" or col_carrier != "flag" or _flag_tokens_are_canonical(col_snap):
         return
@@ -161,7 +161,7 @@ def check_flag_tokens_canonical(
 def numeric_shape_matches_a_dp_release(
     col_snap: dict[str, Any], *, lower: float, upper: float, numeric_bins: int
 ) -> bool:
-    """BLOCKER 2 item 3 (cheap shape evidence): an exact `compute_
+    """Item 3 (cheap shape evidence): an exact `compute_
     distribution_snapshot` numeric column carries real `min`/`max`/`mean`/
     `std`/`quantiles` (`quality/snapshot.py:566-575`); a genuine
     `fit_dp_snapshot` numeric column NEVER does (guide section 4.2.1: `min`/
@@ -170,7 +170,7 @@ def numeric_shape_matches_a_dp_release(
     `numeric_bins` entries).
 
     This is a guard against copy-paste, not against an adversary, and the
-    security review corrected the page that used to claim otherwise. It
+    the page that used to claim otherwise has been corrected. It
     stops exactly one case: an ordinary EXACT snapshot with a fabricated
     `dp` block bolted on, whose numeric `stats` still carries the real
     min/max/mean/quantiles untouched. It stops nothing else. All four
@@ -235,7 +235,7 @@ def check_numeric_release_shape(
     non-bool int; the stats block has the copy-paste-evidence shape
     (`numeric_shape_matches_a_dp_release`); AND `stats.bin_edges` are exactly the
     canonical edges derived from the public domain. The edge check is the one the
-    old inline block omitted (Codex whole-feature HIGH): the sampler draws from
+    old inline block omitted: the sampler draws from
     `bin_edges`, so edges pushed outside `[lower, upper]` would emit values
     outside the declared domain the DP release promised."""
     domain = numeric_domains.get(source_column)
@@ -290,7 +290,7 @@ def check_release_compatibility(dp_block: dict[str, Any], *, position: ConfigPos
     """Raising release-shape-identity gate (guide sections 3.9/4.4): the artifact
     must record the EXACT codec, scope, adjacency and boundary this build's
     stability-1 argument is made for. `verify_dp_snapshots` checks the schema
-    version but not these (Codex whole-feature BLOCKER): an artifact fit under a
+    version but not these: an artifact fit under a
     future codec version, or recording a different scope/adjacency, would
     otherwise be accepted as DP-verified while the receipt hardcodes
     'single-column-marginals' -- a silent guarantee mismatch. Semantic

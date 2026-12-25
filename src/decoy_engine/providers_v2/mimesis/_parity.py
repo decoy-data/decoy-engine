@@ -3,7 +3,7 @@
 The adoption decision gate. A provider is eligible for Mimesis adoption iff
 checks 1-6 pass AND the benchmark ratio (Mimesis time / Faker time over the
 sample) is < 0.20 (Mimesis is 5x+ faster). Check 7 (distribution sanity)
-failure with otherwise-clean results goes to the PO for a manual per-provider
+failure with otherwise-clean results goes to a manual per-provider
 call (S7 spec §3).
 
 Each check is a module-level pure function of the two sample lists so a test
@@ -151,7 +151,7 @@ def run_parity_suite(
 
     Returns 7 results. The provider is adoption-eligible iff checks 1-6 are
     `passed=True` AND `benchmark_ratio < 0.20`; check 7 failure triggers a
-    manual PO review.
+    manual review.
     """
     spec = ProviderSpec(locale=locale, deterministic=False, namespace=None, seed=None)
     faker = FakerAdapter(locale=locale)
@@ -189,7 +189,7 @@ def run_parity_suite(
 def is_adoptable(results: Sequence[ParityCheckResult]) -> bool:
     """True iff checks 1-6 (dtype, null, locale, length, format, determinism)
     pass AND the benchmark ratio is < 0.20. Check 7 (distribution) is advisory
-    (manual PO review on failure), so it does not gate this predicate.
+    (manual review on failure), so it does not gate this predicate.
     """
     by_check = {r.check: r for r in results}
     gating = ("dtype", "null", "locale", "length", "format", "determinism")

@@ -80,7 +80,7 @@ _DEFERRED_REASON = (
 )
 
 # ~2% / ~10% of the target row count (§3.3, corrected per §11 to be a PAIR,
-# not a single point; widened again per dennis's Sprint B2 MED-1 review).
+# not a single point; widened again in Sprint B2).
 # The two-point slope is `(high.peak - low.peak) / delta_rows` -- a small
 # difference of two individually-noisy single-shot peak-RSS measurements.
 # The original (0.01, 0.02) pair's narrow spread meant realistic allocator/
@@ -94,10 +94,10 @@ _DEFERRED_REASON = (
 # the previous 2% high point), so this is still well under the design
 # doc's "~1-2% of a full run" framing at the LOW point, with a materially
 # more expensive but far more reliable HIGH point. Backstopped either way
-# by the `raw_floor_bytes` physical floor below (MED-1 fix 1).
+# by the `raw_floor_bytes` physical floor below.
 DEFAULT_PROBE_FRACTIONS: tuple[float, float] = (0.02, 0.10)
 
-# MED-2 (dennis's Sprint B2 review): `run_pipeline_isolated`'s own default
+# `run_pipeline_isolated`'s own default
 # (`_DEFAULT_TIMEOUT_S`, 1800s / 30 minutes) is an unconditional safety
 # bound sized for a FULL job, not a probe. Before this constant existed,
 # `probe_peak_bytes` defaulted its own `timeout_s` param to `None` and
@@ -156,10 +156,10 @@ class ProbeResult:
 
     `conclusive=False` -- an OOM/crash/timeout on either probe run (the
     timeout case is only reachable because `probe_peak_bytes` now defaults
-    `timeout_s` to `DEFAULT_PROBE_TIMEOUT_S`, never `None`: MED-2), a
+    `timeout_s` to `DEFAULT_PROBE_TIMEOUT_S`, never `None`), a
     contaminated (non-isolated) measurement, a degenerate or non-positive
     fitted slope, an extrapolated estimate below the physical raw-bytes
-    floor (MED-1 -- peak RSS cannot be less than the resident input bytes,
+    floor (peak RSS cannot be less than the resident input bytes,
     so a fit below that floor means noise drove the slope below its true
     value), a uniqueness-saturation risk, or an opaque/nonlinear generator
     -- MUST route bounded, exactly like `_mem_estimate.
@@ -336,7 +336,7 @@ def probe_peak_bytes(
     "full_frame"` forced -- passing `execution_mode` in `run_pipeline_kwargs`
     is rejected up front rather than silently overridden, since a caller
     doing that almost certainly does not understand what this function
-    measures. `timeout_s` defaults to `DEFAULT_PROBE_TIMEOUT_S` (MED-2) --
+    measures. `timeout_s` defaults to `DEFAULT_PROBE_TIMEOUT_S` --
     NEVER pass `None` here unless you have deliberately decided an
     unbounded hang is acceptable; `None` is forwarded straight through to
     `run_isolated` and OVERRIDES that primitive's own safety-net default
@@ -349,8 +349,8 @@ def probe_peak_bytes(
     `raw_floor_bytes`, when given, is the job's raw resident-input byte
     total at `target_rows` scale (`_mem_estimate.raw_data_bytes` -- the
     same figure `_pipeline_routing_signals.resolve_probe_recovery` already
-    computes one frame up to decide whether to even run a probe). MED-1:
-    peak RSS is PHYSICALLY bounded below by the resident input bytes, so an
+    computes one frame up to decide whether to even run a probe). The
+    reason: peak RSS is PHYSICALLY bounded below by the resident input bytes, so an
     extrapolated estimate under this floor is impossible for a genuine
     measurement to produce -- it means allocator/GC noise on the two
     single-shot peak-RSS reads pushed the fitted slope below its true
@@ -382,7 +382,7 @@ def probe_peak_bytes(
          relationship the model does not support).
       6. The extrapolated estimate is negative (an untrustworthy fit).
       7. `raw_floor_bytes` is given and the extrapolated estimate falls
-         below it (MED-1's physical floor).
+         below it (the physical floor).
 
     `estimated_peak_bytes` is the raw extrapolation with NO margin applied
     -- `probe_fits` is where the asymmetric error_band margin (mirroring
@@ -487,7 +487,7 @@ def probe_peak_bytes(
         )
 
     if raw_floor_bytes is not None and estimated < raw_floor_bytes:
-        # MED-1's physical floor: peak RSS can never be less than the
+        # The physical floor: peak RSS can never be less than the
         # resident input bytes it must hold, so a fit landing below that
         # floor is not a genuinely low measurement -- it is noise
         # (allocator/GC variance across the two single-shot peak-RSS

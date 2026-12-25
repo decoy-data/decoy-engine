@@ -99,10 +99,10 @@ def mask_column(
     (hash/redact/truncate/passthrough), so a None column never reaches a
     strategy that needs it.
 
-    `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
-    remediation) is forwarded to the `code_set` Group (c) kernel only -- see
-    `_mask_group_c._code_set_array`'s docstring. `sub_floor_notices` (round-2
-    MEDIUM-1) is forwarded to the `text_mask` Group (c) kernel only -- see
+    `corpus_record` (the remediation for masking/evidence version
+    divergence) is forwarded to the `code_set` Group (c) kernel only -- see
+    `_mask_group_c._code_set_array`'s docstring. `sub_floor_notices`
+    is forwarded to the `text_mask` Group (c) kernel only -- see
     `_mask_group_c._text_mask_array`'s docstring. Every other strategy
     ignores both.
 
@@ -282,8 +282,8 @@ def mask_table(
     `mask_key` (DE-02) is the keyed-mask IKM; None falls back to `job_seed`
     (byte-identical to pre-DE-02).
 
-    `code_set_corpus_records` (Codex round-6 P2 MASKING/EVIDENCE VERSION
-    DIVERGENCE remediation), keyed by column name: the pinned `_CorpusRecord`
+    `code_set_corpus_records` (the remediation for masking/evidence version
+    divergence), keyed by column name: the pinned `_CorpusRecord`
     a `code_set` column should mask off, resolved once by the caller. `None`
     (the default) falls back to a fresh per-value resolve, matching pre-fix
     behavior -- this whole-table entry point runs the values of one column in
@@ -291,7 +291,7 @@ def mask_table(
     parameter exists so a caller that already pinned records for `mask_batch`
     can pass the SAME dict here too (e.g. a parity test comparing both).
 
-    `sub_floor_totals` (round-2 MEDIUM-1), keyed by column name: a mutable
+    `sub_floor_totals`, keyed by column name: a mutable
     `{detector_id: count}` accumulator per `text_mask` column, reused across
     every call the caller makes so a multi-batch stream aggregates into ONE
     dict per column (see `_mask_group_c.text_mask_sub_floor_warning`, which
@@ -434,8 +434,8 @@ def mask_batch(
     `skip_columns` carries the FK child columns whose replacement belongs to
     the join, not the mask.
 
-    `code_set_corpus_records` (Codex round-6 P2 MASKING/EVIDENCE VERSION
-    DIVERGENCE remediation), keyed by column name: the pinned `_CorpusRecord`
+    `code_set_corpus_records` (the remediation for masking/evidence version
+    divergence), keyed by column name: the pinned `_CorpusRecord`
     a `code_set` column should mask off. The runner resolves this ONCE per
     table, before the first batch streams, and passes the SAME dict to every
     `mask_batch` call for that table -- without it, a customer corpus file
@@ -444,7 +444,7 @@ def mask_batch(
     `None` (the default) falls back to a fresh per-value resolve per batch,
     matching pre-fix behavior.
 
-    `sub_floor_totals` (round-2 MEDIUM-1): same accumulator as `mask_table`
+    `sub_floor_totals`: same accumulator as `mask_table`
     above, but here the whole point is cross-BATCH aggregation -- the runner
     creates ONE dict per table, passes it to every `mask_batch` call for that
     table, and emits the aggregate warning once the whole stream is consumed.

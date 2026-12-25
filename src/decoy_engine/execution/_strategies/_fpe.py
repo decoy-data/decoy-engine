@@ -28,7 +28,7 @@ compile time; `run` now raises `StrategyError` instead of passing through,
 as the defense-in-depth backstop if the compile check is ever bypassed
 (e.g. a raw-dict caller that skips `compile_plan`'s checks entirely).
 
-Sub-minimum domain (Task 5.2, plan v3 P2/round-2 HIGH-3): FF1 is
+Sub-minimum domain (Task 5.2, plan v3): FF1 is
 undefined/insecure below `radix ** length < FF1_MIN_DOMAIN` (~1,000,000).
 Pre-FF1 this axis surfaced only as a residual-risk `QualityWarning`; under
 FF1 it is enforced fail-closed inside `transforms.fpe._permute` itself
@@ -297,8 +297,8 @@ class FpeStrategyHandler:
         na_mask = source.isna().to_numpy()
         # Vectorized non-null materialization: numpy boolean-select (C-level) then
         # str() each, NOT a per-row pandas `.iloc[int(i)]` scalar-access loop (that
-        # paid O(n) pandas-indexing overhead V1's C-level astype never did; Dennis
-        # S13 FPE-port finding). str() semantics + order are preserved exactly.
+        # paid O(n) pandas-indexing overhead V1's C-level astype never did;
+        # found in the S13 FPE port). str() semantics + order are preserved exactly.
         raw_non_na = [str(v) for v in source.to_numpy(dtype=object)[~na_mask]]
         non_na_positions = np.where(~na_mask)[0]
         # Empty string is not null (`na_mask` misses it), but `fpe_encrypt_value`

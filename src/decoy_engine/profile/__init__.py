@@ -16,7 +16,7 @@ Source patterns:
 
 See docs/v2/sprints/engine-v2/sprint-01-profile-plan-and-fixtures.md in
 decoy-platform for the full S1 spec and the design rationale behind the
-hash-scope decision (resolution of B1 in the Dennis review).
+hash-scope decision.
 """
 
 from __future__ import annotations

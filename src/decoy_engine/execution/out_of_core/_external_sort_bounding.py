@@ -1,6 +1,6 @@
 """Batch-bounding helpers for `_external_sort.py` (pure-move decomposition).
 
-Moved out of `_external_sort.py` (P4 HIGH-1 module-size decomposition) to keep
+Moved out of `_external_sort.py` (P4 module-size decomposition) to keep
 that module under the 600-LOC orchestration cap; no behavior change. These are
 the leaf functions `BoundedExternalSorter` uses to keep every buffered or
 spilled batch byte-bounded: `_min_row_bytes`/`_is_supported_key_type` gate the

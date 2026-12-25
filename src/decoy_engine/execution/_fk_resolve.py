@@ -10,7 +10,7 @@ must never import `execution._strategies` (a pandas-adapter-only package) or
 pull `execution.physical` into `_strategies` the other way. Sitting at this
 PARENT `execution` level, both `_pandas_adapter.py` and `execution/physical/
 _shadow_fk.py` import the SAME functions -- one owner of the FK map + orphan
-precedence, so the two implementations cannot drift (Codex 5b-ii plan-gate
+precedence, so the two implementations cannot drift (slice 5b-ii
 correction #1).
 
 `make_remap_fn` (`_strategies/_orphan.py`) stays where it is: it builds a
@@ -124,7 +124,7 @@ def resolve_fk_keys(
     orphan, `orphan_policy` applies exactly as before. A cascaded key is consumed
     in branch 2 and never reaches the orphan-policy branch.
 
-    CORRECTION (round 3): branch (1) is a "normal resolution" in the sense that
+    CORRECTION: branch (1) is a "normal resolution" in the sense that
     it is neither a cascade nor an orphan; it is NOT guaranteed to be a masked
     value. A `parent_map` entry can carry a raw when-gate-unmasked value (the
     identity-map contract), so branch (1) can yield raw data. See the accepted

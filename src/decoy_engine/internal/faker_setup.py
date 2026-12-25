@@ -47,7 +47,7 @@ _CUSTOM_FAKER_PROVIDERS: dict[str, Callable[[Faker], Any]] = {}
 # backed providers expose their pool to the FK channel.
 _CUSTOM_FAKER_PROVIDER_VALUES: dict[str, list[Any]] = {}
 
-# QA-internal-synth-providers F1 (2026-06-01, CRITICAL determinism):
+# QA-internal-synth-providers F1 (2026-06-01, determinism):
 # protects the two registry dicts from concurrent reader/writer races.
 # Pre-fix the platform's `sync_db_custom_faker_providers` bulk-unregistered
 # every DB-backed provider before re-registering the active set; a
@@ -121,7 +121,7 @@ def atomic_swap_db_providers(
 ) -> None:
     """Experimental: atomically replace a set of DB-backed custom providers.
 
-    QA-internal-synth-providers F1 + F4 (2026-06-01, CRITICAL + HIGH):
+    QA-internal-synth-providers F1 + F4 (2026-06-01):
     the previous platform-side `sync_db_custom_faker_providers` flow
     bulk-unregistered then re-registered providers one at a time. A
     concurrent masking job that called `get_faker_providers` during
@@ -166,7 +166,7 @@ def snapshot_custom_faker_providers() -> Mapping[str, Callable[[Faker], Any]]:
     lock acquisition, so a caller that reads the registry at admission time
     and again at generation time can observe two different states if a
     `register_faker_provider`/`unregister_faker_provider` call lands in
-    between (Codex plan-gate v1 BLOCKER, decoy-engine gen-5a-faker plan). A
+    between (decoy-engine gen-5a-faker plan). A
     caller that needs the SAME custom-provider view across several reads --
     the shadow-parity admission gate plus both the shadow and oracle
     `generate_tables` calls it feeds -- takes one snapshot here and threads
@@ -538,7 +538,7 @@ def get_faker_providers(
         # provider(**faker_kwargs), but a custom provider's contract is
         # fn(faker_instance) with no kwargs. Without *args/**kwargs a
         # custom-provider column with faker_kwargs set raised an opaque
-        # TypeError and failed the whole table. (QA 2026-06-04 engine H6.)
+        # TypeError and failed the whole table. (2026-06-04, H6.)
         providers[name] = lambda *args, fn=fn, fake=fake, **kwargs: fn(fake)
 
     return providers
@@ -552,7 +552,7 @@ def resolve_pool_provider(
 ) -> tuple[Callable[..., Any] | None, bool, bool]:
     """Locked-snapshot provider resolve for GP2's pool-eligibility decision.
 
-    Codex round-3 spec C: the eligibility check (is `faker_type` custom-
+    Spec C: the eligibility check (is `faker_type` custom-
     overridden? does it exist on this instance/locale?) and the provider
     callable the pool is actually built from must come from ONE lock
     acquisition. `get_faker_providers` builds its reflection dict first and
@@ -616,7 +616,7 @@ def list_generate_faker_providers(locale: str | list[str] | None = None) -> tupl
     provider names (Sprint 2 honesty pack follow-up #11, 2026-07-04).
 
     Established methodology: reuses `get_faker_providers`'s existing
-    reflection + denylist machinery (no second denylist, per CLAUDE.md's
+    reflection + denylist machinery (no second denylist, per CONTRIBUTING.md's
     "use established methodology" rule and trap T8). The result is exactly
     `sorted(get_faker_providers(make_faker(locale)))`: the reflected public
     provider methods of a seeded `Faker` instance, filtered through

@@ -1,6 +1,6 @@
 """Size + out-of-core-admission SIGNALS that feed `run_pipeline`'s route
 DECISIONS, split out of `_pipeline_routing` to hold the 600-LOC orchestration
-cap (CLAUDE.md section "Engineering best practices").
+cap (CONTRIBUTING.md).
 
 This module only COMPUTES the signals `decide_execution_route` consumes -- the
 static out-of-core compatibility verdict and the largest-mask-table size (with
@@ -409,7 +409,7 @@ def resolve_probe_recovery(
     `True` identically (route bounded), so the distinction only matters for
     diagnostics, not safety.
 
-    TB-1 dennis-review MEDIUM fix: `probe_peak_bytes` below assumes every
+    TB-1 fix: `probe_peak_bytes` below assumes every
     mask table in `caller_sources` is a resident `pa.Table` it can slice
     and serialize into a probe subprocess (`_probe_scale.downscale_sources`
     calls `.slice(...)`, which a `LazySource` does not implement). A
@@ -461,7 +461,7 @@ def resolve_probe_recovery(
         return None
 
     largest = max(mask_tables, key=lambda t: t.row_count)
-    # LOW-2 (dennis's Sprint B2 review): `ColumnProfile.distinct_count` may
+    # `ColumnProfile.distinct_count` may
     # itself be SAMPLED (see `ColumnProfile.sampled`) rather than a
     # definitive full-scan count -- a sampled undercount could miss a
     # column that is actually near its full-scale cardinality ceiling,
@@ -484,12 +484,12 @@ def resolve_probe_recovery(
         reference_table=largest.name,
         target_rows=largest.row_count,
         uniqueness_risk_columns=risk_columns,
-        # MED-1: the physical raw-bytes floor computed from the SAME specs
+        # The physical raw-bytes floor computed from the SAME specs
         # (at full/target scale) used for the pre-filter above -- `None`
         # only when a variable-width mask column could not be priced at
         # all (no floor to apply rather than a wrong one).
         raw_floor_bytes=raw.priceable_bytes if raw.is_priceable else None,
-        # MED-2: an explicit probe-appropriate timeout (never the
+        # An explicit probe-appropriate timeout (never the
         # primitive-disabling `None`) and a mem_cap -- the slot budget is a
         # natural cap for a job that is, by construction, only being
         # probed because it might not fit that same budget.

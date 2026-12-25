@@ -1,6 +1,6 @@
 """OpenDP release session: one fit's schedule allocation, release, and composition.
 
-Split out of `quality/dp_budget.py` on a size-cap crossing (CLAUDE.md's
+Split out of `quality/dp_budget.py` on a size-cap crossing (the
 ~600-LOC orchestration cap), mirroring the earlier `dp_schedule.py` /
 `dp_ledger.py` splits. `dp_budget.py` remains the SOLE OpenDP construction
 and invocation site (guide section 4.3.5 mitigation 1): the mechanism
@@ -214,7 +214,7 @@ class OpenDpReleaseSession:
         if floor_composed is None or floor_composed > self._epsilon:
             raise infeasible()
 
-        # C-H2 (Codex HIGH): `x or math.inf` treated a valid composed
+        # C-H2: `x or math.inf` treated a valid composed
         # epsilon of exactly `0.0` as falsy, turning it into infinity and
         # making the predicate false at its own lower bound. `is None` is
         # the real feasibility check.

@@ -2,8 +2,8 @@
 the out-of-core route (OOC-D: disk-aware out-of-core routing).
 
 Split out from `_budget.py` rather than appended there: `_budget.py` was
-already within a handful of lines of the 600-LOC orchestration cap (CLAUDE.md
-"Engineering best practices"), so a sibling module is the correct move (per
+already within a handful of lines of the 600-LOC orchestration cap
+(CONTRIBUTING.md), so a sibling module is the correct move (per
 that same doc's guidance), not a bloat. `predict_ooc_disk_bytes` is the
 schema-derived footprint estimator; `enforce_ooc_disk_preflight` is the
 router's call site (wired into `_pipeline_routing_signals.resolve_execution_
@@ -116,7 +116,7 @@ in schema breadth):
 
   disk_needed = (SPILL + OUTPUT) * DISK_SAFETY_MARGIN
 
-ESTABLISHED METHODOLOGY (CLAUDE.md "Core rule for non-trivial engine work"):
+ESTABLISHED METHODOLOGY (CONTRIBUTING.md):
 the SPILL model follows DuckDB's documented external-memory behavior
 (radix-partitioned hash-join / aggregation spilling to `temp_directory`)
 rather than a rolled-from-scratch cost model; the OUTPUT model is just the
@@ -245,7 +245,7 @@ def _is_float_fk_dtype(dtype: str) -> bool:
     routing mem-gate (`ColumnSizeSpec`) fails closed on non-numpy float labels
     before a live OOC run, so only float64/float32 actually reach this -- the
     broad match is a belt-and-suspenders guard against a future reader that
-    emits nullable/arrow floats (dennis gate P2)."""
+    emits nullable/arrow floats."""
     lowered = dtype.lower()
     return "float" in lowered or "double" in lowered
 

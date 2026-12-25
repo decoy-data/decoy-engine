@@ -89,7 +89,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
     # A corpus_source_version pin must be a scalar release id (str, or an
     # unquoted-YAML number). A bool/list/dict is not a version; reject it with
     # a coded error rather than let `... or None` silently DISABLE the pin
-    # (a `false` pin failing open is a silent wrong-corpus risk -- Codex HIGH).
+    # (a `false` pin failing open is a silent wrong-corpus risk).
     version = cfg.get("corpus_source_version")
     # bool checked first: bool is a subclass of int, so `False` would otherwise
     # pass the `isinstance(..., (str, int))` allow-list.
@@ -112,7 +112,7 @@ def validate_code_set_config(cfg: dict[str, Any]) -> None:
     # `customer:` prefix loads a shipped corpus. Keying only on `== "shipped"`
     # let malformed sources ("Shipped", " shipped ", None) skip the reserved-
     # name + not-found gates at compile while still resolving as shipped at
-    # apply time (Codex/Dennis MEDIUM). Kept in sync deliberately.
+    # apply time. Kept in sync deliberately.
     is_shipped_source = not source.startswith("customer:")
 
     if name.strip().lower() in RESERVED_LICENSED_NAMES and is_shipped_source:
