@@ -1,6 +1,6 @@
-"""`scripts/release/hygiene_check.py`: the scanner, the ratchet and the archive mode.
+"""`scripts/release/hygiene_check.py`: the scanner, the modes and the archive mode.
 
-The seven mutations of the plan are run here on in-memory trees against the real rule file
+The mutations of the plan are run here on in-memory trees against the real rule file
 (`ci/hygiene.toml`), so a pattern change that stops a class from firing turns a case red. This
 file holds marker text on purpose and is listed in `scan.exempt`. Cases that write a real git
 repository check the walk itself.
@@ -9,7 +9,6 @@ repository check the walk itself.
 from __future__ import annotations
 
 import io
-import json
 import subprocess
 import sys
 import tarfile
@@ -21,7 +20,6 @@ from scripts.release import hygiene_check as hc
 
 REPO = Path(__file__).resolve().parents[3]
 RULES = hc.load_rules(REPO)
-CLASSES = RULES.classes()
 
 
 def run(files: dict[str, str | None]) -> list[hc.Finding]:
@@ -82,9 +80,9 @@ def make_sdist(tmp_path: Path):
 
 def test_m5_a_denied_path_inside_an_sdist_is_found_under_the_repo_path(make_sdist) -> None:
     clean = make_sdist({"src/x.py": "x = 1\n"})
-    assert hc.scan(hc.archive_names(clean), hc._no_text, RULES) == []
+    assert hc.archive_findings(clean, RULES) == []
     bad = make_sdist({"src/x.py": "x = 1\n", "docs/handoffs/x.md": "h\n", ".claude/x": "c\n"})
-    found = hc.scan(hc.archive_names(bad), hc._no_text, RULES)
+    found = hc.archive_findings(bad, RULES)
     assert ids(found) == {("docs/handoffs/x.md", "path-deny"), (".claude/x", "path-deny")}
 
 
@@ -93,37 +91,54 @@ def test_archive_mode_reads_a_wheel_without_stripping_a_root(tmp_path: Path) -> 
     with zipfile.ZipFile(wheel, "w") as z:
         z.writestr("pkg/__init__.py", "")
         z.writestr("AGENTS.md", "x")
-    assert ids(hc.scan(hc.archive_names(wheel), hc._no_text, RULES)) == {("AGENTS.md", "path-deny")}
+    assert ids(hc.archive_findings(wheel, RULES)) == {("AGENTS.md", "path-deny")}
     assert hc.main(["--root", str(REPO), "archive", str(wheel)]) == 1
 
 
-def _finding(path: str, marker: str, line: int = 1) -> hc.Finding:
-    return hc.Finding(path, line, marker, RULES.classes()[marker])
+def test_m6_a_baseline_file_excuses_nothing(tmp_path: Path) -> None:
+    baseline = '{"sentry_id": "hygiene", "entries": {"docs/a.md::agent-name": {"max": 1}}}'
+    root = _repo(
+        tmp_path,
+        {
+            "docs/a.md": "Codex\n",
+            ".gitignore": "\n".join(RULES.deny),
+            "tests/sentry/baselines/hygiene.json": baseline,
+        },
+    )
+    found = hc.tree_findings(root, hc.load_rules(root))
+    assert ("docs/a.md", "agent-name") in ids(found)
+    assert hc.main(["--root", str(root), "tree"]) == 1
 
 
-def test_m6_a_baseline_count_with_no_matching_line_is_red() -> None:
-    live = [_finding("a.md", "agent-name"), _finding("a.md", "agent-name", 2)]
-    assert hc.ratchet_problems(live, {"a.md::agent-name": 2}, CLASSES) == []
-    raised = hc.ratchet_problems(live, {"a.md::agent-name": 3}, CLASSES)
-    assert "count fell to 2, baseline holds 3" in raised[0]
-    assert hc.WRITE_COMMAND in raised[-1]
+def test_m8_a_marker_inside_a_wheel_or_an_sdist(make_sdist, tmp_path: Path, capsys) -> None:
+    wheel = tmp_path / "pkg-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        z.writestr("pkg/a.py", "x = 1\n# Codex wrote this\n")
+    sdist = make_sdist({"src/a.py": "x = 1\n# Codex wrote this\n"})
+    for archive, member in ((wheel, "pkg/a.py"), (sdist, "src/a.py")):
+        assert hc.main(["--root", str(REPO), "archive", str(archive)]) == 1
+        assert f"{archive.name}: {member}:2: class B agent-name" in capsys.readouterr().out
 
 
-def test_a_new_owner_tag_prints_the_form_to_write() -> None:
-    hit = [hc.Finding("a.md", 1, "owner-tag", "C")]
-    assert hc.OLD_FORM_HINT in hc.ratchet_problems(hit, {}, CLASSES)
-    assert hc.OLD_FORM_HINT not in hc.ratchet_problems(hit, {"a.md::owner-tag": 1}, CLASSES)
-    other = [hc.Finding("a.md", 1, "agent-name", "B")]
-    assert hc.OLD_FORM_HINT not in hc.ratchet_problems(other, {}, CLASSES)
+def test_archive_members_that_are_not_text_or_are_exempt_are_skipped(make_sdist) -> None:
+    sdist = make_sdist(
+        {
+            "bin/a.so": "Codex\x00",
+            "data/x.csv": "Codex\n",
+            "ci/hygiene.toml": "Codex\n",
+            "docs/x.csv": "Codex\n",
+        }
+    )
+    assert [f.path for f in hc.archive_findings(sdist, RULES)] == ["docs/x.csv"]
 
 
-def test_a_count_that_rose_and_a_new_file_are_red() -> None:
-    live = [_finding("a.md", "agent-name", 4), _finding("b.md", "verdict", 9)]
-    out = hc.ratchet_problems(live, {"a.md::agent-name": 0, "c.md::verdict": 1}, CLASSES)
-    assert any("a.md: class B agent-name: count rose, 1 found, 0 allowed" in p for p in out)
-    assert any("b.md: class B verdict: new hit, 1 found, 0 allowed (lines 9)" in p for p in out)
-    assert any("c.md: class B verdict: count fell" in p for p in out)
-    assert hc.ratchet_problems(live[:1], {"a.md::agent-name": 0}, CLASSES) != []
+def test_a_new_owner_tag_prints_the_form_to_write(tmp_path: Path, capsys) -> None:
+    root = _repo(tmp_path, {"docs/a.md": "kept (owner 2026-12-10)\n"})
+    assert hc.main(["--root", str(root), "file", str(root / "docs/a.md")]) == 1
+    assert hc.OLD_FORM_HINT in capsys.readouterr().out
+    (root / "docs/a.md").write_text("Codex\n", encoding="utf-8")
+    assert hc.main(["--root", str(root), "file", str(root / "docs/a.md")]) == 1
+    assert hc.OLD_FORM_HINT not in capsys.readouterr().out
 
 
 def test_m7_a_gitignore_comment_is_scanned_but_the_exact_deny_rows_are_not() -> None:
@@ -170,8 +185,6 @@ def test_findings_hold_no_file_text() -> None:
     found = run({"docs/a.md": "secret-word Codex R2 GO (owner 2026-12-10) Cam\n"})
     shown = "\n".join(f.render() for f in found)
     assert found and "secret-word" not in shown and "2026" not in shown
-    for problem in hc.ratchet_problems(found, {}, CLASSES):
-        assert "secret-word" not in problem
 
 
 @pytest.mark.parametrize(
@@ -202,7 +215,7 @@ def test_every_deny_row_of_the_real_rule_file_matches_its_own_name() -> None:
 
 def test_digest_ignores_scan_exempt_and_follows_a_pattern_change() -> None:
     text = (REPO / hc.RULES).read_text(encoding="utf-8")
-    other_exempt = text.replace('"tests/sentry/baselines/hygiene.json",', '"other/path",')
+    other_exempt = text.replace('"ci/hygiene.toml",', '"other/path",')
     assert other_exempt != text
     assert hc.digest(other_exempt) == hc.digest(text)
     assert hc.digest(text.replace("NO-GO", "NO-STOP")) != hc.digest(text)
@@ -234,30 +247,11 @@ def test_the_walk_sees_a_tracked_file_under_a_dot_directory(tmp_path: Path) -> N
     assert ("/".join((".cursor", "rules", "a.txt")), "path-deny") in ids(found)
 
 
-def test_tree_mode_writes_the_baseline_and_then_holds_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    root = _repo(tmp_path, {"docs/a.md": "Codex\nCodex\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree"]) == 2  # no baseline file yet
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
-    doc = json.loads((root / hc.BASELINE).read_text(encoding="utf-8"))
-    assert doc["entries"] == {"docs/a.md::agent-name": {"reason": hc.BASELINE_REASON, "max": 2}}
-    assert hc.main(["--root", str(root), "tree"]) == 0
-    (root / "docs/a.md").write_text("Codex\n", encoding="utf-8")
-    capsys.readouterr()
-    assert hc.main(["--root", str(root), "tree"]) == 1
-    assert hc.WRITE_COMMAND in capsys.readouterr().out
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
-    assert hc.main(["--root", str(root), "tree"]) == 0
-
-
-def test_the_baseline_writer_refuses_to_grow_a_count(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"docs/a.md": "Codex\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
-    (root / "docs/a.md").write_text("Codex\nCodex\n", encoding="utf-8")
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 1
-    doc = json.loads((root / hc.BASELINE).read_text(encoding="utf-8"))
-    assert doc["entries"]["docs/a.md::agent-name"]["max"] == 1
+@pytest.mark.parametrize("args", [["init"], ["shrink"], ["tree", "--write-baseline"]])
+def test_there_is_no_mode_that_records_a_hit(args: list[str]) -> None:
+    with pytest.raises(SystemExit) as refused:
+        hc.main(["--root", str(REPO), *args])
+    assert refused.value.code == 2
 
 
 def test_gitignore_mode_is_strict(tmp_path: Path) -> None:
@@ -299,7 +293,7 @@ def test_a_link_named_like_a_denied_path_is_found_in_an_archive(tmp_path: Path) 
         link = tarfile.TarInfo("pkg-1.0/docs/handoffs/x.md")
         link.type, link.linkname = tarfile.SYMTYPE, "/nowhere"
         tar.addfile(link)
-    found = hc.scan(hc.archive_names(out), hc._no_text, RULES)
+    found = hc.archive_findings(out, RULES)
     assert ids(found) == {("docs/handoffs/x.md", "path-deny")}
 
 
@@ -331,35 +325,10 @@ def test_file_mode_fails_on_a_missing_or_outside_path(tmp_path: Path) -> None:
     assert hc.main(["--root", str(root), "file", "/etc/hostname"]) == 2
 
 
-def test_a_missing_gitignore_or_baseline_is_an_error_not_an_empty_input(tmp_path: Path) -> None:
+def test_a_missing_gitignore_is_an_error_not_an_empty_input(tmp_path: Path) -> None:
     root = _repo(tmp_path, {"docs/a.md": "ok\n"})
-    assert hc.main(["--root", str(root), "tree"]) == 2  # no .gitignore
+    assert hc.main(["--root", str(root), "tree"]) == 2
     assert hc.main(["--root", str(root), "gitignore"]) == 2
-    (root / ".gitignore").write_text("\n".join(RULES.deny) + "\n", encoding="utf-8")
-    assert hc.main(["--root", str(root), "tree"]) == 2  # no baseline
-
-
-@pytest.mark.parametrize("count", ['"3"', "true", "0", "1.5", "-1"])
-def test_a_baseline_count_that_is_not_a_positive_integer_is_refused(count: str) -> None:
-    text = f'{{"entries": {{"a.md::agent-name": {{"max": {count}}}}}}}'
-    with pytest.raises(ValueError):
-        hc.load_baseline(text)
-
-
-def test_an_empty_baseline_cannot_be_grown_by_the_writer(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"docs/a.md": "ok\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
-    (root / "docs/a.md").write_text("Codex\n", encoding="utf-8")
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 1
-    doc = json.loads((root / hc.BASELINE).read_text(encoding="utf-8"))
-    assert doc["entries"] == {}
-
-
-def test_a_path_that_holds_the_key_separator_is_reported_by_its_last_part() -> None:
-    odd = "docs/a::b.md"
-    out = hc.ratchet_problems([_finding(odd, "verdict", 3)], {}, CLASSES)
-    assert out == [f"{odd}: class B verdict: new hit, 1 found, 0 allowed (lines 3)"]
-    assert hc.ratchet_problems([], {f"{odd}::verdict": 1}, CLASSES)[0].startswith(f"{odd}: class B")
 
 
 def test_a_marker_without_a_class_is_refused() -> None:
@@ -433,40 +402,3 @@ def test_a_relative_name_resolves_against_root_not_the_working_directory(tmp_pat
         capture_output=True,
     )
     assert run_.returncode == 1, run_.stderr
-
-
-def test_the_baseline_reader_is_the_strict_registered_parser(tmp_path: Path) -> None:
-    good = '{"sentry_id": "hygiene", "created_in": "X", "entries": {"a.md::verdict": {"reason": "kept for now", "max": 1}}}'
-    assert hc.load_baseline(good) == {"a.md::verdict": 1}
-    dup = '{"sentry_id": "hygiene", "entries": {"a::verdict": {"reason": "r", "max": 1}, "a::verdict": {"reason": "r", "max": 1}}}'
-    for bad in (
-        dup,
-        '{"entries": {}}',  # no sentry id
-        '{"sentry_id": "other", "entries": {}}',
-        '{"sentry_id": "hygiene", "entries": {"a::verdict": {"max": 1}}}',  # no reason
-    ):
-        with pytest.raises(ValueError):
-            hc.load_baseline(bad)
-
-
-def test_a_missing_first_baseline_is_written_but_an_unreadable_one_is_not(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"docs/a.md": "ok\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0  # first write
-    path = root / hc.BASELINE
-    path.write_text("{ not json", encoding="utf-8")
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 2
-    assert path.read_text(encoding="utf-8") == "{ not json"
-    path.unlink()
-    path.mkdir()  # exists but cannot be read as a file
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 2
-
-
-def test_growth_is_decided_from_counts_whatever_the_file_name(tmp_path: Path) -> None:
-    root = _repo(tmp_path, {"docs/ok.md": "fine\n", ".gitignore": "\n".join(RULES.deny)})
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 0
-    before = (root / hc.BASELINE).read_bytes()
-    odd = root / "docs/Why throughput fell from peak.md"
-    odd.write_text("Codex\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)  # noqa: S603, S607
-    assert hc.main(["--root", str(root), "tree", "--write-baseline"]) == 1
-    assert (root / hc.BASELINE).read_bytes() == before

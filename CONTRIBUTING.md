@@ -61,7 +61,7 @@ It runs every test not marked `serial` with `-n N --dist loadfile`, then the `se
 
 ## Engineering rules
 
-Documents and code comments state decisions and designs, not who reviewed them. Write a dated decision as `(decided DATE)`.
+Documents and code comments state decisions and designs, not who reviewed them. Write a dated decision as `(decided DATE)`. `python scripts/release/hygiene_check.py tree` checks the rule in `ci/hygiene.toml`, and any hit fails; `archive` checks a built wheel or sdist the same way.
 
 ### Core rule for non-trivial engine work
 

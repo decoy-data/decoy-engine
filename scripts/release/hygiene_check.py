@@ -1,6 +1,6 @@
 """Release hygiene check: no AI workflow path, review-history marker or owner marker on main.
 
-    python scripts/release/hygiene_check.py tree [--write-baseline]
+    python scripts/release/hygiene_check.py tree
     python scripts/release/hygiene_check.py gitignore
     python scripts/release/hygiene_check.py archive FILE...
     python scripts/release/hygiene_check.py file PATH...
@@ -12,10 +12,8 @@ The rule is `ci/hygiene.toml`; this module holds no pattern of its own. Three cl
 - B: a review-history marker (agent names, verdicts, gate rounds, agent roles) in a text line.
 - C: an owner marker (dated owner tags, text addressed to the owner, the owner's name or paths).
 
-`tree` walks `git ls-files` and compares the counts with `tests/sentry/baselines/hygiene.json`.
-A file with no entry must be clean, a count may fall and may never rise, and a fall must be
-written back (`--write-baseline`). `archive` checks the member paths of a wheel, sdist or tar
-bundle. Markers are not read from archives yet: that step comes with the last sweep.
+`tree` walks `git ls-files`; any hit fails. `archive` checks the member paths of a wheel, sdist or
+tar bundle and reads the markers from the text of every member: each one is a file this repo ships.
 
 Exit codes: 0 clean; 1 a rule failed; 2 a precondition failed (no rule file, not a repository).
 A finding holds a path, a class, a marker id and a line number, never the line itself, so a CI
@@ -27,7 +25,6 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -36,23 +33,18 @@ import sys
 import tarfile
 import tomllib
 import zipfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Any
 
 RULES = "ci/hygiene.toml"
-BASELINE = "tests/sentry/baselines/hygiene.json"
-BASELINE_ID = "hygiene"
-BASELINE_CREATED_IN = "RELEASE-HYGIENE-S1"
 OLD_FORM_HINT = (
     "Write a dated decision as `(decided DATE)` in text and as `decided DATE <text>` "
     "in a registry row."
 )
-BASELINE_REASON = "existing hit when the hygiene check started; a sweep removes it and nothing adds"
 PATH_MARKER = "path-deny"
 GITIGNORE_MARKER = "gitignore-row"
-WRITE_COMMAND = "python scripts/release/hygiene_check.py tree --write-baseline"
 
 
 class RulesError(ValueError):
@@ -72,14 +64,6 @@ class Rules:
     markers: tuple[Marker, ...]
     data: tuple[str, ...]
     exempt: frozenset[str]
-
-    def classes(self) -> dict[str, str]:
-        """Marker id to class, for every id a finding or a baseline key can carry."""
-        return {
-            PATH_MARKER: "A",
-            GITIGNORE_MARKER: "A",
-            **{m.id: m.cls for m in self.markers},
-        }
 
 
 @dataclass(frozen=True, order=True)
@@ -232,81 +216,17 @@ def missing_ignore_rows(gitignore_text: str, rules: Rules) -> list[Finding]:
     ]
 
 
-# --- baseline (the ratchet) ---------------------------------------------------------------------
-
-
-def counts(findings: Iterable[Finding]) -> dict[str, int]:
-    """`<path>::<marker id>` to the number of hits."""
-    out: dict[str, int] = {}
-    for f in findings:
-        key = f"{f.path}::{f.marker}"
-        out[key] = out.get(key, 0) + 1
-    return out
-
-
-def _registered_parser() -> Callable[[str], Any]:
-    """`parse_baseline` of the ratchet helper, loaded by path: the one strict reader of a baseline
-    file (exact types, no duplicate key), shared with the registered sentry."""
-    path = Path(__file__).resolve().parents[2] / "tests" / "sentry" / "_ratchet.py"
-    spec = importlib.util.spec_from_file_location("_hygiene_ratchet", path)
-    if spec is None or spec.loader is None:
-        raise RulesError("cannot load the baseline reader")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # the helper's dataclasses look themselves up here
-    spec.loader.exec_module(module)
-    return module.parse_baseline
-
-
-def load_baseline(text: str) -> dict[str, int]:
-    """`<path>::<marker id>` to its allowed count, read by the registered strict parser.
-
-    This check adds one rule: every entry carries a `max` that is a positive integer.
-    """
-    parsed = _registered_parser()(text)
-    if parsed.sentry_id != BASELINE_ID:
-        raise ValueError("the baseline names another sentry")
-    out = {k: parsed.reasons[k].get("max") for k in parsed.keys}
-    if not all(type(n) is int and n > 0 for n in out.values()):
-        raise ValueError("a baseline count is not a positive integer")
-    return out
-
-
-def baseline_text(live: dict[str, int]) -> str:
-    entries = {k: {"reason": BASELINE_REASON, "max": live[k]} for k in sorted(live)}
-    doc = {"sentry_id": BASELINE_ID, "created_in": BASELINE_CREATED_IN, "entries": entries}
-    return json.dumps(doc, indent=1) + "\n"
-
-
-def ratchet_problems(
-    findings: Sequence[Finding], baseline: dict[str, int], classes: dict[str, str]
-) -> list[str]:
-    """Why the tree and the baseline disagree: a new file with a hit, a count that rose, or a
-    count that fell and was not written back. Empty when they are equal."""
-    live = counts(findings)
-    lines_of: dict[str, list[int]] = {}
-    for f in findings:
-        lines_of.setdefault(f"{f.path}::{f.marker}", []).append(f.line)
-    out: list[str] = []
-    fell = False
-    for key in sorted(set(live) | set(baseline)):
-        have, allowed = live.get(key, 0), baseline.get(key, 0)
-        path, _, marker = key.rpartition("::")
-        head = f"{path}: class {classes.get(marker, '?')} {marker}"
-        if have > allowed:
-            where = ",".join(str(n) for n in lines_of[key] if n) or "-"
-            kind = "new hit" if key not in baseline else "count rose"
-            out.append(f"{head}: {kind}, {have} found, {allowed} allowed (lines {where})")
-        elif have < allowed:
-            fell = True
-            out.append(f"{head}: count fell to {have}, baseline holds {allowed}")
-    if any(k.endswith("::owner-tag") and n > baseline.get(k, 0) for k, n in live.items()):
-        out.append(OLD_FORM_HINT)
-    if fell:
-        out.append(f"write the fall back with: {WRITE_COMMAND}")
-    return out
-
-
 # --- inputs -------------------------------------------------------------------------------------
+
+
+def decode(data: bytes) -> str | None:
+    """The text of `data`, or None for a binary file or a file that is not UTF-8."""
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def read_utf8(root: Path) -> Callable[[str], str | None]:
@@ -324,12 +244,7 @@ def read_utf8(root: Path) -> Callable[[str], str | None]:
             data = path.read_bytes()
         except OSError:
             raise RulesError(f"cannot read {name}") from None
-        if b"\0" in data:
-            return None
-        try:
-            return data.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
+        return decode(data)
 
     return read
 
@@ -369,23 +284,54 @@ def repo_relative(root: Path, given: str) -> str:
     return full.relative_to(base).as_posix()
 
 
-def archive_names(path: Path) -> list[str]:
-    """Member paths of a wheel, an sdist or a tar bundle, repo-relative for an sdist.
+def _tar_bytes(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes | None:
+    """The bytes of a regular file or a hard link; None for any other member."""
+    if not (member.isreg() or member.islnk()):
+        return None
+    try:
+        handle = tar.extractfile(member)
+    except KeyError:  # a hard link to a member the archive does not hold
+        return None
+    return None if handle is None else handle.read()
 
-    A source distribution puts every member under one `<name>-<version>/` folder; that folder is
-    dropped so the deny globs and the `docs/` rule see the repo path.
+
+def walk_archive(path: Path) -> Iterator[tuple[str, Callable[[], bytes | None]]]:
+    """`(name, read)` for each member of a wheel, an sdist or a tar bundle that is not a folder.
+
+    Links count and are not followed. `read` works only while the walk is on that member. A source
+    distribution puts every member under one `<name>-<version>/` folder; that folder is dropped so
+    the deny globs and the `docs/` rule see the repo path.
     """
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
-            return [n for n in z.namelist() if not n.endswith("/")]
+            for info in z.infolist():
+                if not info.is_dir():
+                    yield info.filename, partial(z.read, info)
+        return
     with tarfile.open(path) as t:
-        # Every member that is not a folder counts, links included, and none is opened.
-        members = [m.name for m in t.getmembers() if not m.isdir()]
-    return [n.split("/", 1)[1] if "/" in n else n for n in members]
+        for member in t.getmembers():
+            if not member.isdir():
+                name = member.name.split("/", 1)[1] if "/" in member.name else member.name
+                yield name, partial(_tar_bytes, t, member)
 
 
-def _no_text(_name: str) -> None:
-    return None
+def archive_names(path: Path) -> list[str]:
+    """The member paths of an archive."""
+    return [name for name, _ in walk_archive(path)]
+
+
+def _member_text(read: Callable[[], bytes | None], _name: str) -> str | None:
+    data = read()
+    return None if data is None else decode(data)
+
+
+def archive_findings(path: Path, rules: Rules) -> list[Finding]:
+    """The path check and the markers over every member of one archive."""
+    return [
+        finding
+        for name, read in walk_archive(path)
+        for finding in scan([name], partial(_member_text, read), rules)
+    ]
 
 
 # --- commands -----------------------------------------------------------------------------------
@@ -397,42 +343,16 @@ def tree_findings(root: Path, rules: Rules) -> list[Finding]:
     return sorted(found + missing_ignore_rows(read_required(root, ".gitignore"), rules))
 
 
-def run_tree(root: Path, write: bool) -> int:
-    rules = load_rules(root)
-    findings = tree_findings(root, rules)
-    path = root / BASELINE
-    baseline: dict[str, int] | None
-    try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        baseline = None  # the first write; check mode refuses this below
-    except (OSError, UnicodeDecodeError):
-        raise RulesError(f"cannot read {BASELINE}") from None
-    else:
-        try:
-            baseline = load_baseline(text)
-        except (ValueError, KeyError, TypeError, RecursionError):
-            raise RulesError(f"{BASELINE} is not a baseline file") from None
-    if write:
-        live = counts(findings)
-        # The first write records today's hits; after that a key may only fall.
-        grown = (
-            [] if baseline is None else sorted(k for k, v in live.items() if v > baseline.get(k, 0))
-        )
-        for key in grown:
-            print(f"{key.rpartition('::')[0]}: the baseline would grow; fix the tree instead")
-        if grown:
-            return 1
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(baseline_text(live), encoding="utf-8")
-        print(f"wrote {BASELINE}: {len(live)} entries, {sum(live.values())} hits")
-        return 0
-    if baseline is None:
-        raise RulesError(f"cannot read {BASELINE}")
-    problems = ratchet_problems(findings, baseline, rules.classes())
-    for line in problems:
-        print(line)
-    return 1 if problems else 0
+def _report(findings: Sequence[Finding], prefix: str = "") -> int:
+    for finding in findings:
+        print(f"{prefix}{finding.render()}")
+    if any(finding.marker == "owner-tag" for finding in findings):
+        print(OLD_FORM_HINT)
+    return 1 if findings else 0
+
+
+def run_tree(root: Path) -> int:
+    return _report(tree_findings(root, load_rules(root)))
 
 
 def run_gitignore(root: Path) -> int:
@@ -445,29 +365,21 @@ def run_gitignore(root: Path) -> int:
 
 def run_archive(files: Sequence[str], root: Path) -> int:
     rules = load_rules(root)
-    bad = 0
-    for name in files:
-        for f in scan(archive_names(Path(name)), _no_text, rules):
-            print(f"{Path(name).name}: {f.render()}")
-            bad += 1
-    return 1 if bad else 0
+    codes = [_report(archive_findings(Path(name), rules), f"{Path(name).name}: ") for name in files]
+    return max(codes, default=0)
 
 
 def run_file(paths: Sequence[str], root: Path) -> int:
     rules = load_rules(root)
     names = [repo_relative(root, p) for p in paths]
-    findings = scan(names, read_utf8(root), rules)
-    for f in findings:
-        print(f.render())
-    return 1 if findings else 0
+    return _report(scan(names, read_utf8(root), rules))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hygiene_check")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     sub = parser.add_subparsers(dest="mode", required=True)
-    tree = sub.add_parser("tree")
-    tree.add_argument("--write-baseline", action="store_true")
+    sub.add_parser("tree")
     sub.add_parser("gitignore")
     sub.add_parser("digest")
     archive = sub.add_parser("archive")
@@ -478,7 +390,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     root: Path = args.root
     try:
         if args.mode == "tree":
-            return run_tree(root, args.write_baseline)
+            return run_tree(root)
         if args.mode == "gitignore":
             return run_gitignore(root)
         if args.mode == "archive":

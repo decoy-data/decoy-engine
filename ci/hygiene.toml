@@ -53,10 +53,8 @@ pattern = '''\bCam\b|CAM-STEPS|/home/cam\b'''
 [scan]
 # Outside docs/, these file types get the class A path check only.
 data = ["*.csv", "*.tsv", "*.jsonl", "*.parquet", "*.lock"]
-# Per repo. The only rows that may differ between the two repos. The baseline file is exempt
-# because its keys are the paths of the files it counts, and two of those paths are markers.
+# Per repo. The only rows that may differ between the two repos.
 exempt = [
   "ci/hygiene.toml",
   "tests/unit/release/test_hygiene_check.py",
-  "tests/sentry/baselines/hygiene.json",
 ]
