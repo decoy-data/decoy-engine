@@ -21,6 +21,8 @@ from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 
 from ._ooc_fixtures import simple_edge_fixture
 
+pytestmark = pytest.mark.serial  # waits on background threads and reads allocator totals
+
 _BATCHES = 60
 _BATCH_ROWS = 20_000
 # DuckDB may read a few batches to fill its own vectors and result buffer.

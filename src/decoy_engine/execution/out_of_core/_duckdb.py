@@ -144,7 +144,7 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> None:
     had used a fifth of it. Given the reader's C stream, DuckDB pulls from it directly. It then converts
     every column, so pass a reader that holds only the columns the query needs.
     """
-    conn.register(name, reader.__arrow_c_stream__())
+    scratch_native(conn.register, name, reader.__arrow_c_stream__())
 
 
 def _memory_limit_bytes(memory_limit: str | None) -> int | None:
