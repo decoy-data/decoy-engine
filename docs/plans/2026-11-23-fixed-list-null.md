@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # FIXED-LIST-NULL: an in-memory source that Parquet cannot store no longer breaks the run, and Parquet output never holds an unreadable fixed-size list
 

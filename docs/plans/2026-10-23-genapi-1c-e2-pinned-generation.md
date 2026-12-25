@@ -2,7 +2,7 @@
 
 Rules consulted: 00-universal, development-loop, feature-dev, testing
 
-Status: plan rev2 (2026-10-23). Adds
+Status: record, revision 2 (2026-10-23). Adds
 acceptance-criteria hardening; the design approach was confirmed sound. Engine slice unblocking the
 platform GEN-API 1c adapter. Follows the shipped 1c-E (`classify_window_from_generation_plan`) + A1
 (`reference_date`) prereqs in 0.14.0.

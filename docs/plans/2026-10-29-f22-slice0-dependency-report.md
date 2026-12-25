@@ -1,4 +1,4 @@
-Status: report
+Status: record
 
 Summary: Slice 0 dependency-verification report for F22 (atomic and idempotent publication): every "asserted, verify before build" item, classified and located.
 

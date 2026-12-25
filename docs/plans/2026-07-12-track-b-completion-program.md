@@ -1,6 +1,6 @@
 # Track B Completion Program — Autoroute to Avoid OOM at Any Size
 
-- **Status:** ACTIVE (maintainer selected Track B, 2026-07-12). Executed via autonomous `/loop`.
+- Status: plan (Track B selected 2026-07-12).
 - **Goal:** The engine autoroutes any job to a method that will not OOM, at any row count, based on available hardware (cgroup/host memory + scratch disk). No manual mode selection, no wedge, no rc137-only failures.
 - **Builds on:** `2026-07-10-oom-avoidance-routing-redesign.md` (the Track B design, reviewed by the advisor and the council) and the 50M benchmark findings (`memory: decoy-50m-baseline-wedge`, findings #54/#56).
 

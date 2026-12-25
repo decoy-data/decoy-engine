@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit 4038b7c0 (PR #254)
 
 # text_redact native on the sequential route

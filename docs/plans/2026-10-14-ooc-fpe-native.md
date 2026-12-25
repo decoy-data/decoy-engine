@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit c81f397a (PR #255)
 
 # fpe native on the out-of-core route

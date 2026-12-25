@@ -1,5 +1,5 @@
 ---
-Status: built
+Status: record
 Shipped: src/decoy_engine/execution/_chunked_group_key.py:1; _chunked.py:194 admits group_key; CHANGELOG.md:1278
 ---
 

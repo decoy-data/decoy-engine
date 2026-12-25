@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #239 (4e331f22)
 
 # Phase D / D1b-i: bucket_perturb masking native on the out-of-core route

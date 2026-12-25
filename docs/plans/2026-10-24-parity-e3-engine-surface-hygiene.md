@@ -1,6 +1,6 @@
 # Parity E3: engine surface hygiene (vestigial knobs, dead config, stale maps)
 
-Status: plan, PRE-RELEASE (2026-10-24). Part of the parity program; source findings: parity audit §3.3,
+Status: record (2026-10-24). Part of the parity program; source findings: parity audit §3.3,
 §4 (`run_storm: true` inert, `substrate` vestigial), §9 rows 9, 10, 12, and the engine inventory's
 "dead / legacy still shipping" list.
 

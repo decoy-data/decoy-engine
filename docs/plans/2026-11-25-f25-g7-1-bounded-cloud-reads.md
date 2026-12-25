@@ -1,6 +1,6 @@
 # F25 G7-1: bounded cloud reads, acceptance cases
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, feature-dev, security,
 testing, cross-cutting-concerns, catalogs/recurring-defects, Decoy plan contract (vault

@@ -1,6 +1,6 @@
 # REG-RELEASE: stamp the reason registry and the CHANGELOG at release time
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, risk-and-exceptions, development-loop ("Proportion"),
 local-operations, workspace-and-vcs, reuse-first, exploration, scope-discipline, verification,

@@ -2,7 +2,7 @@ Rules consulted: `dev-rules/README.md`, `00-universal.md`, `risk-and-exceptions.
 
 # PROP-FALLBACK (row 24zi): quiet fallbacks that weaken output while the run reports success
 
-Status: plan (loop extract of PROP batch revision 7, build-ready at `88b2e0126`; anchors refreshed 2026-11-25)
+Status: record (revision 7 of the PROP batch plan; anchors refreshed 2026-11-25)
 
 Row: 24zi PROP-FALLBACK. Risk: R2. Release: engine fixes ship on an engine daily train, then a CLI repin (section 11); CLI 1.0.0 carries the C slices.
 Source: engine branch `docs/plans-prop-reanchor-1125` head `031a6a63b`, file `docs/plans/2026-11-16-prop-batch.md`, revision 7. This file is the 24zi part of that plan. The wording is kept; only file:line anchors are refreshed. Rows 24zj, 24zk and 24zl stay in the source plan and are not changed here.

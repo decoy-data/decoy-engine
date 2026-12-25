@@ -1,6 +1,6 @@
 # TB-4 results: MEASURED k_path calibration for the OOM-avoidance estimator
 
-- **Status:** COMPLETE (2026-07-13). Two OOM-unsafe placeholders found and fixed.
+- Status: record (2026-07-13). Two OOM-unsafe placeholders found and fixed.
 - **Sprint:** TB-4 of `docs/plans/2026-07-12-track-b-completion-program.md`.
 - **Design:** `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` §13 / §13.1
   (the placeholder constants this replaces) + §3.4 / B5 (telemetry).

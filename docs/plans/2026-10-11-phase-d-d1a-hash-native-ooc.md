@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #237 (c75d6f70)
 
 # Phase D / D1a: hash masking native on the out-of-core route

@@ -1,4 +1,4 @@
-Status: plan, revision 5
+Status: record, revision 5
 
 # ENGINE-EXPORT-REMOTE-PATH: no remote locator in a default library export
 

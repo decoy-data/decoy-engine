@@ -1,6 +1,6 @@
 # PM-1 comparison authority redesign
 
-Status: revision 2 plan. Reviewed against branch `0a0547fec` and main `9812da814`.
+Status: record, revision 2. Reviewed against branch `0a0547fec` and main `9812da814`.
 The revision 2 rows are implementation requirements. The earlier review IDs stay for traceability.
 
 PR #784, branch `fix/postmask-fail-closed`. Risk R2 covers the value-leak check.

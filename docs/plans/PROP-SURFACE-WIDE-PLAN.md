@@ -1,6 +1,6 @@
 # PROP-SURFACE wide: cut the engine root to its consumed names
 
-Status: plan (revision 3, after round 2)
+Status: record (revision 3, after round 2)
 
 Row: 24zj PROP-SURFACE (1.0, `docs/roadmap/groups/health.md` in the CLI repo), widened by the maintainer (decided 2026-11-25).
 Risk tier: R2 (public API, frozen contract). Checks: tech-lead review, then independent review, on this plan; independent review on each slice.

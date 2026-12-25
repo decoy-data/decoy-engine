@@ -1,6 +1,6 @@
 # GEN-API 1c-E: pinned-admission bridge (engine)
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, development-loop, feature-dev, testing
 

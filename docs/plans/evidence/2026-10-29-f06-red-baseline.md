@@ -1,3 +1,4 @@
+Status: record
 # F06 RED evidence on baseline `fdd08a89`
 
 Slice 0 test files were committed before any F06 source change (`git diff fdd08a8 <tests-commit> -- src` is empty).

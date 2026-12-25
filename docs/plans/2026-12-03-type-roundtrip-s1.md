@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # TYPE-ROUNDTRIP S1: `shuffle` writes the source type and exact values
 

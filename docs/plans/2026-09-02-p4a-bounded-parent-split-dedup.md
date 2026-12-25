@@ -1,8 +1,8 @@
 # P4-A (slice 1): bounded-parent split-dedup
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:2116 (Phase 4 Task 4); Phase 4 bundle merged in cd6e993d (PR #126)
-branch `feat/native-phase3`; Phase 4 merges once at the end.
+This slice stayed on `feat/native-phase3` until Phase 4 merged.
 
 > First of three ordered, gate-able slices toward a LIVE never-OOM FK reorder
 > route (the maintainer decision 2026-09-02): **this slice = Task 4 bounded-parent

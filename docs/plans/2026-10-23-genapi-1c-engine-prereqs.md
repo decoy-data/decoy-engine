@@ -3,7 +3,7 @@
 Rules consulted: 00-universal, development-loop, feature-dev, testing, risk-and-exceptions,
 reuse-first, architecture.
 
-Status: plan rev 3 (2026-10-23).
+Status: record, revision 3 (2026-10-23).
 
 Unblocks the platform GEN-API 1c adapter. Scope set by
 the maintainer's locked decisions (2026-10-23): the generation API rides the PINNED subsystem for

@@ -528,12 +528,6 @@ SOURCES: tuple[Source, ...] = (
         lambda: set(_own_counts("runtime-inference")),
         maxes=lambda: _own_counts("runtime-inference"),
     ),
-    Source(  # counted hits of the baseline itself; release/test_hygiene.py compares them with the tree
-        "hygiene",
-        "tests/sentry/baselines/hygiene.json",
-        lambda: set(_own_counts("hygiene")),
-        maxes=lambda: _own_counts("hygiene"),
-    ),
     Source(  # counted hits of the baseline itself; release/test_old_org_refs.py compares them
         "old-org-refs",
         "tests/sentry/baselines/old-org-refs.json",

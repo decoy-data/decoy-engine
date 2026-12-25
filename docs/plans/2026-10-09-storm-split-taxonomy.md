@@ -1,6 +1,6 @@
-Status: ENGINE HALF BUILT 2026-10-22 (branch `storm-split-engine`, off current main) — step 1 of the 3-repo transition. Module tree split into detection/profiling/verification, `types.py` split by concern, all 89 absolute imports retargeted, the 6 symbol renames applied (KEEP surfaces preserved: `run_storm` config field, `"storm-post-mask/v1"`, `"storm.scan"`, `storm_run_group_id`, `/storm/` routes), 3 package `__init__`s per §3g, sentries/census/methodology-registry/ruff-ignore retargeted, + 2 NEW guard sentries (no `decoy_engine.storm` import; no leftover renamed-away symbol). ruff + mypy clean; engine imports + the storm/profiling/sentry suites green. NOT DONE (for the review/merge agents): the behavior-byte-parity proof (§3e/4.2/4.7) and testflight run; the platform (step 2) + CLI (steps 0, 3) consumer migrations and CI-pin sequencing; the pre-GA rc version bump; model-pack signed-fixture (§3f). Best-effort head start, reviewed before merge; built under the dev loop, no second-reviewer review (decided 2026-10-22). Original plan status below.
+Status: plan. The engine half is merged (engine #329) and the platform and CLI have moved to the new names; the remaining acceptance checks are not confirmed. Original plan status below.
 
-Status: plan (rev 4, plan review approved 2026-10-10; execution deferred to pre-release / §PREGA per the maintainer)
+State on 2026-10-10: plan (rev 4, plan review approved 2026-10-10; execution deferred to pre-release / §PREGA per the maintainer)
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, refactoring, architecture, api-and-compatibility, release-and-rollback, config-secrets-and-supply-chain, verification, testing, documentation; the repo guide "internal means internal".
 

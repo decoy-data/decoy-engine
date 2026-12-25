@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-06-r0-engine-cleanup-build.md
 Rules consulted: 00-universal, development-loop, refactoring, testing, code-review, workspace-and-vcs, destructive-operations, api-and-compatibility
 

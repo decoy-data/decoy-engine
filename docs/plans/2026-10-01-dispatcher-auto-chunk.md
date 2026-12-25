@@ -1,6 +1,6 @@
 # Engine auto-chunk on the chunked dispatcher (Rust engine program B2)
 
-Status: built
+Status: record
 Shipped: docs/records/2026-10-01-b2-dispatcher-auto-chunk-build.md
 
 Revision 5 changes (plan review on revision 4, 3 HIGH and 3 LOW; patches only, no redesign):

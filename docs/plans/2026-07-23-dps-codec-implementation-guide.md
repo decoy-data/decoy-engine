@@ -1,6 +1,6 @@
 # DPS-CODEC implementation guide
 
-Status: built
+Status: record
 Shipped: merge ae563468 (PR #110, DPS-CODEC 0.5.0); phase 8 closeout d6bc4c1c
 revision 6. The carrier architecture is sound, the `carrier=None` non-DP
 compatibility question is closed, and 1,273 tests pass. Two issues were closed at the

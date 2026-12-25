@@ -1,6 +1,6 @@
 # F25 G7-3: materialization cap on the isolated route
 
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, profiles/local-operations,
 feature-dev, testing, security, cross-cutting-concerns, architecture, proportionality, reuse-first,

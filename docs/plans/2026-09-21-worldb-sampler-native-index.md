@@ -1,5 +1,5 @@
 ---
-Status: plan
+Status: record
 ---
 
 # Native-ize the World B pool sampler's per-row index derivation

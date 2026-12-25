@@ -1,3 +1,4 @@
+Status: record
 # F13 r5: mutation rerun after the `_parse_vault` fix (same scope and harness as r4)
 
 Tool: `mutmut` 3.6.0. Scope unchanged from r4 (`pyproject.toml` `[tool.mutmut]`: `transforms/_ff1.py`,

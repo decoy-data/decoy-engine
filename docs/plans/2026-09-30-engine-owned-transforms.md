@@ -1,6 +1,6 @@
 # Engine-owned table transforms (Rust engine program A8)
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:1797 (engine-owned table transforms, 2026-09-30); src/decoy_engine/execution/_transforms_prepare.py
 Prior status (kept because it records a hold): plan (revision 15: patches the five findings of the third remediation pass and goes to build (decided 2026-10-01); the code gates check the rest. Revision 14: specifies the contracts revision 13 needs (transformed-table size adapter, per-table prepared state, lazy sources unprobeable, shared preparation for physical-plan capture) after review of this remediation; next review is the last allowed pass. Revision 13 chose pricing the actual transformed tables (decided 2026-10-01).)
 

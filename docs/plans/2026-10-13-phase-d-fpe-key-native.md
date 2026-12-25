@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #251 (c61fb658)
 
 # Phase D / FK-key-native: fpe on an FK key native; the non-injective-risk operators decline with a reason

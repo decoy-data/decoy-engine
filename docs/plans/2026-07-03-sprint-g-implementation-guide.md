@@ -1,6 +1,6 @@
 # Sprint G implementation guide: FK-aware subsetting engine core (SS1-SS5)
 
-Status: implementation-ready design. Companion to
+Status: record. Design guide. Companion to
 `docs/plans/2026-07-03-sprint-g-fk-subsetting.md` (the GATE-1-resolved plan, AUTHORITATIVE for
 scope and the six GATE-1 decisions). This guide pre-makes every algorithm and interface decision
 so the builder implements slice-by-slice with no design judgment. Where this guide and the plan

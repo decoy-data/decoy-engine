@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-07-fpe-reference-empty-build.md
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, testing, code-review.

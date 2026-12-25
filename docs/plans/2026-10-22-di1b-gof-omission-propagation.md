@@ -1,6 +1,6 @@
 # DI1b (F-DI0-2): propagate nested-GOF unavailability into the quality report
 
-Status: BUILT 2026-10-22 (branch `di1b-gof-omission-propagation`) —
+Status: record, 2026-10-22 (branch `di1b-gof-omission-propagation`) —
 `_collect_warnings` emits `gof_unavailable`; 3 new unit tests + 1 new golden
 fixture; all 652 quality/snapshot tests pass, 5 existing goldens unchanged,
 ruff + mypy clean. The pre-existing `test_warnings_sorted_deterministically`

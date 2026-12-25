@@ -1,6 +1,6 @@
 # Phase D / D2a: SEQ-route parity contract + hash on the compiled kernel
 
-Status: built
+Status: record
 Shipped: merge PR #241 (262f031f)
 quality gate. rev 1 had findings (4 HIGH/1 MEDIUM, no blocker); rev 2 folds all five, grounded on
 second-review-verified SEQ routing/conversion probes.

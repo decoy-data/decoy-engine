@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-08-c8-iii-d2-native-positional-when-build.md
 
 Rules consulted: 00-universal, feature-dev, testing.

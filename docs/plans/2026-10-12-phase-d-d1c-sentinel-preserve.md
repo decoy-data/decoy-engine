@@ -1,6 +1,6 @@
 # Phase D / D1c: date sentinel-preserve
 
-Status: built
+Status: record
 Shipped: merge PR #240 (888b596a)
 HIGH/2 MEDIUM/1 LOW), rev 3 had findings (1 HIGH/2 MEDIUM; core design confirmed sound).
 rev 4 folds the final three: compile-reject `preserve_values` + `group_by`

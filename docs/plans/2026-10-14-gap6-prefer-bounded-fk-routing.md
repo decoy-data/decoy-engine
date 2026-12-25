@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit e0653781 (PR #258)
 Prior status (kept because it records a hold): plan (Phase D / audit GAP6. rev 3 (build HELD for the maintainer's A/B/C choice), revisions 1 and 2 cover (the cycle case, OOC-selection, perf, and the schema-aware no-new-failing-job retention on both admission paths covering decimal + uint64 FK-key reject classes). Stop auto-routing a bounded-eligible FK job to the full-frame oracle just because it "fits" RAM; prefer the measured-faster bounded route. HOLD build + merge for maintainer sign-off: the diverted-output envelope exceeds the maintainer-pre-approved NFC-only shift -- see the DECISION NEEDED block.)
 

@@ -1,6 +1,6 @@
 # TEST-SPEED E1-E2: build the proof manifest once, run each auto-chunk cell once
 
-Status: plan
+Status: record
 Date: 2026-11-28
 Author: planner
 Roadmap row: TEST-SPEED (slice `TEST-SPEED--E1-E2`, one PR)

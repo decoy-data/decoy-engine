@@ -1,4 +1,4 @@
-Status: proposal
+Status: plan
 
 # Phase 5: The Hard Tail
 

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # GEN-COND-CAP: a raisable `condition_on` joint cap and two warnings (roadmap row 24w)
 

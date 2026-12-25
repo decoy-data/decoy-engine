@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-06-c5b-iii-unified-positional-build.md
 Rules consulted: 00-universal, development-loop, testing, architecture, code-review, scope-discipline, observability-and-resilience
 

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # MEMLIMIT-REFUSE and CSV-READ-ONCE: engine slice plan
 

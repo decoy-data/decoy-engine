@@ -1,6 +1,6 @@
 # TB-3 results: local cgroup-capped validation of the OOM-avoidance router
 
-- **Status:** COMPLETE, all three proofs GREEN (2026-07-13).
+- Status: record, all three proofs GREEN (2026-07-13).
 - **Sprint:** TB-3 of `docs/plans/2026-07-12-track-b-completion-program.md`.
 - **Design:** `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` (local
   fallback: 4-6M rows under a cgroup cap on the devbox reproduces the

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, architecture, testing, verification, use-established-methodology
 

@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # 24f interior bin floor: no plain-fit numeric bin holds 1 to 9 rows, and `numeric_bins` has a ceiling (roadmap row 24f, amendment)
 

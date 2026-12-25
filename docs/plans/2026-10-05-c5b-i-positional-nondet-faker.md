@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-05-c5b-i-positional-nondet-faker-build.md
 
 # C5b-i: position-keyed non-deterministic Faker (oracle semantics, routes held constant)

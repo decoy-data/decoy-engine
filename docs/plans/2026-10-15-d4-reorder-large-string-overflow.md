@@ -1,6 +1,6 @@
 # D4: fix the reorder-lane Arrow 2GB offset overflow (large-string internally)
 
-Status: plan
+Status: record
 Roadmap item: Phase D4 (FK scale to 100M), reorder/external-reorder lane
 Author: planner
 Date: 2026-10-15

@@ -1,6 +1,6 @@
 # Phase D / D2c-iii: `bucket_perturb` native on the SEQ route
 
-Status: built
+Status: record
 Shipped: merge PR #245 (91fefec7)
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing

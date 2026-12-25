@@ -1,3 +1,4 @@
+Status: record
 # F13 r4: mutation report (secret-provider cache, admission, errors, types, Vault adapter, keyprovider)
 
 Tool: `mutmut` 3.x. Scope in `pyproject.toml` `[tool.mutmut]`: `_ff1.py` plus `secret_providers/_cache.py`,
