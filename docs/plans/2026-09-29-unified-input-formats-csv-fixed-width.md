@@ -5,8 +5,8 @@ Status: plan
 # Track A: Rust fast-path input-format coverage (CSV + fixed-width)
 
 > Part of the "Rust is the default for all real jobs" program (decoy-platform ROADMAP top
-> priority, 2026-09-29). This is Track A, the smallest, highest-leverage slice. Author: Opus.
-> Codex plan-gate: PENDING (must pass before any build).
+> priority, 2026-09-29). This is Track A, the smallest, highest-leverage slice. Author: senior.
+> Plan review: PENDING (must pass before any build).
 
 ## End goal (the acceptance signal, not "code merged")
 
@@ -18,7 +18,7 @@ lane, not pandas, producing byte-identical output to the pandas oracle. Concrete
    their output is byte-for-byte identical to the pandas full-frame route.
 2. Those jobs' evidence shows `compiled_kernel_executed = True`.
 3. Existing parquet parity and every current decline are unchanged (no regression).
-4. Activated in production behind Cam's gate.
+4. Activated in production behind the maintainer's gate.
 
 ## Frame (the flaw)
 
@@ -26,7 +26,7 @@ Decoy's native input formats are CSV, fixed-width, and parquet. Today the unifie
 admission gate (`cheap_admission`, `src/decoy_engine/execution/_unified_slice_admission.py`)
 admits ONLY a parquet file source (the `format == "parquet"` check, ~L262-274); CSV and
 fixed-width decline to the pandas oracle. Real customer inputs are predominantly CSV and
-fixed-width, so the common single-table mask job silently runs pandas, not Rust. Per Cam, a
+fixed-width, so the common single-table mask job silently runs pandas, not Rust. Per the maintainer, a
 real mask job that can only run on pandas is a flaw.
 
 Enabling fact (why widening is feasible): the platform reads ALL source formats into a resident
@@ -79,11 +79,11 @@ explicit profile-vs-resident-Arrow type-agreement guard (decline, fail-closed, o
 
 ## Gates
 
-- Codex plan-gate on THIS plan before any build (resolve the `profile_source` open question and
+- Plan review on THIS plan before any build (resolve the `profile_source` open question and
   the parity-guard design).
-- Build by a Sonnet builder from the approved plan; then dennis adversarial gate; then Codex FINAL.
-- ACTIVATION is Cam-gated: widening production admission changes what runs on Rust, so I present
-  the parity + perf evidence for Cam's go. If the engine's D9 cert discipline applies to an
+- Build by a builder from the approved plan; then adversarial gate; then final second review.
+- ACTIVATION is maintainer-gated: widening production admission changes what runs on Rust, so I present
+  the parity + perf evidence for the maintainer's go. If the engine's D9 cert discipline applies to an
   admission-widening (it masks the same resident Arrow, so perf should be neutral), include a D9
   re-cert or a documented perf-neutrality rationale.
 
@@ -105,7 +105,7 @@ explicit profile-vs-resident-Arrow type-agreement guard (decline, fail-closed, o
   cleanly byte-parity.
 - Perf: negligible (same resident Arrow masked; format affects only the platform's existing read).
 
-## Codex plan-gate (2026-09-29): GO-with-revisions (0 blocker, 2 HIGH, 2 MEDIUM)
+## Plan review (2026-09-29): revisions required (2 HIGH, 2 MEDIUM)
 
 Findings that reshape scope:
 
@@ -134,7 +134,7 @@ Findings that reshape scope:
    complete. The parity harness compares columns/types/values/metadata/warnings/metrics, not literal file
    bytes; clarify "byte-identical" accordingly. Config strategy name is `hash`, not `keyed_hash`.
 
-## Scope decision (for Cam)
+## Scope decision (for the maintainer)
 
 - OPTION 1 (small, the genuinely-easy part): widen the admission format check to {parquet, csv, fixed_width}
   + fix the LocalRef fixed-width descriptor/layout loss + rely on the existing resident-contract guard.
@@ -147,14 +147,14 @@ Findings that reshape scope:
   currently-declining CSV/fixed-width cases, so the blast radius is bounded. Bigger + needs a careful parity
   proof, but it is the change that actually makes real CSV jobs run Rust.
 
-Recommendation: Option 2 (goal-hitting, bounded blast radius via profile-from-resident-Arrow), re-gated by
-Codex before build. Option 1 alone leaves the common CSV job on pandas, which is the flaw we set out to fix.
+Recommendation: Option 2 (goal-hitting, bounded blast radius via profile-from-resident-Arrow), re-reviewed by
+Second reviewer before build. Option 1 alone leaves the common CSV job on pandas, which is the flaw we set out to fix.
 
-## REVISED PLAN: Option 2 chosen (Cam, 2026-09-29). This section is the authoritative build spec.
+## REVISED PLAN: Option 2 chosen (decided 2026-09-29). This section is the authoritative build spec.
 
 End goal (unchanged): a real single-table mask job with CSV or fixed-width input, INCLUDING
 number-looking columns, runs on the Rust unified-slice lane with output byte-identical to the
-pandas oracle. Mask-as-text semantics are preserved (Cam confirmed: CSV columns stay masked as
+pandas oracle. Mask-as-text semantics are preserved (the maintainer confirmed: CSV columns stay masked as
 text; masking columns as typed is a separate, deferred product change).
 
 ### Approach
@@ -177,7 +177,7 @@ types). The strategy allowlist and the admitted-resident-type domain still gate 
    `profile/_source.py`). Reconcile `resident_contract_admission` (`:478/:550`) so it still
    MEANINGFULLY validates the strategy allowlist + the resident type against the admitted-type
    domain (`_ADMITTED_RESIDENT_TYPES`), rather than becoming a moot resident-vs-resident
-   self-comparison. Builder determines the minimal correct wiring; the Codex plan-gate validates it.
+   self-comparison. Builder determines the minimal correct wiring; the plan review validates it.
 3. Platform: fix LocalRef fixed-width so the recipe's `fixed_width` format + layout is preserved
    when only the file locator is substituted (today the stored `.txt` extension overrides it and
    the layout is dropped, `binding_resolve.py:103` / `_service.py:446` / engine
@@ -202,9 +202,9 @@ types). The strategy allowlist and the admitted-resident-type domain still gate 
 
 ### Perf / gates
 Perf-neutral (same resident table masked; format affects only the platform read); confirm no D9
-regression or give the perf-neutrality rationale. Gates: Codex re-plan-gate on THIS revised spec
-BEFORE build; then Sonnet build; dennis; Codex FINAL; STOP at Cam activation gate (production
-default flip is Cam's call).
+regression or give the perf-neutrality rationale. Gates: second reviewer re-plan review on THIS revised spec
+BEFORE build; then builder build; reviewer; final second review; STOP at the maintainer activation gate (production
+default flip is the maintainer's call).
 
 ### Scope / non-goals
 IN: engine admission format-widen + binding input-type-from-resident + parity tests; platform
@@ -212,7 +212,7 @@ LocalRef fixed-width fix. OUT: multi-table/FK/generation/mixed (Track B); non-na
 faker-generation promotion (Track B); mask-columns-as-typed (deferred product change); output-format
 handling (unchanged). PRESERVE: pandas oracle fallback, mask-as-text, byte-parity invariant.
 
-## Plan-gate r2 (2026-09-29): GO-with-revisions, FOLDED. Confirmed BOUNDED (one engine compilation/admission slice + platform LocalRef fix; no full-profile rebuild). Build to this.
+## Second plan review (2026-09-29): revisions FOLDED. Confirmed BOUNDED (one engine compilation/admission slice + platform LocalRef fix; no full-profile rebuild). Build to this.
 
 1. Resident typing must drive ALL physical type decisions in the unified-slice compilation path, not
    only `ExecutionBinding.input_schema`. Route resident Arrow types into:

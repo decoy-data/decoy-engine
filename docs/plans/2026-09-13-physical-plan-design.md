@@ -2,20 +2,20 @@ Status: record
 
 # Physical Plan Design (Task 4.1) — v3
 
-> Task 4.1 APPROVED by Cam 2026-09-13 on the ARCHITECTURE basis (see §12). The two-level
+> Task 4.1 approved by the maintainer 2026-09-13 on the ARCHITECTURE basis (see §12). The two-level
 > driver/operator model, the driver taxonomy, invariants, generation/publication handling, companion
 > gate, and the mapping to existing structures are the frozen Task 4.1 contract. The exhaustive
 > compiler input set and the code-for-code rejection catalog are FINALIZED in Task 4.3 (the compiler
 > build, where they are enumerated in code and verified by Task 4.4 shadow mode), per §12 — not by
-> hand on paper here. Reviews: dennis GO (round 3, 0 blocker/high/medium); Codex GO on the model
-> across rounds, NO-GO only on paper-exhaustiveness of the input set + catalog, which §12 relocates.
+> hand on paper here. Reviews: reviewer approved; second reviewer approved the model
+> , holding out only on paper-exhaustiveness of the input set + catalog, which §12 relocates.
 
 Reviewed design slice for Task 4.1 of
 [2026-09-09-execution-consolidation-and-native-throughput.md](2026-09-09-execution-consolidation-and-native-throughput.md):
 one backend-selection contract before any execution code moves, so Phase 4 can wrap today's executors
 (4.2), build the compiler (4.3), shadow it (4.4), and migrate routes one slice at a time (4.5-4.7).
 
-Revision history: v1 double NO-GO (topology collapse); v2 confirmed the two-level model but NO-GO'd on
+Revision history: v1 rejected (topology collapse); v2 confirmed the two-level model but was rejected on
 completeness. v3 keeps the v2 model (both reviewers confirmed it) and closes the v2 gaps: it represents
 the generation stage, makes the compiler input set total, fixes the companion-gate and publication
 invariants to match current behavior, adds the provider-classification axis, and completes the frozen
@@ -151,7 +151,7 @@ every one of its nodes (invariant 1); on any miss the table falls back as a unit
 | `native_stream` | `try_native_route` | `native_route_enabled` + `static_candidacy` + preflight | stream_per_batch | optional `sink.write_batches`+`commit`; else resident | passthrough, redact, truncate |
 | `out_of_core` | `run_fk_out_of_core` | Layer-1 `out_of_core_ready` (OOC-compatible FK job; size via byte-estimate OR the ≥threshold rule — see note) | stream_per_batch (DuckDB, bounded) | optional `sink.write_batches`+`commit`; else resident | DuckDB relational ops + its OWN per-column kernels (section 5) |
 
-Note (Codex): OOC selection is NOT threshold-only. Default byte-estimate routing (`use_byte_estimate_routing`)
+Note: OOC selection is NOT threshold-only. Default byte-estimate routing (`use_byte_estimate_routing`)
 can pick OOC without consulting `out_of_core_threshold_rows`; the row-threshold is one of several inputs.
 
 `full_frame` hosts two substrate variants: the pandas adapter (oracle) and, for `substrate="polars"`,
@@ -377,36 +377,36 @@ equivalence. Any code discovered during 4.3 that is not here is a catalog defect
 
 ## 11. Exit gate, non-goals, resolved review points
 
-Exit gate: independent architecture + compatibility review (dennis + cross-model Codex) return GO, then
-Cam approves before Task 4.2 begins.
+Exit gate: independent architecture + compatibility review (reviewer + second reviewer) approve, then
+The maintainer approves before Task 4.2 begins.
 
 Non-goals for 4.1: no adapters/compiler/coordinator/shadow harness; no new backend/driver beyond naming the
 existing synthesis stage; no Polars decision (Task 6.1); no FPE/determinism/publication change.
 
-Resolved from v2 review: generation represented as the synthesis stage (Codex HIGH); compiler input set
-made total (Codex BLOCKER); `rejected_alternatives` semantics specified (Codex BLOCKER); invariant 5
+Resolved from v2 review: generation represented as the synthesis stage; compiler input set
+made total; `rejected_alternatives` semantics specified; invariant 5
 describes the real two-loader companion gate + adds the provider_class axis, `reject_large` re-keyed off
-`fallback_policy` (dennis HIGH-1/HIGH-2, Codex BLOCKER); invariant 8 no longer changes publication behavior
-and §7 represents the full publication surface incl. sink-ignored/iterator/legacy-callable (Codex HIGH);
+`fallback_policy` (reviewer HIGH-1/HIGH-2); invariant 8 no longer changes publication behavior
+and §7 represents the full publication surface incl. sink-ignored/iterator/legacy-callable;
 catalog completed incl. planner relationship reasons, polars `unsupported_strategy`, the frozen chunked
-enumeration, phase-3/provider codes, and the uncoded-ConfigError note (Codex BLOCKER); the `hash` example
-corrected to the shared kernel and §5 OOC "own kernels" narrowed to Group B/C (dennis MEDIUM-1); HostBudget
+enumeration, phase-3/provider codes, and the uncoded-ConfigError note; the `hash` example
+corrected to the shared kernel and §5 OOC "own kernels" narrowed to Group B/C; HostBudget
 hash rule fixed; OOC "≥ threshold" corrected to byte-estimate-or-threshold; polars `fallback_to_pandas`
 included.
 
 ## 12. Task 4.1 approval basis and Task 4.3 completion punch-list
 
-Cam approved Task 4.1 on the ARCHITECTURE basis: the design's model, driver taxonomy, invariants,
-mapping, and stage/publication handling are correct and buildable (dennis GO; Codex confirmed the model
+The maintainer approved Task 4.1 on the ARCHITECTURE basis: the design's model, driver taxonomy, invariants,
+mapping, and stage/publication handling are correct and buildable (reviewer approved; second reviewer confirmed the model
 across all rounds). The exit-gate bar of an EXHAUSTIVE compiler input set and a code-for-code-complete
 rejection catalog is deliberately relocated to Task 4.3, where the physical-plan compiler enumerates both
 in code and Task 4.4 shadow mode verifies code-for-code against the live routes. Freezing the full
-enumeration by hand on paper is error-prone (rounds 1-3 each surfaced one more input/code); producing it
+enumeration by hand on paper is error-prone (each review pass surfaced one more input/code); producing it
 in the compiler and proving it in shadow mode is the reliable place. This section is the binding
 punch-list Task 4.3 MUST discharge and Task 4.4 MUST verify; the catalog in §10 and the input set in §3
 are the near-complete starting point, not a closed set.
 
-Task 4.3 MUST add to the compiler input set (Codex round 3, verified against code):
+Task 4.3 MUST add to the compiler input set (verified against code):
 - `registry: ProviderRegistry` — affects provider classification, work-list construction, and routing
   (`_pipeline.py:135`, `_runner.py:61`).
 - Exact sink TYPE, not a coarse category — native streaming requires `type(sink) is
@@ -417,7 +417,7 @@ Task 4.3 MUST add to the compiler input set (Codex round 3, verified against cod
 - The native companion probe OUTCOME (present / absent / ABI-mismatch, per loader) as a declared compiler
   input / captured fact — it selects native vs whole-table downgrade (`native/_dispatch.py:269`).
 
-Task 4.3 MUST complete the frozen catalog (§10) with the codes Codex round 3 found still missing or
+Task 4.3 MUST complete the frozen catalog (§10) with the codes review found still missing or
 uncoded:
 - Assign stable codes to the Layer-1 forced-mode `ConfigError`s (currently uncoded) or explicitly exclude
   them from the shadow catalog with a recorded reason.

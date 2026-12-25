@@ -1,8 +1,8 @@
 # PLAN — native `bucket_perturb` operator
 
 Status: plan
-Author: Opus (top-tier, per the guides/plans standing rule). Codex cross-reviews as plan-gate.
-Roadmap: native operator breadth (post-Phase 5, S-port slate). Cam-approved 2026-09-21 (the measured
+Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
+Roadmap: native operator breadth (post-Phase 5, S-port slate). maintainer-approved 2026-09-21 (the measured
 cheap-win slate: bucket_perturb -> group_key -> faker-full-frame). Base: engine main AFTER the categorical
 PR (#171) merges (this branch rebases onto that main before build, to reuse categorical's seam plumbing
 and avoid seam-file conflicts). FRAME survey: agent ae0609b3 (2026-09-21).
@@ -68,7 +68,7 @@ reconciliation. The keyed derivation is HKDF-SHA256 (`derive`) reduced by first-
 ### The native kernel `native_bucket_perturb` (new `native/_bucket_perturb_ext.py`)
 Reuses `derive_index_batch` -- NO new Rust. Given a `pa.string()` array + resolved `bucket` + resolved
 `date_format` + mask_key + namespace:
-1. **Parse** (vectorized) — **PANDAS is the parsing AUTHORITY, not Arrow (Codex P0-1).** Arrow and pandas
+1. **Parse** (vectorized) — **PANDAS is the parsing AUTHORITY, not Arrow (second reviewer P0-1).** Arrow and pandas
    parse permissive input, unsupported directives, and error-to-null DIFFERENTLY; an Arrow parse could
    turn an oracle-valid date into a native parse-fail (or vice versa) and break byte-parity. Use
    `pd.to_datetime(values, format=date_format, errors="coerce")` EXACTLY as the oracle does
@@ -85,7 +85,7 @@ Reuses `derive_index_batch` -- NO new Rust. Given a `pa.string()` array + resolv
    offsets back to row positions). The kernel canonicalizes internally (shared canonicalizer) -- byte-
    parity to `_perturb_date`'s `int.from_bytes(digest[:8],"big") % bucket_size`.
 4. **Perturbed date** (vectorized): `perturbed = bucket_start + offset` days.
-5. **Format** (vectorized) — **pandas/Python strftime AUTHORITY (Codex P0-1), not Arrow's formatter.**
+5. **Format** (vectorized) — **pandas/Python strftime AUTHORITY (second reviewer P0-1), not Arrow's formatter.**
    Reproduce the oracle's `perturbed.strftime(fmt)` via the SAME pandas/Python `strftime` (e.g.
    `.dt.strftime`), same `date_format`, same directive semantics.
 6. **Pass-through** null + parse-fail rows UNCHANGED (the ORIGINAL string value, not re-null/re-format) --
@@ -94,7 +94,7 @@ Output type is resolved at final assembly (below), not forced.
 
 ### Output typing (B0-style, reuse categorical's solution)
 Data-dependent, like categorical. **State the rule by the assembled result's `length` and `null_count`
-(Codex P1-2), NOT by "all-parse-fail":** `length == 0` -> `pa.float64()` (the tokenizing default,
+(second reviewer P1-2), NOT by "all-parse-fail":** `length == 0` -> `pa.float64()` (the tokenizing default,
 `_shadow_coordinator.py:190`); `null_count == length` (every value null) -> `pa.null()`; else ->
 `pa.string()`. A fully-UNPARSEABLE column is POPULATED (parse-fails copied through unchanged,
 `null_count < length`) -> `pa.string()`; "all-parse-fail -> null" is WRONG. Admission tests use
@@ -109,7 +109,7 @@ boundary. Do NOT assume a rule -- match B0. (A fully-unparseable string column p
 ### The 9-seam checklist (bucket_perturb is absent from every native seam; mirror categorical)
 1. `native/_requirements.py`: add `bucket_perturb` to `NATIVE_KERNEL_STRATEGIES` (`:126`) + new
    `bucket_perturb_config_rejection` using ONE shared resolver at BOTH the native-plan and compiled-
-   binding boundaries that matches the oracle's real semantics (Codex P1-1): `bucket = str(cfg.get(
+   binding boundaries that matches the oracle's real semantics (second reviewer P1-1): `bucket = str(cfg.get(
    "bucket", "month"))` then validate in {week,month,quarter} (the oracle defaults a missing bucket to
    "month" before validating, `_bucket_perturb.py:54,62`); admit ONLY a NONEMPTY `str` `date_format`
    (the oracle treats `""`/non-string as autodetect via `cfg.get("date_format") or None`,
@@ -122,7 +122,7 @@ boundary. Do NOT assume a rule -- match B0. (A fully-unparseable string column p
    positive oracle-route test.
 4. `native/_chunk_masking.py`: NO chunked branch in v1 (declined at #3; deferred slice).
 5. `physical/_plan.py` `ExecutionBinding`: add `bucket_perturb_bucket`, `bucket_perturb_date_format`,
-   resolved output schema fields, **AND a `KeyBinding(mask_key, namespace)` (Codex P0-2 — bucket_perturb
+   resolved output schema fields, **AND a `KeyBinding(mask_key, namespace)` (second reviewer P0-2 — bucket_perturb
    is keyed, exactly like categorical/faker's keyed-index path; without it the binding lacks its
    key/namespace contract).**
 5b. `physical/_shadow_bindings.py`: `SLICE_STRATEGIES` + `OPERATOR_ID_BY_STRATEGY` (`bucket_perturb` ->
@@ -135,7 +135,7 @@ boundary. Do NOT assume a rule -- match B0. (A fully-unparseable string column p
 8. `execution/_unified_slice_admission.py`: `ALLOWED_OPERATOR_IDS` (`:79`) + `_ADMITTED_RESIDENT_TYPES`
    (`:101`) -> `bucket_perturb: frozenset({pa.string()})`; **AND treat `native_bucket_perturb` as
    INDEX-COMPANION-DEPENDENT so it DECLINES to the oracle before execution when the compiled companion is
-   unavailable (Codex P0-2). GENERALIZE the existing hash/categorical companion-availability predicate
+   unavailable (second reviewer P0-2). GENERALIZE the existing hash/categorical companion-availability predicate
    (`:434` `if (hash_columns or categorical_columns) and not native_companion_status().ok:`) to an
    "index-dependent operator" set rather than adding a third ad-hoc branch.** This is the exact
    companion-absent decline that categorical needed (its CI `substrate(pandas)` leg runs without the
@@ -162,7 +162,7 @@ boundary. Do NOT assume a rule -- match B0. (A fully-unparseable string column p
    the oracle; a NON-STRING source declines; the CHUNKED route declines; full-frame WITH explicit
    date_format + string source EXECUTES native (route evidence).
 5. **KAT**: a bucket_perturb KAT vector (fixed config+seed corpus per bucket) guarding drift.
-6. **Parse + format differential (Codex P0-1)**: several `date_format`s (`%Y-%m-%d`, `%m/%d/%Y`,
+6. **Parse + format differential (second reviewer P0-1)**: several `date_format`s (`%Y-%m-%d`, `%m/%d/%Y`,
    `%Y%m%d`, `%m/%d/%y`, `%Y-%m-%dT%H:%M:%S`, ...) produce byte-identical output, AND a corpus stressing
    pandas parse strictness/permissiveness (partial dates, out-of-range, whitespace, ambiguous day/month,
    directive edge cases) confirms native `pd.to_datetime(errors="coerce")` parses IDENTICALLY to the
@@ -172,7 +172,7 @@ boundary. Do NOT assume a rule -- match B0. (A fully-unparseable string column p
 B0 oracle-typing spike -> `ExecutionBinding` fields -> `bucket_perturb_config_rejection` + admission
 (string+explicit-format+full-frame gates) -> the `native_bucket_perturb` kernel (parse + bucket math +
 group-by-size derive_index_batch + scatter + strftime + pass-through) -> the 9-seam registration ->
-byte-parity + group-scatter + KAT + decline + strftime tests -> dennis -> Codex FINAL -> CI (incl. the
+byte-parity + group-scatter + KAT + decline + strftime tests -> reviewer -> second reviewer FINAL -> CI (incl. the
 companion-ABSENT substrate(pandas) leg: guard native-path tests with `@skipif(not companion.ok)`, per the
 categorical CI lesson) -> merge. No GCP needed (byte-parity is local; a GCP throughput reconfirm is
 optional follow-up).
@@ -191,6 +191,6 @@ optional follow-up).
   (fail-closed). No frozen-surface paths touched.
 
 ## Gates
-FRAME (survey done) -> PLAN (this) -> Codex plan-gate -> build (after #171 merges; rebase onto that main)
--> dennis -> Codex FINAL -> CI -> merge -> DOCUMENT (roadmap native-breadth entry + shipped-log). Then
+FRAME (survey done) -> PLAN (this) -> plan review -> build (after #171 merges; rebase onto that main)
+-> reviewer -> second reviewer FINAL -> CI -> merge -> DOCUMENT (roadmap native-breadth entry + shipped-log). Then
 group_key, then faker-full-frame (the rest of the S-slate).

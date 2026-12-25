@@ -1,4 +1,4 @@
-Status: draft for Cam approval
+Status: draft for the maintainer approval
 Created: 2026-09-09
 Primary repo: `decoy-engine`
 Related repo: `decoy-platform`
@@ -77,11 +77,11 @@ TWO risks this creates, both gated in Phase 1:
    scaling the projection is ~452 s; at only 4x it is ~612 s, already a miss.
    Effective scaling is therefore the single biggest risk to 600 s.
 
-Because 600 s is a frozen Cam-approved target, Task 1.1 is a **feasibility gate**
+Because 600 s is a frozen maintainer-approved target, Task 1.1 is a **feasibility gate**
 (see below): measured cached-HMAC cost plus a conservative scaling model must
 project <= 600 s on the reference host BEFORE Tasks 1.2-1.6 build; if it does not,
 STOP and bring the host/scope decision (bigger host, or parallelize redact+truncate)
-to Cam rather than building the full kernel and discovering the miss at Task 1.6.
+to the maintainer rather than building the full kernel and discovering the miss at Task 1.6.
 
 Corroboration: the 4-core devbox Phase 2 cert (1,563.39 s / hash 1,218.96 s;
 `native-testing-T6-e2e.md` §3) is within 0.5% of the reference-host wall, so the
@@ -433,7 +433,7 @@ Work:
 
 Expected behavior: another worker can reproduce the baseline from a clean checkout.
 
-Exit gate: Cam approves the workloads, host, 600-second target, RSS limit, and evidence format.
+Exit gate: the maintainer approves the workloads, host, 600-second target, RSS limit, and evidence format.
 
 #### Task 0.2: Capture a fresh baseline
 
@@ -490,13 +490,13 @@ Work:
 
 Expected behavior: each planned failure has an observable expected result.
 
-Exit gate: the plan review returns GO. All BLOCKER and HIGH findings are closed.
+Exit gate: the plan review approves. All BLOCKER and HIGH findings are closed.
 
 ### Phase 1: Optimize the existing keyed kernel
 
 This phase changes the existing narrow Rust companion. It does not change route scope.
 
-**Production on-ramp for the optimized hash kernel (Phase 0 gate, dennis HIGH-1).**
+**Production on-ramp for the optimized hash kernel (Phase 0 gate).**
 The optimized keyed-hash kernel lives on native route 4b (the
 `run_native_or_oracle_chunked` path whose kernel set `NATIVE_KERNEL_STRATEGIES`
 includes `hash`), which today has NO production caller. The default-off route 4a
@@ -512,13 +512,13 @@ first controlled production step; hash reaches production at Phase 4, not Phase 
 Until then the 100M throughput result is a benchmarked capability, and the plan
 says so rather than implying hash ships fast in Phase 3.
 
-**Phase 1 parallel-execution acceptance criteria (Phase 0 gate, Codex).** These are
+**Phase 1 parallel-execution acceptance criteria (Phase 0 gate).** These are
 binding gates on Tasks 1.4-1.6, recorded in the acceptance matrix (§5-6 of
 `native-throughput-phase0-acceptance-matrix.md`):
 - GIL-release PROOF: median wall-clock parallel speedup of a fixed-work native batch
   (W copies serial vs on W threads) must clear an absolute floor and a margin over a
   live pure-Python GIL-held control (concurrent-call tests alone do not prove
-  `Python::detach`). Supersedes the original sentinel-progress criterion, which Codex
+  `Python::detach`). Supersedes the original sentinel-progress criterion, which second reviewer
   showed non-discriminating (a GIL-holding call with a tuned `sys.setswitchinterval`
   fakes interior sentinel progress); see the task 1.4 record.
 - Rayon pool ownership: Task 1.3 defines one long-lived pool with explicit lifetime
@@ -570,7 +570,7 @@ model can project the 100M wall.
 Exit gate (FEASIBILITY): measured cached-HMAC per-row cost, times 300M rows over
 3 cols, divided by the measured effective scaling, PLUS the frozen ~292 s non-hash
 serial floor, must project **<= 600 s** with margin. If the projection exceeds
-600 s, STOP: do not build Tasks 1.2-1.6; bring the decision to Cam (a
+600 s, STOP: do not build Tasks 1.2-1.6; bring the decision to the maintainer (a
 higher-physical-core host, or bringing redact+truncate into scope so they
 parallelize too). Record the benchmark with variance.
 
@@ -612,12 +612,12 @@ Expected behavior: a job never creates more Rust worker threads than its approve
 
 Exit gate: unit tests cover precedence, invalid values, concurrent jobs, and report output.
 
-**STATUS (2026-09-10): engine-native half DONE + gated (dennis GO); cross-repo remainder
+**STATUS (2026-09-10): engine-native half DONE + gated (reviewer approved); cross-repo remainder
 CARRIED FORWARD, NOT complete.** The engine crate ships `NativeThreadBudget` (validates
 invalid values: `native_threads_zero`/`negative`/`excessive`) + `NativeThreadPool` (one
 long-lived rayon pool) + the `native_threads` PyO3 arg, with the invalid-value tests. OWED
 before Task 1.3 is closed as a whole (platform lane, tracked here so the green engine commit
-does not imply completion, dennis MEDIUM):
+does not imply completion):
 - Item #2 precedence between the platform per-worker budget and this engine argument
   (`resolve` already accepts `host_available` for this; the platform must consume it).
 - Item #4 record the resolved thread count in the job report.
@@ -675,7 +675,7 @@ Work:
 3. Run the sampled oracle parity proof.
 4. Record exact native-call evidence.
 5. Measure the BUILT kernel's real 8-thread scaling here (Task 1.1 feasibility
-   review, dennis MEDIUM-1): the Task 1.1 feasibility projection used a 3.89x
+   review): the Task 1.1 feasibility projection used a 3.89x
    HMAC-only scaling proxy that omits per-row `build_frame` allocation and the Arrow
    output path. This gate must NOT reuse that proxy; it measures scaling on the real
    `derive_array` under Rayon (with the per-row allocation + `StringBuilder`/Arrow
@@ -811,7 +811,7 @@ Work:
 
 Expected behavior: the release improves qualified jobs without output drift or resource regression.
 
-Exit gate: Cam approves the evidence and the final default for the official production image.
+Exit gate: the maintainer approves the evidence and the final default for the official production image.
 
 Rollback: disable native routing in the platform worker. This rollback does not require a data migration.
 
@@ -833,7 +833,7 @@ Work:
 
 Expected behavior: the physical plan represents every current production route without changing execution.
 
-Exit gate: independent architecture and compatibility reviews return GO.
+Exit gate: independent architecture and compatibility reviews approve.
 
 #### Task 4.2: Add adapters around current executors
 
@@ -953,7 +953,7 @@ Candidate order:
 
 Expected behavior: the next slice targets the largest measured remaining CPU cost.
 
-Exit gate: Cam approves the workload, target, resource budget, and dependency-closed scope.
+Exit gate: the maintainer approves the workload, target, resource budget, and dependency-closed scope.
 
 #### Task 5.2: Treat FPE as a separate security decision
 
@@ -984,7 +984,7 @@ Work:
 
 Expected behavior: Polars has an explicit product role or leaves the active architecture.
 
-Exit gate: Cam approves the decision and consumer migration evidence.
+Exit gate: the maintainer approves the decision and consumer migration evidence.
 
 #### Task 6.2: Make the oracle role explicit
 
@@ -1096,9 +1096,9 @@ The initial rollback disables native routing in the platform worker. Structural 
 
 This program is R2 work. No author can approve the author's own implementation.
 
-The main Claude session is the builder. The `dennis` agent provides the independent adversarial review.
+The main Claude session is the builder. The `reviewer` agent provides the independent adversarial review.
 
-The `barry` agent updates durable documentation after behavior exists. Cam approves phase activation, route deletion, and production exposure.
+The `docs writer` agent updates durable documentation after behavior exists. The maintainer approves phase activation, route deletion, and production exposure.
 
 For each task:
 
@@ -1137,7 +1137,7 @@ The first product throughput result is expected after Phases 1 through 3. The ar
 
 ## 15. Initial approval decisions
 
-Cam must approve these values before Phase 0 exits:
+The maintainer must approve these values before Phase 0 exits:
 
 1. The exact eight-core reference host.
 2. The 600-second W2 target.
@@ -1173,44 +1173,44 @@ Default recommendation:
 - `.github/workflows/native-companion.yml`
 - `../decoy-platform/docs/product/benchmarks/scaling-and-capacity.md`
 
-<!-- Task 1.3 gate outcome (2026-09-10): dennis GO (0 blocker/high; MEDIUM = platform-lane
-carry-forward, tracked above). Codex-final NO-GO on 1 HIGH: pool ownership documented but not
+<!-- Task 1.3 gate outcome (2026-09-10): the MEDIUM review finding is a platform-lane
+carry-forward, tracked above. Final second review found 1 HIGH: pool ownership documented but not
 enforced (NativeThreadPool::new built a fresh pool per call). REMEDIATED (commit d5b36e9e):
 NativeThreadPool::new -> pub(crate) so no external/per-job pool is constructible; shared_native_pool()
 (OnceLock, one instance sized to host cores) is the only production path; one-instance + clamp tests
 added. Verified: compiles, 49 lib tests green incl. the ptr::eq single-instance test, keyed-hash parity
 unaffected, fmt+clippy clean. The remediation directly + completely implements the enforced single-owner
-Codex's HIGH demanded. Codex's confirmation re-check over-ran (~18 min, no verdict emitted) and was
-terminated; the HIGH is closed on the objectively-verified remediation + dennis GO, not a rubber stamp.
-Task 1.3 GATE PASSED; proceed to Task 1.4. NOT merged (Cam-gated). -->
+the second reviewer's HIGH demanded. The second reviewer's confirmation re-check over-ran (~18 min, no result) and was
+terminated; the HIGH is closed on the objectively-verified remediation + reviewer approval, not a rubber stamp.
+Task 1.3 GATE PASSED; proceed to Task 1.4. NOT merged (maintainer-gated). -->
 
-<!-- Task 1.4 gate outcome (2026-09-10): dennis GO + Codex GO (all 6 findings closed over 5 rounds).
-GIL-release proof: dropped the interior-window sentinel proof (Codex showed it non-discriminating -
+<!-- Task 1.4 gate outcome (2026-09-10): two-reviewer approval (all 6 findings closed).
+GIL-release proof: dropped the interior-window sentinel proof (second reviewer showed it non-discriminating -
 a GIL-holding PyDLL.usleep + tuned setswitchinterval fakes interior progress) for a MEDIAN wall-clock
-parallel-speedup proof vs a live pure-Python GIL-held control (fail-closed; Codex's exact attack
+parallel-speedup proof vs a live pure-Python GIL-held control (fail-closed; the second reviewer's exact attack
 measures 1.00x). CI gap fixed: native-companion.yml triggers on tests/native/** and runs the proof.
 Hardening: sched_getaffinity skip, best-of-3->median trials, worker-exception re-raise, free-threaded
-skip. Commits e0ba1569..e7c9d052. Task 1.4 GATE PASSED. NOT merged (Cam-gated). -->
+skip. Commits e0ba1569..e7c9d052. Task 1.4 GATE PASSED. NOT merged (maintainer-gated). -->
 
-<!-- Task 1.5 gate outcome (2026-09-10): dennis GO (4 LOW, all remediated) + Codex confirmed the
-parallelism deliverable CORRECT across 4 rounds (byte-parity at threads {1,2,4,8,16}, disjoint
+<!-- Task 1.5 gate outcome (2026-09-10): the 4 LOW review findings are all remediated; the second reviewer confirmed the
+parallelism deliverable CORRECT (byte-parity at threads {1,2,4,8,16}, disjoint
 split_at_mut fill ASan+TSan clean, scratch <=2x input every thread count, worker-panic->coded error,
 multi-error arbitration, 60s fuzz, 599 Python native tests, live-reference parity). Three findings
-raised + fixed + Codex-CLOSED: (1) data-error-outranks-wrong-seed precedence; (2) NullBuffer lifetime
+raised + fixed + closed by the second reviewer: (1) data-error-outranks-wrong-seed precedence; (2) NullBuffer lifetime
 leak - a REAL bug where the output pinned the whole source input via the shared Arc<FFI_ArrowArray>,
 fixed with a freshly materialized null bitmap; (3) mask-key-first ordering at the exported boundary.
 Commits 2bcd253e..68b4e881.
 
-Codex re-gate 3 NO-GO on PRE-EXISTING exported-boundary parity nuances (native validates truncate
+A second-reviewer re-review flagged PRE-EXISTING exported-boundary parity nuances (native validates truncate
 type + namespace encoding EAGERLY; the reference reaches them LAZILY per non-null row), observable
 only on malformed-setting + empty/all-null/multi-error inputs the product cannot generate. Confirmed
 pre-existing at 2bcd253e~1 (namespace: String + eager extract_truncate predate Task 1.5); NOT
-introduced by the parallelism work. Escalated to Cam; Cam chose OPTION C (2026-09-10): DEFER the
+introduced by the parallelism work. Escalated to the maintainer; the maintainer chose OPTION C (2026-09-10): DEFER the
 boundary lazy-validation parity fix to a dedicated FOLLOW-UP task after the native-throughput program
 (see FOLLOW-UP-BLV below). Task 1.5 GATE PASSED on its actual scope; proceed to Task 1.6. NOT merged
-(Cam-gated). -->
+(maintainer-gated). -->
 
-<!-- FOLLOW-UP-BLV (deferred by Cam decision C, 2026-09-10): "Boundary lazy-validation parity."
+<!-- FOLLOW-UP-BLV (deferred by the maintainer decision C, 2026-09-10): "Boundary lazy-validation parity."
 Make the native derive_batch PyO3 boundary validate `truncate` (type) and `namespace` (encoding)
 as LAZILY as the Python reference (_crypto_ext.py derive_batch): truncate only where token[:truncate]
 is applied (per non-null row, after namespace/data validation), namespace only where derive() uses it
@@ -1227,37 +1227,37 @@ t4 437.7/108.0, t8 429.9/94.8. Hash kernel: 1280s baseline -> 299.7s single-thre
 alone, 4.3x) -> 94.8s at 8t (~13.5x total). BOTTLENECK SHIFT: hash is no longer dominant; redact
 (~142s) + truncate (~173s) now dominate and run single-threaded -> the evidence-based Phase 5
 candidates. Results: decoy-platform/docs/product/release-1-validation-runs/2026-09-10-tb6-50m/.
-NOT merged (Cam-gated). -->
+NOT merged (maintainer-gated). -->
 
-<!-- Task 2.1 gate outcome (2026-09-10): DONE. dennis GO + Codex GO (5 review rounds; every round
-confirmed the executable contract strong with NO BLOCKER; all findings were pre-existing loose
+<!-- Task 2.1 gate outcome (2026-09-10): DONE. two-reviewer approval (every review
+confirmed the executable contract strong with no blocker; all findings were pre-existing loose
 "minimal"/"DER"/"Z-suffix" terminology purged codebase-wide + a few coverage additions). Frozen
 derive_index contract: docs/native/derive-index-contract.md + decoy-engine-native/vectors/
 derive_index_kat.json (25 value + 7 error cases, SHA-256 4736bfaf...e50d3e8) + generate_derive_index_kat.py
 + tests/native/test_derive_index_kat.py. Commits e57c7a7f..2760ff4a. Next: Task 2.2 Rust
-derive_index_batch reproduces the vectors. NOT merged (Cam-gated). -->
+derive_index_batch reproduces the vectors. NOT merged (maintainer-gated). -->
 
 <!-- Task 2.2 gate outcome (2026-09-10): DONE. Rust derive_index_batch reproduces the Task 2.1 KAT
-index-for-index. Plan-gate GO; dennis GO; Codex final NO-GO on 2 findings (MEDIUM: non-int pool_size
+index-for-index. Final second review raised 2 findings (MEDIUM: non-int pool_size
 bypassed canon-first precedence -- extract_pool_size raised TypeError at the PyO3 boundary before the
 Arrow import + first-non-null canonicalization; LOW: mutation-ledger overstated panic-guard coverage)
 -> both remediated at root cause (PoolSize::{Int,NotAnInteger} defers the non-int rejection to the
-pool-guard slot; ledger corrected) -> Codex re-gate GO. Commits 447bc23f..058eaa8c. NOT merged. -->
+pool-guard slot; ledger corrected) -> second reviewer re-review passed. Commits 447bc23f..058eaa8c. NOT merged. -->
 
 <!-- Task 2.3 gate outcome (2026-09-11): DONE. Wires the compiled derive_index_batch into the
-deterministic-Faker route, byte-identical to the pandas oracle. 4-round Codex plan-gate GO. Built in
-5 phases (Sonnet from Opus spec, Opus-reviewed): P0 extract _chunk_masking.py; P1 _index_ext.py loader
+deterministic-Faker route, byte-identical to the pandas oracle. Built in
+5 phases (builder from senior spec, senior-reviewed): P0 extract _chunk_masking.py; P1 _index_ext.py loader
 (abi-2 kept, guarded capability-detect + embedded-KAT self-test); P2+3 plan_native_route ->
 NativePreflight schema-aware preflight (guards before probes) + _sample_faker_chunk Arrow/NumPy gather
 (pool.size, fail-closed invariants); P4 Rust derive_index fuzz target (788k iters, 0 crash); P5
 acceptance matrix (+28 tests) + CI wiring + stale-comment cleanup. Plus 3 behavior-preserving
 module-size extractions (_crypto_reference/_chunk_schema/_chunk_masking) that greened the sentry.
-dennis GO (0 blocker/high/medium, 1 LOW = separate xfail scaffold). Codex final GO (0 blocker/high/
-medium, 2 LOW: non-pa.Array coded-guard + last stale comments) -> both remediated. 1497 native+parity
-tests pass. Commits 4bb033ab..521bb7bb. NOT merged (Cam-gated). -->
+Review: 1 LOW = separate xfail scaffold. Final second review: 2 LOW (non-pa.Array coded-guard
++ last stale comments) -> both remediated. 1497 native+parity
+tests pass. Commits 4bb033ab..521bb7bb. NOT merged (maintainer-gated). -->
 
 <!-- Task 2.4 result (2026-09-11): MEASURED; exit-gate target (approval item #4, "deterministic Faker
-workload and target") remains Cam-gated. Re-ran the frozen bench_c1_native.py (C1 recipe, PHASE3-C1
+workload and target") remains maintainer-gated. Re-ran the frozen bench_c1_native.py (C1 recipe, PHASE3-C1
 tiers) with the Task 2.3 compiled route vs the committed pre-2.3 native baseline (Python PoolSampler),
 same .55 box, same metric (kernel_elapsed_s["faker"] = pool-SELECTION time; pool BUILD is separate +
 unchanged). SINGLE-THREAD (native_threads default=1):
@@ -1266,30 +1266,30 @@ unchanged). SINGLE-THREAD (native_threads default=1):
 - 3M tier: faker selection 102,406 -> 1,368,819 rows/s = 13.4x; total wall 179.7s -> 31.8s; RSS 355 ->
   352MB.
 Route evidence: native_admitted, compiled_kernel_executed, pool_select_executed all true; pool_quality
-distribution unchanged (byte-parity to oracle proven by test_c1_faker_parity + dennis/Codex gates).
+distribution unchanged (byte-parity to oracle proven by test_c1_faker_parity + two-reviewer gates).
 The ~13x faker-selection speedup (single-thread; threading would push higher) clears the program's
 6-8x target class by a wide margin. Results: scripts/native-baseline/results_c1_native_task24_{1m,3m}.
-json. RECOMMENDATION to Cam: approve the faker target as met; a GCP n2-standard-8 reference-host
-confirmation (8-thread, authorized) is optional given the local margin. NOT merged (Cam-gated). -->
+json. RECOMMENDATION to the maintainer: approve the faker target as met; a GCP n2-standard-8 reference-host
+confirmation (8-thread, authorized) is optional given the local margin. NOT merged (maintainer-gated). -->
 
-<!-- Task 2.4 target APPROVED (Cam, 2026-09-11): the ~13x single-thread Faker-selection speedup
+<!-- Task 2.4 target approved (decided 2026-09-11): the ~13x single-thread Faker-selection speedup
 meets goal #4 ("yes it does"). Phase 2 exit-gate PASSED. PR #129 (Phase 1 + Phase 2) MERGED to main
 (merge commit 8d833c30), CI green. Design decision on companion-absent Faker: two-way
-native(with-companion)/oracle(without), NO pure-Python native-faker path (Cam "go with recommended").
+native(with-companion)/oracle(without), NO pure-Python native-faker path (maintainer: "go with recommended").
 Proceeding to Phase 3 Task 3.1. -->
 
 <!-- Phase 3 Task 3.2 outcome (2026-09-13): DONE + MERGED. Native companion bundled in the production
 image + fail-closed worker gate (3.2a, right-sized; 3.2b supply-chain hardening deferred as beyond the
 single-org threat model). Engine probe decoy-engine#135 -> engine main 712aa1ea; platform 3.2a
-decoy-platform#45 -> platform main 0e13b607. Both double-gated (dennis + Codex); platform CI incl. a
+decoy-platform#45 -> platform main 0e13b607. Both two-reviewer gated; platform CI incl. a
 docker-image build proving the companion loads + gate fires; platform main CI green. -->
 
-<!-- Phase 4 Task 4.1 outcome (2026-09-13): APPROVED by Cam on the ARCHITECTURE basis. Design at
+<!-- Phase 4 Task 4.1 outcome (2026-09-13): approved by the maintainer on the ARCHITECTURE basis. Design at
 docs/plans/2026-09-13-physical-plan-design.md (v3, Status: record). Two-level table-driver/node-operator
-model, 5 masking drivers + synthesis stage, invariants, obligations, total field mapping. dennis GO
-(round 3, 0 blocker/high/medium, 2 LOW applied). Codex confirmed the MODEL across 3 rounds; its round-3
-NO-GO was solely on paper-exhaustiveness of the compiler input set + code-for-code rejection catalog.
-Cam decision: approve the architecture now; relocate the exhaustive input-set + catalog freeze to Task
+model, 5 masking drivers + synthesis stage, invariants, obligations, total field mapping.
+The 2 LOW review findings are applied. Second reviewer confirmed the MODEL; the
+only open point was paper-exhaustiveness of the compiler input set + code-for-code rejection catalog.
+The maintainer decision: approve the architecture now; relocate the exhaustive input-set + catalog freeze to Task
 4.3 (compiler build, enumerated in code) + Task 4.4 shadow-mode code-for-code verification, per the
 design's section 12 binding punch-list (adds registry/exact-sink-type/resident-schema-facts/companion-
 probe-outcome inputs; codes for forced-mode ConfigErrors, planner runtime-source + relationship reasons,
@@ -1303,9 +1303,9 @@ physical-plan compiler (PR #139), 4.4 shadow coordinator (PR #140), and 4.5 unif
 per-run flag `unified_slice_enabled`; caller activation is Task 4.6). Scope: one bounded non-FK single-table
 Parquet mask, resident pa.Table, passthrough/redact/truncate/keyed-hash, a total resident-dtype allowlist;
 returns an ExecutionResult byte-identical to the pandas full-frame route (source-shaped output; b"pandas"
-metadata by construction). Final artifact double-gated: dennis APPROVE (0 blocker/high/medium, 2 LOW:
-changelog wording fixed + FOLLOWUP-UNIFIED-EXCEPTION-BOUNDARY tracked for 4.6) + Codex final GO (zero
-findings); full engine suite 13696 passed / 0 failed. -->
+metadata by construction). Final artifact two-reviewer gated (2 LOW:
+changelog wording fixed + FOLLOWUP-UNIFIED-EXCEPTION-BOUNDARY tracked for 4.6);
+full engine suite 13696 passed / 0 failed. -->
 
 <!-- FOLLOWUP-BENCH-D9 outcome (2026-09-15): the statistical perf-cert harness MERGED (PR #142, merge
 54120b97): scripts/bench-unified-slice/bench_compare.py, a two-arm (flag off/on) driver over the frozen
@@ -1329,7 +1329,7 @@ provider/batch-rows, and proves cell-for-cell parity vs the pandas full-frame or
 single-edge/chain/fan-out FK fixtures. FK machinery stays single-owner in _runner.py/out_of_core/ (the
 approved "wrap today's executors" design, NOT a coordinator reimplementation). First 4.6 slice with a real
 (dormant) production src change: a {OUT_OF_CORE}-exact dispatch branch + runtime-only ShadowContext carriers
-+ three new difference codes. All three slices double-gated (dennis APPROVE + Codex final GO); slice-3 also
++ three new difference codes. All three slices two-reviewer gated; slice-3 also
 full-engine-suite green (13544 passed under xdist). Slice 4 (bounded Group B/C operators) MERGED (PR #147,
 merge 5a79825b): adds Group B/C payload columns (fpe/text_redact/categorical/text_mask/code_set/
 bucket_perturb) to the shadow FK fixtures at batch_size_rows=1 (real batch boundaries) and proves parity vs
@@ -1339,8 +1339,8 @@ merge 161c9524): FIRST unit of the generation arc -- the coordinator dispatches 
 stage through the Task 4.2 SynthesisStageAdapter and proves a PHASE-BOUND DIFFERENTIAL PARITY vs
 run_pipeline (exact Arrow-IPC bytes on success; failure fingerprint + phase-entry spies on identical
 rejection), for approved generators sequence+categorical; SynthesisStage gains a config_digest identity
-bind. Design = Codex's own recommendation, adopted after the exhaustive-validation approach proved unbounded.
-Cam (2026-09-16) scoped slice 5 as the coordinator GENUINELY OWNING generation (dispatch + mixed
+bind. Design = the second reviewer's own recommendation, adopted after the exhaustive-validation approach proved unbounded.
+The maintainer (2026-09-16) scoped slice 5 as the coordinator GENUINELY OWNING generation (dispatch + mixed
 generate+mask + the generate->mask stitch; "generation is equally important as masking"); decomposed into
 5a (done), 5a-faker (frozen-provider faker generation), 5b-i (mixed no-FK + output stitch), 5b-ii (mixed FK
 + merged-source pool + stitch precedence). Slice 5b-i (INDEPENDENT mixed generate+mask + output stitch)
@@ -1350,13 +1350,13 @@ run() with synthesis stripped), and stitches the two outputs via a NEW shared ex
 that both run_pipeline (Step 3, "mask wins ties") and the shadow mixed dispatch call, so the precedence
 cannot drift; parent-level so production never imports the physical seam (disconnection sentry green). The
 5a generation predicate is split (require_generation_shape shared + require_pure_generation_shadowable +
-require_independent_mixed_shadowable). Key correctness lesson (dennis found + 2 remediations): in a mixed
+require_independent_mixed_shadowable). Key correctness lesson (reviewer found + 2 remediations): in a mixed
 job the oracle echoes the generate output back through its pandas mask adapter and mask wins the Step-3 tie,
 so the oracle's final generate output is pandas-round-tripped while the shadow stitches raw native Arrow;
 non-round-trip-stable generate columns (null_count>0, floating NaN, nested type) diverge. Fixed by gating on
 the MATERIALIZED generate output (require_roundtrip_stable_generate_outputs), NOT config knobs -- nullable/
 unstable generate columns in a mixed job are a tracked deferral. Mask half confirmed parity-safe. All 4.6
-slices double-gated (dennis APPROVE + Codex final GO). Slice 5b-ii (COUPLED mixed: generate-parent ->
+slices two-reviewer gated. Slice 5b-ii (COUPLED mixed: generate-parent ->
 mask-child FK) MERGED (PR #152, merge e8739e6c): the coordinator now reads a generated table as the FK
 pool for a mask child -- generate_outputs are injected into a merged shadow snapshot, the child FK column
 is resolved against the generated parent as an IDENTITY pool, and byte parity holds vs run_pipeline. The FK
@@ -1368,9 +1368,9 @@ writes the resolved child column back through the oracle's own lossless _fk_keys
 admitted-edge carrier keeps FK behavior out of existing full_frame mask jobs; a complete graph admission
 rule admits exactly one single-column crossing edge and declines all other mask-touching topologies;
 PRESERVE/WARN are positive parity while FAIL and REMAP orphans are identical-rejections (a generated parent
-has no mask WorkNode, so REMAP yields the oracle's orphan_remap_parent_missing). This COMPLETES Cam's
-"coordinator genuinely owns generation + stitch" scope. All 4.6 slices double-gated (dennis APPROVE +
-Codex final GO). Slice 6 (deterministic GLOBAL full-frame-only strategies) MERGED (PR #154, merge 2defe5be):
+has no mask WorkNode, so REMAP yields the oracle's orphan_remap_parent_missing). This COMPLETES the maintainer's
+"coordinator genuinely owns generation + stitch" scope. All 4.6 slices two-reviewer gated.
+Slice 6 (deterministic GLOBAL full-frame-only strategies) MERGED (PR #154, merge 2defe5be):
 the coordinator dispatches a {FULL_FRAME}-driver plan carrying an admitted global strategy (shuffle / top_code /
 grouped_series / derived_aggregate) by WRAPPING the existing FullFrameAdapter, proving lossless + inert
 adaptation vs run_pipeline; the branch engages ONLY when a global-strategy node is present (a native-admitted
@@ -1378,9 +1378,9 @@ FULL_FRAME plan falls through byte-identical - no hijack of slices 1-4), keys ad
 live-plan determinism, and stays DORMANT (not wired into _unified_slice activation - a full-frame wrap has no
 per-node native evidence). Phase-5 hard-tail native ports (formula/geo/nested/ML/non-det shuffle/Python
 providers) stay DEFERRED. *** SLICE 6 WAS THE LAST MASKING SLICE: all Task 4.6 shadow-parity routes are now
-proven (scalar/chunked/OOC-FK/GroupB-C + generation pure/mixed/FK + global). *** 5a-faker DEFERRED (Cam) and
+proven (scalar/chunked/OOC-FK/GroupB-C + generation pure/mixed/FK + global). *** 5a-faker DEFERRED (the maintainer) and
 folded into a separate pool-based generation-throughput workstream (not part of the consolidation route work).
-All 4.6 slices double-gated (dennis APPROVE + Codex final GO). NEXT: route ACTIVATION -- a HARD Cam-gate (also
-D9-cert-gated); the autonomous consolidation runway ENDS here pending Cam sign-off. Then Task 4.7 (delete
+All 4.6 slices two-reviewer gated. NEXT: route ACTIVATION -- a HARD maintainer gate (also
+D9-cert-gated); the autonomous consolidation runway ENDS here pending the maintainer sign-off. Then Task 4.7 (delete
 superseded routing). -->
 

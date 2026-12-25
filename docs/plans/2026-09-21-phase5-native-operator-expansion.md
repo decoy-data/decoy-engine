@@ -1,19 +1,19 @@
 # PLAN — Phase 5: native operator expansion (parallelize redact/truncate + native categorical)
 
 Status: plan
-Author: Opus (top-tier, per the guides/plans standing rule). Codex cross-reviews as plan-gate.
-Roadmap: Stage C item 11 (Phase 5). Scope approved by Cam 2026-09-21 (Track A + categorical, engine-side
+Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
+Roadmap: Stage C item 11 (Phase 5). Scope approved by the maintainer 2026-09-21 (Track A + categorical, engine-side
 knee clamp, up to 8 GCP runs reserving prodsim headroom). FRAME survey: the native-path seam map
 (2026-09-21). Base: engine main `831a9f0f` (post task #11).
 
 ## UPDATE 2026-09-21 (post-build; supersedes Track A below)
 
 - **PR-1a (engine-side knee clamp): SHIPPED** — engine PR #170 merged to main `e7100689`, full CI green
-  (Codex plan-gate GO -> dennis APPROVE -> Codex FINAL GO -> CI; a red-main flake in an unrelated
+  (plan review -> reviewer -> final second review -> CI; a red-main flake in an unrelated
   OOM-classification test cleared on re-run). Keep it: it bounds runaway thread requests and improves
   hash/faker too (t4 beats t8).
 - **PR-1b (parallelize redact/truncate fan-out): DROPPED — its premise was a STALE benchmark.** An A0
-  spike + a data-path investigation (Cam-directed, 2026-09-21) found the "redact ~142s / truncate ~173s
+  spike + a data-path investigation (maintainer-directed, 2026-09-21) found the "redact ~142s / truncate ~173s
   @100M" figure came from `scripts/native-baseline/results_native_100m.json` committed 2026-08-30
   (`6cac36df`), which recorded the pre-vectorization per-row Python loop. The vectorized pyarrow fast
   path landed 2026-09-11 (`d4885f7a`), ~12 days later. On current main the same 100M workload runs
@@ -53,10 +53,10 @@ this whole program has held):
 - No dynamic thread malleability / live-knee optimization — the clamp is a static conservative cap.
 - No change to the non-deterministic (unseeded) categorical path; it stays on the pandas oracle.
 - No NON-STRING categorical categories in v1 (they decline to the oracle) — deferred to a later slice
-  gated on an exact pandas-oracle dtype-reconciliation algorithm (Codex P0-2).
+  gated on an exact pandas-oracle dtype-reconciliation algorithm (second reviewer P0-2).
 - No native categorical on the CHUNKED/OOC route in v1 (it declines to the oracle) — the eager
   per-chunk emit has no whole-column assembly point to resolve the oracle's data-dependent output type;
-  deferred to a later slice gated on a nullness-prepass/buffering policy (Codex round-4 P0-2).
+  deferred to a later slice gated on a nullness-prepass/buffering policy.
 
 ## Established methodology (survey-first)
 - Thread fan-out mirrors the engine's own proven pattern: the keyed-hash `derive_array` slices the
@@ -92,7 +92,7 @@ Track B seams:
   pool_size, native_threads=None) -> pa.Array` (uint64) L79-90; faker's null-safe gather exemplar in
   `_chunk_masking.py:sample_faker_array` L54-146.
 - Registration seams (survey reference — the AUTHORITATIVE build list is the 9-item executable checklist
-  in Design > "B registration", which Codex P0-1 expanded; this table is the seam inventory it draws on.
+  in Design > "B registration", which second reviewer P0-1 expanded; this table is the seam inventory it draws on.
   categorical currently ABSENT unless noted):
   1. `native/_requirements.py` `NATIVE_KERNEL_STRATEGIES` L124 + a new `categorical_config_rejection`
      (cf. `redact_config_rejection` L403-416).
@@ -109,15 +109,15 @@ Track B seams:
 
 ### Track A — bounded thread fan-out for redact/truncate + engine-side knee clamp
 
-**A design decision — clamp location + scope (Cam: engine-side).** Stop discarding `host_available` in
+**A design decision — clamp location + scope (the maintainer: engine-side).** Stop discarding `host_available` in
 `NativeThreadBudget::resolve`. New effective count = `min(requested_or_default, host_available,
 NATIVE_MASK_THREAD_KNEE)`. `NATIVE_MASK_THREAD_KNEE` is a NAMED constant (default 4, sourced from the
 2026-09-21 8-core sweep where t4=2.7x and t8 regresses), overridable by env for other host classes so
 the "4" is not magic. Because thread count never affects output bytes, the clamp is parity-neutral by
-construction (Codex confirmed: rows are independently derived, errors arbitrated by lowest row index —
+construction (second reviewer confirmed: rows are independently derived, errors arbitrated by lowest row index —
 `batch.rs:162,268`).
 
-**INTENTIONAL SHARED SCOPE (Codex P1-4).** `resolve` is the shared resolver for `derive_batch` (hash)
+**INTENTIONAL SHARED SCOPE (second reviewer P1-4).** `resolve` is the shared resolver for `derive_batch` (hash)
 AND `derive_index_batch` (faker/index) as well as the new scalar fan-out (`arrow_ffi.rs:213,335`), so
 this clamp deliberately applies to ALL native masking paths. This is CORRECT and beneficial, not
 collateral: the knee was measured on the hash path itself (t4=116.9s beats t8=126s), so clamping
@@ -132,12 +132,12 @@ hash/faker to the knee IMPROVES them too. It IS a behavior change to existing ha
   1/4/8 (grant changes speed, never bytes).
 - Rejected alternative: scoping the clamp to scalar-only (leaving hash/faker on the shared resolver
   unclamped) is LESS coherent — the regression is on the hash path — so we clamp the shared resolver and
-  own the hash/faker behavior change explicitly. Flagged to Cam as a (beneficial) change to hash/faker
+  own the hash/faker behavior change explicitly. Flagged to the maintainer as a (beneficial) change to hash/faker
   effective threads.
 
 **A design decision — parallelization approach (measure-first, per the scoping doc).** Primary: a
 Python thread-pool slice-and-concat, threaded through both seams as a `native_threads` arg
-(redact/truncate take none today). Shard-safety rules (Codex P1-5 — `redact_array` returns NULL-typed
+(redact/truncate take none today). Shard-safety rules (second reviewer P1-5 — `redact_array` returns NULL-typed
 output for empty/all-null fast-path slices; only the `native_redact` wrapper repins to `pa.string()`
 at `_kernels_scalar.py:70`, so a raw `redact_array`-per-shard + concat can type-drift or fail on an
 all-null shard):
@@ -153,14 +153,14 @@ all-null shard):
 - Parity tests MUST include MIXED null/non-null shard-boundary cases (an all-null shard adjacent to a
   populated shard; a shard boundary mid-run), not merely all-null whole arrays.
 
-**A0 (GATES Track A fan-out) — attribution spike, benchmarking the FULL wrapper cost (Codex P1-5).**
+**A0 (GATES Track A fan-out) — attribution spike, benchmarking the FULL wrapper cost (second reviewer P1-5).**
 Before building the fan-out, confirm the ~142s/~173s is actually spent where threading can help.
 Micro-bench in-process on a 100M `pa.string()` array, measuring the COMPLETE proposed wrapper cost, not
 just Arrow compute: slicing, the full UTF-8 validation the fast path already does
 (`_scalar.py:105,180`), the compute, executor scheduling, per-shard casts/repin, and concat. Isolate
 that against pure Array materialization/copy/allocation. If the operation is materialization-bound (or
 the wrapper overhead swamps the compute win), threading cannot help -> Track A fan-out re-scopes and is
-surfaced to Cam (the clamp PR-1a still ships regardless). Try a 2/4-way manual slice-and-concat locally
+surfaced to the maintainer (the clamp PR-1a still ships regardless). Try a 2/4-way manual slice-and-concat locally
 to see the achievable speedup shape before wiring seams. Mirrors task #11's D0 spike discipline.
 
 **A-fork (measurement-decided, NOT pre-built).** If the Python concat overhead eats the win (or the
@@ -197,13 +197,13 @@ stays small), reusing `derive_index_batch`:
   vectorized for throughput); gather `categories_arr[cat_idx]`. `searchsorted(side="right")` must be
   proven equivalent to the oracle's `bisect_right` on the integer CDF (it is, for a sorted CDF; a
   differential test pins it).
-- **Output typing — STRING categories + an oracle-typing spike (Codex P0-2, refined round 2).** v1
+- **Output typing — STRING categories + an oracle-typing spike (second reviewer P0-2, refined).** v1
   admits ONLY string categories; non-string categories decline to the oracle. But "emit `pa.string()`
   always" is STILL wrong: for all-null (and empty) output the oracle assigns an all-`None` object list
   into pandas, and `Table.from_pandas` infers Arrow `null`, not `string` — so the plan's own all-null/
   empty byte-identity tests (type is part of parity, `tests/native/test_kernels_scalar.py:51`) would
   fail against a forced `pa.string()`. Root-cause remediation:
-  - **Root cause (Codex round-4 P0-2): the oracle's output TYPE is data-dependent** and CANNOT be known
+  - **Root cause: the oracle's output TYPE is data-dependent** and CANNOT be known
     at bind/preflight time. The chunked/OOC lane emits each masked chunk EAGERLY
     (`_chunk_masking.py:231`) with no whole-column assembly point, so an all-null chunk is
     schema-indistinguishable from a populated one and an after-assembly assertion is too late to "decline
@@ -212,10 +212,10 @@ stays small), reusing `derive_index_batch`:
     OOC route DECLINES categorical to the oracle.** The full-frame coordinator assembles the WHOLE
     column (loops `_batches`, concatenates parts, `_shadow_coordinator.py:373-389`) BEFORE emitting, so
     it is the one route with a point where whole-column null-ness is known and the oracle-matching type
-    can be resolved (Codex round 5 confirmed this is the right resolution point). The eager chunked route
+    can be resolved (review confirmed this is the right resolution point). The eager chunked route
     has no such point in v1, so categorical stays on the oracle there — no throughput regression, just no
     native speedup for out-of-core categorical yet.
-  - **B0 is the AUTHORITY for the exact types — do NOT assume a mapping (Codex round-5 P0-2).** B0
+  - **B0 is the AUTHORITY for the exact types — do NOT assume a mapping.** B0
     measures the ORACLE's real END-TO-END final field type — through the actual unified-slice oracle
     output path, which reconstructs via pandas (`_unified_slice.py:310`), NOT raw `Table.from_pandas` in
     isolation — for {empty, all-null, one-null-mixed, populated} x {uniform, weighted} string categories.
@@ -224,14 +224,14 @@ stays small), reusing `derive_index_batch`:
     `_shadow_coordinator.py:190`), all-null -> `pa.null()`, otherwise `pa.string()` — but the plan
     asserts only "match B0 exactly," never a specific type.
   - **Full-frame type mechanism:** native categorical emits `pa.string()` PER BATCH (stable across
-    batches, so `run_operator` part-concat never type-drifts, `pa.concat_arrays` safe — Codex round 5
+    batches, so `run_operator` part-concat never type-drifts, `pa.concat_arrays` safe — review
     confirmed); THEN at final assembly the coordinator normalizes the assembled WHOLE column to B0's
     measured type for its null-shape, overriding the generic tokenizing default
     (`_shadow_coordinator.py:172,190`) for categorical (resolves the item-7 collision). Native and oracle
     do NOT literally share coordinator assembly (the oracle reconstructs via pandas at
     `_unified_slice.py:310`), so byte-identity (value AND field type) is asserted at the FINAL
     `ExecutionResult` boundary, after both sides' final conversions — not mid-coordinator.
-  - **Chunked decline needs an EXPLICIT route-specific veto (Codex round-5):** adding `categorical` to
+  - **Chunked decline needs an EXPLICIT route-specific veto:** adding `categorical` to
     `NATIVE_KERNEL_STRATEGIES` alone would admit it in `_static_route_decision` (`_dispatch.py:221`) and
     then hit the missing chunk handler. So the preflight explicitly VETOES categorical on the chunked
     route (routes to oracle) + a positive oracle-route test proves it declined cleanly.
@@ -244,7 +244,7 @@ stays small), reusing `derive_index_batch`:
   - Non-string category support is a later slice, gated on an exact pandas-oracle dtype-reconciliation
     algorithm + per-domain parity tests.
 
-**B config/determinism gate — enforced at admission AND runtime (Codex P0-3, refined round 2).**
+**B config/determinism gate — enforced at admission AND runtime (second reviewer P0-3, refined).**
 Admission-only rejection is insufficient: the native function is always-deterministic and a wiring
 regression could route an UNSEEDED plan into it, silently changing its contract instead of declining.
 The gate must be ONE rule usable at both boundaries, which see DIFFERENT inputs: `_plan.
@@ -270,7 +270,7 @@ OF THE RESOLVED CONFIG:
   full-frame diagnostics/quarantine wall — the deterministic path emits NO per-row error diagnostics,
   but only if the unseeded path provably cannot reach it.
 
-**B registration — the EXECUTABLE seam checklist (Codex P0-1: the survey's 5-seam list was incomplete;
+**B registration — the EXECUTABLE seam checklist (second reviewer P0-1: the survey's 5-seam list was incomplete;
 missing seams would let binding succeed while admission/runtime silently declines or receives no
 kernel).** Every item below is a build step with a proving test; the closing seam test asserts BOTH
 routes actually EXECUTED categorical (not declined to the oracle):
@@ -282,13 +282,13 @@ routes actually EXECUTED categorical (not declined to the oracle):
 3. `native/_dispatch.py` preflight (v1 = EXPLICIT ROUTE VETO): categorical is NOT admitted to the
    native CHUNKED route in v1 (the eager lane can't resolve the oracle's data-dependent output type).
    A route-specific VETO is required — mere absence from `NATIVE_KERNEL_STRATEGIES` is not enough
-   (Codex round 5: `_static_route_decision` at `_dispatch.py:221` would otherwise admit it and hit the
+   (`_static_route_decision` at `_dispatch.py:221` would otherwise admit it and hit the
    missing chunk handler). Veto categorical on the chunked route so it routes to the oracle; a positive
    oracle-route test proves the clean decline.
 4. `native/_chunk_masking.py`: NO chunked native categorical branch in v1 (declined at item 3). This is
    the DEFERRED chunked slice; do not add a gather branch here until a nullness-prepass/buffering policy
    resolves the type pre-output.
-5. `physical/_plan.py` `ExecutionBinding` contract (Codex round-2 P0-1): today it has NO
+5. `physical/_plan.py` `ExecutionBinding` contract: today it has NO
    deterministic-categorical field, so `_shadow_bindings.py` has nowhere to "carry" the flag. Add the
    explicit `categorical_deterministic: bool` (+ the resolved categories/weights/CDF + resolved output
    schema) to the `ExecutionBinding` dataclass FIRST; item 5 populates it, item 6 asserts it.
@@ -306,7 +306,7 @@ routes actually EXECUTED categorical (not declined to the oracle):
 8. `execution/_unified_slice_admission.py`: `ALLOWED_OPERATOR_IDS` (L78-80) + `_ADMITTED_RESIDENT_
    TYPES` (L90-97) — WITHOUT this, full-frame binding succeeds but unified-slice admission declines.
 9. `native/_capabilities.py`: **ALREADY correct** (row-local/static/zero-diagnostic, L214-226) —
-   VERIFY only, no edit (Codex confirmed).
+   VERIFY only, no edit (second reviewer confirmed).
 
 **Resident types:** start STRING-only (see output-schema decision below) — `_ADMITTED_RESIDENT_TYPES`
 gets categorical -> `frozenset({pa.string()})`; non-string sources/categories decline to the oracle.
@@ -331,45 +331,45 @@ absence-of-error.
    boundary hits.
 
 ## Build order (three sequential PRs under this plan; performance gate precedes the fan-out merge —
-Codex P1-6)
+Second reviewer P1-6)
 
 - **PR-1a = engine-side knee clamp (correctness-only, mergeable on its own).** Rust `resolve` clamp +
   env semantics + Python boundary + the requested-vs-effective grant tests for hash/faker/scalar + the
   cross-thread-count byte-parity regression. Merges on correctness (bounds runaway thread requests, a
-  standalone win even if fan-out never ships). -> dennis -> Codex FINAL -> CI -> merge.
+  standalone win even if fan-out never ships). -> reviewer -> second reviewer FINAL -> CI -> merge.
 - **PR-1b = redact/truncate fan-out (measure-first; the perf go/no-go is a PRE-MERGE gate).** A0
   attribution spike THEN a representative measurement (local shard shape + one GCP run: speedup + knee
   re-confirm) BEFORE merge, so the `>=2x @ 4 threads` decision precedes the merge, not follows it. On
   meeting the target: shard-wrapper fan-out across both seams + byte-parity incl. mixed null/non-null
-  shard boundaries -> dennis -> Codex FINAL -> CI -> merge. On MISSING the target: do NOT merge fan-out;
+  shard boundaries -> reviewer -> second reviewer FINAL -> CI -> merge. On MISSING the target: do NOT merge fan-out;
   take the A-fork or defer (PR-1a already banked the clamp).
 - **PR-2 = Track B native categorical (FULL-FRAME route only in v1).** B0 oracle-typing spike (gates
   the kernel) -> `ExecutionBinding` contract field + shared `is_deterministic_categorical` predicate +
   the seam checklist (full-frame native + chunked-decline enforcement) + kernel + determinism gate ->
   byte-parity (uniform + weighted, string-only, incl. all-null/empty final field TYPE) + KAT +
   full-frame-executes + chunked-declines + both-boundary determinism-decline + runtime-assertion tests
-  -> dennis -> Codex FINAL -> CI -> merge. No GCP needed.
+  -> reviewer -> second reviewer FINAL -> CI -> merge. No GCP needed.
 
-**A-fork spec (if PR-1b misses the target).** Owner: same build lane (Opus-planned, subagent-built).
+**A-fork spec (if PR-1b misses the target).** Owner: same build lane (senior-planned, subagent-built).
 Approach: Rust `redact`/`truncate` kernels mirroring `derive_array` (range tasks + `shared_native_pool`
 + `py.detach`). ABI impact: adds pyfunctions to the native crate -> an ABI bump + the compiled-kernel
 loader/KAT-drift guard must cover them (like `derive_index_batch`). Acceptance: Rust parity test + KAT
 vectors + the same byte-identity suite as PR-1b. Rollback: if the Rust fork also misses, ship the clamp
 (PR-1a) alone and defer scalar parallelism; decline is to the existing serial pyarrow path (no
-regression). Decision to take the fork is Cam-surfaced with the A0/GCP numbers, not automatic.
+regression). Decision to take the fork is the maintainer-surfaced with the A0/GCP numbers, not automatic.
 
 (Each PR is independently byte-parity-gated and small enough to review cleanly.)
 
 ## VERIFY (acceptance summary)
 Both tracks: byte-identity is the merge gate (parallel==serial==oracle for A; native==oracle for B),
-proven at both native seams, on the pinned CI env (Codex sandbox pyarrow differs — authoritative =
+proven at both native seams, on the pinned CI env (second reviewer sandbox pyarrow differs — authoritative =
 pinned CI, per the standing note). Track A additionally: the clamp unit tests + one GCP speedup/knee
 run. Full regression-gate CI (both was-substrate legs now pandas-only after Phase 6) + mypy + the
 seam sentries must stay green.
 
 ## Risks + rollback
 - **A0 says materialization-bound:** threading cannot help -> re-scope Track A (Rust kernel may still
-  help by fusing; else defer). Surfaced to Cam, not silently dropped.
+  help by fusing; else defer). Surfaced to the maintainer, not silently dropped.
 - **Concat/thread overhead > win at 4 threads:** take the A-fork (Rust kernels) OR ship the clamp alone
   (still a correctness win: bounds runaway thread requests) and defer redact/truncate parallelism.
 - **Categorical resident-type over-admission:** start narrow, let unfitting types decline to the
@@ -380,6 +380,6 @@ seam sentries must stay green.
   entry must be removed.
 
 ## Gates
-FRAME (survey done) -> PLAN (this) -> Codex plan-gate -> [PR-1 Track A: build -> dennis -> Codex FINAL
--> CI -> merge -> GCP VERIFY] -> [PR-2 Track B: build -> dennis -> Codex FINAL -> CI -> merge] ->
+FRAME (survey done) -> PLAN (this) -> plan review -> [PR-1 Track A: build -> reviewer -> second reviewer FINAL
+-> CI -> merge -> GCP VERIFY] -> [PR-2 Track B: build -> reviewer -> second reviewer FINAL -> CI -> merge] ->
 DOCUMENT (roadmap Stage C item 11 + shipped-log) -> re-profile picks the next operator.

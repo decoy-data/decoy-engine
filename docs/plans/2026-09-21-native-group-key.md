@@ -1,8 +1,8 @@
 # PLAN — native `group_key` operator
 
 Status: plan
-Author: Opus (top-tier, per the guides/plans standing rule). Codex cross-reviews as plan-gate.
-Roadmap: native operator breadth (S-port slate #2). Cam-approved 2026-09-21 ("push ahead" after the FRAME
+Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
+Roadmap: native operator breadth (S-port slate #2). maintainer-approved 2026-09-21 ("push ahead" after the FRAME
 survey showed group_key needs a new kernel path -- it is an M, not the S the measurement implied). Base:
 engine main `6420ccfa` (post bucket_perturb #173). FRAME survey: agent af09ce384 (2026-09-21).
 
@@ -40,7 +40,7 @@ result = `prefix + hex_key` (`group_key.py:168-174`). Key facts:
 ### The two-part kernel (Python stringify + new canonicalize-free Rust derive)
 The `str(value)` and the derivation split cleanly so the new Rust surface is minimal:
 1. **Python stringifies the sibling column via pandas `Series.astype(str)` -- the ONE proven formatter
-   (Codex P1-1).** The oracle does `str(raw_val)` per row (`group_key.py:170`). `pc.cast` is DEMONSTRABLY
+   (second reviewer P1-1).** The oracle does `str(raw_val)` per row (`group_key.py:170`). `pc.cast` is DEMONSTRABLY
    WRONG (`"1"` vs the oracle's pandas `"1.0"` for nullable int, `"true"` vs `"True"` for bool, preserves
    nulls instead of `"None"`, tz `-0500` vs `-05:00`); a local experiment showed pandas
    `Series.astype(str)` on the effective sibling values MATCHES the oracle for string, nullable int, bool,
@@ -49,23 +49,23 @@ The `str(value)` and the derivation split cleanly so the new Rust surface is min
    `"None"`. The B0 spike PINS this formatter's corpus (per admitted type), the pandas/Arrow VERSIONS,
    null/NaT behavior, timestamp unit + timezone coverage, and NON-NFC string preservation, tested at the
    actual execution boundary; a type is NOT admitted until `astype(str)` is proven byte-exact for it.
-2. **New Rust path: a DISTINCT canonicalize-FREE hex kernel (NOT a flag on derive_batch) (Codex P0-2).**
+2. **New Rust path: a DISTINCT canonicalize-FREE hex kernel (NOT a flag on derive_batch) (second reviewer P0-2).**
    Add a SEPARATE entry point `derive_hex_raw_batch` (its own pyfunction/protocol + loader), leaving the
    canonicalizing `derive_batch` contract SEMANTICALLY UNCHANGED. It reuses the shared pool / `py.detach`
    / thread-clamp but SKIPS `canonicalize_row` -- raw utf8 bytes straight to `derive`:
    `derive(mask_key, namespace, value.utf8_bytes)` then hex-encode then truncate. Byte-parity target:
    `derive(seed, ns, s.encode()).hex()[:HEX_CHARS]`.
-   - **Truncation unit is unambiguous (Codex P1-3): `hex_chars` (= `length`), converted to bytes in ONE
+   - **Truncation unit is unambiguous (second reviewer P1-3): `hex_chars` (= `length`), converted to bytes in ONE
      place** (`output_bytes = hex_chars // 2`, `length` even). The ABI contract names `hex_chars` so no
      implementation can double it.
-   - **Full companion integration (Codex P0-2):** `native_companion_status()` / the loader must
+   - **Full companion integration (second reviewer P0-2):** `native_companion_status()` / the loader must
      capability-DETECT the raw symbol and run its OWN type-and-byte KAT at loader init AND in the status
      probe (today they validate only `derive_batch`/`derive_index_batch`). A MISSING or KAT-mismatched raw
      symbol is a clean ORACLE DECLINE (never a hard failure). ABI bump.
 3. **Python prepends `prefix`** to the hex column (vectorized `pc.binary_join`/string concat).
 
 ### v1 SCOPE (decline outside the proven envelope)
-- **DECLINE the order-dependent case (Codex P0-1).** The oracle reads `df[group_by]` at group_key's
+- **DECLINE the order-dependent case (second reviewer P0-1).** The oracle reads `df[group_by]` at group_key's
   execution point, and the pandas adapter mutates the frame in ordered-node sequence -- so if an EARLIER
   node masked `group_by`, the oracle keys on the ALREADY-MASKED value, not the source
   (`test_group_key_chunked.py:1406`). v1 does NOT model that dependency: admission DECLINES to the oracle
@@ -80,10 +80,10 @@ The `str(value)` and the derivation split cleanly so the new Rust surface is min
   `{string, int64, bool}` (`_unified_slice_admission._ADMITTED_RESIDENT_TYPES`) -- so a large_string/int32/
   uint64/date/timestamp sibling could never activate end-to-end anyway; admitting it would over-advertise.
   `group_key_sibling_type_admitted` is therefore the exact `{string, int64, bool}` set. Dictionary is
-  excluded (Codex P1-2: the exact-type resident map can't express the recursive predicate). Extending
+  excluded (second reviewer P1-2: the exact-type resident map can't express the recursive predicate). Extending
   passthrough's resident set + end-to-end coverage for the wider set is a later slice. The type check runs
   against the SIBLING resident type, not the target schema.
-- **Resident-plumbing (Codex P1-2):** `resident_contract_admission()` today looks up `source.schema.field(
+- **Resident-plumbing (second reviewer P1-2):** `resident_contract_admission()` today looks up `source.schema.field(
   TARGET)` and requires an input-schema field of the target name -- a binding whose input is `group_by`
   would FAIL/raise, not decline. Add an EXPLICIT sibling-input field to the binding and special-case its
   safe-predicate + residency validation BEFORE the target-name schema lookup, so a missing/unsafe sibling
@@ -101,7 +101,7 @@ evidence says float64 via the hash precedent, but MEASURE + assert at the Execut
 assume).
 
 ### The seam checklist (+ the raw-kernel loader seam and the SIBLING-COLUMN plumbing -- the new parts)
-0. **Raw-kernel loader + companion-status (Codex P0-2, NEW):** the Rust `derive_hex_raw_batch` pyfunction;
+0. **Raw-kernel loader + companion-status (second reviewer P0-2, NEW):** the Rust `derive_hex_raw_batch` pyfunction;
    a Python protocol/wrapper + loader for it; and its integration into `native_companion_status()` +
    loader-init so the raw symbol is capability-detected and its own type-and-byte KAT runs at both points.
    A missing / KAT-mismatched raw symbol -> group_key cleanly DECLINES to the oracle. `derive_batch`
@@ -146,7 +146,7 @@ assume).
 4. **KAT** for the new raw-hex kernel + the group_key operator.
 5. **Admission declines (positive):** float/decimal sibling declines; a DICTIONARY-typed sibling declines
    (v1); a missing/non-resident group_by declines; **group_by masked by an EARLIER node declines
-   (order-dependence), while an unmasked group_by EXECUTES native** (Codex P0-1 -- parity tested both
+   (order-dependence), while an unmasked group_by EXECUTES native** (second reviewer P0-1 -- parity tested both
    ways); chunked declines; full-frame with a safe-typed, unmasked, resident sibling EXECUTES native.
    Also assert an ALL-NULL sibling column yields NON-NULL string keys (`str(None)="None"`), NOT a null
    column.
@@ -160,7 +160,7 @@ B0 stringify + empty-type spikes -> the canonicalize-free Rust kernel path + KAT
 (safe-type + residency + full-frame gates) -> `native_group_key` kernel (stringify + raw-derive + prefix)
 -> the sibling-column plumbing (binding input_schema, coordinator loop, run_operator signature) -> the
 9-seam registration -> byte-parity + canonicalization-free + stringify + KAT + decline + empty + companion-
-absent tests -> dennis -> Codex FINAL -> CI (companion present + absent) -> merge -> DOCUMENT. Rebuilds the
+absent tests -> reviewer -> second reviewer FINAL -> CI (companion present + absent) -> merge -> DOCUMENT. Rebuilds the
 native crate (new Rust path) -- unlike bucket_perturb/categorical.
 
 ## Risks + rollback
@@ -175,5 +175,5 @@ native crate (new Rust path) -- unlike bucket_perturb/categorical.
   declines to the pandas oracle (fail-closed). New Rust path is additive (existing derive_batch unchanged).
 
 ## Gates
-FRAME (survey done) -> PLAN (this) -> Codex plan-gate -> build -> dennis -> Codex FINAL -> CI -> merge ->
+FRAME (survey done) -> PLAN (this) -> plan review -> build -> reviewer -> second reviewer FINAL -> CI -> merge ->
 DOCUMENT. Then faker-full-frame (the S-slate's remaining true-S cheap win).

@@ -2,16 +2,16 @@
 
 Status: built
 Shipped: CHANGELOG.md:1854 (Removed: Polars masking adapter, 2026-09-21)
-**Cam decided RETIRE the V2 baseline benchmark harness** (2026-09-20). Rationale (Cam's framing): the
+**The maintainer decided RETIRE the V2 baseline benchmark harness** (2026-09-20). Rationale (the maintainer's framing): the
 V2 harness's "correctness" is cross-substrate parity (pandas==polars); once the polars masking adapter
 is deleted there is no second substrate to compare against, so the check is moot, and the shipped
 (pandas/native) path's correctness is already covered by the golden-gate test-flight + property/
 mutation + acceptance suites. So D7b = RETIRE (delete the harness + its CI + fixtures + report),
 preserving the historical baseline JSON + report as a dated `record` for evidence. This resolves the
-V2-harness entanglement behind the two prior Codex NO-GOs. Ready to re-gate + build. Roadmap: Stage C
-item 13 (later than Stage A/B in the master order — sequence with Cam). Author: Opus. Cam-decided
+V2-harness entanglement behind the two prior second reviewer rejections. Ready to re-review + build. Roadmap: Stage C
+item 13 (later than Stage A/B in the master order — sequence with the maintainer). Author: senior. the maintainer-decided
 2026-09-18: keep Polars for subsetting, delete the dormant Polars masking adapter. Pre-GA hard-delete
-is in force (`release.py` pre-ga; engine CLAUDE.md "Pre-GA = hard delete"). `substrate` /
+is in force (`release.py` pre-ga; engine the repo guide "Pre-GA = hard delete"). `substrate` /
 `DECOY_SUBSTRATE` / `VALID_SUBSTRATES` is NOT a frozen surface (not in `docs/compatibility-
 contract.md`), so no §9 checklist is required.
 
@@ -135,7 +135,7 @@ entry in the SAME change. Re-check any other allowlisted file this touches.
 - Re-folding `_chunked_adapter_gate` back into `_chunked_fk.py` (keep the diff bounded).
 - `subset/` (unrelated; keep).
 
-## Rev2 remediations (Codex plan-gate round 1)
+## Rev2 remediations
 
 - **D2b — additional UNGUARDED hard imports [BLOCKER].** Beyond the 3 named, these also import the
   adapter at module/script load and MUST be handled or pytest collection / the script breaks:
@@ -147,7 +147,7 @@ entry in the SAME change. Re-check any other allowlisted file this touches.
     drop the polars parametrization / rewrite pandas-only, preserving any pandas assertion.
   Do a fresh repo-wide sweep for `from decoy_engine.execution.polars` and `PolarsExecutionAdapter`
   and `polars_native` before building, and treat every hit as delete/edit-or-break.
-- **D7b — benchmark tool [HIGH]. DECIDED: RETIRE (Cam 2026-09-20).** `scripts/run_engine_v2_baseline.py`
+- **D7b — benchmark tool [HIGH]. DECIDED: RETIRE (decided 2026-09-20).** `scripts/run_engine_v2_baseline.py`
   + `scripts/compare_baselines.py` are a two-substrate parity/performance harness whose correctness
   dimension IS pandas==polars parity — moot once polars masking is gone. RETIRE: delete both scripts,
   the `.github/workflows/benchmark.yml` V2/polars job, the two perf tests, the committed baseline JSON
@@ -179,9 +179,9 @@ entry in the SAME change. Re-check any other allowlisted file this touches.
   `_run_both` in `test_code_set_cross_substrate_evidence.py` to pandas-only keeping hole-#1 evidence;
   pandas masking output is unchanged (golden/test-flight is the proof); keep `polars>=1.0,<2.0`.
 
-## Rev3 remediations (Codex plan-gate round 3, 2026-09-20)
+## Rev3 remediations (plan review, 2026-09-20)
 
-The RETIRE decision cleared the product blocker; round 3 surfaced that the adapter is woven wider
+The RETIRE decision cleared the product blocker; review surfaced that the adapter is woven wider
 than rev2 enumerated. FULL consumer map (from a repo-wide sweep of `from decoy_engine.execution.polars`
 / `PolarsExecutionAdapter` / `polars_native` / `POLARS_SCALAR_HANDLERS` / `translate_polars_rejection`):
 
@@ -225,14 +225,14 @@ than rev2 enumerated. FULL consumer map (from a repo-wide sweep of `from decoy_e
   `docs/v2/perf/engine-v2-baseline-report.md` to `docs/product/release-1-validation-runs/2026-05-28-engine-v2-baseline/`
   (Status: record), and update every link (fk_memory_probe.py, ci-regression-gate.md, any plan doc).
 
-- **Scope reality (for Cam):** this is a ~30+-file sprawling cleanup (22 test files + src data refs +
-  guards + V2 harness retire + capability-matrix regen + platform-doc PR), and Codex found more
+- **Scope reality (for the maintainer):** this is a ~30+-file sprawling cleanup (22 test files + src data refs +
+  guards + V2 harness retire + capability-matrix regen + platform-doc PR), and second reviewer found more
   consumers on each of 3 rounds. Bounded + mechanical, but LARGE. Recommend executing it as a fresh
   focused pass (own branch `feat/polars-masking-removal`, already started) rather than tail-of-marathon.
 
-## Rev3 remediations (Codex plan-gate round 4, 2026-09-20) + APPROACH REFRAME
+## Rev3 remediations (plan review, 2026-09-20) + APPROACH REFRAME
 
-Round 4 found STILL more consumers (4th round running, each finds new references) — the guard
+Review found STILL more consumers (each pass finds new references) — the guard
 coverage (D6b) is now confirmed complete, but the reference map is not closeable by upfront
 enumeration. Newly found:
 - **BLOCKER:** `tests/unit/execution/test_when_gate_mutation_kills.py:27` imports the deleted
@@ -246,27 +246,27 @@ enumeration. Newly found:
 - Mutation ledgers `execution_when_gate.md:5`, `execution_chunked.md:94`, `execution_planner.md:5`
   need an explicit archive/update decision (mark the polars-adapter mutants historical).
 
-**APPROACH REFRAME (why to stop upfront-gating and build iteratively):** four adversarial plan-gate
+**APPROACH REFRAME (why to stop upfront-gating and build iteratively):** four adversarial plan review
 rounds each surfaced more scattered references (docstrings, ledgers, doc pages, sentry lists, test
 imports across the whole suite). The polars masking adapter is broad-but-shallow: not architecturally
 risky, just referenced in many places. A perfect upfront map is a treadmill. The correct completeness
-gate is the BUILD's iterative loop, not another plan-gate round:
+gate is the BUILD's iterative loop, not another plan review pass:
   1. `rm -r execution/polars/` + fix the 3 unguarded src imports (D2) so the package imports.
   2. Repeatedly: run the full suite (chunked, since local OOMs) + the removal sweep + all sentries;
      fix every import error / stale reference / allowlist / doc they surface; repeat until the
      zero-live-hit sweep is clean AND suite+sentries+ruff+mypy are green.
-  3. Then dennis + Codex FINAL review the actual diff (where a scattered-reference miss shows up as
+  3. Then two-reviewer FINAL review the actual diff (where a scattered-reference miss shows up as
      a real failure, not a plan-review guess) + full CI (both substrates).
 The plan's DELETE/EDIT/KEEP map (D1-D7) + this rev3 consumer list are the STARTING point; the sweep
 closes the tail. This is the method that worked for Task 4.7 (sweep + import-probe + suite caught the
 consumers the plan review could not fully pre-enumerate).
 
-**RECOMMENDATION (Cam):** this is a ~35-file sprawling cleanup best executed as a dedicated fresh pass
+**RECOMMENDATION (the maintainer):** this is a ~35-file sprawling cleanup best executed as a dedicated fresh pass
 using the iterative method above, NOT at the tail of a long multi-merge session. The plan + full known
 map are ready on branch `feat/polars-masking-removal`.
 
 ## Gates
-FRAME (done) → PLAN rev3 (this) → build via the ITERATIVE sweep-driven loop above (Opus; the full
+FRAME (done) → PLAN rev3 (this) → build via the ITERATIVE sweep-driven loop above (senior; the full
 suite + removal sweep + sentries are the completeness gate, not further plan-gating) → SELF-CHECK →
-VERIFY → dennis → Codex FINAL → CI (both substrates) → merge (Cam-authorized as the next unit; Slack
+VERIFY → reviewer → second reviewer FINAL → CI (both substrates) → merge (the maintainer-authorized as the next unit; Slack
 milestone). Platform-doc update is a separate off-main worktree PR.

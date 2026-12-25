@@ -2,29 +2,29 @@
 
 Status: built
 Shipped: src/decoy_engine/execution/out_of_core/_key_width.py:1-20 (slim sorter row, SlimRowWidthTracker)
-3 P1 + P2/P3 plan-precision findings incorporated, "suitable for GO once
-incorporated"). Author: Opus, 2026-09-04.
+3 P1 + P2/P3 plan-precision findings incorporated, "suitable for approval once
+incorporated"). Author: senior, 2026-09-04.
 Held target branch `feat/native-phase3`; merges with the Phase-4 bundle.
 Supersedes the incomplete masked-width admission guard (commit 969ddbe4).
 
 ## 0. Why this exists
 
-Codex-final round 3 found a real works-on-batch / fails-on-reorder P0: the
+the final second review found a real works-on-batch / fails-on-reorder P0: the
 reorder route's `BoundedExternalSorter` rejects any single row wider than its
 per-merge-head cap `run_bytes_cap // (2 * merge_fan_in)`
 (`out_of_core_sort_row_too_wide`, `_external_sort.py`), while `_batch_join` has no
 per-row width limit. A first fix (969ddbe4) gated route admission on the parent
-MASKED key width; dennis proved it wrong — the sorter rejects on the RAW
+MASKED key width; reviewer proved it wrong — the sorter rejects on the RAW
 joined-row width, which is dominated by the raw child columns
 (`__decoy_fk_join_key`, `__decoy_src_{idx}`) that ride through at source width
 REGARDLESS of masking strategy, plus wide orphans and dictionary-encoded keys.
 Four distinct width vectors, one root cause: the sorter carries raw child data it
 does not need.
 
-Design consultation (Codex, 2026-09-04, best-practice survey — WiscSort
+Design consultation (second reviewer, 2026-09-04, best-practice survey — WiscSort
 key-pointer sort, DuckDB separate string-heap sort, Postgres TOAST out-of-line
 storage) recommended the structural fix below over admission-gating each vector.
-Cam chose to build it (2026-09-04).
+The maintainer chose to build it (2026-09-04).
 
 ## 1. The insight
 
@@ -58,7 +58,7 @@ masked parent from the join row), `_replace_fk_columns` overwrites.
 `SpillChildKeys` already holds `(__decoy_row_nr, __decoy_fk_join_key,
 __decoy_src_{idx})` per row (the phase-1 stage), finalized before phase 2.
 
-## 3. Design (Codex's slim-sort, Option D)
+## 3. Design (the second reviewer's slim-sort, Option D)
 
 ### 3.1 Slim sorter projection
 `run_ordered_join`'s join output (what enters the sorter) becomes ONLY:
@@ -68,7 +68,7 @@ __decoy_src_{idx})` per row (the phase-1 stage), finalized before phase 2.
 `__decoy_fk_join_key` in the JOIN `ON` (it is the join predicate) but not in the
 SELECT projection that reaches the sorter.
 
-EXPLAIN parity (plan-gate P1-2): `explain_join()` and `_iter_unordered_join_rows()`
+EXPLAIN parity (plan review P1-2): `explain_join()` and `_iter_unordered_join_rows()`
 intentionally share ONE `_unordered_join_query()` — an exact-plan safety contract
 (EXPLAIN must describe the query actually drained; a test enforces it). So the
 SLIM query becomes that single shared query: BOTH `explain_join()` and the real
@@ -84,7 +84,7 @@ Phase 3 aligns two source-ordered slices per payload batch, both keyed by
 - the raw child slice from the phase-1 `SpillChildKeys` spill (row_nr +
   fk_join_key + src_{idx}), re-read for phase 3.
 
-BOUNDED residency (plan-gate P1-3): the raw child reads MUST be lockstep with the
+BOUNDED residency (plan review P1-3): the raw child reads MUST be lockstep with the
 phase-1 child/payload batch boundaries — NOT a `JoinRowCursor`-style retaining
 cursor (which pins its current Arrow batch after consumption and would leave one
 unbounded raw child batch resident per edge across phase 3, breaking the RSS
@@ -127,7 +127,7 @@ overhead (variable-width offsets, validity bitmaps) PLUS fixed-column widths PLU
 the row_nr/token overhead. An empty or all-null relation still contributes the
 schema-derived fixed + offset/validity overhead (not 0). Composite components are
 summed WITHIN an edge (they share one sorter row). Rules (fixing the current
-`_key_width.py` gaps dennis/Codex flagged):
+`_key_width.py` gaps two-reviewer flagged):
 - unknown / extension / unsupported-dictionary representations → treat as
   UNBOUNDED and fall back; NEVER map to 0.
 - resolve dictionary types to their value type before classifying.
@@ -160,7 +160,7 @@ reorder multi-MB MASKED outputs — deferred, §7); `_batch_join`; the sorter's
 per-head cap (unchanged — it stays the reorder memory contract); single-read
 invariant (preserved).
 
-BUILDABILITY / module-size (plan-gate P2-4): `_stream_join.py` is at its 720-LOC
+BUILDABILITY / module-size (plan review P2-4): `_stream_join.py` is at its 720-LOC
 allowlist ceiling (719) and `_relation.py` at the 600 cap (599) — neither can
 absorb net growth. Allocate the phase-3 raw-read/lockstep cursor + ownership
 logic to `_stream_join_cursors.py` (cycle-safe: it already imports only Arrow /
@@ -178,7 +178,7 @@ envelope for the sorter path. Raw child values NO LONGER affect persisted sort-r
 or merge-head size (they never enter the sorter). Raw values DO still transit
 transient Arrow/DuckDB residency in phase 1 (staging), phase 2 (DuckDB reads the
 full `SpillChildKeys` IPC schema to evaluate the join even though the SELECT is
-slim — plan-gate P2-1), and phase 3 (the one-at-a-time raw child batch, §3.2) —
+slim — plan review P2-1), and phase 3 (the one-at-a-time raw child batch, §3.2) —
 all O(batch), unavoidable, and matching `_batch_join`'s own O(batch) transit;
 covered by end-to-end RSS tests, not the sorter envelope. Truly-wide MASKED
 payloads fall back before the source is consumed. Do
@@ -186,16 +186,16 @@ NOT claim `max(1.35× ceiling, widest row)` — the honest whole-route form is t
 ordinary envelope + the largest simultaneously-resident Arrow batch +
 implementation copies of the widest materialized value.
 
-## 6. Acceptance tests (Codex's matrix; pin before build)
+## 6. Acceptance tests (the second reviewer's matrix; pin before build)
 
 - Matched 6 MiB raw string FK under `hash`: reorder SELECTED, output ==
   `_batch_join` exactly (the exact case 969ddbe4 failed to close).
 - 6 MiB ORPHAN under PRESERVE and WARN: reorder selected, raw value retained,
   warning content+order identical to `_batch_join`.
 - Same orphan under REMAP and FAIL (the real orphan policies are PRESERVE, REMAP,
-  WARN, FAIL — there is no DROP; plan-gate P3-1), fail-closed per the §6.1
+  WARN, FAIL — there is no DROP; plan review P3-1), fail-closed per the §6.1
   exception carve-out where applicable.
-- Compact match-token semantics (plan-gate P2-2): ONE case with BOTH a matched
+- Compact match-token semantics (plan review P2-2): ONE case with BOTH a matched
   row whose masked parent value is NULL AND an orphan row — assert both routes
   agree (the token distinguishes them by nullness, not by the masked value).
 - Dictionary-encoded raw string AND binary keys, matched and orphaned; plus an
@@ -234,7 +234,7 @@ R2 — reorder-driver internals change (phase-2 projection + phase-3 resolution)
 guarded by the byte-parity + RSS matrix above. The single-read and byte-parity
 contracts are preserved by construction (raw data moves from the sort to the
 already-existing out-of-line child spill, re-aligned by the same row_nr).
-Held on `feat/native-phase3`; merges only with explicit Cam go. FUTURE (deferred,
+Held on `feat/native-phase3`; merges only with explicit maintainer go. FUTURE (deferred,
 not this slice): a general oversized-row side lane (normal rows use the sorter;
 oversized masked rows become one-row IPC batches + fixed-size `(row_nr, batch_id)`
 descriptors, merged at the end) — build ONLY if real workloads need to reorder

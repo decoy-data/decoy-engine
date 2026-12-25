@@ -1,8 +1,8 @@
 # Phase 5: Native operator expansion (land categorical + native date_shift; defer code_set/bucketize; land NER)
 
-Status: plan, PARTIAL (updated 2026-09-26). C0 (categorical + bucket_perturb stack) and N1 (NER batch helper) are already on main (engine #171/#173, #127). S1 date_shift-native BUILT on `feat/native-date-shift` (local, unmerged); the two parked wiring items are resolved there (see below). Owed before merge: dennis + Codex FINAL gate. code_set deferred to oracle; bucketize and redact/truncate parallelization stay measure-first.
+Status: plan, PARTIAL (updated 2026-09-26). C0 (categorical + bucket_perturb stack) and N1 (NER batch helper) are already on main (engine #171/#173, #127). S1 date_shift-native BUILT on `feat/native-date-shift` (local, unmerged); the two parked wiring items are resolved there (see below). Owed before merge: two-reviewer FINAL gate. code_set deferred to oracle; bucketize and redact/truncate parallelization stay measure-first.
 Risk: R2 (adds native execution paths on the security-relevant routing table, reuses the compiled keyed-derivation kernel, relaxes the unified-slice diagnostic-obligation gate, and asserts a byte-parity contract against the pinned pandas oracle). No author self-certification; independent plan review before build, adversarial review + exact-artifact gate before any merge.
-Author: Opus, 2026-09-24.
+Author: senior, 2026-09-24.
 
 Supersedes the research proposal `docs/plans/2026-09-01-phase5-hard-tail-research.md` (Status: proposal) for the redact/truncate + date_shift/bucketize/code_set/categorical slice of ROADMAP Stage B item 6. That proposal's hard-tail set (formula, derived, nested, shuffle, grouped_series, geo_generalize, arbitrary providers) stays deferred exactly as it recommends; this plan is the build-ready design for the tractable operators only.
 
@@ -10,9 +10,9 @@ Supersedes the research proposal `docs/plans/2026-09-01-phase5-hard-tail-researc
 
 `categorical` (land the built branch) + `date_shift` (explicit-format, string source, no `group_by`) + the NER batch helper (independent slice). `code_set` is DEFERRED to the oracle (its selection is not byte-equivalent to `derive_index_batch`; see the Approach subsection). `bucketize` is measure-first-defer. redact/truncate parallelization is re-baseline-first.
 
-## Parked build-time items (Codex round-4), resolved 2026-09-26 on `feat/native-date-shift`
+## Parked build-time items, resolved 2026-09-26 on `feat/native-date-shift`
 
-The date_shift-native design below is confirmed coherent; two small wiring items were parked for build time (to resolve under the build's own dennis+Codex gate).
+The date_shift-native design below is confirmed coherent; two small wiring items were parked for build time (to resolve under the build's own two-reviewer gate).
 
 1. `RowErrorRecord` requires a `table` field (`_row_errors.py:47`) which the proposed operator constructor omits — return a batch-local `RowError` from `run_operator` and have the coordinator add the table + offset (or pass the table into the operator); AND the failure-parity test must assert the NATIVE `ShadowRunResult.row_errors` index BEFORE the oracle reroute (after reroute the oracle recomputes the index, so the current test cannot prove native rebasing) — keep the dropped-record regression guard.
 2. The index-kernel wiring: changing the coordinator condition from `pool_binding` to `uses_index_kernel` would also run POOL RESOLUTION for a no-pool date_shift binding (`_shadow_coordinator.py:354`) — kernel-load and pool-resolution need SEPARATE conditions. AND the companion-absent oracle fallback needs an INDEX-COMPANION ADMISSION check: a load failure currently becomes `ShadowDifference` -> `UnifiedSliceInvariantError` which is RE-RAISED, not rerouted (`_unified_slice_admission.py:408`, `_unified_slice.py:243`) — add the admission check + an absent-companion test.
@@ -55,7 +55,7 @@ ROADMAP Stage B item 6 ("Phase 5 native operator expansion") asks to parallelize
 
 1. `categorical` is natively ported and merged to main (#171, from `feat/phase5-categorical`; `src/decoy_engine/execution/native/_categorical_ext.py`): deterministic mode, string categories, full-frame route only, reusing the compiled `derive_index_batch` kernel with NO new Rust. `bucket_perturb` (a distinct date-snap strategy, NOT numeric `bucketize`) is likewise merged (#173, `_bucket_perturb_ext.py`). Both are chunked-route-vetoed (`CHUNKED_ROUTE_VETOED_STRATEGIES`) and both extend the allowlist `NATIVE_KERNEL_STRATEGIES` in `src/decoy_engine/execution/native/_requirements.py`.
 2. The standalone redact/truncate parallel fan-out was explicitly VOIDED on that same stack (commit `7b8907a4 docs(plan): void Track A fan-out (stale-baseline premise)`); only a thread-budget clamp landed (`decoy-engine-native/src/threads.rs`, `DEFAULT_NATIVE_MASK_THREAD_KNEE=4`). So "parallelize redact/truncate" is a measure-first question, not a settled build.
-3. The NER batch helper `iter_ner_spans_batch` (`src/decoy_engine/storm/ner.py`) is built, wired into all four callsites, double-gated, and merged to main (#127; `docs/plans/2026-09-08-p5-ner-batch-helper.md`). It is a pure throughput refactor with no route/model/allowlist change.
+3. The NER batch helper `iter_ner_spans_batch` (`src/decoy_engine/storm/ner.py`) is built, wired into all four callsites, two-reviewer gated, and merged to main (#127; `docs/plans/2026-09-08-p5-ner-batch-helper.md`). It is a pure throughput refactor with no route/model/allowlist change.
 
 Two constraints the gate surfaced, both verified in code, bound the design:
 
@@ -72,7 +72,7 @@ Genuinely unbuilt on any branch: native `date_shift`, native `bucketize`, native
 - `bucketize`: a measured decision is recorded. The oracle handler is already numpy-vectorized (no per-row Python loop), so a native port's value is low; build a thin Arrow-compute operator only if a re-baseline shows measurable benefit on the target host, otherwise leave it on the oracle with the finding documented.
 - Redact/truncate parallelization: a re-baseline on current main decides. Build the GIL-released slice fan-out over the existing pyarrow-vectorized kernels only if the measured serial cost justifies it; otherwise record the voided-premise finding and keep them serial.
 - The held NER helper (`feat/phase5-hard-tail`) is landed as a dependency-free perf slice; a native non-FK text handler is an explicitly separate follow-on. (Done: merged in #127.)
-- Every activated operator declares its admission gate (config + resident type), its route, and passes byte-parity, determinism/FK-joinability, quarantine parity (date_shift), and mutation gates on the routing/dispatch before activation. Activation stays a per-operator Cam call on measured evidence.
+- Every activated operator declares its admission gate (config + resident type), its route, and passes byte-parity, determinism/FK-joinability, quarantine parity (date_shift), and mutation gates on the routing/dispatch before activation. Activation stays a per-operator the maintainer call on measured evidence.
 
 ### Boundaries
 
@@ -84,7 +84,7 @@ Genuinely unbuilt on any branch: native `date_shift`, native `bucketize`, native
 
 ### Applicable rulebooks
 
-`feature-dev`, `architecture` (new backend + a scoped relaxation of the unified-slice diagnostic gate), `api-and-compatibility` (routing table + admission), `testing`, `verification`, `security` (the operators are re-identification-relevant; the keyed reduction and the redacted-error contract must be preserved). Engine `CLAUDE.md` established-methodology rule: cite the reused pattern in each new module's docstring (HKDF-SHA256→HMAC keyed derivation via the shared `derive_index_batch` family; pandas as the parse/format authority, mirroring `_bucket_perturb_ext.py`).
+`feature-dev`, `architecture` (new backend + a scoped relaxation of the unified-slice diagnostic gate), `api-and-compatibility` (routing table + admission), `testing`, `verification`, `security` (the operators are re-identification-relevant; the keyed reduction and the redacted-error contract must be preserved). Engine the repo guide established-methodology rule: cite the reused pattern in each new module's docstring (HKDF-SHA256→HMAC keyed derivation via the shared `derive_index_batch` family; pandas as the parse/format authority, mirroring `_bucket_perturb_ext.py`).
 
 ### Risk rationale
 
@@ -110,7 +110,7 @@ Admission is narrowed to exactly this obligation: relax `_unified_slice_admissio
 
 Prepass resolution (resolves P1-3): v1 admits `date_shift` ONLY with an explicit `date_format`, so `_required_prepasses` never adds `format_detect` and `_shadow_bindings`' prepass rejection never fires. A missing `date_format` (detected-format) declines to the oracle, preserving `_detect_format`'s whole-column 200-row sampling and its multi-format warning behavior. Binding a single detected format from the full source up front is a later slice, not v1.
 
-Established methodology reused, not reinvented (engine CLAUDE.md rule): the keyed derivation is the reviewed HKDF-SHA256→HMAC envelope in `decoy-engine-native/src/derive.rs`; the gather is the faker/categorical pattern; the date parse/format is pandas via the `_bucket_perturb_ext.py` template.
+Established methodology reused, not reinvented (engine the repo guide rule): the keyed derivation is the reviewed HKDF-SHA256→HMAC envelope in `decoy-engine-native/src/derive.rs`; the gather is the faker/categorical pattern; the date parse/format is pandas via the `_bucket_perturb_ext.py` template.
 
 ### Which to parallelize vs newly native-ize, and order
 
@@ -186,12 +186,12 @@ Per operator (categorical re-verified; date_shift new; bucketize only if built):
 - Chunked/streaming route for these operators (full-frame-first v1).
 - Any new Rust kernel or crypto primitive.
 
-## Open questions (for the plan-gate and Cam)
+## Open questions (for the plan review and the maintainer)
 
-1. RESOLVED (was contradictory): land the reviewed `categorical`/`bucket_perturb` stack (`feat/native-bucket-perturb`) to `main` FIRST, then build native `date_shift` on fresh `main`. The dependency is explicit: S1 (date_shift) does not start until C0 (stack merge) lands. Requires Cam's call on the stack's own merge readiness.
+1. RESOLVED (was contradictory): land the reviewed `categorical`/`bucket_perturb` stack (`feat/native-bucket-perturb`) to `main` FIRST, then build native `date_shift` on fresh `main`. The dependency is explicit: S1 (date_shift) does not start until C0 (stack merge) lands. Requires the maintainer's call on the stack's own merge readiness.
 2. Native `bucketize` at all, given the oracle handler is already numpy-vectorized? Recommendation: gate on a re-baseline; default to leaving it on the oracle unless the number justifies the port (and it would then need the same diagnostic route as date_shift).
 3. Redact/truncate parallelization: the prior fan-out was voided as stale-baseline. Re-baseline on current main and build only on evidence, or drop from the item? Recommendation: measure-first; the keyed-hash Rayon path already carries the headline throughput win.
 4. date_shift v1 quarantine narrowing: is it acceptable that a date_shift job WITH quarantine/validators/storm configured declines to the oracle in v1 (per the existing `_unified_slice_admission:172` job-level decline), so native only handles no-quarantine jobs where a `format_error` becomes a job-fail? Recommendation: yes for v1; widening the unified slice to run alongside quarantine is a larger, separate coordinator change.
 5. Diagnostic-gate relaxation scope: is relaxing the unified-slice decline for a `reduce_row_error:format_error`-only obligation (routed through the existing row-error plumbing) an acceptable coordinator change, or should date_shift instead ride the older native chunked route that already carries `StrategyContext.row_errors`? Recommendation: relax the unified slice (it is the Task 4.5/4.6 production owner and its row-error plumbing already exists); keep the change scoped to the single row-error obligation.
 6. Activation policy: activate `categorical`/`date_shift` on green parity + companion presence (matching hash/faker), with the throughput number recorded but not a gate? Recommendation: yes; correctness is the risk, not speed.
-7. NER helper: land now as a standalone perf slice (built + double-gated + wired) or hold until the native text handler follow-on? Recommendation: land now; it is inert unless NER is configured.
+7. NER helper: land now as a standalone perf slice (built + two-reviewer gated + wired) or hold until the native text handler follow-on? Recommendation: land now; it is inert unless NER is configured.
