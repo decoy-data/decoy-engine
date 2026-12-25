@@ -430,7 +430,7 @@ def test_null_typed_all_null_fk_chunk_not_false_positive() -> None:
     dtype, e.g. an in-memory all-None array). Null keys mask to null on both
     sides regardless of declared dtype, so RI is trivially preserved -- a
     CORRECT declaration (here int64) must NOT be rejected. Regression for the
-    false-positive reject dennis flagged (declared-correct, real `pa.null()`)."""
+    false-positive reject (declared-correct, real `pa.null()`)."""
     chunk = pa.table({"customer_id": pa.array([None, None, None], type=pa.null())})
     # Must not raise despite declared int64 vs real `null`.
     reject_mismatched_chunked_fk_declared_dtype(
@@ -473,7 +473,7 @@ def test_null_typed_fk_chunk_streams_end_to_end() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Decimal scale-awareness (Codex gpt-5.6-sol HIGH-1, 2026-07-14). A bare
+# Decimal scale-awareness (2026-07-14). A bare
 # "decimal"/"numeric" declaration carries no scale, so it is UNPROVABLE for
 # RI on this route -- `_dtype_family` maps it to the distinct family
 # "decimal:unprovable", which never matches a real scaled-decimal family
@@ -608,7 +608,7 @@ def test_declared_scaled_decimal_mismatched_real_scale_fails_closed() -> None:
 
 
 def test_reproduced_ri_case_bare_decimal_parent_role_still_runtime() -> None:
-    """(c) Codex's exact repro, PARENT role only (the CHILD-role half moved to
+    """(c) The exact repro, PARENT role only (the CHILD-role half moved to
     test_declared_bare_decimal_gate_kill, now a compile-time reject): the
     compile-time gate (`gate_fk_child_edges`) only ever walks an edge when the
     table being chunked is the CHILD of it, so gating table="customers" (the
@@ -648,7 +648,7 @@ def test_reproduced_ri_case_bare_decimal_parent_role_still_runtime() -> None:
 def test_unsafe_real_dtype_in_parent_role_rejected_by_predicate12(
     declared: str, real_array: pa.Array
 ) -> None:
-    """(dennis LOW-2) The parent-role real-type half of predicate 12. Gating the
+    """The parent-role real-type half of predicate 12. Gating the
     PARENT table never reaches the compile-time declared stage (only child edges
     are walked there), and the coarse family check collapses date32/date64 and
     every decimal width into one family, so a real `date64` under a declared
@@ -687,7 +687,7 @@ def test_unsafe_real_dtype_in_parent_role_rejected_by_predicate12(
 def test_undeclared_hash_fk_key_still_predicate12_checked(
     real_array: pa.Array, admitted: bool
 ) -> None:
-    """(Codex final-gate P1-1) `dtype` is optional in config, so a hash FK key
+    """`dtype` is optional in config, so a hash FK key
     with NO declared dtype leaves `declared_fk_dtypes` empty and used to skip
     predicate 12's runtime real stage entirely -- an unsafe real date64 /
     decimal256 reached the hash kernel and diverged cross-adapter (native Polars
@@ -722,7 +722,7 @@ def test_undeclared_hash_fk_key_still_predicate12_checked(
 
 
 def test_undeclared_hash_fk_key_unsafe_on_later_chunk_still_rejected() -> None:
-    """(Codex final-gate P1-1) The undeclared-hash real check must fire on EVERY
+    """The undeclared-hash real check must fire on EVERY
     chunk, not just the first: a stream whose first chunk is a safe int64 and
     whose second drifts to date64 must still fail closed on the drifting chunk,
     same as the declared-dtype guard's per-chunk contract."""
@@ -755,13 +755,13 @@ def test_dtype_family_decimal_scale_aware_unit() -> None:
     assert _dtype_family("numeric") == "decimal:unprovable"
     # Different scales are DIFFERENT families -- not folded together.
     assert _dtype_family("decimal128(2, 1)") != _dtype_family("decimal128(3, 2)")
-    # Same scale, DIFFERENT precision/width -> SAME family (Codex LOW-2): the
+    # Same scale, DIFFERENT precision/width -> SAME family: the
     # canonicalizer keys on (unscaled_int, scale), so these mask equal keys
     # identically and must not be over-rejected.
     assert _dtype_family("decimal128(2, 1)") == _dtype_family("decimal128(3, 1)")
     assert _dtype_family("decimal32(2, 1)") == _dtype_family("decimal128(9, 1)")
     # decimal32/decimal64 (PyArrow 24) parse concretely, not as the sentinel
-    # (Codex LOW-1): a healthy decimal32 FK must not be false-positive rejected.
+    # so a healthy decimal32 FK must not be false-positive rejected.
     assert _dtype_family("decimal64(9, 1)") == "decimal(scale=1)"
     assert _dtype_family("decimal32(4, 1)") != "decimal:unprovable"
     # Negative scale (Arrow/Parquet-legal) parses concretely, not as the sentinel.
@@ -770,7 +770,7 @@ def test_dtype_family_decimal_scale_aware_unit() -> None:
 
 
 def test_declared_bare_decimal_negative_scale_real_fails_closed() -> None:
-    """Regression (dennis BLOCKER): a NEGATIVE-scale real decimal must not slip
+    """Regression: a NEGATIVE-scale real decimal must not slip
     the bare-decimal guard. Pre-fix, str(decimal128(4,-1)) failed the scale
     regex and returned the same `decimal:unprovable` sentinel as a bare
     declaration, so real == declared == sentinel and the guard did NOT fire ->

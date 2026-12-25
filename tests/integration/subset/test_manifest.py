@@ -84,7 +84,7 @@ def test_manifest_has_no_raw_key_values_and_is_complete(tmp_path) -> None:
 
 
 def test_manifest_filter_predicate_value_is_redacted(tmp_path) -> None:
-    """MEDIUM-1 (dennis review): a filter-mode predicate literal (e.g. a PII
+    """A filter-mode predicate literal (e.g. a PII
     value like an email address used to seed a subset) must never reach the
     shareable evidence manifest. Only the column + op (what was filtered)
     survive; the literal is replaced by a `value_redacted` flag.

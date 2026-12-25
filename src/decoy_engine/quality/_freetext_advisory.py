@@ -132,7 +132,7 @@ def score_unmasked_freetext(
 
     A `min_avg_length <= 0` disables the gate entirely -- both the
     name-hint and the length+distinctness branches -- matching the
-    sibling gates' "0 disables" contract (D3 / MED-1 precedent).
+    sibling gates' "0 disables" contract (D3 precedent).
 
     Args:
         columns: per-column views for any strategy; only `strategy ==

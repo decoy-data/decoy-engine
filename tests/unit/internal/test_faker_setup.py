@@ -147,7 +147,7 @@ class TestQaInternalF1AtomicSwap:
         fake = Faker()
 
         def reader_loop() -> None:
-            # Dennis NIT-1: capture exceptions so a lock regression that
+            # Capture exceptions so a lock regression that
             # tears the dict mid-iteration (RuntimeError: dictionary
             # changed size during iteration) surfaces as an assertion
             # failure instead of a silently-dead thread.
@@ -184,7 +184,7 @@ class TestQaInternalF1AtomicSwap:
         stop_reader.set()
         reader.join()
 
-        # Dennis NIT-1: a silently-dead reader thread would otherwise
+        # A silently-dead reader thread would otherwise
         # pass the bad_counts assertion vacuously. Surface any exception
         # the reader caught.
         assert not reader_errors, (
@@ -329,7 +329,7 @@ class TestQaH6CustomProviderIgnoresKwargs:
 
 
 class TestResolvePoolProviderLockedSnapshot:
-    """GP2 (Codex round-3 spec C): `resolve_pool_provider` must decide
+    """GP2 spec C: `resolve_pool_provider` must decide
     eligibility and return the actual provider from ONE lock acquisition, so
     a registration racing between "is this custom?" and "resolve the
     provider" can never see a torn snapshot (custom_override_present=True

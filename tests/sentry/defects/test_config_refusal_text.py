@@ -157,7 +157,7 @@ def test_the_pin_is_registered_with_the_merge_base_ratchet() -> None:
     assert rows[SENTRY_ID] == str(BASELINE.relative_to(ROOT))
 
 
-# ---- the count rule (Codex R2 design 2), on a seeded tree --------------------------------------
+# ---- the count rule (design 2), on a seeded tree -----------------------------------------------
 
 _DUP = (
     "from decoy_engine.plan._errors import PlanCompileError\n"

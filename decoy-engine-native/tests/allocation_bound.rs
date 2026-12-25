@@ -196,7 +196,7 @@ fn scratch_allocation_stays_within_2x_input_for_every_admitted_type() {
 /// Same transient-scratch bound for the `derive_index_array` (u64 index) path. Its output is a
 /// fixed-width `UInt64Array` (the values buffer moves out zero-copy), so scratch is only the small
 /// per-range task vector plus the per-row canonical bytes. Bool is the tightest input (1 bit/row in,
-/// 8 bytes/row out), which Codex called out to measure explicitly.
+/// 8 bytes/row out), so it is measured explicitly.
 fn assert_index_scratch_bound(label: &str, array: ArrayRef, threads: usize) {
     let input_bytes = array.get_buffer_memory_size();
     let baseline = mark_baseline();

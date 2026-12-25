@@ -208,7 +208,7 @@ class TestOpenDpReleaseSession:
         assert session_a._eps_q == session_b._eps_q
 
     def test_release_session_budget_allocation_is_data_independent(self):
-        """D-M1 (dennis must-fix), the version of the above that actually
+        """D-M1, the version of the above that actually
         VARIES data: two REAL OpenDP sessions built from the identical
         public (schedule, epsilon, delta), each released against a
         dataset differing in EVERY value (not merely a different row
@@ -254,7 +254,7 @@ class TestOpenDpReleaseSession:
         assert exc.value.code == "dp_budget_infeasible"
 
     def test_categorical_only_schedule_allocation_is_not_collapsed_near_the_floor(self):
-        """C-H2 (Codex HIGH), direct reproduction: `_allocate_epsilon`'s
+        """C-H2, direct reproduction: `_allocate_epsilon`'s
         search predicate used `(composed_epsilon_or_none(e) or math.inf)
         <= self._epsilon`, which treats a valid composed epsilon of
         exactly `0.0` (common for a categorical-only schedule with target-
@@ -289,7 +289,7 @@ class TestOpenDpReleaseSession:
         must equal `measurement.map(1)` for the object ACTUALLY invoked,
         not the eps_q target the session calibrated toward.
 
-        D-B1 (dennis blocker): the previous fixture's `_FixedCertificate
+        D-B1: the previous fixture's `_FixedCertificate
         Backend` returned a CONSTANT certificate per kind, independent of
         the `eps_q` (and `delta_alloc`) the session called it with. That
         distinguishes measurement KIND, not measurement OBJECT: a defect
@@ -436,7 +436,7 @@ class TestReleaseLedger:
         assert ledger.breakdown() == []
 
     def test_ten_releases_at_point_one_epsilon_sum_to_exactly_one(self):
-        """C-H1 (Codex HIGH): the ledger totals ten charges of epsilon=0.1 with
+        """C-H1: the ledger totals ten charges of epsilon=0.1 with
         `math.fsum`, which rounds once and gives exactly `1.0` on every Python
         version. A naive term-by-term `sum` is lossy on CPython <=3.11
         (`0.9999999999999999`), which would let a caller enforcing

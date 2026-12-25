@@ -1,6 +1,6 @@
 """Route EXECUTORS for `run_pipeline`'s routing decisions, split out from
-`_pipeline_routing` to hold the 600-LOC orchestration cap (CLAUDE.md
-"Engineering best practices").
+`_pipeline_routing` to hold the 600-LOC orchestration cap
+(CONTRIBUTING.md).
 
 `_pipeline_routing` owns the DECISION of which route a job takes
 (`decide_execution_route` / `decide_chunk_route`); this module owns the
@@ -70,7 +70,7 @@ def execution_telemetry(
     `sources` dict), and never claims streamed outputs unless a sink was
     supplied.
 
-    MEDIUM (S2 remediation guide section 8): `run_pipeline` always builds
+    S2 remediation guide section 8: `run_pipeline` always builds
     `caller_sources = dict(sources)`, so a non-empty `sources` dict means the
     inputs ARE resident in memory even when a lazy `source_loader` is ALSO
     supplied. `sources_resident` carries that fact in; bounded input
@@ -227,7 +227,7 @@ def run_out_of_core_route(
     completed; a caller that needs a hard cap passes an explicit `budget_bytes`
     (which never falls back).
 
-    Memory preflight (SPRINT-1 Part B, ROUND-4: advisory build floor plus a
+    Memory preflight (SPRINT-1 Part B: advisory build floor plus a
     hard fan-in guard, not a never-crash guarantee). Before any DuckDB work,
     `enforce_ooc_memory_preflight` prices each build-phase table's
     relation-build floor (`_parent_table_row_counts`) against the EXACT cap
@@ -275,7 +275,7 @@ def run_out_of_core_route(
     `quality_metrics["residency"]` record, naming the shape and the bounded
     alternative. Both are control-flow-neutral -- they ride in the returned result
     and cannot be escalated by a caller's `-W error` -- so the shapes are
-    documented, not policed; four cross-model plan-gate rounds established that a
+    documented, not policed; repeated design analysis established that a
     precise fail-closed byte guard cannot make the bound absolute for arbitrary
     in-process callers.
     `strategy` surface is SC1's `hash/redact/truncate/passthrough`; widening is
@@ -378,7 +378,7 @@ def run_out_of_core_route(
     # site, reused rather than re-derived -- and `sink is not None` /
     # `_incoming_edge_counts(graph)`, so `cap(t)` here is computed with the
     # IDENTICAL arithmetic `resolve_phase_memory_limits` uses to size the
-    # real connection. This is the fix for the BLOCKER: a preflight that
+    # real connection. This prevents the failure where a preflight that
     # instead re-derived its own fraction of the raw detected ceiling could
     # admit a job whose real, phase-aware cap was starved -- the fraction and
     # the true cap were never guaranteed to be the same number. Reusing

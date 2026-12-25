@@ -82,11 +82,11 @@ Provenance + scale (HC-1 slice 1, 2026-07-17)
   ``describe_loaded_corpus`` (``ExecutionResult.quality_metrics
   ['code_set_corpora']``, counts + identifiers only, no raw codes); it is
   deliberately never written into the Plan YAML -- a code corpus is data,
-  not reproducible plan config (Codex P1 PROVENANCE IS EVIDENCE, NOT PLAN
-  STATE remediation).
+  not reproducible plan config (PROVENANCE IS EVIDENCE, NOT PLAN
+  STATE).
 
-Pinned-record masking/evidence parity (Codex round-6 P2 MASKING/EVIDENCE
-VERSION DIVERGENCE remediation, 2026-07-17)
+Pinned-record masking/evidence parity (MASKING/EVIDENCE
+VERSION DIVERGENCE, fixed 2026-07-17)
   The customer cache invalidates on (path, mtime_ns, ctime_ns, size), which is
   exactly right for "don't serve stale rows forever" but means two
   INDEPENDENT cache lookups made moments apart -- one to stamp evidence, one
@@ -158,7 +158,7 @@ _KEYED_SALT = b"decoy.code_set.keyed_access.v1"
 # loader depended on it) plus ``_resolve_corpus_path``, which it shares with
 # the execution-time apply path.
 #
-# Codex P1 PROVENANCE IS EVIDENCE, NOT PLAN STATE remediation: this module
+# PROVENANCE IS EVIDENCE, NOT PLAN STATE: this module
 # used to also export ``corpus_provenance_for_manifest``, a best-effort
 # lookup ``plan/_serialize.py`` called to stamp ``code_set_provenance`` onto
 # the Plan YAML. That made the plan artifact non-deterministic (a
@@ -172,7 +172,7 @@ _KEYED_SALT = b"decoy.code_set.keyed_access.v1"
 def resolve_corpus_record(config: CodeSetConfig) -> _CorpusRecord:
     """Resolve *config* to its ``_CorpusRecord``, ONE cache lookup.
 
-    Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE remediation: a
+    Against MASKING/EVIDENCE VERSION DIVERGENCE: a
     caller that needs BOTH the evidence summary and per-value masking for the
     same run must call this exactly once and thread the returned record into
     ``describe_loaded_corpus(config, record=...)`` and ``apply_code_set(...,
@@ -209,7 +209,7 @@ def describe_loaded_corpus(
     module cache, so this costs no extra I/O once the column starts masking.
 
     ``record``, when given, is used AS-IS instead of resolving a fresh one
-    (Codex round-6 P2 remediation) -- pass the SAME record returned by
+    (against version divergence) -- pass the SAME record returned by
     :func:`resolve_corpus_record` that a subsequent :func:`apply_code_set`
     call also pins, so evidence and masking can never disagree about which
     corpus version was used. Omit it to resolve fresh, as before.
@@ -299,7 +299,7 @@ def apply_code_set(
             original scalar. Omitted, a direct text call keys on that text.
         namespace: Column namespace string. Required for gen mode (raises
             PlanCompileError if None); not used by mask mode.
-        corpus_record: Codex round-6 P2 remediation -- when given, this exact
+        corpus_record: against version divergence -- when given, this exact
             ``_CorpusRecord`` is used instead of resolving one from the cache.
             Pass the record :func:`resolve_corpus_record` returned so a caller
             that masks many values off one pinned load (e.g.
@@ -326,7 +326,7 @@ def apply_code_set(
             record = resolve_corpus_record(config)
         else:
             record = corpus_record
-            # Defense-in-depth (Codex HIGH): a caller that resolved this record
+            # Defense-in-depth: a caller that resolved this record
             # under one config and now applies it under a DIFFERENT pinned config
             # would otherwise skip verification entirely (the resolve-time pin
             # check ran against the OTHER config). Re-verify the pin against the
@@ -532,7 +532,7 @@ def _pick_from_seq(
     ``_codeset_index``) that reproduces `[r for r in seq if code != value][idx]`
     without materializing the filtered list. HMAC primitive: RFC 2104. DE-02:
     the HMAC key is SECRET-derived (`derive(mask_key, namespace, _KEYED_SALT)`),
-    so the remap is not globally reversible (Codex BLOCKER 1); `mask_key ==
+    so the remap is not globally reversible; `mask_key ==
     job_seed` on the no-secret path keeps it deterministic.
     """
     try:

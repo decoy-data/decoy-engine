@@ -57,7 +57,7 @@ class OrphanPolicy(Enum):
     representations are kept in sync by tests that exercise each value
     end-to-end.
 
-    Per S2 spec §3 (resolution of M2): the `remap` policy uses the
+    Per S2 spec §3: the `remap` policy uses the
     sentinel format `masked_orphan_<id>`; bumping that format is a
     release-notes line per `done-definition.md`.
     """

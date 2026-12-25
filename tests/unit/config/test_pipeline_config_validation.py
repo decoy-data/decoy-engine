@@ -1,4 +1,4 @@
-"""Strict-validation tests for PipelineConfig per Dennis's pipeline-config handoff §4.3.
+"""Strict-validation tests for PipelineConfig per the pipeline-config handoff §4.3.
 
 Five categories:
 - Negative tests (4+): a typo in cardinality_mode, missing orphan_policy,
@@ -428,7 +428,7 @@ def _acceptance_config(tmp_path: Path) -> dict[str, Any]:
 
 
 class TestSliceOneAcceptance:
-    """The slice-1 proof (Dennis S60): the validated dict round-trips through
+    """The slice-1 proof (S60): the validated dict round-trips through
     profile_source + compile_plan. This is the integration test that catches a
     config schema drifting from the engine's accepted config-dict contract (it
     would have failed on all four S2-S13 drifts the reshape fixes)."""
@@ -518,7 +518,7 @@ class TestQaWalksGenF6GenerateColumnConfigTypeParams:
         assert self._only_error(col) == ("missing", ("formula",))
 
     def test_pooled_on_non_faker_column_raises(self):
-        """GP2 (dennis review): `pooled` is a faker-only knob. Setting it on
+        """GP2: `pooled` is a faker-only knob. Setting it on
         any other type is an operator error -- reject at validation rather
         than accept-then-silently-ignore (and strip from the fingerprint)."""
         col = {"name": "id", "type": "sequence", "start": 1, "pooled": True}
@@ -537,7 +537,7 @@ class TestQaWalksGenF6GenerateColumnConfigTypeParams:
 
     @pytest.mark.parametrize("bad", ["false", "true", "yes", "no", 0, 1])
     def test_pooled_coercible_non_bool_rejected(self, bad):
-        """Codex FINAL gate finding 2: `pooled` is StrictBool, so a coercible
+        """`pooled` is StrictBool, so a coercible
         non-bool must be REJECTED, not silently coerced. Plain `bool | None`
         turned `pooled: "false"` into `False` and quietly disabled pooling on
         an eligible column; the strict field rejects string/numeric input."""
@@ -546,7 +546,7 @@ class TestQaWalksGenF6GenerateColumnConfigTypeParams:
             PipelineConfig.model_validate(cfg)
 
     def test_pooled_explicit_null_on_non_faker_accepted_roundtrip_safe(self):
-        """Codex FINAL gate finding 1 (rebutted): an explicit `pooled: null`
+        """An explicit `pooled: null`
         carries no directive and must stay legal on a non-faker column, since
         `model_dump()` stamps `pooled: null` on every generate column. A
         field-presence check would reject a dumped-then-revalidated column and
@@ -577,7 +577,7 @@ class TestQaWalksGenF6GenerateColumnConfigTypeParams:
 
 
 class TestGlobalSettingsSerializationSchema:
-    """D-M-A (dennis round 5): the `dp` omission serializer is a
+    """D-M-A: the `dp` omission serializer is a
     `@model_serializer(mode="wrap")`, and pydantic discards a model's
     SERIALIZATION json schema when one is attached. `GlobalSettings` came
     back as `{}` and `DpGenerateSettings` vanished from `$defs`, while
@@ -610,7 +610,7 @@ class TestGlobalSettingsSerializationSchema:
 
     @pytest.mark.parametrize("mode", ["validation", "serialization"])
     def test_advertised_dp_schema_matches_what_validation_accepts(self, mode):
-        """C-M-1 (Codex round 6): both schema modes advertised `dp` as
+        """C-M-1: both schema modes advertised `dp` as
         `DpGenerateSettings | null` with default `null`, while validation
         REFUSES an explicit null. A schema-driven client could therefore
         generate a schema-valid config that pydantic rejects. The

@@ -130,7 +130,7 @@ def _decrypt_column(
     try:
         charset_spec = cfg.get("charset", "digits")
         charset = resolve_fpe_charset(charset_spec)
-        # Round-2 BLOCKER-2/MEDIUM-2: a duplicate-symbol or degenerate charset can
+        # A duplicate-symbol or degenerate charset can
         # never have produced a masked value in the first place (the mask-side
         # `FpeStrategyHandler.run` / OOC `fpe_array` fail closed on both, codes
         # `fpe_charset_duplicate_symbols` / `fpe_charset_degenerate`). This used to
@@ -158,7 +158,7 @@ def _decrypt_column(
                 ),
             )
         preserve_sep = bool(cfg.get("preserve_separators", True))
-        # Codex cross-model review (2026-07-14): forward `checksum` and mirror the
+        # (2026-07-14) Forward `checksum` and mirror the
         # encrypt-side resolution EXACTLY (checksum takes priority over validate_luhn).
         # Pre-existing bug (since the 2026-06-12 checksum landing, 07d85368): decrypt
         # forwarded validate_luhn but NOT checksum, so a checksum-mode fpe column ran
@@ -295,7 +295,7 @@ def unmask_pipeline(
         provider = admitted.key_provider
         # Boxed: this frame outlives many raises below and must not hold the key (`_opaque`).
         mask_key = OpaqueBox(provider.mask_key() if provider is not None else job_seed)
-    # DE-02 (Codex MEDIUM 6): unmask reverses KEYED surface (fpe + vaulted
+    # DE-02: unmask reverses KEYED surface (fpe + vaulted
     # columns). Route it through the same fail-closed gate: a resolved key < 32
     # bytes (the 8-byte job_seed fallback, or an empty custom provider) is NOT a
     # real secret. At GA, reversing keyed columns without one hard-errors instead
@@ -464,7 +464,7 @@ def unmask_pipeline(
                 detail = _LUHN_CAVEAT
             else:
                 detail = ""
-            # Task 5.2 P4 (round-2 finding 3 / BLOCKER-2): FF1 is unauthenticated
+            # Task 5.2 P4: FF1 is unauthenticated
             # for every reversal, secret or not. A wrong key yields a plausible
             # but WRONG plaintext with no signal that it is wrong. Pre-FF1, a
             # real secret upgraded this to a plain `reversed` status; that

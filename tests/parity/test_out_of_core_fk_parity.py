@@ -1,8 +1,8 @@
 """Property + pinned parity harness: out-of-core FK route vs the pandas oracle.
 
 The out-of-core DuckDB FK route (`run_fk_out_of_core`) and the chunked-FK gate
-must faithfully replicate the full-frame pandas path's FK semantics. Three
-review rounds found the same class of gap: a route that admits a config it does
+must faithfully replicate the full-frame pandas path's FK semantics. The
+same class of gap came up three times: a route that admits a config it does
 not reproduce byte-for-byte. This harness pins the whole class instead of
 patching cases one at a time.
 
@@ -421,8 +421,8 @@ def _single_edge_case(draw: st.DrawFn) -> _EdgeCase:
     # rule), so it is offered under every strategy.
     parent_kinds = ["int", "str", "bool"] if strategy == "hash" else ["int", "float", "str", "bool"]
     parent_kind = draw(st.sampled_from(parent_kinds))
-    # Child kind: same family, the normalize-equal int<->float split, or (Codex
-    # round-4 Finding A) the normalize-equal bool<->int split (True/False vs 1/0).
+    # Child kind: same family, the normalize-equal int<->float split, or (the
+    # second family) the normalize-equal bool<->int split (True/False vs 1/0).
     if parent_kind == "int":
         child_kind = draw(st.sampled_from(["int", "float", "bool"]))
     elif parent_kind == "float":
@@ -454,7 +454,7 @@ def _single_edge_case(draw: st.DrawFn) -> _EdgeCase:
     # shape (`_key_value("bool", i) = bool(i % 2)` for i in 0, 1), so no 3rd
     # bool value exists here to serve as a guaranteed non-match: an orphan is
     # unrepresentable whenever "bool" is on either side of THIS shape's edge.
-    # The single-VALUE bool-parent shape (Codex round-5 Finding B: a parent
+    # The single-VALUE bool-parent shape (a parent
     # covering only one of True/False, so the OTHER value is a genuine
     # orphan) is a structurally different parent construction than this
     # generator's uniform `_key_value`/`_orphan_value` protocol supports, and
@@ -1152,7 +1152,7 @@ def test_int_float_decimal_normalize_equal_match(child_kind: str) -> None:
 
 @pytest.mark.parametrize("strategy", ["hash", "redact", "truncate"])
 def test_decimal_fractional_scale_mismatch_matches_oracle(strategy: str) -> None:
-    """Codex round-5 Finding A: a parent Decimal('1.20') (decimal128 scale 2)
+    """A parent Decimal('1.20') (decimal128 scale 2)
     and a child Decimal('1.2') (decimal128 scale 1) are ONE logical FK key --
     Python's Decimal equality/hash fold exponent-only (trailing-zero)
     differences, so the pandas oracle's plain-dict parent_map already
@@ -1709,7 +1709,7 @@ def test_fail_policy_both_raise_same_code() -> None:
 
 
 def test_self_referential_fk_gate_rejects() -> None:
-    """Codex round-4 Finding B regression test.
+    """Self-referential FK regression test.
 
     A self-referential FK edge (same table both ends, e.g. employees.id ->
     employees.manager_id) is a config the full-frame oracle handles natively

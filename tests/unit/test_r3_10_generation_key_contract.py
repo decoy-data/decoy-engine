@@ -217,7 +217,7 @@ def test_pooled_opt_out_reproduces_pre_gp2_bytes_and_root():
 
 
 def test_pooled_field_via_validated_config_does_not_shift_fingerprint_or_root():
-    """GP2.A4 regression, the exact case Codex round-2 spec A flagged: the new
+    """GP2.A4 regression, the exact case of spec A: the new
     typed `pooled` field on `GenerateColumnConfig` means
     `PipelineConfig(...).model_dump()` now stamps EVERY generate column with
     `"pooled": None`, even one whose YAML never mentioned it -- a key pre-GP2

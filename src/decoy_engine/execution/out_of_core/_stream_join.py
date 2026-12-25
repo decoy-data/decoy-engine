@@ -135,7 +135,7 @@ class StreamFkJoiner:
        driver once per payload-store batch (the same source-chunk granularity
        `main` resolves at), never once per reader batch -- those boundaries can
        differ, and a reader batch that coalesces a matched-bool run beside an
-       orphan-int run cannot always be resolved as a single unit (Codex HIGH).
+       orphan-int run cannot always be resolved as a single unit.
     7. `close()`.
     """
 
@@ -209,7 +209,7 @@ class StreamFkJoiner:
             self._temp_dir = temp_dir
             self._memory_limit = memory_limit
             self._child_keys: SpillChildKeys | None = None
-            # No connection is opened here (Codex plan-gate LOW 7 / P4-A.3 Task 2): a joiner that
+            # No connection is opened here (P4-A.3 Task 2): a joiner that
             # only stages keys (or fails before any join) never needs one, so `_ensure_conn()`
             # opens and configures it lazily, on first use.
             self._conn: Any = None
@@ -473,15 +473,15 @@ class StreamFkJoiner:
     ) -> _OrderedJoinRows:
         """Restore `__decoy_row_nr` order over this edge's unordered join output.
 
-        Two distinct lifecycle mechanisms (Codex plan-gate MEDIUM 6 + round-2
-        MEDIUM), because a bare generator's `try/finally` does not reliably run
+        Two distinct lifecycle
+        mechanisms, because a bare generator's `try/finally` does not reliably run
         when a caller abandons the returned iterator before its first `next()`:
 
         1. EAGER blocking phase, right here, inside `try/finally`: every
            unordered join-row batch is drained into a fresh
            `BoundedExternalSorter` (constructed with an EXPLICIT
-           `sort_key_column="__decoy_row_nr"`, never the default -- Codex
-           plan-gate LOW 7) while this joiner's DuckDB connection is live, the
+           `sort_key_column="__decoy_row_nr"`, never the default) while
+           this joiner's DuckDB connection is live, the
            connection is then CLOSED, and `sorter.finish()` runs the bounded
            merge -- so DuckDB's join buffers and the sorter's merge buffers
            are never co-resident. Any failure anywhere in this phase (drain
@@ -531,7 +531,7 @@ class StreamFkJoiner:
     def _ensure_conn(self) -> Any:
         """Open and configure this edge's DuckDB connection on first use.
 
-        Lazy (Codex plan-gate LOW 7 / P4-A.3 Task 2): a joiner that never
+        Lazy (P4-A.3 Task 2): a joiner that never
         needs a connection never opens one to leak. Idempotent -- the pinned
         optimizers and the `parent_keys` view are only ever set up once per
         connection.

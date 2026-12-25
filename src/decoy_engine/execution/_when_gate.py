@@ -7,7 +7,7 @@ passthrough untouched.
 
 `run_with_when_gate` is used by the pandas execution adapter.
 
-Security posture (reuses the Dennis C1 patch on `_transforms.py`):
+Security posture (reuses the C1 patch on `_transforms.py`):
 the eval call pins `engine="numexpr"` AND clamps both `local_dict`
 and `global_dict` to empty. That blocks `@var`-style scope walks
 that would otherwise reach module-top imports (e.g.

@@ -232,7 +232,7 @@ def test_p0_codes_are_registered_with_fixed_messages() -> None:
     assert tuple(map(int, reasons.REGISTRY_VERSION.split("."))) >= (1, 7, 0)
 
 
-# -- Dennis round 1: relative paths, concurrent creation, symlinks inside a live root ------------
+# -- Relative paths, concurrent creation, symlinks inside a live root ------------
 
 
 def test_relative_paths_work_at_every_depth(

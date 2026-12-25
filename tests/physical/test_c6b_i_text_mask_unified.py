@@ -413,7 +413,7 @@ def test_ner_config_declines_native(name: str) -> None:
 
 
 def test_date_shift_bounds_mirror_the_handlers_present_keys() -> None:
-    # dennis LOW-1: the native params must distinguish an ABSENT min_days/max_days (the per-span
+    # The native params must distinguish an ABSENT min_days/max_days (the per-span
     # date_shift keeps its own default) from a PRESENT-but-null one (passed through, so date_shift
     # crashes identically to the oracle's `if key in cfg`), not collapse both to a default.
     def bounds(cfg: dict[str, Any]) -> tuple[tuple[str, int | None], ...]:

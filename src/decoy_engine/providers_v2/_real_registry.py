@@ -3,13 +3,13 @@
 Per S4 spec §6: S1's 20 stub names preserved verbatim + 4 additions
 (`synthetic_npi`, `synthetic_ndc`, `synthetic_mrn`, `person_full_name`).
 (Spec §6 text says "21 S1 stubs + 4 = 25" but the actual S1_STUB_REGISTRY
-had 20 names; one-line spec patch flagged for Dennis end-of-sprint review.)
+had 20 names.)
 The original draft included a 5th addition (`date_shift_offset`); per
-cold-read review M1 it was dropped (date-shift offsets are a strategy
+M1: it was dropped (date-shift offsets are a strategy
 parameter, not a Faker-shaped value source).
 
 Every entry at S4 close declares `supports_deterministic: False` (per
-H2 PO call). Deterministic Faker lights up in S5 via PoolAdapter
+H2 decision). Deterministic Faker lights up in S5 via PoolAdapter
 wrapping FakerAdapter; this catalog declares the intent via
 `poolable: True` for the 12 PII-shaped providers.
 
@@ -91,12 +91,12 @@ _CATALOG: tuple[CapabilityMatrix, ...] = (
     _faker_cap("address_full", poolable=False),
     # Generic (4) -- not PII-shaped. uuid and the random_* draws are computed from the keyed bits
     # (`draw="computed"`), so no pool is built for them. lorem_text has no identity to protect, so
-    # a pool of Faker paragraphs is enough (GEN-NONFAKER-DRAWS, owner decision 2026-11-23).
+    # a pool of Faker paragraphs is enough (GEN-NONFAKER-DRAWS, decided 2026-11-23).
     _faker_cap("lorem_text", poolable=True),
     _faker_cap("uuid", poolable=False, draw="computed"),
     _faker_cap("random_int_range", poolable=False, draw="computed"),
     _faker_cap("random_choice", poolable=False, draw="computed"),
-    # NOTE: `date_shift_offset` was dropped per cold-read M1.
+    # NOTE: `date_shift_offset` was dropped per M1.
 )
 
 

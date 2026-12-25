@@ -443,7 +443,7 @@ class _StrSub(str):
 
 @pytest.mark.parametrize("inner", ["list", "tuple", "dict", "set"])
 def test_plain_container_at_the_depth_limit_is_the_placeholder(inner: str) -> None:
-    # Codex R1 V1: positional `[[exc]]` and the lone-mapping `{"k": [[exc]]}`.
+    # V1: positional `[[exc]]` and the lone-mapping `{"k": [[exc]]}`.
     exc = ValueError(_CANARY)
     cell = {"list": [exc], "tuple": (exc,), "dict": {"e": exc}, "set": {exc}}[inner]
     engine, buf = _engine_handler()

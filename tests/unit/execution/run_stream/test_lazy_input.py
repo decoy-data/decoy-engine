@@ -2,7 +2,7 @@
 resident collector.
 
 The pre-pass names the lazy tables a run reads whole and copies no routing rule: every
-exclusion below is an existing engine owner answering. The collector lets a lazy source run the
+exclusion below is an answer from an existing engine owner. The collector lets a lazy source run the
 auto-chunk lane with no publication sink, returning one resident output. E5a makes that collector
 reachable through `run_pipeline` and gives it a private scratch arena to spill into.
 """

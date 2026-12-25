@@ -55,8 +55,8 @@ CORPUS_METADATA_VERSION = "2.0"
 RESERVED_LICENSED_NAMES: frozenset[str] = frozenset({"cpt", "apr_drg"})
 
 #: The known Parquet schema-metadata keys `CodeSetProvenance.from_parquet_metadata`
-#: reads (see `scripts/build_codesets.py::_write`, the writer side). Codex P2
-#: PROVENANCE METADATA DECODE CRASH remediation: PyArrow schema metadata is
+#: reads (see `scripts/build_codesets.py::_write`, the writer side). Against a
+#: PROVENANCE METADATA DECODE CRASH: PyArrow schema metadata is
 #: byte-valued and may legally carry opaque binary bytes on keys unrelated to
 #: provenance, so `from_parquet_metadata` decodes ONLY these known keys as
 #: UTF-8 instead of every key in the metadata dict.
@@ -135,7 +135,7 @@ class CodeSetProvenance:
         callers use :meth:`missing_required_fields` to decide fail-closed
         vs. warn.
 
-        Codex P2 PROVENANCE METADATA DECODE CRASH remediation: only the known
+        Against a PROVENANCE METADATA DECODE CRASH: only the known
         provenance keys (`_PROVENANCE_METADATA_KEYS`) are decoded as UTF-8.
         PyArrow schema metadata is byte-valued and may legally carry opaque
         binary bytes on keys this corpus never intended as provenance (e.g. a
@@ -190,7 +190,7 @@ class CodeSetProvenance:
     def shipped_stamp_defects(self) -> list[str]:
         """SHIPPED-only strictness beyond REQUIRED_PROVENANCE_FIELDS (HC-1).
 
-        Codex round-7 P2 remediation: ``is_seed`` and ``corpus_version`` are
+        ``is_seed`` and ``corpus_version`` are
         not in REQUIRED_PROVENANCE_FIELDS, so a shipped corpus whose metadata
         omits ``is_seed`` (or supplies a non-boolean like "yes") passed
         validation while :meth:`from_parquet_metadata` silently coerced

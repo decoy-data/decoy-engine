@@ -81,7 +81,7 @@ def test_oversized_parquet_row_fails_closed_after_the_rows_before_it(tmp_path: P
 
 
 def test_a_nested_column_is_rejected_before_the_bound_can_be_exceeded(tmp_path: Path) -> None:
-    # Codex HIGH (parity E2a): a nested (list/struct) column was priced at a flat
+    # Parity E2a: a nested (list/struct) column was priced at a flat
     # 9 bytes regardless of its payload, so a list holding a 10,000-byte string
     # passed max_row_bytes=100 and the reader yielded a 10,008-byte row -- the
     # bounded-memory contract of this public reader silently broken. A nested
@@ -102,7 +102,7 @@ def test_a_nested_column_is_rejected_before_the_bound_can_be_exceeded(tmp_path: 
 
 
 def test_cut_batch_counts_eight_byte_offsets_for_large_string() -> None:
-    # Codex HIGH (parity E2a): large_string/large_binary use 8-byte offsets, but the
+    # Parity E2a: large_string/large_binary use 8-byte offsets, but the
     # per-row accounting charged only the 4-byte-offset overhead, so 40 empty
     # large_string values produced a single 40-row chunk whose offset buffer alone is
     # 320+ bytes under a 100-byte chunk budget. `cut_batch` is public (`decoy_engine.io`)
@@ -136,7 +136,7 @@ def _null_slot_spanning(arrow_type: pa.DataType, payload_bytes: int) -> pa.Array
 def test_null_slot_spanning_a_payload_is_priced_by_its_physical_span(
     arrow_type: pa.DataType,
 ) -> None:
-    # Codex HIGH (round 2): a null string/large_string/binary slot can still carry its
+    # A null string/large_string/binary slot can still carry its
     # payload bytes in the physical buffer, and own_array preserves them. The reader priced
     # the LOGICAL value (null -> ~0), so a null slot spanning a 10,000-byte payload slipped
     # under max_row_bytes=100 and the reader yielded a ~10 KB row -- the public bound broken.
@@ -153,7 +153,7 @@ def test_null_slot_spanning_a_payload_is_priced_by_its_physical_span(
 
 
 def test_terminal_offset_is_reserved_for_empty_large_strings() -> None:
-    # Codex MEDIUM (round 2): an offset buffer for N values holds N+1 offsets, but the
+    # An offset buffer for N values holds N+1 offsets, but the
     # per-value accounting never reserved the terminal (N+1th) offset. Two empty
     # large_strings were priced 18 while their owned offset buffer is 3 * 8 = 24 bytes, so a
     # 24-byte two-row chunk slipped under an 18-byte budget. The terminal offset is now
@@ -209,7 +209,7 @@ def _opaque_over(storage: pa.Array) -> pa.Array:
 
 
 def test_opaque_extension_over_dictionary_cannot_blow_the_memory_bound() -> None:
-    # Codex BLOCKER (round 3): an extension type can WRAP dictionary storage. The
+    # An extension type can WRAP dictionary storage. The
     # extension's bit_width delegates to the storage (a dictionary reports its 32-bit
     # index width), so the fixed-width branch priced the column at the index width (5
     # bytes/row) while own_array -- which does NOT decode an extension's storage the way
@@ -239,7 +239,7 @@ def test_opaque_extension_over_dictionary_cannot_blow_the_memory_bound() -> None
 
 
 def test_arrow_wrappers_never_undercount_the_real_retained_bytes() -> None:
-    # Codex round 3, per-wrapper matrix: every Arrow wrapper that could bypass the
+    # Per-wrapper matrix: every Arrow wrapper that could bypass the
     # per-type branches must EITHER reject (UnsupportedColumnType) OR price at/above the
     # real retained bytes so no multi-row chunk exceeds the budget. None may under-count.
     big = "W" * 1000

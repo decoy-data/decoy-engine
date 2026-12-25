@@ -43,7 +43,7 @@ from decoy_engine.execution import IsolatedRunResult, run_pipeline_isolated
 _ENGINE_VERSION = "isolated-run-test"
 
 # --------------------------------------------------------------------------
-# Fake-worker fixture support: several dennis-review teeth need to control
+# Fake-worker fixture support: several tests need to control
 # exactly what the CHILD process does (print stray stdout, hang forever,
 # write a corrupt/missing envelope) independent of the real worker's own
 # behavior -- injecting that into `_isolated_worker.py` itself would pollute

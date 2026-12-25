@@ -11,7 +11,7 @@ physical-plan-design.md; production activation is Task 4.5+) -- this test is
 what keeps that true as the seam grows.
 
 The byte-identical diff gate against `origin/main` that used to sit beside
-these checks was deleted (owner decision 2026-11-15); the import-direction
+these checks was deleted (decided 2026-11-15); the import-direction
 checks below are what remains of the seam guard.
 
 Task 4.3 (the physical-plan compiler, `_compiler.py` / `_inputs.py` /

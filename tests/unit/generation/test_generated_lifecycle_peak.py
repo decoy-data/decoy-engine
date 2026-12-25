@@ -74,7 +74,7 @@ def test_the_larger_table_first_sets_the_peak_the_same_way(tmp_path: Path) -> No
     )
 
 
-# --- Codex round 2: the conversion moment and the mixed overlap ---------------------------
+# --- The conversion moment and the mixed overlap ------------------------------------------
 # Each moment is written out as its own figure, then the largest is taken by hand.
 
 WIDE = "x" * 100

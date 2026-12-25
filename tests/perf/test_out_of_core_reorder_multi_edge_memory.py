@@ -3,7 +3,7 @@ multi-edge phase-3 head-admission proof, at the ADMITTED MAXIMUM fan-in
 (`N = 2 * merge_fan_in`) -- the shape `_route_policy.decide_route` falls
 back to `_batch_join` for above (`4.2`).
 
-Codex-final round 3 P2 (this test's prior form): a direct
+This test's prior form: a direct
 `_stream_driver.stream_table` call with hand-duplicated `F_DUCKDB`/`F_SORT`
 budget fractions proves the reorder driver alone is memory-bounded, but not
 that PRODUCTION (`_runner.run_fk_out_of_core` -> `_route_policy.decide_route`
@@ -24,8 +24,8 @@ driver), and `StreamFkJoiner.__init__` is counted (must construct exactly
 FAN-IN. The aggregate phase-3 head residency `_reorder_budget.
 phase3_head_fit` prices is `N * run_bytes_cap // (2 * merge_fan_in)`, which
 collapses to `run_bytes_cap` at the admitted maximum (`N = 2 *
-merge_fan_in`) REGARDLESS of `merge_fan_in`'s own value -- dennis and Codex
-both confirmed this fan-in invariance in earlier plan-review rounds. So the
+merge_fan_in`) REGARDLESS of `merge_fan_in`'s own value; this fan-in
+invariance was confirmed when the test was planned. So the
 bound this test proves does not depend on which `merge_fan_in` is used;
 what does depend on it is wall-clock and disk: at production's actual
 default (`_route_policy._MERGE_FAN_IN_DEFAULT = 16`, so N=32), each of the

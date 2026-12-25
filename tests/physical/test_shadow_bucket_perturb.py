@@ -471,7 +471,7 @@ def test_unsupported_bucket_declines_on_native_route(tmp_path: Path) -> None:
     )
 
 
-# ── Timezone directive declines (dennis BLOCKER 1) ──────────────────
+# ── Timezone directive declines ──────────────────
 
 
 @pytest.mark.parametrize(
@@ -615,7 +615,7 @@ def _run_both(tmp_path: Path, source: pa.Table, columns: list[dict]):
 
 # The FULL shape matrix (empty included) gets value AND field-type parity at the
 # production boundary. Empty is NOT carved out: bucket_perturb's empty type is
-# null on both arms (dennis BLOCKER 2 fix), so it belongs in the type assertion.
+# null on both arms (a fixed defect), so it belongs in the type assertion.
 @pytest.mark.parametrize("bucket", _BUCKETS)
 @pytest.mark.parametrize("label, values", _SHAPES, ids=[s[0] for s in _SHAPES])
 def test_unified_slice_execution_result_byte_identical(
@@ -639,7 +639,7 @@ def test_unified_slice_execution_result_byte_identical(
 
 
 def test_unified_slice_empty_column_is_null_on_both_arms(tmp_path: Path) -> None:
-    """dennis BLOCKER 2 regression pin: an empty bucket_perturb column is Arrow
+    """Regression pin: an empty bucket_perturb column is Arrow
     `null` on BOTH the legacy (flag-off) and native (flag-on) arms -- never the
     tokenizing `float64` default. Asserts the concrete type, so a future
     regression to float64-on-both could not silently pass a mere off==on check."""

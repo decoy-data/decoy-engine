@@ -5,7 +5,7 @@ provider declares `supports_deterministic: False`; deterministic Faker
 lights up in S5 via PoolAdapter wrapping FakerAdapter and indexing
 into a pre-built pool via `derive_index`.
 
-Implementation note (per S4 spec §7 + B1 PO call): the Faker -> semantic-
+Implementation note (per S4 spec §7 + B1): the Faker -> semantic-
 name mapping builds on top of V1's `decoy_engine.internal.faker_setup`
 helpers where applicable (`make_faker(locale)` for instance construction).
 The V2 adapter surface is the same either way; this is implementation
@@ -263,7 +263,7 @@ def register_faker_provider_v2(
     """Experimental: [V2] register a custom faker-backed provider against the V2 adapter.
 
     Distinct from V1's `register_faker_provider` on `decoy_engine.providers`;
-    the V1 table stays in place per the B1 PO call. V2 callers (S5 pool
+    the V1 table stays in place per the B1 decision. V2 callers (S5 pool
     builds, S6+ adapters) consult only the V2 table; V1 callers (V1
     strategy stack until S9) consult only the V1 table. Coexistence is
     intentional until S9 removes the V1 strategy stack.

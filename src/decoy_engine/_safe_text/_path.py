@@ -1,6 +1,6 @@
 """Which path text may print (F31 AE1a2, plan rev 2.1 "Path rules", reworked as an allowlist).
 
-Rev 2.1 listed the spellings of a credential to refuse, and review kept finding another one. The
+Rev 2.1 listed the spellings of a credential to refuse, and the list kept missing one. The
 rule now names what may print and withholds the rest by construction: ASCII letters, digits, space
 and ``_ . - / \\``, plus one colon, at index 1 after a letter and before a separator (a drive).
 ``@ ? ; = % # ~`` and every other character, Unicode names included, are withheld. That costs

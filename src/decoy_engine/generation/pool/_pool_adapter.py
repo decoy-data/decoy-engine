@@ -1,6 +1,6 @@
 """PoolAdapter: the first BackendAdapter that boosts supports_deterministic.
 
-Per S5 spec §10 + PO PQ1 call: PoolAdapter wraps another BackendAdapter
+Per S5 spec §10 + PQ1: PoolAdapter wraps another BackendAdapter
 (e.g. FakerAdapter) and routes deterministic calls through a built pool
 indexed by `derive_index`. The capability_matrix view flips
 `supports_deterministic=True` for poolable providers; the live registry

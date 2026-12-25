@@ -1,4 +1,4 @@
-"""Value-free fatal errors for the code_set handler (CODE-SET S1 review round 1).
+"""Value-free fatal errors for the code_set handler (CODE-SET S1).
 
 Every job-fatal error raised through the public handler must carry its field name and reason
 code but no configured or input value. Each test plants a distinctive canary where the value

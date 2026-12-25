@@ -35,8 +35,8 @@ column) rather than bare column name so two tables with a same-named
 code_set column bound to different corpora each surface their own evidence
 entry instead of one overwriting the other.
 
-Codex P2 FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE
-remediation (2026-07-17): ``run``'s eager corpus load/validation only fires
+FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE
+(fixed 2026-07-17): ``run``'s eager corpus load/validation only fires
 when ``run`` is actually invoked, but ``execution._when_gate.run_with_
 when_gate`` never calls ``run`` for a `when:`-gated column whose predicate
 matches zero rows -- it short-circuits to a passthrough. That let a
@@ -45,10 +45,10 @@ whenever its gate happened to match nothing. ``CodeSetHandler.preflight``
 (an optional hook the when-gate calls unconditionally, before its
 zero-match short-circuit) re-runs the same load/validate call so the
 corpus is validated regardless of match count, while evidence stamping
-(NIT-1: only on ``masked_any``) stays exclusively ``run``'s job.
+(only on ``masked_any``) stays exclusively ``run``'s job.
 
-Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE remediation
-(2026-07-17): pre-fix, ``run`` stamped evidence via one ``describe_loaded_
+MASKING/EVIDENCE VERSION DIVERGENCE
+(fixed 2026-07-17): pre-fix, ``run`` stamped evidence via one ``describe_loaded_
 corpus`` call while each per-value ``apply_code_set`` call independently
 re-resolved the corpus from the cache. The customer cache invalidates on
 (path, mtime_ns, ctime_ns, size), so a customer corpus file REPLACED mid-run
@@ -135,8 +135,8 @@ class CodeSetHandler:
     def preflight(self, plan: ColumnSeed, ctx: StrategyContext) -> None:
         """Load and validate this column's corpus, regardless of row count.
 
-        Codex P2 FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE
-        remediation: `run()`'s eager `describe_loaded_corpus` call below
+        Guards against FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE:
+        `run()`'s eager `describe_loaded_corpus` call below
         (the fail-closed corpus check) never executes when this column has a
         `when:` gate that matches zero rows, because
         `execution._when_gate.run_with_when_gate` short-circuits to a
@@ -145,7 +145,7 @@ class CodeSetHandler:
         whenever its gate happened to match nothing. `run_with_when_gate`
         calls this optional hook unconditionally, before its zero-match
         short-circuit, so the corpus is always validated. Deliberately does
-        NOT touch `ctx.code_set_corpora` -- NIT-1 (evidence stamped only
+        NOT touch `ctx.code_set_corpora` -- the rule (evidence stamped only
         when the column actually masks >= 1 value) is `run()`'s job alone;
         this method exists purely to make the load raise when the corpus is
         bad, not to record evidence.
@@ -187,14 +187,14 @@ class CodeSetHandler:
         # just earlier -- catches a corpus-level defect even for an all-null
         # (or, under a `when` gate, fully-suppressed-subset) column that would
         # otherwise never dispatch a single value below. `evidence` is the
-        # candidate provenance-evidence entry for this column; NIT-1
-        # remediation (HC-1 slice 1 gap) below only commits it into the
+        # candidate provenance-evidence entry for this column; the code
+        # (HC-1 slice 1 gap) below only commits it into the
         # shared sink if this column actually masked >=1 value, so a
         # column that validates cleanly but never dispatches (all-null, or
         # when-gated to zero live rows in this subset) does not falsely
         # report its corpus as "used."
         #
-        # Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE remediation:
+        # Against MASKING/EVIDENCE VERSION DIVERGENCE:
         # resolve the corpus record ONCE here and thread the SAME object into
         # `describe_loaded_corpus` and every `apply_code_set` call below,
         # instead of each independently re-resolving from the cache. A
@@ -202,8 +202,8 @@ class CodeSetHandler:
         # later value mask off a different version than the one evidence
         # already reported -- see this module's docstring.
         #
-        # Codex round-7 P2 CROSS-INVOCATION DIVERGENCE remediation: pin the
-        # record on `ctx` keyed by (table, column) so the round-6 single-run
+        # Against CROSS-INVOCATION DIVERGENCE: pin the
+        # record on `ctx` keyed by (table, column) so the single-run
         # guarantee extends across the TWO `run` invocations an FK parent
         # under `orphan_policy=REMAP` triggers (the parent's own masking, plus
         # the orphan-REMAP closure re-running the parent strategy). Both key on
@@ -211,7 +211,7 @@ class CodeSetHandler:
         # mask off -- and stamp evidence for -- the exact same corpus version
         # as the parent's real values, even if the file is replaced between
         # the two calls. Falls through to a fresh resolve on the first call
-        # (byte-identical to round-6 behavior when no replacement occurs).
+        # (byte-identical to the single-resolve behavior when no replacement occurs).
         record_key = (ctx.current_table, ctx.nested_outer_column or column)
         corpus_record = ctx.code_set_records.get(record_key)
         if corpus_record is None:
@@ -313,15 +313,15 @@ class CodeSetHandler:
             # idempotent either way) just overwrites with the same evidence
             # dict. Keyed by (table, column) rather than a bare column name --
             # two tables can legally declare a same-named code_set column
-            # bound to different corpora (Codex P2 MULTI-TABLE EVIDENCE
+            # bound to different corpora (MULTI-TABLE EVIDENCE
             # COLLISION); a bare-column key let the second table's stamp
             # silently overwrite the first's. `table`/`column` ride along in
             # the evidence dict itself so the flattened metrics list (which
             # discards the sink's keys) still records which table+column used
             # which corpus.
             #
-            # Codex round-4 P2 NESTED CODE_SET MIS-KEYED EVIDENCE
-            # remediation: when this handler is running as a nested
+            # NESTED CODE_SET MIS-KEYED EVIDENCE:
+            # when this handler is running as a nested
             # strategy's child, `column` is the synthetic `_nested_leaves`
             # batch-collection name, not a real column on the frame --
             # `NestedStrategyHandler` stamps the real outer column onto

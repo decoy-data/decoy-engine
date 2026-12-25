@@ -354,7 +354,7 @@ def test_sampled_year_check_ignores_zero_weight_bins() -> None:
 
 def test_weight_sum_overflow_is_refused_at_admission() -> None:
     # Two finite weights can sum to inf (pass `w < 0`/isfinite per-weight and `sum > 0`), which would
-    # otherwise raise an UNCODED ValueError in random.choices mid-generation (Codex final-gate finding).
+    # otherwise raise an UNCODED ValueError in random.choices mid-generation.
     cat = _spec(
         "categorical",
         {"top_values": [{"value": "a", "count": 1e308}, {"value": "b", "count": 1e308}]},
@@ -378,7 +378,7 @@ def test_weight_sum_overflow_is_refused_at_admission() -> None:
 
 def test_integer_numeric_edges_beyond_int64_refused() -> None:
     # An integer histogram near 1e19 (e.g. a uint64 column) produces Python ints above 2**63-1,
-    # which overflow pa.table AFTER the draw unless admission refuses it (Codex final-gate finding).
+    # which overflow pa.table AFTER the draw unless admission refuses it.
     spec = _spec("numeric", {"bin_edges": [1e19, 1.1e19], "bin_counts": [1]}, dtype="uint64")
     with pytest.raises(GenerationAdmissionError) as exc:
         _verdict(_stat_col(), spec)

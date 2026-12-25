@@ -154,7 +154,7 @@ class TestFreshAndUnkeyed:
 
 
 class TestSnapshotFileContentHash:
-    """TH-3.2 (dennis BLOCKER 1): ``snapshot_file`` is fingerprinted by file
+    """TH-3.2: ``snapshot_file`` is fingerprinted by file
     CONTENT, not path. The statistical harness stages the snapshot in a fresh
     per-run temp dir, so a path-based fingerprint produced a different seed
     every process (cross-process determinism drift) -- and in production,

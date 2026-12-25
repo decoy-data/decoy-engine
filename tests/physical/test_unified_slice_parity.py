@@ -92,7 +92,7 @@ def _assert_outputs_cell_identical(off: ExecutionResult, on: ExecutionResult) ->
         for name in off_table.column_names:
             assert off_table.schema.field(name).type == on_table.schema.field(name).type
             assert off_table.column(name).to_pylist() == on_table.column(name).to_pylist()
-        # D9 (Codex final-gate BLOCKER): the legacy route builds its output via
+        # D9: the legacy route builds its output via
         # `Table.from_pandas` (`_pandas_adapter.py:325`), which attaches
         # pandas' own schema metadata (the `b"pandas"` key); a metadata-free
         # table off this lane would silently diverge from what a schema-
@@ -427,7 +427,7 @@ def test_multi_batch_table_admits_and_matches(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Domain boundary (CHANGE 3, Codex determination): the fixed per-strategy
+# Domain boundary (CHANGE 3): the fixed per-strategy
 # admitted-type matrix is {string,int64,bool} for passthrough, {string} for
 # redact/truncate, {string, null-free int64} for hash. A type outside a
 # strategy's own set must FALL BACK to the legacy route (both arms still

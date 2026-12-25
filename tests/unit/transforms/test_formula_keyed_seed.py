@@ -486,7 +486,7 @@ def test_python_scalars_do_not_wrap() -> None:
     assert out.tolist() == ["9223372036854775808"]
 
 
-# Review round 1 -------------------------------------------------------------------------------
+# Follow-up cases ------------------------------------------------------------------------------
 BIG = 2**53 + 1  # a float64 cannot hold it
 
 
@@ -506,7 +506,7 @@ def test_an_exact_integer_draw_survives_a_null_neighbour() -> None:
 
 
 def test_an_exact_integer_draw_survives_a_float_neighbour() -> None:
-    # Codex R2: a float in the same batch must not round the integer either.
+    # A float in the same batch must not round the integer either.
     formula = f"randint({BIG}, {BIG}) if value else 0.5"
     kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": NS}
     rule = {"formula": formula, "column": "c"}
@@ -518,7 +518,7 @@ def test_an_exact_integer_draw_survives_a_float_neighbour() -> None:
 
 
 def test_a_small_integer_draw_writes_the_same_text_beside_a_null() -> None:
-    # Codex R3: `7` beside a null must not become `7.0` in the written output.
+    # `7` beside a null must not become `7.0` in the written output.
     rule = {"formula": "randint(7, 7)", "column": "c"}
     kw: dict[str, Any] = {"draw_key": KEY_A, "namespace": NS}
 

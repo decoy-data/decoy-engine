@@ -75,7 +75,7 @@ def run_subset_preflight(
 
     `seeds` is optional so existing edge-only callers are unaffected, but
     `_api._compute` always passes it: a seed table with no relationship edge
-    (LOW-1, dennis review) must still be format-checked here, otherwise
+    must still be format-checked here, otherwise
     `_keys.load_key_frames` unconditionally `scan_parquet`s it and a
     direct-API caller passing a non-Parquet format for a disconnected seed
     table gets a raw polars error instead of the clean

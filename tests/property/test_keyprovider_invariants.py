@@ -33,7 +33,7 @@ The invariants come from the module's own docstring and the `MaskSecretError`
   bytes.
 - NO LEAKAGE: "the raw secret is NEVER serialized into the plan, logged, or
   printed" (module docstring) and the `SecretKeyProvider`/`SeedKeyProvider`
-  `__repr__` overrides are explicitly there to redact (Codex MEDIUM 7,
+  `__repr__` overrides are explicitly there to redact (item 7,
   cited in both class docstrings) -- the raw bytes must never appear in a
   `repr()` or in any `MaskSecretError` message, including the WeakMaskSecret
   path where a short secret is itself the offending value. Ref-resolution
@@ -262,7 +262,7 @@ def test_keyed_plan_seed_key_provider_never_accepted(plan: _MiniPlan, size: int)
 def test_keyed_plan_short_resolved_key_fails_closed(plan: _MiniPlan, weak_key: bytes) -> None:
     """Provenance-blind gate: PRESENCE of a provider is not enough, in any phase. A
     resolved key shorter than `MIN_SECRET_BYTES` (a hollow custom provider) is rejected
-    exactly like no provider at all (Codex BLOCKER 2, cited in `require_mask_key`'s
+    exactly like no provider at all (cited in `require_mask_key`'s
     docstring)."""
     provider = _CustomProvider(key_version="custom", _key=weak_key)
     for pre_ga in _PHASES:

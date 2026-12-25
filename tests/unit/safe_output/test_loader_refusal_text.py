@@ -363,7 +363,7 @@ def test_loader_refusals_have_no_chain(tmp_path: Path) -> None:
             call()
         assert plain.value.__cause__ is None and plain.value.__context__ is None
         assert plain.value.__suppress_context__ is True
-        # An outer exception being handled must not become the context (Dennis V1-3).
+        # An outer exception being handled must not become the context (V1-3).
         with pytest.raises(error) as outer:
             try:
                 raise RuntimeError("OUTERCANARY")

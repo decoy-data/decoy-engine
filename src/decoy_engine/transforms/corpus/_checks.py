@@ -177,8 +177,8 @@ def _validate_provenance(
 
     missing = provenance.missing_required_fields()
     if not missing:
-        # Codex round-5 P2 SHIPPED PROVENANCE IDENTITY UNVERIFIED
-        # remediation: a complete provenance stamp is not proof the stamp
+        # SHIPPED PROVENANCE IDENTITY UNVERIFIED:
+        # a complete provenance stamp is not proof the stamp
         # belongs to THIS corpus. A packaging/metadata mistake (or a
         # deliberate swap) can ship `icd10.parquet` carrying `mcc`'s
         # embedded `decoy_corpus` metadata; the completeness check above
@@ -204,7 +204,7 @@ def _validate_provenance(
                     ),
                 )
             )
-        # Codex round-7 P2 remediation: the required-field check above does
+        # The required-field check above does
         # not cover is_seed or the metadata format version, so a shipped
         # corpus with all four required fields but an absent/garbled is_seed
         # (silently coerced to False -> evidence reports a seed as a full

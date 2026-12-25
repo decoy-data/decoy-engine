@@ -8,7 +8,7 @@
 //! into, not the pool size. The batch loops (`batch/ranges.rs`, `fpe.rs`) run two or more ranges on
 //! the shared pool; a call with zero or one range runs serially and never builds it.
 //!
-//! Ownership + lifetime (Phase-0 Codex requirement): a `NativeThreadPool` owns exactly ONE
+//! Ownership + lifetime (a Phase-0 requirement): a `NativeThreadPool` owns exactly ONE
 //! long-lived `rayon::ThreadPool`, constructed once from a `NativeThreadBudget` and reused for
 //! the pool's whole lifetime. It is NEVER constructed per 50k batch. When several native jobs
 //! run concurrently they MUST share one pool (or otherwise bound their aggregate thread count

@@ -4,8 +4,8 @@ prices jobs against.
 
 Split out from `_budget.py` rather than appended there, the same move
 `_spill_estimate.py` already made for the disk-side estimator: `_budget.py`
-is within a handful of lines of the 600-LOC orchestration cap (CLAUDE.md
-"Engineering best practices"), so a sibling module holds the new surface
+is within a handful of lines of the 600-LOC orchestration cap
+(CONTRIBUTING.md), so a sibling module holds the new surface
 instead of forcing a decomposition mid-sprint. This module later crossed
 that same cap itself once the hybrid capacity preflight (item 2 below) grew
 large enough to need its own tests and types; `_capacity_eval.py` now holds
@@ -41,7 +41,7 @@ TWO THINGS LIVE HERE, ONE ROOT CAUSE EACH FIXES:
    cannot always eliminate it: a big enough parent table's relation-build
    dedup still needs real non-spillable resident state that DuckDB cannot
    push to `temp_directory` no matter how generous the `memory_limit`.
-   ROUND-4: the build-floor gate is now ADVISORY, not hard-fail -- the
+   The build-floor gate is now ADVISORY, not hard-fail -- the
    measured completion caps showed the old flat refusal over-rejected jobs
    that would have completed, so a floor that exceeds the build's cap now
    returns FIT with a warning and a recommended host size instead of
@@ -59,7 +59,7 @@ TWO THINGS LIVE HERE, ONE ROOT CAUSE EACH FIXES:
    from the ceiling, and item 1's phase-aware division then splits THAT
    budget again by per-table liveness; a caller re-deriving its own
    fraction of the raw ceiling can pass a job whose real, phase-aware cap is
-   starved -- the BLOCKER this sprint's remediation closes (a 100M-row/4GB
+   starved -- the failure this sprint's remediation closes (a 100M-row/4GB
    run was ADMITTED by a ceiling-fraction check, then OOMed inside DuckDB's
    own accounting). `_capacity_eval.evaluate_capacity` computes `cap(t)` via
    `actual_duckdb_cap_bytes(budget_bytes, live)`, the SAME per-instance
@@ -68,7 +68,7 @@ TWO THINGS LIVE HERE, ONE ROOT CAUSE EACH FIXES:
    `memory_limit_for`'s `"NNMB"` string as base-10 megabytes, so the true
    cap is `actual_duckdb_cap_bytes`'s smaller decimal number -- comparing a
    floor to the larger binary number let a job whose floor cleared it but
-   exceeded the real decimal cap through, then OOM inside DuckDB (round-2's
+   exceeded the real decimal cap through, then OOM inside DuckDB (the
    remediation closes this denomination mismatch, on top of item 1's
    phase-liveness one). `declared_minimum_ceiling_bytes` inverts that same
    actual-cap model to report a truthful minimum ceiling for the build-floor
@@ -107,9 +107,9 @@ def _per_instance_mib(budget_bytes: int, live_instances: int) -> int:
     and `actual_duckdb_cap_bytes` both derive from, so the two never drift
     apart.
 
-    DECIMAL-correct (round-3 Fix C, closes round-2's over-correction):
+    DECIMAL-correct (Fix C, which closes an earlier over-correction):
     `memory_limit_for` emits a decimal `"NNMB"` string, so refusing on the
-    BINARY split alone (round-2) wrongly refused splits that still fit
+    BINARY split alone wrongly refused splits that still fit
     DuckDB's smaller decimal 1 MB floor -- floor in binary MiB first,
     escalate to the decimal question only when that floor is 0.
 
@@ -118,7 +118,7 @@ def _per_instance_mib(budget_bytes: int, live_instances: int) -> int:
     live * (budget/(live*1_048_576)) * 1e6 = budget * 0.95367 < budget`; for
     `n == 0 -> return 1`, that fires only when `live * 1e6 <= budget_bytes`.
     Only a genuine over-commit (even DuckDB's 1 MB floor cannot fit every
-    live instance) raises. Codex acceptance: `(64 MiB, 67 live)` admits
+    live instance) raises. Acceptance case: `(64 MiB, 67 live)` admits
     ("1MB", `67e6 <= 67_108_864`); `(64 MiB, 68 live)` raises (`68e6 >
     67_108_864`).
     """
@@ -168,13 +168,13 @@ def actual_duckdb_cap_bytes(budget_bytes: int, live_instances: int) -> int:
     (`per_instance_mib * 1_000_000`), NOT the binary `budget_bytes //
     live_instances` a caller might naively compare a floor against.
 
-    This is the number round-2 Fix B's preflight and declared-minimum gate
+    This is the number Fix B's preflight and declared-minimum gate
     against: DuckDB parses `"NNMB"` as base-10 megabytes, so the true cap is
     always slightly BELOW the binary MiB byte count that number suggests.
     Comparing a floor to the raw binary `budget_bytes // live_instances`
     instead admits a job whose floor cleared that larger binary number but
-    exceeded this smaller true one -- the exact denomination mismatch Codex's
-    round-2 gate reproduced. Shares `_per_instance_mib`'s fail-closed guard,
+    exceeded this smaller true one -- the exact denomination mismatch that
+    was reproduced. Shares `_per_instance_mib`'s fail-closed guard,
     so an un-sizeable (sub-1-MiB) split never returns a phantom cap here.
     """
     per_instance_mib = _per_instance_mib(budget_bytes, live_instances)
@@ -198,7 +198,7 @@ def resolve_phase_memory_limits(
     explicit budget was given -- every phase then falls back to the flat
     `memory_limit` string rather than inventing a budget to divide.
 
-    `sink` (round-3 Fix C, SUB-FIX 2): only the opened path is computed (and
+    `sink` (Fix C, SUB-FIX 2): only the opened path is computed (and
     can raise); the unopened pair falls back to flat `memory_limit`, like
     `budget_bytes is None` -- computing all four unconditionally (pre-fix)
     raised for a path never opened, a false refusal. Tuple SHAPE unchanged.
@@ -238,7 +238,7 @@ def resolve_phase_memory_limits(
 
 # The relation-build dedup's non-spillable floor, per row of the largest
 # parent table (see `predict_ooc_build_floor_bytes`'s docstring for how this
-# is used). ROUND-4 RECALIBRATION (this constant): the mandatory measurement
+# is used). RECALIBRATION (this constant): the mandatory measurement
 # (`build_floor_probe`) established that every build entrypoint -- resident,
 # sink-streamed, all of them -- funnels through the ONE `_relation.py::
 # _build_relation`, and that relation build is ROW-LINEAR on every path. It
@@ -302,7 +302,7 @@ _BUILD_FLOOR_BYTES_PER_ROW = 120.0
 # exceed the knob and lose byte-transparency, a hard requirement (40-row
 # fixtures, `tests/parity/test_out_of_core_*_routing.py`).
 #
-# Set to 28 MiB by the round-4 recalibration, up from 24 MiB. The 24 MiB base
+# Set to 28 MiB by the recalibration, up from 24 MiB. The 24 MiB base
 # paired with the recalibrated 120 B/row slope put `floor(100k) = 37_165_824 B`
 # BELOW the reproduced 40_000_000 B FAILING tier at 100k rows -- i.e. it
 # under-predicted a memory_limit KNOWN to OOM, breaking the "conservative over
@@ -346,7 +346,7 @@ def predict_ooc_build_floor_bytes(max_parent_rows: int) -> int:
     under-prediction understates the recommended host size for a job that
     then OOMs mid-run, which the advisory exists to warn about before it
     happens; an over-prediction only recommends more memory than the job
-    strictly needed. Round-4: this bias no longer costs a wrongly-refused
+    strictly needed. This bias no longer costs a wrongly-refused
     job either way -- the build-floor gate is advisory (FIT + `warned`), so
     an over-prediction cannot refuse a job that would have completed; only
     fan-in still hard-refuses (`_capacity_eval.py`). `max(0, max_parent_rows)`
@@ -361,11 +361,11 @@ def declared_minimum_ceiling_bytes(floor_bytes: int, *, incoming_edges: int, sin
     """The smallest whole-GiB memory ceiling that, fed back through
     `resolve_ooc_memory_limit` then `actual_duckdb_cap_bytes`, yields a build
     cap >= `floor_bytes` -- the truthful "you need approximately N GB" the
-    build-floor advisory reports (round-4: this is now always a warning,
+    build-floor advisory reports (this is now always a warning,
     never a refusal -- see `_capacity_eval.py`).
 
-    Round-2 Fix B: this must target the ACTUAL decimal DuckDB cap, not the
-    binary `budget // live` round 1 inverted. `actual_duckdb_cap_bytes(budget,
+    Fix B: this must target the ACTUAL decimal DuckDB cap, not the
+    binary `budget // live` it first inverted. `actual_duckdb_cap_bytes(budget,
     live) >= floor_bytes` requires `per_instance_mib >=
     ceil(floor_bytes / 1_000_000)`, hence `budget // live >= per_instance_mib
     * 1024 * 1024`. `required_budget` below adds one extra `1024*1024*live` of

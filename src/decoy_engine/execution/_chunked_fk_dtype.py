@@ -1,5 +1,5 @@
 """Runtime FK-key declared-vs-real dtype guard for chunked execution (DE-10
-residual, LOW).
+residual).
 
 `_chunked_fk.gate_fk_child_edges` condition (f) admits a value-sensitive FK edge
 onto the chunked self-masking route purely on the operator-DECLARED `dtype`
@@ -150,7 +150,7 @@ def reject_mismatched_chunked_fk_declared_dtype(
     remap_fk_key_columns: frozenset[str] | set[str] | None = None,
 ) -> None:
     """Fail closed when a chunk's REAL FK key dtype family disagrees with the
-    dtype the config DECLARED for that column (DE-10 residual, LOW), and --
+    dtype the config DECLARED for that column (DE-10 residual), and --
     for columns in `hash_fk_key_columns` -- when the REAL dtype itself falls
     outside predicate 12's exact cross-adapter-safe set (2026-09-02
     cascade-safety fix).

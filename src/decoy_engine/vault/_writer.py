@@ -164,7 +164,7 @@ class VaultWriter:
     def assert_keyed_with(self, mask_key: bytes) -> None:
         """Fail closed if this writer's key does not match `mask_key`.
 
-        DE-02 (Codex BLOCKER 5): the vault holds reversible plaintext PII, so it
+        DE-02: the vault holds reversible plaintext PII, so it
         MUST be encrypted under the SAME keyed-mask secret the masking run
         used -- never the public `job_seed` while the output masks under a real
         secret. `run_pipeline` calls this against the run's resolved `mask_key`
@@ -329,7 +329,7 @@ def _publish(out: OutputDir, data: bytes) -> None:
 def assert_vault_writer_keyed(vault_writer: object, mask_key: bytes) -> None:
     """Fail closed unless `vault_writer` is a VaultWriter keyed with `mask_key`.
 
-    DE-02 (Codex item 6a + 6, dennis L3): the single shared guard every public
+    DE-02 (item 6a + 6): the single shared guard every public
     entry point that accepts a vault writer (`run_pipeline`,
     `run_mask_pipeline_chunked`, ...) MUST call before any vault entry is
     collected, so the vault (reversible plaintext PII) can never be encrypted

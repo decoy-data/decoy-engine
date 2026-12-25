@@ -570,7 +570,7 @@ def test_a_second_read_inside_a_listed_function_changes_the_count() -> None:
 
 
 def test_a_refusal_branching_on_a_name_bound_to_the_scheme_changes_the_count() -> None:
-    """The mutation Codex inserted in `FpeConfig._resolve`: a second checksum refusal on the
+    """A mutation inserted in `FpeConfig._resolve`: a second checksum refusal on the
     bound name, right after `checksum = self.checksum or None`."""
     rel = "execution/native/_crypto_ext.py"
     src = dict(sources())[rel]

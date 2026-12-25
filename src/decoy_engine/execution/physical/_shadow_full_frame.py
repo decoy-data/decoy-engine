@@ -19,18 +19,18 @@ in this set only because it, too, lacks a native kernel and runs full-frame. So
 "full_frame" never means "always full_frame" for these (`top_code` especially:
 the planner can route an eligible table to auto-chunk instead), and admission
 keys on the COMPILED DRIVER being exactly `{FULL_FRAME}`, never on a strategy
-name alone (Codex plan-gate round 1).
+name alone.
 
 Reuse, never re-add: `FullFrameAdapter` already exists and already delegates,
 unchanged, to whichever `ExecutionAdapter` `select_execution_adapter` chose
 (pandas) -- see its own module docstring. This module never
 constructs a `PandasExecutionAdapter` itself; the caller injects the
-already-selected instance via `ShadowContext.full_frame_adapter` (Codex
-plan-gate: the coordinator must not select or construct the delegate),
+already-selected instance via `ShadowContext.full_frame_adapter` (the
+coordinator must not select or construct the delegate),
 mirroring how `ShadowCoordinator.registry` and `ShadowContext.key_provider`
 already carry the oracle's own resolved facts for earlier slices.
 
-The source mapping (Codex round 2 HIGH): `dispatch_full_frame` passes the
+The source mapping: `dispatch_full_frame` passes the
 FULL resident source mapping (`dict(snapshot.tables)`) to `FullFrameAdapter.
 run`, never a narrowed single-table mapping. The oracle (`_pipeline.py:511,
 534`) invokes the selected adapter over the WHOLE `merged_sources` dict, and
@@ -56,7 +56,7 @@ below is total-guarded):
      substrate` (a plan-compile-time fact) and the INJECTED adapter's own
      `adapter_name` (its true runtime identity) -- so a caller that compiled
      against one substrate but injected an adapter for the other cannot
-     silently diverge from either signal (Codex round 2);
+     silently diverge from either signal;
   3. every work node's strategy is in the admitted global set (`shuffle`,
      `top_code`, `grouped_series`, `derived_aggregate`);
   4. DETERMINISM read from the LIVE PLAN's seed envelope, never inferred
@@ -66,7 +66,7 @@ below is total-guarded):
      than letting the delegate raise `shuffle_requires_namespace` mid-run);
      `top_code`/`grouped_series`/`derived_aggregate` are deterministic under
      their own handler semantics (config-derived, or job-seed-keyed with no
-     dependence on row order) and need no live-plan gate beyond item 3;
+     dependence on row order) and need no live-plan check beyond item 3;
   5. no relationship edge names the admitted table, and no runtime feature
      outside the forwarded-call contract: `ShadowContext` mirrors the
      harness's own oracle call, presence-only, for sink/source_loader/
@@ -261,13 +261,13 @@ def _require_admitted_substrate(table: PhysicalTable, adapter: ExecutionAdapter)
     """Item 2: PANDAS on BOTH the compiled `PhysicalTable.substrate` (a
     plan-compile-time fact) and the INJECTED adapter's own `adapter_name`
     (its true runtime identity) -- checking only one would let the other
-    silently diverge (Codex round 2)."""
+    silently diverge."""
     if table.substrate != "pandas":
         raise ShadowDifference(
             code=FULL_FRAME_SUBSTRATE_UNSUPPORTED,
             detail=f"compiled table substrate={table.substrate!r}",
         )
-    # Total-guard the attribute read (dennis LOW): a malformed injected adapter
+    # Total-guard the attribute read: a malformed injected adapter
     # with no readable `adapter_name` declines coded, never a raw AttributeError
     # escaping the gate -- matching the module's stated "every check is
     # total-guarded" invariant.

@@ -7,7 +7,7 @@ dataframes.
 
 This package will grow over D1b-D1d to include `diagnostic`, `fidelity`,
 and `report`. D1a only lands the measurement primitive so it can be
-exercised, golden-tested, and reviewed in isolation. Per Dennis-style
+exercised, golden-tested, and reviewed in isolation. Per the
 sub-sprint discipline: ship the smallest defensible unit, prove it, then
 stack on top.
 

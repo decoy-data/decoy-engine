@@ -5,7 +5,7 @@ Pattern: ported from `scripts/fk_memory_probe.py`'s worker convention (see
 `python -m` child, JSON payload read from a temp file (never argv, per the
 driver's docstring), a hard `resource.setrlimit` applied BEFORE any workload
 allocation, and a JSON result envelope written to a known file in work_root
-(dennis review HIGH-1; see `_isolated_common.RESULT_FILENAME`'s docstring for
+(see `_isolated_common.RESULT_FILENAME`'s docstring for
 why NOT stdout's last line, the probe's own `--json` convention this used to
 copy verbatim).
 
@@ -58,7 +58,7 @@ def _reason_payload(exc: BaseException) -> dict[str, Any]:
 
 
 def _write_envelope_file(envelope: dict[str, Any], result_path: Path) -> None:
-    """Write the result envelope to `result_path` -- NOT stdout (HIGH-1).
+    """Write the result envelope to `result_path` -- NOT stdout.
 
     Any other diagnostic output the worker or a dependency writes (atexit
     handlers, BLAS/OpenMP teardown chatter, a chatty provider, a stray user
@@ -115,7 +115,7 @@ def _finalize_outputs(result: ExecutionResult, sink: StagingSink) -> list[str]:
     - RESIDENT (full_frame; the sink is passed but never touched on that route): the ordinary
       in-memory `result.outputs`, staged here through the same sink.
 
-    Peak-bias caveat for B5 (LOW-4): staging allocates Parquet write buffers, so a peak sampled
+    Peak-bias caveat for B5: staging allocates Parquet write buffers, so a peak sampled
     after this call includes the staging write's own footprint.
     """
     execution = result.quality_metrics.get("execution") or {}
@@ -126,7 +126,7 @@ def _finalize_outputs(result: ExecutionResult, sink: StagingSink) -> list[str]:
 
 
 def _row_errors(row_errors: tuple[Any, ...]) -> list[dict[str, Any]]:
-    """Row errors as plain objects for the envelope (MED-4): the user-facing quarantine surface
+    """Row errors as plain objects for the envelope: the user-facing quarantine surface
     crosses the process boundary with the result, never as a file in the parent's stage."""
     return [
         {

@@ -307,7 +307,7 @@ class TestResolveProbeRecovery:
         assert result is None
 
     def test_lazy_source_mask_table_is_a_no_op(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """TB-1 dennis-review MEDIUM: a `LazySource` entry is present as a
+        """TB-1: a `LazySource` entry is present as a
         `caller_sources` KEY (unlike `test_non_resident_mask_table_is_a_no_op`
         above, where the key is absent entirely) but carries no resident
         Arrow data -- the dict-membership guard alone (`t.name not in

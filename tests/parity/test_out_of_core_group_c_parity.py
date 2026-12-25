@@ -459,7 +459,7 @@ class TestOutOfCoreCodeSetCorporaEvidence:
         assert {e["code_set"] for e in corpora} == {"mcc"}
 
     def test_ooc_code_set_corpora_keyed_by_table_for_same_named_columns(self) -> None:
-        """Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: parent and
+        """Multi-table evidence collision: parent and
         child tables that each declare a SAME-NAMED code_set column ("code")
         bound to DIFFERENT corpora must both surface their own evidence
         entry. Before this fix, the sink was keyed by bare column name, so

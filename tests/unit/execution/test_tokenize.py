@@ -149,7 +149,7 @@ def test_namespace_changes_the_token() -> None:
 def test_one_shared_vault_does_not_collide_across_namespaces() -> None:
     # The same plaintext under two namespaces, through ONE shared vault, must get
     # two distinct tokens: a plaintext-only vault key would make the second lookup
-    # reuse the first namespace's token and link the namespaces (Codex HIGH-2).
+    # reuse the first namespace's token and link the namespaces.
     vault = FakeVault()
     x = "4111111111111111"
     a = _run(pd.DataFrame({"pan": [x]}), namespace="ns_a", vault=vault)["pan"][0]
@@ -362,7 +362,7 @@ def test_vault_writer_raising_aborts_the_run_with_no_partial_output(
     assert not target_dir.exists()
     # The raw vault error echoed the plaintext (and token); the engine must not
     # forward it. The coded error carries neither the source value nor the token,
-    # and the original exception chain is suppressed (Codex HIGH-3).
+    # and the original exception chain is suppressed.
     msg = str(exc.value)
     assert "4111111111111111" not in msg and "5500000000000004" not in msg
     assert "boom" not in msg
@@ -403,7 +403,7 @@ def test_tokenize_requires_a_secret_key(tmp_path: Any) -> None:
     # secret mask key, never the public job seed. A tokenize job with no secret
     # must be rejected (keyed_strategy_requires_secret) in every release phase
     # (F13 removed the job_seed fallback), not derive dictionary-attackable
-    # tokens from the seed (Codex BLOCKER-1).
+    # tokens from the seed.
     import pyarrow.parquet as pq
 
     import decoy_engine

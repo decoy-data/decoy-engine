@@ -1,4 +1,4 @@
-"""GEN-UNIQUE E2: list and dict parent keys are tracked by equality, never by hash (Codex V1)."""
+"""GEN-UNIQUE E2: list and dict parent keys are tracked by equality, never by hash (V1)."""
 
 from __future__ import annotations
 

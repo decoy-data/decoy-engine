@@ -67,7 +67,7 @@ def run_preflight(
         )
     # Validate the override before the caller creates a temp root: an invalid value must not leak a scratch dir.
     reorder_threshold_rows = resolve_reorder_threshold_rows(out_of_core_reorder_threshold_rows)
-    # DE-02 (Codex BLOCKER 4): fail-closed gate FIRST, before any admissibility or source
+    # DE-02: fail-closed gate FIRST, before any admissibility or source
     # check, so a keyed out-of-core job can never run off job_seed at GA from any entry point.
     mask_key = OpaqueBox(require_mask_key(plan, key_provider))
     assert_vault_inputs(vault_writer, config, mask_key.open()[0])

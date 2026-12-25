@@ -38,7 +38,7 @@ from tests.sentry.test_ratchet_check import (
 B = "tests/sentry/baselines/b.json"
 
 
-# --- review round 5: base registry errors, field types, one validation path ---------------------
+# --- base registry errors, field types, one validation path ---------------------
 
 
 def test_a_base_registry_with_a_duplicate_id_fails_closed(repo: Path) -> None:
