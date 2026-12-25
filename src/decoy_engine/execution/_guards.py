@@ -331,8 +331,11 @@ def prepare_declared_execution_sources(
     column is classified as the runtime classifies it; the default registry applies when a
     route has no caller registry.
     """
+    from decoy_engine.plan.checks._containers import check_config_containers
     from decoy_engine.providers_v2 import get_default_registry
 
+    # The container rule comes first: the declared-source walk reads lists of mappings.
+    check_config_containers(request.config)
     registry = registry if registry is not None else get_default_registry()
     return prepare_declared_sources(
         request,

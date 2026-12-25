@@ -300,6 +300,11 @@ class DeclarationRequest:
     _scan: ScanDeclaration | None = None
 
     @property
+    def config(self) -> Mapping[str, Any]:
+        """The config the request was built from."""
+        return self._config
+
+    @property
     def remote_sources(self) -> tuple[str, ...]:
         """Names of the non-file sources (`s3`, `gcs`, or a type added later) a `for_validate`
         request left unchecked."""

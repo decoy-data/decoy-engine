@@ -2287,6 +2287,14 @@ that table (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child
 (`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
 Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column.
 
+**Pre-GA refusal added (config containers, OPTION-VALUE-RULES, 2026-12-25).** In a config passed as a mapping,
+`tables`, a table's `columns`, `generate_columns` and `transforms`, `relationships`, a relationship's `children` and
+each key `columns` are lists (`list` or a subclass), and table, column and relationship entries are mappings (`dict`
+or a subclass). Anything else is refused with `plan/config_container_invalid` by `run_config_only_checks`,
+`compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity`;
+`estimate_job` returns an unpriceable estimate. A YAML or JSON load and `PipelineConfig.model_dump()` give these
+types. Re-check: configs built in Python with tuples, sets or iterators.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
