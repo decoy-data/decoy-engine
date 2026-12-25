@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shell logic of the native-companion release workflow, factored out so it can be
-# dry-run locally (tests/sentry/test_native_release_workflow.py, throwaway key) while
-# GitHub Actions is off for this repo. The workflow calls these subcommands verbatim.
+# dry-run locally (tests/sentry/test_native_release_workflow.py, throwaway key).
+# The workflow calls these subcommands verbatim.
 #
 # Signatures: raw detached Ed25519 over the exact file bytes, base64 in <file>.sig --
 # the same bytes `decoy.distribution.signing.verify_detached` (decoy CLI, `decoy
@@ -30,11 +30,25 @@ PLATFORMS=('manylinux_2_28_x86_64' 'manylinux_2_28_aarch64' 'win_amd64' 'macosx_
 die() { echo "native-release: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing tool: $1"; }
 
-refuse_placeholder() {  # $1 public key PEM path
+# The committed pin must be one Ed25519 public key and nothing else. openssl reads
+# the first block it can use and skips the rest, so the file's bytes are also compared
+# with openssl's own rewrite of what it read (LF or CRLF). The bytes go to cmp: a
+# shell variable would drop NULs. Messages never quote the file.
+require_release_pubkey() {  # $1 public key PEM path
   [ -f "$1" ] || die "public key file not found"
   if grep -q "$PLACEHOLDER" "$1"; then
     die "public key is still the placeholder; fill .github/release-keys/decoy-release-key.pub.pem with the real release public key before releasing"
   fi
+  if grep -q 'PRIVATE KEY' "$1"; then
+    die "public key file holds a private key; treat that key as leaked and replace it"
+  fi
+  local canonical kind
+  canonical=$(openssl pkey -pubin -in "$1" -pubout 2>/dev/null) || die "public key file does not parse as a public key"
+  printf '%s\n' "$canonical" | cmp -s - "$1" \
+    || printf '%s\n' "$canonical" | awk '{ printf "%s\r\n", $0 }' | cmp -s - "$1" \
+    || die "public key file must hold exactly one public key and nothing else"
+  kind=$(openssl pkey -pubin -in "$1" -noout -text_pub 2>/dev/null) || die "public key file does not parse as a public key"
+  [ "${kind%%$'\n'*}" = 'ED25519 Public-Key:' ] || die "public key is not an Ed25519 key"
 }
 
 # --- argument parsing: --name value pairs into $opt_<name> ----------------------
@@ -102,7 +116,7 @@ cmd_sign() {
 # (DER) public key bytes, so PEM line-wrapping or CRLF differences do not matter.
 cmd_assert_key_matches() {
   parse_opts "$@"; require opt_pubkey opt_privkey; need openssl
-  refuse_placeholder "$opt_pubkey"
+  require_release_pubkey "$opt_pubkey"
   [ -f "$opt_privkey" ] || die "private key file not found"
   local a b
   a=$(openssl pkey -in "$opt_privkey" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 | awk '{print $NF}') || die "could not derive public key from the private key"
@@ -115,7 +129,7 @@ cmd_assert_key_matches() {
 # --- verify-signatures ----------------------------------------------------------
 cmd_verify_signatures() {
   parse_opts "$@"; require opt_pubkey opt_dir; need openssl; need sha256sum
-  refuse_placeholder "$opt_pubkey"
+  require_release_pubkey "$opt_pubkey"
   cd "$opt_dir"
   local f raw n=0 bad=0 expected_sigs actual_sigs
   raw=$(mktemp)
