@@ -40,7 +40,8 @@ from decoy_engine.profile._cloud_ranges import (
     _fetch_span,
     _RangeFileReader,
 )
-from decoy_engine.profile._csv_reader import byte_refusals, is_byte_refusal
+from decoy_engine.profile._csv_guard import is_byte_refusal
+from decoy_engine.profile._csv_reader import byte_refusals
 from decoy_engine.profile._readers import (
     PROOF_READ_ERRORS,
     ProfileSource,

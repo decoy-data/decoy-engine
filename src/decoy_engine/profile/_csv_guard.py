@@ -13,9 +13,18 @@ import os
 from collections.abc import Callable
 from typing import Any, BinaryIO, TextIO
 
+from decoy_engine.errors import PipelineValidationError
 from decoy_engine.fileaccess import FileHandle
 from decoy_engine.io.csv_bytes import GuardedBytes, Refusal
 from decoy_engine.profile._csv_decode import csv_compression, decompressed
+from decoy_engine.validation_result import CODES
+
+_BYTE_CODES = (CODES.SOURCE_FILE_NUL_BYTE, CODES.SOURCE_FILE_LONE_CR)
+
+
+def is_byte_refusal(exc: Exception) -> bool:
+    """True for the guard's two refusals, which must cross a strict policy unchanged."""
+    return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
 class GuardedHandle:
@@ -81,4 +90,4 @@ class GuardedHandle:
         return self._handle.stat()
 
 
-__all__ = ["GuardedBytes", "GuardedHandle", "Refusal"]
+__all__ = ["GuardedBytes", "GuardedHandle", "Refusal", "is_byte_refusal"]

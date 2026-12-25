@@ -62,7 +62,7 @@ from decoy_engine.profile._csv_decode import (
     is_decoder_failure,
     refusing,
 )
-from decoy_engine.profile._csv_guard import GuardedHandle
+from decoy_engine.profile._csv_guard import GuardedHandle, is_byte_refusal
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
@@ -229,7 +229,6 @@ def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str,
     return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
 
 
-_BYTE_CODES = (CODES.SOURCE_FILE_NUL_BYTE, CODES.SOURCE_FILE_LONE_CR)
 _NUL_DETAIL = "contains a NUL byte, which is not valid in a text delimited file"
 _LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line endings are supported)"
 
@@ -246,11 +245,6 @@ def _guarded(open_handle: OpenHandle, compression: str | None, table: str) -> Gu
     """The one byte guard of this module, with the one mapping of its two refusals to codes."""
     on_nul, on_lone_cr = byte_refusals(table)
     return GuardedHandle(open_handle, compression, on_nul, on_lone_cr)
-
-
-def is_byte_refusal(exc: Exception) -> bool:
-    """True for the guard's two refusals, which must cross a strict policy unchanged."""
-    return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
 def _scan_record_widths(
