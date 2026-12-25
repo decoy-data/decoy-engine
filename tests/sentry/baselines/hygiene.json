@@ -37,10 +37,6 @@
   "scripts/native-testing/lane_b_instrumented_extension.sh::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "tests/sentry/layout/_no_infer_scan.py::owner-tag": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
   }
  }
 }

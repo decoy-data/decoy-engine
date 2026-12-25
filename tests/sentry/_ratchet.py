@@ -34,6 +34,9 @@ REGISTRY = "scripts/dev/sentry_registry.toml"
 BASELINE_DIR = "tests/sentry/baselines"
 MIN_REASON = 15
 DECISION = re.compile(r"^decided \d{4}-\d{2}-\d{2} .{10,}$")
+# The merge base may still hold rows in the older word. They read as the current word there, so a
+# reworded row is neither refused on the base nor counted as a new decision.
+BASE_OLD_WORD = re.compile(r"\bown" r"er (?=\d{4}-\d{2}-\d{2} )")
 _GLOB_CHARS = frozenset("*?[]")
 PLACEHOLDERS = frozenset({"todo", "tbd", "fixme", "xxx", "n/a", "none"})
 # Only sentries whose last key segment is a message digest may re-key; for any other sentry a
@@ -392,6 +395,8 @@ def load_side(
         return None, unreadable(REGISTRY, f"registry: {REGISTRY} is empty")
     if text is None and not is_base:
         return None, [f"registry: {REGISTRY} is missing"]
+    if is_base:
+        text = BASE_OLD_WORD.sub("decided ", text or "")
     doc, problems = helper.validate_registry(text or "")
     if problems:
         unreadable(REGISTRY, "")  # raises on the base

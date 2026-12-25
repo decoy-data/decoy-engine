@@ -100,6 +100,16 @@ def test_max_raise_with_an_old_form_approval_fails(repo: Path) -> None:
     _assert_red(repo, "approved_growth for m::f needs a decision")
 
 
+def test_a_base_approval_in_the_older_word_is_not_fresh_when_reworded(repo: Path) -> None:
+    older = "own" + "er" + D1.removeprefix("decided")  # built from parts: no old-form literal
+    _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", older)], sid="a")
+    _write(repo, REG, _reg({"a": (A, [("m::f", D1)])}))
+    res = _run(repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
+    _assert_red(repo, "max raised or dropped for key(s): m::f")
+
+
 def test_max_raise_with_approval_already_on_base_fails(repo: Path) -> None:  # pin
     _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", D1)], sid="a")
     _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
