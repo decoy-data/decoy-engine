@@ -20,7 +20,7 @@ Repos: decoy-engine, decoy-platform (eligibility consumer only)
 
 # Part 1 Phase 2 (Native Masking Hot Path) - Detailed Task-by-Task
 
-> **For agentic workers:** Use the repository development loop for each task. Complete a task's gate before you start its successor. This document is the detailed build plan for the Phase 2 row of the parent plan. It does NOT re-litigate the substrate decision (Part A.2), the determinism protocol (Phase 0 Task 0.3), or the crypto contract (Phase 0 Task 0.4); it builds on them.
+> **For implementers:** Use the repository development loop for each task. Complete a task's gate before you start its successor. This document is the detailed build plan for the Phase 2 row of the parent plan. It does NOT re-litigate the substrate decision (Part A.2), the determinism protocol (Phase 0 Task 0.3), or the crypto contract (Phase 0 Task 0.4); it builds on them.
 
 ## 1. Goal and scope
 

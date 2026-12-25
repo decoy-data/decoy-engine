@@ -58,7 +58,7 @@ For a `categorical` / `bucket_perturb` / `date_shift` column that is an FK paren
 `_sequential_native.py` is 525. Part A adds the fpe REMAP branch + generalizations (est. +40 to +70 -> ~565-595). 600 is the review/census threshold, 700 the hard ceiling. If it crosses 600, extract the REMAP machinery (`_remap_tokens` + `remap_scope` + the `RemapRecord` wiring) into `_sequential_native_remap.py` as a behavior-preserving extraction FIRST, with one owner; resolve before final verification. Measure post-build.
 
 ## 7. Verification + gates
-- abi-3 `~/.cache/decoy-d1a-abi3-venv/bin/python`; ci-mirror `~/.cache/decoy-ci-mirror-venv/bin/python`; one test process at a time via `~/bin/pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
+- abi-3 `decoy-d1a-abi3-venv/bin/python`; ci-mirror `decoy-ci-mirror-venv/bin/python`; one test process at a time via `pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
 - The matrix passes in abi-3 (native witness non-vacuous); companion-independent parts + Part B in ci-mirror. Full existing SEQ suite stays green.
 - Coverage + mutation on every changed production line (gate, REMAP generalization, metrics routing, decline path); prove any surviving mutant equivalent by injection (D2c-iii/iv lesson); the child-tweak mutation must be killed.
 - Gate chain: senior VERIFY (diff + both venvs + equivalence proofs) -> reviewer -> second reviewer final. Merge under the standing Rust rule (two-reviewer approval + CI green + the fpe-key parity contract + faster on the fpe-key step + within memory ceiling).

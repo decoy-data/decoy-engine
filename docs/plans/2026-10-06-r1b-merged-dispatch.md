@@ -221,7 +221,7 @@ All new tests are under `tests/native/` unless noted. "Baseline" tests are commi
 
 Red-before: tests 6, 7, 10 and 11 fail on `a71800f3` (the modules, helper or params field do not exist, or the literals are still in the adapters). Tests 1 to 4 and 9 are green-before by design.
 
-Every new test also runs under the Python 3.10 mirror (`~/.cache/decoy-ci-mirror-venv`).
+Every new test also runs under the Python 3.10 mirror (`decoy-ci-mirror-venv`).
 
 ## 6. Risk, rollback, gates
 

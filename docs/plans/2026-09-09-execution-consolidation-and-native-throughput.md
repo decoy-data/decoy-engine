@@ -1096,7 +1096,7 @@ The initial rollback disables native routing in the platform worker. Structural 
 
 This program is R2 work. No author can approve the author's own implementation.
 
-The main Claude session is the builder. The `reviewer` agent provides the independent adversarial review.
+The main session is the builder. The `reviewer` agent provides the independent adversarial review.
 
 The `docs writer` agent updates durable documentation after behavior exists. The maintainer approves phase activation, route deletion, and production exposure.
 

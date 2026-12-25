@@ -86,7 +86,7 @@ Each commit green; no push/merge beyond the slice.
 
 ## 8. Verification (engine local CI)
 `ci-mirror` full gate: `ruff check`/`ruff format --check`, `mypy`, `pytest` (engine default markers), module-size + import-boundary sentries. D0 touches only `tests/`, so perf/companion legs are unaffected (companion tests still SKIP absent the native venv, unchanged). Record any leg that cannot run locally.
-**Infra note (tracked, not D0 scope):** the `~/.cache/decoy-ci-mirror-venv` editable `.pth` currently points at a pruned worktree (`import decoy_engine.execution` fails) -- the known worktree-prune/editable-venv breakage. Run `ci-mirror --rebuild` (or repoint the `.pth` to the main checkout) BEFORE relying on the D0 verification leg; the main checkout + `~/.cache/decoy-native-venv` resolve correctly at `49b88677` (used for this plan's probes).
+**Infra note (tracked, not D0 scope):** the `decoy-ci-mirror-venv` editable `.pth` currently points at a pruned worktree (`import decoy_engine.execution` fails) -- the known worktree-prune/editable-venv breakage. Run `ci-mirror --rebuild` (or repoint the `.pth` to the main checkout) BEFORE relying on the D0 verification leg; the main checkout + `decoy-native-venv` resolve correctly at `49b88677` (used for this plan's probes).
 
 ## 9. Done when
 - [ ] Strict comparator landed in its own helper module with independent per-dimension positive+negative controls each proven to bite, incl. the same-position NaN positive control; every expected delta is a hardcoded literal (none computed from the output under test).

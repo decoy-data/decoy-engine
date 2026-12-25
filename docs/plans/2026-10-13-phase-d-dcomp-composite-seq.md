@@ -63,14 +63,14 @@ Both are retained regression (§2); Dcomp re-asserts the dispositions are unchan
 `tests/fixtures/golden/composite_key/` (3-col hash composite PK). Do NOT use `composite_coherence` (`manifest.yaml:11` `relationships: []`, generator fixture). Stand-in shapes extend `tests/parity/_d2b_shapes.py` composite builders with policy + null-placement + integer-component variants; reuse `tests/parity/_seq_witness.py` for witness + companion-hidden fallback. Routing-disposition cases go through the production router (reuse the pipeline-routing harness, not a direct adapter call).
 
 ## 7. Verification + gates
-- abi-3 companion venv `~/.cache/decoy-d1a-abi3-venv/bin/python`; ci-mirror no-companion venv `~/.cache/decoy-ci-mirror-venv/bin/python`; one test process at a time via `~/bin/pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
+- abi-3 companion venv `decoy-d1a-abi3-venv/bin/python`; ci-mirror no-companion venv `decoy-ci-mirror-venv/bin/python`; one test process at a time via `pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
 - Net-new cases pass in abi-3 (native, non-vacuous witness); companion-independent assertions pass in ci-mirror.
 - Coverage + mutation on any changed production line (expected few/none; test-completeness slice). Any routing/evidence fix an acceptance case forces carries its own kill-proven tests.
 - Gate chain per program §3: senior VERIFY (diff + both venvs + equivalence proofs) -> reviewer -> second reviewer final. Merge under the standing Rust rule only after #248 is on main.
 - Module size: no production module expected to cross 600; if a fix touches `_sequential_native.py` (at the 600 ceiling) the split (ColumnDecision/RemapRecord/constants -> `_sequential_native_decisions.py`, add to `test_physical_seam_disconnection.py` permitted_non_physical, hard cap `test_phase_d_d2b_seq_shapes.py`) is a hard prerequisite.
 
 ## 8. Open program cells this slice explicitly does NOT close (honest hand-off)
-- **Non-hash operators on an FK KEY run Python** (fpe/categorical/bucket_perturb/date_shift) on SEQ: a §5 no-legacy gap that is CROSS-CUTTING across all FK shapes. Owner: a dedicated FK-key-native slice (or folded into D-audit). Surfaced to the maintainer as program reshaping.
+- **Non-hash operators on an FK KEY run Python** (fpe/categorical/bucket_perturb/date_shift) on SEQ: a §5 no-legacy gap that is CROSS-CUTTING across all FK shapes. Responsible: a dedicated FK-key-native slice (or folded into D-audit). Surfaced to the maintainer as program reshaping.
 - **Strict OOC composite acceptance** (non-normalized): owned by the OOC strict-contract extension (D0 contract -> composite on OOC). Taken up by `docs/plans/2026-10-24-phase-d-dcomp-composite-ooc.md` (Dcomp-OOC, 2026-10-24).
 
 ## 9. Done when

@@ -1,7 +1,7 @@
 # Track B + Adversarial-Remediation Program
 
 - **Status:** ACTIVE (autonomous `/loop`, self-paced), opened 2026-07-12.
-- **Owner run:** tech-lead session; builds delegated to builders, gated by a reviewer, docs by the docs writer (model tiering per the maintainer's global rules).
+- **Run setup:** tech-lead session; builds delegated to builders, gated by a reviewer, docs by the docs writer (model tiering per the maintainer's global rules).
 - **Inputs:**
   - `docs/plans/2026-07-12-track-b-completion-program.md` (TB-1..TB-6; TB-1 shipped on `track-b/tb1-out-of-core-streaming`).
   - `docs/adversarial-architecture-review-2026-07-12.md` (DE-01..DE-20).

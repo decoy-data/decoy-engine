@@ -169,7 +169,7 @@ Rollback: revert the merge commit.
 
 - Reuse, do not copy: `when_native_rejection`, `_eval_predicate` and `run_kernel_step_masked`.
 - Keep `_shadow_coordinator.py` under 600 lines. If the mask handoff pushes it over, move the per-batch mask slicing into a helper module rather than adding a census entry.
-- One test process at a time (`~/bin/pytest-one`). Run tests/sentry on 3.10 and 3.11.
+- One test process at a time (`pytest-one`). Run tests/sentry on 3.10 and 3.11.
 
 ## 7. Review log
 

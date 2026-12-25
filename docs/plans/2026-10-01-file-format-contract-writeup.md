@@ -659,7 +659,7 @@ Sizes include implementation, contract tests, documentation, and the repository 
 
 | Slice | Size | Deliverable |
 |---|---:|---|
-| 0. Owner decisions and contract lock | S, 2 to 4 days | Approve field names, defaults, offset unit, typing, null, regex, record, and output decisions. |
+| 0. Maintainer decisions and contract lock | S, 2 to 4 days | Approve field names, defaults, offset unit, typing, null, regex, record, and output decisions. |
 | 1. Canonical config models | M, 1 to 2 weeks | Add the dialect model, extended fixed-width model, source and target validation, normalized legacy defaults, and schema-version handling. |
 | 2. Shared reader contract | M, 1 to 2 weeks | One local reader boundary for platform and CLI, Arrow-first results, matching profile and execution types, public fixed-width API, and staging metadata preservation. |
 | 3. Describe-once authoring | M-L, 2 to 3 weeks | Bounded STORM and `decoy init` detection, confidence, preview, confirm or override, and persisted normalized config. |

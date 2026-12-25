@@ -31,7 +31,7 @@ per-sink semantics preserved; the Parquet directory sink publishes with fd-relat
 Overbuild trim: the full library probe runs only where those adapters are used (D7 self-test).
 
 **Revision 2 note.** Folds second reviewer plan review pass 1 (2 BLOCKER, 6 HIGH; architecture accepted
-as directionally right and proportionate) and the maintainer's 2026-10-02 owner decisions. B1: directory
+as directionally right and proportionate) and the maintainer's 2026-10-02 decisions. B1: directory
 capabilities, opaque stage transactions, capability retention for delayed and lazy I/O, per-task
 `copy_context` (D1, D2, D4). B2: sentry rewritten around alias resolution, named adapter modules and
 an item-specific registry; whole-`api/` and whole-engine scans; full sink registry; expanded syscall
@@ -1513,7 +1513,7 @@ another owner's root; same-owner rerun replaces; owner-filtered output list rend
   `env:`. File-backed secrets are denied in engine and platform execution paths unless converted into
   an explicit non-file secret capability.
 - **CD-7 Cloud credential scope (K5, K6).** Recommend: a named, owned follow-up, **FA-2 cloud
-  credential and env-secret scope**, required before GA, not in this program. Owner: assigned by the maintainer
+  credential and env-secret scope**, required before GA, not in this program. Responsible: assigned by the maintainer
   when this plan is approved (default: the same build owner as P1). Acceptance gate for FA-2, pinned
   now: a non-admin job may use only `ConnectionRef` connections the principal may use (through the
   same project predicate once S1B lands); `credentials_ref: default` and arbitrary `endpoint_url` are

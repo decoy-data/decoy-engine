@@ -80,7 +80,7 @@ Each masking cell runs full-frame oracle vs SEQ-native vs SEQ-python-fallback (c
 - A non-allowlisted provider or cardinality mode silently going native → F5 (must decline).
 
 ## 5. Verification + gates
-- abi-3 `~/.cache/decoy-d1a-abi3-venv/bin/python`; ci-mirror `~/.cache/decoy-ci-mirror-venv/bin/python`; one test process at a time via `~/bin/pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
+- abi-3 `decoy-d1a-abi3-venv/bin/python`; ci-mirror `decoy-ci-mirror-venv/bin/python`; one test process at a time via `pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
 - F1-F8 pass in abi-3 (native witness non-vacuous where populated); companion-independent parts + the declines in ci-mirror. Full existing SEQ suite stays green (the 5 tenants + fpe-key + Dcomp).
 - Coverage + mutation on every changed production line; prove any surviving mutant equivalent by injection.
 - Module size: `_sequential_native.py` is 556; `faker_column` + the adapter (~40-60 LOC) may push it toward ~600-615. The census threshold is **over 600** (`> 600`, not `>= 600`), and 601-700 also needs a reviewed cohesive-module rationale, not merely being under the 700 hard max (`tests/sentry/test_module_size.py:10-24`). If it lands over 600: record the exact measured LOC + the cohesion rationale in the census, reconcile the older `loc(_sequential_native) <= 600` d2b hard-cap assertion (`test_phase_d_d2b_seq_shapes.py`), and prefer trimming to stay at/under 600 if cheap. Measure post-build and decide; no automatic split.

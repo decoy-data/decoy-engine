@@ -37,7 +37,7 @@ The isolated-run guarantee is: "a running job that exhausts its memory cap is na
 
 **Known limitations, kept:** Wrapping recognition is unchanged. A whitespace-bearing OOM message stays `crashed`, and the single-token form stays ambiguous with malformed input. The original CI failure is not yet explained or proven fixed. The diagnostic is how the next occurrence will show its shape.
 
-**Kept as-is (rev 2):** root cause 1's fallbacks. Review round 1 showed a capped job that fails Arrow conversion but succeeds through the existing kernel-input and redact fallbacks. The admission round trip is also a speculative allocation the legacy route need not make. Failing fast would turn jobs that succeed today into failures. `ArrowMemoryError` and SIGABRT are already classified `oom_killed`. The Wrapping message is only partly covered (see the known limitations). The reroute catch in `_unified_slice.py:362-364` is kept for the same reason.
+**Kept as-is (rev 2):** root cause 1's fallbacks. Review showed a capped job that fails Arrow conversion but succeeds through the existing kernel-input and redact fallbacks. The admission round trip is also a speculative allocation the legacy route need not make. Failing fast would turn jobs that succeed today into failures. `ArrowMemoryError` and SIGABRT are already classified `oom_killed`. The Wrapping message is only partly covered (see the known limitations). The reroute catch in `_unified_slice.py:362-364` is kept for the same reason.
 
 **Out:**
 - Root cause 4 (section 6).

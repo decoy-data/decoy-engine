@@ -10,7 +10,7 @@ Repos: decoy-engine, decoy-platform
 
 # Engine Efficiency: Part 1 Hot Path and Deferred Part 2
 
-> **For agentic workers:** Use the repository development loop for each active slice. Complete the slice gate before you start its successor.
+> **For implementers:** Use the repository development loop for each active slice. Complete the slice gate before you start its successor.
 
 **Goal:** Move the measured masking hot path out of Python per-value loops first. DuckDB owns bounded data movement, Arrow is the batch ABI, and Rust handles keyed derivation. This work targets lower memory use and faster jobs without a change to logical values.
 
@@ -18,7 +18,7 @@ Repos: decoy-engine, decoy-platform
 
 **Tech Stack:** Python 3.10-3.13, DuckDB, PyArrow, `decoy_engine.determinism`, NumPy PCG64, Python MT19937, Faker/Mimesis, and Rust through the Arrow C Data Interface. Platform work remains in the FastAPI job runner under `decoy-platform/api/jobs`.
 
-**Spec:** `~/obsidian-vault/10_Projects/decoy-engine-native-masking-concept.md` (the verified read-only investigation this plan makes concrete). Prior review findings are incorporated into this plan. Executors read the spec and this plan.
+**Spec:** `decoy-engine-native-masking-concept.md` in the private notes (the verified read-only investigation this plan makes concrete). Prior review findings are incorporated into this plan. Executors read the spec and this plan.
 
 ## Decisions (decided 2026-08-28) - binding
 

@@ -54,7 +54,7 @@ Out of scope:
 ## 3. Decisions
 
 **3a. Admission at the unified binding layer.** In `execution_binding_for_slice_node`, before the `fallback_policy != "native"` return, a positional exception applies:
-- **Categorical:** bind it when a shared predicate `positional_categorical_bindable(plan_slice, table, column, inputs)` holds. Review round 1 asked for this, because the binder is shared with shadow compilation (`physical/_compiler.py:297-342`) and the mixed shadow harness reuses the coordinator without production's cheap/resident admission (`physical/_shadow_mixed.py:204-205`). It holds when all of:
+- **Categorical:** bind it when a shared predicate `positional_categorical_bindable(plan_slice, table, column, inputs)` holds. Review asked for this, because the binder is shared with shadow compilation (`physical/_compiler.py:297-342`) and the mixed shadow harness reuses the coordinator without production's cheap/resident admission (`physical/_shadow_mixed.py:204-205`). It holds when all of:
   - the column is non-deterministic;
   - `prepare_positional_categorical` returns an artifact;
   - no `when:`;

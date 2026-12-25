@@ -84,7 +84,7 @@ All other modes call `PoolSampler().sample(...)` exactly as today. Reuse the uin
 
 **3b. Where the per-column default namespace comes from** (rev 2: from the context, no plan-schema change). The handler builds the default from `ctx.current_table` and `ctx.nested_outer_column or column`.
 - This needs no `ColumnSeed` field, no serialization change, and no manifest reconstruction question. It covers nested Faker leaves, whose child `ColumnSeed` is built separately at `_nested.py:179` and runs on a synthetic column.
-- Rev 1's compiled `ColumnSeed.selection_namespace` was withdrawn. Review round 1 showed it missed nested children and rested on a false premise (fact 5).
+- Rev 1's compiled `ColumnSeed.selection_namespace` was withdrawn. Review showed it missed nested children and rested on a false premise (fact 5).
 - An empty `ctx.current_table` (a minimal test double, or a caller that never stamps it) is a hard error (`StrategyError`, code `faker_positional_table_unknown`) rather than a silent shared default. Every production dispatch path stamps it; the build verifies each one (full-frame, sequential, orphan remap, nested, and any other `handler.run` caller found by grep).
 - C5b-ii's native routes derive the same default from the table and column they already know. Factor the default into one helper (`faker_selection_namespace(table, column, namespace)`) used by the oracle now and the native routes later.
 
@@ -97,9 +97,9 @@ All other modes call `PoolSampler().sample(...)` exactly as today. Reuse the uin
 - Fix the stale call sites.
 - Update `_draw_site_providers.py`, `native/_capabilities.py`, `docs/native/draw-site-inventory.md` (and its count summary), `docs/determinism.md`, `docs/strategies.md`, and the program doc's parity premise (`rust-engine-program.md:24`), for Faker.
 
-**3e. Routing prose only.** Any route check whose message says non-deterministic Faker is "unseeded" or "chunk-variant" keeps its predicate, code and outcome, and gets truthful prose: for REUSE, "position-keyed; chunked implementation deferred to C5b-ii"; for UNIQUE/MATCH/SCALE, "whole-column draw; not chunk-safe". Review round 1 confirmed no C1b-style unseeded-label route trap exists for Faker: multi-table veto sets hold only shuffle and categorical, chunked rejects at `_chunked.py:217` (the auto-chunk planner reuses it), out-of-core rejects all Faker, and native JC-5 and phase-3 admission require deterministic. In particular `_chunked.py:224-230` and its docstring. Out-of-core rejects all Faker for a different reason and is unchanged.
+**3e. Routing prose only.** Any route check whose message says non-deterministic Faker is "unseeded" or "chunk-variant" keeps its predicate, code and outcome, and gets truthful prose: for REUSE, "position-keyed; chunked implementation deferred to C5b-ii"; for UNIQUE/MATCH/SCALE, "whole-column draw; not chunk-safe". Review confirmed no C1b-style unseeded-label route trap exists for Faker: multi-table veto sets hold only shuffle and categorical, chunked rejects at `_chunked.py:217` (the auto-chunk planner reuses it), out-of-core rejects all Faker, and native JC-5 and phase-3 admission require deterministic. In particular `_chunked.py:224-230` and its docstring. Out-of-core rejects all Faker for a different reason and is unchanged.
 
-**3f. Owner-flagged pre-GA break.** Every non-deterministic REUSE Faker column changes output once. Two namespace-less columns that used to be identical now differ. Document this in the CHANGELOG and the compatibility contract (a determinism-contract change on the whole-frame path), as C1b-i did.
+**3f. Maintainer-flagged pre-GA break.** Every non-deterministic REUSE Faker column changes output once. Two namespace-less columns that used to be identical now differ. Document this in the CHANGELOG and the compatibility contract (a determinism-contract change on the whole-frame path), as C1b-i did.
 
 ## 4. Implementation
 

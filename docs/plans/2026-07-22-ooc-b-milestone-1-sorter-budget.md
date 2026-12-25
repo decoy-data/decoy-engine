@@ -3,14 +3,13 @@
 Status: superseded
 Superseded by: docs/plans/2026-09-01-p4a2-bounded-external-sorter.md (OOC-B reverted in commit ed148156; docs/records/2026-10-10-ooc-reorder-liveness.md:53-56)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development or
-> superpowers:executing-plans to implement this task-by-task. Steps use `- [ ]` checkboxes.
+> **For implementers:** Implement this task-by-task. Steps use `- [ ]` checkboxes.
 
 **Goal:** Build and *measure* the two hardest, riskiest primitives of the OOC-B external-reorder
 architecture in isolation, before wiring them into the join path. These are (1) a Decoy-owned external
 `row_nr` sorter whose *resident* memory is provably byte-capped regardless of row width, and (2) a
 reorder budget ledger that fails closed and derives every allocation from a single process ceiling. This
-milestone exists because two plan review rounds showed these two pieces cannot be pinned down on
+milestone exists because plan review showed these two pieces cannot be pinned down on
 paper - they need real code and real memory measurement.
 
 **Architecture (why this shape):** Within one FK edge the phases run *sequentially*, so the co-resident

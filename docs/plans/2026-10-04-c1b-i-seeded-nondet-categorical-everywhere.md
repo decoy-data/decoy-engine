@@ -13,7 +13,7 @@ C1b-ii later removes the temporary route vetoes as it implements each positional
 
 Revision 3 note (1 BLOCKER, 2 HIGH, 1 MEDIUM): reframed around metadata-vs-route-safety (BLOCKER 1); multi-table split keeps its no-split behavior via a new truthfully-named veto `POSITION_KEYED_CATEGORICAL_SPLIT_DEFERRED` (replacing the categorical entry in `UNSEEDED_RANDOM_STRATEGIES`); out-of-core keeps rejecting under a truthful "positional deferred" reason (its impl still raises for deterministic=False); native admission is EXPLICITLY FROZEN (prepare_categorical + physical operator keep rejecting deterministic=False) (HIGH 2); expanded the stale-prose inventory and softened "do not touch _chunked_categorical.py" to "do not alter its predicate/code/outcome, prose only" (HIGH 3); corrected the nested wording to whole-frame leaf-ordinal-from-zero (MEDIUM 4); key encoding uses the PUBLIC `decoy_engine.kernel.encode_int` re-export.
 
-**Owner decisions (the maintainer):** Option A (reproducible); split into C1b-i / C1b-ii; nested = flattened-leaf-position. **Research-first:** reuse `derive_index` + the `windowed_date` position-keyed pattern; no new primitive in C1b-i.
+**Decisions (maintainer):** Option A (reproducible); split into C1b-i / C1b-ii; nested = flattened-leaf-position. **Research-first:** reuse `derive_index` + the `windowed_date` position-keyed pattern; no new primitive in C1b-i.
 
 ## 1. Goal and scope
 

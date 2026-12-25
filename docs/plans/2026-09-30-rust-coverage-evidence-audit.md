@@ -2,13 +2,13 @@
 
 Status: plan (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2)
 
-Date: 2026-09-30. Owner: consolidation loop, phase 3. Roadmap: decoy-platform `docs/ROADMAP.md`, "Order of work" step 1.
+Date: 2026-09-30. Responsible: consolidation loop, phase 3. Roadmap: decoy-platform `docs/ROADMAP.md`, "Order of work" step 1.
 
 ## Goal
 
 Establish, by running real jobs through the real entry points, what each job actually executes on today: the Rust companion, Arrow/Python "native" kernels, or pandas. The output is a capability map and a gap list ranked by one question: does closing this gap move a real job onto Rust? The phase-4 Rust engine program is planned from that list, so every cell must rest on a recorded run or a cited line of code, never on docs or memory.
 
-This is not §AUDIT (the pre-release security and code audit under `~/dev-rules/pre-release-audit.md`). It does not edit production code.
+This is not §AUDIT (the pre-release security and code audit under `dev-rules/pre-release-audit.md`). It does not edit production code.
 
 ## Pinned commits
 

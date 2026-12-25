@@ -6,7 +6,7 @@ Shipped: merge PR #245 (91fefec7)
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing
 
 Slice owner: senior (author) -> plan review -> builder (build) -> reviewer -> second reviewer final.
-Branch: `feat/phase-d-d2c-iii-seq-date-kernels` (worktree `.claude/worktrees/phase-d-d2c-iii`), cut from main `fc6fe86e` (D2c-ii merged).
+Branch: `feat/phase-d-d2c-iii-seq-date-kernels` (worktree `phase-d-d2c-iii`), cut from main `fc6fe86e` (D2c-ii merged).
 
 Revision: rev 2 (addresses plan review rejection on rev 1: 3 HIGH + 1 MED). Changes from rev 1
 are called out inline as `[rev2]`.
@@ -212,7 +212,7 @@ rev-1 estimate but stay < 600. If either module crosses 600 the builder STOPS an
 
 Companion-INDEPENDENT discipline (the D2c-ii CI-miss lesson): the `*_seq.py` file MUST pass
 with NO companion (stand-in kernel via monkeypatch) and MUST be run in the no-companion
-`~/.cache/decoy-ci-mirror-venv` AND the abi-3 venv before the PR (Done-when). `[rev2]` second reviewer
+`decoy-ci-mirror-venv` AND the abi-3 venv before the PR (Done-when). `[rev2]` second reviewer
 note: a marking kernel proves CONSUMPTION but not oracle PARITY; oracle-parity cases need a
 REFERENCE-EQUIVALENT stand-in (one that reproduces the real floor-to-bucket math), or they
 belong in the real-kernel suite. Keep the two concerns in separate tests.

@@ -72,7 +72,7 @@ A `mask_batch` hash column is routed native only when ALL hold, decided ONCE at 
 Each commit green; no push/merge beyond the slice.
 
 ## 8. Verification
-- **Build the abi-3 companion first (maintainer-approved):** build an abi-3 `.so` from THIS worktree's crate into an ISOLATED venv whose engine `src` points at this worktree (NOT the shared `~/.cache/decoy-native-venv`). Record interpreter, engine import path, companion binary path, the companion's `abi_version()` (assert == abi-3), and the engine revision. Native tests must EXECUTE, not skip; a skip is a native-leg verification failure.
+- **Build the abi-3 companion first (maintainer-approved):** build an abi-3 `.so` from THIS worktree's crate into an ISOLATED venv whose engine `src` points at this worktree (NOT the shared `decoy-native-venv`). Record interpreter, engine import path, companion binary path, the companion's `abi_version()` (assert == abi-3), and the engine revision. Native tests must EXECUTE, not skip; a skip is a native-leg verification failure.
 - `ci-mirror` (clean venv, NO companion): lint/type/sentries + declined-path + parity (native-only cases skip) + full D0/OOC suites. `ci-mirror --rebuild` first.
 - abi-3 companion-present isolated venv: native-path parity + characterization + stability-lock + witness + per-batch + boundary + perf. Record which legs ran where.
 

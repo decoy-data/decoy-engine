@@ -2,7 +2,7 @@
 
 - **Date:** 2026-07-10
 - **Status:** DRAFT — implementation gated on Sprint 0 speed determination (see §7). Do not start Track A/B until the out_of_core-vs-full_frame speed ratio is measured from the 50M/100M benchmark. **Revised 2026-07-10 after advisor adversarial review — headline estimates below are corrected inline; full keyed corrections in §11 (read before implementing).**
-- **Owner:** maintainer (decoy backend lane)
+- **Responsible:** maintainer (decoy backend lane)
 - **Scope:** decoy-engine `execution/` routing + decoy-platform `api/jobs/admission.py`
 - **Related:** `docs/plans/2026-07-07-next-up-roadmap.md`, `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`, SC5 cross-repo query surface (`src/decoy_engine/execution/__init__.py:25-42`)
 

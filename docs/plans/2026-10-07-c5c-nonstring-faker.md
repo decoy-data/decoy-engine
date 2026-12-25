@@ -83,7 +83,7 @@ Positional Faker reads only the null mask of its source (`_strategies/_faker.py:
 Deterministic Faker keeps its string-only checks unchanged.
 
 **3b. The null mask comes from the oracle's own conversion (rev 3).**
-- Pandas missingness depends on the dtype the conversion rebuilds. Review round 2 showed a float column written from an Arrow-backed pandas series (`pd.ArrowDtype`) keeps NaN as a VALID value, and the oracle draws for it. A blanket "NaN is null" rule would change that job.
+- Pandas missingness depends on the dtype the conversion rebuilds. Review showed a float column written from an Arrow-backed pandas series (`pd.ArrowDtype`) keeps NaN as a VALID value, and the oracle draws for it. A blanket "NaN is null" rule would change that job.
 - So the positional step's null mask is computed the way the oracle computes it: convert the source column for the current chunk or batch with the oracle's own conversion (the same `to_pandas` / `to_pandas_fk_safe` call and the same schema metadata the adapter uses), then take `isna()`.
 - This is the C8 pattern (`native/_when_mask.py`): reuse the oracle's function on the oracle's conversion, so the result matches by construction for every admitted family and every metadata form, with no per-type rules.
 - The conversion is one column per chunk, and its cost goes in the perf record.

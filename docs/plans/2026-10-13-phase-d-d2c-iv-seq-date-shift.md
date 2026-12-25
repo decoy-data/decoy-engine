@@ -6,7 +6,7 @@ Shipped: merge PR #246 (5694331e)
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-dev, testing
 
 Slice owner: senior (author) -> plan review -> builder (build) -> reviewer -> second reviewer final.
-Branch: `feat/phase-d-d2c-iv-seq-date-shift` (worktree `.claude/worktrees/phase-d-d2c-iv`), cut from main `91fefec7` (D2c-iii merged).
+Branch: `feat/phase-d-d2c-iv-seq-date-shift` (worktree `phase-d-d2c-iv`), cut from main `91fefec7` (D2c-iii merged).
 
 Revision: rev 2 (addresses plan review rejection on rev 1: 1 HIGH + 2 MED). Changes are tagged
 `[rev2]`. The core design (dedicated seam, append RowErrors, `fail_closed=None`, admit adapter)

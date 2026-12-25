@@ -350,7 +350,7 @@ Second reviewer P1-6)
   full-frame-executes + chunked-declines + both-boundary determinism-decline + runtime-assertion tests
   -> reviewer -> second reviewer FINAL -> CI -> merge. No GCP needed.
 
-**A-fork spec (if PR-1b misses the target).** Owner: same build lane (senior-planned, subagent-built).
+**A-fork spec (if PR-1b misses the target).** Responsible: same build lane (senior-planned, delegated build).
 Approach: Rust `redact`/`truncate` kernels mirroring `derive_array` (range tasks + `shared_native_pool`
 + `py.detach`). ABI impact: adds pyfunctions to the native crate -> an ABI bump + the compiled-kernel
 loader/KAT-drift guard must cover them (like `derive_index_batch`). Acceptance: Rust parity test + KAT

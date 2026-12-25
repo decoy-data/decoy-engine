@@ -108,7 +108,7 @@ Rollback: revert the merge commit; the ABI bump means a stale abi-2 companion is
 
 ## 6. Review log
 
-- rev 1 (DRAFT): initial plan from the 2026-10-08 survey (senior Plan subagent + senior review). Default scope declines checksum modes to the oracle (3g).
+- rev 1 (DRAFT): initial plan from the 2026-10-08 survey (senior planning pass + senior review). Default scope declines checksum modes to the oracle (3g).
 - **Plan review findings, pass 1** (3 HIGH, 1 MEDIUM). Crate choice, the blocking parity spike, Step 0, the fail-closed/date_shift distinction and the checksum decline all confirmed sound; no ciphertext divergence found (but unproven until the spike runs). Rev 2 folds:
   - HIGH-1: admission completed on BOTH routes (unified `KernelAvailability.fpe` field+probe+constructors; chunked real-type gate) so a missing kernel/non-string source declines whole-table (3c; tests 2b);
   - HIGH-2: degenerate-column schema reconciliation preserving the lane-off schema (new 3i; test 2a);

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-07-22
 - **Status:** DRAFT, not started. Slice 0 (contract lock) is a maintainer decision; see §1 and §9.
-- **Owner:** maintainer (decoy backend lane)
+- **Responsible:** maintainer (decoy backend lane)
 - **Author:** second reviewer (consult, 2026-07-22) against decoy-engine + decoy-platform @ main
 - **Goal (decided 2026-07-22):** "fixed-width, delimited/csv, parquet all acceptable file inputs for both local + cloud upload."
 - **Scope:** decoy-engine `config/_sources.py`, `config/_fixed_width.py`, `profile/_readers.py`, `profile/_cloud_readers.py`, `profile/_fixed_width_reader.py`; decoy-platform `api/files/`, `api/jobs/v2_cloud_staging.py`, `api/jobs/v2_config.py`, `api/jobs/streams.py`, `api/jobs/admission.py`, `web/src/pipelines/hifi/`
