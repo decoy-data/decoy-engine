@@ -32,6 +32,15 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.22", "The test registries write a dated decision as `decided DATE`"): (
+        "the refusal is a repository test's, on the wording of the test registries; no public call changes"
+    ),
+    ("0.28.22", "The pinned release public key in `.github/release-keys/` is "): (
+        "the refusal is the native release script's, a maintainer step; no public call changes"
+    ),
+    ("0.28.22", "The repository no longer tracks editor and assistant instruc"): (
+        "the refusal is .gitignore's, on files added to the source tree; no public call changes"
+    ),
     ("0.28.21", "A CSV object read from S3 or GCS and a CSV read through the "): (
         "the Breaking bullets on a CSV object read from S3 or GCS and on iter_csv_chunks cover the NUL and lone CR refusals"
     ),
