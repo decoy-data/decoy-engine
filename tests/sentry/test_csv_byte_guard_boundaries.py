@@ -184,6 +184,8 @@ def _windows(s: dict[str, str]) -> list[str]:
             and isinstance(c.func, ast.Attribute)
             and isinstance(c.func.value, ast.Name)
             and c.func.value.id in vets
+            # the fetched piece itself: vetting only a lookahead byte is not enough
+            and [ast.unparse(arg) for arg in c.args] == ["piece"]
         ]
         ended = [
             c

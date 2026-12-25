@@ -133,6 +133,20 @@ def test_the_same_prefix_at_the_end_of_the_object_is_refused(
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
+def test_crlf_rows_cut_at_every_window_do_not_reach_the_byte_limit(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """Every doubled window ends in the CR of a CRLF. The first one already holds the header and
+    two rows, so it is the window that is read."""
+    _small_window(monkeypatch, 16)
+    monkeypatch.setattr(cr, "_CSV_SAMPLE_MAX_BYTES", 32)
+    _serve(monkeypatch, provider, b"head\n" + b"ab\r\n" * 10)
+    source = _source(provider, "csv")
+    assert source.schema().names == ["head"]
+    assert source.row_count().value >= 1
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
 def test_a_prefix_without_a_newline_does_not_expose_a_partial_header(
     monkeypatch: pytest.MonkeyPatch, provider: str
 ) -> None:

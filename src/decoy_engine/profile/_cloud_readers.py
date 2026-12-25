@@ -161,9 +161,9 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
     """The leading bytes of a CSV object for the row estimate and the schema, vetted.
 
     Every fetched byte goes through the byte guard before it is trimmed, counted or parsed.
-    A window that is a prefix of a larger object holds a trailing CR until the next byte
-    decides it, and is extended while it holds no complete first line (a header cut mid-name
-    must not read as the header), within the sample byte limit.
+    A window that is a prefix of a larger object is extended while it holds no line end (a
+    header cut mid-name must not read as the header), within the sample byte limit. A trailing
+    CR is decided by the one byte after the window.
     """
     if size <= 0:
         return b""
@@ -178,7 +178,11 @@ def _leading_window(size: int, fetch: Fetch, provider: str) -> bytes:
         if len(buffer) >= size:
             vet.end()
             return buffer
-        if b"\n" in buffer and not buffer.endswith(b"\r"):
+        if b"\n" in buffer:
+            if buffer.endswith(b"\r"):
+                # One byte decides the CR. It is vetted only: the window stays as it was, so a
+                # CRLF on the boundary changes neither the rows read nor the budget.
+                vet.feed(_fetch_span(fetch, len(buffer), len(buffer), provider))
             return buffer
         if len(buffer) >= _CSV_SAMPLE_MAX_BYTES:
             raise SampleWindowExceeded()
