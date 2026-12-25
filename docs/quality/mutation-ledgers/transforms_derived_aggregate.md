@@ -7,7 +7,7 @@ the SQL set-function rule. Graded with the FOCUSED selection
 bound.
 
 **58 mutants: 46 killed baseline (79%) -> 50 killed, 8 equivalent.** LOGIC-mutant
-score 100%. (Batch-6 dennis P1/P2 correction: the `col.get("op"/"column", "XXXX")`
+score 100%. (Batch-6 tech-lead review P1/P2 correction: the `col.get("op"/"column", "XXXX")`
 mutants were first filed equivalent but are reachable LOGIC -- killed below.)
 
 ## LOGIC killed this pass (4 new tests)

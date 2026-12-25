@@ -4,10 +4,10 @@ Status: **RESOLVED, already shipped on `main`.** This document was requested as
 a forward-looking decision doc (fork of options A/B/C, pick one). Investigation
 found the fix already merged before this doc was written: PR #74
 (`20add89`, merged 2026-07-14) implements **Option A** (the breaking fix) and
-Cam already approved it, per the commit message on the relevant sub-commit
-("`Cam approved the fix`"). This doc records the finding, confirms the fix is
+The fix was already approved, per the commit message on the relevant sub-commit
+(the message records the approval). This doc records the finding, confirms the fix is
 correct and complete, and flags the one loose end (a CHANGELOG gap) for
-Cam's awareness. Nothing here requires a new decision; treat the "fork"
+the record. Nothing here requires a new decision; treat the "fork"
 section as a record of the tradeoff that was already resolved, not an open
 question.
 
@@ -178,13 +178,13 @@ Breaks any existing bare-decimal FK job on the *chunked* route specifically
 — such a job now fails where it previously ran (with silently wrong output).
 Cheapest to take pre-GA: engine is explicitly `RELEASE_PHASE = "pre-ga"`
 (`src/decoy_engine/release.py:45`), and the forward roadmap
-(`~/.claude/plans/decoy-forward-roadmap.md`) states the whole point of
+(`decoy-forward-roadmap.md`) states the whole point of
 staying unfrozen is to front-load exactly this class of format/admission
 change before the one GA-corpus-freeze — "unfreeze until actual release...
 we freeze the corpus + flip RELEASE_PHASE->ga ONCE, at the release cut." A
 breaking admission change taken now costs zero customers (pre-GA, no
 compatibility contract binding yet — `docs/compatibility-contract.md` only
-becomes binding at GA per `CLAUDE.md`); taken after GA it would require a
+becomes binding at GA per the engineering rules); taken after GA it would require a
 deprecation cycle under the frozen compatibility contract.
 
 **(B) Opt-in scale param, default preserves bare-decimal behavior.**
@@ -211,7 +211,7 @@ they're found rather than deferring them.
 ## Recommendation
 
 Ratify what already shipped: **Option A**. The reasoning that applied when
-Cam approved it still holds and doesn't need to be re-litigated:
+the approval still holds and doesn't need to be re-litigated:
 - The engine is pre-GA and unfrozen specifically so format/admission
   changes are cheap now and expensive later — this is a textbook instance
   of that window.
@@ -230,14 +230,14 @@ Cam approved it still holds and doesn't need to be re-litigated:
   `test_de10_chunked_fk_passthrough.py`, `test_de10_fk_lossless_typing.py`),
   including the exact bare-decimal-both-sides repro case.
 
-One loose end for Cam's awareness, not a re-decision: the scale-aware
+One loose end for the record, not a re-decision: the scale-aware
 decimal fix (PR #74, `20add89`, merged 2026-07-14) doesn't have its own
 `CHANGELOG.md` entry — the `[0.4.0] - 2026-07-15` section documents the DE-02
 KeyProvider work and two smaller chunked-masking fixes but is silent on
 DE-10's family-model change. Given this is a breaking change for a real
 (if narrow) class of jobs, it's worth a CHANGELOG line so anyone hitting
 `chunked_fk_declared_dtype_mismatch` on an upgrade has something to grep for.
-This is a docs gap, not a code or design gap — flagging for barry/doc-sync
+This is a docs gap, not a code or design gap — flagged for the docs sync
 rather than proposing to fix it here.
 
 ## Rough implementation cost (historical — this already shipped)
@@ -249,14 +249,14 @@ useful if a similar fork comes up again:
   `_chunked_fk.py` (scale regex, sentinel, scale-keyed family — ~60 net
   lines including docstring), new sibling `_chunked_fk_dtype.py` (~170
   lines, kept `_chunked_fk.py` under the 600-LOC orchestration cap per
-  `CLAUDE.md`), a sentry allowlist bump for `_chunked_fk.py` (650 cap,
+  engineering rules), a sentry allowlist bump for `_chunked_fk.py` (650 cap,
   tracked with a decompose-later note), and a new test file
   (`test_de10_chunked_fk_declared_dtype.py`, ~480 lines covering int/float/
   date/timestamp/binary/decimal family edge cases). Went through five
   follow-up commits (date/timestamp+binary split, scale-aware decimal,
   negative-scale BLOCKER fix, decimal32/64 + precision-vs-scale LOW fixes,
-  sentry allowlist) — the iteration cost came from cross-model review
-  (dennis + Codex) catching edge cases (negative scale, decimal32/64,
+  sentry allowlist) — the iteration cost came from review by a second model
+  (tech-lead and independent review) catching edge cases (negative scale, decimal32/64,
   precision-vs-scale folding) rather than the core design being wrong.
 - **(B) Opt-in param — estimated, not built.** Effort: **S-M**. Would need a
   new config field, threading through the compile gate and runtime guard,

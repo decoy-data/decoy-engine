@@ -679,9 +679,9 @@ slice's side: 598 lines, no census entry), `config/_generate_options.py` (554), 
 merge head (slice 1 and 2 catalogued the repair and the tree draws; this slice adds no draw
 module: an anchored date reuses the `windowed_date` site). No digest, golden or snapshot moved.
 
-## Review round 1 (2026-11-13)
+## First review (2026-11-13)
 
-Review of `e91b848c`: GO-WITH-FIXES, no V1, two DESIGN items, both built. Commits:
+Review of `e91b848c`: passed with fixes, no V1, two DESIGN items, both built. Commits:
 
 | Commit | Subject |
 | --- | --- |

@@ -1,6 +1,6 @@
 # TX — Free-text NER Coverage Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> Implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
 > **Code blocks are REPRESENTATIVE.** Built from a structural investigation (file:line grounding), not a verbatim read. The `text_redact` NER path is the working reference to copy — open it and mirror it exactly rather than pasting this plan's snippets blind.
 
@@ -10,7 +10,7 @@
 
 **Tech Stack:** spaCy `>=3.7,<4` (already an optional `ner` extra in `pyproject.toml:160`), `en_core_web_sm`, the existing `Span`/`iter_spans`/`iter_ner_spans` plumbing.
 
-**Design doc (rationale + code trace):** `~/.claude/plans/decoy-freetext-ner-plan.md`.
+**Design doc (rationale + code trace):** `decoy-freetext-ner-plan.md` (kept outside this repo).
 
 ## Global Constraints
 
@@ -18,7 +18,7 @@
 - **Out-of-core parity is strict.** Any `text_mask` NER change MUST touch both the in-core handler AND the group_c OOC path, or the parity harness (`tests/parity/test_out_of_core_group_b_parity.py:320-321`) fails. Never land one without the other.
 - **Determinism.** spaCy greedy decoding is deterministic per pinned model; a new NER-consuming strategy must stamp `ner_model_version` and raise on drift, exactly like `text_redact`.
 - **Optional dep discipline.** NER is off by default (per-cell model cost is real — `iter_ner_spans` runs inside the row loop). Tests gate on the existing `@needs_ner` skipif (`tests/unit/detection_verification/test_ner_spans.py:22`), mirroring the ml/geo `importorskip` convention.
-- **Gate.** Dennis review before merge; this is de-identification-critical (a missed entity is a PII leak), so a Codex cross-model pass on TX-2 is warranted.
+- **Gate.** Tech-lead review before merge; this is de-identification-critical (a missed entity is a PII leak), so an independent review by a different model on TX-2 is warranted.
 
 **Where things live today (reconcile against these):**
 - `src/decoy_engine/detection/ner.py` — `iter_ner_spans(text, *, model, entities)` `:132-155`; `NER_ENTITY_MAP` `:22-27`,`:49-55` (emits `person_name`, `location`; DATE/ORG/address deliberately excluded).
@@ -351,7 +351,7 @@ git commit -m "feat(text_mask): compile-time NER availability check (TX-2)"
 
 ## Later: TX-3 — date + address NER coverage — NOT in this plan
 
-Larger and design-reopening (full rationale in `~/.claude/plans/decoy-freetext-ner-plan.md`). Outline only:
+Larger and design-reopening (full rationale in `decoy-freetext-ner-plan.md`, kept outside this repo). Outline only:
 
 1. Reverse the deliberate DATE/ORG/address exclusion in `NER_ENTITY_MAP` (`ner.py:22-27`).
 2. Add DATE → `date_shift` with format detection (spaCy `DATE` spans are free-text; must parse to a shiftable value).

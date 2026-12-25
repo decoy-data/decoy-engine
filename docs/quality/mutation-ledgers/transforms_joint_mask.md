@@ -57,7 +57,7 @@ TypeError); `test_float_key_values_are_treated_as_present` (`np.isnan(None)`);
 
 ## Gate
 
-Dennis batch gate: **PASS**, 0 blocker / 0 high. All 28 equivalents verified
+Tech-lead batch review: no blocker or high findings. All 28 equivalents verified
 (validation message-prose with code+path asserted; ValueError(None) message-only;
 the two `integers(0,n)`->`integers(n)` numpy no-ops reproduced byte-identical);
 the security kills (DE-02 derived key vs public salt 6/6, namespace 6/6, row-0

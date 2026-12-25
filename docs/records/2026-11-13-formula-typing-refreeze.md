@@ -3,7 +3,7 @@ Status: record
 # Generate formula typing refreeze
 
 Date: 2026-11-13. Slice E1 of GEN-FORMULA-SEQ (plan `docs/plans/2026-11-13-gen-formula-seq.md`,
-head `792e9e15`), built from engine `origin/main` `3a30eb89`. Owner decision OQ-1 (a): a formula
+head `792e9e15`), built from engine `origin/main` `3a30eb89`. Decision OQ-1 (a): a formula
 reads a number as a number, and the text spellings are refused at compile.
 
 This is the one authorized change to frozen digests for the slice. Every other parity and golden

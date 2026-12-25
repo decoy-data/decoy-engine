@@ -44,7 +44,7 @@ neither list fails the gate.
     and CC0-1.0 are not on the allowlist, so the exact expression is pinned instead.
 - **LGPL and MPL packages**: used unmodified, pip-installed as separate libraries that a
   user can replace with their own build. A vendored, copied, patched or forked copy of any
-  of them in this repo or a built artifact is forbidden; that needs a new owner decision
+  of them in this repo or a built artifact is forbidden; that needs a new maintainer decision
   first. `NOTICE` says so for each.
 
 ## Not allowed
@@ -92,7 +92,7 @@ labels SDV MIT, Apache, BSD, ISC or PSF without saying BUSL.
 
 1. Change `pyproject.toml` and the lock, run `scripts/dev/bootstrap.sh`, then
    `scripts/dev/licenses_write.sh`, and commit `NOTICE`.
-2. A license outside the allowlist needs an owner decision recorded in
+2. A license outside the allowlist needs a maintainer decision recorded in
    `license_policy.json` with a reason. Do not loosen `allowed` to make a check pass.
 
 ## Owner items

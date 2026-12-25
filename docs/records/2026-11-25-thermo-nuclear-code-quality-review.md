@@ -195,7 +195,7 @@ All commands ran from `/tmp/decoy-engine-audit.yXdVJn`. This worktree held the f
 The sentry run used the existing locked environment from the main checkout:
 
 ```sh
-/home/cam/vscode/decoy-engine/.venv/bin/python -m pytest \
+.venv/bin/python -m pytest \
   tests/sentry/test_module_size.py \
   tests/sentry/layout/test_package_fanout.py -q
 ```
@@ -203,8 +203,8 @@ The sentry run used the existing locked environment from the main checkout:
 The Ruff run used this executable and command:
 
 ```sh
-/home/cam/vscode/decoy-engine/.venv/bin/ruff --version
-/home/cam/vscode/decoy-engine/.venv/bin/ruff check \
+.venv/bin/ruff --version
+.venv/bin/ruff check \
   src/decoy_engine --select C901 --output-format json
 ```
 

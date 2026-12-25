@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c3-chunked-group-key.md` revision 5 (Codex plan-gate rounds 1 to 3, Fable confirming gate GO). Branch `feat/c3-chunked-group-key` off engine main `b0bcfa74`. Built tests-first. Awaiting the dennis and Codex build gates and Cam's merge call.
+Date: 2026-10-05. Plan: `docs/plans/2026-10-05-c3-chunked-group-key.md` revision 5 (three passes of independent plan review, then a confirming plan review). Branch `feat/c3-chunked-group-key` off engine main `b0bcfa74`. Built tests-first. Awaiting the tech-lead and independent build reviews and the merge decision.
 
 ## What shipped
 
@@ -33,7 +33,7 @@ Native-admissible means: `group_by` names a sibling column the first chunk carri
 
 ## Red before, green after
 
-Same file set both times (`tests/native`, `tests/physical`, `tests/parity/native`, `tests/sentry`, the auto-chunk, group_key, b6 and multi-table unit files), companion venv `/home/cam/.cache/decoy-native-venv`.
+Same file set both times (`tests/native`, `tests/physical`, `tests/parity/native`, `tests/sentry`, the auto-chunk, group_key, b6 and multi-table unit files), the companion venv.
 
 | State | Result |
 |---|---|

@@ -19,7 +19,7 @@ float64/decimal128 FK columns of equal value. RI is worst-blast-radius; confirm
 whether a real schema can produce that column pairing, and if so, unify the two
 routes' key identity. **FIXED in `7e7be68`** (fk_join_key encodes a fractional
 float through its exact `Decimal(value)` expansion so float/Decimal fold to one
-`\x00DEC:` token IFF Python `==` holds; dennis-SOUND). Regression sentries:
+`\x00DEC:` token IFF Python `==` holds; judged sound in tech-lead review). Regression sentries:
 `test_fk_keys_invariants.py::test_fractional_float_and_equal_decimal_share_a_join_token`
 and `::test_float_and_decimal_that_are_unequal_keep_distinct_join_tokens`, plus
 an end-to-end route-parity case (fractional float parent vs Decimal child).
@@ -52,7 +52,7 @@ ambiguity in the function's contract for arbitrary callers.
 `execution/_strategies/_shuffle.py`. The `to_numpy(dtype=object)` boxing (the Q13
 object-dtype fix) turns datetime values into `datetime.datetime`, so the adapter
 re-infers `timestamp[us]` for a `timestamp[ns]` source. Surfaced by the batch-2
-dennis gate while grading `_shuffle` (the `dtype=None` mutant keeps `ns`, which is
+tech-lead review while grading `_shuffle` (the `dtype=None` mutant keeps `ns`, which is
 why the mutant is killable, not equivalent). Lossy for sub-microsecond timestamps.
 Pinned as current behavior by
 `test_datetime_column_output_type_and_permutation_pinned`; not fixed here (a
@@ -66,7 +66,7 @@ generated (forward reference, or an absent `column` key) is not caught: there is
 short-circuits (`if source_col and ...`) when the ref is absent. It reaches
 `generate_derived_aggregate_column`, where `generated.get(config.column, [])` returns
 `[]` and the aggregate silently produces `0` for every row rather than a coded error.
-Surfaced by the batch-6 dennis gate while grading the mask/mask-fallback defaults.
+Surfaced by the batch-6 tech-lead review while grading the mask/mask-fallback defaults.
 Silent-wrong-output, not fail-closed. Fix belongs in the plan-compile refs check /
 `_type_params_present` (add the derived_aggregate branch), NOT in this tests-only
 sweep. File as a separate product issue.
@@ -75,7 +75,7 @@ sweep. File as a separate product issue.
 `transforms/text_mask.py`, `execution/_strategies/_nested.py` (and originally
 `_text_redact.py`, now fixed). Several ledgers classified `pd.Series(col_values,
 dtype=object) -> dtype=None`/dropped as EQUIVALENT with a "col_values is uniformly
-str-or-null so object is inferred anyway" rationale. Batch-7 dennis showed that is
+str-or-null so object is inferred anyway" rationale. The batch-7 tech-lead review showed that is
 false for an ALL-NULL non-object column (e.g. all-null float64): without the
 explicit `dtype=object` pandas infers `float64`, an observable output-dtype change
 (the explicit object is a deliberate Arrow/concat-boundary contract). `_text_redact`
@@ -171,7 +171,7 @@ the package on the path), or grade via the codeset_etl suite directly. Not false
 scored -- flagged as un-gradeable-in-process, same class as findings #8 (substrate
 timeout) and the broad-selection tier.
 
-### 13. Spill estimator under-counts the exact-decimal float FK token (Codex P2, 2026-07-26) -- RESOLVED
+### 13. Spill estimator under-counts the exact-decimal float FK token (independent review P2, 2026-07-26) -- RESOLVED
 **Resolution (branch `tq/fix-13-spill-float-fk-token`):** `_staged_key_token_bytes`
 is now float-dtype-aware. A `float64`/`float32` FK key column takes a dedicated
 `_FLOAT_FK_TOKEN_MAX_BYTES` bound instead of the 28-byte int floor. The bound is
@@ -184,14 +184,14 @@ predicts a strictly larger spill than an equal-width int key (fail-before: they 
 equal). int/string key sizing is unchanged. Confined to `_spill_estimate.py` (no
 `_fk_keys` behavior change -> no RI-path risk).
 
-dennis gate (2026-07-26): APPROVE, 0 P0/P1. Remediated its P2 + P3 in the same
+Tech-lead review (2026-07-26): approved, no P0 or P1 findings. Remediated its P2 + P3 in the same
 branch: float detection is now a `"float"/"double"` substring match (`_is_float_fk_
 dtype`), not an exact `{"float64","float32"}` set, so a future reader emitting a
 pandas-nullable `Float64` or pyarrow `double[pyarrow]` float key cannot silently
 ceiling to 272 bytes and under-count (the dangerous direction); a coupling-lock test
-asserts every float label in `_FIXED_WIDTH_DTYPE_BYTES` is detected. dennis LOW-1
+asserts every float label in `_FIXED_WIDTH_DTYPE_BYTES` is detected. Tech-lead review LOW-1
 (the `_fk_keys` comment about decimal256's 76-digit ceiling closing the float-vs-
-Decimal direction) was REVERTED, not kept: dennis P3 showed it overstates -- an
+Decimal direction) was REVERTED, not kept: the tech-lead review P3 showed it overstates -- an
 object-column Decimal is not Arrow-typed and can carry up to 200 sig digits under the
 prec=200 join context -- so the sentence is dropped and `_fk_keys` is left untouched
 by this branch. That cross-type collision question stays open as an informational
@@ -202,7 +202,7 @@ Original report:
 
 `execution/out_of_core/_spill_estimate.py`. Finding #1's RI fix changed a float FK
 join token from `\x00FLOAT:{repr}` to `\x00DEC:{decimal_join_token(Decimal(float))}`,
-whose exact-decimal expansion is much wider (Codex measured `0.1` -> ~76-byte tuple
+whose exact-decimal expansion is much wider (the independent review measured `0.1` -> ~76-byte tuple
 token vs the old ~13; worst case is bounded by `_DECIMAL_JOIN_CONTEXT`'s prec=200, so
 ~230 bytes). But `_staged_key_token_bytes` still prices a float64 key at the
 `MIN_KEY_TOKEN_BYTES = 28` floor (source itemsize 8 + framing 16, floored to 28). So
@@ -215,10 +215,10 @@ whole purpose is refuse-early). Narrow trigger: out-of-core route + FLOAT-typed 
 correctness issue -- the RI fix itself is confirmed sound. **Fix direction:** make
 `_staged_key_token_bytes` type-aware so a float/fractional-Decimal FK key column prices
 at the decimal-token worst-case bound (derive the bound from `_fk_keys`' prec constant
-so the two cannot drift), safe-direction over-count. Codex's alternative -- a compact
+so the two cannot drift), safe-direction over-count. The independent review's alternative -- a compact
 shared numeric encoding in `fk_join_key` -- would fix both the token bloat and the
 sizing, but it touches the RI-critical path just fixed, so it is out of scope for a P2.
-Tracked as a dedicated follow-up branch with its own dennis + Codex gate (the OOC
+Tracked as a dedicated follow-up branch with its own tech-lead review and independent review (the OOC
 spill-estimation subsystem is delicate); NOT bundled into the TQ merge.
 
 ## Notes for grading (Phase B)
@@ -230,16 +230,16 @@ spill-estimation subsystem is delicate); NOT bundled into the TQ merge.
   discretization noise; confirm via mutmut they still kill a real composition-logic
   mutant rather than only noise.
 
-## Codex verdict on finding 1 (FK float/Decimal route divergence), 2026-07-25
+## Independent review of finding 1 (FK float/Decimal route divergence), 2026-07-25
 
-Cam asked Codex. Verdict: **REAL correctness bug** -- the RI outcome must not
+An independent review by a different model was requested. It concluded: **REAL correctness bug** -- the RI outcome must not
 depend on execution route. Equal-valued numeric PK/FK values should map to the
 SAME FK key when the source system considers them equal, else valid children
 become false orphans. **Fix direction:** make the out-of-core route (`fk_join_key`,
 the string-token map) use the SAME canonical numeric equivalence as
 `fk_key_value()` -- normalize float/Decimal to a shared, collision-safe numeric
 token rather than type-tagging them apart. Source change to `_fk_keys.py`,
-high-stakes (RI); Cam-gated, NOT done autonomously.
+high-stakes (RI); needs a product decision, NOT done autonomously.
 
 ## Substrate sweep observations
 
@@ -257,14 +257,14 @@ prose. Flag for a decision: confirm the branch is genuinely dead and remove it (
 source change, out of this tests-only sweep), or identify a reachable path the sweep
 did not construct. Same class as finding #11 (date_shift dead V1 class). Not a
 product bug (the guard is conservative); a dead-code cleanup / reachability
-confirmation. dennis (2026-07-27 gate) INDEPENDENTLY PROVED the unreachability:
+confirmation. The tech-lead review (2026-07-27) INDEPENDENTLY PROVED the unreachability:
 two constructed reachability wedges (a sourceless mask parent; a generate-table
 FK parent) both get gated by `out_of_core_admission` -> `parent_seed_missing`
 first, and the structural invariant `plan.seed_envelope.per_table` is built
 strictly from `profile.tables` (`plan/_seed_envelope.py:79`, which profiles only
 `config['sources']`), so the raise-guard condition (graph parent absent from
 `profile.tables`) is identical to the admission-reject condition -- the branch is
-dead by construction, not just untested. Related (dennis LOW, pre-existing, NOT a
+dead by construction, not just untested. Related (tech-lead review, low, pre-existing, NOT a
 reachability path): `config/_pipeline.py` docstring says mask tables need named
 `sources` entries, but the validator only enforces `sources` non-empty, so a
 sourceless mask parent validates (then admission-gates). A separate doc-fix
@@ -278,15 +278,15 @@ and the sign-flip makes it negative. It dies standalone AND under the full 7-fil
 selection run single-threaded. But the `--jobs 6` re-grade reported it SURVIVED:
 under 6 concurrent pytest workers the wall-clock-derived conversion timing is
 perturbed enough that the `> 0` assertion did not fail deterministically. This
-EXTENDS Codex's `--jobs>1` MEDIUM (which was about cwd-write races): the cwd-write
+EXTENDS the independent review's `--jobs>1` MEDIUM (which was about cwd-write races): the cwd-write
 tripwire does NOT catch a TIMING-sensitive selection, because nothing is written --
 the non-determinism is in the measured value itself. Operational MITIGATION (not a
-determinism proof -- Codex batch gate): grade a selection containing a wall-clock /
+determinism proof -- independent batch review): grade a selection containing a wall-clock /
 timing assertion at `--jobs 1`. jobs=1 removes the concurrent-worker contention
 that flipped mut_146; it does NOT make a real-clock assertion deterministic in
 general (GC pauses, scheduler jitter still perturb it). The `_sequential` grade was
 re-run at jobs=1 (reproducible 369/417 with mut_146 killed vs the jobs=6 flake of
-368/417) and re-confirmed by 5x standalone re-runs. CORRECTION (Codex): the other
+368/417) and re-confirmed by 5x standalone re-runs. CORRECTION (independent review): the other
 modules' selections are NOT all timing-free -- `_pandas_adapter` also carries a
 BOUNDED `0 < boundary_conversion_ms < 1000` assertion (its epoch-leak kills 41/153
 have a ~1e6x margin so jobs=6 cannot flip them, verified at jobs=1). The ROBUST fix
@@ -317,9 +317,9 @@ it re-classified the 92 false-survived mutants automatically. The reproducible 3
 supersedes the hand-counted 399 the prior manual re-adjudication estimated (the
 tool exists precisely to remove that off-by-N hand count).
 
-Gate (both reviewers, 2026-07-27): **dennis APPROVE** -- independently reproduced
+Review (both reviewers, 2026-07-27): **tech-lead review approved** -- independently reproduced
 the monotonicity argument (killed monotonic, survived not) and confirmed the
-numbers/code. **Codex** then surfaced a HIGH the first gate under-rated: pytest
+numbers/code. **The independent review** then surfaced a HIGH the first review under-rated: pytest
 rc 2/3 (interrupted / internal error) were counted as "killed", so a genuine
 survivor whose rerun hit a transient harness error would be a SILENT false KILL
 (the over-grade mirror of #16). Fixed (89bba19): rc 2/3/4 now resolve to
@@ -330,7 +330,7 @@ retained below for the record.
 
 
 `scripts/tq_mutate.py` re-adjudicates only mutmut's SUSPECT buckets
-(timeout/suspicious/segfault/no-tests) and TRUSTS "survived" (exit 0), on dennis's
+(timeout/suspicious/segfault/no-tests) and TRUSTS "survived" (exit 0), on the tech-lead review's
 reasoning that a mutmut exit-0 means a covering test ran and passed. That
 assumption has a hole: mutmut runs, per mutant, only the tests its coverage map
 (`tests_by_mangled_function_name`) associates with that mutant. When a newly-added
@@ -347,7 +347,7 @@ tq_mutate-reported score is a LOWER BOUND (true >= reported); modules 1-6 all cl
 their bars on the reported (lower) numbers, so their pass/fail is unaffected, but
 some ledgered "survivors" there may be false-survived (killed by their own tests,
 uncredited). (b) Large fixture-heavy modules are the ones that trip mutmut's
-coverage association. **Fix (tool follow-up, Cam-gated):** add a
+coverage association. **Fix (tool follow-up, needs a decision):** add a
 `--readjudicate-survived` mode to tq_mutate that runs the full selection standalone
 against the survived bucket too (exactly the manual step done for _chunked), making
 the grade independent of mutmut's coverage-selection. Until then, large modules
@@ -363,7 +363,7 @@ in SPAWNED CHILD PROCESSES (supervisor-kills-child architecture), and their test
 (`test_governor.py`: 65 monkeypatch/mock refs) stub the spawn + RSS monitor. So
 mutmut's in-process trampoline mutants in these modules are never executed by the
 tests -- the child imports the UNMUTATED installed package. `tq_mutate.py`'s
-baseline sanity check (dennis P1-3) correctly ABORTED grading `_governor` with "the
+baseline sanity check (tech-lead review P1-3) correctly ABORTED grading `_governor` with "the
 tests never call the mutated functions" rather than emitting a false score (the
 guard working as designed). Triage of the substrate tier by subprocess/isolated
 reference count:
@@ -376,7 +376,7 @@ reference count:
   `_probe_scale` (5), `_pipeline_routing_signals` (3), `_governor_monitor` (3),
   `_mem_estimate` (2). These need a different method (mutation testing that runs the
   child with the mutated tree, or accept they are behavior-tested not mutation-graded)
-  -- same deferred class as findings #8/#12. Flagged for a Cam decision on approach.
+  -- same deferred class as findings #8/#12. The approach needs a decision.
 
 **LARGELY A MISCLASSIFICATION -- RESOLVED (2026-07-28).** A FRAME investigation
 (Explore over the real spawn mechanism) found the "un-gradeable" bucket above was
@@ -396,13 +396,13 @@ premise is wrong on two counts:
 
 GRADED with the existing tool, no de-mock, no runner (branch `tq/isolated-substrate-grade`):
 `_mem_estimate` 90.76%, `_probe_scale` 100%, `_mem_telemetry` 88.05%,
-`_pipeline_routing_signals` 98.36% (pure; gated dennis+Codex MERGE-READY);
+`_pipeline_routing_signals` 98.36% (pure; passed tech-lead and independent review, merge-ready);
 `_governor` 85.52%, `_probe` 82.47% (parent-resident). `_probe` CLEARS its 77.95%
 bar; `_governor` lands below its 87.95% target because it is validation/diagnostic-heavy
 (53/366 = 14.5% unkillable: 18 unreachable/invariant-equivalent + 35 message-prose),
 same honest situation as `_chunked_fk`; 100% of KILLABLE mutants are killed.
 
-DEFERRED to pre-release (Cam 2026-07-28, stop TQ at diminishing returns). NOTE the
+DEFERRED to pre-release (decided 2026-07-28, stop TQ at diminishing returns). NOTE the
 parent-vs-child split (correcting a residual conflation): `_isolated_run` is the only
 real `Popen`, but its DRIVER logic (spawn setup, exit-code classification around the
 `Popen`) runs in the PARENT and is gradeable in-process like `_governor` -- it is
@@ -436,7 +436,7 @@ runner unreliability).
 ### 14. `_when_gate` docstring overstates numexpr fallback behavior (doc nit, source; LOW)
 `execution/_when_gate.py:20-22` states "The numexpr backend never falls back to
 Python eval, so an undefined name raises `UndefinedVariableError` instead of
-executing." dennis's gate on the _when_gate grading batch (2026-07-26) empirically
+executing." The tech-lead review of the _when_gate grading batch (2026-07-26) empirically
 showed pandas `DataFrame.eval` DOES transparently fall back to the python engine
 even when `engine="numexpr"` is pinned (the code itself handles that fallback at
 lines ~109-127 with a RuntimeWarning). The security posture is UNAFFECTED: the real

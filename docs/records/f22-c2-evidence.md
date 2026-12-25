@@ -218,7 +218,7 @@ command); class 8's non-vacuity deletion check.
 deletes the plan-mandated raw creators (`stage_tables`, `atomic_commit`, the worker's
 `_stage_outputs`) and the payload's `sources/` mkdir, leaving 12. Lowering the floor is
 weakening an assertion, so it is left at 15 and the test is red on the head (it passes on the
-baseline). Owner call needed: lower the floor to 12 (the scanner is not vacuous: 12 creators are
+baseline). Maintainer decision needed: lower the floor to 12 (the scanner is not vacuous: 12 creators are
 found), or keep it and restore creators. Nothing else in the slice depends on it.
 
 ## V2-LOG
@@ -232,7 +232,7 @@ found), or keep it and restore creators. Nothing else in the slice depends on it
   not matter (the child publishes nothing).
 - `run_pipeline_isolated` with a `request` and no `output_dir` ignores the request.
 
-## Owner decision (2026-11-12): creator floor
+## Decision (decided 2026-11-12): creator floor
 
 `tests/sentry/protected_dir/test_protected_dir.py::test_the_walk_is_not_vacuous`
 asserted at least 15 raw directory creators under `src/`. This slice deletes the

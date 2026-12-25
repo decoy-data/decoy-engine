@@ -132,7 +132,7 @@ _BASELINE_RUN_TIMEOUT = 600.0
 # error, 4 usage error, 5 no-tests-collected.
 #
 # A re-adjudication "kill" must mean a TEST genuinely failed on the mutant, so
-# ONLY rc 1 counts as killed (Codex gate HIGH, 2026-07-27). rc 2 (interrupted)
+# ONLY rc 1 counts as killed (independent review HIGH, 2026-07-27). rc 2 (interrupted)
 # and rc 3 (pytest internal error) are HARNESS failures, not test failures: a
 # transient one on a genuine survivor would otherwise be recorded as a silent
 # false KILL (over-grade), the mirror of the finding #16 under-grade. They now
@@ -333,7 +333,7 @@ def readjudicate(
     else:
         # rc 2 (interrupted) / rc 3 (internal error) / rc 4 (usage) / any other:
         # a HARNESS failure, not a test failure. UNRESOLVED, never a silent kill
-        # (Codex gate HIGH) -- surface it so the operator investigates.
+        # (independent review HIGH) -- surface it so the operator investigates.
         verdict = "error"
     detail = "" if verdict in {"survived", "killed"} else _tail(res.stdout, res.stderr)
     return Verdict(
@@ -351,7 +351,7 @@ def _snapshot_cwd_files(root: Path) -> set[str]:
     that detects tests writing NEW fixed-name files into the shared cwd=mutants/
     (a --jobs>1 race hazard: concurrent workers clobber each other's file).
 
-    Best-effort TRIPWIRE, not a proof (Codex gate MEDIUM). By design it only
+    Best-effort TRIPWIRE, not a proof (independent review MEDIUM). By design it only
     catches NEW persistent files; it does NOT catch a test that OVERWRITES an
     existing tree file, one that creates-and-deletes a fixed-name file within a
     single run, or writes outside cwd (``../``, /tmp, a socket, a db). So a
@@ -428,7 +428,7 @@ def baseline_sanity_check(config: MutmutConfig, mutants_dir: Path, probe_timeout
             f"forced-fail probe (MUTANT_UNDER_TEST='fail') did not finish within "
             f"{probe_timeout:.1f}s (expected a fast failure)."
         )
-    # Require rc == 1 specifically: a genuine TEST FAILURE (Codex batch gate),
+    # Require rc == 1 specifically: a genuine TEST FAILURE (independent batch review),
     # not merely "nonzero". rc 0 means the tests never call the mutated functions
     # (nothing could be killed); rc 2/3/4/5 are HARNESS failures (interrupt /
     # internal error / usage / no-tests) that do NOT prove a test can fail on a
@@ -547,7 +547,7 @@ def main() -> int:
         print("Running `mutmut run` ...", flush=True)
         rc = subprocess.call(["mutmut", "run"])  # noqa: S607  # fixed console-script invocation
         # mutmut 3.6 returns 0 on a COMPLETED run regardless of survivors, so a
-        # NONZERO rc means the run itself FAILED (Codex batch gate). Aborting is
+        # NONZERO rc means the run itself FAILED (independent batch review). Aborting is
         # mandatory: otherwise, if a same-target `.meta` from a prior run exists,
         # grading would silently proceed against a STALE mutant set. (A prior
         # comment wrongly treated nonzero as "expected survivors".)
@@ -565,7 +565,7 @@ def main() -> int:
     meta_paths = meta_paths_for(config, mutants_dir)
     mutants = load_mutants(meta_paths)
 
-    # Concurrency guard (dennis MEDIUM): --jobs>1 runs share cwd=mutants/, so a
+    # Concurrency guard (tech-lead review MEDIUM): --jobs>1 runs share cwd=mutants/, so a
     # test that writes a FIXED-NAME file into cwd (not via pytest tmp_path) could
     # be raced across workers -> a false kill/survival. Snapshot the tree now;
     # after the single-threaded baseline probes we diff it, and if the selection
@@ -613,7 +613,7 @@ def main() -> int:
         if stray:
             sample = ", ".join(sorted(stray)[:5])
             print(
-                "\n  !! WARNING (dennis MEDIUM): the baseline run wrote fixed-name "
+                "\n  !! WARNING (tech-lead review MEDIUM): the baseline run wrote fixed-name "
                 f"file(s) into the shared cwd=mutants/ ({len(stray)}: {sample} ...).\n"
                 "     Concurrent workers would race on these, so DOWNGRADING to jobs=1 "
                 "for a race-free grade. Route the selection's writes through pytest "
@@ -622,7 +622,7 @@ def main() -> int:
             )
             jobs = 1
         else:
-            # Honest disclosure (Codex MEDIUM): a clean tripwire is not a proof.
+            # Honest disclosure (independent review MEDIUM): a clean tripwire is not a proof.
             print(
                 f"  note: running jobs={jobs}. The cwd-write tripwire is clean but "
                 "NOT a proof of race-freedom (it misses overwrites / transient / "

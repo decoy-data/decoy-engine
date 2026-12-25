@@ -35,7 +35,7 @@ TDD suite already covered operators, null-propagation, bounds, and determinism.)
 
 ## Gate
 
-Dennis batch gate: **PASS**, 0 P0 / 0 P1 / 0 P2. The 3 equivalents confirmed
+Tech-lead batch review: no P0, P1 or P2 findings. The 3 equivalents confirmed
 message-only (ValueError, no machine field, no caller parses it); the 3 kills
 confirmed machine-observable. Finding #9 check: the module-level constants
 `_SENTINEL_VALUE`/`_DEFAULT_VALUE`/`_NULL_PROPAGATION_MODES` are pinned by

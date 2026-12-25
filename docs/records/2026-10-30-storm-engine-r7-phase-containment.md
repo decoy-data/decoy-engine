@@ -1,6 +1,6 @@
 # STORM engine r7: one containment boundary for every public envelope entry point
 
-Base `9b556536` (round 6 gate: GO-WITH-FIXES, 2 MEDIUM). Engine only.
+Base `9b556536` (sixth review: passed with fixes, 2 MEDIUM). Engine only.
 
 ## Correction to the r6 record
 The r6 record said the new tests were red first. That is only partly true. Running the r6 tests

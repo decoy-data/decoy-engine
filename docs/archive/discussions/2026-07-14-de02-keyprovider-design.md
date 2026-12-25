@@ -1,7 +1,7 @@
 # DE-02: KeyProvider design (Sprint 4) — decision-ready
 
 **Date:** 2026-07-14
-**For:** Cam (design + analysis; NOT a build. No production code changed by this document.)
+**Purpose:** design + analysis; NOT a build. No production code changed by this document.
 **Branch point read:** `origin/main @ e0dc846` (DE-01 + DE-03 + DE-11 landed).
 **Scope:** the last crypto GA blocker — demote `job_seed` to generation-only, introduce a
 `KeyProvider` (opaque ≥32-byte secret + HKDF-SHA256 purpose/version derivation), rekey the
@@ -12,7 +12,7 @@ re-identification-protecting derivation in the engine. The plan (`2026-07-13-cry
 §Sprint 4) assumes the keyed surface is "`derive()`-call-site-complete" and names ~8 call-sites.
 **That assumption is wrong in two load-bearing ways** (see §1). This doc gives the complete,
 verified surface map, a minimal-substitution design that keeps golden fingerprints byte-identical
-pre-GA, and the decisions Cam needs to make before anyone builds.
+pre-GA, and the decisions to make before anyone builds.
 
 ---
 
@@ -149,7 +149,7 @@ files." It must be done at the **caller**, which knows whether a real source flo
 
 `subset/_seed.py:62` (`DeriveContext.for_column(job_seed, ns)`) selects *which rows* survive a
 subset. It is deterministic row selection, not value re-identification — treat as generation/repro
-(stays on `job_seed`), but call it out for Cam in case subset membership is considered sensitive.
+(stays on `job_seed`), but record it as an open decision in case subset membership is considered sensitive.
 
 Non-keyed hashing that must NOT be touched (schema fingerprints, model provenance, cache keys):
 `profile/_hash.py`, `storm/model_pack/*`, `execution/_mem_telemetry.py`,
@@ -176,7 +176,7 @@ path**, not V2 execution:
 
 The DE-02 design is therefore not new crypto — it is promoting the existing 32-byte resolver idea
 onto the V2 execution edge, with `derive()` as the unchanged downstream envelope. This satisfies
-`CLAUDE.md` ("we use HKDF-SHA256 … we do not roll our own") and cites RFC 5869 (HKDF) + RFC 2104
+the engineering rules ("we use HKDF-SHA256 … we do not roll our own") and cites RFC 5869 (HKDF) + RFC 2104
 (HMAC), NIST SP 800-57 Pt.1 Rev.5 (256-bit strength target), OWASP Key Management ("never derive
 secrets from low-entropy config").
 
@@ -239,7 +239,7 @@ manifest for audit.
   only key-ish thing in the persisted plan, and it is now (correctly) non-secret.
 - **`vault.py` / `unmask.py`** take a `mask_key: bytes` parameter (they are standalone, outside
   `StrategyContext`): `vault_writer(config, mask_key)`, `_fernet(mask_key)`, `unmask_pipeline(...,
-  mask_key)`. Vault migration is a Cam decision (§7 / open questions) — a vault written under
+  mask_key)`. Vault migration is an open product decision (§7 / open questions) — a vault written under
   `job_seed` cannot be opened under a secret key without a dual-read window or a rekey tool.
 
 ---
@@ -268,7 +268,7 @@ present. The golden gate (53/53 masking fingerprints, 5/5 unmask round-trips) mu
   bump the version byte on any envelope-shape change. Recommendation: **do not bump for the no-secret
   path** (it must stay identical), and if a bump is wanted to stamp "secret-capable era," gate it so
   the byte only changes when a secret is present — otherwise the golden gate moves for the wrong
-  reason. Cam decision D-3 below. DE-01 already bumped to v6 for FPE; if DE-01's FF1 fast-follow and
+  reason. Open decision D-3 below. DE-01 already bumped to v6 for FPE; if DE-01's FF1 fast-follow and
   DE-02 both want a bump, coordinate them into one (the discussion's "one coordinated pre-GA bump").
 - **The deterministic faker/categorical/composite seam** is the one place where a *mask* output will
   change when a secret is introduced (correct — that is the rekey). With no secret it is identical.
@@ -278,7 +278,7 @@ present. The golden gate (53/53 masking fingerprints, 5/5 unmask round-trips) mu
 
 ---
 
-## 4. Secret-source options (for Cam)
+## 4. Secret-source options
 
 The engine only ever accepts bytes; where they come from is a host decision. Concrete options:
 
@@ -350,7 +350,7 @@ entropy input") must be corrected to "generation seed; keyed strategies draw fro
 
 ---
 
-## 7. Decisions Cam needs to make
+## 7. Open decisions
 
 1. **Secret source (§4).** Confirm: `KeyProvider` is the boundary (D); CLI/self-host feeds it via a
    `mask_secret_ref` file/env resolver (B), platform feeds it a KMS-derived per-tenant key (C). Or

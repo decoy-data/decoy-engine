@@ -34,17 +34,17 @@ They are Mac-only environment failures, not P1 defects:
 
 ## Review fixes folded in after `90729041`
 
-Dennis (APPROVE 0/0/3/4) and Codex (NO-GO) on `90729041`:
+Tech-lead review (approved) and independent review (not passed) of `90729041`:
 
 | Finding | Fix |
 |---|---|
-| Codex 1+4 (HIGH): stored fields accepted by coercion (`true` as workers, `false` as collected); no single schema | one `Baseline` dataclass and `load_baseline`/`_parse_baseline`; `format_version` required and exactly 1; exact non-negative ints, bool rejected; `failing` is `list[str]`; every mode and map field typed; unknown fields refused; `check_stored`, `_stored_diff`, `write_baseline` and the gates.sh reads all go through it; the writer serializes the same model |
-| Dennis M1 / Codex 2 (HIGH): the Markdown exception hides a docs-walking sentry re-break | `DOC_WALK_GUARDS` (`tests/sentry/`, the leak sentry): a stored failing id under any of them makes any main move stale; comment names the reason |
-| Dennis M2: copies of JUnit and JSON parsing in bash | reporter subcommands `--suite-collected`, `--check-stored` (prints `main_sha`), `--stored-failing-under`; no inline JSON or JUnit parsing in gates.sh (guard test) |
-| Dennis M3 / Codex 3: ids keyed by the defining file for inherited tests | `_locate` resolves the longest existing module prefix of `classname` under `TEST_ROOT`; `file_seconds` uses the same; synthetic and real-pytest inherited-class tests |
+| Independent review 1+4 (HIGH): stored fields accepted by coercion (`true` as workers, `false` as collected); no single schema | one `Baseline` dataclass and `load_baseline`/`_parse_baseline`; `format_version` required and exactly 1; exact non-negative ints, bool rejected; `failing` is `list[str]`; every mode and map field typed; unknown fields refused; `check_stored`, `_stored_diff`, `write_baseline` and the gates.sh reads all go through it; the writer serializes the same model |
+| Tech-lead M1 / independent 2 (HIGH): the Markdown exception hides a docs-walking sentry re-break | `DOC_WALK_GUARDS` (`tests/sentry/`, the leak sentry): a stored failing id under any of them makes any main move stale; comment names the reason |
+| Tech-lead M2: copies of JUnit and JSON parsing in bash | reporter subcommands `--suite-collected`, `--check-stored` (prints `main_sha`), `--stored-failing-under`; no inline JSON or JUnit parsing in gates.sh (guard test) |
+| Tech-lead M3 / independent 3: ids keyed by the defining file for inherited tests | `_locate` resolves the longest existing module prefix of `classname` under `TEST_ROOT`; `file_seconds` uses the same; synthetic and real-pytest inherited-class tests |
 | L1 | strict types and `format_version` (above) |
 | L2 | `check_stored` verifies `order == order_label(order_seconds)` |
-| Codex 5 | `_gates_harness.py` added to the plan Placement table (`plan/engine-par`, commit `2e9fb20a`) |
+| Independent review 5 | `_gates_harness.py` added to the plan Placement table (`plan/engine-par`, commit `2e9fb20a`) |
 
 Two regressions were caught by the Mac run and fixed before the final head: a bare `"${ARR[@]}"` in
 gates.sh (bash 3.2, `test_bash32_compat.py`), and the dataclass needing `sys.modules` registration in
@@ -90,7 +90,7 @@ guard test with `pytest -k`, one at a time on the Mac. All 23 went red on the fi
 | 22 | `file_seconds` keyed by defining file | `test_an_inherited_test_is_keyed_by_the_collected_module` |
 | 23 | unknown fields accepted | `test_a_baseline_with_an_unknown_field_is_refused` |
 | 24 | guard narrowed to one walker | `..._docs_walking_sentry_failure_is_stale_after_any_move` |
-| 25 | `workers` bool accepted (Codex's case) | `test_a_baseline_with_a_wrongly_typed_or_unknown_field_is_refused[workers-True]` |
+| 25 | `workers` bool accepted (the independent review's case) | `test_a_baseline_with_a_wrongly_typed_or_unknown_field_is_refused[workers-True]` |
 
 One mutation (21) first survived: the guard looked for `python -c` but the code is `"$BIN/python" -c`.
 The guard now bans `json.load`, `import json`, `ElementTree` and `xml.etree`, and the mutation is red.
@@ -127,13 +127,13 @@ discarded; the table is from the sequential run.
 
 ## V2-LOG
 
-- Dennis L3: dead selection branch in `_stored_diff`.
-- Dennis L4: net-count shrink rule (deleted ids are netted against the shortfall).
-- Codex 6: admin-only evidence prints raw failing ids, paths and stored mode values.
-- Codex 7: plan P1 test estimate is stale (819 lines against about 380).
+- Tech-lead review L3: dead selection branch in `_stored_diff`.
+- Tech-lead review L4: net-count shrink rule (deleted ids are netted against the shortfall).
+- Independent review 6: admin-only evidence prints raw failing ids, paths and stored mode values.
+- Independent review 7: plan P1 test estimate is stale (819 lines against about 380).
 - `file_seconds` and `_locate` resolve `classname` against the checked-out tree, so failing ids of the
   baseline-side worktree in legacy `--baseline` mode are resolved against the branch tree.
-- Codex DESIGN fix: gates.sh single-reader guard is now a structural rule (python may run only the
+- Independent review DESIGN fix: gates.sh single-reader guard is now a structural rule (python may run only the
   reporter, `-m pytest` or `--version`; no `-c`, stdin program, heredoc python, aliasing or jq). The one
   inline `-c` use (import-origin line in `--baseline` meta) moved to `_gates_report.py --import-origin`.
 - `BaselineError` keeps its cause chain (`_gates_report.py` ~394); admin diagnostics only.

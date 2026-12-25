@@ -180,11 +180,11 @@ later slice decides a hit; a synthetic boundary test pins 211/1000 as a hit and 
 
 ## Gates
 
-- Dennis: GO-WITH-FIXES on `7b0cd642` (0/4/3/4: NER availability imported arbitrary modules, a raw
+- Tech-lead review: passed with fixes on `7b0cd642` (NER availability imported arbitrary modules, a raw
   `ModuleNotFoundError`, the `_compile.py` size pin, detection importing profiling), all fixed;
-  GO-WITH-FIXES on `b73f4963` (0/1/1/2: the first adapter fix re-keyed codes registered in two
-  namespaces; a private cross-package import), fixed; GO on `38515699`.
-- Codex: GO-WITH-FIXES in round 1 on `d8f832e0` (DESIGN: the root package imported the detector
+  passed with fixes on `b73f4963` (the first adapter fix re-keyed codes registered in two
+  namespaces; a private cross-package import), fixed; passed on `38515699`.
+- Independent review: the first pass passed with fixes on `d8f832e0` (DESIGN: the root package imported the detector
   API from a private module), fixed by exporting it from `profiling.model_pack`. Later rounds are
   in the task result.
 - T1 (`scripts/dev/gates.sh --keep-going --baseline` on a GCP VM): the final head's run is in the

@@ -91,7 +91,7 @@ Spy tests: exactly one `DeriveContext.for_column` and one `derive_sources` call 
 
 ## Verification
 
-- Runs used `/home/cam/.cache/decoy-native-venv/bin/python` with `PYTHONPATH=src`, one process at a time through `pytest-one`.
+- Runs used `<companion-venv>/bin/python` with `PYTHONPATH=src`, one process at a time through `pytest-one`.
 - Broad run: `tests/sentry`, `tests/unit/execution`, `tests/native`, `tests/physical/test_shadow_date_shift.py`, `tests/parity/native`, plus every test file that names a changed class (239 files): 18369 passed, 119 skipped, 59 xfailed, 1 failed, 39 errors. The 39 errors are `fixture not found` for the `tests/unit/plan` conftest fixtures, caused by mixing directory and file arguments in one invocation. Re-running `tests/unit/plan`, `tests/unit/generation` alone gives 864 passed, 19 skipped, 0 errors. The 119 skips are the DP proof-stack tests and other optional extras; none are date_shift, exception or inventory tests.
 - The 1 failure is `tests/unit/test_public_api.py::TestV2BehaviorRegressionPinsS11::test_v2_strategies_derive_per_strategy_namespace`. See the next section.
 - ruff 0.15.14 (local mirror) and ruff 0.15.22 (the new CI pin): `ruff check` and `ruff format --check` over `src tests testflight scripts` are clean. `mypy src`: clean.
@@ -107,19 +107,19 @@ Spy tests: exactly one `DeriveContext.for_column` and one `derive_sources` call 
 - `_draw_site_providers.py` is a legacy over-max module (985 LOC, shrink-only). The new import added one line, tripping the size sentry. The last `DrawSiteProtocolError` docstring entry was reflowed from four lines to three to keep the file at 985. No census value changed.
 - `derive_sources` derivation is skipped when a column has no usable rows, so `DeriveContext.for_column` is not built in that case. The old loop never derived without a usable row, so a bad seed length still raises only when a usable row exists.
 - Anchors and values are read from `list(col)` rather than `col.iloc[i]`, because the old loop iterated the Series and numeric dtypes yield Python scalars from iteration but numpy scalars from `iloc`.
-- Item 3: CLAUDE.md already pointed at `decoy-platform/docs/ROADMAP.md`; the stale roadmap text was in `CODEMAP.md:112` ("Maintained in the commercial platform repo"), fixed there. The `errors.py:137` comment named `graph/runner.py` and a nonexistent `graph/errors.py::translate`; both references were removed rather than replaced with a guessed location.
+- Item 3: The engine's engineering rules already pointed at `decoy-platform/docs/ROADMAP.md`; the stale roadmap text was in `CODEMAP.md:112` ("Maintained in the commercial platform repo"), fixed there. The `errors.py:137` comment named `graph/runner.py` and a nonexistent `graph/errors.py::translate`; both references were removed rather than replaced with a guessed location.
 - Item 5: ADR-0005 lives in the platform repo, so the growth history went to `docs/decisions/module-size-census-history.md` (excluded from the Sphinx build by `decisions/**`). Comment text moved verbatim; census entries got one-line rationales.
 - The `errors.py` comment fixes (item 3) are in the item 1 commit because the file also carries the `ValidationError` reparent.
 
 ## Docs gate
 
-`grep -n "import-linter\|graph/runner.py" CLAUDE.md src/decoy_engine/errors.py` returns nothing.
+`grep -n "import-linter\|graph/runner.py" CONTRIBUTING.md src/decoy_engine/errors.py` returns nothing.
 
 ## Plan-author resolution of the stopped test
 
 `tests/unit/test_public_api.py::TestV2BehaviorRegressionPinsS11::test_v2_strategies_derive_per_strategy_namespace` monkeypatched `_date_shift.derive`, which item 4 removes by design (date_shift now derives once per column through `DeriveContext`). The test's intent is that each strategy binds its column's own namespace, never a shared label. Its date_shift spy now records the namespace passed to `DeriveContext.for_column`. The assertions are unchanged (hash `{"A_ns"}`, date_shift `{"B_ns"}`). 17 passed.
 
-## dennis gate (round 1): NO-GO, remediated
+## Tech-lead review: blocked, remediated
 
 - **BLOCKER:** `tests/sentry/test_ci_config.py` imported `tomllib` unconditionally, which would break collection of the whole regression-gate on Python 3.10, the CI interpreter. It now uses the repo's existing `tomllib`/`tomli` fallback.
 - **HIGH:** the seam sentry's permitted list lacked `execution/_errors.py` and `execution/_isolated_commit.py` (base-class-only changes). Both are added with a reason. The earlier Verification section's claim of a single failure was wrong: this sentry was also red locally.

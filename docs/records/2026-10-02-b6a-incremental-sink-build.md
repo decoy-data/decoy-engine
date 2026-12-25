@@ -2,9 +2,9 @@
 
 Status: record
 Date: 2026-10-02. Branch `feat/b6a-incremental-sink`, base engine main `02dc2827`. Plan:
-`docs/plans/2026-10-02-b6a-incremental-output-sink.md` (revision 2.1, Codex GO). Builder: Sonnet.
-Nothing is pushed or merged. The benchmark passes all 8 bars under plan revision 2.2 (oracle wall p95 directional by owner
-decision, see Benchmark). Gates (dennis fixes applied, Codex final) are pending.
+`docs/plans/2026-10-02-b6a-incremental-output-sink.md` (revision 2.1, approved in independent review).
+Nothing is pushed or merged. The benchmark passes all 8 bars under plan revision 2.2 (oracle wall p95 directional by maintainer
+decision, see Benchmark). Reviews (tech-lead fixes applied, final independent review) are pending.
 
 ## Commits
 
@@ -13,7 +13,7 @@ decision, see Benchmark). Gates (dennis fixes applied, Codex final) are pending.
 - `f005e358` the one authorized change to an existing test (below) and the benchmark harness.
 - `d7b56c88` extra tests that kill surviving hand mutants and cover the empty-stream guard.
 - `ca73b4ee` the build record, the CHANGELOG entry and the partial benchmark artifact.
-- the dennis-gate fix commit (below).
+- the tech-lead review fix commit (below).
 
 ## Red before
 
@@ -35,8 +35,8 @@ compared runs; both runs now share one job.
 
 ## Final counts, lint, types
 
-- Full suite, once after the last test commit: `/home/cam/bin/pytest-one
-  /home/cam/.cache/decoy-native-venv/bin/python tests -q --no-header -p no:randomly` with
+- Full suite, once after the last test commit: `pytest-one
+  <companion-venv>/bin/python tests -q --no-header -p no:randomly` with
   `PYTHONPATH=<worktree>/src:<worktree>`: 1 failed, 20501 passed, 168 skipped, 21 deselected, 59
   xfailed in 29 min. The one failure is the known pre-existing
   `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client`
@@ -114,7 +114,7 @@ streamed split that must not call the full-frame adapter). Round 2 re-ran those 
 killed. The survivor is "abort even without error" in `OutputPublish.__exit__`: an open session
 that exits normally has always committed (`commit()` is the last action and sets the finished
 flag), so the mutant is equivalent. Not killed by a test; offered as an equivalence argument for
-dennis.
+tech-lead review.
 
 ## Benchmark (test 13)
 
@@ -124,7 +124,7 @@ Run ID `B6A-BENCH-2026-10-02` (three cells from the first run, the oracle 10M ce
 commit `f005e358`. Method as in the plan: B2's section 11 workload, `native_threads=1`,
 `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, seed 20261002 for round order, three discarded
 warmups and twenty measured rounds per configuration, one fresh process per trial, each cell run
-under `/home/cam/.cache/pytest-one.lock`, `VmHWM` reset through `/proc/self/clear_refs` after the
+under the box-wide test lock, `VmHWM` reset through `/proc/self/clear_refs` after the
 source read, SHA-256 of every staged file against the resident reference. Percentiles are
 nearest rank. Host: Intel i5-7500, Linux 6.17.2-1-pve. Peak and increment in MiB, wall in s.
 
@@ -164,8 +164,8 @@ Bars on the completed cells:
 - **W_oracle_10M p95: ratio 1.300 against the 1.15 figure, p50 ratio 0.972 (pass).** With five
   rounds the nearest-rank p95 is the maximum, and the streamed maximum is one trial at 347.7 s;
   the other four streamed trials are 243 to 256 s against resident 251 to 267 s. The cause of the
-  one slow trial is not established beyond a contended run on the shared devbox. The owner
-  (Cam, 2026-10-02) then decided that on the oracle (pandas-fallback) route only, the wall p95 bar
+  one slow trial is not established beyond a contended run on the shared devbox. The maintainer
+  (decided 2026-10-02) then decided that on the oracle (pandas-fallback) route only, the wall p95 bar
   is directional, not a gate: it is recorded and sanity-checked (the merge tool flags a ratio
   above 2.0, here 1.30, so no pathological regression) but does not set the verdict. The oracle
   p50 wall bar, all memory bars on both routes and every native-route bar stay hard. Plan
@@ -186,7 +186,7 @@ reduced run merges at its recorded N; without `meta.json` it still requires twen
 `tests/unit/scripts/test_bench_sink_merge.py` covers the one-warmup, five-round case and the
 rejection without a recorded reduced run.
 
-## Dennis gate fixes (after `ca73b4ee`)
+## Tech-lead review fixes (after `ca73b4ee`)
 
 Tests were written first and run red (3 failed, 2 passed by parity) before the code changed.
 

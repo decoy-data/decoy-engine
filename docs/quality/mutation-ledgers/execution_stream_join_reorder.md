@@ -2,7 +2,7 @@
 
 Scope: the P4-A.3 CHANGED units in
 `src/decoy_engine/execution/out_of_core/_stream_join.py` (Tasks B/C/D + the
-dennis and Codex-final remediations): the unordered join + plan guard, the
+tech-lead and final independent review remediations): the unordered join + plan guard, the
 `run_ordered_join` consumer, the `_OrderedJoinRows` owning iterator + contiguity
 guard, and the EXPLAIN handling. The rest of `_stream_join.py` is the Task-A
 mechanical reland of the streaming-join scaffolding, exercised (and gated) by the

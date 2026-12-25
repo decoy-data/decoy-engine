@@ -52,7 +52,7 @@ Commit `0b4e9639`. Each is a mistake in my test, not a weakening of an assertion
 - A spy on `PandasExecutionAdapter.run` counted B1's per-chunk oracle calls for a dispatched table as the group starting. The spy now looks for a call that carries the group table.
 - Quality metrics from two runs were compared with their wall-clock fields. The comparison now strips keys ending in `_ms`.
 - The contract matrix did not apply the type rule for the standard `h` and `r` columns on cases that name no string-output set, and treated an all-null native Faker column as `string` on the companion-absent route, where B2 guarantee 3 (b) says its type equals the split-off type. Both now follow B2's per-route rule.
-- Loosened, then restored (dennis MEDIUM-1): the warning test first asserted exactly two `fpe_join_group_active` warnings, then `>= 2`. The exact count is four (one per column per table) and is asserted again, see the dennis section.
+- Loosened, then restored (tech-lead review MEDIUM-1): the warning test first asserted exactly two `fpe_join_group_active` warnings, then `>= 2`. The exact count is four (one per column per table) and is asserted again, see the tech-lead review section.
 
 The fixture builder for the contract matrix also drops `time64_ns_nonaligned`: that source cannot be converted by the full-frame run either (`ArrowInvalid: Value 7 has non-zero nanoseconds`), so no split-off reference exists for it. The aligned `time64[ns]` column is in the matrix.
 
@@ -64,7 +64,7 @@ The plan said date, time and time-zone columns run with `use_byte_estimate_routi
 
 Final run, command from the worktree root, companion venv, one process under the box-wide lock:
 
-    PYTHONPATH=$PWD/src:$PWD /home/cam/bin/pytest-one /home/cam/.cache/decoy-native-venv/bin/python tests -q --no-header
+    PYTHONPATH=$PWD/src:$PWD pytest-one <companion-venv>/bin/python tests -q --no-header
 
 Result at `HEAD` before this record's count update: 1 failed, 19719 passed, 168 skipped, 21 deselected, 59 xfailed in 1486 s (19,926 collected, 21 of them deselected by the repo's own marker config). The one failure is the known pre-existing `tests/unit/test_v2_cloud_sources.py::TestCloudSourceEndToEnd::test_profile_gcs_source_via_mocked_client` (`No module named 'google'`). The B7 files alone: `test_multi_table_gates.py`, `test_multi_table_when.py`, `test_multi_table_contract.py`, `test_multi_table_run.py`, `test_multi_table_units.py` add the new tests, and the sentry and the two edited existing files pass.
 
@@ -95,7 +95,7 @@ Hand mutants for the wiring that the AST pass does not cover (the `run_generate_
 
 ## Benchmark
 
-Run ID `B7-BENCH-2026-10-02-1M`. Raw JSON: `docs/records/b7-bench-2026-10-02/b7-bench-1m.json`. Driver `scripts/bench-multi-table/bench_multi_table.py`, worker `bench_worker_multi_table.py`. Made under the box-wide test lock (`flock /home/cam/.cache/pytest-one.lock`), in the companion venv, from the worktree.
+Run ID `B7-BENCH-2026-10-02-1M`. Raw JSON: `docs/records/b7-bench-2026-10-02/b7-bench-1m.json`. Driver `scripts/bench-multi-table/bench_multi_table.py`, worker `bench_worker_multi_table.py`. Made under the box-wide test lock (`flock` on the lock file), in the companion venv, from the worktree.
 
 Setup, per plan section 11 unchanged: three independent tables built with B2's generator (`t1` and `t2` 1,000,000 rows, `t3` 50,000 rows, seeds 20261001 to 20261003, namespaces `bench_ns_1` to `bench_ns_3`), default knobs (threshold 100,000 rows, chunk size 50,000), no vault writer, no validators, global seed 42. 7 interleaved rounds in an order shuffled per round (seed 20261001, orders in the JSON), one discarded warmup per configuration, a fresh subprocess per trial, split-off references from separate unmeasured subprocesses plus split-on references for b, c and d1, every comparison in the parent. Intel Core i5-7500 (4 cores), Python 3.11.15, pyarrow 25.0.1, pandas 2.3.3, engine 0.7.0, companion 0.1.0. Source `Table.nbytes`: `t1` 80,000,000, `t2` 80,000,000, `t3` 4,000,000 bytes (the `extra` variant adds 14,000,000 bytes to each of `t1` and `t2`).
 
@@ -117,8 +117,8 @@ Reading RSS: a worker that only builds the sources holds 687,562,752 bytes (`bas
 
 1. **Table gate via `classify_job`.** The plan calls `_planner._chunked_rejection` with the job's `work` and `ordered_work`. `decide_multi_table_split` calls `classify_job` once per table on the config restricted to that table, passing only that table's source (or `{}` when it has none). `classify_job` runs the same `_chunked_rejection` with the same arguments, so the gate is the planner's own, and the dispatched reason and the rejection reason are the single-table job's by construction, instead of copied from a string. The cost is one `build_work_list` per table.
 2. **Per-table evidence built in the executor.** The plan's `split_reproducibility_stamp(split, *, chunk_size_rows, auto_chunk_threshold_rows)` has no sources, so it states the six reproducibility keys, and `run_multi_table_split` puts the lane keys and the `tables` list in the partial `auto_chunk` block that `merge_lane_stamp` merges. The result has the shape section 8 describes.
-3. The one loosened assertion in my own test was restored after the gate, see the dennis section.
-4. **Registry sentry coverage.** Withdrawn after the Codex final gate: the first build exempted `geo_generalize` on the belief that it needs `h3`, but its ZIP mode does not. The sentry now has a ZIP-mode fixture, a nested unseeded `shuffle` fixture, and requires the fixtures to cover the live `SCALAR_HANDLERS` registry exactly (see the Codex final section).
+3. The one loosened assertion in my own test was restored after the gate, see the tech-lead review section.
+4. **Registry sentry coverage.** Withdrawn after the final independent review: the first build exempted `geo_generalize` on the belief that it needs `h3`, but its ZIP mode does not. The sentry now has a ZIP-mode fixture, a nested unseeded `shuffle` fixture, and requires the fixtures to cover the live `SCALAR_HANDLERS` registry exactly (see the final independent review section).
 5. **Mutation tooling.** mutmut was not run; see Mutation.
 6. **Docs outside this repo.** The roadmap and shipped log (`decoy-platform/docs/ROADMAP.md`) and the sprint and testing ledger are not updated by this build.
 7. **Thread test needs the companion.** The kernel-level thread-budget assertions (`derive_batch` receives `native_threads`) skip when the companion is not installed, as B2's do. The budget forwarding to `run_auto_chunk` and the no-overlap checks run everywhere.
@@ -129,9 +129,9 @@ Reading RSS: a worker that only builds the sources holds 687,562,752 bytes (`bas
 - The group's `adapter.run` still sees plan nodes for dispatched tables and skips them because it has no frame for them. Tests 4 and 5 pin that the group output equals the split-off output.
 - `explain_plan` does not show the per-table split, as the plan says.
 
-## dennis gate and dispositions
+## Tech-lead review and dispositions
 
-Verdict GO with fixes: 0 blocker, 0 high, 3 medium, 3 low (six findings, all listed below). MEDIUM-1, MEDIUM-2 and the three lows were applied in this worktree; MEDIUM-3 is a platform carry-forward.
+Result: passed with fixes: 3 medium, 3 low (six findings, all listed below). MEDIUM-1, MEDIUM-2 and the three lows were applied in this worktree; MEDIUM-3 is a platform carry-forward.
 
 | Finding | Disposition |
 |---|---|
@@ -144,16 +144,16 @@ Verdict GO with fixes: 0 blocker, 0 high, 3 medium, 3 low (six findings, all lis
 
 Re-run after the fixes: the five B7 test files, `test_auto_chunk_dispatcher.py`, `test_auto_chunk_routing.py` and `tests/sentry`: 2652 passed, 1 skipped. `ruff check`, `ruff format --check` and `mypy src/decoy_engine testflight` are clean.
 
-## Codex final gate and dispositions
+## Final independent review and dispositions
 
-Verdict at `ebf12c57`: NO-GO, 0 blocker, 3 high, 0 medium, 1 low. Codex found the runtime correct and the tests weaker than plan revision 3 in three places. The plan has Codex's plan-gate GO (revision 3). No strengthened test exposed a defect in `src`; no source file changed in this round.
+Result at `ebf12c57`: not passed, with 3 high and 1 low findings. The independent review found the runtime correct and the tests weaker than plan revision 3 in three places. The plan passed independent plan review (revision 3). No strengthened test exposed a defect in `src`; no source file changed in this pass.
 
 | Finding | Disposition |
 |---|---|
 | HIGH-1: no-split job-gate coverage weaker than the plan | Every no-split case now runs through one golden comparison (`assert_same_outcome`): equal outputs with schema metadata, quality metrics without wall-clock fields, warnings, timing keys and row errors, or the same exception type, code and message. Applied to the one-table job, the FK job (both `execution_mode` values), the relationships-block job, the three kill switches (full result, not outputs only), quarantine, passing validators, the successful vault job, and the all-below-threshold job. The generate case uses a valid generate table (a `sequence` column) and asserts success, equality and five generated rows, with no swallowed exception. A forced-substrate case asserts the same `invalid_substrate` error with the split on and off, and an env-resolved pandas substrate that still splits. The failing-validator case asserts `ValidatorFailedError` exactly, with equal findings, validators run and message. The unseeded-randomness cases compare the complete `adapter.run` call (plan, every source table with `check_metadata=True`, and every keyword value) and the full result. The `importorskip("cryptography")` is gone from the vault file test. |
 | HIGH-2: deviation 4 not legitimate | `geo_generalize` ZIP mode needs no `h3`. The sentry has a ZIP-mode fixture and a nested unseeded `shuffle` fixture, `UNFIXTURED` is removed, and the test asserts the fixture strategies equal the live `SCALAR_HANDLERS` keys exactly. 30 fixtures now cover all 24 strategies. Deviation 4 is withdrawn. |
 | HIGH-3: route pinned either-or | Each contract case records its expected B1 route per companion state and the matrix asserts `native_admitted` and `reroute_reason` exactly: native with no reason when the companion is present; `crypto_extension_unavailable` when it is absent (every case hashes `h`); `uncovered_columns:['x'];missing_configured_columns:[]` for the unconfigured-column case in both states. The values were read from the code for all 46 cases x 2 states before they were pinned, and are the plan's rules. |
-| LOW: record count, findings listing, plan status | Module line count corrected to 327, the dennis table now lists all six findings, and the plan's Status line records Codex's plan-gate GO on revision 3. |
+| LOW: record count, findings listing, plan status | Module line count corrected to 327, the tech-lead review table now lists all six findings, and the plan's Status line records the independent plan review's approval of revision 3. |
 
 Each strengthened test was shown to fail against a deliberate mutation of the behavior it pins (the file is restored after each run):
 
@@ -170,4 +170,4 @@ Each strengthened test was shown to fail against a deliberate mutation of the be
 | Rename the ZIP geo fixture away | the registry sentry (exact coverage) |
 | `len(mask_tables) >= 1` and removing the FK-edge gate | survived at the end-to-end level because the single-table and FK jobs are also stopped earlier (the single-table route pre-empts the split, and an FK job always has a `relationships` block); killed by the gate unit tests in `test_multi_table_units.py` |
 
-Final full run after the Codex fixes: 3 failed, 19719 passed, 168 skipped, 21 deselected, 59 xfailed in 1500 s. One failure is the known gcs test. The other two are `test_engine_transforms_routes.py` isolated-child-process cases (`test_isolated_child_process_applies_transforms`, `test_isolated_fk_child_with_lazy_sources_applies_transforms`), which spawn a child interpreter and failed with a schema mismatch only in that run. The same file passes in isolation (53 passed) and passed in both earlier full runs of this branch. B7 changes no file the child path uses beyond the knob, and the venv's editable install points at another worktree, so the child may import different code than the parent; treated as environmental and flagged for the gate.
+Final full run after the independent review fixes: 3 failed, 19719 passed, 168 skipped, 21 deselected, 59 xfailed in 1500 s. One failure is the known gcs test. The other two are `test_engine_transforms_routes.py` isolated-child-process cases (`test_isolated_child_process_applies_transforms`, `test_isolated_fk_child_with_lazy_sources_applies_transforms`), which spawn a child interpreter and failed with a schema mismatch only in that run. The same file passes in isolation (53 passed) and passed in both earlier full runs of this branch. B7 changes no file the child path uses beyond the knob, and the venv's editable install points at another worktree, so the child may import different code than the parent; treated as environmental and flagged for the gate.

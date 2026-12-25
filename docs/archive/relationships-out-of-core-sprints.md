@@ -3,7 +3,7 @@
 **Status:** Phase 0 (backend-neutral masking kernel + FK match-key
 normalization) and Phase 1 Sprints 1.1-1.3 (admission gate, parent key
 relation, child left join with `fail`/`remap`/`preserve`/`warn` orphan
-policies) **built and dennis-approved 2026-06-30**, CI gates green, unmerged.
+policies) **built and approved in tech-lead review 2026-06-30**, CI gates green, unmerged.
 The capability track (C1-C5) landed 2026-07-01/02: the route streams end to
 end and **the C5 acceptance is measured green: at a 1,024 MB hard memory cap,
 out-of-core completes a 400k-rows/table FK chain that OOMs both full-frame
@@ -921,7 +921,7 @@ down co-located jobs.
 - Routing precedence among full-frame, sequential (Option 2), chunked self-mask
   (Option 1), and out-of-core (Option 4); a kill switch; production telemetry for
   fallback reason and backend failure.
-- An adversarial review (dennis) focused on parity, partial-output safety,
+- An adversarial tech-lead review focused on parity, partial-output safety,
   temp-file cleanup, resident-map invariants, and SQL/UDF security posture.
 - No default auto-routing until the review signs off; platform opt-in behind a
   feature flag first (the existing path is the fallback for non-admitted jobs).
@@ -1049,7 +1049,7 @@ committing to the full matrix or platform routing first.
 
 ---
 
-## 7. Adversarial review (dennis)
+## 7. Adversarial tech-lead review
 
 **Overall verdict: APPROVE-WITH-CHANGES.** The architecture is the right one and
 the four framing corrections in section 0 are, with one exception, accurate
@@ -1157,7 +1157,7 @@ deterministic handlers (including `fpe` Feistel and `date_shift` leap/overflow/t
 the two highest bug-density strategies) call the kernel. Pandas is the oracle every
 other path parities against, so any byte drift in the extraction does not just break
 out-of-core, it breaks the baseline the entire V2 substrate matrix is pinned to. The
-repo rule (`CLAUDE.md`, "Snapshot before extraction (V2.0-A snapshot harness
+repo rule (engineering rules, "Snapshot before extraction (V2.0-A snapshot harness
 mandatory)") applies directly and is not cited. *Fix:* make Sprint 0.1 pin the
 pandas per-strategy output bytes via the snapshot harness *before* the refactor, and
 state that the parity matrix compares against the frozen pre-refactor snapshot, not
@@ -1394,7 +1394,7 @@ out-of-core route (`src/decoy_engine/execution/out_of_core/`: `_compat.py`,
 (default `False`). Admitted surface matches §2: mask-only, single-column FK
 edges, acyclic graph, parent key strategy in `hash`/`redact`/`truncate`/
 `passthrough`, `fail`/`remap`/`preserve`/`warn` orphan policies. Reviewed
-twice by dennis; **8 findings remediated, final verdict 8/8 closed, 0 new
+twice by the tech lead; **8 findings remediated, all 8 closed, 0 new
 defects**. CI gates (parity, substrate matrix, sentry) green. Not yet merged;
 not yet wired into the platform job runner; whole-stack FK-RI memory-scaling
 merge stays gated on engine PR #22.

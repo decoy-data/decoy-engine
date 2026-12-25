@@ -5,7 +5,7 @@ Status: record
 Date: 2026-11-28. Slice BD-A0 of `docs/plans/2026-11-28-ratchet-moved-keys-and-burndown.md`
 (plan branch `plan/ratchet-burndown`, section 13). Docs only: no source or test file changes.
 
-Owner decision, 2026-11-28: "Go with recommended on all ratchet questions". That sets OQ5 to a
+Decided 2026-11-28: "Go with recommended on all ratchet questions". That sets OQ5 to a
 reasoned floor per guard, signed in this ledger. Merging this PR signs the targets below.
 
 Counts are entries in the guard's baseline file. Engine counts were read at engine main
@@ -127,7 +127,7 @@ Reasons:
 - csv-read-allow (`cli/gen/_fit.py::read_fit_csv`). A caller-named file with its own parse flags;
   not a declared source. Stays.
 - scan-call-allow (`cli/init.py::_scaffold_from_file`). `decoy init` profiles its input for
-  strategy inference. The init wizard is stopped (owner, 2026-11-19), so this stays.
+  strategy inference. The init wizard is stopped (decided 2026-11-19), so this stays.
 - target-writes-allow (`api.py::_stage_source_entry`). Spools in-memory `data=` to a private temp
   Parquet read back as a source; not a target write. Stays.
 - config-load-allow. All 11 entries are other kinds of input, each named in the sentry's `KINDS`
@@ -180,4 +180,4 @@ taking the `when:` planner's set.
 
 2026-12-16, MEMLIMIT-M3-ALLOWLIST: lossless-int-columns target 16 -> 17. One row, for
 `gather_sequential_fit` in `execution/pipeline/_sequential_fit.py`, which prices the set that
-`run_sequential` converts (owner 2026-12-16).
+`run_sequential` converts (decided 2026-12-16).

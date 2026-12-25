@@ -7,7 +7,7 @@ into slice 1.
 
 ## How slice 1 was gated
 
-Build -> Dennis (adversarial, Opus) -> Codex GPT-5.6-sol (cross-model), rounds
+Build -> adversarial tech-lead review -> independent review by a different model, rounds
 1 through 7. Correctness / fail-closed / evidence-integrity findings were fixed
 at source in-round regardless of round number; performance and evidence-
 completeness edges on exotic routes were documented and deferred here. Round 7
@@ -16,7 +16,7 @@ record divergence under `orphan_policy=REMAP`; shipped-corpus `is_seed` /
 `corpus_version` fail-closed strictness) were fixed in-round. Its one P1 is the
 lead item below.
 
-## 1. Per-value selection is O(corpus) — the slice-2 scale item (Codex R7 P1)
+## 1. Per-value selection is O(corpus) — the slice-2 scale item (independent review P1)
 
 `transforms/code_set.py::_pick_from_candidates` / `_apply_chapter_preserve`
 rebuild the candidate list (and, under `chapter_preserve`, the chapter bucket)
@@ -43,7 +43,7 @@ Slice-2 fix (do this WITH the real-data ETL, not before):
   on the exact candidate ordering (ascending-by-code, CS.1-CS.9 contract). Any
   precompute MUST preserve byte-identical selection: land the determinism/parity
   suites green first, and treat this as its own reviewed change (it is not a
-  drive-by — it deserves its own Dennis + Codex pass), because a reordering bug
+  drive-by — it deserves its own tech-lead review and independent review), because a reordering bug
   here silently changes every masked output.
 
 ## 2. HC-1 fast-follow: true all-null OOC code_set evidence parity
@@ -57,7 +57,7 @@ landed with slice 1; the OOC all-null parity assertion is the remaining piece.
 
 ## Slice-2 real-data ETL (the other half of HC-1)
 
-Open question still owned by Cam: sourcing the full public-domain corpora
+Open decision: sourcing the full public-domain corpora
 (CMS/CDC/FDA) requires network access to those sources, which is unverified in
 this environment, plus a release-dated + user-update path (HC-1 spec). This is
 the substantive remainder of HC-1 and is not a "tail" item — it is the second

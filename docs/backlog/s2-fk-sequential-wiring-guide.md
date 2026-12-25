@@ -1,8 +1,8 @@
 # S2 (A2) Implementation Guide: wire FK-sequential into `run_pipeline`
 
-**Tech-lead-authored (Opus). Build agent: Sonnet. Implement strictly from this guide.**
+**Written by the tech lead. The builder implements strictly from this guide.**
 Program: "Finish Open-Ended Surfaces". Sprint S2. Engine track.
-Worktree: `/home/cam/vscode/engine-integration`, branch `program/finish-open-ended` (builds on S1 head `135045e5`).
+Worktree: `engine-integration`, branch `program/finish-open-ended` (builds on S1 head `135045e5`).
 Repo docstrings use ASCII only (no em-dash, no `->`/`<->` arrow glyphs in prose): the `source_hygiene` sentry gate rejects them. Keep every comment/docstring you write ASCII-clean.
 
 ---
@@ -47,7 +47,7 @@ Read these before you touch code (you will edit the first two):
    `drain_row_errors(ctx.row_errors, table=node.table)` after each node dispatch (L216-221) and returns
    them on `ExecutionResult.row_errors`. `run_sequential` never drains, so `ctx.row_errors` accumulates
    silently across all tables and is dropped on return (its `ExecutionResult` at L225-231 omits
-   `row_errors`). This is dennis's S1 MEDIUM-2 / LOW-1. **This is the gap you must close.**
+   `row_errors`). This is the tech-lead review's S1 MEDIUM-2 / LOW-1. **This is the gap you must close.**
 4. **`run_pipeline`'s D8 block (L266-327) handles validators AND row-errors together** through one
    `apply_quarantine` pass, then a fail-closed remainder (`RowErrorsFailedError` / `ValidatorFailedError`).
    `apply_quarantine(outputs, report, quarantine_config, *, row_errors=...)` removes bad rows from the
@@ -246,7 +246,7 @@ once. Then branch **before** the existing `if has_mask_table:` block. Concretely
 code you did not change; the only addition is one telemetry key under `quality_metrics["execution"]`.
 The no-regression test (3.3) pins this.
 
-### 1.5 Honest per-config telemetry (dennis hot-spot)
+### 1.5 Honest per-config telemetry (tech-lead review hot-spot)
 
 Add a small helper in `_pipeline.py`:
 
@@ -277,7 +277,7 @@ def _execution_telemetry(
     }
 ```
 
-**The honesty rule dennis will check:** `loaded_fully_in_memory` must be `True` on the sequential path
+**The honesty rule the tech-lead review will check:** `loaded_fully_in_memory` must be `True` on the sequential path
 when `source_loader is None`, because `run_pipeline` was handed a fully materialized `sources` dict. Do
 NOT report bounded input memory just because the route is sequential; only a caller-supplied lazy loader
 bounds inputs. This is exactly the "telemetry honest per-config" DoD item. Assert both cases in the
@@ -529,7 +529,7 @@ before this sprint. Assert `result.quality_metrics["execution"]["execution_mode"
 `route_reason == "no_relationships"` (or `"generate_plus_mask"`). Confirm the full existing
 `test_run_pipeline.py` suite still passes unchanged.
 
-### 3.4 Telemetry honesty (DoD: telemetry honest per-config; dennis hot-spot)
+### 3.4 Telemetry honesty (DoD: telemetry honest per-config; tech-lead review hot-spot)
 
 For the SAME eligible FK config:
 - `execution_mode="full_frame"` -> `loaded_fully_in_memory is True`, `eviction == "none"`.
@@ -569,10 +569,10 @@ No new public exports are required. `run_pipeline` gains kwargs (backward compat
 `compute_quarantine` stays private to `quarantine.py` (no `__all__` entry). Do not bump the frozen-surface
 contract; do not touch `release.py` / `is_pre_ga`.
 
-## 6. Version / docs (barry does docs; you make the code true)
+## 6. Version / docs (the docs step writes docs; you make the code true)
 
-Engine is already at `0.3.0` (S1). This sprint is additive and pre-GA; **no version bump** unless dennis
-asks. Leave CHANGELOG/CODEMAP edits to the barry docs step, but make sure the new behavior is
+Engine is already at `0.3.0` (S1). This sprint is additive and pre-GA; **no version bump** unless the tech lead
+asks. Leave CHANGELOG/CODEMAP edits to the docs step, but make sure the new behavior is
 self-documenting in docstrings (routing rule in `run_pipeline`; the row-error sequence in
 `run_sequential`).
 
@@ -613,7 +613,7 @@ sphinx-build -b html -W --keep-going docs docs/_build/html
 Known pre-existing red (NOT yours; do not try to fix, note it in the ledger): `test_v2_cloud_sources.py`
 moto/`pydantic_settings` failure (S1 carry-forward, reaches into the platform sibling).
 
-## 8. STOP and escalate to Cam (do not guess) if:
+## 8. STOP and escalate to the maintainer (do not guess) if:
 
 1. **The streamed-output contract turns out to be load-bearing for an existing caller.** This guide keeps
    the empty-`result.outputs` streamed path strictly opt-in (only when a `sink` is passed), so no existing
@@ -636,5 +636,5 @@ moto/`pydantic_settings` failure (S1 carry-forward, reaches into the platform si
    The mental model is wrong; hand back what you tried and observed.
 
 Escalation = append the blocker to the program ledger in
-`~/.claude/plans/decoy-finish-open-ended-program.md` and stop the loop; that is a successful autonomous
+`decoy-finish-open-ended-program.md` and stop the loop; that is a successful autonomous
 outcome.

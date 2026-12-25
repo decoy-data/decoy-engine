@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-09. Plan: `docs/plans/2026-10-09-c5c-ii-deterministic-nonstring-faker.md` (rev 4, section 10 authoritative for the chunked route; dennis GO + Codex re-gate GO). Branch `feat/c5c-ii-deterministic-nonstring-faker` off engine main `69a7741f`. Built tests-first by an Opus build agent. Gates (dennis/Codex) are run by the orchestrator, not here.
+Date: 2026-10-09. Plan: `docs/plans/2026-10-09-c5c-ii-deterministic-nonstring-faker.md` (rev 4, section 10 authoritative for the chunked route; approved in tech-lead review and a second independent review). Branch `feat/c5c-ii-deterministic-nonstring-faker` off engine main `69a7741f`. Built tests-first. Reviews (tech lead and independent) are run separately, not here.
 
 ## What shipped
 

@@ -1,7 +1,7 @@
 # decoy-engine — Remediation Source Document
 
 **Status:** record (historical). This was the findings register for the June 2026 baseline. It no longer tracks current work. Current engine work is tracked as rows in the one roadmap, `docs/ROADMAP.md` in the CLI repo (https://github.com/decoy-data/decoy/blob/main/docs/ROADMAP.md). The latest code-quality findings are in [records/2026-11-25-thermo-nuclear-remediation.md](records/2026-11-25-thermo-nuclear-remediation.md). F1 below (no compatibility corpus) is out of date: the corpus is in `tests/integration/compat_corpus/`.
-**Repo:** `/home/cam/vscode/decoy-engine`
+**Repo:** `decoy-engine`
 **Date compiled:** 2026-06-18
 **Provenance:** LLM council review (7 agents) → every actionable claim independently re-verified against the real code by 3 Explore passes. Findings below carry verified `file:line` evidence. Where the council overstated a claim, the correction is recorded inline.
 **Rev 2 (2026-06-19):** a second council audit (7 agents) reviewed THIS document against code. It caught one blocking accuracy defect (F5's mechanism was backwards — corrected below), under-flagged severity on F4, a missing F13↔F1 sequencing dependency, and three real blind spots now added (F17 concurrency, profile-seed determinism, cross-version vaulted-unmask). Every Rev-2 correction was re-verified against code before folding in. Net verdict after Rev 2: **fit to drive implementation.**
@@ -130,7 +130,7 @@ decoy-engine is the data-plane library powering Decoy masking + synthetic-data g
 - **Effort/risk:** Medium effort, medium risk (touches the compile/run boundary and plan shape).
 
 ### F11. Module size hotspots over the ~600-LOC cap
-- **Evidence (CONFIRMED, exact):** `CLAUDE.md:19` sets a ~600-LOC orchestration cap; `tests/sentry/test_module_size.py` ratchets it with an allowlist. Current offenders: `detection/detectors.py` 1356, `generators/columns.py` 1349, `profiling/profiler.py` 999, `plan/_compile.py` 921, `quality/synth_report.py` 863. Within `_compile.py`, `_build_seed_envelope` (~260 lines) interleaves per-column stamping, NER version stamping, composite-child detection and `DeriveContext` construction — untestable below full-pipeline level.
+- **Evidence (CONFIRMED, exact):** The engine's engineering rules set a ~600-LOC orchestration cap; `tests/sentry/test_module_size.py` ratchets it with an allowlist. Current offenders: `detection/detectors.py` 1356, `generators/columns.py` 1349, `profiling/profiler.py` 999, `plan/_compile.py` 921, `quality/synth_report.py` 863. Within `_compile.py`, `_build_seed_envelope` (~260 lines) interleaves per-column stamping, NER version stamping, composite-child detection and `DeriveContext` construction — untestable below full-pipeline level.
 - **Why it matters:** `columns.py` is both the largest module and the locus of the F2/F3 determinism weakness; size compounds the risk of the fixes there.
 - **Fix direction:** decompose `_build_seed_envelope`; split `columns.py` (separate the generate strategies from the orchestration) and `detectors.py` toward the cap. Add decomposition deadlines to the sentry allowlist rather than letting it ratchet upward silently.
 - **Effort/risk:** Medium-high effort, medium risk (broad mechanical refactor). Best done AFTER F2/F3 land so the determinism fix isn't rebased across a split.
@@ -201,7 +201,7 @@ Downstream plans should each carry their own tests; at the program level, the so
 3. **Vault (F13):** memory-bounded run over a synthetic high-cardinality column completes without materializing the full plaintext table; round-trip decrypt matches; ambiguous-mapping count test (F7) green.
 4. **Error/ops (F14, F15):** `vault: true` without `cryptography` fails at plan time (new unit test); spaCy version mismatch raises (new unit test); FPE key-derivation failure is catchable via `except DecoyError`.
 5. **Full suite + sentry:** `pytest` green including `tests/sentry/test_module_size.py`; after F11, the allowlist ceilings drop rather than rise.
-6. **Quality gate:** run the existing dennis review + barry docs pre-push gate on each branch (per methodology-hardening).
+6. **Quality gate:** run the existing tech-lead review and docs pre-push gate on each branch (per methodology-hardening).
 
 > Note: the test suite was read, not executed, during compilation of this document. The first downstream plan should run `pytest` to establish a green baseline before changing determinism output.
 

@@ -29,7 +29,7 @@ the code and data around it are pinned.
 **261 LOGIC survivors addressed: 190 killed by new oracles, 71 EQUIVALENT.** No
 survivor left un-triaged. 0 real product bugs found. Independently re-graded via
 `scripts/tq_mutate.py`: 388/459 killed = **84.53% LOGIC**, 0 unresolved, above the
-75% substrate bar. dennis gate reconciliation: `_runtime_source_rejections` mut_48
+75% substrate bar. Tech-lead review reconciliation: `_runtime_source_rejections` mut_48
 was mis-listed as a surviving-equivalent but is actually KILLED (moved to KILLED
 below); and `classify_job` mut_35 (`reason += -> =`) was reclassified from
 EQUIVALENT to KILLED after the polars composition test was made symmetric (it now
@@ -163,7 +163,7 @@ rejection reason, so dropping the delegated gate flips the mode to `chunked`:
 - Polars-native + generate tables: `generate-kind table(s) g1, g2 run the`
   kills `mut_36` (`reason -=` -> TypeError), `mut_37` (`join(None)`), `mut_38`
   (separator). The symmetric `assert "all mask work is scalar" in plan.reason`
-  (dennis gate) also kills `mut_35` (`reason +=` -> `=` drops the base clause).
+  (tech-lead review) also kills `mut_35` (`reason +=` -> `=` drops the base clause).
 - Chunked with loaded sources: `single mask table 'customers'` and
   `source holds 2 rows` kill `mut_78` (`+=` -> `=` drops the mask-table name),
   `mut_76` (`rows = None`), `mut_82` (`reason=None` -> TypeError on the substring

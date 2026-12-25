@@ -57,7 +57,7 @@ They are true between releases and false at the moment a release re-captures the
 was edited. The fix is a test-design call (for example compare against the pin of the previous release, or allow
 equality when the pin was captured by a release commit), not a mechanical one, so it is left to the orchestrator.
 
-## Review round 1 (Dennis GO-WITH-FIXES)
+## First review (tech lead, passed with fixes)
 
 - CHANGELOG `[0.19.0]`: added the merges since v0.18.0 that had no entry: #366 (subset lossless keys, as a Breaking
   bullet), #396 (NER click and model wheel pin), #365 / #370 / #371 (canary types, normalization, typed Arrow text),

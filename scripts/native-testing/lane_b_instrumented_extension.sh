@@ -8,7 +8,7 @@
 # compiled extension from Python).
 #
 # The tricky part is that this venv is shared across several stacked
-# decoy-engine worktrees (`.claude/worktrees/native-*`), and its
+# decoy-engine worktrees (`native-*`), and its
 # `decoy_engine_native` package is an editable install (a .pth file) pointing
 # at ONE of those worktrees. Running `maturin develop` here would repoint that
 # shared .pth at this worktree's build, which could break whichever other

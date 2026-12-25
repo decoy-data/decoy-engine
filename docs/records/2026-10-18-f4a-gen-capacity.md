@@ -84,7 +84,7 @@ Pure generation throughput is therefore about 14k rows/s, and 100M would take ab
 100M tier; platform-side evidence transport; the digest is bound to the sink's row-group layout, so
 it proves rerun determinism, not equivalence between layouts (route independence is FR0's tests).
 
-## Follow-ups (from the F4a dennis gate, non-blocking)
+## Follow-ups (from the F4a tech-lead review, non-blocking)
 
 - The mixed `_mixed_layout.py` disposition read assumes the chunked route was taken; a mixed run
   below the engine auto-chunk threshold KeyErrors (it fails loudly, worker returncode 3, not

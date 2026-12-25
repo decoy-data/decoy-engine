@@ -17,10 +17,10 @@ layer. Not crypto/RI proper, so the bar is **75% of LOGIC mutants**.
 **Killed 462/498 = 92.77% LOGIC (tool-native, 0 unresolved). 36 survivors: 20
 proven equivalent + 16 accepted non-contract survivors (see Taxonomy).** Above the
 75% bar (measured max(57.63 + 15, 75) = 75%). (The two run_single key_provider
-mutants 21/28 were closed after the dennis gate -- a keyed single-table
+mutants 21/28 were closed after the tech-lead review -- a keyed single-table
 `run_single` test now kills them.)
 
-TAXONOMY (Codex batch gate, honest labeling). Not all 36 survivors are "proven
+TAXONOMY (independent batch review, honest labeling). Not all 36 survivors are "proven
 equivalent" -- 16 are killable but the sweep deliberately does not kill them:
 - **6 TIMING** (`run` 40, 42, 150, 151, 152, 154): boundary_conversion_ms
   arithmetic mutants (`*1000`->`/1000`, `+=`->`=`). Earlier framing called these
@@ -127,7 +127,7 @@ full-message-equality) but deliberately not killed; the rest are PROVEN EQUIVALE
 ## Residual: none
 
 `run_single` 21/28 (the `key_provider` forward to `run`) were initially deferred,
-then CLOSED after the dennis gate flagged them as the mask-key derivation path on
+then CLOSED after the tech-lead review flagged them as the mask-key derivation path on
 a public method: `test_key_provider_forwarded_to_run` runs a keyed single-table
 `run_single(table="parent", key_provider=...)` and asserts the output diverges
 from the job_seed fallback. 0 residual.
@@ -136,7 +136,7 @@ from the job_seed fallback. 0 residual.
 
 No product bug -- no mutation exposed a wrong FK resolution, a leaked errored key,
 a wrong orphan verdict, a wrong dispatch route, or a full-frame byte divergence.
-One doc nit (dennis LOW, pre-existing, source): `_parent_map`'s docstring
+One doc nit (tech-lead review, low, pre-existing, source): `_parent_map`'s docstring
 (`_pandas_adapter.py:573-576`) still describes a "parent column never masked (no
 snapshot) maps identity" path, but `run()` now snapshots every parent column
 unconditionally (`:246-251`), so that path cannot occur -- which is exactly why

@@ -2,7 +2,7 @@ Status: proposal
 
 # Engine speed and route completeness: current state, limits, vision, V1 paths
 
-Owner: Cam. Author: Opus 5.5 orchestrator, with four read-only Sonnet research passes. Date:
+Author: the orchestrator, with four read-only research passes. Date:
 2026-11-19. Snapshot: engine `origin/main` b2123634f, CLI `origin/main` 4564b745. Scope: engine
 and CLI routes for masking and generation. Platform is parked and appears only where it calls the
 engine.
@@ -275,7 +275,7 @@ freeze.
 | # | Item | Why it passes a 1.0 test | Where | Size |
 |---|---|---|---|---|
 | M1 | **Guard and widen the non-FK path.** (a) Let the chunked lane carry integer-with-nulls, decimal, binary and nested columns when they are passthrough. The carried-passthrough path already skips pandas (`native/_chunked_entry.py` docstring). (b) For masked columns of those types, keep ints Arrow-exact (`to_pandas_fk_safe` mapping) so the chunk oracle is stable. (c) Extend the byte-estimate fit check and reject-before-read to non-FK full-frame jobs, so an oversized job exits 5 instead of being killed. | Broken today: a documented `decoy run` on a large ordinary table can be killed for out-of-memory. Part (c) adds a refusal, which is a freeze item, so it lands before 1.0 or not in 1.x at all. | `_planner.py:482-499`, `_unified_slice_admission.py:371-411`, `_pipeline_routing.py:425,524` | M (a, b), S (c) |
-| M2 | **Finish RUN-STREAM (row 63a).** E5b, C1l, C1a, C1b, C2, M1. Add two cases to the M1 measurement slice: an end-to-end `decoy run` at 10M rows, and SEQ against OOC for FK jobs from 10k to 1M rows (limit 9). | Already a 1.0 row by owner call. | CLI `src/decoy/cli/_sources.py`, engine lazy sources | in flight |
+| M2 | **Finish RUN-STREAM (row 63a).** E5b, C1l, C1a, C1b, C2, M1. Add two cases to the M1 measurement slice: an end-to-end `decoy run` at 10M rows, and SEQ against OOC for FK jobs from 10k to 1M rows (limit 9). | Already a 1.0 row by maintainer decision. | CLI `src/decoy/cli/_sources.py`, engine lazy sources | in flight |
 | M3 | **Companion in every supported install (rows 90/94),** plus a one-line warning on any run that executed no compiled kernel because the companion is missing. | Broken today: a pip install is about 3x slower with no message. The warning is new stderr output; keep it out of the result document so the output contract does not change. | CLI `_native_gate.py`, release workflow | in flight plus S |
 
 ### 5.2 Before freeze (byte-changing or default-changing, else 2.0)
@@ -285,7 +285,7 @@ freeze.
 | F1 | **Batch the `windowed_date` derive and offsets.** Use the batched derive the pool sampler already uses, and vectorize offsets and formatting. Biggest single generation win (87% of pure generation time, measured). If the batch can keep the per-row HKDF bytes, this moves to 1.x. The plan decides that first. | `transforms/windowed_date.py:328` | M |
 | F2 | **Decide the fitted-sampler RNG now.** A keyed counter RNG with vectorized `searchsorted` makes fitted generation faster (5x to 20x, estimate) and is the prerequisite for streaming it. It changes output bytes, so it is 1.0 or 2.0 (see the 2.0-holding entry "re-baselined generation oracle"). Recommendation: hold to 2.0 unless F1 shows generation speed is a launch complaint. | `generation/statistical/_sample.py` | L |
 | F3 | **Engine default `native_threads`.** Change `run_pipeline` to auto-detect usable cores (byte-safe, proven). The CLI already does this. Library and SDK callers get the fast path. A public default changes, so it is a freeze item. | `_pipeline.py:140` | S |
-| F4 | **date_shift without `date_format`.** Pick the semantics: detect the format from a bounded sample at plan time, or require it at config time with a coded reason. Either one changes behaviour. Needs an owner call (Q4). | `_planner.py:425-430`, `native/_requirements.py:~573-590` | M |
+| F4 | **date_shift without `date_format`.** Pick the semantics: detect the format from a bounded sample at plan time, or require it at config time with a coded reason. Either one changes behaviour. Needs a maintainer decision (Q4). | `_planner.py:425-430`, `native/_requirements.py:~573-590` | M |
 
 ### 5.3 If capacity (byte-preserving, also fine as 1.0.x)
 
@@ -349,7 +349,7 @@ These docs disagree with the code at the snapshot. Each needs a doc-only fix, no
 5. `decoy-engine-native/src/lib.rs:1-12` says everything else stays pure Python, and the
    `threads.rs` module docs say the pool is not wired. Both are out of date.
 6. CLI `docs/roadmap/groups/generate.md` lists GEN-PROVIDERS, GEN-TYPES and GEN-CATALOG
-   (24p, 24q, 24s) as Later (1.x). The 2026-11-08 owner decision says providers, types and catalog
+   (24p, 24q, 24s) as Later (1.x). The 2026-11-08 maintainer decision says providers, types and catalog
    are V1. One of the two needs to change.
 7. Row 63a text still says "today's one native thread". The CLI has passed all cores since C3.
 

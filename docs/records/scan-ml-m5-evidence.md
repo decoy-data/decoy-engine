@@ -63,7 +63,7 @@ each decided by the owner (relayed by the orchestrator) on 2026-11-12 after the 
    native modules, so no fan-out, size or baseline number moved and no CODEMAP row was needed). The sentry asserts that no `execution/_pipeline*.py` module calls a
    guarded public chunked entry, and AT-M5a asserts that a model post-scan config through either
    auto-chunk lane does not raise and gives the same output as regex-only integrity.
-2. A fifth guarded entry, `run_native_or_oracle_chunked` (see "Owner decision").
+2. A fifth guarded entry, `run_native_or_oracle_chunked` (see "Decision").
 3. Wrapper threading. Making `config` required on `run_sequential` and `run_fk_out_of_core` also
    makes it required on the wrappers that forward to them: `run_sequential_route`,
    `run_out_of_core_route` (its `config` was `dict | None = None`), `PandasExecutionAdapter.run_sequential`
@@ -75,7 +75,7 @@ Test callers that passed no config before now pass `config={}`. That keeps their
 (before, `run_sequential` read no config and `run_fk_out_of_core` saw `None`, which its vault and
 validator paths treat like an empty mapping when no vault writer is set).
 
-## Owner decision
+## Decision
 
 `run_native_or_oracle_chunked` (`native/_dispatch.py`) is public (exported from
 `decoy_engine.execution.native`, listed in `docs/compatibility-contract.md` section 1), takes a config,
@@ -298,7 +298,7 @@ Full suite:  trigger public execution signatures plus reason registry, orchestra
 ## Third and fourth merges, and the unreleased conversion (2026-11-12)
 
 `45ca33ac` merges main `44bbf494` (#506 release-stamped registry, #514 created-column contract,
-#517, #525 and #526 post-scan work, #524, #494 and others), because the owner asked for M5 on the
+#517, #525 and #526 post-scan work, #524, #494 and others), because M5 was requested on the
 new main and for the registry conversion. Conflicts and resolution:
 
 - `execution/_chunked.py`: imports, both kept (main's `prepare_declared_execution_sources` beside
@@ -369,9 +369,9 @@ entry. After it: `--check` exit 0; the M5 acceptance file, the route-guard, seam
 sentries, #537's new test and the out-of-core relation, streaming and FK parity tests rerun: 1677
 passed.
 
-## Fix round 1 (review of `d862aab9`, 2026-11-12)
+## First fix pass (review of `d862aab9`, 2026-11-12)
 
-The three MEDIUM items of the "Fix round 1 for #508" list, on top of `d862aab9`, with no merge of
+The three MEDIUM items of the first fix pass list for #508, on top of `d862aab9`, with no merge of
 main. The four LOW items are logged for V2 by the reviewer and are not touched here (LOW-4, the
 untyped `**kwargs` on the cores, closes with item 1).
 
@@ -453,7 +453,7 @@ Checks on `cbd52d4a` (the fix head before this record; this record commit change
 
 The V2-LOG line about the cores repeating their entries' pre-read steps is closed by item 1.
 
-## Main merge after fix round 1 (2026-11-12)
+## Main merge after the first fix pass (2026-11-12)
 
 `1a2d702d` merges main `051b84cb` into the fix-round head `114febfc`. Main had moved past `75b81efe`
 (#539, #531, #529, #488, #540) to `051b84cb` (#547 sample stage inside the subset stage, #552
@@ -501,7 +501,7 @@ Checks on `1a2d702d` (this record's commit after it changes docs only):
   `test_outbound_clients` set, which on main now holds 33 ids (no `google` in this venv). Collected
   17941 against 17852 (+89, the M5 tests in this selection).
 - Mutations, each applied, run, and reverted by writing the saved line back: M-M5a 4 red, M-M5a2 2
-  red, M-M5a3 11 red, M-M5a4 2 red, M-M5a4b 1 red, the same ids as under "Fix round 1".
+  red, M-M5a3 11 red, M-M5a4 2 red, M-M5a4b 1 red, the same ids as under "First fix pass".
 - NER gate in a fresh venv (`UV_PROJECT_ENVIRONMENT=<venv-ner> uv sync --frozen --extra dev
   --extra ner`, the `NER_MODEL_WHEELS` wheel downloaded with `curl --fail`, `sha256sum --check`
   OK, `uv pip install --no-deps`): `DECOY_REQUIRE_NER=1 pytest -m ner -n 2`: 39 passed, 10 skipped,

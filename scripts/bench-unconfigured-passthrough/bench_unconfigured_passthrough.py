@@ -6,7 +6,7 @@ Run it under the box-wide test lock, one process at a time, from the worktree, w
 companion venv (the bars are about the native route, and b1, b4 and d_after must report
 `native_admitted`):
 
-    flock /home/cam/.cache/pytest-one.lock \\
+    flock <box-wide test lock file> \\
         python scripts/bench-unconfigured-passthrough/bench_unconfigured_passthrough.py \\
         --before-src <path to a src/ tree at the base commit> --out run.json
 

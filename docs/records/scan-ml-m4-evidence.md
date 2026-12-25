@@ -444,9 +444,9 @@ All checks rerun on the source head `b3a6e8d4` (the record commit after it chang
   only); no NER test skipped.
 - `pytest tests/integration/compat_corpus`: 5 passed, 1 skipped (pre-GA capture).
 
-## Fix round after the #512 review (2026-11-14)
+## Fix pass after the #512 review (2026-11-14)
 
-Owner ruling on the Codex item: `match_rate` is nullable (`float | None`) under the same
+Ruling on the independent review item: `match_rate` is nullable (`float | None`) under the same
 `post-scan-integrity/v2` tag, accepted pre-GA. `9d755a14` adds the `Breaking:` line to
 `changelog.d/scan-ml-m4.md`: a classifier `residual_pii` row has `match_rate: null`, and readers
 must accept null.
