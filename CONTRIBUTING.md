@@ -73,7 +73,7 @@ Documents and code comments state decisions and designs, not who reviewed them. 
 - Validation never mutates; mutation has a name; reports are frozen; land the assertion test first.
 - `internal/` means internal (regex sentry enforced: `tests/sentry/test_public_import_boundary.py`).
 - Library code does not know its callers. CLI and platform helpers live in their own repos.
-- Modules aim for 600 LOC with a hard max of 700. Over 600 needs a census entry, a ceiling with up to 20 lines of headroom (`tests/sentry/test_module_size.py`); over-max legacy files stay an exact match and may only shrink.
+- Modules aim for 600 LOC with a hard max of 700. Over 600 needs a census entry with a ceiling: a new ceiling has up to 20 lines of headroom, and a file more than 40 lines under its ceiling must lower it (`tests/sentry/test_module_size.py`); over-max legacy files stay an exact match and may only shrink.
 - Use established methodology (the rule above).
 - Pre-GA means hard delete (V2.1 framing). The switch is `decoy_engine.release.RELEASE_PHASE` (`release.py`); `is_pre_ga()` is what the CI gates branch on. Flipping it to `"ga"` at launch makes the [compatibility contract](docs/compatibility-contract.md) binding.
 
