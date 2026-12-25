@@ -2,15 +2,15 @@ Status: plan
 
 # FIXED-LIST-NULL: an in-memory source that Parquet cannot store no longer breaks the run, and Parquet output never holds an unreadable fixed-size list
 
-Owner: Cam. Author: Opus. Date: 2026-11-23. Revision 3 (Dennis R1 and R2: GO-WITH-FIXES). Roadmap row: FIXED-LIST-NULL (CLI `docs/roadmap/groups/run.md`, 1.0, function break). Anchors are in this repository (decoy-engine) at `origin/main` `26091c834` unless marked `#770:` (engine PR #770, UF-DOMAIN S1, head `3ad186c50`).
+Accountable: maintainer. Author: plan author. Date: 2026-11-23. Revision 3. Roadmap row: FIXED-LIST-NULL (CLI `docs/roadmap/groups/run.md`, 1.0, function break). Anchors are in this repository (decoy-engine) at `origin/main` `26091c834` unless marked `#770:` (engine PR #770, UF-DOMAIN S1, head `3ad186c50`).
 
-Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `bugfix.md`, `api-and-compatibility.md` (one appended reason code; internal payload), `catalogs/recurring-defects.md` (11 classes). Engine `CLAUDE.md` file-size rule; engine `CONTRIBUTING.md` reason rule (`since=UNRELEASED`).
+Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `bugfix.md`, `api-and-compatibility.md` (one appended reason code; internal payload), `catalogs/recurring-defects.md` (11 classes). Engine contributor file-size rule; engine `CONTRIBUTING.md` reason rule (`since=UNRELEASED`).
 
-Risk: R2. It changes the payload format of the isolated child (internal serialization), what the routing probe can measure, and adds a refusal to the one Parquet output adapter (data loss closed). Plan review: Dennis, then Codex. Code gate: Codex, then Dennis. Full suite before merge: yes (serialization and reason-registry triggers).
+Risk: R2. It changes the payload format of the isolated child (internal serialization), what the routing probe can measure, and adds a refusal to the one Parquet output adapter (data loss closed). Plan review: two reviews. Code check: two reviews. Full suite before merge: yes (serialization and reason-registry triggers).
 
 ## Rev 3 changes
 
-| Finding (Dennis R2) | Change | Where |
+| Finding | Change | Where |
 |---|---|---|
 | H1: the walk skips extension types; `fixed_shape_tensor` with a null at row 0 writes an unreadable file today | The shared type walk unwraps `pa.ExtensionType` to `storage_type`, and the array walk uses `ExtensionArray.storage`. Probe G added (re-run on the Mac). New AT-F9 cells: `fixed_shape_tensor` with a null at row 0, and a user extension type over `struct<f: fixed_size_list>`. New M-13. Pre-mortem corrected. G-6 now records, with probe evidence, that the dictionary, run-end-encoded, view and union forms raise loudly | 1.2, 4.2, 4.6 G-6, 6, 7, 12 |
 | M1: `_FileBacked.write` is unguarded | `output_parquet_writer` returns `_CheckedParquetWriter`, a narrower type with only `write_batch`, `write_table`, `close` and the context methods; both write methods run the check. No `write`. New AT-F9 cell asserts `write` is absent | 4.2, 6 |
@@ -34,9 +34,9 @@ Risk: R2. It changes the payload format of the isolated child (internal serializ
 
 ### 1.1 Symptom
 
-`run_pipeline(config, sources={"t": table})` with an in-memory `pa.Table` whose only column is a passthrough `fixed_size_list` with a null cell in a middle row raises a raw `pyarrow.lib.ArrowNotImplementedError: Lists with non-zero length null components are not supported`. No coded reason, no output. The CLI cannot reach the case: it reads files, and a Parquet file cannot hold this cell (Dennis, review of engine #754). The Python API can.
+`run_pipeline(config, sources={"t": table})` with an in-memory `pa.Table` whose only column is a passthrough `fixed_size_list` with a null cell in a middle row raises a raw `pyarrow.lib.ArrowNotImplementedError: Lists with non-zero length null components are not supported`. No coded reason, no output. The CLI cannot reach the case: it reads files, and a Parquet file cannot hold this cell (noted on engine #754). The Python API can.
 
-The worse half (Dennis R1, H1): when the null sits in the first row, the last row or every row, Parquet writes the file with no error, and the file cannot be read back. A run that publishes such a table to Parquet reports success and leaves an unreadable output.
+The worse half (R1, H1): when the null sits in the first row, the last row or every row, Parquet writes the file with no error, and the file cannot be read back. A run that publishes such a table to Parquet reports success and leaves an unreadable output.
 
 ### 1.2 What the probes showed
 
@@ -67,7 +67,7 @@ _isolated_commit.py:165 stage_sources
 fileaccess/adapters/arrow.py:101 write_table  (pq.write_table)
 ```
 
-Probe B, write then read back, pyarrow 24.0.0 on the Mac (rev 2 re-run, confirming Dennis R1):
+Probe B, write then read back, pyarrow 24.0.0 on the Mac (rev 2 re-run, confirming R1):
 
 | `fixed_size_list<int32>[2]` column | `pq.write_table` | `pq.read_table` of that file |
 |---|---|---|
@@ -99,7 +99,7 @@ Probe D, the whole type catalogue (`tests/native/_rev9_type_catalogue.py`, each 
 
 Probe E, empty structs (rev 2). `pq.write_table` raises `ArrowNotImplementedError` for `struct<>` and for `struct<g: struct<>>`. The IPC round trip of `struct<>` is exact.
 
-Probe G, more wrappers (rev 3, Dennis R2 `walk.py` re-run on the Mac, pyarrow 24.0.0), each with a null fixed-size list cell:
+Probe G, more wrappers (rev 3, R2 `walk.py` re-run on the Mac, pyarrow 24.0.0), each with a null fixed-size list cell:
 
 | Form | `pq.write_table` | read back |
 |---|---|---|

@@ -1,33 +1,33 @@
-Status: plan (revision 5, 2026-11-25, Dennis rounds 1-2 and Codex rounds 1-2 folded, Codex round 3 GO; slice plan for S2a, S2b-core and S2b; anchored to PR #803 head `4819de8b2`, branch `feat/fpe-checksum-native-s1`)
+Status: plan (revision 5, 2026-11-25; slice plan for S2a, S2b-core and S2b; anchored to PR #803 head `4819de8b2`, branch `feat/fpe-checksum-native-s1`)
 
 # FPE-CHECKSUM-NATIVE slices S2a, S2b-core and S2b: check digits, the Rust batch path, then the keyword and ABI
 
-Owner: Cam. Author: Opus (plan author). Roadmap row: FPE-CHECKSUM-NATIVE (group mask). Scope: decoy-engine and its Rust companion `decoy-engine-native/`. The CLI gets it with its next engine pin. Risk: R2 for all three slices (crypto output on a reversible strategy, a shared detector rule, a companion ABI bump).
+Accountable: maintainer. Author: plan author. Roadmap row: FPE-CHECKSUM-NATIVE (group mask). Scope: decoy-engine and its Rust companion `decoy-engine-native/`. The CLI gets it with its next engine pin. Risk: R2 for all three slices (crypto output on a reversible strategy, a shared detector rule, a companion ABI bump).
 
 Parent plan: `docs/plans/2026-11-22-fpe-checksum-native.md` revision 4 on branch `plan/fpe-checksum-native`. This file does not repeat the parent. It turns parent sections 5.4 to 5.8, 6, 9 and 10 into build steps for S2a, S2b-core and S2b, re-anchors line numbers to the S1 head and records what changed since the parent was written. Where this file and the parent disagree, this file wins for these slices. S3 (text_mask PAN and NPI spans) stays as the parent describes it.
 
-Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `feature-dev.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (test depth), `architecture.md`, `cross-cutting-concerns.md`, `api-and-compatibility.md`, `security.md`, `performance.md`, `documentation.md`, `workspace-and-vcs.md`, `catalogs/recurring-defects.md`; engine `CLAUDE.md`, `CONTRIBUTING.md` and `CODEMAP.md`.
+Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN), `feature-dev.md`, `reuse-first.md`, `scope-discipline.md`, `proportionality.md`, `testing.md` (test depth), `architecture.md`, `cross-cutting-concerns.md`, `api-and-compatibility.md`, `security.md`, `performance.md`, `documentation.md`, `workspace-and-vcs.md`, `catalogs/recurring-defects.md`; engine contributor rules, `CONTRIBUTING.md` and `CODEMAP.md`.
 
 Anchors: a Python path with no prefix is under `src/decoy_engine/`. Rust paths are named in full under `decoy-engine-native/`. All line numbers are read at `4819de8b2` (#803).
 
-## Changes in revision 2 (Dennis round 1)
+## Changes in revision 2
 
 - HIGH: the new Rust modules and items are `pub`, as `fpe` and `text_redact` are (`lib.rs:34-48`). `pub(crate)` items cannot be reached from `tests/kat_checksum.rs` or `tests/kat_fpe.rs`, and a `pub fn` that takes a crate-private `Scheme` trips `private_interfaces`, which clippy `-D warnings` fails (`native-companion.yml:294`).
 - MEDIUM: the full list of `fpe.rs` visibility changes is in section 5.2 and counted against the 700-line cap. `FPE_CHECKSUM_KAT` moves to `_fpe_ext.py` so `_crypto_ext.py` stays under 600 with TEXT-REDACT-RUST-SPLICE S1b.
 - LOW: 13 test calls; translator line `_fpe_ext.py:52`; CI test commands; `arrow_ffi.rs` size; restated chunked mutation; per-scheme fixed prefixes; K6 carrier net +1.
 
-## Changes in revision 5 (Codex round 2)
+## Changes in revision 5
 
 - V2-LOG: the `0IO` inverse vector pins `preserve_separators=True` and the batch row code `fpe_checksum_unsupported`; two reuse-inventory anchors corrected.
 
-## Changes in revision 4 (Codex round 1)
+## Changes in revision 4
 
 - V1: the moved Luhn helper accumulates modulo 10, so a huge body cannot overflow `u32` before the FF1 length check (5.1, K1).
 - DESIGN: the outer row transform in `fpe.rs` (outer charset, separators, empty selection, length check, reinsertion) is shared by both entries; checksum passes its own body function (5.2).
 - DESIGN: K6 checks that the resolved scheme reaches `_fpe_fn(checksum=...)`, not only a read count (5.4).
 - V2-LOG: K2 inverse-error fixture for the `0IO` VIN case; lowercase-body mutation moved to a core vector; S1 empty-registry tests and an integer orphan for K7; anchors.
 
-## Changes in revision 3 (Dennis round 2)
+## Changes in revision 3
 
 - MEDIUM: the `fpe.rs` visibility table now matches the code: extract `ResolvedConfig::new` and a generic `run_rows` batch driver; `row_ranges` stays non-generic (5.2).
 - LOW: `arrow_ffi.rs` line count, oracle line cite, CI command sentence, KAT vectors in two files logged as deferred.
@@ -203,7 +203,7 @@ Vectors: the same generator writes `fpe_checksum_kat.json` (`format_version: 1`,
 
 ## 6. Slices and size
 
-Each slice is R2, merges separately and starts from the merged previous slice. Write the named tests first, run them on the slice base and record the expected failures. Code gate: Codex and Dennis. Test depth: T0 per edit, T1 impact selection per commit, T2 on the exact gate head. Each Rust slice runs `cargo clippy --all-targets -- -D warnings` (so integration tests are linted) and `cargo test --no-default-features`, the two commands CI runs (`.github/workflows/native-companion.yml:294,300`). A plain `cargo test` with the default `extension-module` feature can fail to link outside a Python build, so it is not a gate. Each Rust slice also records an arm64 build on the Mac. S2b hits the full-suite escalation triggers (version pin, frozen ABI contract), so its gate runs T3 on the merge head against the saved main baseline, on Linux and on the Mac.
+Each slice is R2, merges separately and starts from the merged previous slice. Write the named tests first, run them on the slice base and record the expected failures. Code check: two reviews. Test depth: T0 per edit, T1 impact selection per commit, T2 on the exact gate head. Each Rust slice runs `cargo clippy --all-targets -- -D warnings` (so integration tests are linted) and `cargo test --no-default-features`, the two commands CI runs (`.github/workflows/native-companion.yml:294,300`). A plain `cargo test` with the default `extension-module` feature can fail to link outside a Python build, so it is not a gate. Each Rust slice also records an arm64 build on the Mac. S2b hits the full-suite escalation triggers (version pin, frozen ABI contract), so its gate runs T3 on the merge head against the saved main baseline, on Linux and on the Mac.
 
 | Slice | Depends on | Content | Size | Gate evidence |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ CLI follow-up (not this row): the CLI tests that hard-code abi-3 move with the p
 - TEXT-REDACT-RUST-SPLICE S1b and this row both edit `_fpe_ext.py`. S1b edits the translator at :52 (#803 numbering); S2b edits the call at :145 and the probe at :165-219. The hunks do not overlap. Rebase whichever merges second and rerun the FPE loader tests.
 - Both rows add module lines to `lib.rs` (:33-47) and edit `arrow_ffi.rs`. The conflicts are adjacent lines only.
 
-## 12. Owner questions and dependencies
+## 12. Maintainer questions and dependencies
 
 - **OWNER CALL (taken: separate checksum entry instead of a new `fpe_transform_array` parameter).** Keeps the plain FF1 signature and the fourteen `fpe.rs` test calls unchanged and protects the 700-line cap. No behavior difference. Recommended and taken.
 - **OWNER CALL (taken: abi-4 belongs to this row).** TEXT-REDACT-RUST-SPLICE stays on abi-3 through S1c. If abi-4 lands before that row's S2b, its skew test asserts a clean load refusal for an abi-3 wheel. Recorded in both plans.

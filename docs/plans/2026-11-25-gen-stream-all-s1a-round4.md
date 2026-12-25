@@ -5,7 +5,7 @@ Status: plan
 Rules consulted: 00-universal, development-loop, bugfix, cross-cutting-concerns, testing,
 architecture (README routing table).
 
-PR #813, base head `752ce7a65`. Codex round 3 returned NO-GO with three V1 findings, one DESIGN
+PR #813, base head `752ce7a65`. Round 3 left three V1 findings, one DESIGN
 item and one V2-LOG item. The three V1 findings are one class: the generation ledger estimates
 some allocations and misses others, so a run under a ceiling can allocate past it. This plan
 fixes the rule that decides what a run reserves, not the three symptoms.
@@ -54,7 +54,7 @@ counted by the root buffers it keeps alive. Non-goals are listed under "Out of s
 
    **Method.** One fresh interpreter per locale. Import the engine with its cached bytecode,
    then set `sys.pycache_prefix` to an empty directory and `sys.dont_write_bytecode`, so every
-   Faker locale module compiles from source (the cold case Codex hit). Under `tracemalloc`,
+   Faker locale module compiles from source (the cold case seen in review). Under `tracemalloc`,
    run `make_faker(l)` and `get_faker_providers` (what the validator does), `gc.collect()`,
    then read the retained and peak bytes. A second, warm instance gives `INSTANCE`.
 
@@ -67,7 +67,7 @@ counted by the root buffers it keeps alive. Non-goals are listed under "Out of s
    | any other (max) | 1.06 MB | 5.85 MB | 4.90 MB |
    | extra instance (max) | 0.14 MB | 0.32 MB | |
 
-   Codex's pair (`de_AT` then `it_IT`, cold) peaked at 60.86 MB in the same probe; the formula
+   The pair seen in review (`de_AT` then `it_IT`, cold) peaked at 60.86 MB in the same probe; the formula
    gives 74.9 MB before headroom.
 
    **Bounds, at least 25% over the measure, rounded up to a MiB:** `it_IT` R 12 MiB, T 64 MiB;
