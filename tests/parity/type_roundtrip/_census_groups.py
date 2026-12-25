@@ -1,19 +1,28 @@
-"""The census's groups. A row is `<group>|<label>|<source>|<route>` and has one token per shape."""
+"""The census's groups. A row is `<group>|<label>|<source>|<route>` and has one token per shape of
+its group."""
 
 from __future__ import annotations
 
+import datetime as dt
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 
 import pyarrow as pa
 
+from decoy_engine.execution.native._chunked_entry import run_mask_chunked
+from tests.native._chunked_entry_support import key_provider
 from tests.parity.type_roundtrip import _census as census
 from tests.parity.type_roundtrip._cells import (
     CANARIES,
+    SIBLING_CELLS,
     _leaf_texts,
     _leaked,
     _source_types,
     _strategies,
+    _variant,
 )
+from tests.unit.execution import _auto_chunk_support as support
 
 # --- one-table jobs with several masked columns ---------------------------------------------
 
@@ -65,6 +74,76 @@ def _several() -> census.Group:
     )
 
 
+# --- a chunk with no values or no rows, on the directly called chunked entry ------------------
+
+# Where the odd chunk sits among the two chunks of the matrix column.
+POSITIONS = ("first", "middle", "last")
+# The siblings of the matrix's two chunks, then those of an all-null chunk between or around them.
+_SIBLINGS: dict[str, tuple[list, pa.DataType]] = {
+    "k": ([*SIBLING_CELLS["k"], *SIBLING_CELLS["k"][:2]], pa.string()),
+    "o": ([*SIBLING_CELLS["o"], 734935, 734936], pa.int64()),
+    "d": ([*SIBLING_CELLS["d"], dt.date(2020, 1, 5), dt.date(2020, 1, 6)], pa.date32()),
+}
+
+
+def _chunk(col: pa.Array, rows: slice) -> pa.Table:
+    siblings = {n: pa.array(cells[rows], t) for n, (cells, t) in _SIBLINGS.items()}
+    return pa.table({"c": col} | siblings)
+
+
+def _layout(arr: pa.Array, odd: str, position: str) -> list[pa.Table]:
+    valued = _variant(arr, False)
+    chunks = [_chunk(valued.slice(i, 2), slice(i, i + 2)) for i in (0, 2)]
+    if odd == "norows":
+        extra = _chunk(valued.slice(0, 0), slice(0, 0))
+    else:
+        nulls = (
+            pa.array([None] * 2, pa.string()).dictionary_encode()
+            if pa.types.is_dictionary(arr.type)
+            else pa.nulls(2, arr.type)
+        )
+        extra = _chunk(nulls, slice(4, 6))
+    chunks.insert(POSITIONS.index(position), extra)
+    return chunks
+
+
+def _layouts(odd: str) -> census.Group:
+    """One row per matrix label and source type; a cell is the position of the `odd` chunk."""
+    matrix = _strategies()
+    arrays = _source_types()
+
+    def columns(label: str) -> list[census.Entry]:
+        return [{"name": "c", **matrix[label]}, *census._passthrough("k", "o", "d")]
+
+    def run(label: str, source: str, route: str, position: str) -> census.Outcome:
+        chunks = _layout(arrays[source], odd, position)
+        table = pa.concat_tables(chunks)
+
+        def token() -> str:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = support.write_source(table, Path(tmp) / "t.parquet")
+                outs = list(
+                    run_mask_chunked(
+                        support.make_cfg(columns(label), path=path),
+                        chunks,
+                        table=support.TABLE,
+                        engine_version=support.ENGINE_VERSION,
+                        key_provider=key_provider(),
+                    )
+                )
+            head = census._type_of(outs, "c")
+            if len(outs) != len(chunks):
+                head += f" yielded={len(outs)}"
+            return census._types(outs, head, ("c",))
+
+        return census._outcome(token, table)
+
+    return census.Group(matrix, tuple(arrays), ("entry",), run, columns, POSITIONS)
+
+
+# Their jobs are the matrix group's, cut into different chunks.
+LAYOUT_GROUPS = ("allnull-chunk", "norows-chunk")
+
 _BUILDERS: dict[str, Callable[[], census.Group]] = {
     "matrix": lambda: census._single(_strategies(), tuple(_source_types())),
     "variant": lambda: census._single(
@@ -79,6 +158,8 @@ _BUILDERS: dict[str, Callable[[], census.Group]] = {
     "joint_mask": census._joint_mask,
     "transform": census._transform,
     "several": _several,
+    "allnull-chunk": lambda: _layouts("allnull"),
+    "norows-chunk": lambda: _layouts("norows"),
 }
 GROUPS = tuple(_BUILDERS)
 
@@ -104,7 +185,7 @@ def run_group(name: str) -> tuple[dict[str, dict[str, str]], list[str]]:
     for key in row_keys(name, group):
         _, label, source, route = key.split("|")
         rows[key] = {}
-        for shape in census.SHAPES:
+        for shape in group.shapes:
             token, surfaces, secret = group.run(label, source, route, shape)
             rows[key][shape] = token
             if surfaces:

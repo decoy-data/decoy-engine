@@ -2,6 +2,99 @@
  "sentry_id": "output-type-census",
  "created_in": "OUTPUT-SCHEMA-S0b",
  "entries": {
+  "allnull-chunk|bucketize|c_dec12|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|bucketize|c_f32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|bucketize|c_f64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|bucketize|c_i32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|bucketize|c_i8|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_binary|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_date32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_date64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_dec12|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_dec256|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_dict|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_f32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_f64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_large_string|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_list_null|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_list|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_struct|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_str|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_ts_ms_utc|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|faker|c_ts_ns|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|fpe|c_i32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|fpe|c_i64_null|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|fpe|c_u64_big|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|fpe|c_u64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_f32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_f64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_i32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_i64_null|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_i8|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_u64_big|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "allnull-chunk|top_code|c_u64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
   "declared|hash+date|text40|full": {
    "reason": "nonull=string + o=int64; null=string + o=int64; allnull=null + o=int64; empty=date32[day] + o=int64; retired by OUTPUT-SCHEMA"
   },
@@ -2227,6 +2320,168 @@
   },
   "matrix|windowed_date|c_u64|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=string + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|bucketize|c_dec12|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|bucketize|c_f32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|bucketize|c_f64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|bucketize|c_i32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|bucketize|c_i8|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|date_shift|c_date32|entry": {
+   "reason": "first=chunks:double|date32[day]|date32[day] + k=string & o=int64 & d=date32[day]; middle=chunks:date32[day]|double|date32[day] + k=string & o=int64 & d=date32[day]; last=chunks:date32[day]|date32[day]|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|date_shift|c_date64|entry": {
+   "reason": "first=chunks:double|date64[ms]|date64[ms] + k=string & o=int64 & d=date32[day]; middle=chunks:date64[ms]|double|date64[ms] + k=string & o=int64 & d=date32[day]; last=chunks:date64[ms]|date64[ms]|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_binary|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_date32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_date64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_dec12|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_dec256|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_dict|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_f32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_f64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_large_string|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_list_null|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_list|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_struct|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_str|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_ts_ms_utc|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|faker|c_ts_ns|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|fpe|c_i32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|fpe|c_i64_null|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|fpe|c_u64_big|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|fpe|c_u64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_f32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_f64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_i32|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_i64_null|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_i8|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_u64_big|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|top_code|c_u64|entry": {
+   "reason": "first=chunks:null|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|null|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|null + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_binary|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_bool|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_date32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_date64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_dec12|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_dec256|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_dict|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_f32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_f64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_i32|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_i64_null|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_i8|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_large_string|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_list_null|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_list|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_struct|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_str|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_ts_ms_utc|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_ts_ns|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_u64_big|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
+  },
+  "norows-chunk|windowed_date|c_u64|entry": {
+   "reason": "first=chunks:double|string|string + k=string & o=int64 & d=date32[day]; middle=chunks:string|double|string + k=string & o=int64 & d=date32[day]; last=chunks:string|string|double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
   "provider|faker[address_city]|c_str|chunked": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"

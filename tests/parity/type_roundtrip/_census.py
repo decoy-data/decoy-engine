@@ -53,6 +53,8 @@ class Group:
     run: Callable[[str, str, str, str], Outcome]
     # One list of column entries per label, as written before validation.
     columns: Callable[[str], list[Entry]]
+    # The cells of a row, in the order they are recorded.
+    shapes: tuple[str, ...] = SHAPES
 
 
 def _outcome(run: Callable[[], str], secret: pa.Table) -> Outcome:

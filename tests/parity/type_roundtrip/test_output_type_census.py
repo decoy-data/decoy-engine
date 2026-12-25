@@ -1,4 +1,4 @@
-"""The published type of every census cell, pinned. A row whose four shapes do not all publish one
+"""The published type of every census cell, pinned. A row whose shapes do not all publish one
 type is listed in `tests/sentry/baselines/output-type-census.json` (a list that only shrinks), every
 other row in `uniform_rows.json`. It pins what runs publish today, not which type is right. A row the
 native companion changes carries a second token set in its reason, after `; with companion: `.
@@ -21,11 +21,16 @@ from decoy_engine.execution.pipeline import _resident_fit
 from decoy_engine.providers_v2 import get_default_registry
 from tests.parity.type_roundtrip._census import (
     FULL_FRAME_MARK,
-    SHAPES,
     TRANSFORMS,
     linked_config,
 )
-from tests.parity.type_roundtrip._census_groups import GROUPS, groups, row_keys, run_group
+from tests.parity.type_roundtrip._census_groups import (
+    GROUPS,
+    LAYOUT_GROUPS,
+    groups,
+    row_keys,
+    run_group,
+)
 from tests.unit.execution._auto_chunk_support import COMPANION_PRESENT
 
 HERE = Path(__file__).resolve().parent
@@ -86,7 +91,7 @@ def _uniform(group: str) -> dict[str, str]:
 
 
 def token_set(tokens: dict[str, str]) -> str:
-    return "; ".join(f"{shape}={tokens[shape]}" for shape in SHAPES)
+    return "; ".join(f"{shape}={token}" for shape, token in tokens.items())
 
 
 def shape_dependent(tokens: dict[str, str]) -> bool:
@@ -95,7 +100,7 @@ def shape_dependent(tokens: dict[str, str]) -> bool:
 
 
 def uniform_value(tokens: dict[str, str]) -> str:
-    return tokens["nonull"] if len(set(tokens.values())) == 1 else token_set(tokens)
+    return next(iter(tokens.values())) if len(set(tokens.values())) == 1 else token_set(tokens)
 
 
 def test_every_shape_dependent_row_is_listed_with_its_exact_tokens(group_rows: GroupRows) -> None:
@@ -137,11 +142,17 @@ def test_the_census_covers_what_it_lists() -> None:
     assert set(entries) & set(uniform) == set()
     assert sorted(set(entries) | set(uniform)) == sorted(every)
 
-    one_set = "; ".join(f"{shape}=[^;]+" for shape in SHAPES)
-    reason = re.compile(f"{one_set}{RETIRED_BY}({WITH_COMPANION}{one_set})?")
-    assert [k for k, v in entries.items() if not reason.fullmatch(v["reason"])] == []
+    reasons = {}
+    for name, group in built.items():
+        one_set = "; ".join(f"{shape}=[^;]+" for shape in group.shapes)
+        reasons[name] = re.compile(f"{one_set}{RETIRED_BY}({WITH_COMPANION}{one_set})?")
+    bad = [k for k, v in entries.items() if not reasons[k.split("|")[0]].fullmatch(v["reason"])]
+    assert bad == []
 
     assert set(built["matrix"].labels) >= set(SCALAR_HANDLERS)
+    for name in LAYOUT_GROUPS:
+        assert set(built[name].labels) == set(built["matrix"].labels)
+        assert built[name].sources == built["matrix"].sources
     providers = get_default_registry().known_providers()
     assert set(built["provider"].labels) == {f"faker[{p}]" for p in providers}
     assert all(str(e.get("when", "")).strip() for e in built["gated"].labels.values())

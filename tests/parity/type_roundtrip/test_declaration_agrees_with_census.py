@@ -8,7 +8,7 @@ import copy
 import functools
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,7 @@ from decoy_engine.plan._output_type._mask import (
 )
 from tests.parity.type_roundtrip import _census as census
 from tests.parity.type_roundtrip._cells import _source_types
-from tests.parity.type_roundtrip._census_groups import groups
+from tests.parity.type_roundtrip._census_groups import LAYOUT_GROUPS, groups
 from tests.parity.type_roundtrip.test_output_type_census import BASELINE, UNIFORM, WITH_COMPANION
 from tests.unit.plan.test_mask_output_type import (
     UNVARIED,
@@ -62,6 +62,7 @@ WITH_VALUES = {
         "declared": (24, 9, 18, 0, 0), "linked": (168, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
         "several": (90, 45, 87, 3, 0),
+        "allnull-chunk": (609, 231, 663, 30, 0), "norows-chunk": (609, 231, 693, 0, 0),
     },
 }
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
@@ -92,7 +93,7 @@ def _inputs(group: str, label: str, source: pa.DataType) -> tuple[Any, ...]:
         return census.linked_config(label, Path()), schemas, keys
     table: dict[str, Any] = {"name": "t", "columns": GROUPS[group].columns(label)}
     masked = ["c"]
-    if group in SINGLE:
+    if group in SINGLE or group in LAYOUT_GROUPS:
         fields = {"c": source, "k": text, "o": int64, "d": pa.date32()}
     elif group == "declared":
         fields = {"c": source, "o": int64}
@@ -120,8 +121,17 @@ def _token(group: str, label: str, source: pa.DataType) -> str | None:
     return _HEAD_SEPARATOR.get(group, " m=").join(str(a) for a in found)
 
 
-def _tokens(reason: str) -> dict[str, str]:
-    return dict(part.split("=", 1) for part in reason.split("; ")[: len(census.SHAPES)])
+def _tokens(group: str, reason: str) -> dict[str, str]:
+    return dict(part.split("=", 1) for part in reason.split("; ")[: len(GROUPS[group].shapes)])
+
+
+def _valued(group: str) -> tuple[str, ...]:
+    """The shapes whose column holds values; in a layout group every shape does."""
+    return GROUPS[group].shapes if group in LAYOUT_GROUPS else ("nonull", "null")
+
+
+def _degenerate(group: str) -> tuple[str, ...]:
+    return () if group in LAYOUT_GROUPS else ("allnull", "empty")
 
 
 @functools.cache
@@ -134,8 +144,9 @@ def _rows(token_set: str) -> dict[tuple[str, str, str], dict[str, dict[str, str]
     jobs: dict[tuple[str, str, str], dict[str, dict[str, str]]] = collections.defaultdict(dict)
     for key, value in rows.items():
         group, label, source, route = key.split("|")
+        # A row with one token for every shape has no "; ".
         tokens = (
-            _tokens(value) if value.startswith("nonull=") else dict.fromkeys(census.SHAPES, value)
+            _tokens(group, value) if "; " in value else dict.fromkeys(GROUPS[group].shapes, value)
         )
         jobs[group, label, source][route] = tokens
     return dict(jobs)
@@ -166,7 +177,9 @@ def _by_column(group: str, token: str, keys: list[tuple[str, str]]) -> dict[tupl
     return found
 
 
-def _tally(token_set: str, shapes: tuple[str, ...]) -> dict[str, collections.Counter[str]]:
+def _tally(
+    token_set: str, shapes: Callable[[str], tuple[str, ...]]
+) -> dict[str, collections.Counter[str]]:
     tally = {group: collections.Counter() for group in GROUPS}
     for (group, label, source), routes in _rows(token_set).items():
         declared = _token(group, label, SOURCES[source])
@@ -178,7 +191,7 @@ def _tally(token_set: str, shapes: tuple[str, ...]) -> dict[str, collections.Cou
         count["answered jobs"] += 1
         count["answered"] += len(routes)
         for tokens in routes.values():
-            for shape in shapes:
+            for shape in shapes(group):
                 found = _published(tokens[shape])
                 count[
                     "refused" if found is None else "agree" if found == declared else "differ"
@@ -188,21 +201,22 @@ def _tally(token_set: str, shapes: tuple[str, ...]) -> dict[str, collections.Cou
 
 def test_no_cell_with_values_differs_from_its_declared_type() -> None:
     for token_set in _token_sets():
-        tally = _tally(token_set, ("nonull", "null"))
+        tally = _tally(token_set, _valued)
         counted = {
             group: tuple(c[k] for k in ("rows", "answered", "agree", "refused", "differ"))
             for group, c in tally.items()
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1143, 403, 2454)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (2361, 865, 3672)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
     for token_set in _token_sets():
         counted = {
             group: (c["agree"], c["differ"], c["refused"])
-            for group, c in _tally(token_set, ("allnull", "empty")).items()
+            for group, c in _tally(token_set, _degenerate).items()
+            if group not in LAYOUT_GROUPS
         }
         assert counted == DEGENERATE[token_set]
 
@@ -211,7 +225,8 @@ def test_an_answered_input_is_published_by_two_agreeing_routes() -> None:
     short = []
     for token_set in _token_sets():
         for (group, label, source), routes in _rows(token_set).items():
-            if _token(group, label, SOURCES[source]) is None:
+            # A layout group runs one route; its jobs are the matrix group's.
+            if group in LAYOUT_GROUPS or _token(group, label, SOURCES[source]) is None:
                 continue
             publishing, types = set(), set()
             for route, tokens in routes.items():
@@ -233,7 +248,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
             config, schemas, keys = _inputs(group, label, SOURCES[source])
             answers = mask_output_types(config, schemas)
             for route, tokens in routes.items():
-                for shape in ("nonull", "null"):
+                for shape in _valued(group):
                     if _published(tokens[shape]) is None:
                         continue
                     for key, found in _by_column(group, tokens[shape], keys).items():
@@ -242,7 +257,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 9174
+    assert compared == 15714
 
 
 # --- one step away from the census -----------------------------------------------------------
@@ -264,7 +279,7 @@ def test_no_answer_outside_the_census() -> None:
     asked, answered, outside = 0, 0, []
     for name, grp in GROUPS.items():
         # These jobs put single-column entries side by side; the entries are asked above.
-        if name == "several":
+        if name == "several" or name in LAYOUT_GROUPS:
             continue
         for label in grp.labels:
             own = {str(SOURCES[source]) for source in grp.sources}
@@ -349,6 +364,8 @@ def _additions(config: dict[str, Any], schemas: dict[str, pa.Schema]) -> Iterato
 def test_one_added_element_leaves_no_column_answered() -> None:
     jobs, columns, answered = 0, 0, []
     for name, label, source in _rows("without companion"):
+        if name in LAYOUT_GROUPS:
+            continue
         config, schemas, _ = _inputs(name, label, SOURCES[source])
         for added, changed, widened in _additions(config, schemas):
             found = mask_output_types(changed, widened)
