@@ -2,7 +2,7 @@
 Status: plan
 Created: 2026-08-26
 Updated: 2026-08-28 (Part 1 hot-path scope and evidence-gated Part 2)
-Author: Opus (principal-engineer authoring), for Cam
+Author: senior (principal-engineer authoring), for the maintainer
 Primary target repo: decoy-engine (85-90% of the work), with decoy-platform route-selection changes (10-15%)
 Location: `decoy-engine/docs/plans/` is the canonical home for this engine-owned plan. `decoy-platform/docs/ROADMAP.md` indexes it.
 Repos: decoy-engine, decoy-platform
@@ -18,12 +18,12 @@ Repos: decoy-engine, decoy-platform
 
 **Tech Stack:** Python 3.10-3.13, DuckDB, PyArrow, `decoy_engine.determinism`, NumPy PCG64, Python MT19937, Faker/Mimesis, and Rust through the Arrow C Data Interface. Platform work remains in the FastAPI job runner under `decoy-platform/api/jobs`.
 
-**Spec:** `/home/cam/obsidian-vault/10_Projects/decoy-engine-native-masking-concept.md` (the verified read-only investigation this plan makes concrete). Prior review findings are incorporated into this plan. Executors read the spec and this plan.
+**Spec:** `~/obsidian-vault/10_Projects/decoy-engine-native-masking-concept.md` (the verified read-only investigation this plan makes concrete). Prior review findings are incorporated into this plan. Executors read the spec and this plan.
 
-## Decisions (Cam, 2026-08-28) - binding
+## Decisions (decided 2026-08-28) - binding
 
 1. **Split the program into two parts.** Part 1 ships the measured hot path. Part 2 stays deferred until benchmark or customer evidence activates a dependency-closed slice.
-2. **Keep all Phase 0 foundations.** Implementation is complete. The Opus review reported merge-ready at `13f91491`. Scratch cleanup, the exact-HEAD repository gate, and merge remain open.
+2. **Keep all Phase 0 foundations.** Implementation is complete. The senior review reported merge-ready at `13f91491`. Scratch cleanup, the exact-HEAD repository gate, and merge remain open.
 3. **Keep Phase 1 narrow and all-or-nothing.** If every table qualifies, the job can stream. One non-streamable table sends the full job to the oracle.
 4. **Limit the Part 1 Phase 2 scope.** Native work includes `passthrough`, `redact`, `truncate`, and keyed `hash`. It also includes the Rust `KeyedDerivationKernel`. Native FPE moves to Part 2.
 5. **Limit the Part 1 Phase 3 scope to the C1 masking path.** Build bounded pools only for poolable Faker providers that C1 uses. Select values natively with source-keyed masking identity. Add only the cache and state that this path uses.
@@ -138,7 +138,7 @@ Phase 1 does not need the compiled crypto extension. It needs the frozen protoco
 
 ## Part B: Phase 0 (Foundational) - Detailed Task-by-Task
 
-**Status: implementation complete, not merged.** The Opus whole-branch review reported merge-ready at `13f91491`. Scratch cleanup and the exact-HEAD repository gate remain. Merge is Cam-gated.
+**Status: implementation complete, not merged.** The senior whole-branch review reported merge-ready at `13f91491`. Scratch cleanup and the exact-HEAD repository gate remain. Merge is maintainer-gated.
 
 Phase 0 changed no routing or output. It made the determinism decision, defined the native planning boundary, froze the crypto contract, classified providers, and built the parity oracle. The detailed task checklists below remain as the implementation record.
 
@@ -158,7 +158,7 @@ Phase 0 changed no routing or output. It made the determinism decision, defined 
 
 ### Task 0.1: Complete RNG draw-site inventory (COMPLETE)
 
-The determinism rework CANNOT be designed without knowing every place randomness is drawn today. This task produces the exhaustive catalog Codex requires before any protocol is defined.
+The determinism rework CANNOT be designed without knowing every place randomness is drawn today. This task produces the exhaustive catalog second reviewer requires before any protocol is defined.
 
 **Files:**
 - Create: `decoy-engine/docs/native/draw-site-inventory.md`
@@ -210,7 +210,7 @@ Replaces the earlier single `locality` enum (which conflated orthogonal properti
   - `NodeRequirements` frozen dataclass (schema/config-resolved, per WorkNode): `required_input_columns: tuple[str,...]`, `output_arrow_schema: pa.Schema | None` (None = indeterminate, excluded from native route), `lowering_id: str`, `required_prepasses: tuple[str,...]`, `required_state_tables: tuple[str,...]`, `diagnostic_reducers: tuple[str,...]` (per-code warning/error globalizers), `fallback_policy: Literal["native","python_only","reject_large"]`. `requirements_for(node, plan, profile) -> NodeRequirements`.
   - Node-kind coverage: scalar, `composite_fk_group`, grouped, generation, and provider nodes each get a capabilities/requirements mapping (composite/group nodes carry placeholder strategy names today, so the mapping keys on `node.kind` + resolved strategy, not the placeholder string alone).
 
-- [x] **Step 1: Write failing tests** for the orthogonality Codex requires and for node-kind coverage.
+- [x] **Step 1: Write failing tests** for the orthogonality second reviewer requires and for node-kind coverage.
 
 ```python
 # tests/native/test_capabilities.py
@@ -665,7 +665,7 @@ Part 2 stays deferred. Activate only the smallest dependency-closed vertical sli
 
 Each activation record contains:
 
-- the workload and owner decision
+- the workload and decision
 - the baseline and target
 - the resource budget
 - the expected benefit
@@ -817,7 +817,7 @@ Each Part 2 activation defines its own acceptance criteria before implementation
 ## Self-Review
 
 - **Decision:** The plan now has an active Part 1 and an evidence-gated Part 2. Phase 5 remains held.
-- **Status:** Phase 0 implementation is complete. The Opus review reported merge-ready at `13f91491`. Cleanup, the exact-HEAD gate, and merge remain open.
+- **Status:** Phase 0 implementation is complete. The senior review reported merge-ready at `13f91491`. Cleanup, the exact-HEAD gate, and merge remain open.
 - **Status:** Task 1.1 is implemented at `b84054b4`. Its review waits for the full Phase 1 gate. Tasks 1.2 through 1.5 remain paused.
 - **Part 1 compute:** Phase 2 includes only `passthrough`, `redact`, `truncate`, keyed `hash`, and the Rust `KeyedDerivationKernel`.
 - **Part 1 state:** Phase 3 includes only the C1 masking pools, native source-keyed selection, and state that this path needs.

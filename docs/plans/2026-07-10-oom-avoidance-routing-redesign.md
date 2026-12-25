@@ -1,8 +1,8 @@
 # OOM-Avoidance Execution-Routing Redesign — Implementation Spec
 
 - **Date:** 2026-07-10
-- **Status:** DRAFT — implementation gated on Sprint 0 speed determination (see §7). Do not start Track A/B until the out_of_core-vs-full_frame speed ratio is measured from the 50M/100M benchmark. **Revised 2026-07-10 after Fable adversarial review — headline estimates below are corrected inline; full keyed corrections in §11 (read before implementing).**
-- **Owner:** Cam (decoy backend lane)
+- **Status:** DRAFT — implementation gated on Sprint 0 speed determination (see §7). Do not start Track A/B until the out_of_core-vs-full_frame speed ratio is measured from the 50M/100M benchmark. **Revised 2026-07-10 after advisor adversarial review — headline estimates below are corrected inline; full keyed corrections in §11 (read before implementing).**
+- **Owner:** maintainer (decoy backend lane)
 - **Scope:** decoy-engine `execution/` routing + decoy-platform `api/jobs/admission.py`
 - **Related:** `docs/plans/2026-07-07-next-up-roadmap.md`, `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md`, SC5 cross-repo query surface (`src/decoy_engine/execution/__init__.py:25-42`)
 
@@ -43,7 +43,7 @@ The linearity is the key enabling fact: it means a constant per-path *multiplier
 
 ---
 
-## 3. Design (recommended by Fable, 2026-07-10)
+## 3. Design (recommended by advisor, 2026-07-10)
 
 **One-line:** schema-derived byte estimate × per-path multiplier, micro-probe near boundaries (linearity makes it cheap and exact), out_of_core as the default answer to all uncertainty so hard-reject disappears, asymmetric margins favoring downgrade over OOM, and a dumb RSS watchdog whose trips feed a telemetry loop that keeps the estimator self-calibrated.
 
@@ -154,12 +154,12 @@ CHANGELOG, `execution/__init__.py` SC5 docstring, 3 roadmap/plan docs.
 ## 6. Sprint plan
 
 ### Sprint 1 (unconditional, ships regardless of track) — ~4–6 d
-Pulled out of the gate after Fable review; none of it depends on the speed ratio and it is the cheapest OOM-risk reduction available.
+Pulled out of the gate after advisor review; none of it depends on the speed ratio and it is the cheapest OOM-risk reduction available.
 - **1a — Process-model decision (load-bearing prerequisite).** Adopt subprocess-per-job / H7 `worker_mode="external"` as the isolation primitive. The probe (B2), governor (B4), and telemetry (B5) all silently require per-job process isolation the platform default (in-process asyncio, `worker_concurrency` slots) does not provide — `memory_ceiling.py` already documents the gap. Decide + wire before any Track-B sprint.
 - **1b — cgroup budget + disk-spill preflight** (was A2). Read cgroup `memory.max` (handle literal `max` / v1≠v2 / nested-min / `swap.max`); budget is the **slot** budget (cgroup minus co-running `WorkerBudget` charges), not the whole cgroup. Replace the row-count reject with a disk preflight. Files: `out_of_core/_budget.py`, `internal/memory.py`, platform `worker_budget.py`.
 
 ### Sprint 0 — Decision gate (≈0.5 day, no code)
-A **decision function, not a single ratio** (Fable §4/§7 correction): (a) speed ratio at **100k / 1M / 50M** — the small-job ratio is worst and is exactly what Track A's default changes; (b) fraction of jobs that are out_of_core-*ineligible*; (c) **path parity** (byte-identity of out_of_core vs full_frame output) — a blocking input, not a §10 risk; plus the ops call on always-provisioned scratch disk. Small ratio **and** low ineligibility **and** parity holds → Track A; else Track B. The tracks are **not** a hard binary (A ⊂ B) — Track-A safety can ship ahead of a B estimator. Local fallback if GCP stays blocked: 4–6M rows under a cgroup cap on the devbox reproduces the ratio/parity shape.
+A **decision function, not a single ratio** (advisor §4/§7 correction): (a) speed ratio at **100k / 1M / 50M** — the small-job ratio is worst and is exactly what Track A's default changes; (b) fraction of jobs that are out_of_core-*ineligible*; (c) **path parity** (byte-identity of out_of_core vs full_frame output) — a blocking input, not a §10 risk; plus the ops call on always-provisioned scratch disk. Small ratio **and** low ineligibility **and** parity holds → Track A; else Track B. The tracks are **not** a hard binary (A ⊂ B) — Track-A safety can ship ahead of a B estimator. Local fallback if GCP stays blocked: 4–6M rows under a cgroup cap on the devbox reproduces the ratio/parity shape.
 
 ### Track A — Safe-default + opt-in fast (if speed ratio small, e.g. <1.5×)
 
@@ -168,7 +168,7 @@ A **decision function, not a single ratio** (Fable §4/§7 correction): (a) spee
 | **A1** | Default to bounded path; `full_frame` becomes explicit opt-in "fast" flag; widen out_of_core eligibility where cheap | `_pipeline_routing.py`, `_planner.py`, `_pipeline_routing_signals.py`, `__init__.py` | 2–3 d |
 | **A2** | cgroup-aware budget; replace row-count reject with disk-spill preflight | `out_of_core/_budget.py`, `internal/memory.py` | 2–3 d |
 
-**Track A total (draft): ~4–6 engineer-days.** ⚠ **Revised after Fable review to ~8–12 eng-days (+ Sprint 1).** A1 carries the *same* contract migration as Track B — 18 engine reject-test rewrites, platform-admission coordination, SC5 docstring/CHANGELOG, plus a parity gate and the irreducible ineligible+too-big reject class — all omitted in this first cut. Its apparent cheapness is the plan's biggest trap. See §11.
+**Track A total (draft): ~4–6 engineer-days.** ⚠ **Revised after advisor review to ~8–12 eng-days (+ Sprint 1).** A1 carries the *same* contract migration as Track B — 18 engine reject-test rewrites, platform-admission coordination, SC5 docstring/CHANGELOG, plus a parity gate and the irreducible ineligible+too-big reject class — all omitted in this first cut. Its apparent cheapness is the plan's biggest trap. See §11.
 
 ### Track B — Full self-calibrating estimator (if speed ratio large)
 
@@ -181,9 +181,9 @@ Includes A1/A2 groundwork, plus:
 | **B3** | Contract migration: deprecate `fk_full_frame_oom_risk_rejected`, rewrite 18 reject tests, update CHANGELOG + SC5 docstring, coordinate platform admission | 2–3 d |
 | **B4** | Runtime governor: RSS watchdog, soft→clean abort + deterministic seeded restart, hard→diagnostic-not-rc137 | 3–4 d |
 | **B5** | Telemetry loop: log `(schema fingerprint, predicted, actual, path)`, recompute `k_path` (platform columns ~half-present) | 2–3 d |
-| **B6** | Calibrate against real 50M/100M data + full parity/perf gate + dennis | ~2 d |
+| **B6** | Calibrate against real 50M/100M data + full parity/perf gate + review | ~2 d |
 
-**Track B total (draft): ~18–25 engineer-days.** ⚠ **Revised after Fable review to ~24–34 eng-days.** B2 grows subprocess-probe plumbing + the two-point method; B4 grows a supervisor-kill redesign (partially infeasible as first drafted); B5 gains a per-job peak-attribution prerequisite (Sprint 1a). **Riskiest sprint: B4** (feasibility); **biggest correctness risk: B2** (probe method). Contract migration (B3) is *triggered by B1*, not sequenced after it — run concurrently or keep a legacy reject shim. See §11.
+**Track B total (draft): ~18–25 engineer-days.** ⚠ **Revised after advisor review to ~24–34 eng-days.** B2 grows subprocess-probe plumbing + the two-point method; B4 grows a supervisor-kill redesign (partially infeasible as first drafted); B5 gains a per-job peak-attribution prerequisite (Sprint 1a). **Riskiest sprint: B4** (feasibility); **biggest correctness risk: B2** (probe method). Contract migration (B3) is *triggered by B1*, not sequenced after it — run concurrently or keep a legacy reject shim. See §11.
 
 ---
 
@@ -200,7 +200,7 @@ The number comes free from the in-flight 50M run (B1 full_frame vs B2/B5 out_of_
 ## 8. Open architecture question (decide before Track B, B1)
 
 Where does the estimator live?
-- **(A) Engine-owned** — self-contained estimator in `execution/`, correct even when called directly (CLI/tests); platform becomes a thin caller. Matches Fable's implicit model.
+- **(A) Engine-owned** — self-contained estimator in `execution/`, correct even when called directly (CLI/tests); platform becomes a thin caller. Matches advisor's implicit model.
 - **(B) Platform-owned** — platform admission stays the brain (it is the more mature implementation today) and is wired to tell the engine which path; engine keeps a minimal internal guard.
 
 Recommendation: **engine-owned core estimator + shared multiplier constants**, so direct-invocation paths are safe, with platform admission as the richer outer gate consuming the same constants. Confirm before B1.
@@ -231,9 +231,9 @@ Recommendation: **engine-owned core estimator + shared multiplier constants**, s
 
 ---
 
-## 11. Revision 1 — Fable adversarial review corrections (2026-07-10)
+## 11. Revision 1 — advisor adversarial review corrections (2026-07-10)
 
-Fable reviewed the draft against both repos. Headline: the spec undercounted the memory-management surface — there are **four "brains," not two** — and the probe/governor/telemetry sprints silently assume per-job process isolation the platform default does not provide. Corrections keyed to section (headline estimates already fixed inline in §6):
+Advisor reviewed the draft against both repos. Headline: the spec undercounted the memory-management surface — there are **four "brains," not two** — and the probe/governor/telemetry sprints silently assume per-job process isolation the platform default does not provide. Corrections keyed to section (headline estimates already fixed inline in §6):
 
 **§2 — more than two brains.** Beyond engine routing + `admission.py`, the platform already ships: `api/jobs/worker_budget.py` (`WorkerBudget` charges each job its `admission_estimate_mb` at claim time; unsizeable ⇒ full budget ⇒ runs alone — already the §3.5 "uncertainty→safe" pattern); `api/jobs/memory_ceiling.py` (`peak_rss_mb()` via `ru_maxrss`, documented as a process-wide HWM contaminated across jobs/slots; true per-job delta is open work); `queue_worker.py` runs jobs as in-process asyncio tasks at `worker_concurrency` slots (H7 added `worker_mode="external"` per-job-process). Consolidation (§8/B1) must **absorb** these, not invent a parallel budget — else two brains becomes three.
 
@@ -279,13 +279,13 @@ Fable reviewed the draft against both repos. Headline: the spec undercounted the
 
 **Scope split:** Sprint 1a-part-1 (first build) = the engine `run_pipeline_isolated` primitive + worker entrypoint + result contract + unit tests. Sprint 1a-part-2 = platform wiring (`queue_worker` → wrapper behind the flag).
 
-**Program sequencing (per Cam, 2026-07-10):** OOM redesign (this spec) → **Test-Flight Golden-Gate Hardening TH-1..TH-4** (`docs/plans/2026-07-10-testflight-golden-gate-hardening.md`, already authored) → revisit a trimmed 50M/100M run (validates auto-routing + yields the Sprint 0 speed ratio). The 50M revisit is also TH's out-of-scope item #2.
+**Program sequencing (decided 2026-07-10):** OOM redesign (this spec) → **Test-Flight Golden-Gate Hardening TH-1..TH-4** (`docs/plans/2026-07-10-testflight-golden-gate-hardening.md`, already authored) → revisit a trimmed 50M/100M run (validates auto-routing + yields the Sprint 0 speed ratio). The 50M revisit is also TH's out-of-scope item #2.
 
 ---
 
 ## 13. B1a calibration finding — the static estimator is a CONSERVATIVE FILTER, not a precise predictor (2026-07-11)
 
-dennis + Codex (empirical RSS measurement) disproved the §3.2 assumption that `k_path` is schema-invariant, and showed the naive calibration errs in the OOM direction:
+Review (empirical RSS measurement) disproved the §3.2 assumption that `k_path` is schema-invariant, and showed the naive calibration errs in the OOM direction:
 
 - The B1 calibration fixture draws most columns from a **shared string pool**, so `raw_data_bytes` (pricing each string cell at width+57) over-prices pooled cells ~8.5×. The fixture's raw_bytes is a ~5× inflated proxy → the measured `k=1.156` is an artifact. Applying 1.156 to a lean schema (all-numeric, or unique-string) **under-predicts → routes full_frame → OOM.**
 - Measured true peak/raw: pooled-string ~0.12, unique-string ~1.4, numeric ~2–3× (reasoned).
@@ -322,7 +322,7 @@ TB-4 replaced the three cold-start constants with values measured under Sprint 1
 
 ### 13.2 TB-5 precondition -- fixed INTERCEPT term added (2026-07-13, issue #72)
 
-The dennis gate on TB-4 flagged a real small-size gap: TB-4 pinned MEASURED per-route slopes but kept a **through-origin** model (`predicted = basis * slope`), which OMITS the fixed baseline RSS (interpreter + pyarrow + DuckDB) and therefore UNDER-predicts SMALL-basis jobs -- the OOM-unsafe direction. Example: `numeric_fk` full_frame @500k predicted **767 MB** (191.7 MB basis * 4.0) versus a real **858 MB** peak, -11%. This must close before TB-5 flips `use_byte_estimate_routing` / the governor default-ON.
+The review of TB-4 flagged a real small-size gap: TB-4 pinned MEASURED per-route slopes but kept a **through-origin** model (`predicted = basis * slope`), which OMITS the fixed baseline RSS (interpreter + pyarrow + DuckDB) and therefore UNDER-predicts SMALL-basis jobs -- the OOM-unsafe direction. Example: `numeric_fk` full_frame @500k predicted **767 MB** (191.7 MB basis * 4.0) versus a real **858 MB** peak, -11%. This must close before TB-5 flips `use_byte_estimate_routing` / the governor default-ON.
 
 **Root fix -- the model is now `predicted = intercept + basis * slope`.** From the same two committed TB-4 points per route, both terms fall out: `slope = d(peak)/d(basis)`, `intercept = peak - slope*basis`. The two-point fit from the numeric_fk shape (no string pooling -> the worst-case per-byte slope; `raw_data_bytes` prices it exactly) is:
 
@@ -339,7 +339,7 @@ The dennis gate on TB-4 flagged a real small-size gap: TB-4 pinned MEASURED per-
 
 #### TB-5 precondition #73 -- the drift detector must be intercept-aware too
 
-Adding the intercept to the estimator (above) left a matching bug in the B5 drift detector, which the #72 dennis gate flagged and #73 closes before TB-5 wires the drift loop. `recalibrate_k` (`scripts/mem_telemetry.py`) still computed `observed_k = actual_peak_bytes / raw_bytes` -- a **through-origin point ratio** -- and compared it against `current_k`, now a pure `K_<route>_SLOPE`. With the estimate carrying an intercept, that point ratio is STRUCTURALLY inflated at small basis: a job that FITS the model exactly reads a ratio above the slope (numeric_fk full_frame @500k: 858/191.7 = **4.48 > 4.0**), so the detector would spuriously fire a raise on every small job and ratchet the slope upward on nothing.
+Adding the intercept to the estimator (above) left a matching bug in the B5 drift detector, which the #72 review flagged and #73 closes before TB-5 wires the drift loop. `recalibrate_k` (`scripts/mem_telemetry.py`) still computed `observed_k = actual_peak_bytes / raw_bytes` -- a **through-origin point ratio** -- and compared it against `current_k`, now a pure `K_<route>_SLOPE`. With the estimate carrying an intercept, that point ratio is STRUCTURALLY inflated at small basis: a job that FITS the model exactly reads a ratio above the slope (numeric_fk full_frame @500k: 858/191.7 = **4.48 > 4.0**), so the detector would spuriously fire a raise on every small job and ratchet the slope upward on nothing.
 
 - **Root fix -- aggregate an INTERCEPT-REMOVED slope.** `MemoryTelemetryRecord.observed_slope = max(0, (actual_peak_bytes - route intercept) / raw_bytes)` removes the SAME per-route intercept the estimator adds (via a new `route_intercept_bytes` accessor in `_mem_estimate.py`, the single source of truth), and `recalibrate_k` compares THAT against the pinned slope -- slope-vs-slope, dimensionally consistent (the `_K_FLOOR_DEFAULT` values were already in slope units). The max-aggregation and asymmetric raise/lower gates are unchanged; `observed_k` is kept as a diagnostic only. Chose the slope-subtraction form over a predicted-vs-residual comparison because it preserves the module's entire safety architecture (max-of-slopes, floor, gates) and only corrects the quantity aggregated.
 - **Direction stays safe.** A raise still fires immediately on any genuine slope drift (peak growing faster per byte than the pinned slope, intercept removed); only the intercept-inflation false positive is removed. numeric_fk @500k: point ratio 4.48 > 4.0 (old, spurious) vs intercept-removed slope 3.43 < 4.0 (new, correct hold).

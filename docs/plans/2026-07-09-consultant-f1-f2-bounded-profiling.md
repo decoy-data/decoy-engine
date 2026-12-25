@@ -3,7 +3,7 @@
 Status: plan
 
 Source of goal: external architecture review `docs/engine-consultant-findings-2026-07-09.md`
-(Codex/gpt-5.5), findings **consultant-2026-07-09 F1** and **F2**, independently code-verified
+(an outside consultant review), findings **consultant-2026-07-09 F1** and **F2**, independently code-verified
 2026-07-09 against commit `02b18cc` on `main`.
 
 > Disambiguation: this document addresses the findings numbered **F1/F2 in the 2026-07-09
@@ -12,7 +12,7 @@ Source of goal: external architecture review `docs/engine-consultant-findings-20
 > Every "F1"/"F2" below means **consultant-2026-07-09 F1/F2** unless it explicitly says
 > "remediation-source". Number collision is coincidental.
 
-This is a **program** (a set of sprints), authored for Cam sign-off in the same shape as
+This is a **program** (a set of sprints), authored for maintainer sign-off in the same shape as
 `docs/plans/2026-07-06-100m-row-scaling-program.md` (the SC0-SC6 scaling program this extends).
 Nothing here is built yet. Build tiers are assigned per the model-tiering directive. The task-ID
 prefix is **SC7** because this closes the one gap the SC0-SC6 program left in the *public*
@@ -68,9 +68,9 @@ admission/reject sequence becomes genuinely pre-expensive-read, and adds the end
   `schema` via the footer, and `iter_batches(batch_rows)` streaming — the exact metadata+streaming
   machinery this program needs, currently used only by the OOC runner.
 - **`RELEASE_PHASE = "pre-ga"`** (`release.py:27`): hard-delete / breaking-signature changes are
-  allowed (CLAUDE.md "Pre-GA = hard delete"). No back-compat shim is owed for internal seams.
+  allowed (house rule "Pre-GA = hard delete"). No back-compat shim is owed for internal seams.
 
-## Established-methodology survey (CLAUDE.md "Use established methodology")
+## Established-methodology survey (house rule "Use established methodology")
 
 The design is deliberately not novel; it applies three well-worn patterns and cites them in the
 implementing modules' docstrings:
@@ -90,9 +90,9 @@ implementing modules' docstrings:
 The CSV asymmetry (below) is handled by the honest fallback the review's F2 item 3 recommends
 (explicit operator override where cheap exact metadata is structurally impossible), not by guessing.
 
-## GATE-F (Cam) — PROPOSED, awaiting sign-off
+## GATE-F (maintainer) — PROPOSED, awaiting sign-off
 
-Each item is a decision that changes the sprint set. Recommendation stated; Cam confirms or overrides.
+Each item is a decision that changes the sprint set. Recommendation stated; the maintainer confirms or overrides.
 
 1. **The fix is "make profiling bounded," NOT "move admission before profiling."** Once
    `profile_source()` no longer fully materializes a source, the *existing* post-profile admission
@@ -246,7 +246,7 @@ the bounded route). A CSV comfortably below the threshold is unaffected.
 
 Task-ID prefix **SC7** (extends the SC scaling program). Engine unless marked platform.
 
-### SC7a — `ProfileSource` protocol + bounded `profile_source()`  ·  tier: **Opus** (novel core seam)
+### SC7a — `ProfileSource` protocol + bounded `profile_source()`  ·  tier: **senior** (novel core seam)
 Introduce the `ProfileSource` protocol and the per-descriptor readers; promote `LazySource` to the
 shared home and repoint the OOC runner's import. Rewrite `profile_source()` to the `residency="bounded"`
 default: cheap `row_count()`/`schema()` + bounded `sample_frame()`, `TableProfile.row_count` from true
@@ -261,7 +261,7 @@ sampled-vs-full distincts.
   parquet/fixed_width and `False` for csv; existing profile-content tests pass (adjusted where they
   asserted whole-column distincts on >10k fixtures); ruff/mypy clean; full regression gate green.
 
-### SC7b — Wire the profile row-count into route admission (F2 reject-before-read)  ·  tier: **Opus** (routing correctness)
+### SC7b — Wire the profile row-count into route admission (F2 reject-before-read)  ·  tier: **senior** (routing correctness)
 Add `largest_mask_table_rows_from_profile(profile, table_kinds)` and feed it into
 `out_of_core_routing_signals` / `decide_execution_route` so the SC2 size gates fire on the lazy
 (`sources={}`) path. Thread `row_count_exact` through so an **estimated** CSV largest table at/above
@@ -288,7 +288,7 @@ profile count is trusted without cross-check (there is no resident count to comp
   path still agrees with the profile count; routing decision + reason land in
   `ExecutionResult.quality_metrics["execution"]`.
 
-### SC7c — End-to-end `run_pipeline()` bounded-memory proof  ·  tier: **Sonnet** (run) + **Opus** (interpret)
+### SC7c — End-to-end `run_pipeline()` bounded-memory proof  ·  tier: **builder** (run) + **senior** (interpret)
 Add the missing end-to-end sentinel the consultant flags (Test Gaps #1). Two proofs, both through the
 **public** `run_pipeline()`, not the low-level runners:
 1. A `run_pipeline(execution_mode="out_of_core", source_loader=..., sink=...)` job whose profile path
@@ -332,6 +332,6 @@ SC7c's memory-cap harness reuses the SC0-SC6 out-of-core sentinel infrastructure
 ## Process (per sprint, house standard)
 
 DEVELOP → SELF-CHECK (CI-gate mirror: `ruff format --check`, `sphinx -W`, no-extras env,
-`pytest -m "not perf"`) → adversarial REVIEW (dennis) → REMEDIATE → docs (barry) → CI-gate →
-GATE-2 (Cam) → merge. SC7c additionally runs `pytest -m perf` and attaches the end-to-end
+`pytest -m "not perf"`) → adversarial REVIEW → REMEDIATE → docs update → CI-gate →
+GATE-2 (maintainer) → merge. SC7c additionally runs `pytest -m perf` and attaches the end-to-end
 `run_pipeline()` memory sentinel to the PR.

@@ -2,7 +2,7 @@
 
 Status: built
 Shipped: commit 947ddfa8 on main (CI fix #4, certification-aware DP fit suite)
-"Codex plan-review revisions" section at the end OVERRIDES the original Design/Acceptance where they conflict; read it as the spec.
+"plan review revisions" section at the end OVERRIDES the original Design/Acceptance where they conflict; read it as the spec.
 Owner: engine PR #110 (integration/engine-0.5.0). Scope: engine test suite + CI + one conftest hook.
 
 ## Context
@@ -173,9 +173,9 @@ A4. Full local run in a NON-certified venv (e.g. `--extra dev` 71-dist, which is
 - Any change to the DP certification design itself (the single-profile pinning is
   intentional and stays).
 
-## Codex plan-review revisions (2026-07-24) — REQUIRED, override the above on conflict
+## Plan review revisions (2026-07-24) — REQUIRED, override the above on conflict
 
-Codex verdict REVISE. Each finding and the corrected spec:
+Each finding and the corrected spec:
 
 ### R1 (P1) — Predicate wraps the real gate; never raises during collection
 `is_certified_dp_env()` must NOT re-read private `_CERTIFIED_STACKS`. Implement as a
@@ -196,7 +196,7 @@ import it (drop the duplicate `_is_certified`). No new PUBLIC library API.
 Do NOT module-mark. Mark ONLY the individual tests that call `fit_dp_snapshot` with
 VALID params expecting a SUCCESSFUL fit (cross the cert gate). Leave running off-stack:
 param/signature/schema validation (fails before the gate), serialization, budget,
-artifact-shape, and fail-closed tests. Verified pointers from Codex:
+artifact-shape, and fail-closed tests. Verified pointers from second reviewer:
 - `test_dp.py`: has validation that runs BEFORE `check_fit_environment` (dp.py:316;
   test_dp.py:170 `TestConfigValidation`). Do NOT module-mark. Mark only the
   fit-success classes/tests (e.g. `TestDpFitIsIndependentOfExactSnapshot`,
