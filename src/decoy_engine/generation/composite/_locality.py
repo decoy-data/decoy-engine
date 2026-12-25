@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from decoy_engine.generation.pool import nth_allowed_slot
+from decoy_engine.generation.pool import Runs, merged, runs_of_slots
 from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
 from decoy_engine.internal.pandas_missing import is_null_cell
@@ -106,18 +106,21 @@ class Scope:
 
 @dataclass(frozen=True)
 class Candidates:
-    """The rows of a scope that stay allowed after a block, and the map from index to row."""
+    """The rows of a scope that stay allowed after a block, and the map from index to row.
+
+    The block is held as runs: a full mask blocks a whole state, up to thousands of adjacent
+    rows, and one of these is remembered per distinct source address."""
 
     scope: Scope
-    block: np.ndarray
+    blocked: Runs
 
     @property
     def size(self) -> int:
-        return self.scope.stop - self.scope.start - int(self.block.size)
+        return self.scope.stop - self.scope.start - self.blocked.count()
 
     def rows(self, index: Any) -> np.ndarray:
         """Table rows for indices in `[0, size)`: the allowed rows in table order."""
-        return self.scope.start + nth_allowed_slot(index, self.block)
+        return self.scope.start + self.blocked.nth(index)
 
 
 @dataclass(frozen=True, eq=False)
@@ -138,7 +141,7 @@ class Locality:
         code = state_code(kept_state, self.state_aliases)
         return self.state_runs[code] if code is not None else Scope(0, len(self.triples))
 
-    def block(
+    def blocked(
         self,
         scope: Scope,
         *,
@@ -146,25 +149,29 @@ class Locality:
         city: object = None,
         zip_code: object = None,
         keep: bool = False,
-    ) -> np.ndarray:
-        """Sorted, distinct offsets from `scope.start` the row may not draw.
+    ) -> Runs:
+        """The offsets from `scope.start` the row may not draw, as runs.
 
         These are the rows of the source city, the rows whose zip is the source zip under
         `own_value_rows`, and on a full mask the source state's run. A null or unknown part
         adds nothing."""
-        found: list[np.ndarray] = []
-        if not keep:
-            own = self.state_runs.get(state_code(state, self.state_aliases) or "")
-            if own is not None:
-                found.append(np.arange(max(own.start, scope.start), min(own.stop, scope.stop)))
+        found: list[Runs] = []
+        own = None if keep else self.state_runs.get(state_code(state, self.state_aliases) or "")
+        if own is not None:
+            low, high = max(own.start, scope.start), min(own.stop, scope.stop)
+            if low < high:
+                found.append(Runs(np.array([low]), np.array([high])))
         if isinstance(city, str):
             rows = self.city_rows.get(city_key(city), np.empty(0, dtype=np.int64))
-            found.append(rows[(rows >= scope.start) & (rows < scope.stop)])
+            found.append(runs_of_slots(rows[(rows >= scope.start) & (rows < scope.stop)]))
         if not is_null_cell(zip_code):
-            found.append(self._zip_rows(scope, zip_code))
-        if not found:
-            return np.empty(0, dtype=np.int64)
-        return np.unique(np.concatenate(found)).astype(np.int64) - scope.start
+            found.append(runs_of_slots(self._zip_rows(scope, zip_code)))
+        union = merged(found)
+        return Runs(union.starts - scope.start, union.stops - scope.start)
+
+    def block(self, scope: Scope, **source: Any) -> np.ndarray:
+        """`blocked` as sorted, distinct offsets."""
+        return self.blocked(scope, **source).slots()
 
     def _zip_rows(self, scope: Scope, zip_code: object) -> np.ndarray:
         """Rows of the scope whose zip is the source zip under `own_value_rows`.
@@ -185,7 +192,7 @@ class Locality:
         return rows[same]
 
     def candidates(self, scope: Scope, block: np.ndarray) -> Candidates:
-        return Candidates(scope, block)
+        return Candidates(scope, runs_of_slots(block))
 
     def row_candidates(
         self, *, keep: bool, state: object, city: object, zip_code: object
@@ -196,8 +203,9 @@ class Locality:
         state); on a full mask it is the whole table and the source state's run is blocked."""
         state, city, zip_code = source_cell(state), source_cell(city), source_cell(zip_code)
         scope = self.scope(state) if keep else self.scope()
-        block = self.block(scope, state=state, city=city, zip_code=zip_code, keep=keep)
-        return self.candidates(scope, block)
+        return Candidates(
+            scope, self.blocked(scope, state=state, city=city, zip_code=zip_code, keep=keep)
+        )
 
     def is_table_row(
         self, city: object, state: object, zip_code: object, *, keep: bool = False
@@ -321,7 +329,12 @@ class CandidateMemo:
 
     The candidates depend on the normalized (state, city, zip) alone, so a table of repeated
     addresses scans each distinct tuple once. The key keeps the type of a non-text cell, so equal
-    keys always mean equal exclusion sets. The draw and both keep warnings read through a memo."""
+    keys always mean equal exclusion sets. The draw and both keep warnings read through a memo.
+
+    A table of all-different addresses would remember every row, so a full memo starts over.
+    That costs a repeated scan, never a different answer."""
+
+    MAX_ENTRIES = 1 << 16
 
     def __init__(self, loc: Locality, *, keep: bool) -> None:
         self._loc = loc
@@ -337,6 +350,8 @@ class CandidateMemo:
             )
         found = self._seen.get(key)
         if found is None:
+            if len(self._seen) >= self.MAX_ENTRIES:
+                self._seen.clear()
             found = self._seen[key] = self._loc.row_candidates(
                 keep=self._keep, state=cells[0], city=cells[1], zip_code=cells[2]
             )

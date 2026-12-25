@@ -44,6 +44,10 @@ jobs = ["compat-preflight"]
 workflow = "changelog-fragment.yml"
 jobs = ["changelog-fragment"]
 
+[[merge]]
+workflow = "hygiene.yml"
+jobs = ["hygiene"]
+
 [[merge_exempt]]
 workflow = "regression-proof.yml"
 job = "prove-regression"

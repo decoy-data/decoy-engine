@@ -22,6 +22,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
 
@@ -66,6 +67,16 @@ HISTORY: tuple[Allowed, ...] = (
     Allowed("docs/decisions/*", "ADRs and the dated module-size census history"),
 )
 
+# Files whose keys are the paths of history files, so they spell the name those paths carry. Each
+# entry goes when the sweeps D1 to D6 have deleted the keys that need it.
+KEYED_BY_HISTORY: tuple[Allowed, ...] = (
+    Allowed(
+        "tests/sentry/baselines/hygiene.json",
+        "its keys are the paths of history files that still hold hits; the sweeps D1 to D6 delete"
+        " those keys and so retire this entry",
+    ),
+)
+
 
 # A path in another repo that this repo cannot rename. Only these exact, case-sensitive prefixes are
 # removed from the text before the scan; any other spelling of the name in the same file still
@@ -89,7 +100,10 @@ def _without_external_paths(text: str) -> str:
 
 
 def _history(rel: str) -> bool:
-    return any(fnmatch.fnmatch(rel, h.glob) for h in HISTORY)
+    # The keyed files are literal paths compared exactly: no pattern, and no case folding.
+    return any(fnmatch.fnmatch(rel, h.glob) for h in HISTORY) or any(
+        rel == k.glob for k in KEYED_BY_HISTORY
+    )
 
 
 # A released section has a version and a date in its heading. Everything else in CHANGELOG.md (the
@@ -339,6 +353,30 @@ def test_every_history_glob_is_under_a_history_root() -> None:
         assert entry.purpose and entry.glob.startswith(HISTORY_ROOTS), entry.glob
     assert not _history("src/decoy_engine/anything.py")
     assert not _history("tests/unit/test_x.py")
+
+
+KEYED_PATH = "tests/sentry/baselines/hygiene.json"
+
+
+def test_keyed_by_history_holds_one_literal_path() -> None:
+    assert [k.glob for k in KEYED_BY_HISTORY] == [KEYED_PATH]
+    assert all(k.purpose and not set("*?[]") & set(k.glob) for k in KEYED_BY_HISTORY)
+
+
+def test_only_the_exact_keyed_path_is_exempt() -> None:
+    assert _history(KEYED_PATH)
+    assert not _history("tests/sentry/baselines/HYGIENE.JSON")
+    assert not _history("tests/sentry/baselines/other.json")
+    assert not _history("tests/sentry/baselines/hygiene.json.bak")
+
+
+def test_a_glob_in_the_keyed_list_exempts_nothing_beyond_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seeded = (Allowed("tests/sentry/baselines/*.json", "a pattern must not widen the list"),)
+    monkeypatch.setattr(sys.modules[__name__], "KEYED_BY_HISTORY", seeded)
+    assert not _history("tests/sentry/baselines/other.json")
+    assert not _history(KEYED_PATH)
 
 
 def _exclude_patterns() -> list[str]:
