@@ -8,7 +8,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, architectu
 performance, testing, verification, reuse-first, scope-discipline, observability-and-resilience.
 
 Implements the roadmap "Job-time estimator" direction (ROADMAP.md:79-81, 130-133) under the §CAP
-lock (ROADMAP.md:83-84, Cam 2026-10-22): capacity/time is **ADVISORY — warn, never gate**; jobs
+lock (ROADMAP.md:83-84, decided 2026-10-22): capacity/time is **ADVISORY — warn, never gate**; jobs
 fail naturally on memory/disk.
 
 ---

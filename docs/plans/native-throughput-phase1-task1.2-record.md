@@ -29,7 +29,7 @@ perf-claim-provenance sentry: the numbers trace to a measurement, not a bare ass
   **cross-language Python differential: 143 passed, 0 failed** (keyed-hash parity,
   parity matrix, phase-2 gate, e2e certification incl. scattered nulls, keyed-
   derivation kernel parity). 59 xfailed are pre-existing env-gated cases.
-- **1-thread no-regression / Codex 4M checkpoint:** 4M native W2 wall 64.4s (baseline)
+- **1-thread no-regression / 4M review checkpoint:** 4M native W2 wall 64.4s (baseline)
   -> **25.7s (~2.5x faster)**; per-hash-column throughput 235k -> **1.04M rows/s
   (~4.4x)**; `execution_mode = native_streaming` (correct route). `derive_array`
   microbench 4,376 -> **1,319 ns/row (3.3x)**, matching the standalone cached-HMAC cost
@@ -41,16 +41,16 @@ perf-claim-provenance sentry: the numbers trace to a measurement, not a bare ass
 ## Task 1.2 exit-gate status
 Correctness (KAT + differential + equivalence), empty/all-null/mixed/wrong-key/empty-
 namespace precedence, 1-thread no-regression, and mutation grading all PASS. Pending:
-dennis independent review + Codex-final gate (this record + the diff). No merge (Cam-gated).
+independent review + final review (this record + the diff). No merge (maintainer-gated).
 
 ## Gate outcome (2026-09-10)
-- **Codex-final: GO**, no blocking findings. Verified the streaming HMAC message is
+- **Final review:** no blocking findings. Verified the streaming HMAC message is
   byte-for-byte `0x06|BE32(ns_len)|namespace|BE32(src_len)|source` matching build_frame,
   clone safety, precedence, lazy construction, and no security regression. Noted residual
   (non-zeroized HMAC key state lives for the batch lifetime; pre-existing, not a regression).
-- **dennis: crypto substance VERIFIED correct** (byte-parity 4 ways + a 933-test cross-
-  language differential, 0 failed). Sole NO-GO reason was a `cargo fmt --check` CI-gate
+- **Crypto substance VERIFIED correct** (byte-parity 4 ways + a 933-test cross-
+  language differential, 0 failed). The sole blocker was a `cargo fmt --check` CI-gate
   failure (derive.rs ns_len binding + the Task 1.1 probe). REMEDIATED: `cargo fmt` run,
   check clean, all 45 tests still green (behavior-neutral). Both findings closed.
 - **Task 1.2 GATE PASSED.** Branch fmt-clean + clippy-clean. Proceed to Task 1.3
-  (native thread budget). NOT merged (Cam-gated).
+  (native thread budget). NOT merged (maintainer-gated).

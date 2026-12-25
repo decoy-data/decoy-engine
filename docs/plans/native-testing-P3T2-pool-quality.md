@@ -9,7 +9,7 @@ Status: record
   `measure_pool_quality` (DuckDB spill-backed collision measurement), `enforce_pool_quality`
   (per-column threshold check), `PoolQualityError`. Existing tests:
   `tests/native/test_pool_quality.py` (35 tests from Task 3.2's build).
-- **Branch:** `feat/native-phase3`, worktree `.claude/worktrees/native-phase3-build`.
+- **Branch:** `feat/native-phase3`, worktree `native-phase3-build`.
 - **Harness reused:** `scripts/native-testing/python_mutation_pilot.py` (P3-T0), unchanged.
   Faker-only lane: no compiled-companion dependency.
 - **Bar:** zero unadjudicated semantic survivors on the measurement arithmetic, the tuple-aware
@@ -55,8 +55,8 @@ null-masked row is never silently lost under the restored SQL; it either resolve
 output or, if every occurrence is null-masked, is counted as a collision (correctly conservative,
 never a silent pass).
 
-**Escalation to Cam:** not needed. The restore is the plan's own default action when inertness
-cannot be proven, and no re-freeze of the baseline population is being proposed here -- if Cam
+**Escalation to the maintainer:** not needed. The restore is the plan's own default action when inertness
+cannot be proven, and no re-freeze of the baseline population is being proposed here -- if the maintainer
 later wants to formally re-scope the population definition, that is a separate decision, not
 implied by this fix.
 

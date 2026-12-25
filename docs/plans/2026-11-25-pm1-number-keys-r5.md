@@ -2,8 +2,8 @@
 
 Status: plan
 
-Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), head c1430bb57, after Codex delta 3 (NO-GO)
-and two Codex plan reviews of this plan (r5a and r5b, both NO-GO; findings folded in below).
+Date: 2026-11-25. PR #784 (POSTMASK-FAIL-CLOSED), head c1430bb57, after delta 3
+and two plan reviews of this plan (r5a and r5b; findings folded in below).
 Supersedes the rule section of `2026-11-25-post-mask-value-key-round4.md`; the rest of that plan
 stays as history. Risk: R2 (value-leak check). The PR has hit the 3-round review cap twice, so
 this round changes the plan, not only the code. This is plan round 3 of 3.
@@ -16,7 +16,7 @@ Rules consulted: `00-universal.md`, `risk-and-exceptions.md`, `development-loop.
 On a column Arrow refuses (mixed types), `_frame_table` puts one text key per cell into the
 table (src/decoy_engine/verification/postmask/runner.py:211). Every reader of that table column
 then reads the key: the identity count, the bytes-identical flag, the distinct counts, the
-detectors and the value tally. Round 4 made the key an exact numeric value. Codex delta 3 found
+detectors and the value tally. Round 4 made the key an exact numeric value. Delta 3 found
 four V1 fail-open or false-block cases on c1430bb57 that 6efd06af7 handled:
 
 1. Detector input lost digits. Text `212555.0100` keys as `212555.01`, so the `us_phone` (and
@@ -41,11 +41,11 @@ The plan reviews then found these cases against earlier drafts of this plan:
   detectors on two arrays and keeping the larger hit count can downgrade a grade and depends on
   batch size; (B3) `Decimal("12.0000000000000001")` and `Decimal("212555.0100")` lost detector
   digits.
-- r5c (round 3, NO-GO, fixed in this text without a fourth review): (C1) integral
+- r5c (round 3, fixed in this text without a fourth review): (C1) integral
   `Decimal("4111111111111111.00")` read as written hides a PAN; (C2) `np.longdouble("35.001417")`
   rounds to a different binary64 than its own `str` export; (C3) no mutation proves the one-run
   detector rule; (C4) integral detector text rendered `10**33` as `1E33`.
-- Senior review round 1 on this plan (GO-WITH-FIXES, fixed in this text): (D1, MEDIUM) a
+- Senior round 1 on this plan (fixed in this text): (D1, MEDIUM) a
   view-bearing table passed to `distinct_counts` would count keys without the shared view lookup; (D2) the guarantee
   said integral Decimals reach detectors as written; (D3) a false length bound on the numeral
   text; (D4) `np.timedelta64` skipped `_python_scalar` in detector text; (D5)
@@ -269,7 +269,7 @@ no longer grade wrong.
 
 ## Design notes
 
-- Principle: single responsibility per array. Change pain addressed: each review round had to
+- Principle: single responsibility per array. Change pain addressed: each round had to
   retune one key for two readers. Each fact now lives in one place: value identity in
   `key_text`, characters as written in `detector_text`, diversity in `source_distinct`.
 - `CellView` is a typed context object on the table, not new parameters on `column_facts`;
@@ -301,7 +301,7 @@ Finding 1, R2, B3, detector input:
 
 - A1a. Mixed `phone` column: 60 dotted phone strings in the form `212555.0100` unchanged,
   one int changed 1 to 2, strategy `hash`. Residual finding `us_phone` with severity `fail`;
-  verdict blocking. Same shape for the `device_id` case Codex reproduced.
+  verdict blocking. Same shape for the `device_id` case reproduced in review.
 - A1b. `detector_text` keeps `"212555.0100"`, `"02134"`, `"+1 212 555 0100"` and
   `Decimal("212555.0100")` as written, while `key_text` gives `212555.01` for the first.
   `detector_text` of `np.timedelta64(5, "s")` equals its `cell_text` (no nanosecond digits)
@@ -470,8 +470,8 @@ it needs the cells, or the reverse. The "Root cause" table names each reader, an
 table covers each one. A second likely cause is a number type that skips step 2; A2b and the
 A2c property test cover every type in the step 1 table. A third is a cell type equal under `==`
 but keyed apart; the one-direction diversity guard and the lost-equality half fail those tables
-closed. Plan round 3 returned NO-GO with two V1 findings (C1, C2) and two low ones; all four
-are fixed in this text. A fourth review round needs owner direction. Senior review round 1
+closed. Plan round 3 had two V1 findings (C1, C2) and two low ones; all four
+are fixed in this text. A fourth round needs maintainer direction. Senior round 1
 identified a second caller of `_distinct_or_error` (D1). Distribution sources have no views,
 so the distribution pass cannot catch a misplaced lookup. A4g exercises `distinct_counts`
 directly with a view-bearing table.

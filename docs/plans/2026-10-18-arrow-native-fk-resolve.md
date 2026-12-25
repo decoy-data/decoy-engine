@@ -4,8 +4,8 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # Arrow-native FK-key resolve for the F2 mixed route (100M fix)
 
-Per Cam 2026-10-18 (fix-first for 100M). Rev-2 folds the Codex plan-gate NO-GO (2 P1 +
-2 P2). The dominant memory transient F4 measured is the PER-ROW Python tuples/dicts
+(decided 2026-10-18): fix-first for 100M.
+The dominant memory transient F4 measured is the PER-ROW Python tuples/dicts
 (parent_map + child_keys + masked list) in resolve_generate_parent_fk_child, projected
 ~20GB at 100M. Rev-2 removes THAT by resolving values with pyarrow compute, while
 REUSING the existing value-dependent write-back typing (not reimplementing it).
@@ -128,7 +128,7 @@ Arrow-only write-back follow-up is pre-identified.
 
 ## 6. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet) -> ci-mirror + F2 parity/sweep + the new
+plan review (this doc) -> build -> ci-mirror + F2 parity/sweep + the new
 differential/boundary/null tests + shadow + de10 + the 10M memory target, both venvs ->
-dennis -> Codex final -> merge (Codex + dennis green + local CI). Unblocks the GCP 100M
+review -> independent final review -> merge (both reviews green + local CI). Unblocks the GCP 100M
 mixed run. DOCUMENT: CHANGELOG + records note.

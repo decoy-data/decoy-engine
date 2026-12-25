@@ -22,7 +22,7 @@ so each is gated against a fixed oracle + explicit invariants + a backend witnes
 Generation today (`generation/_plan_entry.py:55` `generate_tables` ->
 `generation/synthesize.py`) produces WHOLE Arrow tables; there is no partitioned
 generation yet (that is F1). So F0 CANNOT test resumable/partitioned generation,
-and slicing an already-generated table would not prove it (Codex program-plan-gate
+and slicing an already-generated table would not prove it (program-plan
 note). F0 therefore freezes:
 1. the whole-table parity ORACLE (the fixed output F1 must reproduce), and
 2. the INVARIANTS F1's partitioned generation must preserve, expressed as
@@ -42,8 +42,8 @@ from this plan's illustrative lists.
 ### 3.1 Whole-table generate-parity oracle + contract
 A frozen, seed-fixed parity baseline whose expected outputs are CHECKED IN as
 canonical digests (or small expected tables) captured from `d11097f9`, with pinned
-inputs and the relevant dependency versions - NOT regenerated at runtime (Codex
-plan-gate P2). For a given (config, seed), the named entry point produces an exact
+inputs and the relevant dependency versions - NOT regenerated at runtime. For a
+given (config, seed), the named entry point produces an exact
 output pinned by CANONICAL ARROW equality: schema (names, types, field metadata,
 nullability), column/row order, values, and null-vs-NaN distinguished - while
 accepting equivalent Arrow chunk layouts. "Byte parity" = canonical Arrow values +
@@ -51,7 +51,7 @@ schema, NOT serialized artifact bytes. Name the entry point per fixture: whole
 `generate_tables` (`generation/_plan_entry.py:55`) for end-to-end cases; the
 composite samplers (`composite/_person.py`, `_name_email.py`) as SEPARATE sampler
 contracts where that is the surface. Do NOT point a fixture at a surface it does
-not actually exercise (Codex plan-gate P1-4). This is the oracle F1 reproduces and
+not actually exercise. This is the oracle F1 reproduces and
 F3 must not perturb.
 
 ### 3.2 Supported/deferred coverage matrix + the invariants F1 must preserve
@@ -59,16 +59,16 @@ Build an explicit SUPPORTED/DEFERRED matrix with a concrete whole-table fixture
 per admitted generator/dependency family, derived from the dispatch. Families to
 classify (supported-and-pinned, or deferred-with-reason): sequence, categorical,
 pooled-faker, live-faker, composite, formula / referenced-formula (post-pass
-ordering), standalone `derived` and `reference` as distinct rows (Codex plan-gate),
+ordering), standalone `derived` and `reference` as distinct rows,
 derived_aggregate, conditional sampling, statistical / DP-fit columns
 (pinned statistical artifacts), grouped/windowed, and partial-null / all-null
 masks. For each, pin the behavior F1 must preserve. Invariants to pin explicitly:
 - Pool admission is a function of the individual TABLE's `row_count`
-  (`generation/_faker_pool.py:239`) - NOT a job-wide sum (Codex plan-gate P1-4
-  correction). Pin that pooled-vs-live faker selection is decided by that table's
+  (`generation/_faker_pool.py:239`) - NOT a job-wide sum
+  . Pin that pooled-vs-live faker selection is decided by that table's
   total row_count, so F1 computes admission on the table total, never per-batch.
 - Pool IDENTITY / build / selection, bound to GENERATION's actual seam
-  (Codex plan-gate P1-2 correction): whole-table pooled Faker generation uses
+  : whole-table pooled Faker generation uses
   `_faker_pool._build_and_sample_returning_pool` + `GenDeriveContext` +
   family-derived seeds - it does NOT call the masking resolver
   `pool/_identity.py:resolve_faker_pool_identity`. Pin generation's identity/build/
@@ -88,7 +88,7 @@ masks. For each, pin the behavior F1 must preserve. Invariants to pin explicitly
 
 ### 3.3 Executed-backend witness harness
 A per-column witness that classifies the ACTUAL selection backend among the full
-set the generation path uses today (Codex plan-gate P1-1, verified against the
+set the generation path uses today (verified against the
 dispatch): NumPy selection (`np.random.default_rng`, `_sampler.py`), compiled
 index selection (`_sampler.py:49`), Python index reference (`_sampler.py:135-157`),
 **Python RNG selection** (`random.Random.choices` - categorical `synthesize.py:377-378`,
@@ -104,7 +104,7 @@ the reference kernel - that would misattribute execution and weaken F3's gate).
 Require a fixture that positively identifies EACH path. It must POSITIVELY observe
 today's actual path per column (negative/mixed backend baseline is fine - no slice
 yet claims compiled as the admitted default; F3 will). Make it
-NON-VACUOUS (Codex plan-gate P1-2): a marking-index witness whose marked selected
+NON-VACUOUS: a marking-index witness whose marked selected
 values appear in the final column, plus mutants that MUST trip it (discarded
 result, recompute, wrong-column attribution). Test the assertion logic WITHOUT the
 companion (stand-in), and include a real compiled-execution observation WITH the
@@ -135,12 +135,12 @@ them. Model on D-audit's marking-kernel witness.
 Low (tests-only). The main risk is a VACUOUS contract - a parity baseline that
 would not actually catch a partitioned-generation divergence, or a witness that
 cannot distinguish compiled vs reference. Mitigated by the non-vacuity requirement
-in §4 and by Codex plan-gate review of the exact invariant tests.
+in §4 and by plan review of the exact invariant tests.
 
 ## 6. Gate chain
 
-Codex plan-gate (this doc) -> build (Sonnet) -> ci-mirror + companion suites ->
-dennis -> Codex final -> merge on green + Slack. DOCUMENT: run-state ledger;
+plan review (this doc) -> build -> ci-mirror + companion suites ->
+review -> independent final review -> merge on green + Slack. DOCUMENT: run-state ledger;
 program plan F0 noted done; engine graph refresh.
 
 cam

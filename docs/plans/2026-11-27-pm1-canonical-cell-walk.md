@@ -3,13 +3,13 @@
 Status: plan
 
 Date: 2026-11-27. PR #784 (POSTMASK-FAIL-CLOSED), head eac919843. Risk: R2 (value-leak check).
-Codex fix rounds 3, 4 and 5 on the PM-1 fixes (`~/scratch/codex-pm1-r3.md`, `-r4.md`, `-r5.md`)
-were each GO-WITH-FIXES with new V1 findings in the same area: how a NumPy scalar or array cell
+Rounds 3, 4 and 5 of the PM-1 fixes
+each had new V1 findings in the same area: how a NumPy scalar or array cell
 becomes an identity value and a text key. Under the review ladder that is a redesign, so this
 plan replaces the two hand-tuned walks with one. It does not change the number key rule of
 `2026-11-25-pm1-number-keys-r5.md`; that plan stays in force for scalar numbers and numerals.
-Revised after plan review round 1 (Dennis, NO-GO, `~/scratch/dennis-pm1-plan-r1.md`); the
-review tables below record the fixes from rounds 1 and 2.
+Revised after plan round 1; the
+tables below record the fixes from rounds 1 and 2.
 
 Rules consulted: `README.md`, `00-universal.md`, `risk-and-exceptions.md`,
 `development-loop.md`, `bugfix.md`, `testing.md`.
@@ -368,7 +368,7 @@ the same value in a mixed column, expected identical equals comparable. All gree
 
 For each T row, assert the literal against `str(source)`, both keys against that literal,
 and 2/2 identical by key through the runner with the common marker. Preserve object dtype
-on input. Dennis's round-2 probes and the base runner confirm T9–T13 are green. Run the additional K4 variants in the review table by the same procedure.
+on input. The round-2 probes and the base runner confirm T9–T13 are green. Run the additional K4 variants in the review table by the same procedure.
 
 Property tests (Hypothesis, already a dev dependency, fixed seed through the project profile;
 any failing example is pinned as a C row). Pairs are not drawn independently, since two
@@ -445,8 +445,8 @@ or pandas scalar). P1 and P2 run every kind in the strategy, so a missed kind sh
 property failure, not a one-off. A second likely cause is a reader that walks a cell itself
 again; the S2 hand-back carries a grep for `ndim == 0`, `tolist()`, `.value` and
 `_python_scalar` outside `canonical_cell.py` and `_detector_cell`. A third is a key that drifts
-from `str()`; T1 to T13 hold the leak direction. This plan follows three Codex fix rounds; a
-fourth round of findings in this area goes to the owner, not to another fix round.
+from `str()`; T1 to T13 hold the leak direction. This plan follows three rounds of fixes; a
+fourth round of findings in this area goes to the maintainer, not to another round of fixes.
 
 ## Slices
 
@@ -531,7 +531,7 @@ N/A: no report field, log line or exit code changes.
 | 9 | refactor | N/A: behavior change, no structure-only move | | |
 | 10 | frozen | N/A: no frozen surface touched | | |
 
-## Review round 1
+## Round 1
 
 | Finding | Fix in this plan |
 |---|---|
@@ -545,7 +545,7 @@ N/A: no report field, log line or exit code changes.
 | 8 canary `canonical_cells` | named in Non-goals and Reuse, V2-LOG follow-up |
 | 9 `source_distinct` dtypes | walks every dtype except bool, int, uint, float |
 
-## Review round 2
+## Round 2
 
 | Finding | Resolution and guard |
 |---|---|
@@ -556,7 +556,7 @@ N/A: no report field, log line or exit code changes.
 
 ## Record redesign (amendment, 2026-11-27)
 
-Four Codex findings in the record path (r3 ns vs us field; r4 case 1, an unchanged `M8[us]` record
+Four findings in the record path (r3 ns vs us field; r4 case 1, an unchanged `M8[us]` record
 exported as `str(record.item())`; r4 case 2, a subarray of nested records after an inner unit
 change) came from one habit: predicting how NumPy or Python spells a record as text. Each spelling
 path (`str(item())`, `repr`, `Timestamp` against `datetime`, the unit inside `repr`) can split from

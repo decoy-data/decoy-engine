@@ -7,7 +7,7 @@ Status: record
 - **Scope:** prove the harness, not grade the surface. Every number below is a
   pilot on a small slice; T1-T6 run the same commands at full scope.
 - **Branch:** `docs/native-efficiency-test-plan`, worktree
-  `.claude/worktrees/native-test-plan`.
+  `native-test-plan`.
 - **Touched:** `scripts/native-testing/` (new) and this report only. No
   production code or existing test changed.
 
@@ -24,7 +24,7 @@ cargo mutants --version         # cargo-mutants 27.1.0
 ```
 
 `rustup component add llvm-tools-preview` was already installed per the brief.
-Engine venv: `/home/cam/vscode/decoy-engine/.venv` (shared across the stacked
+Engine venv: `decoy-engine/.venv` (shared across the stacked
 `native-*` worktrees; see the Lane B section for why that matters).
 
 ## Lane A: Rust-only coverage + mutation

@@ -2,7 +2,7 @@
 
 Status: plan
 Roadmap item: Phase D4 (FK scale to 100M), reorder/external-reorder lane
-Author: Opus
+Author: planner
 Date: 2026-10-15
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, autonomous-operation, feature-dev, testing
 
@@ -30,7 +30,7 @@ The batch path is safe because it assembles output per single input batch and ne
 materializes a whole column (`_batch_join.join_batch`). The per-row width guard
 (`_key_width.py`) is orthogonal; it bounds per-row size, not the aggregate column.
 
-## Approach (A, chosen by Cam 2026-10-15)
+## Approach (A, chosen by the maintainer) (decided 2026-10-15)
 
 Carry the string/binary masked payload columns through the external-sort lane as
 Arrow's 64-bit `large_string` / `large_binary` so combine and sort can exceed 2GB.
@@ -185,15 +185,15 @@ Add log-hygiene-safe traceback-FRAME capture to `scripts/fk-scale/bench_worker_f
 `_error_record` (currently returns `{"type", "code"}` only, deliberately no message or
 traceback for log hygiene). Add a frame list of `file:line:function` ONLY, with NO
 locals, NO message, NO data/expression text, so a future overflow reports where it threw
-without leaking payload. dennis must confirm no data leak; the log-hygiene sentry must
+without leaking payload. review must confirm no data leak; the log-hygiene sentry must
 stay green. Keep this in the same PR so the bench can self-describe the next failure.
 
-Note (dennis LOW-1): the log-interpolation sentry scans only `src/decoy_engine`, not
+Note: the log-interpolation sentry scans only `src/decoy_engine`, not
 `scripts/`, so the `_error_record` hygiene is guarded by its dedicated unit test
 (`test_fk_scale_infra.py`), not the sentry. Future edits to `_error_record` must keep
 that test.
 
-Follow-up (Codex final-gate LOW, non-blocking): the opt-in Test 4 asserts the total bytes
+Follow-up (non-blocking): the opt-in Test 4 asserts the total bytes
 submitted to the sorter, then labels it "the single run," rather than asserting the
 buffered masked column at `_flush` directly. The 16-GiB cap holds the whole fixture in one
 run, so the reproducer is valid, but the assertion is indirect. When this heavy test is
@@ -212,10 +212,10 @@ masked column exceeds 2^31 - 1 bytes, and assert no earlier flush occurred.
 - Memory impact is negligible (int64 offsets on one column).
 - Module-size census: if any touched module crosses 600 LOC, add/update the exact-LOC
   census entry in `tests/sentry/test_module_size.py` in this PR.
-- Gate chain: Opus VERIFY -> dennis (fresh-context adversarial) -> Codex final gate
-  (after dennis) -> merge on full green (dennis + Codex + CI), Slack before merge-to-main
-  -> re-run 100M (+200M) on GCP -> Slack results. This plan goes to the Codex PLAN gate
-  BEFORE the Sonnet build starts.
+- Check order: verify -> review (fresh-context adversarial) -> independent final review
+  (after review) -> merge when review, final review and CI are all green, Slack before merge-to-main
+  -> re-run 100M (+200M) on GCP -> Slack results. This plan goes to independent plan review
+  BEFORE the build starts.
 
 ## If this proves insufficient (fallbacks, not planned work)
 

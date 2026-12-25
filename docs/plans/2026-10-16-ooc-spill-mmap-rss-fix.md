@@ -51,7 +51,7 @@ For the two `with` sites: open the OSFile in the same `with` so both close
 together, e.g. `with pa.OSFile(str(self._path), "rb") as src, pa.ipc.open_stream(src) as reader:`.
 
 For the returned-reader site (`SpillChildKeys.open_reader`, `:224`/`:233`): make
-it a CONTEXT MANAGER (Codex plan-gate r2 - the earlier "tie it to the driver's
+it a CONTEXT MANAGER (note: the earlier "tie it to the driver's
 ExitStack" was wrong: the driver's stack owns only the lockstep cursor; the
 DuckDB scans are opened inside `StreamFkJoiner`'s own methods, which run without
 the driver). The owner object holds both the `pa.OSFile` and the reader, yields
@@ -80,7 +80,7 @@ bytes, read through a file handle instead of a mapping).
 
 ## 3. Acceptance tests
 
-- Byte-identical output on a FORCED-REORDER path (Codex plan-gate): name the
+- Byte-identical output on a FORCED-REORDER path: name the
   specific forced-reorder sink test (or add one) and ASSERT the reorder route
   actually executed (route evidence / driver_by_table), not just that some OOC
   path ran. Compare pre-fix vs post-fix output with exact schema + field
@@ -89,13 +89,13 @@ bytes, read through a file handle instead of a mapping).
   (`tests/parity/test_out_of_core_fk_parity.py` and siblings) stays green,
   companion present (`~/.cache/decoy-d1a-abi3-venv/bin/python` via
   `~/bin/pytest-one`).
-- Child-reader LIFECYCLE checks for BOTH consumers of the `:233` reader (Codex
-  plan-gate): the DuckDB-registration path AND the lockstep cursor
+- Child-reader LIFECYCLE checks for BOTH consumers of the `:233` reader (required
+  here): the DuckDB-registration path AND the lockstep cursor
   (`_stream_join_cursors.py`). Cover repeated opens from row 0, normal
   exhaustion, explicit early close, exception mid-read, and deterministic handle
   closure (no leak, no early close). An early/wrong close would break the join
   read - these assert it does not.
-- NEW RSS regression test, specified to avoid false results (Codex plan-gate):
+- NEW RSS regression test, specified to avoid false results:
   build the payload fixture OUTSIDE the measured reader process; in the measured
   process, consume/checksum every payload buffer WITHOUT retaining batches, and
   measure WHILE the reader is still open (peak is during the read, not after
@@ -108,7 +108,7 @@ bytes, read through a file handle instead of a mapping).
   without requiring the companion (a raw spill file + direct reader, no full job).
   Pin workload size (a few hundred MB, not GBs, for CI), batch size, threshold, a
   Linux-only guard, and a timeout.
-- Modest THROUGHPUT check (Codex plan-gate): record before/after elapsed time
+- Modest THROUGHPUT check: record before/after elapsed time
   alongside RSS on the representative workload - no throughput cliff is expected
   (OSFile copies each batch through the tracked pool, per the sorter's rationale),
   but measure rather than assume.
@@ -130,15 +130,15 @@ would break the join read) + a no-leak check.
 The fix is proven locally to 10M. A single 100M GCP re-run (same config as the
 Phase E capped run, 8 GiB budget) would CONFIRM the reorder lane now tracks
 anonymous + budgeted-DuckDB + sorter memory (~a couple GiB) instead of ~29 GiB.
-That re-run is owner-approved GCP spend but should be flagged before launching
-(it is the bounded-100M proof the Phase D/E milestone wants). Hold it for Cam.
+That re-run is approved GCP spend but should be flagged before launching
+(it is the bounded-100M proof the Phase D/E milestone wants). Hold it for maintainer sign-off.
 
 ## 6. Gate chain
 
-Codex plan-gate (this doc) -> build (convert 3 readers + regression test) ->
-ci-mirror + parity + companion suite -> dennis -> Codex final -> merge on green +
+plan review (this doc) -> build (convert 3 readers + regression test) ->
+ci-mirror + parity + companion suite -> review -> independent final review -> merge on green +
 Slack. DOCUMENT: run-state ledger; note the bounded-100M confirmation re-run as
-the follow-up. Scope of the completion claim (Codex plan-gate): this removes the
+the follow-up. Scope of the completion claim: this removes the
 spill-file MAPPING growth (the measured ~29 GB file-backed consumer). It is NOT
 by itself a proof that total reorder-lane memory is bounded at 100M - the
 remaining anonymous + budgeted-DuckDB + sorter residency, and the end-to-end

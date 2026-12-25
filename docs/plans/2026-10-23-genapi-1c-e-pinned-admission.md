@@ -79,7 +79,7 @@ unchanged.
    adapters in `_plan_entry.py` and reuse `run_generation` (its module docstring explains the size
    boundary, `_plan_entry.py:4`); no new module, framework, or `internal/` relocation.
 
-3. **The `when` re-check (resolved by plan-gate: 3a).** `validate_plan_when(plan)`
+3. **The `when` re-check (resolved: 3a).** `validate_plan_when(plan)`
    (`_when_parser.py:259`) walks ONLY `seed_envelope.per_table[].per_column[].when`
    (`_when_parser.py:230`), and `ColumnSeed.when` is conditional **masking** (`plan/_types.py:88`).
    There is no config-level `when` validator, and the seed predicate never reaches the generation core
@@ -148,10 +148,10 @@ Pre-GA, hard change (no compatibility shim). Single engine slice; no Plan schema
 Promote the behavior into `docs/reference/` and note it in the generation API surface; update the
 cross-repo roadmap row for GEN-API 1c.
 
-## PLAN-gate resolution (Codex, 2026-10-23)
+## Plan resolution (2026-10-23)
 
-Codex plan-gate resolved the `when` fork and corrected two framings; this revision folds all findings
-in. Resolved:
+The `when` fork is resolved and two framings are corrected; this revision includes both.
+Resolved:
 - **`when` = 3a:** `validate_plan_when` is masking-seed validation (`_when_parser.py:230,259`;
   `ColumnSeed.when` = masking, `_types.py:88`), there is no config-level `when` validator, and the seed
   predicate never reaches the generation core. The pinned entry does not call it; the full-Plan wrapper
@@ -162,6 +162,6 @@ in. Resolved:
 - Acceptance coverage broadened (streamed + legacy parity, `budget_bytes`, DP-without-statistical,
   provider/key/locale, error ordering) and the public surface fixed to `generation.synthesize` with a
   focused new test module.
-Codex affirmed: the extraction is behavior-preserving if the order is kept, the no-reopen claim holds
+Affirmed: the extraction is behavior-preserving if the order is kept, the no-reopen claim holds
 for valid pinned payloads, the masking non-goal is correct, and no new module/framework/`internal/`
 move is warranted. Build-ready after this revision.

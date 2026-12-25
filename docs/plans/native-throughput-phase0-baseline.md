@@ -59,7 +59,7 @@ Oracle 100M not measured (kept extrapolated per PHASE2-BASELINE; ~18 GB, slow).
    release + Rayon) is a HYPOTHESIS, not yet proven: at perfect 8-way scaling the
    projection is ~452 s, but on 4 physical cores + HT (~4-5x effective) it is
    ~530-612 s, i.e. margin-thin to a miss. Phase 1 Task 1.1 is a feasibility gate
-   that measures effective scaling and STOPS for a Cam host/scope decision if the
+   that measures effective scaling and STOPS for a maintainer host/scope decision if the
    projection exceeds 600 s. The ~292 s non-hash serial floor is outside Phase 1
    scope; hitting 600 s may also require parallelizing redact + truncate.
 3. **Native peak RSS is flat and tiny**: 344 MB (1M) -> 463 MB (100M), far under the

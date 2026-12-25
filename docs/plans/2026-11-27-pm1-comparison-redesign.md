@@ -223,7 +223,7 @@ Files: `tests/unit/internal/test_cell_identity.py` (the pair table) and
 Each pair runs through the authority. Run each public route that preserves the fixture type (R2-D3). Synthetic values only.
 Rows marked "now green" pass on eaf160db3 and must stay green.
 
-### Open at eaf160db3 (Codex `codex-pm1-r1.out`, Dennis delta 2)
+### Open at eaf160db3 (delta 2)
 
 | Id | Case | Expected |
 |---|---|---|
@@ -236,7 +236,7 @@ Rows marked "now green" pass on eaf160db3 and must stay green.
 | DN-D2-6 | `Decimal`, list, dict and int cells against their `str` | identical on all rows, `fail` |
 | DN-D2-pre-a | `list<datetime64[us]>` vs `[ns]`, same instants | identical on all rows, `fail` |
 
-### Records (Dennis redesign, Codex PM-1 r2 to r4)
+### Records (redesign, PM-1 r2 to r4)
 
 | Id | Case | Expected |
 |---|---|---|
@@ -247,7 +247,7 @@ Rows marked "now green" pass on eaf160db3 and must stay green.
 | PC2-1, PC3-1, PC3D-1, PC4-1 | record with an array field, record against `str(item())`, `M8[ns]` vs `M8[us]` field | `error`; the other columns are still graded |
 | PC4-2 | subarray of nested records with the inner unit changed, plus an `email` column | record column `error`; `email` findings present; no table error |
 
-### Canonical walk (Codex PM-1 r1, Dennis plan r1 and r2, Dennis final)
+### Canonical walk (PM-1 r1, plan r1 and r2, final)
 
 | Id | Case | Expected |
 |---|---|---|
@@ -267,7 +267,7 @@ Rows marked "now green" pass on eaf160db3 and must stay green.
 | DN-F-V2-2, A-K1 | every `np.typecodes["All"]` x top, list, tuple, dict, set, 0-dim, object array; exports `str`, `repr`, `item`, `tolist` | no raise except records; each cell SAME to itself and to its `str`; verdict snapshot |
 | DN-F-LOW | `g` and `G` are explicit `value_form` rows | unit test |
 
-### Older rounds (Codex delta, r3 to r5)
+### Older rounds (delta, r3 to r5)
 
 | Id | Case | Expected |
 |---|---|---|
@@ -433,16 +433,16 @@ to detect a second comparator. Escalate another round of findings inside the gua
 | 9 | refactor | N/A: behavior change, not a structure-only move | | |
 | 10 | frozen | `post-scan-integrity/v3` shape kept; semantic change recorded in the compat entry | compat corpus tests; `test_identity_routes.py` asserts the report keys | add a report field for the verdict vector |
 
-## Owner question
+## Maintainer question
 
 Behavior change 1 makes an int, `Decimal`, list or dict exported as its text count as unchanged,
 so the check blocks more than main does. This follows the K4 intent already in the changelog.
-The question to the owner: should K4 apply to all non-text kinds (answer A) or only to numbers
+The question for the maintainer: should K4 apply to all non-text kinds (answer A) or only to numbers
 and dates (answer B)? Still open.
 
-This plan is written for answer A, which the Architect and Dennis both recommend.
+This plan is written for answer A, which the Architect and the adversarial reviewer both recommend.
 
-If the owner answers B, the edit is: delete spelling rules 1 and 4 for containers and "other"
+If the maintainer answers B, the edit is: delete spelling rules 1 and 4 for containers and "other"
 leaves (keep rule 1 for numbers and temporals, and rules 2 and 3), and flip these rows from SAME
 to DIFFERENT (their column then reads `info` where A reads `fail`):
 
@@ -456,10 +456,10 @@ to DIFFERENT (their column then reads `info` where A reads `fail`):
 - A-K1, the `str` export of container and `V`/`O` cells;
 - E-9 (revision 1), the `UUID` row.
 
-## Revision 1, Dennis plan review
+## Revision 1
 
-Dennis reviewed 4d78ab441: GO-WITH-FIXES (2 V1, 6 DESIGN, 4 LOW). He agrees the plan removes the
-root cause. Each item is answered below by its number. Revision 2 incorporates the later Codex corrections.
+On 4d78ab441 (2 V1, 6 DESIGN, 4 LOW): the plan removes the
+root cause. Each item is answered below by its number. Revision 2 incorporates the later corrections.
 
 ### 1 (V1). `datetime.date` splits from the same day as a NumPy or pandas value
 
@@ -626,9 +626,9 @@ Fix: `IdentityFailure` is a frozen dataclass with one field, `error: str` (the c
 cannot be mistaken for a count. `column_facts` sets `identity_error` from `failure.error`.
 Mypy checks the union at each caller.
 
-## Revision 2, Codex plan fixes
+## Revision 2, plan fixes
 
-The review used branch `0a0547fec`. The main comparison is `9812da814`.
+These rows were written against branch `0a0547fec`. The main comparison is `9812da814`.
 The rows below specify gates for implementation on the test nodes.
 
 ### V1 findings
@@ -850,4 +850,4 @@ adds a strict typed failure handoff, fixed exceptions raised outside handlers, f
 numeral matching, alias-aware guard seeds and final-head mutation evidence. Keep existing
 wire types, reader versions and pins. Run the gates on test nodes with failures visible.
 
-GO for the plan. The owner still chooses A or B. Implementation and test-node evidence remain.
+The maintainer still chooses A or B. Implementation and test-node evidence remain.

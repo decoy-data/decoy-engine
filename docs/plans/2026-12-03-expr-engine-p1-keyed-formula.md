@@ -2,9 +2,9 @@ Status: plan
 
 # EXPR-ENGINE P1: mask `formula` draws use a keyed per-row seed
 
-Owner: Cam. Author: Opus (planner). Date: 2026-12-03. Row: EXPR-ENGINE (group mask). Slice: P1, pulled into 1.0 by the owner on 2026-12-02. Risk: R2. Every mask `formula` that draws gets new output values, and the secret-admission classifier changes for those columns. Plan review: Dennis (up to 2 rounds), then Codex. Code gate: Codex and Dennis.
+Accountable: maintainer. Author: planner. Date: 2026-12-03. Row: EXPR-ENGINE (group mask). Slice: P1, pulled into 1.0 by the maintainer (decided 2026-12-02). Risk: R2. Every mask `formula` that draws gets new output values, and the secret-admission classifier changes for those columns. Plan review: tech-lead review (up to 2 rounds), then independent review. Code check: independent review and tech-lead review.
 
-Review history: rev 2 (2026-12-03) applies Dennis round 1 (GO): M1 adds the draw-site inventory doc and the out-of-core comments; M2 moves the family to `per_row_reseed`; M3 makes the classifier safe on a missing, non-str or unparseable formula; M4 scopes G1 to columns that are not nested children and adds `gauss` cases; L1 to L5 folded in. Rev 3 applies Codex round 2 (NO-GO, last round): one evaluation per physical row on the drawing path (no `Series.apply`), a 32-byte mask root required for a drawing formula, Python scalars on the drawing path (AT-17), a hand-derived protocol pin, `MaskFormulaProvider.partitioned_draw`, a parseable indirect draw in AT-8, `DeriveContext` exported from `decoy_engine.determinism`, and the V2-LOG notes.
+Revision notes: rev 2 (2026-12-03): M1 adds the draw-site inventory doc and the out-of-core comments; M2 moves the family to `per_row_reseed`; M3 makes the classifier safe on a missing, non-str or unparseable formula; M4 scopes G1 to columns that are not nested children and adds `gauss` cases; L1 to L5 folded in. Rev 3: one evaluation per physical row on the drawing path (no `Series.apply`), a 32-byte mask root required for a drawing formula, Python scalars on the drawing path (AT-17), a hand-derived protocol pin, `MaskFormulaProvider.partitioned_draw`, a parseable indirect draw in AT-8, `DeriveContext` exported from `decoy_engine.determinism`, and the V2-LOG notes.
 
 Anchors are in this repository (decoy-engine) at `origin/main` `542af47ba`, after P2 (#932, `677f576a2`) merged.
 
@@ -26,9 +26,9 @@ This has three results:
 
 The draw-site record agrees (`execution/native/_draw_sites_mask.py:379-402`: `entropy_root="none"`, `identity="column"`, `partitionable=False`), and so does the capability row (`execution/native/_capabilities.py:329`: "self-seeded (no key)").
 
-### 1.2 Owner decision
+### 1.2 Maintainer decision
 
-Advisor Q1 (2026-12-02): seed each row from the mask key, the namespace `formula/<column>` and the global row number. The byte change is accepted. The owner approved P1 for 1.0 on 2026-12-02. The advisor's three acceptance tests are AT-1 to AT-3 below.
+Advisor Q1 (2026-12-02): seed each row from the mask key, the namespace `formula/<column>` and the global row number. The byte change is accepted. The maintainer approved P1 for 1.0 on 2026-12-02. The advisor's three acceptance tests are AT-1 to AT-3 below.
 
 ### 1.3 V1 bar
 
@@ -150,7 +150,7 @@ The builder walks every route that can dispatch the formula handler (the `SCALAR
 
 ### 4.6 Compatibility contract
 
-A dated pre-GA entry is needed. This is change class C in section 4.7 ("masked value change": an owner answer for each change, with its fixed vector). The owner answer is advisor Q1, approved 2026-12-02. Add this to section 3.3, after the `windowed_date` entry:
+A dated pre-GA entry is needed. This is change class C in section 4.7 ("masked value change": a maintainer answer for each change, with its fixed vector). The maintainer answer is advisor Q1, approved 2026-12-02. Add this to section 3.3, after the `windowed_date` entry:
 
 > **2026-12-03, mask formula draws are keyed (pre-GA break, EXPR-ENGINE P1).** A mask `formula` that names a draw function (`randint`, `choice`, `random` or `gauss`) now seeds each row from `derive(mask_key, "formula/" + identity, r.to_bytes(8, "big"))`, where `r` is the global row number and the identity names the table and column. Before, one `random.Random` per column was seeded from the column name and formula text and used in row order. The output of every drawing formula changes, with no shim and no flag, and such a job now needs a mask secret. A formula with no draw function does not change. A nested child formula keys on its JSON leaf position instead of the row number, so its draws move when earlier leaves change or a `when:` gate selects different outer rows. `SEED_PROTOCOL_VERSION` stays 7. The draw-site entry `mask.formula` moves to `entropy_root` `mask_key`, identity `row_index`, partitionable, and the catalogue pin and provider golden are re-baselined with it.
 
@@ -371,11 +371,11 @@ Performance (a metric, not a gate): each non-null row of a drawing formula adds 
 
 ## 9. Open questions (each with a recommended answer)
 
-1. **Is every mask `formula` keyed, or only one that draws?** Recommended: only one that draws (`CONDITIONALLY_KEYED_STRATEGIES`). If every formula were keyed, every `value.upper()` job with no secret would be refused, a function break for a column that has nothing to key. The cost is a third classifier set and one sentry shape. If the owner wants the simpler rule, move `formula` to `ALWAYS_KEYED_STRATEGIES` and drop AT-8 and AT-9.
+1. **Is every mask `formula` keyed, or only one that draws?** Recommended: only one that draws (`CONDITIONALLY_KEYED_STRATEGIES`). If every formula were keyed, every `value.upper()` job with no secret would be refused, a function break for a column that has nothing to key. The cost is a third classifier set and one sentry shape. If the maintainer wants the simpler rule, move `formula` to `ALWAYS_KEYED_STRATEGIES` and drop AT-8 and AT-9.
 2. **Namespace: `formula/<column>` (the advisor's text) or `formula/<table and column identity>`?** Recommended: `"formula/" + context_draw_identity(ctx, column, strategy="formula")`. With the column only, the same column name and noise formula in two tables add the same noise to row `r`, and subtracting the two outputs gives the difference of the real values. The identity also fixes nested children, which all run as `_nested_leaves`. This differs from the advisor's wording, so the advisor or the owner must confirm it.
 3. **Seed width and RNG.** Recommended: one `random.Random` reseeded per row with the full 32-byte digest as an int, and the row number as 8-byte big-endian unsigned (the `row_positions` domain). `randint`, `choice` and `gauss` keep their meaning, and this matches the generate pattern.
 4. **Does the formula text go into the seed?** Recommended: no. The advisor named three inputs. When a user edits a formula, for example to tune noise bounds, each row keeps its random stream. A column has one formula, so there is no collision.
-5. **Compatibility entry?** Recommended: yes, a dated pre-GA class C entry in section 3.3 (text in 4.6). The owner answer is advisor Q1 of 2026-12-02. No `SEED_PROTOCOL_VERSION` bump.
+5. **Compatibility entry?** Recommended: yes, a dated pre-GA class C entry in section 3.3 (text in 4.6). The maintainer answer is advisor Q1 of 2026-12-02. No `SEED_PROTOCOL_VERSION` bump.
 6. **Update the capability row now or in F1?** Recommended: now, to the `windowed_date` shape. It is true after P1, and `output_type_is_static=False` keeps every route decision the same.
 7. **Nested child formulas.** They key on the leaf position (the existing nested rule, C8-iii-d). The nested handler clears `gate_positions` and numbers only the leaves of the selected outer rows (`execution/_strategies/nested/_handler.py:391`), so a nested child's draw moves when an earlier JSON leaf disappears and when a `when:` gate selects different outer rows. G1 is therefore scoped to columns that are not nested children. Recommended: accept this and say so in `strategies.md` next to the nested rule. It is not a V1-bar issue.
 8. **A missing, non-str or unparseable formula in the classifier.** Recommended: classify it as not drawing (unkeyed), for the column and for a nested child whose `strategy_config` may not be a dict. P2 refuses it at compile and in preflight with a clearer code, and a refused formula never runs, so it needs no key.

@@ -11,7 +11,7 @@ Status: record
   (`_phase3_eligibility.py`, `_pool_quality.py`, `_route_diagnostics.py`,
   `generation/pool/_identity.py`, `_dispatch.py`'s changed lines); the no-self-grading
   discipline at the e2e level; the Phase 0 determinism sentries.
-- **Branch:** `feat/native-phase3`, worktree `.claude/worktrees/native-phase3-build`.
+- **Branch:** `feat/native-phase3`, worktree `native-phase3-build`.
 - **This batch is verification + consolidation, not a re-grade.** P3-T0 through P3-T3 already
   drove per-unit branch coverage and mutation to the plan's bar. Nothing here re-runs a
   full-file `--readjudicate-killed` mutation pilot.
@@ -176,7 +176,7 @@ This batch, and the whole P3-T0 through P3-T4 program, certifies **primitive and
 logical correctness** of the Phase 3 C1 native surface. Two things it explicitly does NOT
 certify, per the master plan's section 0 and this batch's own instructions:
 
-- **JC-3 perf/RSS**: Cam accepted the JC-3 perf-threshold decision separately; this batch does
+- **JC-3 perf/RSS**: The maintainer accepted the JC-3 perf-threshold decision separately; this batch does
   not re-check it, run a bench, or make any wall-time/memory claim.
 - **Operational breach-blocks-publication**: `enforce_pool_quality` is proven correct as a
   standalone primitive (P3-T2; this batch's e2e coverage confirms criterion 3 of the frozen gate
@@ -194,7 +194,7 @@ certify, per the master plan's section 0 and this batch's own instructions:
   test needed.
 - No self-grading at the e2e level, cited with exact assertion sites: met (section 3).
 - Named Phase 0 determinism sentries re-run, pass unchanged, bounded claim: met (section 4).
-- Correctness-only scoping stated explicitly (JC-3 deferred to Cam's acceptance, operational
+- Correctness-only scoping stated explicitly (JC-3 deferred to the maintainer's acceptance, operational
   breach-blocks-publication deferred to Task 3.5): met (section 5).
 
 ## 7. Reproducible commands
