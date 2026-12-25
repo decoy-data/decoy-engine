@@ -131,7 +131,7 @@ Two results are equal when the column names are equal in order, every column is 
 
 ### 5.2 Differences found, and the handling of each
 
-Found by 58 hand-written byte cases, 17 codec cases, and the generated files of section 5.3. "Refused" means a coded refusal from the new reader. The product decisions of section 18 are applied.
+Found by 80 hand-written byte cases, 12 codec cases, and the generated files of section 5.3. "Refused" means a coded refusal from the new reader. The product decisions of section 18 are applied.
 
 | # | Input | pandas reader today | New reader |
 |---|---|---|---|
@@ -140,8 +140,6 @@ Found by 58 hand-written byte cases, 17 codec cases, and the generated files of 
 | 3 | A later row has more fields than the header | `ParserError`. In one-row chunks (`chunksize=1`) it reads the file and drops the extra field | Refused, `source_file.column_count_mismatch`, at every batch size. Where the old reader refuses too, the class and text change to the coded refusal |
 | 4 | A line of only spaces or tabs, file with two or more columns | Skipped | Refused, same code (the line is a record of one field) |
 | 5 | A line of only spaces or tabs (not counting a space or tab that is the delimiter), file with one column: the first line, a middle line, the last line with or without a line break, after a BOM, ending in LF or CRLF | Skipped (a first such line is skipped and the next line is the header) | Refused, `runtime.csv_malformed`. Detected by the byte scan (section 7.2). Limit: the scan works on physical lines, so such a line inside a quoted multi-line cell of a one-column file is refused too (default 15) |
-| 6 | A carriage return that is not part of CRLF, anywhere, including the last byte of the file | A record end | Refused, `source_file.lone_cr`, as a headerless file is today |
-| 7 | A NUL byte | The cell ends at the NUL | Refused, `source_file.nul_byte`, as a headerless file is today |
 | 8 | Input that ends inside a quoted field | `ParserError` | Refused, `runtime.csv_malformed`. Same verdict |
 | 9 | Blank header name | `Unnamed: <position>` | The same name, by the written rule of section 7.5 |
 | 10 | Repeated header name | `<name>.<n>`, renumbered when that collides | `<name>.<n>`; a collision is refused, `runtime.csv_malformed` |
@@ -154,32 +152,34 @@ Found by 58 hand-written byte cases, 17 codec cases, and the generated files of 
 | 17 | A `.zst` file | Needs the optional `zstandard` package; refused without it | Read. A refusal becomes a success (allowed class) |
 | 18 | A zip or tar that does not hold exactly one member | `ValueError` | Refused, `runtime.csv_malformed`. Same verdict; the class and text change |
 | 19 | A column whose cells are all null, or a file with no data row, at the two sites that call `from_pandas` with no schema | Arrow type `null` | `string`. S6 and S7 keep today's emitted bytes (default 12) |
-| 20 | Headerless file with a wrong field count, a NUL or a lone CR | Refused with a line number | Same codes. The detail says "row" where it said "line"; a row counts records, a line counted physical lines |
+| 20 | Headerless file with a wrong field count | Refused with a line number | Same codes. The detail says "row" where it said "line"; a row counts records, a line counted physical lines |
 | 21 | Headerless file with no data row | Refused, `source_file.column_count_mismatch`, "has no data rows ..." | The same code and sentence, raised by the reader |
-| 22 | Headerless one-column file whose records are all blank to `str.strip()` but are cells to a CSV parser: a vertical tab, a form feed, U+001C to U+001F, U+0085, or a quoted empty or blank cell | Refused as "no data rows" | Read: each is a row. A refusal becomes a success (allowed class; 9 of 21,000 generated files) |
+| 22 | Headerless one-column file whose records are all blank to `str.strip()` but are cells to a CSV parser: a vertical tab, a form feed, U+001C to U+001F, U+0085, or a quoted empty or blank cell | Refused as "no data rows" | Read: each is a row. A refusal becomes a success (allowed class; 107 of 21,000 generated files) |
 | 23 | More than 4,096 columns | Read | Refused, `source_file.column_limit` (new code, S1; section 6) |
 | 24 | A quoted CRLF anywhere, including across every read boundary | Read | Read. Equal at every offset (section 5.3) |
 | 26 | U+FEFF that is not the first character of the file: a second BOM at the start, or the BOM of a second export appended to a first, including as the first bytes of a read | Data: part of the cell or name it stands in; a quote after it does not open a quoted field | The same, at every offset (section 5.3) |
 | 25 | gzip with zero padding; two gzip members; bzip2 or xz with trailing bytes | Read (20,000, 20,001, 20,000 rows) | The same rows: the decoders are the same |
+| 27 | Bytes that are not UTF-8 and, later in the same read, a NUL byte or a lone CR | Refused, `source_file.nul_byte` or `source_file.lone_cr` | Refused, the coded decode refusal: each read is decoded before its bytes are checked. Same verdict; the class and code differ |
 
 Same on both, checked: CRLF; BOM, also before a quoted header name; a quoted line break; a doubled quote; a quote inside an unquoted field; text after a closing quote; a backslash before a quote; blank lines; a row of only delimiters; a quoted empty cell; all 19 null spellings, quoted and not, and their near misses (` NA`, `NA `, `Na`); leading and trailing spaces; a line of only a form feed, a vertical tab or a no-break space in a one-column file with a header; tab, pipe, semicolon, space and letter delimiters; headerless with names; a header name that is a number, holds a line break or ends in `.1`; one-member zip and tar; an upper-case suffix; a 4,096-column file.
+
+Refused by both with the same code, with and without a header, plain and gzip: a NUL byte (`source_file.nul_byte`) and a carriage return that is not part of CRLF (`source_file.lone_cr`), in a header cell, a quoted field, between records or as the last byte; a file holding both is `source_file.nul_byte` when one read holds both. Neither reader's rule depends on the header. They differ on a partial read (section 10) and in row 27. The old reader's check is `profile/_csv_guard.py`.
 
 ### 5.3 Generated files
 
 The generator builds files from rows, not from loose bytes: it picks a column count, a delimiter (`,`, tab, `;`, `|`, space), header or headerless, a line ending, and cells from a pool: plain text, null spellings and near misses, quoted cells with delimiters, doubled quotes, LF and CRLF, quoted cells with 3 to 40 line breaks, quotes inside unquoted cells (`5" x`, `a"b`, `"x"y`, `z"`), U+FEFF inside cells, before cells and before quoted cells, multi-byte text, and long cells that cross a block. Files start with no BOM, one or two. It then injects at most a few defects and records each one it injects (short row, long row, a record split by a quote that does not open a field, whitespace line, lone CR, NUL, unterminated quote). Block sizes are 64, 96 and 256 bytes so that records cross read boundaries in most files; batch sizes are 1, 2, 3 and 65,536.
 
-Run on the prototype of section 7, 21,000 files, three seeds:
+The reader of section 7, 21,000 files, three seeds, pyarrow 24.0.0:
 
 | Outcome | Files | Share |
 |---|---|---|
-| Both accept, equal | 12,896 | 61.4% |
-| Both refuse | 3,210 | 15.3% |
-| Old accepts, new refuses: wrong field count | 2,655 | 12.6% |
-| Old accepts, new refuses: lone CR | 567 | 2.7% |
-| Old accepts, new refuses: NUL | 640 | 3.0% |
-| Old accepts, new refuses: whitespace line, one column | 974 | 4.6% |
-| Old accepts, new refuses: a record longer than its 64 to 256-byte block | 51 | 0.24% |
-| Old refuses, new accepts (row 22) | 7 | 0.03% |
+| Both accept, equal | 14,793 | 70.4% |
+| Both refuse | 3,601 | 17.1% |
+| Old accepts, new refuses: wrong field count | 1,215 | 5.8% |
+| Old accepts, new refuses: whitespace line, one column | 556 | 2.6% |
+| Old accepts, new refuses: a record longer than its 64 to 256-byte block | 524 | 2.5% |
+| Old accepts, new refuses: a made header name that collides | 204 | 1.0% |
+| Old refuses, new accepts (row 22) | 107 | 0.51% |
 | Both accept and differ | 0 | 0 |
 | New refuses with no recorded defect that explains it | 0 | 0 |
 
@@ -415,7 +415,7 @@ Between S2 and S5 a route may still read batches through pandas. Whether every r
 | S2 (engine) | `preflight` and `_measure` read through the new reader. The refusals of section 5.2 become visible | R2 | contract change: new refusals for runs that are valid today, in the release class of the owner decision, 2026-12-24 | S1; 1.0.0 released | contract 3.4 paragraph on CSV sources and its limits; `tests/parity/SEMANTIC_DIFFERENCES.md` rows; release notes | none expected |
 | S3 (engine) | `to_table`; the lifecycle CSV ingest term | R2 | 1.x patch: same output bytes | S2 | none | none |
 | S4 (engine) | `open_batches`; `OpenedCsvBatches` takes record batches | R2 | 1.x patch: same output bytes | S2 | none | none |
-| S5 (engine) | `iter_batches`; delete `_chunks` and `_batch`; guard test that run packages do not name `read_csv_source` | R2 | 1.x patch: same output bytes | S3, S4 | `_MAP.md` | pandas baseline: `profile/_lazy_csv.py::None::import pandas` removed |
+| S5 (engine) | `iter_batches`; delete `_chunks` and `_batch`; guard test that run packages do not name `read_csv_source`. `profile/_csv_guard.py` stays: it serves `read_csv_source` and the column-names file | R2 | 1.x patch: same output bytes | S3, S4 | `_MAP.md` | pandas baseline: `profile/_lazy_csv.py::None::import pandas` removed |
 | S6 (engine) | The declared-column header and the lifecycle sample | R1 | 1.x patch | S5 | none | inference: `_lifecycle_inputs.py::_read_csv::Table.from_pandas:no-schema` removed; pandas: `_read_csv::.from_pandas` removed |
 | S7 (CLI) | `read_source` reads a CSV through the lazy source's `to_table` | R2 | 1.x patch if the bytes hold; else back to the owner | an engine release with S5; the CLI pin | CLI changelog | CLI baselines: `_sources.py::read_source::Table.from_pandas:no-schema` and `::.from_pandas` removed |
 
@@ -432,7 +432,7 @@ What S2 changes for a user, measured on the CLI today (`--no-native`, exit codes
 
 Two differences S2 must also handle:
 
-- `read_csv_names` reads the header prefix only. On `a,b`, 80 KB of rows and then a NUL byte it returns the names, while `read_csv_text` refuses the file. A caller that takes facts from the names alone has not checked the file.
+- `read_csv_names` reads the header prefix only (64 KiB when the header fits). `read_csv_source(nrows=0)` refuses a NUL byte or a lone CR anywhere in what pandas reads ahead (256 KiB observed, pandas 2.3.3). On `a,b`, 80 KB of rows and then either byte, today's header read refuses and `read_csv_names` returns the names, while `read_csv_text` refuses the file. A caller that takes facts from the names alone has not checked the file. S6 moves such a caller (the declared-column header): the refusal then comes from a later read.
 - A truncated `.zst` file. With `zstandard` installed today's reader can return a short table with no error (18,884 of 20,000 rows in a probe with 20 bytes cut off); the new reader gives the decode refusal. A run that succeeds today then fails.
 
 The reader raises two exception families (`PipelineValidationError` through `source_refusal`, and the `BoundedReadError` conditions), which may map to different exit codes. S2's test pins the exit code and the code text per cause, for every cause of section 7.7, on each route. The values, and which of routing or reading reports first, are measured in S2 and written into its release note; they are not asserted here.
@@ -619,7 +619,7 @@ Technical choices; each can be reversed in code review.
 14. Each piece is parsed with the one-shot `pyarrow.csv.read_csv`, which costs one entry in the inference baseline (the scan counts every pyarrow `read_csv`). The alternative is `open_csv(...).read_all()` on the same bytes, which adds no entry and gave the same verdict table. It was not taken: with it, processes that had only read files successfully ended with an abort at interpreter exit in 8 of 146 runs under CPU load; with `read_csv`, 0 of 630 over 13 cases. The cause was not found (section 19). The entry lands in the same commit as the site.
 15. One-column whitespace line: refused by a check on physical lines, which also refuses such a line inside a quoted multi-line cell of a one-column file. The exact alternative (track quote state per line in Python) costs a per-line loop on every one-column file.
 16. The record limit is stated as: at most `block_bytes` always read; more than three times that always refused. The public limit is 16 MiB.
-17. The lone-CR, NUL and whitespace-line refusals apply to every file, with and without a header. Today the first two apply to headerless files only.
+17. The lone-CR, NUL and whitespace-line refusals apply to every file, with and without a header. The old reader applies the first two the same way.
 18. The header pass opens the file a second time. A one-shot stream is not served.
 19. The exact cut reuses `io/csv_framer.py` and adds a `delimiter` keyword to `iter_csv_records` (default: comma, so existing callers are unchanged). The alternative, a second small state machine inside `csv_text`, would be a second copy of the framing rules.
 20. The proposals are kept in front of the exact cut although the exact cut alone would be correct: the proposals cost one `count` and one `rfind` per read, the framer walks every record.
@@ -668,6 +668,7 @@ No decision is open for S0 or S1. Defaults 13 and 15 are limits a product owner 
 - Declared quote, escape, encoding and null spellings: additive config keys, each one argument of `CsvTextRead`. No row yet.
 - `pad_short_rows` appears in the current Arrow docs. When the locked pyarrow has it, padding short rows again is one option in the adapter and a refusal that becomes a success.
 - Rows 4b, 13 and 14 start from `read_csv_text`: row 4b needs the whole-table read, row 13 the projection, row 14 the exact-text columns of default 11.
+- `profile/_csv_guard.py` belongs to the old reader. No slice of this plan deletes it: it goes with `read_csv_source`, `read_csv_bytes` and the column-names check, which rows 12 to 14 own. The new reader applies the same two refusals in its byte scan (section 7.2) and imports nothing from it.
 - `working-rules.md` sections 3 and 4 apply at merge: the row status and the shipped-log entry in the CLI roadmap.
 
 ## 21. Test depth for S0 and S1
