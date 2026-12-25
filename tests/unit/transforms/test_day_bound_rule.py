@@ -127,15 +127,15 @@ _TWO_DIGIT_YEAR_FORMS = [
 
 
 @pytest.mark.parametrize("date_format", _TWO_DIGIT_YEAR_FORMS)
-def test_a_shift_within_the_limit_is_written_as_a_different_text(date_format: str) -> None:
-    """For a start date from 1969 to 2068 and a non-zero shift of either sign, at most
-    `MAX_ABS_SHIFT_DAYS` days, the shifted date's text differs from the start date's text."""
+def test_the_limit_is_below_the_shortest_period_of_a_format(date_format: str) -> None:
+    """The period of a two-digit-year format, over start dates from 1969 to 2068 and both
+    directions, is longer than `MAX_ABS_SHIFT_DAYS` days."""
     first, last = dt.date(1969, 1, 1).toordinal(), dt.date(2068, 12, 31).toordinal()
     latest: dict[str, int] = {}
     for day in range(first - MAX_ABS_SHIFT_DAYS, last + MAX_ABS_SHIFT_DAYS + 1):
         text = dt.date.fromordinal(day).strftime(date_format)
         other = latest.get(text)
         latest[text] = day
-        # Neighbouring days with one text are the closest pair; a start date is on either side.
+        # Consecutive days with one text are one period apart; a start date is on either side.
         if other is not None and (first <= other <= last or first <= day <= last):
             assert day - other > MAX_ABS_SHIFT_DAYS, (other, day)
