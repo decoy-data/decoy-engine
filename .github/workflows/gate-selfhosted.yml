@@ -24,8 +24,8 @@
 # tree-proof job finds that run and the main gate is skipped; any doubt or lookup error runs it.
 # scripts/dev/gate_tree_proof.py holds the rule; tests/sentry/test_ci_config.py pins it.
 #
-# Branches that need no checks are filtered out: plan branches (plan/**, which go through the
-# Dennis and Codex reviews instead) and the V2 and V1+ branches, which must not use the gate
+# Branches that need no checks are filtered out: plan branches (plan/**, which are reviewed
+# without CI instead) and the V2 and V1+ branches, which must not use the gate
 # queue. There is no path filter: files under docs/ and *.md files are read by sentries or ship
 # in the wheel, and GitHub evaluates path filters on at most 3,000 changed files, so a docs skip
 # could pass a change no check ever saw. The ignore list is pinned by
