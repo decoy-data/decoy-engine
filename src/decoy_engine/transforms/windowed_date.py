@@ -176,7 +176,7 @@ class WindowedDateConfig:
             PlanCompileError: ``max_days`` is missing.
             PlanCompileError: ``distribution`` is set but not in
                 WINDOWED_DATE_DISTRIBUTIONS.
-            PlanCompileError: ``min_days`` or ``max_days`` is more than 36523 days from zero.
+            PlanCompileError: ``min_days`` or ``max_days`` is more than 36500 days from zero.
             PlanCompileError: ``min_days`` > ``max_days``.
             PlanCompileError: the day-bound rule (`window_days_problem`).
         """

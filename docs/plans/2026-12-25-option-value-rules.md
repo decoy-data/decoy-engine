@@ -12,7 +12,7 @@ Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` i
 
 Risk: R2 (new refusals, refusal text, every reader of the options on the run path). No slice is R3.
 
-Design in one paragraph: three rules, each with one owner that every reader asks. (A) A day bound is an exact integer of at most 36,523 days from zero; a `date_shift` or `text_mask` window is not (0, 0); a `windowed_date` column that is its own anchor does not use the window (0, 0). (B) A `joint_mask` column list holds the declaring column, each name once, and only declared columns of the table; `joint_mask` is not a nested child. (C) `tables`, `columns`, `generate_columns`, `transforms`, `relationships`, `children` and key `columns` are lists of mappings, checked before the first read of the config on every entry.
+Design in one paragraph: three rules, each with one owner that every reader asks. (A) A day bound is an exact integer of at most 36,500 days from zero; a `date_shift` or `text_mask` window is not (0, 0); a `windowed_date` column that is its own anchor does not use the window (0, 0). (B) A `joint_mask` column list holds the declaring column, each name once, and only declared columns of the table; `joint_mask` is not a nested child. (C) `tables`, `columns`, `generate_columns`, `transforms`, `relationships`, `children` and key `columns` are lists of mappings, checked before the first read of the config on every entry.
 
 ## 1. Goal and the rules
 
@@ -22,15 +22,15 @@ Goal: every public entry refuses, before a source is read, a config outside the 
 
 | Strategy | Key | Accepted |
 |---|---|---|
-| `date_shift` | `min_days`, `max_days` | absent, or an integer in [-36523, 36523] |
-| `date_shift` | `jitter_days` | absent or null, or an integer in [1, 36523]; not together with `min_days` or `max_days` |
+| `date_shift` | `min_days`, `max_days` | absent, or an integer in [-36500, 36500] |
+| `date_shift` | `jitter_days` | absent or null, or an integer in [1, 36500]; not together with `min_days` or `max_days` |
 | `date_shift` | the window | the two bounds in either order (the lower one is the low bound); not (0, 0) |
 | `text_mask` | `min_days`, `max_days` | the `date_shift` bound rule and window rule, in either order |
-| `windowed_date` | `min_days`, `max_days` | an integer in [-36523, 36523]; `min_days` above `max_days` is refused (`windowed_date_min_exceeds_max`, existing); (0, 0) is refused when `anchor` names the declaring column |
+| `windowed_date` | `min_days`, `max_days` | an integer in [-36500, 36500]; `min_days` above `max_days` is refused (`windowed_date_min_exceeds_max`, existing); (0, 0) is refused when `anchor` names the declaring column |
 
 "Integer" is exact: the value's type is `int`. `true` and `false`, `1.0` and `0.4`, `"7"`, null, and an `int` subclass (a NumPy integer, an `IntEnum`) are refused. The engine's YAML loader gives `int` for `7` and `-30`, `float` for `1.0`, `bool` for `true` and `yes`, and `str` for `"7"`, so the file form of every accepted value is a plain integer. The rule is the same for a column and for a `nested` child.
 
-Size rule: every day bound is at most 36,523 days from zero. One constant, `MAX_ABS_SHIFT_DAYS` in `transforms/date_shift.py`, is the limit for `min_days`, `max_days` and `jitter_days` of `date_shift`, the two bounds of `text_mask`, and the two bounds of `windowed_date` (mask columns and generate columns, which share one config parser).
+Size rule: every day bound is at most 36,500 days from zero. One constant, `MAX_ABS_SHIFT_DAYS` in `transforms/date_shift.py`, is the limit for `min_days`, `max_days` and `jitter_days` of `date_shift`, the two bounds of `text_mask`, and the two bounds of `windowed_date` (mask columns and generate columns, which share one config parser).
 
 Window rule: the shift of a value is `low + digest mod (high - low + 1)`. A `date_shift` or `text_mask` window is refused when it is `min_days: 0, max_days: 0`; `jitter_days: 0` is refused as a `jitter_days` below 1. A window with one bound at 0 and a constant window such as `min_days: 5, max_days: 5` are accepted.
 
@@ -69,7 +69,7 @@ A list is a `list` or a subclass; a mapping is a `dict` or a subclass (`OrderedD
 1. Rule A is refused by `run_config_only_checks`, `compile_plan`, `run_pipeline` (every execution mode) and `run_mask_chunked`, with the codes of section 5.6.
 2. Rule B is refused by `run_config_only_checks`, `compile_plan` and `run_pipeline`. `run_mask_chunked` and `run_mask_pipeline_chunked` do not run `joint_mask` (`strategy_not_chunk_safe`).
 3. Rule C is refused by `run_config_only_checks`, `compile_plan`, `run_pipeline`, `run_mask_chunked`, `run_mask_pipeline_chunked` and `estimate_job_capacity` with `plan.config_container_invalid`. `estimate_job` does not raise by contract: for such a config it returns an estimate with route `unknown` that is not priceable, with a note that names the exception type.
-4. A config the three rules accept gets the output bytes it gets at the base commit. The pins are the existing suites, which pass with the three slices apart from the rows of section 9: the `date_shift` known-answer vectors (`tests/vectors/date_shift_kat.json`, read by `tests/physical/test_shadow_date_shift.py`), `tests/parity/date_range/`, `tests/native/test_chunked_date_shift_parity.py`, `tests/unit/generation/test_windowed_date_offsets.py` and `tests/unit/transforms/test_joint_mask.py`. One exception: a `text_mask` config whose two bounds are written high first is defined by this row as the ordered window.
+4. A config the three rules accept gets the output bytes it gets at the base commit. The pins are the existing suites, which pass with the three slices apart from the rows of section 9: the `date_shift` known-answer vectors (`tests/vectors/date_shift_kat.json`, read by `tests/physical/test_shadow_date_shift.py`), `tests/parity/date_range/`, `tests/native/test_chunked_date_shift_parity.py`, `tests/unit/generation/test_windowed_date_offsets.py` and `tests/unit/transforms/test_joint_mask.py`. One exception: a `text_mask` pair written high first is read in order (compatibility contract change class C).
 5. `shift_window` (the `date_shift` handler, the native operator parameters, `date_preserve`, native admission, the `text_mask` span reader) refuses a Rule A value when called without compile.
 6. `WindowedDateConfig.from_dict` refuses a non-integer bound and a bound past the size limit when called without compile, and the own-anchor (0, 0) window when the caller passes `own`.
 7. The `joint_mask` handler refuses a list that breaks clauses 1, 2 or 4, and a listed column the frame does not hold, when called without compile.
@@ -156,7 +156,7 @@ The span reader is the single place a `text_mask` bound becomes a number; every 
 ### 5.1 Rule A in `transforms/date_shift.py`
 
 - `is_whole_days(value) -> bool`: `type(value) is int`.
-- `MAX_ABS_SHIFT_DAYS = 36_523`.
+- `MAX_ABS_SHIFT_DAYS = 36_500`.
 - `_resolve`: a bound that is not `is_whole_days` returns `min_days_invalid` or `max_days_invalid` (text "must be an integer number of days"). `jitter_days` that is not an integer of at least 1 returns `jitter_days_invalid`. A bound past `MAX_ABS_SHIFT_DAYS` returns the existing `*_out_of_range` word. An ordered window of (0, 0) returns the new word `window_zero`, reported at `max_days`.
 - `bounds_only(cfg)`: the two `WINDOW_BOUND_KEYS` of a config that holds other keys (`text_mask` holds `token`, `detectors` and more, and has no `jitter_days`).
 - `window_days_problem(cfg, *, own)` and `refuse_window_days(cfg, *, own, table=None)`: the `windowed_date` rule (5.3).
@@ -199,7 +199,7 @@ Design note: the check is a function of the config alone, so the same function s
 | `plan.date_shift_window_invalid` | no | compile; reader as `DateShiftWindowError` | a `date_shift` or `text_mask` bound, `jitter_days` or window breaks Rule A, the size rule included |
 | `route.date_shift_window_zero` | yes | native admission | the route member for the `window_zero` word |
 | `plan.windowed_date_days_not_int` | yes | compile and reader | a `windowed_date` bound is not an integer |
-| `plan.windowed_date_window_out_of_range` | no | compile and reader | a `windowed_date` bound is past 36,523 days |
+| `plan.windowed_date_window_out_of_range` | no | compile and reader | a `windowed_date` bound is past 36,500 days |
 | `plan.windowed_date_self_anchor_window_zero` | yes | compile and reader | own-anchor (0, 0) window |
 | `plan.joint_mask_columns_invalid` | yes | compile and reader | Rule B clauses 1, 2, 3 |
 | `plan.joint_mask_unsupported_in_nested` | yes | compile and reader | Rule B clause 4 |
@@ -207,7 +207,7 @@ Design note: the check is a function of the config alone, so the same function s
 
 Six new identities: three in slice A, two in slice B, one in slice C. Each: `since=UNRELEASED`, a line in `docs/reasons.md`, named by its slice's fragment (`changelog.d/option-day-bounds.md`, `option-joint-mask-groups.md`, `option-config-containers.md`).
 
-Compatibility contract: each slice adds its own dated paragraph to `docs/compatibility-contract.md` ("Pre-GA refusal added (..., 2026-12-25)"), stating the rule, the code and the configs to re-check. The 2026-11-19 `DATE-SHIFT-JITTER` paragraph stays as written; the slice A paragraph states that it replaces that paragraph's sentences on bound conversion and on the limit of 106,751, and the sentence at `docs/compatibility-contract.md:1054` on the `windowed_date` limit.
+Compatibility contract: each slice adds its own dated paragraph to `docs/compatibility-contract.md` ("Pre-GA refusal added (..., 2026-12-25)"), stating the rule, the code and the configs to re-check. The 2026-11-19 `DATE-SHIFT-JITTER` paragraph stays as written; the slice A paragraph states that it replaces that paragraph's sentences on bound conversion and on the bound limit, and the sentence at `docs/compatibility-contract.md:1054` on the `windowed_date` limit.
 
 Shared files across the three slices: each slice appends one paragraph to `docs/compatibility-contract.md` (after the last "Pre-GA" paragraph) and one to `docs/reasons.md` (after the last pending-identity paragraph), and writes its own fragment file. The slices land in any order; where two paragraphs meet at the same place the later slice keeps both, in landing order. No slice edits a registry version or a numbered fixture: the identities stay `unreleased` and release prep stamps them, so `registry_renumber.py --check` passes after each slice.
 
@@ -216,7 +216,7 @@ Shared files across the three slices: each slice appends one paragraph to `docs/
 | Name | Module | Kind |
 |---|---|---|
 | `is_whole_days`, `bounds_only`, `window_days_problem`, `refuse_window_days` | `transforms/date_shift.py` | new, package-internal (not re-exported) |
-| `MAX_ABS_SHIFT_DAYS` | `transforms/date_shift.py` | existing constant, value 36,523 |
+| `MAX_ABS_SHIFT_DAYS` | `transforms/date_shift.py` | existing constant, value 36,500 |
 | `window_zero` | `WINDOW_PROBLEMS` | new problem word |
 | `WindowedDateConfig.from_dict(cfg, *, own=None)` | `transforms/windowed_date.py` | new keyword, default keeps the call form |
 | `joint_mask_columns_problem`; `validate_joint_mask_config(cfg, *, own=None)`; `JointMaskConfig.from_dict(cfg, *, own=None)` | `transforms/joint_mask.py` | new function; new keyword with default |
@@ -258,18 +258,19 @@ Each test is landed red first. The mutation is the smallest source edit that mus
 | A9 | source scan: no `int(` applied to `min_days`, `max_days` or `jitter_days` in `transforms/date_shift.py`, `text_mask.py`, `windowed_date.py` | add one |
 | A10 | refusal text (promise 8): for each code of 5.6, a config whose refused value is a marker string or marker number gives a message and a path that do not hold the marker | interpolate the value into one message |
 | A11 | own anchor written as a number: a column named `2020` with `anchor: 2020` and (0, 0), or `max_days: 0` alone, is refused with `windowed_date_self_anchor_window_zero` by the plan check and by `from_dict(cfg, own="2020")`; the same column with `anchor: 2021` (a declared column) is accepted | compare `cfg.get("anchor") == own` without `str` |
-| A12 | size rule: `min_days: -36524`, `max_days: 36524` and `jitter_days: 36524` are refused for `date_shift` (`date_shift_window_invalid`, words `*_out_of_range`) on the four entries and by the handler without compile; the same two bounds for `text_mask` at compile and at the span reader; for `windowed_date` with `windowed_date_window_out_of_range` at compile, by `from_dict` and on the generate side; 36,523 and -36,523 are accepted for each | set `MAX_ABS_SHIFT_DAYS` to 36,524; give `windowed_date` its own limit |
+| A12 | size rule: `min_days: -36501`, `max_days: 36501` and `jitter_days: 36501` are refused for `date_shift` (`date_shift_window_invalid`, words `*_out_of_range`) on the four entries and by the handler without compile; the same two bounds for `text_mask` at compile and at the span reader; for `windowed_date` with `windowed_date_window_out_of_range` at compile, by `from_dict` and on the generate side; 36,500 and -36,500 are accepted for each | set `MAX_ABS_SHIFT_DAYS` to 36,501; give `windowed_date` its own limit |
 | B1 | `joint_mask_columns_problem` words for a string, a tuple, a non-string item, an empty-string item, a duplicate, the own column missing; a list subclass is judged as a list | drop a clause |
 | B2 | the three entries of promise 2 refuse each clause 1-4 config with the code of 5.6; the documented example with `passthrough` siblings, the same list declared on each member, and a listed column with its own `hash` or `faker` entry compile and run on full-frame and default | drop the declared-column test; skip nested sites |
 | B3 | with the plan check replaced by a no-op, the handler refuses clauses 1, 2, 4 and a listed column absent from the frame, at `joint_masks.columns` | drop `own=` at the handler call; drop the frame test |
 | C1 | each position of 1.3 given as a tuple, a dict (for a list), a list of pairs (for a mapping), an iterator and a string is refused with `config_container_invalid` at that position by the six raising entries of promise 3; `estimate_job` returns the estimate of promise 3; no entry raises an uncoded `TypeError` or `AttributeError` | remove one position from the check; remove one call site |
 | C2 | the same config in list form, with `list` and `dict` subclasses, after `model_validate(...).model_dump()`, and a table with `columns: []`, compiles and runs | refuse `None` for an optional container; use `type(x) is list` |
 | C3 | with the `config_bindings` call replaced by a no-op, `run_pipeline` (four modes), `run_mask_chunked` and `run_mask_pipeline_chunked` refuse a tuple `tables`, tuple `children` and tuple key `columns` with `config_container_invalid` | remove the call in `prepare_declared_execution_sources` |
+| A13 | every accepted full-date form with a two-digit year writes a non-zero shift within `MAX_ABS_SHIFT_DAYS` as a different text, for start dates from 1969 to 2068 and both signs | raise `MAX_ABS_SHIFT_DAYS` to 36,519 |
 | E1 | harvest: every `date_shift`, `windowed_date`, `text_mask` and `joint_mask` entry in the shipped disguises, the recommendation defaults, the documented examples and `testflight/jobs` satisfies the rules | change a shipped value to a refused one |
 
 ## 8. Valid documented configs
 
-Every `date_shift`, `text_mask`, `windowed_date` and `joint_mask` entry of the YAML and JSON files of the engine and the CLI, and every `min_days`, `max_days` and `jitter_days` literal of the engine, the CLI and the platform, satisfies the rules. Outside test files the largest day bound is 365.
+Every `date_shift`, `text_mask`, `windowed_date` and `joint_mask` entry of the YAML and JSON files of the engine and the CLI, and every `min_days`, `max_days` and `jitter_days` literal of the engine and the CLI, satisfies the rules. For every caller, the platform included, each bound must be an integer as written. Outside test files the largest day bound is 365.
 
 | Source | Value | Under the rules |
 |---|---|---|
@@ -277,11 +278,10 @@ Every `date_shift`, `text_mask`, `windowed_date` and `joint_mask` entry of the Y
 | `profiling/recommendations.py:163`, `:178`, `:192` | `jitter_days: 15` | accepted |
 | `CLI:src/decoy/templates/hipaa.yaml`, `pci.yaml`, `hipaa.decoy`, `pci.decoy`, `lang/_shapes.py` | `min_days: -30, max_days: 30` | accepted |
 | `docs/strategies.md`, `docs/qa/07-mask-dates-and-numbers.md`, `docs/proof-manifest.json` | integer bounds; `min_days: 30, max_days: -30` | accepted |
-| platform fixtures and presets | `jitter_days` 3, 7, 14, 30; integer `min_days` and `max_days` up to 365 | accepted |
 | `testflight/jobs/b_retail_m2m/manifest.yaml` | `joint_mask` on `city` and on `state`, same list | accepted |
 | `docs/strategies.md` `joint_mask` example | one entry, `columns: [zip, city, state]` | accepted; slice B extends the example to show `city` and `state` declared in the table |
 
-Documentation edits: `docs/strategies.md:399-403` states the bounds as exact integers within 36,523 days and `jitter_days` as "an integer from 1 to 36,523"; the `text_mask` section states the bound rule; the `windowed_date` section states the integer, size and own-anchor rules; the `joint_mask` section states Rule B; the Python API page states Rule C.
+Documentation edits: `docs/strategies.md:399-403` states the bounds as exact integers within 36,500 days and `jitter_days` as "an integer from 1 to 36,500"; the `text_mask` section states the bound rule; the `windowed_date` section states the integer, size and own-anchor rules; the `joint_mask` section states Rule B; the Python API page states Rule C.
 
 ## 9. Existing tests rewritten
 
@@ -290,17 +290,21 @@ The table is every existing test that the three slices change, among the test fi
 | Test | Count | Slice | Rewritten to |
 |---|---|---|---|
 | `tests/unit/transforms/test_date_shift_window.py`: the two `test_non_jitter_coercion_*` tests | 12 | A | each non-integer value is `*_invalid` |
-| same file: `::test_jitter_days_is_a_symmetric_window[0]`, `::test_native_admission_takes_a_valid_window` (both cases), `::test_valid_windows_compile[*-provider_config3]`, `::test_bad_window_is_a_fixed_problem_and_a_value_free_error[cfg12-max_days_out_of_range]` | 6 | A | `jitter_days: 0` and the string bound are refused (`jitter_days_invalid`, `max_days_invalid`); the accepted cases use bounds within 36,523 |
+| same file: `::test_jitter_days_is_a_symmetric_window[0]`, `::test_native_admission_takes_a_valid_window` (both cases), `::test_valid_windows_compile[*-provider_config3]`, `::test_bad_window_is_a_fixed_problem_and_a_value_free_error[cfg12-max_days_out_of_range]` | 6 | A | `jitter_days: 0` and the string bound are refused (`jitter_days_invalid`, `max_days_invalid`); the accepted cases use bounds within 36,500 |
 | `tests/unit/plan/checks/test_nested_children_checks.py` case `date_shift-cfg6` | 2 | A | the case uses an integer bound, so the missing `date_format` is what is refused |
 | `tests/parity/date_range/test_date_range_review1.py::test_4_*` | 4 | A | a window that holds 0, with the test asserting that the drawn shift of the edge date is 0 and then asserting the output |
-| `tests/parity/date_range/test_date_range_review1.py::test_3_*`; `tests/parity/date_range/test_date_range_formats.py::test_a_malformed_cell_is_quarantined_not_refused`, `::test_a_malformed_cell_stays_a_format_error_with_an_empty_compute_range` | 7 | A | the empty compute range is built with a window of 36,523 days and a date range narrower than the window |
-| `tests/physical/test_shadow_date_shift.py::test_eligible_config_accepted_on_native_route`, `tests/unit/execution/test_date_shift_oracle_identity.py::test_large_integer_and_wide_range` | 2 | A | the wide window is 36,523 days; the bounds past it move to the refused cases |
-| `tests/unit/generation/test_windowed_date_offsets.py::test_window_beyond_the_date_range_is_refused_at_parse`, `tests/unit/transforms/test_windowed_date.py::TestWindowedDateCompileVocab::test_mask_column_window_past_date_range_rejected_at_compile` | 6 | A | the refused bound is 36,524 and the expected position and text are those of `refuse_window_days` (the code stays `windowed_date_window_out_of_range`) |
-| `tests/unit/transforms/test_windowed_date.py::TestWindowedDateCodedFailures::test_an_offset_that_crosses_either_end_is_offset_out_of_range` | 2 | A | the crossing is built with a bound within 36,523 and an anchor nearer the end of the date range |
+| `tests/parity/date_range/test_date_range_review1.py::test_3_*`; `tests/parity/date_range/test_date_range_formats.py::test_a_malformed_cell_is_quarantined_not_refused`, `::test_a_malformed_cell_stays_a_format_error_with_an_empty_compute_range` | 7 | A | the empty compute range is built with a window of 36,500 days and a date range narrower than the window |
+| `tests/physical/test_shadow_date_shift.py::test_eligible_config_accepted_on_native_route`, `tests/unit/execution/test_date_shift_oracle_identity.py::test_large_integer_and_wide_range` | 2 | A | the wide window is 36,500 days; the bounds past it move to the refused cases |
+| `tests/unit/generation/test_windowed_date_offsets.py::test_window_beyond_the_date_range_is_refused_at_parse`, `tests/unit/transforms/test_windowed_date.py::TestWindowedDateCompileVocab::test_mask_column_window_past_date_range_rejected_at_compile` | 6 | A | the refused bound is 36,501 and the expected position and text are those of `refuse_window_days` (the code stays `windowed_date_window_out_of_range`) |
+| `tests/unit/transforms/test_windowed_date.py::TestWindowedDateCodedFailures::test_an_offset_that_crosses_either_end_is_offset_out_of_range` | 2 | A | the crossing is built with a bound within 36,500 and an anchor nearer the end of the date range |
 | `tests/native/test_obs2_decline_records.py::test_serialized_code_values_are_pinned` | 1 | A | gains `date_shift_window_zero` |
+| `tests/physical/test_shadow_date_shift.py::test_operator_matches_oracle_handler[0..0-*]` | 7 | A | the window is (0, 1); the refusal of (0, 0) has its own test |
+| `tests/physical/test_shadow_date_shift.py::test_operator_parse_strictness_matches_oracle`, `::test_operator_refuses_far_dates_like_the_oracle` | 2 | A | the window is (0, 1), with the same assertions |
+| `tests/physical/test_shadow_date_shift.py::test_kat_native_output` | 1 | A | the (0, 0) vector is refused on both routes; the formula tests assert its offsets |
 | `tests/unit/transforms/test_joint_mask.py::TestConfigValidation::test_string_columns_already_rejected` | 1 | B | expects `joint_mask_columns_invalid` |
+| `tests/unit/execution/test_nested_strategy_strict_json.py::TestNullFreeIntegerLeavesAreUnchanged::test_every_scalar_child_matches_its_flat_run` | 1 | B | `joint_mask` is outside the parity list; its flat and nested codes have their own test |
 
-Total 43 tests: 42 in slice A, 1 in slice B. Slice C changes no existing test: `tests/native/test_native_dispatch.py` (a table with `columns: []`), `tests/unit/plan/checks/test_relationship_keys.py` and the relationship suites pass with it. The known-answer vectors of `tests/vectors/date_shift_kat.json` pass as they are; slice A replaces the one vector written with a bound of 106,751 days (line 110) by one at 36,523 days, with its expected value computed by the kernel.
+Total 54 tests: 52 in slice A, 2 in slice B. Slice C changes no existing test: `tests/native/test_native_dispatch.py` (a table with `columns: []`), `tests/unit/plan/checks/test_relationship_keys.py` and the relationship suites pass with it. In `tests/vectors/date_shift_kat.json`, the one vector written with a bound of 106,751 days is replaced by one at 36,500 days, with its expected value computed by the documented offset formula; the other vectors keep their values.
 
 Sentries that move with the change: `tests/sentry/test_date_shift_window_reader.py` with its baseline and the config-refusal text baseline (slice A, one key removed from each), the legacy-call count (slice A, 485 to 484), `tests/sentry/test_secret_material_census.py` (line-keyed rows of `transforms/text_mask.py`, slice A, and `transforms/joint_mask.py`, slice B), and `docs/reasons.md` (six identities).
 
@@ -330,13 +334,13 @@ Sentries that move with the change: `tests/sentry/test_date_shift_window_reader.
 
 Baselines moved: the pending-identity list (six identities), the secret-material census (line-keyed rows), the two baseline removals and the lowered legacy-call bound of section 4.5, and the decline code list pinned by `tests/native/test_obs2_decline_records.py` (one member). No baseline gains a key other than the six identities; the module-size census gains no entry.
 
-Size: source +416 / -42 over 20 files; tests about 750 lines in five new files plus the rewrites of section 9.
+Size: source +418 / -44 over 22 files; tests are six new files of about 1,290 lines and changes to 18 existing files (+177 / -110), which are the rewrites of section 9, the tests added beside them, the vector file and the sentry baselines.
 
-Ordering with the text-option work (commits `4a50fc2a2`, `dea5def8b`, `475121b25`, `fdd8673d6`, `3e56d1fe5`, `fe5a9b1de`, `9fb158126`, which add `transforms/text_options/` and define `DATE_BOUND_KEYS` in `transforms/text_mask.py`): whichever lands second deletes `DATE_BOUND_KEYS`, points `transforms/text_options/_rule.py` at `WINDOW_BOUND_KEYS` of `transforms/date_shift.py`, and keeps `transforms/text_mask.py` out of the window reader census. That work and slice B each add one import and one call at the end of `plan/checks/_required_settings.py`; the second to land keeps both lines.
+Ordering with the text-option work: if it defines its own list of the `text_mask` bound keys, whichever lands second deletes that list, uses `WINDOW_BOUND_KEYS` of `transforms/date_shift.py` and keeps `transforms/text_mask.py` out of the window reader census. That work and slice B each add one import and one call at the end of `plan/checks/_required_settings.py`; the second to land keeps both lines.
 
 ## 11. Slices
 
-Each slice is one commit that applies to `origin/main` on its own and in any order with the others.
+Each slice is its own commits. The source and test changes of a slice do not depend on another slice. Slices B and C each add text to shared documents beside slice A's, so applying one of them alone needs those document conflicts resolved.
 
 | Slice | Content | Risk | Size | Stop |
 |---|---|---|---|---|
@@ -357,6 +361,6 @@ Per slice and on the three together: the full engine suite; the whole `tests/sen
 3. A listed `joint_mask` column with a strategy of its own is accepted.
 4. A constant non-zero `date_shift` window is accepted.
 5. An `int` subclass bound from the Python API is refused; a `list` or `dict` subclass container is accepted.
-6. One size limit, 36,523 days, for every day bound; it reuses the existing out-of-range codes.
+6. One size limit, 36,500 days, for every day bound; it reuses the existing out-of-range codes.
 7. A `windowed_date` anchor is compared as text, as the anchor-reference check reads it.
 8. The `windowed_date` rule lives in `transforms/date_shift.py`, so the window reader census gains no key.

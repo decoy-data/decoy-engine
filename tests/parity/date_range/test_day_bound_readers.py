@@ -34,9 +34,9 @@ _REFUSED: list[dict[str, Any]] = [
     {"min_days": 0, "max_days": 0},
     {"jitter_days": 0},
     {"jitter_days": -1},
-    {"min_days": -36_524},
-    {"max_days": 36_524},
-    {"jitter_days": 36_524},
+    {"min_days": -36_501},
+    {"max_days": 36_501},
+    {"jitter_days": 36_501},
 ]
 _DATES = [f"2024-03-{day:02d}" for day in range(1, 13)]
 _TEXT = "born 2024-03-05"
@@ -96,8 +96,8 @@ _TEXT_REFUSED: list[dict[str, Any]] = [
     {"max_days": "7"},
     {"max_days": 2.0},
     {"min_days": 0, "max_days": 0},
-    {"min_days": -36_524},
-    {"max_days": 36_524},
+    {"min_days": -36_501},
+    {"max_days": 36_501},
 ]
 
 
@@ -122,8 +122,8 @@ def test_integer_bounds_beside_other_keys_resolve_and_are_ordered() -> None:
     other = {"token": "[X]", "detectors": ["iso_date"], "jitter_days": 0}
     high_first = _text_cell({**other, "min_days": 30, "max_days": -30})
     low_first = _text_cell({**other, "min_days": -30, "max_days": 30})
-    assert high_first == low_first
-    assert "2024-03-05" not in high_first and "[X]" not in high_first
+    # The fixed vector of the ordered pair.
+    assert high_first == low_first == "[REDACTED]2024-02-29"
 
 
 _SHIFT_WINDOWS: list[dict[str, Any]] = [
@@ -132,9 +132,9 @@ _SHIFT_WINDOWS: list[dict[str, Any]] = [
     {"max_days": 0},
     {"min_days": -1},
     {"max_days": 1},
-    {"min_days": -36_523, "max_days": 36_523},
-    {"min_days": 36_523, "max_days": -36_523},
-    *[{"jitter_days": n} for n in (1, 2, 3, 7, 14, 15, 30, 90, 365, 36_523)],
+    {"min_days": -36_500, "max_days": 36_500},
+    {"min_days": 36_500, "max_days": -36_500},
+    *[{"jitter_days": n} for n in (1, 2, 3, 7, 14, 15, 30, 90, 365, 36_500)],
     *[{"min_days": -n, "max_days": n} for n in (1, 2, 7, 30, 365)],
     *[{"min_days": 0, "max_days": n} for n in (1, 2, 30, 365)],
     *[{"min_days": -n, "max_days": 0} for n in (1, 2, 30, 365)],
@@ -151,8 +151,8 @@ _WINDOWED_WINDOWS: list[tuple[int, int]] = [
     (0, 365),
     (-365, -1),
     (5, 5),
-    (-36_523, 0),
-    (0, 36_523),
+    (-36_500, 0),
+    (0, 36_500),
 ]
 
 

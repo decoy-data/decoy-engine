@@ -91,9 +91,9 @@ _DATE_SHIFT_REFUSED: list[tuple[dict[str, Any], str]] = [
     ({"min_days": 0, "max_days": 0}, "max_days"),
     ({"jitter_days": 0}, "jitter_days"),
     ({"jitter_days": -1}, "jitter_days"),
-    ({"min_days": -36_524}, "min_days"),
-    ({"max_days": 36_524}, "max_days"),
-    ({"jitter_days": 36_524}, "jitter_days"),
+    ({"min_days": -36_501}, "min_days"),
+    ({"max_days": 36_501}, "max_days"),
+    ({"jitter_days": 36_501}, "jitter_days"),
 ]
 
 
@@ -127,8 +127,8 @@ _TEXT_REFUSED: list[tuple[dict[str, Any], str]] = [
     ({"max_days": "7"}, "max_days"),
     ({"max_days": 2.0}, "max_days"),
     ({"min_days": 0, "max_days": 0}, "max_days"),
-    ({"min_days": -36_524}, "min_days"),
-    ({"max_days": 36_524}, "max_days"),
+    ({"min_days": -36_501}, "min_days"),
+    ({"max_days": 36_501}, "max_days"),
 ]
 
 
@@ -147,7 +147,7 @@ def test_text_mask_bounds_are_refused_on_each_entry(
 @pytest.mark.parametrize("entry", ["config_only", "compile"])
 @pytest.mark.parametrize(
     "bounds",
-    [{"min_days": -36_523, "max_days": 36_523}, {"max_days": 0}],
+    [{"min_days": -36_500, "max_days": 36_500}, {"max_days": 0}],
 )
 def test_text_mask_bounds_within_the_rule_compile(
     tmp_path: Path, entry: str, bounds: dict[str, Any]
@@ -169,9 +169,9 @@ def test_text_mask_jitter_days_is_not_an_option(tmp_path: Path, entry: str) -> N
 @pytest.mark.parametrize(
     "bounds",
     [
-        {"min_days": -36_523, "max_days": 36_523},
-        {"jitter_days": 36_523},
-        {"min_days": 36_523, "max_days": -36_523},
+        {"min_days": -36_500, "max_days": 36_500},
+        {"jitter_days": 36_500},
+        {"min_days": 36_500, "max_days": -36_500},
     ],
 )
 def test_the_widest_date_shift_window_compiles(
@@ -260,10 +260,10 @@ def test_an_own_anchor_written_as_a_number_is_read_as_text(bounds: dict[str, Any
 
 @pytest.mark.parametrize("key", ["min_days", "max_days"])
 @pytest.mark.parametrize("entry", _COMPILE_ENTRIES)
-def test_windowed_date_bound_past_36523_days_is_refused(
+def test_windowed_date_bound_past_36500_days_is_refused(
     tmp_path: Path, entry: str, key: str
 ) -> None:
-    over = {"min_days": -36_524, "max_days": 36_524}[key]
+    over = {"min_days": -36_501, "max_days": 36_501}[key]
     cfg, table = _job(
         tmp_path, "windowed_date", _windowed({"min_days": -1, "max_days": 1, key: over})
     )
@@ -282,13 +282,13 @@ def test_generate_side_windowed_date_has_the_same_size_limit(entry: str) -> None
         return {"tables": [{"name": "t", "rows": 3, "generate_columns": columns}]}
 
     with pytest.raises(PlanCompileError) as exc:
-        WindowedDateConfig.from_dict({"anchor": "a", "max_days": 36_524})
+        WindowedDateConfig.from_dict({"anchor": "a", "max_days": 36_501})
     assert exc.value.code == "windowed_date_window_out_of_range"
     if entry == "config_only":
         with pytest.raises(PlanCompileError) as found:
-            run_config_only_checks(job(36_524))
+            run_config_only_checks(job(36_501))
         assert found.value.code == "windowed_date_window_out_of_range"
-        run_config_only_checks(job(36_523))
+        run_config_only_checks(job(36_500))
 
 
 _MARKER = "MARKER-9137"

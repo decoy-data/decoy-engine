@@ -397,11 +397,11 @@ parse as a date records a `format_error` row error and is never written to the
 output as it came in. Needs a namespace.
 
 - `min_days` / `max_days`: the offset range (defaults -365 and 365). If
-  reversed, they are swapped. Each must be an integer from -36,523 to 36,523.
+  reversed, they are swapped. Each must be an integer from -36,500 to 36,500.
   A boolean, a float (`1.0` included), a string and a null are refused. The
   window `min_days: 0, max_days: 0` is refused; a window with one bound at 0, or
   with one day such as `min_days: 5, max_days: 5`, is accepted.
-- `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,523. It
+- `jitter_days`: `N` means the range `[-N, N]`. An integer from 1 to 36,500. It
   cannot be combined with `min_days` or `max_days`. A window that breaks a rule
   is refused at plan compile (`date_shift_window_invalid`).
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
@@ -809,10 +809,13 @@ clinical notes or support tickets.
   (`email`, `ssn`, `us_phone`, `us_zip`, `pan`, `iban`, `ipv4`, `icd10`, `npi`,
   `url`, `street_address`). Any other ID is refused at compile and in
   `decoy validate` with `mask.text_mask_detector_unknown`.
-- `min_days` / `max_days`: the offset range of a span masked with `date_shift`
-  (defaults -365 and 365), under the `date_shift` bound and window rules: integers
-  from -36,523 to 36,523, not both 0, in either order. A value outside them is
-  refused at plan compile (`date_shift_window_invalid`).
+- `min_days` / `max_days` (int, defaults -365 / 365): the offset range of a span
+  masked with `date_shift`, under the `date_shift` bound and window rules: integers
+  from -36,500 to 36,500, not both 0; the pair is read in order. A value outside
+  them is refused at plan compile (`date_shift_window_invalid`). A date span the
+  shift would carry past year 1 or year 9999 (for example `9999-12-31` with a
+  positive offset) is replaced by `token`, as an unparseable date span is. The run
+  does not stop, and the output holds no part of the source date.
 - `per_detector_strategy` (dict): per-detector strategy overrides. Keys are
   detector IDs; values are `fpe`, `faker`, `date_shift`, `redact`, or
   `passthrough`. Unspecified detectors fall back to the built-in
@@ -830,11 +833,6 @@ clinical notes or support tickets.
   not covered by any detector match. See the policy table below.
 - `token` (str, default `[REDACTED]`): replacement token for the `redact`
   unmatched policy and for per-span `redact` dispatch.
-- `min_days` / `max_days` (int, defaults -365 / 365): date-shift offset range
-  for spans dispatched to `date_shift`.
-  A date span the shift would carry past year 1 or year 9999 (for example `9999-12-31`
-  with a positive offset) is replaced by `token`, as an unparseable date span is. The run
-  does not stop, and the output holds no part of the source date.
 - `sub_floor_span` (str, `"redact"` or `"synthetic"`, no default): required
   whenever the configured detectors can produce an `fpe`-dispatched span
   below FF1's minimum admissible domain (a bare 5-digit ZIP match is the
@@ -1641,8 +1639,8 @@ Writes a date inside a window around an anchor date in another column of the
 same row, for example a discharge date a few days after an admission date.
 
 - `anchor` (required): the column that holds the anchor date.
-- `max_days` (required): the largest offset in days, an integer from -36,523 to
-  36,523.
+- `max_days` (required): the largest offset in days, an integer from -36,500 to
+  36,500.
 - `min_days`: the smallest offset in days, an integer in the same range. Default 0.
   It may be negative and must not exceed `max_days`.
 - A column whose `anchor`, read as text, is its own name refuses the window
