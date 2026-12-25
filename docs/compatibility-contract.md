@@ -2280,7 +2280,7 @@ column that is its own anchor refuses the window (0, 0). The codes are `plan/dat
 replaces the sentences of the 2026-11-19 `DATE-SHIFT-JITTER` paragraph on bound conversion and on the bound
 limit, and the 2026-11-20 sentence on the `windowed_date` bound limit. Re-check: every config that writes
 a day bound as anything but a plain integer, or past 36,500, or a window of (0, 0), and every `text_mask` pair written
-high first: the pair is read in order (change class C, section 4.7).
+high first: a reversed pair is swapped (change class C, section 4.7).
 
 **Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
 non-empty column names, each once, includes the column that declares the strategy and names only declared columns of

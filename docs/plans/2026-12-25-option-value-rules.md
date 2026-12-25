@@ -265,7 +265,7 @@ Each test is landed red first. The mutation is the smallest source edit that mus
 | C1 | each position of 1.3 given as a tuple, a dict (for a list), a list of pairs (for a mapping), an iterator and a string is refused with `config_container_invalid` at that position by the six raising entries of promise 3; `estimate_job` returns the estimate of promise 3; no entry raises an uncoded `TypeError` or `AttributeError` | remove one position from the check; remove one call site |
 | C2 | the same config in list form, with `list` and `dict` subclasses, after `model_validate(...).model_dump()`, and a table with `columns: []`, compiles and runs | refuse `None` for an optional container; use `type(x) is list` |
 | C3 | with the `config_bindings` call replaced by a no-op, `run_pipeline` (four modes), `run_mask_chunked` and `run_mask_pipeline_chunked` refuse a tuple `tables`, tuple `children` and tuple key `columns` with `config_container_invalid` | remove the call in `prepare_declared_execution_sources` |
-| A13 | every accepted full-date form with a two-digit year writes a non-zero shift within `MAX_ABS_SHIFT_DAYS` as a different text, for start dates from 1969 to 2068 and both signs | raise `MAX_ABS_SHIFT_DAYS` to 36,519 |
+| A13 | `MAX_ABS_SHIFT_DAYS` is below the shortest period of every accepted full-date form with a two-digit year, for start dates from 1969 to 2068 and both directions | raise `MAX_ABS_SHIFT_DAYS` to 36,519 |
 | E1 | harvest: every `date_shift`, `windowed_date`, `text_mask` and `joint_mask` entry in the shipped disguises, the recommendation defaults, the documented examples and `testflight/jobs` satisfies the rules | change a shipped value to a refused one |
 
 ## 8. Valid documented configs
