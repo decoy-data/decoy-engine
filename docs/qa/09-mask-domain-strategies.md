@@ -33,7 +33,9 @@ customer corpora), the coherent composites (`composite_name_email`,
   comparison and the leak checks disagree is refused with `runtime.own_value_comparison_unproven`.
   Whole-frame and pandas errors name the table and column. Native errors do not.
 - **Composites**: columns linked with `coherent_with` are replaced together, so the
-  email matches the name and the ZIP matches the city and state.
+  email matches the name and the ZIP matches the city and state. A picked member (names, `dob`,
+  `provider_name`, `practice_address`, every `composite_custom` slot, the address street) never
+  equals its own source value. Composite errors read `masking draw` on every route.
 - **Identifier providers**: outputs are valid for their format (check digits included).
 - **group_key**: every row sharing a `group_by` value gets the same key; different
   groups get different keys.
@@ -61,6 +63,7 @@ customer corpora), the coherent composites (`composite_name_email`,
 | DOM-13 | Mask with `synthetic_ssn`, `synthetic_npi`, `synthetic_ein` providers. | Every output passes the format's validator. None equals its source. |
 | DOM-14 | `group_key` with `group_by: household_id`; `grouped_series` with `cumcount`. | Same household, same key; different households, different keys. `cumcount` restarts at each group and follows `order_by`. |
 | DOM-15 | Mask a `faker` column with `random_choice` over three elements, on source values that include all three. Repeat with a `provider_config` of one element, then with two elements where the source holds one of them. | No output equals its source value. The one-element set is refused with `runtime.own_value_no_alternative` and the two-element set with `runtime.own_value_forced_swap`, both before any output. |
+| DOM-16 | Mask a `composite_name_email`, a `composite_provider` and a `composite_custom` group with a `faker` bundle of `address_state` and `person_first_name`, on source rows that repeat a tuple whose first pick is its own value. Repeat `composite_custom` with a slot of one value, then of two values that include the source. | No delivered `first_name`, `last_name`, `provider_name`, `practice_address` or slot equals its own source value, and the email matches the delivered names. The one-value slot is refused with `runtime.own_value_no_alternative` and the two-value slot with `runtime.own_value_forced_swap`, both before any output. |
 
 ## Open points
 

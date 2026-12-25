@@ -124,11 +124,16 @@ class CompositeHandler:
         # member cannot change the key of the rows after it. A kept role is read, never written.
         kept = kept_roles(col_seed.provider_config)
         order = _member_order(node, bundle_columns, kept)
-        if [c for c in order if c not in df.columns]:
+        # The generator reads a typed source for every output column, not only the group's roles:
+        # a lone fixed head or a custom slot outside its group still has its source in the frame.
+        # The frame keys on `order` alone, so grouped bytes do not depend on the extra sources.
+        source_columns = dict.fromkeys((*order, *generator.output_columns))
+        if [c for c in source_columns if c not in df.columns]:
             raise ExecutionError(code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING)
         if kept:
             _require_text_members(ctx, node, order, df)
-        members = [df[c] for c in order]
+        member_sources = {c: df[c] for c in source_columns}
+        members = [member_sources[c] for c in order]
         null_by_member = {c: m.isna().to_numpy() for c, m in zip(order, members, strict=True)}
         frames = frame_members(members)
 
@@ -145,7 +150,7 @@ class CompositeHandler:
             len(df),
             deterministic=True,
             frames=frames,
-            member_sources=dict(zip(order, members, strict=True)),
+            member_sources=member_sources,
         )
         # The column the provider is declared on must be written: an unwritten one keeps its raw
         # source value. A `coherent_with` member the bundle does not write is the declared key-only

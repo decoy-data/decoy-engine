@@ -156,6 +156,9 @@ _SCENARIOS: dict[str, Callable[[], Any]] = {
     "gen.pool_deterministic": lambda: provider_for("gen.pool_deterministic").draw(
         _JOB, _NS, b"cfg", pool_size=17
     ),
+    "gen.composite_member_draw": lambda: provider_for("gen.composite_member_draw").draw(
+        _JOB, _NS, b"cfg"
+    ),
     "gen.pool_nondeterministic": lambda: _np(
         provider_for("gen.pool_nondeterministic").generator(b"\x00\x00\x00\x00\x00\x01\x02\x03")
     ),
@@ -274,6 +277,7 @@ _GOLDEN_OUTPUT: dict[str, str] = {
     "gen.pool_build_faker_keyed": "0ddfdfa6d0115365a158d722dfce7d93151dfc98c8770df6338c83663877ca1e",
     "gen.pool_build_faker": "5647a06090b261df876dbeb77d0318bcf2638877dc76093c6806fd69c117873f",
     "gen.pool_deterministic": "19581e27de7ced00ff1ce50b2047e7a567c76b1cbaebabe5ef03f7c3017bb5b7",
+    "gen.composite_member_draw": "bba5d80bf450c450003214968c8a445e09526a7d560eba862a646cddd44f6cc5",
     "gen.pool_nondeterministic": "7f41927c15f30adce869369f6503fa9ba3a706d26fa51625361defa621e3576e",
     "gen.reference": "d83f784327bb29c66e29f89c9504e3fa9ba5dcb4069e159c9376326cc3930628",
     "gen.statistical_per_row": "1253e9373e781b7500266caa55150e08e210bc8cd8cc70d89985e3600155e860",
@@ -307,4 +311,5 @@ _GOLDEN_OUTPUT: dict[str, str] = {
 # Re-captured for GEN-NONFAKER-DRAWS S1: the four computed-draw providers join the registry.
 # Re-captured for EXPR-ENGINE P1: mask.formula joins the per-row keyed group (its provider overrides partitioned_draw).
 # Re-captured for GEN-NONFAKER-DRAWS S3: the gen.computed_draw provider joins the registry.
-_GOLDEN_REGISTRY = "0182e78b700d77e697685799dc2942ba46f110ed452578401919a3d9daa4f2b9"
+# Re-captured for NO-OWN-VALUE S3a: the gen.composite_member_draw provider joins the registry.
+_GOLDEN_REGISTRY = "51b62e39eeb3179eadd74aeda2e3a8051af83b6e9d1638fde513db953ba2cfd4"

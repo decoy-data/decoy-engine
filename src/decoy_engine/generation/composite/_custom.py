@@ -65,14 +65,17 @@ import pandas as pd
 from decoy_engine import reasons
 from decoy_engine.determinism import (
     COMPOSITE_SEED_WIDTHS,
-    derive,
     resolve_generation_seed,
     seed_bytes_to_int,
 )
 from decoy_engine.generation.composite._backend import COMPOSITE_BACKEND
 from decoy_engine.generation.composite._bundle_pool import BundlePool
 from decoy_engine.generation.composite._errors import CompositeError
-from decoy_engine.generation.composite._frames import row_frames
+from decoy_engine.generation.composite._frames import (
+    RowLatents,
+    member_inputs_complete,
+    member_slots,
+)
 from decoy_engine.providers_v2._adapter import ProviderSpec
 
 if TYPE_CHECKING:
@@ -234,23 +237,19 @@ class CompositeCustom:
         )
 
     def _generate_deterministic(
-        self, spec: ProviderSpec, frames: list[bytes | None]
+        self, spec: ProviderSpec, latents: RowLatents
     ) -> dict[str, pd.Series]:
-        assert spec.seed is not None  # noqa: S101 -- guarded by generate_bundle
+        """Every bundle slot s is a member: part s of the first latent, through `member_slots`."""
         pools = self._build_pools(spec)
         n_outputs = len(self.bundle)
 
+        slot_picks: list[np.ndarray] = []
+        for s in range(n_outputs):
+            slot_picks.append(member_slots(latents, s, pools[s], self._slot_columns[s]))
         per_slot_values: list[list[Any]] = [[] for _ in range(n_outputs)]
-        for frame in frames:
-            if frame is None:
-                for s in range(n_outputs):
-                    per_slot_values[s].append(pd.NA)
-                continue
-            latent = derive(spec.seed, self.coherent_namespace, frame)
+        for i, present in enumerate(latents.present):
             for s in range(n_outputs):
-                chunk = latent[s * 8 : (s + 1) * 8]
-                idx = int.from_bytes(chunk, "big") % len(pools[s])
-                per_slot_values[s].append(pools[s][idx])
+                per_slot_values[s].append(pools[s][slot_picks[s][i]] if present else pd.NA)
 
         return {self._slot_columns[s]: pd.Series(per_slot_values[s]) for s in range(n_outputs)}
 
@@ -262,14 +261,15 @@ class CompositeCustom:
         source: pd.Series | None = None,
         deterministic: bool = False,
         frames: Sequence[bytes | None] | None = None,
-        member_sources: Mapping[str, pd.Series]
-        | None = None,  # read by the address generators only
+        member_sources: Mapping[str, pd.Series] | None = None,
     ) -> dict[str, pd.Series]:
-        if deterministic and ((source is None) == (frames is None) or spec.seed is None):
+        if not member_inputs_complete(
+            frames, member_sources, count, self.output_columns, deterministic=deterministic
+        ) or (deterministic and ((source is None) == (frames is None) or spec.seed is None)):
             raise CompositeError(
                 code=reasons.plan.DETERMINISTIC_REQUIRES_SOURCE_AND_SEED,
                 message=(
-                    "Deterministic composite_custom requires exactly one of source or frames, and a seed."
+                    "Deterministic composite_custom requires exactly one of source or frames (with every member's typed source), and a seed."
                 ),
             )
         chosen = resolve_generation_seed(spec.seed)
@@ -282,7 +282,14 @@ class CompositeCustom:
                     code=reasons.plan.SOURCE_LENGTH_MISMATCH,
                     message=f"input length {len(given)} != count {count}.",
                 )
-            return self._generate_deterministic(spec, row_frames(source, frames))
+            latents = RowLatents.build(
+                spec,
+                self.coherent_namespace,
+                source=source,
+                frames=frames,
+                member_sources=member_sources,
+            )
+            return self._generate_deterministic(spec, latents)
         # Non-deterministic: draw coherent bundles from the pool.
         from decoy_engine.generation.pool._cardinality import CardinalityMode
         from decoy_engine.generation.pool._sampler import PoolSampler

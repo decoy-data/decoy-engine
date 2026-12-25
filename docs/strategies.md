@@ -137,8 +137,26 @@ refuses before any output in three cases:
   about which values are equal.
 
 On the whole-frame and pandas routes the error names the table and column. On the native route it
-reads `masking draw` and names neither. No error quotes a value. Composite groups (`coherent_with`)
-follow in a later change.
+reads `masking draw` and names neither. No error quotes a value.
+
+Composite groups (`coherent_with`) follow the same rule from NO-OWN-VALUE S3a (decided 2026-12-23).
+These members are picked from a pool and never delivered as the row's own source value:
+
+| Composite | Members the rule covers | Left as is |
+|---|---|---|
+| `composite_name_email` | `first_name`, `last_name` | `email` is built from the delivered names, the domain pick is unchanged |
+| `composite_person` | `first_name`, `last_name`, `dob` | `email` is built from the delivered names, the domain pick is unchanged |
+| `composite_provider` | `provider_name`, `practice_address` | `npi` |
+| `composite_custom` | every bundle slot (1 to 4) | none |
+| `composite_address` | `street_address` | the locality, which has its own exclusion (see Address groups) |
+
+A member whose source cell is null stays null. The second pick uses the group namespace plus
+`/computed:own-value`, and a member whose first pick was allowed keeps its output. A
+`composite_custom` slot with fewer than two distinct values, or two values that include the source,
+refuses with `own_value_no_alternative` or `own_value_forced_swap`. Composite errors read
+`masking draw` and name no table or column, on every route, the whole-frame route included. A lone
+`composite_address` or `composite_city_state_zip` column now also excludes the source values of the
+group roles it does not list, so its locality can move once.
 
 - `provider`: the provider name (required). Providers come from the engine's
   default registry.
@@ -1686,7 +1704,8 @@ quarantined when quarantine covers `format_error`.
   provider, `kind/<composite provider>/default/10000/<digest>`, which holds no table or column
   name; a `namespaces:` or relationship binding of the whole group outranks it, and a
   `namespace:` written on a member keeps the group apart. `deterministic: false` on a member is
-  refused with `faker_requires_value_key`.
+  refused with `faker_requires_value_key`. A picked member never delivers the row's own source
+  value, and composite errors read `masking draw` on every route (see the own-value rule above).
 
 ### Address groups
 

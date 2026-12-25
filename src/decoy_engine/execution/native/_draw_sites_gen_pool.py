@@ -250,6 +250,28 @@ COMPUTED_DRAW_SITES: tuple[DrawSite, ...] = (
             "order cannot change a column. Generate side of the computed Faker draws."
         ),
     ),
+    DrawSite(
+        draw_site_id="gen.composite_member_draw",
+        family="source_keyed_hmac",
+        call_site="generation/composite/_frames.py::RowLatents.build",
+        entropy_root="job_seed",
+        seed_derivation="derive(seed=spec.seed, namespace=namespace, source=frame)",
+        api_operation="determinism.derive per framed row; four big-endian u64 words select members",
+        call_shape="words = derive(...) as >u8[4]; member slot = word[part] % pool_size  # per row",
+        consumes_variable_draws=False,
+        identity="source_value",
+        null_draw_behavior="null frame rows draw nothing: words stay zero and the row is not present",
+        partitionable=True,
+        config_fingerprint_source="namespace_registry(namespace)+composite spec",
+        provider_version=_V6,
+        notes=(
+            "First pick of every keyed composite member (address, person, name_email, custom). "
+            "When masking, a member whose first pick equals the cell's own source value is "
+            "redrawn once under namespace + OWN_SUFFIX (RowLatents.latent); an allowed first "
+            "pick keeps its bytes."
+        ),
+        mirror_call_sites=("generation/composite/_frames.py::RowLatents.latent",),
+    ),
 )
 
 __all__ = ["COMPUTED_DRAW_SITES", "GEN_POOL_DRAW_SITES"]

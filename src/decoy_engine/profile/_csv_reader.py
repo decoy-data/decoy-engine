@@ -14,8 +14,11 @@ The scan agrees with pandas on line boundaries and quoting for every file it adm
 - `utf-8-sig` strips the BOM pandas strips, and the stdlib field-size cap is lifted (below).
 - A line is skipped only when it is empty or one whitespace-only field with no delimiter,
   which is what pandas' `skip_blank_lines` does.
-- A NUL byte and a lone CR are refused outright. The two parsers treat them differently, so
-  no sanitizing keeps them in agreement. Only LF and CRLF endings are reconcilable.
+- A NUL byte and a lone CR are refused outright, with a header or without. The two parsers
+  treat them differently, so no sanitizing keeps them in agreement. Only LF and CRLF endings
+  are reconcilable. One byte guard (`_csv_guard`) makes the decision. A headerless scan and the
+  pandas read of a headed file both read through it, so it sees the bytes they consume, read-ahead
+  included (see that module for the rule).
 - They can still disagree within a line, for example an unterminated quote (`1,2,"3`), which
   `csv` tolerates and pandas rejects. The pandas read and the `shape[1]` backstop catch that
   and refuse with the same coded error, so no frame or misaligned value escapes.
@@ -37,9 +40,9 @@ import io
 import os
 import stat
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
-from typing import TYPE_CHECKING, Any, TextIO, overload
+from typing import TYPE_CHECKING, Any, BinaryIO, TextIO, cast, overload
 
 import pandas as pd
 
@@ -56,10 +59,10 @@ from decoy_engine.profile._csv_columns import _projection, _shaped
 from decoy_engine.profile._csv_decode import (
     csv_compression,
     csv_is_compressed,
-    decompressed,
     is_decoder_failure,
     refusing,
 )
+from decoy_engine.profile._csv_guard import GuardedBytes, GuardedHandle
 from decoy_engine.validation_result import CODES
 
 if TYPE_CHECKING:
@@ -151,13 +154,13 @@ def resolve_column_names_file(path: str, *, delimiter: str, table: str) -> tuple
         raise _names_file_refusal(table, failure)
     records: list[list[str]] = []
     try:
-        text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", newline="")
-        reader = _record_reader(
-            text,
-            delimiter,
-            on_nul=lambda: _names_file_refusal(table, "NUL byte"),
-            on_lone_cr=lambda: _names_file_refusal(table, "lone carriage return"),
+        guard = GuardedBytes(
+            lambda: io.BytesIO(data),
+            lambda: _names_file_refusal(table, "NUL byte"),
+            lambda: _names_file_refusal(table, "lone carriage return"),
         )
+        text = io.TextIOWrapper(cast("BinaryIO", guard), encoding="utf-8-sig", newline="")
+        reader = _record_reader(text, delimiter)
         records = [record for record in reader if not _is_blank_record(record)]
     except UnicodeDecodeError:
         failure = "not UTF-8 text"
@@ -210,34 +213,35 @@ def _is_blank_record(record: Sequence[str]) -> bool:
     return len(record) <= 1 and (not record or not record[0].strip())
 
 
-def _record_reader(
-    text: TextIO,
-    delimiter: str,
-    *,
-    on_nul: Callable[[], PipelineValidationError],
-    on_lone_cr: Callable[[], PipelineValidationError],
-) -> _csv.Reader:
-    """The module's one `csv.reader`: it refuses a NUL byte and a lone CR through the caller's
-    own refusals, raised directly so nothing is chained."""
-
-    def _reject_unreconcilable(lines: Iterable[str]) -> Iterator[str]:
-        # With newline="" the wrapper splits on CR, LF and CRLF, so a lone-CR ending
-        # leaves a trailing "\r" and CRLF a trailing "\r\n". Strip one LF or CRLF; any
-        # "\r" left is a lone CR.
-        for line in lines:
-            if "\x00" in line:
-                raise on_nul()
-            body = line[:-2] if line.endswith("\r\n") else line.rstrip("\n")
-            if "\r" in body:
-                raise on_lone_cr()
-            yield line
-
-    return csv.reader(_reject_unreconcilable(text), delimiter=delimiter)
+def _record_reader(text: TextIO, delimiter: str) -> _csv.Reader:
+    """The module's one `csv.reader`. The NUL and lone-CR refusals live in the byte guard under
+    `text`, so every reader of this module shares that one decision."""
+    return csv.reader(text, delimiter=delimiter)
 
 
 def _positional_lexemes(columns: tuple[str, ...], names: list[str]) -> dict[str, dict[int, type]]:
     """Headerless files key converters by position, so map the declared names onto it."""
     return pandas_lexeme_kwargs([names.index(c) for c in columns if c in names])
+
+
+_BYTE_CODES = (CODES.SOURCE_FILE_NUL_BYTE, CODES.SOURCE_FILE_LONE_CR)
+_NUL_DETAIL = "contains a NUL byte, which is not valid in a text delimited file"
+_LONE_CR_DETAIL = "contains a lone carriage return (only LF and CRLF line endings are supported)"
+
+
+def _guarded(open_handle: OpenHandle, compression: str | None, table: str) -> GuardedHandle:
+    """The one byte guard of this module, with the one mapping of its two refusals to codes."""
+    return GuardedHandle(
+        open_handle,
+        compression,
+        lambda: source_refusal(CODES.SOURCE_FILE_NUL_BYTE, table, _NUL_DETAIL),
+        lambda: source_refusal(CODES.SOURCE_FILE_LONE_CR, table, _LONE_CR_DETAIL),
+    )
+
+
+def is_byte_refusal(exc: Exception) -> bool:
+    """True for the guard's two refusals, which must cross a strict policy unchanged."""
+    return isinstance(exc, PipelineValidationError) and exc.code in _BYTE_CODES
 
 
 def _scan_record_widths(
@@ -255,26 +259,8 @@ def _scan_record_widths(
     """
     expected = len(dialect.column_names or ())
     consumed = 0
-    with (
-        open_handle() as handle,
-        handle.open_binary() as raw,
-        decompressed(raw, compression) as plain,
-    ):
-        text = io.TextIOWrapper(plain, encoding="utf-8-sig", newline="")
-        reader = _record_reader(
-            text,
-            dialect.delimiter,
-            on_nul=lambda: source_refusal(
-                CODES.SOURCE_FILE_NUL_BYTE,
-                table,
-                "contains a NUL byte, which is not valid in a text delimited file",
-            ),
-            on_lone_cr=lambda: source_refusal(
-                CODES.SOURCE_FILE_LONE_CR,
-                table,
-                "contains a lone carriage return (only LF and CRLF line endings are supported)",
-            ),
-        )
+    with _guarded(open_handle, compression, table) as guarded:
+        reader = _record_reader(guarded.text("utf-8-sig"), dialect.delimiter)
         for record in reader:
             if _is_blank_record(record):
                 continue
@@ -386,6 +372,14 @@ def _read_chunks(
         raise _unreadable(table, len(names or ()))
 
 
+def _passes(refuse_decoder: bool) -> Callable[[Exception], bool]:
+    """What a strict policy lets through unchanged: the byte refusals, and decoder failures when
+    the caller turns those into its own coded refusal."""
+    if refuse_decoder:
+        return lambda exc: is_byte_refusal(exc) or is_decoder_failure(exc)
+    return is_byte_refusal
+
+
 def _read_csv_rows(
     open_handle: OpenHandle,
     dialect: CsvDialect,
@@ -424,7 +418,9 @@ def _read_rows(
 
     Converter keys are built here, once: by name with a header, by position headerless
     (pandas ignores a name key when `header=None`). A headerless read scans the whole file
-    (or `nrows` records) at the call; `nrows=0` skips the scan and the parse, before returning either result. The per-chunk width
+    (or `nrows` records) at the call; `nrows=0` skips the scan and the parse, before returning
+    either result. With a header, pandas reads the guarded stream, so `nrows=0` still refuses a
+    NUL in the header. The per-chunk width
     check is only a backstop for a parser disagreement; the scan is the guard.
     """
     names: list[str] | None = None
@@ -433,7 +429,11 @@ def _read_rows(
     use: dict[str, Any] = {}
     if columns is not None:
         use, kept = _projection(dialect, columns)
+    reading: OpenHandle = open_handle
     if dialect.has_header:
+        # pandas reads the guarded, already decompressed stream, so the check sees exactly the
+        # bytes it consumes (the header included, read-ahead included).
+        reading = partial(_guarded, open_handle, compression, table)  # type: ignore[assignment]
         read_opts = pandas_lexeme_kwargs(lexeme_columns)
     else:
         names = list(dialect.column_names or ())
@@ -447,23 +447,27 @@ def _read_rows(
             )
         _scan_record_widths(open_handle, dialect, table=table, nrows=nrows, compression=compression)
         read_opts = {"header": None, **_positional_lexemes(lexeme_columns, names)}
-    passes = is_decoder_failure if refuse_decoder else None
+    passes = (
+        _passes(refuse_decoder)
+        if dialect.has_header
+        else (is_decoder_failure if refuse_decoder else None)
+    )
     kwargs: dict[str, Any] = {"sep": dialect.delimiter, "dtype": dtype, **read_opts, **use}
-    if compression != "infer":
+    if dialect.has_header:
+        kwargs["compression"] = None  # the guarded stream is already decompressed
+    elif compression != "infer":
         kwargs["compression"] = compression
     if exact_text:
         kwargs = {**kwargs, "keep_default_na": False, "na_filter": False}
     if nrows is not None:
         kwargs["nrows"] = nrows
     if chunksize is None:
-        frame = _read_whole(open_handle, kwargs, names, table, kept, passes)
+        frame = _read_whole(reading, kwargs, names, table, kept, passes)
         return frame if columns is None else _shaped(frame, columns)
     if dialect.has_header:
         with open_handle() as handle:  # a missing or denied file fails at the call, as headerless
             handle.stat()
-    chunks = _read_chunks(
-        open_handle, {**kwargs, "chunksize": chunksize}, names, table, kept, passes
-    )
+    chunks = _read_chunks(reading, {**kwargs, "chunksize": chunksize}, names, table, kept, passes)
     return chunks if columns is None else _shaped(chunks, columns)
 
 
