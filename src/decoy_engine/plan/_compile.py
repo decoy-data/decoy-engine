@@ -638,7 +638,7 @@ _UNHASHED_BLOCKS = ("sources", "targets", "pre_scan", "name", "scan_baseline")
 
 def _hash_config(config: dict[str, Any]) -> str:
     """SHA-256 over a canonical JSON serialization of the masking-semantics
-    portion of the config (M1 from S1 end-of-sprint Dennis review).
+    portion of the config (S1 finding M1).
 
     The `sources`, `targets`, `pre_scan`, `name` and `scan_baseline` keys are explicitly excluded: `sources`,
     `targets` and `name` are data binding (where bytes come from, where they go, what the pipeline

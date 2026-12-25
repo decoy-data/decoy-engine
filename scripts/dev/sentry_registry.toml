@@ -1,7 +1,7 @@
 # Binds each sentry id to exactly one baseline file under tests/sentry/baselines/.
 # scripts/dev/ratchet_check.py compares every baseline with its merge-base copy and fails
 # when keys are added. An entry may list `approved_growth` rows (exact key plus a dated
-# decision, `decided YYYY-MM-DD <text>`; the old `owner YYYY-MM-DD <text>` form still parses); only a listed key may be added without failing.
+# decision, `decided YYYY-MM-DD <text>`); only a listed key may be added without failing.
 # A new sentry adds its row here in the slice that introduces it.
 # The F29 reason baseline is registered below and also frozen by
 # tests/sentry/test_reason_baseline_frozen.py.
@@ -13,7 +13,7 @@
 # `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
 # An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
 # same key twice fails. A row on the base with its decision text unchanged is not fresh; to
-# approve a later raise of the same key, replace the row's decision with the new owner decision
+# approve a later raise of the same key, replace the row's decision with the new dated decision
 # in the PR that changes the bound (decided 2026-12-20).
 
 [[sentry]]
@@ -24,78 +24,78 @@ baseline = "tests/sentry/baselines/f29-reason-baseline.json"
 id = "f29-producer-inventory"
 baseline = "tests/sentry/baselines/f29-producer-inventory.json"
 approved_growth = [
-  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED", decision = "owner 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
-  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED", decision = "owner 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
+  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED", decision = "decided 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
+  { key = "execution/_errors.py::fk_capacity_refusal::kw::reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED", decision = "decided 2026-12-14 MEMLIMIT-SIGNOFF-2 item 7: M1 moves the four capacity raises into one refusal factory" },
 ]
 
 [[sentry]]
 id = "f29-consumer-inventory"
 baseline = "tests/sentry/baselines/f29-consumer-inventory.json"
 approved_growth = [
-  { key = "generation/pool/_sampler.py::derive_pool_indices::exc.code", decision = "owner 2026-11-23 rename of an existing site (_derive_pool_indices promoted to a public pool export), no new consumer" },
+  { key = "generation/pool/_sampler.py::derive_pool_indices::exc.code", decision = "decided 2026-11-23 rename of an existing site (_derive_pool_indices promoted to a public pool export), no new consumer" },
 ]
 
 [[sentry]]
 id = "secret-material-census"
 baseline = "tests/sentry/baselines/secret-material-census.json"
 approved_growth = [
-  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
-  { key = "decoy_engine/execution/_strategies/_categorical.py::keyed_categorical_picks::key", decision = "owner 2026-12-17 MVK-S2-CENSUS: shared keyed pick holds the key" },
-  { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
-  { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
-  { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
-  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
-  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed._draw::mask_key", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the pooled reuse and set-mode index draw handed to keyed_slots; sample_keyed already wipes mask_key" },
-  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw._draw::seed", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the computed index draw handed to keyed_slots; computed_mask_draw already wipes seed" },
-  { key = "decoy_engine/execution/native/draw/_faker_array.py::sample_faker_array._draw::mask_key", decision = "owner 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the native kernel index draw handed to keyed_slots; sample_faker_array already wipes mask_key" },
-  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::mask_key", decision = "owner 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
-  { key = "decoy_engine/signed_evidence/_trust.py::TrustPolicy.lookup::key", decision = "owner 2026-12-16 MVK-S2-GROWTH: key-named attribute read in pre-existing main code (F33 signed-evidence verifier, not S2) that the census missed" },
-  { key = "decoy_engine/validation/post/_checks/_cardinality.py::mode_verdict::source_keys", decision = "owner 2026-12-16 MVK-S2-GROWTH: S2 cardinality check takes source keys" },
-  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
-  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::mask_key", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
-  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::key_bytes", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
-  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::mask_key", decision = "owner 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
-  { key = "decoy_engine/execution/out_of_core/remap/_mint.py::mint_remap_values::job_seed", decision = "owner 2026-11-24 standing: re-home after E3 move of mint_remap_values to out_of_core/remap/_mint.py; same site" },
-  { key = "decoy_engine/signed_evidence/_jws.py::SigningInputSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
-  { key = "decoy_engine/signed_evidence/_signer.py::LocalEs256Signer.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
-  { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "owner 2026-11-17 F33 census rows for sign_signing_input" },
-  { key = "decoy_engine/generation/kinds/_provider.py::_draw::build_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
-  { key = "decoy_engine/generation/kinds/_provider.py::_draw::selection_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
-  { key = "decoy_engine/generation/kinds/_provider.py::keyed_draw::value_seed", decision = "owner 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
-  { key = "decoy_engine/generation/pool/_sampler.py::derive_validated_indices::mask_key", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 shared batch-draw helper replaces WindowedDateProvider.row_seed_int" },
-  { key = "decoy_engine/transforms/windowed_date.py::_draw_offsets::seed", decision = "owner 2026-11-21 GEN-WINDOWED-BATCH S2 batched offset draw split from apply_windowed_date" },
-  { key = "decoy_engine/transforms/bucket_perturb.py::apply_bucket_perturb_dates::job_seed", decision = "owner 2026-11-22 standing go-with-recommended authority (orchestrator applied, pending owner confirmation): COLUMN-SHAPE-RULE E2 typed date path (plan 2026-11-21-column-shape-rule section 3.3); the seed is wiped on every exit" },
-  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::seed", decision = "owner 2026-11-23 go-with-recommended (plan 2026-11-22-gen-nonfaker-draws section 5.2): the computed uuid, integer and choice draw takes the mask key or job seed and wipes it on every exit; owner confirmed 2026-11-23" },
-  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::build_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
-  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::selection_seed", decision = "owner 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
-  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.partitioned_draw::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
-  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.rng::mask_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
-  { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "owner 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
-  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext::_key", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
-  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext.for_namespace::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
-  { key = "decoy_engine/determinism/_positional_prf.py::derive_positional_indices::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
-  { key = "decoy_engine/determinism/_positional_prf.py::positional_prf_key::root", decision = "owner 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
-  { key = "decoy_engine/execution/native/_index_ext.py::IndexDerivationKernel.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
-  { key = "decoy_engine/execution/native/_index_ext.py::PositionIndexKatVector::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
-  { key = "decoy_engine/execution/native/_index_ext.py::_CompiledIndexKernel.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
-  { key = "decoy_engine/execution/native/_index_ext.py::_ReferenceIndexDerivation.derive_position_index_batch::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
-  { key = "decoy_engine/generation/pool/_sampler.py::derive_positional_indices::root", decision = "owner 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order.<lambda>::key_bytes", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/execution/_strategies/_categorical.py::keyed_categorical_picks::key", decision = "decided 2026-12-17 MVK-S2-CENSUS: shared keyed pick holds the key" },
+  { key = "decoy_engine/_nested_json/_target.py::MatchPath.update::key", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/_nested_json/_target.py::_step::keys", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/execution/_strategies/nested/_apply.py::_writeback_would_corrupt::key", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read, new in S2" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::DistinctSources::key_bytes", decision = "decided 2026-12-16 MVK-S2-GROWTH: value-keyed mode holds key bytes" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed._draw::mask_key", decision = "decided 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the pooled reuse and set-mode index draw handed to keyed_slots; sample_keyed already wipes mask_key" },
+  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw._draw::seed", decision = "decided 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the computed index draw handed to keyed_slots; computed_mask_draw already wipes seed" },
+  { key = "decoy_engine/execution/native/draw/_faker_array.py::sample_faker_array._draw::mask_key", decision = "decided 2026-12-21 NO-OWN-VALUE-S2-CENSUS: the native kernel index draw handed to keyed_slots; sample_faker_array already wipes mask_key" },
+  { key = "decoy_engine/generation/pool/_modes/_value_keyed_modes.py::sample_keyed::mask_key", decision = "decided 2026-12-16 MVK-S2-GROWTH: value-keyed mode takes mask_key" },
+  { key = "decoy_engine/signed_evidence/_trust.py::TrustPolicy.lookup::key", decision = "decided 2026-12-16 MVK-S2-GROWTH: key-named attribute read in pre-existing main code (F33 signed-evidence verifier, not S2) that the census missed" },
+  { key = "decoy_engine/validation/post/_checks/_cardinality.py::mode_verdict::source_keys", decision = "decided 2026-12-16 MVK-S2-GROWTH: S2 cardinality check takes source keys" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::key_bytes", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::_insertion_order::mask_key", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::key_bytes", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/generation/pool/_modes/_one_to_one.py::place_one_to_one::mask_key", decision = "decided 2026-12-14 MASK-VALUE-KEYED S2b: census row for the keyed one-to-one placement function, which wipes the key and source bytes on every exit" },
+  { key = "decoy_engine/execution/out_of_core/remap/_mint.py::mint_remap_values::job_seed", decision = "decided 2026-11-24 standing: re-home after E3 move of mint_remap_values to out_of_core/remap/_mint.py; same site" },
+  { key = "decoy_engine/signed_evidence/_jws.py::SigningInputSigner.sign_signing_input::signing_input", decision = "decided 2026-11-17 F33 census rows for sign_signing_input" },
+  { key = "decoy_engine/signed_evidence/_signer.py::LocalEs256Signer.sign_signing_input::signing_input", decision = "decided 2026-11-17 F33 census rows for sign_signing_input" },
+  { key = "decoy_engine/signed_evidence/_signer.py::ResolvedSigner.sign_signing_input::signing_input", decision = "decided 2026-11-17 F33 census rows for sign_signing_input" },
+  { key = "decoy_engine/generation/kinds/_provider.py::_draw::build_seed", decision = "decided 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
+  { key = "decoy_engine/generation/kinds/_provider.py::_draw::selection_seed", decision = "decided 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
+  { key = "decoy_engine/generation/kinds/_provider.py::keyed_draw::value_seed", decision = "decided 2026-11-20 GEN-PROVIDERS E1 named provider seeds" },
+  { key = "decoy_engine/generation/pool/_sampler.py::derive_validated_indices::mask_key", decision = "decided 2026-11-21 GEN-WINDOWED-BATCH S2 shared batch-draw helper replaces WindowedDateProvider.row_seed_int" },
+  { key = "decoy_engine/transforms/windowed_date.py::_draw_offsets::seed", decision = "decided 2026-11-21 GEN-WINDOWED-BATCH S2 batched offset draw split from apply_windowed_date" },
+  { key = "decoy_engine/transforms/bucket_perturb.py::apply_bucket_perturb_dates::job_seed", decision = "decided 2026-11-22 standing go-with-recommended authority (orchestrator applied, pending owner confirmation): COLUMN-SHAPE-RULE E2 typed date path (plan 2026-11-21-column-shape-rule section 3.3); the seed is wiped on every exit" },
+  { key = "decoy_engine/execution/_strategies/_faker_positional.py::computed_mask_draw::seed", decision = "decided 2026-11-23 go-with-recommended (plan 2026-11-22-gen-nonfaker-draws section 5.2): the computed uuid, integer and choice draw takes the mask key or job seed and wipes it on every exit; owner confirmed 2026-11-23" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::build_seed", decision = "decided 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/generation/stream/_provider.py::_open_pool::selection_seed", decision = "decided 2026-12-01 GEN-STREAM-ALL S2b stream pool opener seeds, classed not-secret" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.partitioned_draw::mask_key", decision = "decided 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/execution/native/protocol/providers_mask.py::MaskFormulaProvider.rng::mask_key", decision = "decided 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/transforms/formula.py::FormulaStrategy.apply::draw_key", decision = "decided 2026-12-03 EXPR-ENGINE P1 keyed formula draws" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext::_key", decision = "decided 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::PositionalPrfContext.for_namespace::root", decision = "decided 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::derive_positional_indices::root", decision = "decided 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/determinism/_positional_prf.py::positional_prf_key::root", decision = "decided 2026-12-07 NTD-S2A-SECRET-CENSUS approve: add the 4 census rows (positional PRF reference)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::IndexDerivationKernel.derive_position_index_batch::root", decision = "decided 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::PositionIndexKatVector::root", decision = "decided 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::_CompiledIndexKernel.derive_position_index_batch::root", decision = "decided 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/execution/native/_index_ext.py::_ReferenceIndexDerivation.derive_position_index_batch::root", decision = "decided 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
+  { key = "decoy_engine/generation/pool/_sampler.py::derive_positional_indices::root", decision = "decided 2026-12-08 NTD-S2C-SECRET-CENSUS approve: add the 5 census rows (native positional index)" },
 ]
 
 [[sentry]]
 id = "module-size"
 baseline = "tests/sentry/baselines/module-size.json"
 approved_growth = [
-  { key = "src/decoy_engine/fileaccess/_scratch.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 609 for the safe-text wrappers" },
-  { key = "src/decoy_engine/fileaccess/_local.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 606 for the safe-text wrappers" },
-  { key = "src/decoy_engine/execution/native/_crypto_ext.py", decision = "owner 2026-12-08 F31-AE1C2-SIZE exact ceiling 604 for the safe-text wrappers" },
+  { key = "src/decoy_engine/fileaccess/_scratch.py", decision = "decided 2026-12-08 F31-AE1C2-SIZE exact ceiling 609 for the safe-text wrappers" },
+  { key = "src/decoy_engine/fileaccess/_local.py", decision = "decided 2026-12-08 F31-AE1C2-SIZE exact ceiling 606 for the safe-text wrappers" },
+  { key = "src/decoy_engine/execution/native/_crypto_ext.py", decision = "decided 2026-12-08 F31-AE1C2-SIZE exact ceiling 604 for the safe-text wrappers" },
 ]
 
 [[sentry]]
 id = "public-import-boundary"
 baseline = "tests/sentry/baselines/public-import-boundary.json"
 approved_growth = [
-  { key = "arrow_frames.py", decision = "owner 2026-11-24 arrow_frames.py public facade over internal.pandas_compat, same pattern as providers.py" },
+  { key = "arrow_frames.py", decision = "decided 2026-11-24 arrow_frames.py public facade over internal.pandas_compat, same pattern as providers.py" },
 ]
 
 [[sentry]]
@@ -110,8 +110,8 @@ baseline = "tests/sentry/baselines/file-access-entry-seams.json"
 id = "post-scan-route-exempt"
 baseline = "tests/sentry/baselines/post-scan-route-exempt.json"
 approved_growth = [
-  { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "owner 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
-  { key = "decoy_engine.execution.pipeline._plan_run.explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline plans the route and masks nothing" },
+  { key = "decoy_engine.execution._chunked_output_sink.stream_precheck", decision = "decided 2026-12-06 E8-PRECHECK-EXEMPT stream_precheck is a config-only admission check that masks nothing" },
+  { key = "decoy_engine.execution.pipeline._plan_run.explain_pipeline", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline plans the route and masks nothing" },
 ]
 
 [[sentry]]
@@ -142,12 +142,12 @@ baseline = "tests/sentry/baselines/physical-seam-connected.json"
 id = "wave-b-string-target-exempt"
 baseline = "tests/sentry/baselines/wave-b-string-target-exempt.json"
 approved_growth = [
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.fixture_mint", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.other_fixture", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.x.y:Klass.method", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
-  { key = "tests/unit/test_safe_text_mint.py::decoy_engine:f", decision = "owner 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.fixture_mint", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.other_fixture", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports:f", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.x.y:Klass.method", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine.never_imports", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
+  { key = "tests/unit/test_safe_text_mint.py::decoy_engine:f", decision = "decided 2026-12-05 F31-AE1A2-EXEMPT-2: made-up module path the safe-text mint test loads, not engine code" },
 ]
 
 [[sentry]]
@@ -170,11 +170,11 @@ baseline = "tests/sentry/baselines/private-file-sinks.json"
 id = "gcs-call-kwargs"
 baseline = "tests/sentry/baselines/gcs-call-kwargs.json"
 approved_growth = [
-  { key = "decoy_engine/fileaccess/_reclaim.py::_judge::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0", decision = "owner 2026-12-12 re-home: set.update moved from _pipeline_finalize to validation/post/_sample_filter.py; same site" },
+  { key = "decoy_engine/fileaccess/_reclaim.py::_judge::open::0", decision = "decided 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_reclaim.py::_open_scope::open::0", decision = "decided 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_reclaim.py::_push_dir::open::0", decision = "decided 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_fdtree.py::_open_leaf::open::0", decision = "decided 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/validation/post/_sample_filter.py::filter_samples::update::0", decision = "decided 2026-12-12 re-home: set.update moved from _pipeline_finalize to validation/post/_sample_filter.py; same site" },
 ]
 
 [[sentry]]
@@ -197,8 +197,8 @@ baseline = "tests/sentry/baselines/exception-context.json"
 id = "swallowed-broad-except"
 baseline = "tests/sentry/baselines/swallowed-broad-except.json"
 approved_growth = [
-  { key = "src/decoy_engine/safe_output/_render.py", decision = "owner 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
-  { key = "src/decoy_engine/_safe_text/_resource.py", decision = "owner 2026-11-24 standing: re-home after the resource classifier moved out of fileaccess/_errors.py; same two sites, max 2 (file key: moved_from needs a git rename)" },
+  { key = "src/decoy_engine/safe_output/_render.py", decision = "decided 2026-12-07 F31-AE1B3-RENDER-SWALLOW Approve: add safe_output/_render.py with max 2" },
+  { key = "src/decoy_engine/_safe_text/_resource.py", decision = "decided 2026-11-24 standing: re-home after the resource classifier moved out of fileaccess/_errors.py; same two sites, max 2 (file key: moved_from needs a git rename)" },
 ]
 
 [[sentry]]
@@ -213,24 +213,24 @@ baseline = "tests/sentry/baselines/package-fanout.json"
 id = "import-layers"
 baseline = "tests/sentry/baselines/import-layers.json"
 approved_growth = [
-  { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution._errors", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution.out_of_core._mask", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._checks_top_code -> decoy_engine.execution._strategies._top_code", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._seed_envelope -> decoy_engine.execution._technique_class", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._compile -> decoy_engine.fileaccess", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._generation -> decoy_engine.fileaccess", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan._serialize -> decoy_engine.fileaccess", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan.checks._lookup_tables -> decoy_engine.fileaccess", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.plan.validate._consolidator -> decoy_engine.fileaccess", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
-  { key = "policy-direction::decoy_engine.delivery.resume._records -> decoy_engine.publication", decision = "owner 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution._errors", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._checks_correctness -> decoy_engine.execution.out_of_core._mask", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._checks_top_code -> decoy_engine.execution._strategies._top_code", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._seed_envelope -> decoy_engine.execution._technique_class", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._compile -> decoy_engine.fileaccess", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._generation -> decoy_engine.fileaccess", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan._serialize -> decoy_engine.fileaccess", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan.checks._lookup_tables -> decoy_engine.fileaccess", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.plan.validate._consolidator -> decoy_engine.fileaccess", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
+  { key = "policy-direction::decoy_engine.delivery.resume._records -> decoy_engine.publication", decision = "decided 2026-11-21 approved in session: lock the current policy-to-I/O edges so the count cannot grow; records/2026-11-21-engine-clean-architecture-review.md" },
 ]
 
 [[sentry]]
 id = "pandas-imports"
 baseline = "tests/sentry/baselines/pandas-imports.json"
 approved_growth = [
-  { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
-  { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "owner 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/arrow_meta_prep.py::None::import pandas", decision = "decided 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
+  { key = "decoy_engine/internal/exact_values/_read.py::None::import pandas", decision = "decided 2026-11-25 standing tech-growth rule: EXACT-READ-E0 split of existing pandas-path code out of pandas_compat; retired by the 1.x pandas-removal rows" },
 ]
 
 [[sentry]]
@@ -289,8 +289,8 @@ baseline = "tests/sentry/baselines/win32-import-surface.json"
 id = "platform-census"
 baseline = "tests/sentry/baselines/platform-census.json"
 approved_growth = [
-  { key = "decoy_engine/fileaccess/_reclaim.py", decision = "owner 2026-11-20 F26 publication stage modules" },
-  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "owner 2026-11-25 remove_tree needs one more platform call" },
+  { key = "decoy_engine/fileaccess/_reclaim.py", decision = "decided 2026-11-20 F26 publication stage modules" },
+  { key = "decoy_engine/fileaccess/_fdtree.py", decision = "decided 2026-11-25 remove_tree needs one more platform call" },
 ]
 
 [[sentry]]
@@ -305,7 +305,7 @@ baseline = "tests/sentry/baselines/physical-seam-scoped.json"
 id = "ci-write-scopes"
 baseline = "tests/sentry/baselines/ci-write-scopes.json"
 approved_growth = [
-  { key = "gate-selfhosted.yml::gate-verdict", decision = "owner 2026-11-17 gate-verdict statuses write scope" },
+  { key = "gate-selfhosted.yml::gate-verdict", decision = "decided 2026-11-17 gate-verdict statuses write scope" },
 ]
 
 [[sentry]]
@@ -328,7 +328,7 @@ baseline = "tests/sentry/baselines/snapshot-parse-single-owner.json"
 id = "parquet-intermediate-writers"
 baseline = "tests/sentry/baselines/parquet-intermediate-writers.json"
 approved_growth = [
-  { key = "decoy_engine/vault/_format.py::_encode_rows", decision = "owner 2026-11-21 F09 E1 vault v3 segment encoder replaces VaultWriter.serialize" },
+  { key = "decoy_engine/vault/_format.py::_encode_rows", decision = "decided 2026-11-21 F09 E1 vault v3 segment encoder replaces VaultWriter.serialize" },
 ]
 
 [[sentry]]
@@ -355,24 +355,24 @@ baseline = "tests/sentry/baselines/deterministic-default-readers.json"
 id = "lossless-int-columns"
 baseline = "tests/sentry/baselines/lossless-int-columns.json"
 approved_growth = [
-  { key = "lossless_int_columns::execution/pipeline/_resident_fit.py::ctx_lossless", decision = "owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST: full-frame and sequential pricing read the set the conversion rereads, from one site" },
-  { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "owner 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
+  { key = "lossless_int_columns::execution/pipeline/_resident_fit.py::ctx_lossless", decision = "decided 2026-12-16 MEMLIMIT-M3-ALLOWLIST: full-frame and sequential pricing read the set the conversion rereads, from one site" },
+  { key = "adapter_fk_safe_columns::execution/chunked/_oracle_step.py::oracle_chunk_step", decision = "decided 2026-11-15 ratchet 1:1 re-home rule; count unchanged at 17, old key gone; plan section 5" },
 ]
 
 [[sentry]]
 id = "compile-once"
 baseline = "tests/sentry/baselines/compile-once.json"
 approved_growth = [
-  { key = "_guards.py::gated_strategy_candidates::build_work_list", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's work-list read moved into the shared gated_strategy_candidates helper; same site, count stays" },
-  { key = "_guards.py::gated_strategy_candidates::parents_of", decision = "owner 2026-11-24 standing re-home rule: the gated-hash guard's parents_of read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+  { key = "_guards.py::gated_strategy_candidates::build_work_list", decision = "decided 2026-11-24 standing re-home rule: the gated-hash guard's work-list read moved into the shared gated_strategy_candidates helper; same site, count stays" },
+  { key = "_guards.py::gated_strategy_candidates::parents_of", decision = "decided 2026-11-24 standing re-home rule: the gated-hash guard's parents_of read moved into the shared gated_strategy_candidates helper; same site, count stays" },
 ]
 
 [[sentry]]
 id = "column-shape-classifier"
 baseline = "tests/sentry/baselines/column-shape-classifier.json"
 approved_growth = [
-  { key = "observed_shape::profile/arrow/_walk_arrow.py", decision = "owner 2026-11-24 standing: re-home after the Arrow profiler move; same site" },
-  { key = "classify_column::profiling/scan_set.py", decision = "owner 2026-11-27 approved one new reviewed caller (plan names profiling/scan_set.py), question COLUMN-SHAPE-RULE--E5-ratchet" },
+  { key = "observed_shape::profile/arrow/_walk_arrow.py", decision = "decided 2026-11-24 standing: re-home after the Arrow profiler move; same site" },
+  { key = "classify_column::profiling/scan_set.py", decision = "decided 2026-11-27 approved one new reviewed caller (plan names profiling/scan_set.py), question COLUMN-SHAPE-RULE--E5-ratchet" },
 ]
 
 [[sentry]]
@@ -391,7 +391,7 @@ baseline = "tests/sentry/baselines/output-assembly-one-path.json"
 id = "output-assembly-exact-path"
 baseline = "tests/sentry/baselines/output-assembly-exact-path.json"
 approved_growth = [
-  { key = "execution/pipeline/_mixed_columns.py::assemble_mixed", decision = "owner 2026-12-04 PCR-S1-AT11-EXEMPT assemble_mixed joins already-masked native and python halves (decision af8b73b3c21c8b55)" },
+  { key = "execution/pipeline/_mixed_columns.py::assemble_mixed", decision = "decided 2026-12-04 PCR-S1-AT11-EXEMPT assemble_mixed joins already-masked native and python halves (decision af8b73b3c21c8b55)" },
 ]
 
 [[sentry]]
@@ -418,7 +418,7 @@ baseline = "tests/sentry/baselines/config-rejection-codes.json"
 id = "locator-grammar"
 baseline = "tests/sentry/baselines/locator-grammar.json"
 approved_growth = [
-  { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "owner 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
+  { key = "execution/native/protocol/text_splice_kat.py::<module>::marker-literal", decision = "decided 2026-12-08 QA-MASK-2 moved the known-answer probe cells out of _text_redact_kernel.py; same entry, net zero" },
 ]
 
 [[sentry]]
@@ -429,58 +429,58 @@ baseline = "tests/sentry/baselines/cell-text-names.json"
 id = "config-refusal-text"
 baseline = "tests/sentry/baselines/config-refusal-text.json"
 approved_growth = [
-  { key = "transforms/derived.py::DerivedConfig.from_dict::28f53c7834", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
-  { key = "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34", decision = "owner 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
-  { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "owner 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },
-  { key = "plan/_checks.py::_check_ner_available_for_strategy::33453d686b", decision = "owner 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
-  { key = "plan/_checks.py::check_non_poolable_provider_with_pool_backend::68e6b4a008", decision = "owner 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
-  { key = "plan/_checks.py::check_unknown_provider::1b8765ff88", decision = "owner 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
+  { key = "transforms/derived.py::DerivedConfig.from_dict::28f53c7834", decision = "decided 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
+  { key = "transforms/derived.py::DerivedConfig.from_dict::9a800f6e34", decision = "decided 2026-11-24 standing: re-home after value-free bound messages; same site, count stays 1" },
+  { key = "config/_pipeline.py::PipelineConfig._subset_stage_constraints::63b8b5c469", decision = "decided 2026-12-07 F31-AE1B3-REFUSAL-REKEY Approve: re-key the one site, count stays 1" },
+  { key = "plan/_checks.py::_check_ner_available_for_strategy::33453d686b", decision = "decided 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
+  { key = "plan/_checks.py::check_non_poolable_provider_with_pool_backend::68e6b4a008", decision = "decided 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
+  { key = "plan/_checks.py::check_unknown_provider::1b8765ff88", decision = "decided 2026-11-24 standing: re-home after routing through the strategy-site walker; same site, count stays 1" },
 ]
 
 [[sentry]]
 id = "engine-exception-text-copies"
 baseline = "tests/sentry/baselines/engine-exception-text-copies.json"
 approved_growth = [
-  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.context_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
-  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return", decision = "owner 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
+  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.context_mark)::return", decision = "decided 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
+  { key = "extra::_config_text/_read.py::_yaml_mark::getattr(exc.problem_mark)::return", decision = "decided 2026-11-27 approved two moved keys (1:1 re-home of the old yaml_error_text keys, count unchanged), question F31-AUDIT--AE5-keys" },
 ]
 
 [[sentry]]
 id = "source-read-boundary"
 baseline = "tests/sentry/baselines/source-read-boundary.json"
 approved_growth = [
-  { key = "internal/pandas_compat.py::_convert::to_pandas", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b moves the arrow_to_frame read into _convert (moved_from recorded)" },
+  { key = "internal/pandas_compat.py::_convert::to_pandas", decision = "decided 2026-12-02 DATE-SHIFT-TYPED S1b-2b moves the arrow_to_frame read into _convert (moved_from recorded)" },
 ]
 
 [[sentry]]
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "owner 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier owner 2026-12-05 144 to 142 for G7-2; orchestrator 2026-12-21 floor 140 to 139, GEO-KEEP G0 deletes the locality CSV reader and its one open call" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "decided 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier decided 2026-12-05 144 to 142 for G7-2; orchestrator 2026-12-21 floor 140 to 139, GEO-KEEP G0 deletes the locality CSV reader and its one open call" },
 ]
 
 [[sentry]]
 id = "root-surface"
 baseline = "tests/sentry/baselines/root-surface.json"
 approved_growth = [
-  { key = "widened_columns", decision = "owner 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
-  { key = "FileAccessDenied", decision = "owner 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
-  { key = "explain_pipeline", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline is the plan-only twin of run_pipeline, exported from the engine root" },
-  { key = "FileAccessUnavailable", decision = "owner 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
-  { key = "RunTuning", decision = "owner 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
-  { key = "CodedRefusal", decision = "owner 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
-  { key = "table_to_pandas_exact", decision = "owner 2026-12-22 EXACT-READ-SIGNOFF-R19 approved one new public name, table_to_pandas_exact, the experimental exact Arrow-to-pandas read" },
+  { key = "widened_columns", decision = "decided 2026-12-02 DATE-SHIFT-TYPED S1b-2b exports widened_columns, named in compatibility contract section 3.4" },
+  { key = "FileAccessDenied", decision = "decided 2026-12-01 24zj W0e export FileAccessDenied from the engine root; platform catches it in 28 files" },
+  { key = "explain_pipeline", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: explain_pipeline is the plan-only twin of run_pipeline, exported from the engine root" },
+  { key = "FileAccessUnavailable", decision = "decided 2026-12-01 24zj W0e export FileAccessUnavailable from the engine root; platform catches it in 28 files" },
+  { key = "RunTuning", decision = "decided 2026-12-13 PF-E2A-ROOT-RUNTUNING approve the RunTuning row; run_pipeline's tuning parameter puts it in the root type closure (experimental tier)" },
+  { key = "CodedRefusal", decision = "decided 2026-12-19 F31-ENG-CODEDREFUSAL-ROOT: approve adding CodedRefusal to the public top-level names" },
+  { key = "table_to_pandas_exact", decision = "decided 2026-12-22 EXACT-READ-SIGNOFF-R19 approved one new public name, table_to_pandas_exact, the experimental exact Arrow-to-pandas read" },
 ]
 
 [[sentry]]
 id = "root-closure-exclusions"
 baseline = "tests/sentry/baselines/root-closure-exclusions.json"
 approved_growth = [
-  { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "owner 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
-  { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
-  { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "owner 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
-  { key = "decoy_engine.execution._operator_registry.Observed", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
-  { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "owner 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
+  { key = "decoy_engine.execution.pipeline._route_summary.RouteDecline", decision = "decided 2026-12-01 ROUTE-LABEL-TRUTH 1b-ii-b adds RouteDecline, reachable from route_summary through RouteSummary.declines" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RoutePlan", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RoutePlan is returned by explain_pipeline" },
+  { key = "decoy_engine.execution.pipeline._route_plan.RouteTransition", decision = "decided 2026-12-15 ROUTE-OUTPUT-AGREE E3 approved the 4 rows: RouteTransition is reachable from explain_pipeline through RoutePlan" },
+  { key = "decoy_engine.execution._operator_registry.Observed", decision = "decided 2026-12-15 ROA-E2-ROOT-CLOSURE: Observed is reachable from run_mask_chunked through NativeRouteEvidence.ran_backend" },
+  { key = "decoy_engine.execution._operator_registry._NamesBackend", decision = "decided 2026-12-15 ROA-E2-ROOT-CLOSURE: _NamesBackend is reachable through Observed.from_step" },
 ]
 
 [[sentry]]
@@ -491,14 +491,14 @@ baseline = "tests/sentry/baselines/date-arithmetic-exempt.json"
 id = "type-roundtrip-drift"
 baseline = "tests/sentry/baselines/type-roundtrip-drift.json"
 approved_growth = [
-  { key = "text_mask|c_struct|null|full", decision = "owner 2026-11-25 standing tech-growth rule, retired by the planned TYPE-ROUNDTRIP-DRIFT item: EXACT-READ E0, a nullable struct with an integer field now reads exactly, so text_mask refuses it with fpe_unencryptable_domain, the same as the non-null cell" },
+  { key = "text_mask|c_struct|null|full", decision = "decided 2026-11-25 standing tech-growth rule, retired by the planned TYPE-ROUNDTRIP-DRIFT item: EXACT-READ E0, a nullable struct with an integer field now reads exactly, so text_mask refuses it with fpe_unencryptable_domain, the same as the non-null cell" },
 ]
 
 [[sentry]]
 id = "closed-sources"
 baseline = "tests/sentry/baselines/closed-sources.json"
 approved_growth = [
-  { key = "decoy_engine.reasons._registry:safe_reason_summary::541985a144dada35", decision = "owner 2026-11-24 standing: re-home after safe_reason_summary moved from safe_output._closed_text to reasons; same body hash (key has no site shape, so moved_from does not apply)" },
+  { key = "decoy_engine.reasons._registry:safe_reason_summary::541985a144dada35", decision = "decided 2026-11-24 standing: re-home after safe_reason_summary moved from safe_output._closed_text to reasons; same body hash (key has no site shape, so moved_from does not apply)" },
 ]
 
 [[sentry]]
@@ -519,6 +519,6 @@ baseline = "tests/sentry/baselines/old-org-refs.json"
 [retired]
 
 [retired_files]
-"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "owner 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
+"tests/sentry/dependencies/test_faker_output_lock_providers.py" = "decided 2026-12-01 per-provider digest tables replaced by the route cells in test_faker_output_lock_route.py (FAKER-MIGRATE S1b plan)"
 
 [checker_change]

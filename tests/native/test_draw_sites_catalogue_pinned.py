@@ -97,7 +97,8 @@ def test_lookup_by_id_returns_the_catalogued_entry() -> None:
 # mirrors and name the own-value redraw (metadata only).
 # Re-pinned for NO-OWN-VALUE S3a: gen.composite_member_draw appended at the end of the catalogue (the
 # keyed composite member draw, previously only covered by file); no existing entry digest moves.
-_CATALOGUE_DIGEST = "6de534d37a6230d55beb8cd1a7b0e3eb2f9f7d7cfce41ba48ded5dbcefb73c17"
+# Re-pinned: the gen.faker_pool_selection note was reworded. Metadata only.
+_CATALOGUE_DIGEST = "4caaecb20386108ea5e9c8538d8a8e2c1423b743b7f9575b65b9d528986cdeb3"
 
 _ORDERED_IDS = [
     "mask.shuffle",
@@ -191,7 +192,7 @@ _ENTRY_DIGESTS = [
     "5e6fa8311c566b1ffeb9e2d8496d76ee0bb91b37827e074b587384b90b9c3328",  # gen.derive_context
     "8a640f17863708245f054bbb8a33240c7fae09f18d7c375d47b3c69ef0cabe96",  # mask.formula
     "ab83162c11f2c4dbe9ca55d9c2e90f288f472fb41eb843b9284c4fa4ad71d609",  # gen.faker_pool_build
-    "ef6491df7db835d9ffa0f91b537ee0a60ed8c322ae9596ee88368668990a5e33",  # gen.faker_pool_selection
+    "625536d7bea56f55aaff26e67c3fc16f0b421b7c26870e4d8db26a6c38096c15",  # gen.faker_pool_selection
     "ab21a79e571d91f55562d01fb9786b22bb28da6f0d37a4ba561bf0a1f31608fe",  # mask.faker_nondeterministic
     "abea5ec5c7f29142ce8bf7c344245c68fa73d17eed4cc3633a9129b6a4a74c2c",  # mask.tokenize
     "448b2f19f340635c8e5ae9505271bcf521b1f1a1e08dd48c2392847d20b88cb5",  # gen.distribution

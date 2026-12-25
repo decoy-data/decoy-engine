@@ -3,7 +3,7 @@
 Status: plan
 Feature: F08 (free-text masking) + F34 (residual/canary detection), perf axis only.
 Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: tech-lead review -> independent review.
-Branch to continue: `claude/text-redact-detection-speedup` (engine, tip `0f14a21a`).
+Branch to continue: the `text-redact-detection-speedup` branch (engine, tip `0f14a21a`).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
 
@@ -197,7 +197,7 @@ notes, and the plan asks for a cold read against `_STREET_ADDRESS_RE`.
 
 Phase 0 = items §4.1-§4.4 (tail/variance evidence, rebase + conflict, rebuild
 companion, re-run the byte-parity gate) plus the §7 vocabulary agreement test, on
-`claude/text-redact-detection-speedup`. Engine-only, no cross-repo coupling. **The
+the `text-redact-detection-speedup` branch. Engine-only, no cross-repo coupling. **The
 worker's image MUST have a Rust toolchain (Rust 1.98.0, maturin)**; this is not a
 pure-Python slice.
 

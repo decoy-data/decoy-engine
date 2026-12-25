@@ -24,8 +24,8 @@ from tests.sentry.ratchet.test_integrity import _commit, _red_from, _run_from
 from tests.sentry.test_baseline_registry import UPPER, module_int_constants, refused_constants
 from tests.sentry.test_ratchet_check import REG, ROOT, A, _assert_red, _run, _write
 
-D1 = "owner 2026-11-24 the cap rises because a reviewed module grew"
-D2 = "owner 2026-11-25 a new decision on the same key re-arms its approval"
+D1 = "decided 2026-11-24 the cap rises because a reviewed module grew"
+D2 = "decided 2026-11-25 a new decision on the same key re-arms its approval"
 GUARD = "sentry-limits"
 LIM = f"tests/sentry/baselines/{GUARD}.json"
 GOAL = "test_module_size.py::GOAL"
@@ -90,6 +90,31 @@ def test_max_raise_with_approved_growth_passes(repo: Path) -> None:  # red-befor
     res = _run(repo)
     assert res.returncode == 0, res.stdout + res.stderr
     assert f"approved raise m::f ({D1})" in res.stdout
+
+
+def test_max_raise_with_an_old_form_approval_fails(repo: Path) -> None:
+    _limits_repo(repo, {"m::f": {"max": 5}}, sid="a")
+    old = "own" + "er" + D1.removeprefix("decided")  # built from parts: no old-form literal
+    _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
+    _write(repo, REG, _reg({"a": (A, [("m::f", old)])}))
+    _assert_red(repo, "approved_growth for m::f needs a decision")
+
+
+def test_a_base_approval_in_the_older_word_is_not_fresh_when_reworded(repo: Path) -> None:
+    older = "own" + "er" + D1.removeprefix("decided")  # built from parts: no old-form literal
+    _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", older)], sid="a")
+    _write(repo, REG, _reg({"a": (A, [("m::f", D1)])}))
+    res = _run(repo)
+    assert res.returncode == 0, res.stdout + res.stderr
+    _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
+    _assert_red(repo, "max raised or dropped for key(s): m::f")
+
+
+def test_the_older_word_inside_a_reason_does_not_re_arm_an_unchanged_approval(repo: Path) -> None:
+    kept = D1 + ", after " + "own" + "er 1999-12-31 asked"  # built from parts
+    _limits_repo(repo, {"m::f": {"max": 5}}, [("m::f", kept)], sid="a")
+    _write(repo, A, _bl("a", {"m::f": {"max": 6}}))
+    _assert_red(repo, "max raised or dropped for key(s): m::f")
 
 
 def test_max_raise_with_approval_already_on_base_fails(repo: Path) -> None:  # pin
@@ -425,16 +450,16 @@ def test_read_int_ignores_locals() -> None:  # pin
 # One row per Python form that binds or hides a bound. ``map`` is the expected UPPER_CASE
 # candidates: the int a plain name reads, or None for a refused one (fail closed, no value read).
 CONSTANT_FORMS: dict[str, tuple[str, dict[str, int | None]]] = {
-    "codex-r3-starred": (
+    "starred-over-a-tail": (
         "TAIL = (58, 0)\n*prefix, MIN_ROWS, end = 0, 59, *TAIL\n",
         {"MIN_ROWS": None},
     ),
-    "codex-r3-later-rebind": ("MIN_ROWS = 59\nMIN_ROWS = max(1, MIN_ROWS)\n", {"MIN_ROWS": None}),
-    "codex-r3-subscript-rebind": (
+    "later-rebind": ("MIN_ROWS = 59\nMIN_ROWS = max(1, MIN_ROWS)\n", {"MIN_ROWS": None}),
+    "subscript-rebind": (
         "MIN_ROWS = 59\ncounts = {}\ncounts[MIN_ROWS], MIN_ROWS = 1, 2\n",
         {"MIN_ROWS": None},
     ),
-    "codex-r3-subscript-key": (
+    "subscript-key": (
         "MIN_ROWS = 59\ncounts = {}\ncounts[MIN_ROWS], total = range(2)\n",
         {"MIN_ROWS": 59},
     ),

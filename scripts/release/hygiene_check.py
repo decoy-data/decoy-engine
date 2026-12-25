@@ -45,6 +45,10 @@ RULES = "ci/hygiene.toml"
 BASELINE = "tests/sentry/baselines/hygiene.json"
 BASELINE_ID = "hygiene"
 BASELINE_CREATED_IN = "RELEASE-HYGIENE-S1"
+OLD_FORM_HINT = (
+    "Write a dated decision as `(decided DATE)` in text and as `decided DATE <text>` "
+    "in a registry row."
+)
 BASELINE_REASON = "existing hit when the hygiene check started; a sweep removes it and nothing adds"
 PATH_MARKER = "path-deny"
 GITIGNORE_MARKER = "gitignore-row"
@@ -295,6 +299,8 @@ def ratchet_problems(
         elif have < allowed:
             fell = True
             out.append(f"{head}: count fell to {have}, baseline holds {allowed}")
+    if any(k.endswith("::owner-tag") and n > baseline.get(k, 0) for k, n in live.items()):
+        out.append(OLD_FORM_HINT)
     if fell:
         out.append(f"write the fall back with: {WRITE_COMMAND}")
     return out

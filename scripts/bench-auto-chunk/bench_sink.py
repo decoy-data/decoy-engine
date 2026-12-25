@@ -43,7 +43,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 WORKER = HERE / "bench_worker_sink.py"
-LOCK = "/home/cam/.cache/pytest-one.lock"
+LOCK = str(Path.home() / ".cache" / "pytest-one.lock")
 SEED = 20261002
 GIB = 1024**3
 MIB = 1024**2

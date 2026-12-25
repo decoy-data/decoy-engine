@@ -13,7 +13,7 @@
 **Initial artifact snapshot:** `1a7eee31172f5339ed3925a6cc5e42d689771c18`
 (`bench/oom-route-e2e-probe`; the worktree changed during the review)
 **Working-tree boundary:** user-owned changes to `pyproject.toml` and `uv.lock`, plus
-untracked `.claude/worktrees/` and review documents, were observed and not edited.
+untracked `<tool-worktrees>/` and review documents, were observed and not edited.
 
 ## Problem Statement
 
@@ -46,10 +46,10 @@ ready until F1-F4 are closed.
 
 - `pyproject.toml:226-227` restricts the wheel to `src/decoy_engine`, but defines
   no sdist include/exclude policy.
-- `.gitignore:1-30` does not exclude `.claude/worktrees/` or `.hypothesis/`.
+- `.gitignore:1-30` does not exclude `<tool-worktrees>/` or `.hypothesis/`.
 - A successful `uv build` at the initial snapshot produced a 1.1 MB wheel and a
   **49 MB sdist**. The sdist contained 1,279 paths under
-  `.claude/worktrees/agent-a376dbe54727f4579/`, 1,152 paths matching
+  `<tool-worktrees>/agent-a376dbe54727f4579/`, 1,152 paths matching
   `.hypothesis/` (root plus nested worktree), and two untracked review paths. It
   therefore included a second repository snapshot, hooks/settings, CI files,
   caches, and local review state.
@@ -65,7 +65,7 @@ ls -lh /tmp/decoy-engine-review-dist/*
 tar -tzf /tmp/decoy-engine-review-dist/decoy_engine-0.3.0.tar.gz \
   | awk -F/ 'NR>1 {c[$2]++} END {for (k in c) print c[k], k}' | sort -nr
 tar -tzf /tmp/decoy-engine-review-dist/decoy_engine-0.3.0.tar.gz \
-  | rg -c '/\.claude/worktrees/'
+  | rg -c '/<tool-worktrees>/'
 tar -tzf /tmp/decoy-engine-review-dist/decoy_engine-0.3.0.tar.gz \
   | rg -c '/\.hypothesis/'
 ```
@@ -76,7 +76,7 @@ exists, the failure is invisible to the current CI suite.
 
 **Remediation:** Define an explicit Hatch sdist allowlist (package source, required
 build metadata, license/readme, and intentionally shipped docs only), exclude all
-agent/cache/build directories, and ignore `.claude/worktrees/` and `.hypothesis/`.
+agent/cache/build directories, and ignore `<tool-worktrees>/` and `.hypothesis/`.
 Build releases only from a clean CI checkout.
 
 **Verification gate:** On every PR, build wheel and sdist, run `twine check`, install

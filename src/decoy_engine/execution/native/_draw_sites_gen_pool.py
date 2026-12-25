@@ -74,7 +74,7 @@ GEN_POOL_DRAW_SITES: tuple[DrawSite, ...] = (
         config_fingerprint_source="strategy_config_fingerprint(column_config)",
         provider_version=f"{_V6} (GenDeriveContext.family_bytes); numpy NEP-19 PCG64",
         notes=(
-            "REUSE only (Codex round-1 finding R2): generation is full-frame, not "
+            "REUSE only: generation is full-frame, not "
             "chunked, so there is no per-row source value to key a deterministic "
             "derive_index draw on the way mask.faker/gen.pool_deterministic do. "
             "Mechanically identical to gen.pool_nondeterministic (same PoolSampler "

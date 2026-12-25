@@ -1,4 +1,4 @@
-# A-4 engine file-access: integration of `claude/jolly-carson-3k5stf` with the STORM close-out and main (2026-10-31)
+# A-4 engine file-access: integration of the `jolly-carson-3k5stf` branch with the STORM close-out and main (2026-10-31)
 
 Status: handoff evidence. Integration only (merge, resolve, re-record, re-prove); nothing new was
 built and nothing here is a gate receipt. No PR was opened, nothing was merged into main, no branch
@@ -11,14 +11,14 @@ the base chosen by `docs/records/2026-10-30-file-access-branch-inventory.md` (br
 
 ## Head and history
 
-Branch `claude/jolly-carson-3k5stf`. Start `aa424af4`. Every run below is on `59abbb16`; the commits on top of it change only `docs/records/` (this file). Merges only; the pushed
+Branch `jolly-carson-3k5stf`. Start `aa424af4`. Every run below is on `59abbb16`; the commits on top of it change only `docs/records/` (this file). Merges only; the pushed
 branch was never rebased.
 
 | Commit | What |
 |---|---|
-| `58a2a16f` | Merge `origin/claude/eager-clarke-14deh1` (`ab29ef0c`, STORM close-out carrying F29 #336, the `storm` to `profiling` rename and the unified `decoy_engine.reasons` registry). 30 conflicts. |
+| `58a2a16f` | Merge the remote work branch `eager-clarke-14deh1` (`ab29ef0c`, STORM close-out carrying F29 #336, the `storm` to `profiling` rename and the unified `decoy_engine.reasons` registry). 30 conflicts. |
 | `1a5973dd` | Merge `origin/main` (`a6e5c252`: #347 worker bootstrap, #348 H-1 Wave A). 1 conflict. |
-| `1ec21ce5` | Cherry-pick of `9d478486` from `claude/sharp-goodall-ikag71` (two comment lines; re-applied by hand). |
+| `1ec21ce5` | Cherry-pick of `9d478486` from the `sharp-goodall-ikag71` branch (two comment lines; re-applied by hand). |
 | `761eaedd` | E1-4 registry entry, golden provenance, error-text re-record, pyarrow 24 canary, sink cleanup evidence, F29 contract tests re-pointed at the adapter. |
 | `59abbb16` | Field keys follow the close-out, second registry entry, census history. |
 
@@ -203,7 +203,7 @@ E1-4 registry count: 191.
 
 ## The STORM squash later
 
-The close-out merges onto main clean (`git merge-tree --write-tree origin/main origin/claude/eager-clarke-14deh1`:
+The close-out merges onto main clean (`git merge-tree --write-tree origin/main <eager-clarke-14deh1 ref>`:
 no conflicts). Simulating its squash (`git commit-tree <that tree> -p origin/main`) and merging
 that synthetic commit into this head: a plain merge reports content conflicts in 7 files
 (`CHANGELOG.md`, `execution/_chunked_output_sink.py`, `_job_estimate.py`,

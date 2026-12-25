@@ -19,7 +19,7 @@ PINS: dict[str, str] = {
     "_layout.py": "090676684a73bc90bb73240b1a3909434cd15ed8348c15bc365b7d764d94e96c",
     "_moves.py": "21e40693a5d4b3277cef40b173a2a6323d039de3e5aed509a97461408994455f",
     "_ratchet_cases.py": "f787fd188a7767a066ae44539128ebda4457d01d00278e42ddbed8aac26c3d08",
-    "_no_infer_scan.py": "ac007953cc6b7e8516aa59be18abe9636dfdced899121f28de440f51b8da4290",
+    "_no_infer_scan.py": "2f13e1f0041a51f9c72efbdc099fd998b88832efdbeebbdb2e9b2f04c40aa16f",
 }
 
 

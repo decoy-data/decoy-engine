@@ -138,7 +138,7 @@ Two lists: prerequisites (correctness and security, fix regardless of Rust work)
 
 - Sizes: where the earlier independent audit estimated larger than this record's first draft (P3, R4, R5, R6, R8, R11), the independent audit's estimate is used; no evidence here supports smaller.
 
-- Several gaps (P5, P7, R6 to R11) rest on the independent audit's code citations. Two were re-verified against the pinned trees (`_phase1_eligibility.py:67-74` at `0701a954`, CLI `run.py:1191-1224` at `b8274b01`); the rest were not, and the independent audit's own platform tree is unverified (`codex-independent-audit.md` preamble).
+- Several gaps (P5, P7, R6 to R11) rest on the independent audit's code citations. Two were re-verified against the pinned trees (`_phase1_eligibility.py:67-74` at `0701a954`, CLI `run.py:1191-1224` at `b8274b01`); the rest were not, and the independent audit's own platform tree is unverified (`independent-code-audit.md` preamble).
 
 - Capacity above ~1M rows is not proven here; large-tier cells are route-equivalent. The only 100M evidence is the #129 benchmark, which predates 21 files of dispatcher changes (+2,326/-152).
 - The adaptive-scheduler entry point is open (needs an integration host).

@@ -294,7 +294,7 @@ class TestV2CustomProviderRegistration:
     def test_v1_registration_does_not_appear_in_v2(self) -> None:
         """Inverse isolation: V1 `register_faker_provider` adds to V1's table
         only; the provider name does NOT appear in V2's custom-provider table.
-        Dennis Session 22 L2."""
+        Finding L2."""
         from decoy_engine.internal.faker_setup import (
             register_faker_provider,
             unregister_faker_provider,

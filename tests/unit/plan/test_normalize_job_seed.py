@@ -11,11 +11,16 @@ non-numeric explicit values are now hard rejections.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+from scripts.release import hygiene_check
 
 from decoy_engine.plan._errors import PlanCompileError
 from decoy_engine.plan._seed import _normalize_job_seed
 from tests._refusal_text import assert_summary_text
+
+_REPO = Path(__file__).resolve().parents[3]
 
 
 class TestDefaults:
@@ -113,7 +118,9 @@ class TestBoolFloatRejection:
         with pytest.raises(PlanCompileError) as exc:
             _normalize_job_seed({"global_settings": {"seed": "not-a-number"}})
         msg = exc.value.message
-        assert "Dennis" not in msg
+        # The public docs rule holds the reviewer names and other process markers.
+        markers = hygiene_check.load_rules(_REPO).markers
+        assert not [m.id for m in markers if m.pattern.search(msg)]
         assert "QA triage" not in msg
         assert "session" not in msg
         assert "F7" not in msg

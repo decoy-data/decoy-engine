@@ -109,6 +109,14 @@ def test_m6_a_baseline_count_with_no_matching_line_is_red() -> None:
     assert hc.WRITE_COMMAND in raised[-1]
 
 
+def test_a_new_owner_tag_prints_the_form_to_write() -> None:
+    hit = [hc.Finding("a.md", 1, "owner-tag", "C")]
+    assert hc.OLD_FORM_HINT in hc.ratchet_problems(hit, {}, CLASSES)
+    assert hc.OLD_FORM_HINT not in hc.ratchet_problems(hit, {"a.md::owner-tag": 1}, CLASSES)
+    other = [hc.Finding("a.md", 1, "agent-name", "B")]
+    assert hc.OLD_FORM_HINT not in hc.ratchet_problems(other, {}, CLASSES)
+
+
 def test_a_count_that_rose_and_a_new_file_are_red() -> None:
     live = [_finding("a.md", "agent-name", 4), _finding("b.md", "verdict", 9)]
     out = hc.ratchet_problems(live, {"a.md::agent-name": 0, "c.md::verdict": 1}, CLASSES)

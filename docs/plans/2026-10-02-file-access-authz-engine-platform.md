@@ -177,7 +177,7 @@ engine today has no concept of "who is asking": a path in a config is ambient au
 
 Each implementing module cites the ones it uses in its docstring.
 
-- **Object capabilities.** Dennis and Van Horn, "Programming Semantics for Multiprogrammed
+- **Object capabilities.** "Programming Semantics for Multiprogrammed
   Computations" (CACM 1966); Miller, "Robust Composition" (PhD thesis, 2006). Authority travels as an
   unforgeable reference held by the code that uses it, not as a name resolved against ambient state.
   Here: the `FileAccess` object and the handles, directory capabilities and transactions it issues

@@ -339,7 +339,7 @@ def test_baseline_label_runs_without_with_base(tmp_path: Path) -> None:
 
 @needs_tools
 def test_decision_lines_shown_on_a_passing_gate(tmp_path: Path) -> None:
-    decision = "owner 2026-11-24 fixture decision shown on the gate"
+    decision = "decided 2026-11-24 fixture decision shown on the gate"
     h, clone = _gate_clone(tmp_path, base_has_checker=True, decision_row=f'"x" = "{decision}"\n')
     rc, out, _logs = _gate(h, clone, tmp_path)
     assert rc == 0, out

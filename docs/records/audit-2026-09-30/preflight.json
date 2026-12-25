@@ -1,7 +1,7 @@
 {
   "generated_at": "2026-09-30T09:08:19.253754+00:00",
   "plan": "docs/plans/2026-09-30-rust-coverage-evidence-audit.md",
-  "python_executable": "/home/cam/vscode/decoy-engine/.venv/bin/python3",
+  "python_executable": "<repos>/decoy-engine/.venv/bin/python3",
   "docker": {
     "docker_ps_ok": true,
     "docker_ps_error": null,
@@ -51,7 +51,7 @@
     "test_path": "/sys/fs/cgroup/system.slice/system-code\\x2dserver.slice/code-server@cam.service/audit-preflight-probe-1773300"
   },
   "native_companion": {
-    "engine_src_used": "/home/cam/vscode/decoy-engine/.claude/worktrees/docs-reality/src",
+    "engine_src_used": "<engine-worktree>/src",
     "note": "this worktree's src/ was prepended to sys.path so the probe reflects this worktree's HEAD, not the shared .venv's editable install (which points at the main checkout, currently behind the pinned commit -- see pinned_commits.engine below)",
     "present": false,
     "ok": false,
@@ -65,20 +65,20 @@
   },
   "pinned_commits": {
     "engine": {
-      "repo": "/home/cam/vscode/decoy-engine/.claude/worktrees/docs-reality",
+      "repo": "<engine-worktree>",
       "worktree_head": "a13c4fcb8243c96b81d219b739ef81223c7d6a56",
       "branch": "docs/reality-2026-09-30",
       "plan_pinned_baseline": "8dc559e5",
       "baseline_is_ancestor_of_head": true
     },
     "platform": {
-      "repo": "/home/cam/vscode/decoy-platform",
+      "repo": "<repos>/decoy-platform",
       "origin_main": "0701a95422e405cff76eb38c12cfb4f372b151d4",
       "error": null,
       "note": "read from the local origin/main ref as of this preflight run; this script does not run `git fetch` itself (no network side effect), so re-run after fetching if the remote has moved"
     },
     "cli": {
-      "repo": "/home/cam/vscode/decoy",
+      "repo": "<repos>/decoy",
       "origin_main": "b8274b0194748d5a60262b78b5969a8c85aeeac7",
       "error": null
     }

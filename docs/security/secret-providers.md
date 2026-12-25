@@ -202,7 +202,7 @@ resolved tree, so the lock delta is the single `hvac` entry) is the sole optiona
 dependency, exact-pinned in `pyproject.toml` (`hashicorp-vault` extra) and hash-locked in
 `uv.lock`. It is imported lazily and is never a base dependency; `[vault]` remains the unrelated
 token-vault alias. CI installs and tests both the base (no `hvac`) and the extra environments.
-The `pip-audit --strict` job covers it. Any change from this pin returns to owner review.
+The `pip-audit --strict` job covers it. Changes to this pin require PO review.
 Review artifacts to attach to the PR: PyPI provenance/attestation check, release/maintenance
 history, and the vulnerability scan at the reviewed SHA.
 

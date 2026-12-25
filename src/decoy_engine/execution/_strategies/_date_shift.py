@@ -30,7 +30,7 @@ Harbor date-shift guidance: shift consistently per patient, not per
 event). `group_by` is None by default, and the digest input is then
 byte-identical to the pre-HC-3(a) behavior (the date value itself).
 
-Anchor source (Codex R1 P1 #1): the anchor value is read from a PRE-MASK
+Anchor source: the anchor value is read from a PRE-MASK
 snapshot threaded through `ctx.group_anchor_snapshots[(table, group_by)]`,
 NOT from the live frame. Reading `df[group_by]` directly was wrong: if the
 group column masks before this node (node order is lexicographic) or is
@@ -328,7 +328,7 @@ def _anchor_sources(
                 # SAME anchor value hashes differently across a chunk
                 # boundary -- null-free numpy chunk vs nullable full frame
                 # (`numpy.bool_(True)` -> b"True" vs `True` -> b"\x01") --
-                # breaking the deterministic parity guarantee (Codex R3 P1).
+                # breaking the deterministic parity guarantee.
                 # Python scalars have no `.item()` and pass
                 # through unchanged.
                 anchor = group_value.item() if hasattr(group_value, "item") else group_value

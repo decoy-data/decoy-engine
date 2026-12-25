@@ -215,7 +215,7 @@ Failure sets, branch against main (`c96e2855` in a detached worktree, same venv)
 
 ## Stop condition
 
-Closed by owner decision (PR #506 comment, 2026-11-12): one exact-path `EXCEPTIONS` entry for
+Closed by decision (PR #506 comment, 2026-11-12): one exact-path `EXCEPTIONS` entry for
 `tests/fixtures/f29/reason-registry-release.json`, beside the `reason-manifest-v1.json` entry that
 already carries the same two tombstone codes. `test_no_residual_storm_surface_in_tracked_files`
 now passes. If the v1 manifest file is deleted later in this chain, its entry goes in that slice.
@@ -403,9 +403,9 @@ Paths: `tests/fileaccess/protected_dir/test_protected_dir.py` `tests/native/test
 - The `stamp_release.py` CLI on an unshallowed scratch clone (this checkout is shallow); its CLI
   parsing path runs in `test_stamp_release_compile.py`.
 
-## Review round 1, 2026-11-12
+## Changes of 2026-11-12
 
-Owner review of `44a27b12` on PR #506: GO-WITH-FIXES. `origin/main` `4bb95063` was merged first
+Changes requested on `44a27b12` in PR #506. `origin/main` `4bb95063` was merged first
 (merge commit `e6eaca8f`). Main had moved four commits (#498, #499, #504, #510); none touches the
 reason catalog, the fixtures under `tests/fixtures/f29`, `scripts/release` or the renumber tool,
 and main's `REGISTRY_VERSION` is still 1.24.0, so the ceiling, the pin and the migration

@@ -216,7 +216,7 @@ def main() -> None:
                 f"keys) validated through validate_v2_config",
                 [
                     "B211-B235 (admission proxy, not exercised here)",
-                    "Codex check 2 cross-reference",
+                    "independent audit check 2 cross-reference",
                 ],
                 config,
             )

@@ -150,8 +150,8 @@ class GlobalSettings(BaseModel):
         the key but supplied no `(epsilon, delta)` ceiling), and it must
         never be mistaken for "no DP contract". The earlier fix carried
         that distinction through SERIALIZATION, omitting the key when it
-        was never assigned and leaving it when it was. Codex round 5
-        showed that channel is lossy: pydantic applies `exclude_none` and
+        was never assigned and leaving it when it was. That channel
+        is lossy: pydantic applies `exclude_none` and
         `exclude_defaults` BEFORE a wrap serializer sees the data, so an
         explicit `dp: null` is already gone by then and cannot be
         restored. `_dp_declared` is a key-membership test, so under
@@ -165,13 +165,13 @@ class GlobalSettings(BaseModel):
         dicts without going through this model, so both entry paths fail
         closed.
         """
-        # Codex round 6: this tested `isinstance(data, dict)`, but
+        # This once tested `isinstance(data, dict)`, but
         # pydantic accepts ANY mapping, so a `UserDict` carrying an
         # explicit `dp: None` validated, and `exclude_none` /
         # `exclude_defaults` then erased the key and `_dp_declared`
         # returned False -- the same fail-open this validator exists to
         # close, reached through a different container type.
-        # Codex round 7: widening to `Mapping` was still fail-open,
+        # Widening to `Mapping` was still fail-open,
         # because this returned the CALLER'S object and pydantic then
         # read it a second time. Validating one snapshot and returning a
         # DIFFERENT object is the whole bug, so take the snapshot once
@@ -179,8 +179,8 @@ class GlobalSettings(BaseModel):
         # through untouched for pydantic to reject with its own error.
         #
         # What the second read could actually do, measured against the
-        # pre-fix commit (Codex round 8, confirmed independently by
-        # dennis; an earlier version of this comment got it wrong):
+        # pre-fix commit:
+        # (an earlier version of this comment got it wrong):
         # reporting the key ABSENT failed CLOSED, because pydantic's
         # second pass walks model fields through `__getitem__` and a
         # `KeyError` surfaces as a `ValidationError`. Substituting a
@@ -208,7 +208,7 @@ class GlobalSettings(BaseModel):
     def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
         """Keep the serialization-mode JSON schema intact.
 
-        D-M-A (dennis round 5): a `@model_serializer(mode="wrap")`
+        D-M-A: a `@model_serializer(mode="wrap")`
         returning `Any` makes pydantic discard this model's SERIALIZATION
         schema entirely, so `model_json_schema(mode="serialization")`
         reported `GlobalSettings` as `{}` and dropped
@@ -227,7 +227,7 @@ class GlobalSettings(BaseModel):
         schema = handler(core_schema)
         if not schema:
             schema = handler({k: v for k, v in core_schema.items() if k != "serialization"})
-        # C-M-1 (Codex round 6): the generated schema advertised `dp` as
+        # C-M-1: the generated schema advertised `dp` as
         # `DpGenerateSettings | null` with default `null`, but validation
         # now REFUSES an explicit null, so a schema-driven client could
         # emit a schema-valid config that pydantic rejects. The field
@@ -254,8 +254,8 @@ class GlobalSettings(BaseModel):
         validates to the same `None` -- and `plan._checks_dp._dp_declared`
         is a key-membership test. Collapsing the two lets an operator who
         writes `dp: null` bypass every DP gate (provenance, budget,
-        categorical consent, receipt), which is the fail-open Codex
-        executed.
+        categorical consent, receipt), which is a fail-open that
+        was executed.
 
         This lives here, as a serializer on the model that owns the
         field, rather than as a `model_dump` override on `PipelineConfig`.

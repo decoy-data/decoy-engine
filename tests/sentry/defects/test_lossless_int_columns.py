@@ -37,7 +37,7 @@ ALLOWED: dict[str, dict[tuple[str, str], str]] = {
             "ctx_lossless",
         ): (
             "full-frame and sequential pricing read the set the conversion rereads, from this "
-            "one site (owner 2026-12-16 MEMLIMIT-M3-ALLOWLIST)"
+            "one site (decided 2026-12-16 MEMLIMIT-M3-ALLOWLIST)"
         ),
         ("execution/_chunked_carry.py", "adapter_fk_safe_columns"): (
             "the chunked legs and the native when and Faker masks take the adapter's set from here"

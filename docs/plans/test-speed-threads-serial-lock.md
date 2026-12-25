@@ -7,7 +7,7 @@ Roadmap row: TEST-SPEED (slices `TEST-SPEED--threads`, `TEST-SPEED--serial-lock`
 Repos: decoy-engine (both slices); one deploy step in `~/bin/vm-run` on the devbox (not in a repo)
 Risk: R1 (test tooling only, no product code, no frozen surface)
 Rules consulted: dev-rules 00-universal.md, risk-and-exceptions.md, development-loop.md (PLAN), testing.md (Test depth, escalation triggers), proportionality.md, cross-cutting-concerns.md; orchestrator-loop.md "Review scope and round cap"; engine CODEMAP "Dev tooling" row
-Anchors: testing review items 1 and 3 (CLI branch `origin/claude/lucid-wozniak-a7ej7e`, `docs/handoffs/2026-11-28-testing-setup-review.md`); vault `handoffs/2026-11-28-testing-review-answers.md`; known problem `tester-slots-bottleneck` (x57)
+Anchors: testing review items 1 and 3 (CLI branch the remote work branch `lucid-wozniak-a7ej7e`); vault `handoffs/2026-11-28-testing-review-answers.md`; known problem `tester-slots-bottleneck` (x57)
 
 ## Why
 
