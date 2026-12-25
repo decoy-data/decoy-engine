@@ -15,6 +15,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine._safe_text import fresh_resource_failure
+from decoy_engine.errors import DecoyError
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core._scratch import scratch_arena
 from decoy_engine.execution.pipeline import detect_usable_cpus
@@ -164,10 +165,12 @@ def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> Itera
         except GeneratorExit:
             raise
         except BaseException as exc:
-            failed.append(_value_free(exc, inherited_id))
-        raise failed[0]
+            failure = _value_free(exc, inherited_id)
+        failed.append(failure)
+        raise failure
 
-    stream = pa.RecordBatchReader.from_batches(reader.schema, pulled())
+    schema = reader.schema.remove_metadata()
+    stream = pa.RecordBatchReader.from_batches(schema, pulled())
     scratch_native(conn.register, name, stream.__arrow_c_stream__())
     try:
         yield
@@ -191,7 +194,7 @@ def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
         if isinstance(exc, Exception) and not isinstance(exc, ExecutionError):
             try:
                 scratch_native(_raise, exc)
-            except Exception as mapped:
+            except DecoyError as mapped:
                 typed = mapped
     typed.__cause__ = typed.__context__ = None
     return typed

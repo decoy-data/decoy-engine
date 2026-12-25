@@ -524,9 +524,8 @@ def _build_relation(
                 # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
                 staged = precreate_private(staged_path)
-                staging = f"COPY parent_keys TO ? ({_PRIVATE_COPY})"  # reads the stream once
-                with register_stream(conn, "parent_keys", reader):
-                    scratch_native(conn.execute, staging, [staged])
+                with register_stream(conn, "parents", reader):  # read once, by this COPY
+                    scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])
                 staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
                 winners = precreate_private(winners_path)
                 scratch_native(
