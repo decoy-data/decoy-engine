@@ -520,7 +520,7 @@ def read_csv_source(
     columns: Sequence[str] | None = None,
     compression: str | None = "infer",
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """Read the CSV file at `path` under `dialect`. A leading `~` is the home folder.
+    """Read the CSV file at `path` under `dialect`.
 
     `dtype=None` lets pandas infer (what profiling uses); `dtype=str` reads every cell as
     text (the CLI run contract). With the default dialect and `dtype=str` the frame equals
@@ -547,7 +547,7 @@ def read_csv_source(
     if chunksize is not None and (not isinstance(chunksize, int) or chunksize < 1):
         raise ValueError("read_csv_source: chunksize must be a positive integer")
     access = fileaccess.current()
-    request = FileRequest(FileRole.SOURCE, "read", os.path.expanduser(path), field_key)
+    request = FileRequest(FileRole.SOURCE, "read", str(path), field_key)
 
     def open_handle() -> FileHandle:
         return access.open_read(request)
