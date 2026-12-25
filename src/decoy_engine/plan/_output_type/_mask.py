@@ -103,7 +103,8 @@ def _only(options: Mapping[str, Any], free: tuple[str, ...], fixed: Mapping[str,
 
 
 # Exact measured source types, not type families: a family test here would be a shape decision.
-_SHIFTED = (pa.date32(), pa.date64(), pa.timestamp("ms", tz="UTC"))
+_DATES = (pa.date32(), pa.date64())
+_SHIFTED = (*_DATES, pa.timestamp("ms", tz="UTC"))
 _UNHASHED = (pa.float32(), pa.float64(), pa.timestamp("ns"))
 
 
@@ -183,7 +184,10 @@ def _categorical(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> 
 def _date_shift(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
     if not _only(o, WINDOW_BOUND_KEYS, {"date_format": "%Y-%m-%d"}):
         return Undeclared("option not measured")
-    return t if t in _SHIFTED else Undeclared("no measured route publishes this source type")
+    if t not in _SHIFTED:
+        return Undeclared("no measured route publishes this source type")
+    # The directly called chunked entry publishes a zero-row chunk of a date column as double.
+    return Undeclared(_UNFIXED_CHUNK) if t in _DATES else t
 
 
 _Rule = Callable[[Mapping[str, Any], Mapping[str, Any], pa.DataType], Answer]

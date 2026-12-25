@@ -55,7 +55,7 @@ UNMEASURED_TYPES = (
 # fmt: off
 WITH_VALUES = {
     "without companion": {
-        "matrix": (1218, 466, 912, 20, 0), "variant": (252, 210, 400, 20, 0),
+        "matrix": (1218, 462, 904, 20, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
         "declared": (16, 6, 12, 0, 0), "linked": (108, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
@@ -64,7 +64,7 @@ WITH_VALUES = {
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
 DEGENERATE = {
     "without companion": {
-        "matrix": (684, 228, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
+        "matrix": (680, 224, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
         "provider": (16, 0, 0), "declared": (6, 6, 0), "linked": (12, 160, 20),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
     },
@@ -171,7 +171,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1098, 390, 2296)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1098, 388, 2296)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -230,7 +230,7 @@ def test_no_answer_outside_the_census() -> None:
                 answered += 1
                 if str(source) not in own and not (name in SINGLE and (entry, str(source)) in ran):
                     outside.append((name, label, str(source)))
-    assert (asked, answered, outside) == (3630, 391, [])
+    assert (asked, answered, outside) == (3630, 389, [])
 
     changes = {key: {key: value} for key, value in UNVARIED.items()}
     changes["unknown option"] = {}
@@ -257,7 +257,7 @@ def test_no_answer_outside_the_census() -> None:
                 gated_copy = changed == "when" and column["strategy"] == "passthrough"
                 if isinstance(answers[key], pa.DataType) and not (gated_copy and name != "linked"):
                     typed.append((name, label, source, key, changed))
-    assert (asked, typed) == (5412, [])
+    assert (asked, typed) == (5384, [])
 
 
 def _additions(config: dict[str, Any], schemas: dict[str, pa.Schema]) -> Iterator[tuple[Any, ...]]:
