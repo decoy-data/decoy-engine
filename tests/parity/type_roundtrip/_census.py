@@ -292,10 +292,25 @@ _MODES: dict[str, dict[str, Any]] = {
     "auto": {},
 }
 _LINKED_TABLES = ("parent", "child")
+# `<pair>+<payload>` also masks the non-key text column of both tables with `<payload>`.
+_PAYLOADS: dict[str, Entry] = {
+    "hash": {**_HASH, "namespace": "payload"},
+    "redact[0]": _ZERO,
+    "truncate": _CUT,
+}
+_PAYLOAD_LABELS = (
+    "hash>passthrough+hash",
+    "hash>passthrough+redact[0]",
+    "hash>passthrough+truncate",
+    "passthrough>passthrough+hash",
+    "passthrough>passthrough+redact[0]",
+)
 
 
 def linked_config(label: str, root: Path) -> dict[str, Any]:
-    parent_key, child_key = copy.deepcopy(_LINKS[label])
+    pair, _, payload = label.partition("+")
+    parent_key, child_key = copy.deepcopy(_LINKS[pair])
+    other = copy.deepcopy(_PAYLOADS[payload]) if payload else _COPY
 
     def files(suffix: str) -> dict[str, Any]:
         return {
@@ -309,10 +324,10 @@ def linked_config(label: str, root: Path) -> dict[str, Any]:
         "sources": files(""),
         "targets": files(".out"),
         "tables": [
-            {"name": "parent", "columns": [{"name": "id", **parent_key}, *_passthrough("k")]},
+            {"name": "parent", "columns": [{"name": "id", **parent_key}, {"name": "k", **other}]},
             {
                 "name": "child",
-                "columns": [*_passthrough("cid"), {"name": "parent_id", **child_key}],
+                "columns": [{"name": "cid", **other}, {"name": "parent_id", **child_key}],
             },
         ],
         "relationships": [
@@ -337,6 +352,8 @@ def _linked() -> Group:
             kind = [f"zq-{i}-xx" for i in range(ROWS)], pa.string()
         ids = _shaped(*kind, shape)
         names = pa.array([f"zq-row-{i}" for i in range(len(ids))], pa.string())
+        if "+" in label:  # a masked payload column takes the shape too
+            names = _shaped([f"zq-row-{i}" for i in range(ROWS)], pa.string(), shape)
         sources = {
             "parent": pa.table({"id": ids, "k": names}),
             "child": pa.table({"cid": names, "parent_id": ids}),
@@ -366,7 +383,8 @@ def _linked() -> Group:
 
         return _outcome(token, sources["parent"])
 
-    return Group(_LINKS, ("int64", "string", "date32"), tuple(_MODES), run, columns)
+    labels = dict.fromkeys([*_LINKS, *_PAYLOAD_LABELS])
+    return Group(labels, ("int64", "string", "date32"), tuple(_MODES), run, columns)
 
 
 _TARGETS = ("zip", "city", "state")

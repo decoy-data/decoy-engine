@@ -608,6 +608,96 @@
   "linked|hash>hash|string|sequential": {
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=string & child.cid=string; empty=double>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
+  "linked|hash>passthrough+hash|date32|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|date32|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|date32|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|int64|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|int64|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|int64|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|string|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|string|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|string|out_of_core": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+hash|string|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|date32|auto": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>null + parent.k=int64 & child.cid=int64; empty=double>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|date32|full_frame": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>null + parent.k=int64 & child.cid=int64; empty=double>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|date32|sequential": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>null + parent.k=int64 & child.cid=int64; empty=double>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|int64|auto": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>int64 + parent.k=int64 & child.cid=int64; empty=double>int64 + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|int64|full_frame": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>int64 + parent.k=int64 & child.cid=int64; empty=double>int64 + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|int64|sequential": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>int64 + parent.k=int64 & child.cid=int64; empty=double>int64 + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|string|auto": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|string|full_frame": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>null + parent.k=int64 & child.cid=int64; empty=double>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|string|out_of_core": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+redact[0]|string|sequential": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=null>null + parent.k=int64 & child.cid=int64; empty=double>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|date32|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|date32|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|date32|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|int64|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|int64|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|int64|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>int64 + parent.k=null & child.cid=null; empty=double>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|string|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|string|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|string|out_of_core": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|hash>passthrough+truncate|string|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=null & child.cid=null; empty=double>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
   "linked|hash>passthrough|date32|auto": {
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=null>null + parent.k=string & child.cid=string; empty=double>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
   },
@@ -757,6 +847,72 @@
   },
   "linked|passthrough>hash|string|sequential": {
    "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|date32|auto": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|date32|full_frame": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=null & child.cid=null; empty=date32[day]>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|date32|out_of_core": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|date32|sequential": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=null & child.cid=null; empty=date32[day]>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|int64|auto": {
+   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|int64|full_frame": {
+   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>int64 + parent.k=null & child.cid=null; empty=int64>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|int64|out_of_core": {
+   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>null + parent.k=string & child.cid=string; empty=int64>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|int64|sequential": {
+   "reason": "nonull=int64>int64 + parent.k=string & child.cid=string; null=int64>int64 + parent.k=string & child.cid=string; allnull=int64>int64 + parent.k=null & child.cid=null; empty=int64>int64 + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|string|auto": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|string|full_frame": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|string|out_of_core": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=string & child.cid=string; empty=string>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+hash|string|sequential": {
+   "reason": "nonull=string>string + parent.k=string & child.cid=string; null=string>string + parent.k=string & child.cid=string; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=double & child.cid=double; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|date32|auto": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; null=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; allnull=date32[day]>null + parent.k=null & child.cid=null; empty=date32[day]>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|date32|full_frame": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; null=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; allnull=date32[day]>null + parent.k=int64 & child.cid=int64; empty=date32[day]>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|date32|out_of_core": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; null=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; allnull=date32[day]>null + parent.k=null & child.cid=null; empty=date32[day]>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|date32|sequential": {
+   "reason": "nonull=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; null=date32[day]>date32[day] + parent.k=int64 & child.cid=int64; allnull=date32[day]>null + parent.k=int64 & child.cid=int64; empty=date32[day]>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|int64|auto": {
+   "reason": "nonull=int64>int64 + parent.k=int64 & child.cid=int64; null=int64>int64 + parent.k=int64 & child.cid=int64; allnull=int64>null + parent.k=null & child.cid=null; empty=int64>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|int64|out_of_core": {
+   "reason": "nonull=int64>int64 + parent.k=int64 & child.cid=int64; null=int64>int64 + parent.k=int64 & child.cid=int64; allnull=int64>null + parent.k=null & child.cid=null; empty=int64>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|string|auto": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|string|full_frame": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=int64 & child.cid=int64; empty=string>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|string|out_of_core": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=null & child.cid=null; empty=string>null + parent.k=null & child.cid=null; retired by OUTPUT-SCHEMA"
+  },
+  "linked|passthrough>passthrough+redact[0]|string|sequential": {
+   "reason": "nonull=string>string + parent.k=int64 & child.cid=int64; null=string>string + parent.k=int64 & child.cid=int64; allnull=string>null + parent.k=int64 & child.cid=int64; empty=string>null + parent.k=int64 & child.cid=int64; retired by OUTPUT-SCHEMA"
   },
   "linked|passthrough>passthrough|date32|auto": {
    "reason": "nonull=date32[day]>date32[day] + parent.k=string & child.cid=string; null=date32[day]>date32[day] + parent.k=string & child.cid=string; allnull=date32[day]>null + parent.k=string & child.cid=string; empty=date32[day]>null + parent.k=string & child.cid=string; retired by OUTPUT-SCHEMA"
