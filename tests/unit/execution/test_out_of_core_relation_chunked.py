@@ -221,7 +221,7 @@ def test_from_tables_streams_reader_into_duckdb(tmp_path, monkeypatch) -> None:
         batch_rows=batch_rows,
     )
 
-    assert isinstance(pulled["registered"], pa.RecordBatchReader)
+    assert type(pulled["registered"]).__name__ == "PyCapsule"  # the reader's C stream
     assert pulled["at_register"] == 0
     assert pulled["count"] == math.ceil(n / batch_rows)
     assert len(_pairs(relation.path)) == n

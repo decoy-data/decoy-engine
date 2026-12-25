@@ -479,9 +479,8 @@ def _build_relation(
     # Written to a part file of this build's own (made exclusively), renamed onto the final name
     # once the whole relation is built: a failed or concurrent build never touches another's file.
     with publish_part(temp_dir, f"{stem}_key_relation", out_path) as part_path:
-        # The registered reader is single-pass but the dedup reads the keys twice, so the stream
-        # lands in a staged copy first. Staged and winners files live in the build's own spill
-        # child, which `check_temp_disk_budget` bounds and whose removal removes them.
+        # The stream is single-pass but the dedup reads the keys twice, so it is staged first. Both
+        # files live in the build's own spill child, which `check_temp_disk_budget` bounds.
         with duckdb_spill_child(temp_dir) as spill:
             staged_path = Path(spill.local_path(f"{stem}_key_staged.parquet"))
             winners_path = Path(spill.local_path(f"{stem}_key_winners.parquet"))
@@ -522,11 +521,12 @@ def _build_relation(
                 # pinning the aggregate's O(distinct-key) state beside the join build. Landing
                 # winners on disk gives each plan one blocking operator, whatever the planner does
                 # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
-                scratch_native(conn.register, "parent_keys", reader)
-                # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
-                staged = precreate_private(staged_path)
-                scratch_native(conn.execute, f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
+                from decoy_engine.fileaccess.adapters.duckdb import register_stream
+
+                with register_stream(conn, "parents", reader):  # read once, by this COPY
+                    staged = precreate_private(staged_path)
+                    scratch_native(conn.execute, f"COPY parents TO ? ({_PRIVATE_COPY})", [staged])
                 staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
                 winners = precreate_private(winners_path)
                 scratch_native(
