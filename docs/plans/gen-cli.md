@@ -2,7 +2,7 @@ Status: plan
 
 # GEN-CLI: one path rule and a generation-aware CLI (roadmap row 24o)
 
-Owner: Cam. Author: claudeworkerbee (Opus). Date: 2026-11-10. Scope: engine plus CLI, V1 (owner decision
+Accountable: maintainer. Author: plan author. Date: 2026-11-10. Scope: engine plus CLI, V1 (maintainer decision
 2026-11-08). Risk: R2 (compatibility: a path rule change, a warning rule change and additive public APIs).
 Revision 4.
 
@@ -13,7 +13,7 @@ than one call site), `architecture.md` (module size, fan-out), `reuse-first.md`,
 `code-review.md`, `verification.md`, `config-secrets-and-supply-chain.md`, `security.md`, `documentation.md`,
 `workspace-and-vcs.md`, `profiles/local-operations.md` (registry version stamped at release, ceilings with
 headroom), `catalogs/recurring-defects.md` (class 11, no raised caps); the plan contract
-(`30_Resources/Decoy-Plan-Contract-and-Defect-Catalog.md`); engine `CLAUDE.md` (modules aim for 600 lines,
+(`30_Resources/Decoy-Plan-Contract-and-Defect-Catalog.md`); engine contributor rules (modules aim for 600 lines,
 hard max 700; over 600 needs a census ceiling); engine `docs/compatibility-contract.md:204-209` (same input
 plus same seed gives byte-identical output within a major); CLI `CODEMAP.md` "Where things go" (`cli/` is
 frozen, owner rule 2026-11-06; CLI file cap 900 lines); CLI `src/decoy/cli/exit_codes.py` (the integers are a
@@ -30,7 +30,7 @@ section 5 (language) and section 6 (command families); DI models QA (CLI
 `docs/records/2026-11-10-cli-qa-generation-distribution-models.md`) H4 and H5. Roadmap row 24o (CLI
 `docs/ROADMAP.md:259`).
 
-### Revision 4 changes (Codex NO-GO on revision 3)
+### Revision 4 changes (supersedes revision 3)
 
 - Registry: new codes take `since="1.22.0"` beside GEN-COND-CAP E1, `REGISTRY_VERSION` stays `1.22.0`, the
   existing v1.22 fixture and its test are extended; the rule if a release cuts first is in section 11.
@@ -698,7 +698,7 @@ the fold, and drop the column trigger. C1, remove `base_dir` from one call site,
 and drop the report-fidelity warning call. C2, write targets under `--rows`, fail the second scaffold replace,
 and remove the scaffold publish lock. C3, drop one type from the topic render. Each must turn a test red.
 
-## 8. Owner questions
+## 8. Maintainer questions
 
 The build proceeds on each recommended answer; the owner may overrule before the slice that uses it.
 
@@ -711,7 +711,7 @@ The build proceeds on each recommended answer; the owner may overrule before the
 | OQ5 | Should a run with warnings exit non-zero? | No: exit 0 as today; `fidelity_warn_threshold` is documented as warn-only. A `run --fail-on-warning` (exit 2, as `validate` has) is a follow-up |
 | OQ6 | The default `fidelity_warn_threshold` of 0.8 passed the DI QA outlier file at 0.861 overall while its `null90` column scored 0.096. Raise the default, or change what it is compared with? | Keep the key and its 0.8 default, and warn when the overall score or any comparable column's score is below it (built in E1). Raising the default to 0.9 would catch this file's 0.861, but one broken column in a wide table still averages out above 0.9, and a higher bar fires more often on healthy files. On the DI QA file the per-column rule fires on `null90` (0.096) and on none of the healthy columns (`outlier` 0.940, `skew` 0.969, `null10` 0.893). No config key, hash or output byte changes; only warnings |
 
-### Engineering calls (decided in the plan, not owner questions)
+### Engineering calls (decided in the plan, not maintainer questions)
 
 | # | Call | Reason |
 |---|---|---|
@@ -826,7 +826,7 @@ No ceiling is raised and no census entry is added.
 
 | Slice | Repo | Branch | Size (hand-written) | Content | Gate |
 |---|---|---|---|---|---|
-| E1 | engine | `feat/gen-cli-e1` | M, about 340 lines plus tests | public config-path helper and guard; `base_dir` on the section 3 entries (both pinned compiles, D-PATHS fields, `_resolved_config_copy`, physical capture); `pin_and_check_snapshots`; registered warning codes in the v1.22 minor; fidelity sink, the column trigger and the mixed-decline handoff; `generation_order` with the tie-breaker on both routes; `GenerateTypeOptions` and `generate_option_catalog`; package exports; docstrings; change fragment; AT-2 to AT-4, AT-7 and AT-8 engine halves, AT-24 to AT-28, AT-30 to AT-33 | Dennis then Codex; full suite (registry, frozen serialization and public API are escalation triggers) |
+| E1 | engine | `feat/gen-cli-e1` | M, about 340 lines plus tests | public config-path helper and guard; `base_dir` on the section 3 entries (both pinned compiles, D-PATHS fields, `_resolved_config_copy`, physical capture); `pin_and_check_snapshots`; registered warning codes in the v1.22 minor; fidelity sink, the column trigger and the mixed-decline handoff; `generation_order` with the tie-breaker on both routes; `GenerateTypeOptions` and `generate_option_catalog`; package exports; docstrings; change fragment; AT-2 to AT-4, AT-7 and AT-8 engine halves, AT-24 to AT-28, AT-30 to AT-33 | two reviews; full suite (registry, frozen serialization and public API are escalation triggers) |
 | E1b | engine | `feat/gen-cond-cap-e1b` | per its own plan | GEN-COND-CAP E1b (`docs/plans/2026-11-10-gen-cond-cap.md:256`): its warning through E1's `on_warning` sink | per its own plan |
 | R | engine | release | n/a | one engine release carrying E1 and E1b (owner release train, not a build slice) | release checks |
 | C1 | CLI | `feat/gen-cli-c1` | M, about 240 lines plus about 180 moved | engine pin bump, `base_dir` at every entry and the walk sentry, `resolve_path` delegation, the `read_csv_frame` names-file descriptor, run warnings and per-table lines, `report fidelity` warning lines, `--fidelity` refusal, seed warning, renderers moved to `ui/summary.py`, CODEMAP row; AT-1, AT-5, AT-6, AT-9 to AT-13, AT-29 | full suite (version pin) |
