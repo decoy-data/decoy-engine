@@ -82,9 +82,16 @@ PASS_THROUGH_CALLERS: dict[str, frozenset[str]] = {
     "read_csv_parser_errors": frozenset({"fileaccess/adapters/pandas.py", READER}),
     "read_csv_chunks_parser_errors": frozenset({"fileaccess/adapters/pandas.py", READER}),
     # the keyword that lets a decoder failure through (`guarded` forwards it by **kwargs, so any
-    # adapter call passing it is a caller): the same closed set, as an argument or a keyword
+    # adapter call passing it is a caller): the same closed set, as an argument or a keyword.
+    # The cloud CSV frame is the one other caller: it passes only `is_byte_refusal`, so the
+    # two coded byte refusals cross the strict stream handle (QA-CONNECT-2).
     "decoder_passthrough": frozenset(
-        {"fileaccess/_errors.py", "fileaccess/adapters/pandas.py", READER}
+        {
+            "fileaccess/_errors.py",
+            "fileaccess/adapters/pandas.py",
+            READER,
+            "profile/_cloud_readers.py",
+        }
     ),
 }
 

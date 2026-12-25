@@ -12,8 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
-from decoy_engine.errors import PipelineValidationError
-from decoy_engine.io import ChunkBudget, iter_csv_chunks
+from decoy_engine.io import BoundedReadError, ChunkBudget, iter_csv_chunks
 from decoy_engine.validation_result import CODES
 
 NUL = CODES.SOURCE_FILE_NUL_BYTE
@@ -45,18 +44,19 @@ BAD = {
 @pytest.mark.parametrize("kind", sorted(BAD))
 def test_a_bad_byte_is_refused_with_the_local_code(tmp_path: Path, kind: str) -> None:
     raw, code = BAD[kind]
-    with pytest.raises(PipelineValidationError) as info:
+    with pytest.raises(BoundedReadError) as info:
         _chunks(tmp_path, raw)
     err = info.value
     assert err.code == code
-    assert str(err).startswith(f"{code}: source t ")
+    assert str(err).startswith(f"{code} (table='t'")
     assert "2,b" not in str(err) and str(tmp_path) not in str(err)
+    assert err.__cause__ is None and err.__context__ is None
 
 
 def test_a_bad_byte_after_the_first_batches_is_refused(tmp_path: Path) -> None:
     """One row per batch: the bad row is far past the first chunk and still refuses."""
     raw = b"id,v\n" + b"1,a\n" * 50 + b"2,b\x00c\n"
-    with pytest.raises(PipelineValidationError) as info:
+    with pytest.raises(BoundedReadError) as info:
         _chunks(tmp_path, raw, max_chunk_rows=1)
     assert info.value.code == NUL
 

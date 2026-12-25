@@ -1,0 +1,3 @@
+### Fixed (one CSV byte guard for every CSV reader, QA-CONNECT-2, 2026-12-25)
+
+A CSV object read from S3 or GCS (`to_frame`, `sample_frame`, `schema`, `row_count`) and a CSV read through the Arrow chunk reader now refuse a NUL byte (`source_file.nul_byte`) and a lone carriage return (`source_file.lone_cr`), as a local CSV already did. Before, the same file was refused from disk and accepted from cloud storage, where a lone CR split a record and changed the row count. A sample window cut at a CR waits for the next byte before it decides, and a header longer than the first window is read whole instead of cut mid-name. The byte rule moved to `decoy_engine.io.csv_bytes`; local reads behave as before.

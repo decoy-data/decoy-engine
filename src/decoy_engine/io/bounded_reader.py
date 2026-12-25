@@ -21,7 +21,7 @@ import io
 import math
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 import numpy as np
 import pyarrow as pa
@@ -34,6 +34,7 @@ from decoy_engine.errors import DecoyError
 from decoy_engine.fileaccess import FileAccess, FileRequest, FileRole
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.io import csv_framer as framer
+from decoy_engine.io.csv_bytes import GuardedBytes
 
 # pandas' default `na_values`, the set the full-frame CSV read (`read_csv(dtype=str)`)
 # treats as null; the chunked read must match it for CSV->CSV byte parity.
@@ -98,6 +99,18 @@ class CsvRecordExceedsMaxRowBytes(BoundedReadError):  # noqa: N818 - coded condi
 
 class CsvMalformed(BoundedReadError):  # noqa: N818 - coded condition
     code = reasons.runtime.CSV_MALFORMED
+
+
+class CsvNulByte(BoundedReadError):  # noqa: N818 - coded condition
+    """The source holds a NUL byte. Same code as the local CSV reader's refusal."""
+
+    code = reasons.config.SOURCE_FILE_NUL_BYTE
+
+
+class CsvLoneCr(BoundedReadError):  # noqa: N818 - coded condition
+    """The source holds a CR that is not part of a CRLF. Same code as the local reader's."""
+
+    code = reasons.config.SOURCE_FILE_LONE_CR
 
 
 class UnsupportedColumnType(BoundedReadError):  # noqa: N818 - coded condition
@@ -396,7 +409,15 @@ def iter_csv_chunks(
     parse_options = pa_csv.ParseOptions(newlines_in_values=True)
     handle = fileaccess.current().open_read(FileRequest(FileRole.SOURCE, "read", path, field_key))
     with handle, handle.open_binary() as fh:
-        records = framer.iter_csv_records(fh, max_record_bytes=budget.max_row_bytes)
+        # The guard sits under the framer, not in it: the framer's grammar ends a record at a
+        # lone CR, so the public reader refuses the byte before the framer sees it. The header,
+        # the field-name split and every batch read through it.
+        guarded = GuardedBytes(
+            lambda: fh, lambda: CsvNulByte(table=table), lambda: CsvLoneCr(table=table)
+        )
+        records = framer.iter_csv_records(
+            cast("BinaryIO", guarded), max_record_bytes=budget.max_row_bytes
+        )
         record_index = 0
         try:
             header = next(records, None)
@@ -464,7 +485,9 @@ __all__ = [
     "PANDAS_DEFAULT_NA_VALUES",
     "BoundedReadError",
     "ChunkBudget",
+    "CsvLoneCr",
     "CsvMalformed",
+    "CsvNulByte",
     "CsvRecordExceedsMaxRowBytes",
     "RowExceedsMaxRowBytes",
     "SourceDateTypeUnsupportedError",
