@@ -2177,6 +2177,168 @@
   "provider|faker[synthetic_plan_id]|c_str|full": {
    "reason": "nonull=string + k=string & o=int64 & d=date32[day]; null=string + k=string & o=int64 & d=date32[day]; allnull=null + k=string & o=int64 & d=date32[day]; empty=double + k=string & o=int64 & d=date32[day]; retired by OUTPUT-SCHEMA"
   },
+  "several|categorical+faker|date32|entry": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|date32|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|date32|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|int64|entry": {
+   "reason": "nonull=string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|int64|full": {
+   "reason": "nonull=string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|int64|lane": {
+   "reason": "nonull=string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|string|entry": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|string|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|categorical+faker|string|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/null + o=int64; empty=string/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|date32|entry": {
+   "reason": "nonull=date32[day]/int64 + o=int64; null=date32[day]/int64 + o=int64; allnull=date32[day]/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|date32|full": {
+   "reason": "nonull=date32[day]/int64 + o=int64; null=date32[day]/int64 + o=int64; allnull=date32[day]/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|date32|lane": {
+   "reason": "nonull=date32[day]/int64 + o=int64; null=date32[day]/int64 + o=int64; allnull=date32[day]/int64 + o=int64; empty=double/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|string|entry": {
+   "reason": "nonull=error:RowErrorsFailedError; null=error:RowErrorsFailedError; allnull=string/int64 + o=int64; empty=string/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|string|full": {
+   "reason": "nonull=error:RowErrorsFailedError; null=error:RowErrorsFailedError; allnull=null/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|date_shift+redact[0]|string|lane": {
+   "reason": "nonull=error:RowErrorsFailedError; null=error:RowErrorsFailedError; allnull=string/int64 + o=int64; empty=double/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|int64|entry": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/string + o=int64; empty=double/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|int64|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64; empty=double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|int64|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64@full-frame; allnull=null/null + o=int64@full-frame; empty=double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|string|entry": {
+   "reason": "nonull=refused:fpe_unencryptable_value; null=refused:fpe_unencryptable_value; allnull=null/string + o=int64; empty=double/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|string|full": {
+   "reason": "nonull=refused:fpe_unencryptable_value; null=refused:fpe_unencryptable_value; allnull=null/null + o=int64; empty=double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|fpe+hash|string|lane": {
+   "reason": "nonull=refused:fpe_unencryptable_value; null=refused:fpe_unencryptable_value; allnull=null/string + o=int64; empty=double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|date32|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64; empty=double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|date32|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/string + o=int64; empty=double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|int64|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64; empty=double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|int64|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64@full-frame; empty=double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|string|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64; empty=double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+hash|string|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=string/string + o=int64; empty=double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|date32|full": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=null/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|date32|lane": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=string/int64 + o=int64; empty=double/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|int64|full": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=null/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|int64|lane": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64@full-frame; allnull=null/int64 + o=int64@full-frame; empty=double/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|string|full": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=null/int64 + o=int64; empty=double/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+redact[0]|string|lane": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=string/int64 + o=int64; empty=double/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|date32|full": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=null/null/null + o=int64; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|date32|lane": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=string/string/string + o=int64; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|int64|entry": {
+   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=string/string/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|int64|full": {
+   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|int64|lane": {
+   "reason": "nonull=string/string/string + o=int64; null=refused:null_bearing_int_unsupported; allnull=refused:null_bearing_int_unsupported; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|string|full": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=null/null/null + o=int64; empty=double/double/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash+truncate+redact['X']|string|lane": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=string/string/string + o=int64; empty=double/double/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash@when+redact[0]|date32|entry": {
+   "reason": "nonull=chunks:date32[day]|string|string/int64 + o=int64; null=chunks:date32[day]|string|string/int64 + o=int64; allnull=null/int64 + o=int64; empty=null/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash@when+redact[0]|date32|full": {
+   "reason": "nonull=refused:gated_string_output_on_numeric_unsupported; null=refused:gated_string_output_on_numeric_unsupported; allnull=null/int64 + o=int64; empty=null/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash@when+redact[0]|date32|lane": {
+   "reason": "nonull=refused:gated_string_output_on_numeric_unsupported; null=refused:gated_string_output_on_numeric_unsupported; allnull=null/int64 + o=int64@full-frame; empty=null/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash@when+redact[0]|string|full": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=null/int64 + o=int64; empty=null/int64 + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|hash@when+redact[0]|string|lane": {
+   "reason": "nonull=string/int64 + o=int64; null=string/int64 + o=int64; allnull=string/int64 + o=int64; empty=null/int64 + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|date32|full": {
+   "reason": "nonull=string/date32[day]/string + o=int64; null=string/date32[day]/string + o=int64; allnull=null/date32[day]/null + o=int64; empty=null/date32[day]/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|date32|lane": {
+   "reason": "nonull=string/date32[day]/string + o=int64; null=string/date32[day]/string + o=int64; allnull=string/date32[day]/string + o=int64; empty=null/date32[day]/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|int64|full": {
+   "reason": "nonull=string/int64/string + o=int64; null=string/int64/string + o=int64; allnull=null/int64/null + o=int64; empty=null/int64/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|int64|lane": {
+   "reason": "nonull=string/int64/string + o=int64; null=string/int64/string + o=int64@full-frame; allnull=null/int64/null + o=int64@full-frame; empty=null/int64/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|string|full": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=null/string/null + o=int64; empty=null/string/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|text_redact+passthrough+hash|string|lane": {
+   "reason": "nonull=string/string/string + o=int64; null=string/string/string + o=int64; allnull=string/string/string + o=int64; empty=null/string/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
+  "several|top_code+hash|int64|entry": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/string + o=int64; empty=null/string + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|top_code+hash|int64|full": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64; allnull=null/null + o=int64; empty=null/double + o=int64; retired by OUTPUT-SCHEMA"
+  },
+  "several|top_code+hash|int64|lane": {
+   "reason": "nonull=string/string + o=int64; null=string/string + o=int64@full-frame; allnull=null/null + o=int64@full-frame; empty=null/double + o=int64@full-frame; retired by OUTPUT-SCHEMA"
+  },
   "transform|dedupe+hash|int64|full": {
    "reason": "nonull=string + k=string & o=int64; null=string + k=string & o=int64; allnull=null + k=string & o=int64; empty=double + k=string & o=int64; retired by OUTPUT-SCHEMA"
   },

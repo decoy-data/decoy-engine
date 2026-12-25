@@ -21,14 +21,11 @@ from decoy_engine.execution.pipeline import _resident_fit
 from decoy_engine.providers_v2 import get_default_registry
 from tests.parity.type_roundtrip._census import (
     FULL_FRAME_MARK,
-    GROUPS,
     SHAPES,
     TRANSFORMS,
-    groups,
     linked_config,
-    row_keys,
-    run_group,
 )
+from tests.parity.type_roundtrip._census_groups import GROUPS, groups, row_keys, run_group
 from tests.unit.execution._auto_chunk_support import COMPANION_PRESENT
 
 HERE = Path(__file__).resolve().parent

@@ -21,6 +21,7 @@ from decoy_engine.plan._output_type._mask import (
 )
 from tests.parity.type_roundtrip import _census as census
 from tests.parity.type_roundtrip._cells import _source_types
+from tests.parity.type_roundtrip._census_groups import groups
 from tests.parity.type_roundtrip.test_output_type_census import BASELINE, UNIFORM, WITH_COMPANION
 from tests.unit.plan.test_mask_output_type import (
     UNVARIED,
@@ -36,7 +37,7 @@ from tests.unit.plan.test_mask_output_type import (
     self_reference,
 )
 
-GROUPS = census.groups()
+GROUPS = groups()
 SOURCES = {name: array.type for name, array in _source_types().items()}
 SOURCES |= {
     "int64": pa.int64(),
@@ -60,6 +61,7 @@ WITH_VALUES = {
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
         "declared": (16, 6, 12, 0, 0), "linked": (108, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
+        "several": (90, 45, 87, 3, 0),
     },
 }
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
@@ -68,9 +70,14 @@ DEGENERATE = {
         "matrix": (680, 224, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
         "provider": (16, 0, 0), "declared": (6, 6, 0), "linked": (12, 160, 20),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
+        "several": (49, 38, 3),
     },
 }
 # fmt: on
+
+
+# Between the masked types of a token; " m=" everywhere else.
+_HEAD_SEPARATOR = {"linked": ">", "several": "/"}
 
 
 def _inputs(group: str, label: str, source: pa.DataType) -> tuple[Any, ...]:
@@ -92,6 +99,9 @@ def _inputs(group: str, label: str, source: pa.DataType) -> tuple[Any, ...]:
     elif group == "joint_mask":
         fields = {"c": text, "zip": source, "city": source, "state": source}
         masked = ["zip", "city", "state", "c"]
+    elif group == "several":
+        masked = [column["name"] for column in table["columns"][:-1]]
+        fields = {name: source for name in masked} | {"o": int64}
     else:
         operation = label.split("+")[0]
         table["transforms"] = [census.TRANSFORMS[operation]]
@@ -107,7 +117,7 @@ def _token(group: str, label: str, source: pa.DataType) -> str | None:
     found = [answers[key] for key in keys]
     if any(isinstance(a, Undeclared) for a in found):
         return None
-    return (">" if group == "linked" else " m=").join(str(a) for a in found)
+    return _HEAD_SEPARATOR.get(group, " m=").join(str(a) for a in found)
 
 
 def _tokens(reason: str) -> dict[str, str]:
@@ -147,7 +157,7 @@ def _published(token: str) -> str | None:
 def _by_column(group: str, token: str, keys: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
     """Every column's published type, from one token and the masked columns it names first."""
     head, _, rest = token.removesuffix(census.FULL_FRAME_MARK).partition(" + ")
-    split = {"linked": ">", "joint_mask": "/| c="}.get(group, " m=")
+    split = {"joint_mask": "/| c="}.get(group, _HEAD_SEPARATOR.get(group, " m="))
     found = dict(zip(keys, re.split(split, head), strict=True))
     for part in rest.split(" & ") if rest else []:
         name, type_ = part.split("=", 1)
@@ -185,7 +195,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1098, 388, 2296)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1128, 403, 2386)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -232,7 +242,7 @@ def test_no_answered_column_differs_from_its_published_type() -> None:
                             if found != str(declared):
                                 differ.append((group, label, source, route, shape, key, found))
     assert differ == []
-    assert compared == 8758
+    assert compared == 9152
 
 
 # --- one step away from the census -----------------------------------------------------------
@@ -253,6 +263,9 @@ def test_no_answer_outside_the_census() -> None:
     }
     asked, answered, outside = 0, 0, []
     for name, grp in GROUPS.items():
+        # These jobs put single-column entries side by side; the entries are asked above.
+        if name == "several":
+            continue
         for label in grp.labels:
             own = {str(SOURCES[source]) for source in grp.sources}
             entry = _plain_entry(grp.columns(label)[0])
@@ -344,4 +357,4 @@ def test_one_added_element_leaves_no_column_answered() -> None:
             if any(isinstance(a, pa.DataType) for a in found.values()):
                 answered.append((added, name, label, source))
     assert (len(answered), answered[:5]) == (0, [])
-    assert (jobs, columns) == (6750, 35661)
+    assert (jobs, columns) == (6930, 36495)

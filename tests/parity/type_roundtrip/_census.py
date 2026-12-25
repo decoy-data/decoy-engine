@@ -1,8 +1,6 @@
-"""The census of published column types: groups of inputs, how each cell runs, and the token a
-cell records (`refused:<code>`, `error:<class>`, or the published Arrow type of every column; a
-column whose chunks differ reads `chunks:<types>`). The masked columns come first, then
-` + <column>=<type> & ...` for the others. A row is `<group>|<label>|<source>|<route>` and has one
-token per shape."""
+"""The census's inputs and how each cell runs. A cell records `refused:<code>`, `error:<class>`,
+or the published Arrow type of every column (a column whose chunks differ reads `chunks:<types>`):
+the masked columns first, then ` + <column>=<type> & ...` for the others."""
 
 from __future__ import annotations
 
@@ -24,14 +22,10 @@ from decoy_engine.providers_v2 import get_default_registry
 from tests._exception_surfaces import rendered_surfaces
 from tests.native._chunked_entry_support import key_provider
 from tests.parity.type_roundtrip._cells import (
-    CANARIES,
     SIBLING_CELLS,
     Cell,
-    _leaf_texts,
-    _leaked,
     _run,
     _source_types,
-    _strategies,
     _variant,
 )
 from tests.unit.execution import _auto_chunk_support as support
@@ -59,36 +53,6 @@ class Group:
     run: Callable[[str, str, str, str], Outcome]
     # One list of column entries per label, as written before validation.
     columns: Callable[[str], list[Entry]]
-
-
-def row_keys(name: str, group: Group) -> list[str]:
-    return [
-        f"{name}|{label}|{source}|{route}"
-        for label in group.labels
-        for source in group.sources
-        for route in group.routes
-    ]
-
-
-def run_group(name: str) -> tuple[dict[str, dict[str, str]], list[str]]:
-    """(token by shape for every row of the group, leaks as `row shape surface`)."""
-    group = _BUILDERS[name]()
-    rows: dict[str, dict[str, str]] = {}
-    leaks: list[str] = []
-    for key in row_keys(name, group):
-        _, label, source, route = key.split("|")
-        rows[key] = {}
-        for shape in SHAPES:
-            token, surfaces, secret = group.run(label, source, route, shape)
-            rows[key][shape] = token
-            if surfaces:
-                canaries = sorted({*_leaf_texts(secret), *CANARIES})
-                leaks += [
-                    f"{key} {shape} {surface}"
-                    for surface, text in surfaces.items()
-                    if _leaked(text, canaries, surface)
-                ]
-    return rows, leaks
 
 
 def _outcome(run: Callable[[], str], secret: pa.Table) -> Outcome:
@@ -471,20 +435,3 @@ def _transform() -> Group:
         )
 
     return Group(labels, ("string", "int64"), ("full", "lane", "entry"), run, columns)
-
-
-_BUILDERS: dict[str, Callable[[], Group]] = {
-    "matrix": lambda: _single(_strategies(), tuple(_source_types())),
-    "variant": lambda: _single(_variant_labels(_strategies()), tuple(_source_types())),
-    "gated": lambda: _single(_gated_labels(_strategies()), tuple(_source_types())),
-    "provider": lambda: _single(_provider_labels(_strategies()), ("c_str", "c_i64_null")),
-    "declared": _declared,
-    "linked": _linked,
-    "joint_mask": _joint_mask,
-    "transform": _transform,
-}
-GROUPS = tuple(_BUILDERS)
-
-
-def groups() -> dict[str, Group]:
-    return {name: build() for name, build in _BUILDERS.items()}
