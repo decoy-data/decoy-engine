@@ -46,7 +46,7 @@ class Read:
 
 @dataclass(frozen=True)
 class Refused:
-    """`code` is the registered code of the new reader, or the old reader's exception name."""
+    """`code` is the registered code, or the exception name where the old reader has none."""
 
     code: str
 
@@ -102,6 +102,8 @@ def old_outcome(
             if names is None:  # no chunk at all: the header read names the columns
                 head = read_csv_source(path, _csv_dialect(dialect), table="t", dtype=str, nrows=0)
                 names = [str(c) for c in head.columns]
+    except errors.PipelineValidationError as exc:
+        return Refused(exc.code)
     except Exception as exc:
         return Refused(type(exc).__name__)
     return _result(batches, list(names))
@@ -116,6 +118,8 @@ def lazy_outcome(
             source = CsvLazySource(path, dialect=_csv_dialect(dialect), table="t")
             names = columns if columns is not None else source.preflight().names
             batches = list(source.iter_batches(batch_rows, columns=columns))
+    except errors.PipelineValidationError as exc:
+        return Refused(exc.code)
     except Exception as exc:
         return Refused(type(exc).__name__)
     return _result(batches, list(names))

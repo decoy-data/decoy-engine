@@ -39,6 +39,8 @@ def _check_old(case: Case, codec: str | None, batch_rows: int, old: Read | Refus
     recorded = case.old
     if batch_rows == 1 and case.old_in_single_rows:
         recorded = case.old_in_single_rows
+    if recorded == "same":
+        recorded = case.verdict.removeprefix("refused:")
     if codec == "zstd" and case.codec is None and not _HAS_ZSTANDARD:
         recorded = "ImportError"
     assert (old.code if isinstance(old, Refused) else "reads") == recorded, (codec, batch_rows, old)

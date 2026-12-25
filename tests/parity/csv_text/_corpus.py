@@ -1,7 +1,8 @@
 """Enumerated byte cases and the verdict recorded for each.
 
 A verdict is `equal`, `new_accepts:<why>` (the old reader refuses, the new one reads), or
-`refused:<code>` of the new reader with what the old reader does in `old`.
+`refused:<code>` of the new reader with what the old reader does in `old` (`same`: it refuses
+with that code too).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ class Case:
     name: str
     data: bytes
     verdict: str = "equal"
-    old: str = "reads"  # for `refused:`, "reads" or the old reader's exception name
+    old: str = "reads"  # for `refused:`, "reads", "same" or the old reader's code or exception
     dialect: Dialect = field(default_factory=Dialect)
     blocks: tuple[int, ...] = BLOCKS
     codec: str | None = None  # the bytes are already encoded: no codec variants
@@ -85,6 +86,7 @@ _LONE_CR = "refused:source_file.lone_cr"
 _NUL = "refused:source_file.nul_byte"
 _DECODE = "refused:chunked_passthrough_value_unrepresentable"
 _TOO_LONG = "refused:csv_record_exceeds_max_row_bytes"
+_SAME = "same"
 
 
 def _tab(delimiter: str) -> Dialect:
@@ -130,9 +132,6 @@ CASES: list[Case] = [
             ("crlf", b"a\r\n1\r\n \r\n2\r\n"),
         )
     ),
-    Case("lone cr", b"a,b\n1,2\r3,4\n", _LONE_CR),
-    Case("lone cr last byte", b"a,b\n1,2\r", _LONE_CR),
-    Case("nul", b"a,b\n1,x\x00y\n", _NUL),
     Case("unterminated quote", b'a,b\n1,"2\n', _MALFORMED + "unterminated_quote", "ParserError"),
     Case("blank header name", b"a,,c\n1,2,3\n"),
     Case("quoted blank header name", b'"",b\n1,2\n'),
@@ -158,12 +157,12 @@ CASES: list[Case] = [
     Case("zip of two", zipped(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="zip"),
     Case("tar of two", tarred(b"a\n1\n", b"a\n2\n"), _MALFORMED + "archive_members", "ValueError", codec="tar"),
     Case("all null column", b"a,b\n1,\n2,NA\n"),
-    Case("headerless short row", b"1,2\n3\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("headerless long row", b"1,2\n3,4,5\n", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("headerless nul", b"1,\x00\n", _NUL, "PipelineValidationError", _headerless("a", "b")),
-    Case("headerless lone cr", b"1,2\r3,4\n", _LONE_CR, "PipelineValidationError", _headerless("a", "b")),
-    Case("headerless empty", b"", _COUNT, "PipelineValidationError", _headerless("a", "b")),
-    Case("headerless blank lines", b"\n\n", _COUNT, "PipelineValidationError", _headerless("a")),
+    Case("headerless short row", b"1,2\n3\n", _COUNT, _SAME, _headerless("a", "b")),
+    Case("headerless long row", b"1,2\n3,4,5\n", _COUNT, _SAME, _headerless("a", "b")),
+    Case("headerless nul", b"1,\x00\n", _NUL, _SAME, _headerless("a", "b")),
+    Case("headerless lone cr", b"1,2\r3,4\n", _LONE_CR, _SAME, _headerless("a", "b")),
+    Case("headerless empty", b"", _COUNT, _SAME, _headerless("a", "b")),
+    Case("headerless blank lines", b"\n\n", _COUNT, _SAME, _headerless("a")),
     *(
         Case(f"blank cells {name}", data, "new_accepts:blank-cells", dialect=_headerless("a"))
         for name, data in (
@@ -185,7 +184,12 @@ CASES: list[Case] = [
     Case("second bom", b"\xef\xbb\xbf\xef\xbb\xbfa,b\n1,2\n"),
     Case("bom inside", "a,b\n\ufeff1,x\ufeffy\n".encode()),
     Case("concatenated exports", '\ufeffa,b\n1,2\n\ufeff"Smith, J\nSuite 4",x\n'.encode()),
+    Case("latin-1 before a nul", b"a,b\n\xe9,2\n5,\x00\n", _DECODE, "source_file.nul_byte"),
+    Case("latin-1 before a lone cr", b"a,b\n\xe9,2\n5,6\r7,8\n", _DECODE, "source_file.lone_cr"),
     # the same on both
+    Case("lone cr", b"a,b\n1,2\r3,4\n", _LONE_CR, _SAME),
+    Case("lone cr last byte", b"a,b\n1,2\r", _LONE_CR, _SAME),
+    Case("nul", b"a,b\n1,x\x00y\n", _NUL, _SAME),
     Case("crlf", b"a,b\r\n1,2\r\n"),
     Case("bom", b"\xef\xbb\xbfa,b\n1,2\n"),
     Case("bom before quoted header name", b'\xef\xbb\xbf"a",b\n1,2\n'),
