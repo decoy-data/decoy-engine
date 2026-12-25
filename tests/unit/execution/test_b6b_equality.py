@@ -3,7 +3,7 @@ run over `LazySource` inputs equals its resident twin, chunk for chunk, and says
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail
 outside `NEEDS_COMPANION`, shrink a matrix, relax a byte-identity or `check_metadata=True`
-comparison, or raise a structural bound without a new approved plan: a failing test is a defect in
+comparison, or raise a structural bound without renewed approval of the plan: a failing test is a defect in
 the code or a finding for the plan.
 """
 

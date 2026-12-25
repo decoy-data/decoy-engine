@@ -12,8 +12,8 @@ seam arg" contract), and both `None` and per-column locale overrides.
 
 This test freezes that capture as the pre-refactor baseline and replays it
 against whatever `build_and_sample` implementation is currently checked in.
-Per the snapshot-before-extraction rule (CONTRIBUTING.md engineering-best-practices
-section 4.1 / V2.0-A), this file must pass BEFORE the seam extraction lands
+Per the snapshot-before-extraction rule (CONTRIBUTING.md "Engineering best practices",
+V2.0-A), this file must pass BEFORE the seam extraction lands
 (proving the baseline is a real capture, not a tautology) and AFTER it
 (proving the extraction changed no observable byte of output). A failure here
 means the extraction shifted production output -- fix the extraction, never

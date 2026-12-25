@@ -7,7 +7,7 @@ lane (`chunked_dispatcher_enabled=False`) and on the forced full frame, and
 checks the contract through `check_contract`. A case also asserts the lane and
 the B1 route it expects, so it cannot pass by quietly moving lanes. Do not
 delete a case, skip one outside `NEEDS_COMPANION`, or weaken a comparison
-without a new approved plan: a failing case is a defect in the code or a finding
+without renewed approval of the plan: a failing case is a defect in the code or a finding
 for the plan.
 """
 

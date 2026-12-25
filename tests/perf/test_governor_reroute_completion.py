@@ -35,7 +35,7 @@ the SAME mechanism reroute all the way to a completed run, no `_governor.py`
 code change required.
 
 **Calibration (2026-07-13, reference host
-`devbox`: pve2 LXC, 4 vCPU / 8 GB RAM, Linux 6.17.2-1-pve x86_64, Python
+an LXC container, 4 vCPU / 8 GB RAM, Linux 6.17.2-1-pve x86_64, Python
 3.10.20, repo `.venv`).** `_ROWS=200_000`, 2 tables, ~100-byte rows:
 
   - full_frame's TRUE peak, measured UNBUDGETED (`use_runtime_governor=
@@ -126,8 +126,8 @@ pytestmark = pytest.mark.perf
 _ENGINE_VERSION = "tb2-reroute-completion"
 _MB = 1024 * 1024
 
-# Calibrated 2026-07-13 on the reference host (module docstring: `devbox`,
-# pve2 LXC, 4 vCPU / 8 GB RAM) against MEASURED peaks on both sides, not
+# Calibrated 2026-07-13 on the reference host (module docstring: an LXC
+# container, 4 vCPU / 8 GB RAM) against MEASURED peaks on both sides, not
 # reasoned ones -- full_frame's true unbudgeted peak (428.3-465.4 MB,
 # 428.3 MB a rare observed low tail) and out-of-core's peak under the
 # forwarded budget (317.5-335.8 MB, flat across budget choices). 415 MB is

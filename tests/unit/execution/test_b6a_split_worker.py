@@ -3,7 +3,7 @@ the B7 multi-table split streams only when every output is dispatched, and the i
 worker publishes a streamed auto-chunk run end to end.
 
 These tests are written before the implementation. Do not delete one, add a skip or
-xfail, or relax a byte-identity comparison without a new approved plan.
+xfail, or relax a byte-identity comparison without renewed approval of the plan.
 """
 
 from __future__ import annotations

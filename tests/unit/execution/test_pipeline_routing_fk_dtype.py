@@ -209,7 +209,7 @@ class TestChainIntermediateKeyIsFlagged:
     """A key that is both a child key (upstream edge) and a parent key (downstream
     edge) is rewritten to the masked parent value by the upstream join, so its
     runtime type is not its source type. Typing it from the source schema misses an
-    out-of-core reject the oracle completes (for example, a hashed
+    out-of-core reject the oracle completes. For example, a hashed
     int parent key makes the intermediate key a string, and the downstream join then
     rejects its string/int candidates. Flag any such edge conservatively.
     """

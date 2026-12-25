@@ -372,8 +372,8 @@ class TestCompositeCoherenceE2E:
 # self_fk (FC-2): single-table self-referencing FK with distinct parent/child
 # columns. Industry standard pattern (SQL self-referencing FK, ISO/IEC 9075-2
 # §4.10; SDV HMA1 disambiguates self-FK as a topo node keyed by (table,
-# column_tuple)). The verification doc mix-self-fk-verification-2026-
-# 06-01 traced the V2 execution path clean; this fixture proves it.
+# column_tuple)). Verification on 2026-06-01 traced the V2 execution path for mixed
+# self-FKs; this fixture pins that behavior.
 # --------------------------------------------------------------------------
 
 

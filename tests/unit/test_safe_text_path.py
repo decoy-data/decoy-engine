@@ -34,7 +34,7 @@ _TABLE_D: dict[str, str | None] = {
     "1:/x": None,
     ":/x": None,
     "ordenes_a\u00f1o.csv": None,
-    # Added on 5de15971: three more credential spellings
+    # Missing at 5de15971: three more credential spellings
     "dir/user:CANARY PHRASE@host/file": None,
     "app/CANARY@db.example:1521/service": None,
     "x://CANARY@host/file": None,

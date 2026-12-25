@@ -204,7 +204,7 @@ class TestConfigValidation:
         injection parameter of ANY name, not merely the two literal names
         this test used to check. `_session_backend` (or any future
         differently-named seam) is a mechanism-substitution bypass on the
-        public API if it reaches this signature -- it was shown that a
+        public API if it reaches this signature -- a reproduction used a
         forged backend producing a plausible-looking artifact from exact
         source counts. This asserts the FULL parameter set is exactly the
         documented public contract, so a new injection parameter under any

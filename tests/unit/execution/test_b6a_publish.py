@@ -3,7 +3,7 @@ atomic publish, eligibility and the knob, result shape and evidence, the vault.
 
 These tests are written before the implementation. Do not delete one, add a skip or
 xfail outside `NEEDS_COMPANION`, or remove a commit/abort call-order assertion without
-a new approved plan: a failing test is a defect in the code or a finding for the plan.
+renewed approval of the plan: a failing test is a defect in the code or a finding for the plan.
 """
 
 from __future__ import annotations

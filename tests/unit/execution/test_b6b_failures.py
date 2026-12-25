@@ -5,7 +5,7 @@ A changed or missing source, a read error, a short read, a masking error, a sink
 source handle.
 
 These tests are written before the implementation. Do not delete one, add a skip or xfail,
-or relax a comparison without a new approved plan.
+or relax a comparison without renewed approval of the plan.
 """
 
 from __future__ import annotations
