@@ -376,22 +376,23 @@ def _counted(table: TableBatches) -> tuple[TableBatches, Callable[[], None]]:
     return replace(table, read=read), verify
 
 
-def _count_or_error(count: Callable[[], int], *abort: type) -> tuple[int, str | None]:
+def _count_or_error(count: Callable[[], int], *abort: type[Exception]) -> tuple[int, str | None]:
     """`count()` and no error, or zero and the class name of an uncoded failure of that count. A
     count over its memory budget is its own reason, never an out-of-memory."""
     try:
         return count(), None
     except DistinctBudgetError:
         return 0, _DISTINCT_LIMIT_CODE
+    except abort:
+        raise
     except Exception as exc:
-        if passes_through(exc) or isinstance(exc, abort):
+        if passes_through(exc):
             raise
         return 0, type(exc).__name__
 
 
 def cells_distinct_or_error(series: pd.Series) -> tuple[int, str | None]:
-    """The distinct count of the cells of a frame column, or zero and the class name of the
-    failure."""
+    """The distinct count of a frame column's cells, or zero and the failure's class name."""
     return _count_or_error(lambda: distinct_values(series))
 
 
