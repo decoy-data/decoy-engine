@@ -23,6 +23,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.dataset as ds
 
+from decoy_engine._error_base import fresh_connector_error
 from decoy_engine._execution_error import ExecutionError
 from decoy_engine._safe_text import MEMORY_TEXT, fresh_resource_failure
 from decoy_engine.errors import ConnectorError, DecoyError
@@ -131,8 +132,7 @@ def _value_free(exc: BaseException, inherited_id: int | None) -> BaseException:
     a read error."""
     typed = fresh_resource_failure(exc, inherited_id=inherited_id)
     if typed is None and isinstance(exc, ConnectorError):
-        # Its message is free text; a caller branches on the kind.
-        typed = ConnectorError("a connector failed while a stream was read", kind=exc.kind)
+        typed = fresh_connector_error(exc, "a connector failed while a stream was read")
     if typed is None:
         typed = exc
         if isinstance(exc, Exception) and not isinstance(exc, ExecutionError):

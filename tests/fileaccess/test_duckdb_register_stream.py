@@ -31,6 +31,7 @@ from decoy_engine.fileaccess.adapters import duckdb as duckdb_adapter
 from decoy_engine.fileaccess.adapters.duckdb import register_stream
 from decoy_engine.profiling import column_distinct
 from decoy_engine.profiling._scan_integrity import KeyBatches
+from decoy_engine.sdk import PermanentError, TransientError
 from tests.unit.execution._ooc_fixtures import OocEdgeFixture, simple_edge_fixture
 
 _SENTINEL = "SENTINEL-4111-1111"
@@ -55,6 +56,22 @@ def _interrupt(*, explicit: bool) -> KeyboardInterrupt:
     return exc
 
 
+class _RateLimitedError(TransientError):
+    """A connector author's own retryable error, whose constructor is not the base's."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail, kind="transient")
+
+
+_CONNECTOR_KINDS = {
+    "connector": "conflict",
+    "connector_transient": "transient",
+    "connector_permanent": "not_found",
+    "connector_third_party": "transient",
+    "connector_unknown_kind": "unexpected",
+}
+
+
 # producer failure -> the type the caller must see
 _FAILURES: dict[str, tuple[Callable[[], BaseException], type[BaseException]]] = {
     "memory": (lambda: MemoryError(_SENTINEL), MemoryError),
@@ -65,7 +82,14 @@ _FAILURES: dict[str, tuple[Callable[[], BaseException], type[BaseException]]] = 
     "os_error": (lambda: OSError(_SENTINEL), FileAccessReadError),
     "disk_full": (lambda: OSError(errno.ENOSPC, _SENTINEL), OSError),
     "coded": (_coded, ExecutionError),
-    "connector": (lambda: ConnectorError(_SENTINEL, kind="transient"), ConnectorError),
+    "connector": (lambda: ConnectorError(_SENTINEL, kind="conflict"), ConnectorError),
+    "connector_transient": (lambda: TransientError(_SENTINEL, kind="transient"), TransientError),
+    "connector_permanent": (lambda: PermanentError(_SENTINEL, kind="not_found"), PermanentError),
+    "connector_third_party": (lambda: _RateLimitedError(_SENTINEL), TransientError),
+    "connector_unknown_kind": (
+        lambda: TransientError(_SENTINEL, kind=_SENTINEL),  # type: ignore[arg-type]
+        TransientError,
+    ),
     "interrupt": (KeyboardInterrupt, KeyboardInterrupt),
 }
 
@@ -80,8 +104,9 @@ def _assert_typed_and_value_free(name: str, exc: BaseException) -> None:
     assert is_memory_failure(exc) == ("memory" in name)
     if name == "disk_full":
         assert isinstance(exc, OSError) and exc.errno == errno.ENOSPC
-    if name == "connector":
-        assert isinstance(exc, ConnectorError) and exc.kind == "transient"
+    if name in _CONNECTOR_KINDS:
+        assert type(exc) is _FAILURES[name][1]
+        assert isinstance(exc, ConnectorError) and exc.kind == _CONNECTOR_KINDS[name]
     if name == "coded":
         assert isinstance(exc, ExecutionError) and exc.code == _CODE
 

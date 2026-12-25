@@ -32,6 +32,7 @@ import json
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
+from decoy_engine._error_base import fresh_connector_error
 from decoy_engine.errors import ConnectorErrorKind
 from decoy_engine.reasons import connector as _connector_reasons
 from decoy_engine.sdk import ConnectorError, PermanentError, TransientError
@@ -82,9 +83,7 @@ def refreshed_error(exc: TransientError | PermanentError, provider: str) -> Conn
     class is kept as caught, so a retryable error never turns final (and a final one never turns
     retryable). Build it in the handler and raise it after the ``except`` block closes, ``from
     None``: raising inside the block sets ``__context__`` to the original error."""
-    kind: ConnectorErrorKind = exc.kind if exc.kind in _PHRASE else "unexpected"
-    cls = TransientError if isinstance(exc, TransientError) else PermanentError
-    return cls(_text(provider, kind), kind=kind)
+    return fresh_connector_error(exc, _text(provider, exc.kind))
 
 
 def source_changed(provider: str) -> ConnectorError:
