@@ -17,6 +17,7 @@ import pytest
 from decoy_engine.generation.composite import _address, load_locality_table
 from decoy_engine.generation.composite._address import CompositeAddress
 from decoy_engine.generation.composite._locality import Locality
+from decoy_engine.generation.pool import runs_of_slots
 from decoy_engine.internal.own_value import own_value_rows
 from decoy_engine.validators import plan_scope
 from tests.acceptance.geo_keep._delivery import (
@@ -43,14 +44,15 @@ OWN_STREET = "Elm Road"
 
 def _no_block(monkeypatch: pytest.MonkeyPatch) -> None:
     """Switch the locality exclusion off: no source row, city or zip is ever blocked."""
-    monkeypatch.setattr(Locality, "block", lambda self, scope, **kw: np.empty(0, dtype=np.int64))
+    nothing = runs_of_slots(np.empty(0, dtype=np.int64))
+    monkeypatch.setattr(Locality, "blocked", lambda self, scope, **kw: nothing)
 
 
 def _no_city_block(monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave the source city out of the block: only the ZIP (and, on a full mask, the state) stay."""
-    real = Locality.block
+    real = Locality.blocked
     monkeypatch.setattr(
-        Locality, "block", lambda self, scope, **kw: real(self, scope, **{**kw, "city": None})
+        Locality, "blocked", lambda self, scope, **kw: real(self, scope, **{**kw, "city": None})
     )
 
 

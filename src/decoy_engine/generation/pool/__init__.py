@@ -79,6 +79,7 @@ from decoy_engine.generation.pool._events import (
 )
 from decoy_engine.generation.pool._identity import effective_pool_size
 from decoy_engine.generation.pool._key_columns import KeyColumns, key_column_set
+from decoy_engine.generation.pool._own_runs import Runs, merged, runs_of_slots
 from decoy_engine.generation.pool._own_value import (
     SlotSet,
     keyed_slots,
@@ -134,6 +135,7 @@ __all__ = [
     "PoolResidentParts",
     "PoolSampler",
     "QualityWarning",
+    "Runs",
     "SelectableValues",
     "SlotSet",
     "ValuePool",
@@ -158,6 +160,7 @@ __all__ = [
     "key_column_set",
     "keyed_slots",
     "mask_key_build_seed",
+    "merged",
     "native_type_not_admitted_error",
     "nth_allowed_slot",
     "own_value_ready",
@@ -168,6 +171,7 @@ __all__ = [
     "raise_own_value_refusal",
     "raise_uniqueness_impossible",
     "run_faker_footprint",
+    "runs_of_slots",
     "text_cell_bytes",
     "unique_capacity_ok",
     "uuid_from_bits",

@@ -17,6 +17,7 @@ from tests.sentry.defects.value_keyed._modules import ROOT
 CITY_STATE_ZIP = "generation/composite/_city_state_zip.py"
 ADDRESS = "generation/composite/_address.py"
 LOCALITY = "generation/composite/_locality.py"
+OWN_RUNS = "generation/pool/_own_runs.py"
 
 
 def _function(source: str, name: str) -> ast.FunctionDef:
@@ -81,10 +82,12 @@ def test_the_candidate_memo_reads_row_candidates_and_nothing_else() -> None:
     assert called_names(source, "get") >= {"row_candidates"}
 
 
-def test_candidate_rows_map_through_nth_allowed_slot_in_the_owner() -> None:
+def test_candidate_rows_map_through_the_pool_rank_map_in_the_owner() -> None:
     source = _read(LOCALITY)
-    assert "nth_allowed_slot" in called_names(source, "rows")
-    assert {"scope", "block", "candidates"} <= called_names(source, "row_candidates")
+    assert called_names(source, "rows") == {"nth"}
+    assert "nth_allowed_run" in called_names(_read(OWN_RUNS), "nth")
+    assert {"scope", "blocked", "Candidates"} <= called_names(source, "row_candidates")
+    assert "merged" in called_names(source, "blocked")
 
 
 # --------------------------------------------------------------------------------------------
