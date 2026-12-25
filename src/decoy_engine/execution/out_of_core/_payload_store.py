@@ -33,6 +33,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+# What a join on the child keys reads; the raw `__decoy_src_*` columns follow them in the spill.
+_JOIN_KEY_COLUMNS = ("__decoy_row_nr", "__decoy_fk_join_key")
+
+
 class PayloadStore(Protocol):
     """Forward-write / forward-read store of masked payload batches."""
 
@@ -199,8 +203,8 @@ class SpillChildKeys:
 
     `open_reader()` returns a FRESH single-pass `pa.RecordBatchReader` each
     call, reopening the finalized stream from byte 0 -- required because a
-    DuckDB-registered `RecordBatchReader` is single-pass (rows on the first
-    query against it, zero on a second), and `StreamFkJoiner` scans the child
+    registered stream is single-pass (rows on the first query against it, an
+    error on a second), and `StreamFkJoiner` scans the child
     TWICE per edge (`total_orphans()`'s FAIL precount, then
     `iter_join_rows()`'s join), so each scan needs its own reader, never a
     shared one. Every call is independent of any earlier reader's position, so
@@ -212,6 +216,7 @@ class SpillChildKeys:
 
     def __init__(self, path: Path, schema: pa.Schema) -> None:
         self._path = path
+        self._schema = schema
         private_dir(self._path.parent)
         sink = open_private(path)
         # Schema is known up front (`StreamFkJoiner._key_schema`, fixed before
@@ -254,7 +259,9 @@ class SpillChildKeys:
         """
         if self._writer is not None:
             raise AssertionError("open_reader before finalize")
-        options = pa.ipc.IpcReadOptions(included_fields=[0, 1] if join_keys_only else None)
+        names = self._schema.names if join_keys_only else []
+        fields = [names.index(c) for c in _JOIN_KEY_COLUMNS] if join_keys_only else None
+        options = pa.ipc.IpcReadOptions(included_fields=fields)
         with (
             pa.OSFile(str(self._path), "rb") as src,
             pa.ipc.open_stream(src, options=options) as reader,

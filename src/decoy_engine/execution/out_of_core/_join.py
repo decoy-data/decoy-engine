@@ -27,7 +27,7 @@ from decoy_engine.execution._fk_keys import (
     fk_key_value,
 )
 from decoy_engine.execution._fk_resolve import orphan_fk_violation_error, orphan_fk_warning
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
 from decoy_engine.execution.out_of_core._scratch import duckdb_spill_child
 from decoy_engine.fileaccess import scratch_native, scratch_native_iter
 from decoy_engine.generation.pool._events import QualityWarning
@@ -101,12 +101,11 @@ def mask_child_fk(
     with duckdb_spill_child(temp_dir) as spill:
         conn = connect_duckdb(temp_dir=spill, memory_limit=memory_limit)
         try:
-            scratch_native(conn.register, "child_keys_stream", reader)
             # The stream is single-pass but the FAIL count and the join are two
             # scans, so DuckDB owns a spillable copy instead of Python holding one.
-            scratch_native(
-                conn.execute, "CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream"
-            )
+            staging = "CREATE TEMP TABLE child_keys AS SELECT * FROM child_keys_stream"
+            with register_stream(conn, "child_keys_stream", reader):
+                scratch_native(conn.execute, staging)
             scratch_native(
                 conn.execute,
                 "CREATE TEMP VIEW parent_keys AS SELECT * FROM "

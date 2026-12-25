@@ -16,6 +16,7 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 
+from decoy_engine.execution.out_of_core import _stream_join as stream_join_mod
 from decoy_engine.execution.out_of_core._payload_store import SpillChildKeys
 from decoy_engine.execution.out_of_core._stream_join import StreamFkJoiner
 
@@ -106,6 +107,33 @@ def test_blocking_scans_hold_few_spill_batches(
     assert len(pulls) == _BATCHES
     held = (max(pulls) - before) / batch_bytes
     assert held <= _MAX_HELD, f"{held:.0f} of {_BATCHES} spill batches were live at once"
+
+
+@pytest.mark.parametrize(
+    ("scan", "columns"),
+    [
+        pytest.param(lambda j: j.total_orphans(), 2, id="total_orphans"),
+        pytest.param(lambda j: j.explain_join(), 2, id="explain_join"),
+        pytest.param(lambda j: list(j._iter_unordered_join_rows(64)), 2, id="unordered"),
+        pytest.param(lambda j: list(j.iter_join_rows(64)), 3, id="iter_join_rows"),
+    ],
+)
+def test_each_scan_registers_only_the_columns_it_reads(
+    joiner: StreamFkJoiner,
+    monkeypatch: pytest.MonkeyPatch,
+    scan: Callable[[StreamFkJoiner], object],
+    columns: int,
+) -> None:
+    seen: list[list[str]] = []
+    original = stream_join_mod.register_stream
+
+    def recording(conn: object, name: str, reader: pa.RecordBatchReader) -> object:
+        seen.append(reader.schema.names)
+        return original(conn, name, reader)
+
+    monkeypatch.setattr(stream_join_mod, "register_stream", recording)
+    scan(joiner)
+    assert seen == [["__decoy_row_nr", "__decoy_fk_join_key", "__decoy_src_0"][:columns]]
 
 
 def test_join_keys_reader_leaves_out_the_raw_source_columns(joiner: StreamFkJoiner) -> None:

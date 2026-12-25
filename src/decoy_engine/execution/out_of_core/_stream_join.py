@@ -36,6 +36,7 @@ See `_batch_join.py`'s docstring for the typing divergences this class inherits;
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -306,15 +307,12 @@ class StreamFkJoiner:
         """
         if not self._staged:
             raise AssertionError("begin_staging must run before total_orphans")
-        assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
         join_key = self._relation.join_key_column
-        with self._child_keys.open_reader(join_keys_only=True) as reader:
-            register_stream(conn, "child_keys", reader)
-            try:
-                count = fetch_scalar(
-                    conn.execute(
-                        f"""
+        with self._child_key_scan(conn, join_keys_only=True):
+            count = fetch_scalar(
+                conn.execute(
+                    f"""
                     SELECT count(*)
                     FROM child_keys c
                     LEFT JOIN parent_keys p
@@ -322,10 +320,8 @@ class StreamFkJoiner:
                     WHERE c.__decoy_fk_join_key IS NOT NULL
                       AND p.{_q(join_key)} IS NULL
                     """
-                    )
                 )
-            finally:
-                conn.unregister("child_keys")
+            )
         return int(count)
 
     def iter_join_rows(self, batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -333,9 +329,8 @@ class StreamFkJoiner:
 
         Opens its OWN fresh reader over the child-key spill (scan 2 of the
         joiner's two child scans) and registers it as `child_keys` for this
-        query alone -- a DuckDB-registered `RecordBatchReader` is single-pass,
-        so reusing `total_orphans`'s reader here would silently return zero
-        rows. Runs the single `LEFT JOIN child_keys x parent_keys ORDER BY
+        query alone -- a registered stream is single-pass, so a second query on
+        `total_orphans`'s registration would raise. Runs the single `LEFT JOIN child_keys x parent_keys ORDER BY
         __decoy_row_nr` and reads the ordered result back through
         `to_arrow_reader(batch_rows)` (DuckDB owns the sort + spill; Python sees
         one result batch at a time). Each batch carries `__decoy_row_nr`,
@@ -356,7 +351,6 @@ class StreamFkJoiner:
         """
         if not self._staged:
             raise AssertionError("begin_staging must run before iter_join_rows")
-        assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
         edge = self._edge
         n_components = len(edge.child_columns)
@@ -377,10 +371,19 @@ class StreamFkJoiner:
               ON c.__decoy_fk_join_key = p.{_q(join_key)}
             ORDER BY c.__decoy_row_nr
         """
-        with self._child_keys.open_reader() as reader:
-            register_stream(conn, "child_keys", reader)
+        with self._child_key_scan(conn, join_keys_only=False):
+            yield from conn.execute(query).to_arrow_reader(batch_rows)
+
+    @contextlib.contextmanager
+    def _child_key_scan(self, conn: Any, *, join_keys_only: bool) -> Iterator[None]:
+        """One scan's own child-key reader, registered as `child_keys` for the block."""
+        assert self._child_keys is not None  # noqa: S101 -- every caller checks `_staged` first
+        with (
+            self._child_keys.open_reader(join_keys_only=join_keys_only) as reader,
+            register_stream(conn, "child_keys", reader),
+        ):
             try:
-                yield from conn.execute(query).to_arrow_reader(batch_rows)
+                yield
             finally:
                 # An abandoned generator's cleanup can run AFTER `close()` already
                 # tore down the connection (Python finalizes it via GeneratorExit at
@@ -419,15 +422,10 @@ class StreamFkJoiner:
         """
         if not self._staged:
             raise AssertionError("begin_staging must run before explain_join")
-        assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
-        with self._child_keys.open_reader(join_keys_only=True) as reader:
-            register_stream(conn, "child_keys", reader)
-            try:
-                plan = self._run_explain_json(self._unordered_join_query())
-                disabled = self._disabled_optimizers()
-            finally:
-                conn.unregister("child_keys")
+        with self._child_key_scan(conn, join_keys_only=True):
+            plan = self._run_explain_json(self._unordered_join_query())
+            disabled = self._disabled_optimizers()
         return {"plan": plan, "disabled_optimizers": disabled}
 
     def _iter_unordered_join_rows(self, batch_rows: int) -> Iterator[pa.RecordBatch]:
@@ -449,20 +447,12 @@ class StreamFkJoiner:
         """
         if not self._staged:
             raise AssertionError("begin_staging must run before _iter_unordered_join_rows")
-        assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
         query = self._unordered_join_query()
-        with self._child_keys.open_reader(join_keys_only=True) as reader:
-            register_stream(conn, "child_keys", reader)
-            try:
-                plan = self._run_explain_json(query)
-                _verify_unordered_plan_or_raise(plan)
-                yield from conn.execute(query).to_arrow_reader(batch_rows)
-            finally:
-                # See iter_join_rows's own finally: an abandoned generator's
-                # cleanup can run after close() already tore down the connection.
-                if self._conn is not None:
-                    self._conn.unregister("child_keys")
+        with self._child_key_scan(conn, join_keys_only=True):
+            plan = self._run_explain_json(query)
+            _verify_unordered_plan_or_raise(plan)
+            yield from conn.execute(query).to_arrow_reader(batch_rows)
 
     def run_ordered_join(
         self,

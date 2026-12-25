@@ -561,18 +561,15 @@ def column_distinct(
     the data. `scratch` is caller-owned; the connection spills under it and is closed on every
     exit."""
     # Imported here because decoy_engine.execution imports the profiling package.
-    from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+    from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
 
     if len(keys.schema) != 1:
         raise ValueError("column_distinct: the keys must hold exactly one column")
     skip_nan = " FILTER (WHERE NOT isnan(k0))" if pa.types.is_floating(keys.schema.types[0]) else ""
     conn = connect_duckdb(temp_dir=scratch, memory_limit=memory_limit)
     try:
-        scratch_native(
-            conn.register,
-            "incoming",
-            pa.RecordBatchReader.from_batches(keys.schema, keys.batches()),
-        )
-        return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
+        reader = pa.RecordBatchReader.from_batches(keys.schema, keys.batches())
+        with register_stream(conn, "incoming", reader):
+            return _count(conn, f"SELECT count(DISTINCT k0){skip_nan} FROM incoming")
     finally:
         scratch_native(conn.close)

@@ -16,7 +16,7 @@ from decoy_engine.execution._errors import ExecutionError, name_repr, name_text
 from decoy_engine.execution._fk_keys import NULL_FK_KEY, fk_join_key_tuple, fk_key_value
 from decoy_engine.execution.out_of_core._compat import _column_seed
 from decoy_engine.execution.out_of_core._duckdb import PRIVATE_COPY as _PRIVATE_COPY
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
 from decoy_engine.execution.out_of_core._join import _sql_string
 from decoy_engine.execution.out_of_core._key_width import SlimRowWidthTracker
 from decoy_engine.execution.out_of_core._mask import mask_column, masked_output_type
@@ -522,11 +522,11 @@ def _build_relation(
                 # pinning the aggregate's O(distinct-key) state beside the join build. Landing
                 # winners on disk gives each plan one blocking operator, whatever the planner does
                 # (DuckDB 1.5.4 already softens the inline form; the split is the by-construction bound).
-                scratch_native(conn.register, "parent_keys", reader)
-                # The COPY consumes the single-pass reader; the dedup below reads only the STAGED parquet.
                 # Each COPY target is created 0600 first and written in place (`_PRIVATE_COPY`).
                 staged = precreate_private(staged_path)
-                scratch_native(conn.execute, f"COPY parent_keys TO ? ({_PRIVATE_COPY})", [staged])
+                staging = f"COPY parent_keys TO ? ({_PRIVATE_COPY})"  # reads the stream once
+                with register_stream(conn, "parent_keys", reader):
+                    scratch_native(conn.execute, staging, [staged])
                 staged_sql = f"read_parquet({_sql_string(str(staged_path))})"
                 winners = precreate_private(winners_path)
                 scratch_native(

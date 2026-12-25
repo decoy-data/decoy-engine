@@ -573,15 +573,16 @@ def _scan_integrity_call(
 def test_scan_integrity_failure_text_is_value_free(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cell: str
 ) -> None:
+    from decoy_engine.execution.out_of_core import _duckdb
     from decoy_engine.profiling import _scan_integrity
 
     monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     with fileaccess.stage_scratch() as stage:
         call = _scan_integrity_call(cell, stage.create_dir("r0"), monkeypatch)
         with monkeypatch.context() as raw_only:  # the module's own boundary lifted
-            raw_only.setattr(
-                _scan_integrity, "scratch_native", lambda fn, *a, **k: fn(*a, **k), raising=False
-            )
+            # `column_distinct` registers through `register_stream`, whose boundary is `_duckdb`'s.
+            for module in (_scan_integrity, _duckdb):
+                raw_only.setattr(module, "scratch_native", lambda fn, *a, **k: fn(*a, **k))
             raw = _raw(call)
         assert any(s in str(raw) for s in SENTINELS), f"non-vacuity: {raw!r}"
         with pytest.raises(FileAccessReadError) as info:
