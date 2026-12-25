@@ -6,7 +6,7 @@ Date: 2026-12-25. Base: engine `origin/main` `15e3babf6`.
 
 Roadmap row: OPTION-VALUE-RULES, a 1.0 row (engine only). 1.0.0 is not released, so the pre-GA rule applies: a new refusal needs no migration and replaced behavior is deleted.
 
-Rules consulted: engine `CLAUDE.md` (validation never mutates, land the assertion test first, library code does not know its callers, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `testing.md`, `api-and-compatibility.md`, `documentation.md`.
+Rules consulted: engine repository rules (validation never mutates, land the assertion test first, library code does not know its callers, module size, package fan-out, pre-GA hard delete, use established methodology), dev-rules `development-loop.md`, `risk-and-exceptions.md`, `proportionality.md`, `reuse-first.md`, `testing.md`, `api-and-compatibility.md`, `documentation.md`.
 
 Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` is the CLI repo. Line numbers are at the base commit.
 
