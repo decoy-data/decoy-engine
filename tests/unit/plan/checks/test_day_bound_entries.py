@@ -147,13 +147,22 @@ def test_text_mask_bounds_are_refused_on_each_entry(
 @pytest.mark.parametrize("entry", ["config_only", "compile"])
 @pytest.mark.parametrize(
     "bounds",
-    [{"min_days": -36_523, "max_days": 36_523}, {"max_days": 0}, {"max_days": 9, "jitter_days": 0}],
+    [{"min_days": -36_523, "max_days": 36_523}, {"max_days": 0}],
 )
 def test_text_mask_bounds_within_the_rule_compile(
     tmp_path: Path, entry: str, bounds: dict[str, Any]
 ) -> None:
     cfg, table = _job(tmp_path, "text_mask", bounds)
     _enter(entry, cfg, table)
+
+
+@pytest.mark.parametrize("entry", ["config_only", "compile"])
+def test_text_mask_jitter_days_is_not_an_option(tmp_path: Path, entry: str) -> None:
+    cfg, table = _job(tmp_path, "text_mask", {"max_days": 9, "jitter_days": 0})
+    with pytest.raises(PlanCompileError) as exc:
+        _enter(entry, cfg, table)
+    assert exc.value.code == "mask.text_mask_option_invalid"
+    assert exc.value.path == "tables.t.columns.d.provider_config"
 
 
 @pytest.mark.parametrize("entry", _COMPILE_ENTRIES)
