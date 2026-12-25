@@ -359,6 +359,23 @@ F22 (atomic and idempotent publication, row 59) adds no public renames. The owne
 
 **Pre-GA output contract (date_shift typed column on the chunked route, DATE-SHIFT-TYPED T3b, 2026-12-06).** A `date32` `date_shift` column runs natively on the chunked route and is not pinned to `string`. Its chunks are `date32`, an empty chunk is `double`, and a later chunk that arrives as an Arrow `null` column stays `null`, each as on the pandas path.
 
+**Pre-GA refusal added (date formats, DATE-FORMAT-RULES, 2026-12-26).** The `date_format` of a `date_shift` column
+writes a full date: a year (`%Y`, `%y`, or `%G` with `%V` and a weekday) and a day of that year (`%j`, a month with
+`%d`, or a week number with a weekday), or `%x` or `%c`. The `date_format` of a `bucket_perturb` column is fine enough
+for its bucket: a `week` or `month` bucket needs a format that writes a day (`%d`, `%j`, a weekday, `%x`, `%c`), a
+`quarter` bucket one that writes a month or a day, and a format that writes only a year is refused with every bucket.
+Both strategies refuse a week form the parser refuses: `%U` or `%W` without a year and one of `%a`, `%A`, `%w`, and,
+in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday (or beside `%Y` or
+`%j`). The rules hold for a column, a `nested` child and every column type. The codes are the existing
+`plan/date_shift_date_format_unsupported` and `plan/bucket_perturb_date_format_unsupported`; a handler reached
+without compile refuses with `runtime/date_shift_requires_date_format` and `runtime/bucket_perturb_invalid_config`,
+and native admission declines with `route/bucket_perturb_date_format_unsupported`. This paragraph replaces two things in
+the 2026-10-07 `bucket_perturb` format plan: its line that a year-only format is accepted, and, of the formats it
+lists under "Compile cleanly", the entries `%Y`, `100%% %Y`, `%%%Y` and `%%Q %Y`, which are refused; the other
+entries of that list stay accepted. A config the rules accept keeps its output (class A, section 4.7); the refusal
+takes no class of that table. Re-check: every `date_shift` `date_format` that is not a full date and every
+`bucket_perturb` `date_format` without a day.
+
 **Pre-GA refusal added (date_shift `date_format` required, DATE-SHIFT-FORMAT, 2026-11-20).** A `date_shift` column
 without `provider_config.date_format` is refused at plan compile with `date_shift_requires_date_format`, in both
 compile entry points and before any source read. The engine no longer detects the format from a sample. A top-level

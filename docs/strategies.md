@@ -406,11 +406,13 @@ output as it came in. Needs a namespace.
   is refused at plan compile (`date_shift_window_invalid`).
 - `date_format`: a strftime format. Required on a text column: a `date_shift` column of text
   without one is refused at plan compile (`date_shift_requires_date_format`), and nothing guesses
-  it from the cells. It must be an explicit pattern with a date directive, such as `%Y-%m-%d`.
-  `mixed`, `ISO8601` and a pattern with no date directive (`foo`, `%H:%M:%S`) are refused at plan
-  compile (`date_shift_date_format_unsupported`), at the top level and in a `nested` child. On
-  earlier releases they wrote the format name over every date. `bucket_perturb` applies the same
-  rule. A source column that is already a date (Parquet, DuckDB, a database or an
+  it from the cells. It must be an explicit pattern that writes a full date, such as `%Y-%m-%d`:
+  a year (`%Y`, `%y`, or `%G` in the ISO form) and a day of that year (`%j`; a month with `%d`;
+  `%U` or `%W` with a weekday; `%G` with `%V` and a weekday), or `%x` or `%c`. A format without a
+  full date (`%Y-%m`, `%Y`, `%m-%d`, `%d`), `mixed`, `ISO8601`, a pattern with no date directive
+  (`foo`, `%H:%M:%S`) and a week form the parser refuses (see `bucket_perturb` below) are
+  refused at plan compile (`date_shift_date_format_unsupported`), at the top level and in a
+  `nested` child, for every column type. A source column that is already a date (Parquet, DuckDB, a database or an
   Arrow table) or a zoned timestamp needs none. The column's type comes from the source schema,
   and the output keeps it: a date stays a date (a `date64` source stays `date64`, and an all-null
   chunk keeps the source type), and a zoned timestamp keeps its unit and its zone. A zoned
@@ -462,6 +464,21 @@ secret.
   `bucket_perturb_invalid_config`. Write a concrete pattern such as `%Y-%m-%d`.
   Time, fractional-second and timezone directives are allowed but write midnight,
   zero or nothing, since the strategy perturbs the calendar date.
+  The format must also be fine enough for the bucket: a `week` or `month` bucket needs a format
+  that writes a day, and a `quarter` bucket one that writes a month or a day.
+
+  | The format writes | `week` | `month` | `quarter` |
+  |---|---|---|---|
+  | a day (`%d`, `%j`, a weekday, `%x`, `%c`) | accepted | accepted | accepted |
+  | a month and no day (`%Y-%m`, `%B %Y`, `%m`) | refused | refused | accepted |
+  | a year only (`%Y`, `%y`) | refused | refused | refused |
+
+  A week form the parser refuses is refused with every bucket, and by `date_shift`: `%U` or
+  `%W` without a year and one of the weekdays `%a`, `%A`, `%w` (`%Y-W%W`, `%Y %U %u`); and,
+  in a format without `%U` or `%W`, `%G` or `%V` outside the form `%G` with `%V` and a weekday,
+  or beside `%Y` or `%j` (`%G-%m-%d`, `%G-W%V`, `%Y-W%V-%u`). The same rules apply to a `nested`
+  child and to every column type. The code is `bucket_perturb_date_format_unsupported` at
+  compile.
 
 Bucket semantics:
 
@@ -472,7 +489,10 @@ Bucket semantics:
   same calendar month stay in that month.
 - `quarter`: calendar quarter (Q1 = Jan-Mar, Q2 = Apr-Jun, Q3 = Jul-Sep, Q4 =
   Oct-Dec). Output day in `[1, days_in_quarter]`. Dates in the same quarter
-  stay in that quarter.
+  stay in that quarter. With a month-only format (`%Y-%m`) a quarter draw keeps
+  the month about one time in three, and the draw is the same for equal source
+  texts, so a column with few distinct months should use a format that writes a
+  day, or another strategy.
 
 Determinism keying: uses `derive(mask_key, namespace, value)` (HKDF-SHA256,
 S3 contract) to derive a per-value offset within `[0, bucket_size - 1]` days
