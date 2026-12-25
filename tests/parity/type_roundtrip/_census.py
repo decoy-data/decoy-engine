@@ -1,6 +1,8 @@
-"""The census of published column types: eight groups of inputs, how each cell runs, and the
-token a cell records (the published Arrow type, `chunks:<types>`, `refused:<code>` or
-`error:<class>`). A row is `<group>|<label>|<source>|<route>` and has one token per shape."""
+"""The census of published column types: groups of inputs, how each cell runs, and the token a
+cell records (`refused:<code>`, `error:<class>`, or the published Arrow type of every column; a
+column whose chunks differ reads `chunks:<types>`). The masked columns come first, then
+` + <column>=<type> & ...` for the others. A row is `<group>|<label>|<source>|<route>` and has one
+token per shape."""
 
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ from tests.parity.type_roundtrip._cells import (
     Cell,
     _leaf_texts,
     _leaked,
-    _observe,
+    _run,
     _source_types,
     _strategies,
     _variant,
@@ -103,6 +105,16 @@ def _type_of(outs: list[pa.Table], column: str) -> str:
     return types[0] if len(set(types)) == 1 else "chunks:" + "|".join(types)
 
 
+def _with_others(head: str, others: list[tuple[str, str]]) -> str:
+    """`head` (the masked columns' types) followed by every other column's type."""
+    return " + ".join([head, " & ".join(f"{n}={t}" for n, t in others)]) if others else head
+
+
+def _types(outs: list[pa.Table], head: str, shown: tuple[str, ...]) -> str:
+    names = [n for n in outs[0].schema.names if n not in shown]
+    return _with_others(head, [(n, _type_of(outs, n)) for n in names])
+
+
 def _passthrough(*names: str) -> list[Entry]:
     return [{"name": n, "strategy": "passthrough"} for n in names]
 
@@ -133,8 +145,12 @@ def _single(labels: dict[str, Entry], sources: tuple[str, ...]) -> Group:
             {"c": col} | {n: pa.array(SIBLING_CELLS[n][: len(col)], t) for n, t in siblings.items()}
         )
         cell = Cell(label, source, shape == "null", route)
-        token, surfaces, _ = _observe(cell, labels[label], table)
-        return token.removesuffix("!values"), surfaces, table
+
+        def token() -> str:
+            outs = _run(cell, labels[label], table)
+            return _types(outs, _type_of(outs, "c"), ("c",))
+
+        return _outcome(token, table)
 
     return Group(labels, sources, ("full", "chunked"), run, columns)
 
@@ -284,7 +300,10 @@ def _declared() -> Group:
         # "1" to "40" cannot be told from a count in engine text, so only dates are searched for.
         secret = table if dated else table.drop_columns(["c"])
         return _outcome(
-            lambda: _run_table(columns(label), table, route, lambda o: _type_of(o, "c")), secret
+            lambda: _run_table(
+                columns(label), table, route, lambda o: _types(o, _type_of(o, "c"), ("c",))
+            ),
+            secret,
         )
 
     return Group(labels, ("text40",), ("full", "lane"), run, columns)
@@ -371,8 +390,15 @@ def _linked() -> Group:
                     key_provider=key_provider(),
                     **_MODES[route],
                 )
-            parent = out.outputs["parent"].schema.field("id").type
-            return f"{parent}>{out.outputs['child'].schema.field('parent_id').type}"
+            keys = {"parent": "id", "child": "parent_id"}
+            head = ">".join(str(out.outputs[t].schema.field(keys[t]).type) for t in keys)
+            others = [
+                (f"{t}.{f.name}", str(f.type))
+                for t in keys
+                for f in out.outputs[t].schema
+                if f.name != keys[t]
+            ]
+            return _with_others(head, others)
 
         return _outcome(token, sources["parent"])
 
@@ -434,7 +460,9 @@ def _transform() -> Group:
 
         def token(outs: list[pa.Table]) -> str:
             masked = _type_of(outs, "c")
-            return f"{masked} m={_type_of(outs, 'm')}" if op == "derive" else masked
+            if op != "derive":
+                return _types(outs, masked, ("c",))
+            return _types(outs, f"{masked} m={_type_of(outs, 'm')}", ("c", "m"))
 
         # `o` is the row index the ops read, not source data.
         return _outcome(

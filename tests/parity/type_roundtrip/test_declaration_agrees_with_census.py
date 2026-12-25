@@ -7,6 +7,7 @@ import collections
 import copy
 import functools
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -136,10 +137,23 @@ def _token_sets() -> list[str]:
 
 
 def _published(token: str) -> str | None:
-    """The type a cell published, without the lane's full-frame mark; None for a refusal."""
+    """The masked types a cell published, without the lane's full-frame mark and the other
+    columns; None for a refusal."""
     if token.startswith(("refused:", "error:")):
         return None
-    return token.removesuffix(census.FULL_FRAME_MARK)
+    return token.removesuffix(census.FULL_FRAME_MARK).partition(" + ")[0]
+
+
+def _by_column(group: str, token: str, keys: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """Every column's published type, from one token and the masked columns it names first."""
+    head, _, rest = token.removesuffix(census.FULL_FRAME_MARK).partition(" + ")
+    split = {"linked": ">", "joint_mask": "/| c="}.get(group, " m=")
+    found = dict(zip(keys, re.split(split, head), strict=True))
+    for part in rest.split(" & ") if rest else []:
+        name, type_ = part.split("=", 1)
+        table, _, column = name.rpartition(".")
+        found[table or "t", column] = type_
+    return found
 
 
 def _tally(token_set: str, shapes: tuple[str, ...]) -> dict[str, collections.Counter[str]]:
@@ -200,6 +214,25 @@ def test_an_answered_input_is_published_by_two_agreeing_routes() -> None:
             if len(publishing) < 2 or len(types) != 1:
                 short.append((group, label, source, sorted(publishing), sorted(types)))
     assert short == []
+
+
+def test_no_answered_column_differs_from_its_published_type() -> None:
+    compared, differ = 0, []
+    for token_set in _token_sets():
+        for (group, label, source), routes in _rows(token_set).items():
+            config, schemas, keys = _inputs(group, label, SOURCES[source])
+            answers = mask_output_types(config, schemas)
+            for route, tokens in routes.items():
+                for shape in ("nonull", "null"):
+                    if _published(tokens[shape]) is None:
+                        continue
+                    for key, found in _by_column(group, tokens[shape], keys).items():
+                        if isinstance(declared := answers.get(key), pa.DataType):
+                            compared += 1
+                            if found != str(declared):
+                                differ.append((group, label, source, route, shape, key, found))
+    assert differ == []
+    assert compared == 8758
 
 
 # --- one step away from the census -----------------------------------------------------------
