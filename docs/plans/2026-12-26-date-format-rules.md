@@ -1,4 +1,4 @@
-Status: planned
+Status: record
 
 # DATE-FORMAT-RULES: what a `date_format` writes for `date_shift` and `bucket_perturb`
 

@@ -1,4 +1,4 @@
-Status: planned
+Status: record
 
 # OPTION-VALUE-RULES: day bounds, joint_mask column lists and config containers
 

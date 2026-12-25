@@ -1,4 +1,4 @@
-Status: built
+Status: record
 
 # TEXT-REDACT-OPTIONS: text_redact and text_mask options are validated at compile
 
