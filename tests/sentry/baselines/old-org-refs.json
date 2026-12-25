@@ -1,0 +1,58 @@
+{
+ "sentry_id": "old-org-refs",
+ "created_in": "CLI-REL-E1",
+ "entries": {
+  ".github/workflows/gate-selfhosted.yml": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 4
+  },
+  "CHANGELOG.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/plans/2026-10-09-storm-split-survey.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/plans/2026-11-07-v1plus-p3.3-card-keep-bin.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/plans/2026-11-07-v2-3.1-generalization-hierarchies.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/2026-10-07-file-access-e1-build.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/2026-10-29-f29-e0-inventory.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/2026-10-29-f29-engine-build.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/2026-11-02-f34-e0-build.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/release-r0190-facts.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 2
+  },
+  "docs/records/release-ra-facts.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  },
+  "docs/records/release-rb-facts.md": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 2
+  },
+  "scripts/dev/gate_tree_proof.py": {
+   "reason": "decided 2026-12-25, shrink-only: old organization names in dated history (CLI-REL E1)",
+   "max": 1
+  }
+ }
+}
