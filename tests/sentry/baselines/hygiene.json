@@ -430,6 +430,10 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
+  "scripts/tq_mutate.py::agent-name": {
+   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
+   "max": 1
+  },
   "src/decoy_engine/config/_global_settings.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 8
