@@ -82,5 +82,3 @@ This keeps D3b byte-identical to the oracle EXCEPT the accepted NFC envelope (ha
 - [ ] Changed-lines coverage + mutation-proven; module sizes within policy.
 - [ ] diff + evidence to Slack; PR CI green; merge; main CI green.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (D3b closed, D3a open); engine graphify refresh (note if deferred).
-
-cam

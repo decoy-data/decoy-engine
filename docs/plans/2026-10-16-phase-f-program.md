@@ -258,5 +258,3 @@ refreshed.
   MASKING; it does NOT establish that the platform captures/transports generation
   (and generate->mask-seam) backend + timing evidence. That plumbing is a build
   slice F4 depends on - confirm whether it rides F3 or is its own slice.
-
-cam

@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -477,7 +478,7 @@ def main() -> int:
     ap.add_argument("--smoke", action="store_true", help="tiny plumbing check")
     ap.add_argument("--budget-mb", type=int, default=2048)
     ap.add_argument("--out", type=str, default=None)
-    ap.add_argument("--work-dir", type=str, default="/tmp/claude-1000/-home-cam/scratch/tb4")
+    ap.add_argument("--work-dir", type=str, default=str(Path(tempfile.gettempdir()) / "decoy-tb4"))
     args = ap.parse_args()
     if args.smoke:
         scale = {

@@ -47,5 +47,3 @@ Stays in `_sequential_native.py` (NOT moved):
 - [ ] Full SEQ suite + `tests/sentry` green UNCHANGED in both venvs; no test edited but the physical-seam list.
 - [ ] Both modules under 600 LOC; `ruff`+`mypy` clean.
 - [ ] ROADMAP + RECENTLY-SHIPPED note the prereq split; graphify refreshed; Slack recap (brief, it is plumbing).
-
-cam

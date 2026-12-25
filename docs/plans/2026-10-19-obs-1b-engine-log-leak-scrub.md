@@ -66,5 +66,3 @@ The error-message survey confirmed raw-value/exception leaks in the engine, incl
 - [ ] Governor markers preserved; regressions prove eligible fallback trips + genuine crash classifies.
 - [ ] Sentry extended to emit_step + the error sink with bounded assignment tracking; fails on the actual pre-fix expressions; named-sink scoped.
 - [ ] context.py + error-reporting doc corrected; full engine suite green; no output/determinism/census change. review and final review passed; merged on the Phase-F bar; CHANGELOG + post-merge docs + section Slack done.
-
-cam

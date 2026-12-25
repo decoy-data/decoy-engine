@@ -436,5 +436,3 @@ Check order: plan review (this doc) -> build each slice -> ci-mirror +
 suites + the generation bench + semantic re-freeze harness -> review -> independent
 final review -> merge on green + Slack. DOCUMENT per slice: roadmap + shipped-log,
 program plan F1/F3 status, engine graph refresh.
-
-cam

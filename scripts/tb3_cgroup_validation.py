@@ -47,6 +47,7 @@ import resource
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -592,7 +593,7 @@ def main() -> int:
     ap.add_argument(
         "--work-dir",
         type=str,
-        default="/tmp/claude-1000/-home-cam/scratch/tb3",
+        default=str(Path(tempfile.gettempdir()) / "decoy-tb3"),
     )
     args = ap.parse_args()
     if args.worker:

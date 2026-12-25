@@ -80,5 +80,3 @@ Every cell builds the same job twice (SEQ-native under the companion; full-frame
 - [ ] Changed production lines coverage + mutation-proven; modules within size policy; sentries green.
 - [ ] Perf: native faster than Python on the isolated fpe-key step, 10M (measured or labelled-projection) clears 600s, peak RSS recorded under the stated ceiling.
 - [ ] ROADMAP + RECENTLY-SHIPPED updated (GAP8 closed for FK keys; integer-payload fpe noted as a follow-up); graphify refresh (subject to the keyless-refresh blocker - note if deferred); Slack recap in plain language.
-
-cam

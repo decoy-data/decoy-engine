@@ -4,7 +4,6 @@ Status: record
 Feature: F08 (free-text masking) + F34 (residual/canary detection), perf axis only.
 Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: tech-lead review -> independent review.
 Work started from `0f14a21a` on `text-redact-detection-speedup` and merged in engine #327.
-Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
 
 Rules consulted: `~/dev-rules/00-universal.md`, `~/dev-rules/development-loop.md`,
