@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from decoy_engine.generation.pool._own_runs import Runs, runs_of_slots
+from decoy_engine.generation.pool import Runs, merged, runs_of_slots
 from decoy_engine.internal.cell_text import UnreadableCellError, cell_text
 from decoy_engine.internal.own_value import canonical_key, own_value_rows
 from decoy_engine.internal.pandas_missing import is_null_cell
@@ -141,7 +141,7 @@ class Locality:
         code = state_code(kept_state, self.state_aliases)
         return self.state_runs[code] if code is not None else Scope(0, len(self.triples))
 
-    def block(
+    def blocked(
         self,
         scope: Scope,
         *,
@@ -149,26 +149,29 @@ class Locality:
         city: object = None,
         zip_code: object = None,
         keep: bool = False,
-    ) -> np.ndarray:
-        """Sorted, distinct offsets from `scope.start` the row may not draw.
+    ) -> Runs:
+        """The offsets from `scope.start` the row may not draw, as runs.
 
         These are the rows of the source city, the rows whose zip is the source zip under
         `own_value_rows`, and on a full mask the source state's run. A null or unknown part
         adds nothing."""
-        found: list[np.ndarray] = [np.empty(0, dtype=np.int64)]
-        if isinstance(city, str):
-            rows = self.city_rows.get(city_key(city), np.empty(0, dtype=np.int64))
-            found.append(rows[(rows >= scope.start) & (rows < scope.stop)])
-        if not is_null_cell(zip_code):
-            found.append(self._zip_rows(scope, zip_code))
-        rows = np.unique(np.concatenate(found)).astype(np.int64)
+        found: list[Runs] = []
         own = None if keep else self.state_runs.get(state_code(state, self.state_aliases) or "")
         if own is not None:
             low, high = max(own.start, scope.start), min(own.stop, scope.stop)
             if low < high:
-                run = np.arange(low, high, dtype=np.int64)
-                rows = np.concatenate([rows[rows < low], run, rows[rows >= high]])
-        return rows - scope.start
+                found.append(Runs(np.array([low]), np.array([high])))
+        if isinstance(city, str):
+            rows = self.city_rows.get(city_key(city), np.empty(0, dtype=np.int64))
+            found.append(runs_of_slots(rows[(rows >= scope.start) & (rows < scope.stop)]))
+        if not is_null_cell(zip_code):
+            found.append(runs_of_slots(self._zip_rows(scope, zip_code)))
+        union = merged(found)
+        return Runs(union.starts - scope.start, union.stops - scope.start)
+
+    def block(self, scope: Scope, **source: Any) -> np.ndarray:
+        """`blocked` as sorted, distinct offsets."""
+        return self.blocked(scope, **source).slots()
 
     def _zip_rows(self, scope: Scope, zip_code: object) -> np.ndarray:
         """Rows of the scope whose zip is the source zip under `own_value_rows`.
@@ -200,8 +203,9 @@ class Locality:
         state); on a full mask it is the whole table and the source state's run is blocked."""
         state, city, zip_code = source_cell(state), source_cell(city), source_cell(zip_code)
         scope = self.scope(state) if keep else self.scope()
-        block = self.block(scope, state=state, city=city, zip_code=zip_code, keep=keep)
-        return self.candidates(scope, block)
+        return Candidates(
+            scope, self.blocked(scope, state=state, city=city, zip_code=zip_code, keep=keep)
+        )
 
     def is_table_row(
         self, city: object, state: object, zip_code: object, *, keep: bool = False

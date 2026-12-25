@@ -16,6 +16,7 @@ from decoy_engine.generation.composite._city_state_zip import CompositeCityState
 from decoy_engine.generation.composite._locality import (
     CandidateMemo,
     Locality,
+    build_locality,
     city_key,
     state_code,
 )
@@ -342,3 +343,28 @@ def test_the_allowed_rows_are_the_scope_less_the_state_city_and_zip(keep: bool) 
         got = loc.row_candidates(keep=keep, state=s, city=c, zip_code=z)
         assert got.size == len(want)
         assert got.rows(np.arange(got.size)).tolist() == want
+
+
+# Rows 3 to 6 are the source state. Its city and its zip also sit just outside both edges.
+_EDGES = [
+    ("Far", "AA", "10000"),
+    ("Mid", "AA", "10001"),
+    ("Edge", "AA", "20000"),
+    ("Edge", "BB", "20001"),
+    ("In", "BB", "20002"),
+    ("In", "BB", "20003"),
+    ("Edge", "BB", "30000"),
+    ("Out", "CC", "30000"),
+    ("Edge", "CC", "40000"),
+    ("Last", "CC", "40001"),
+]
+
+
+@pytest.mark.parametrize(("keep", "want"), [(False, [0, 1, 9]), (True, [4, 5])])
+def test_rows_that_touch_the_edges_of_the_state_are_blocked_once(
+    keep: bool, want: list[int]
+) -> None:
+    loc = build_locality(_EDGES, {"aa": "AA", "bb": "BB", "cc": "CC"})
+    got = loc.row_candidates(keep=keep, state="BB", city="Edge", zip_code="30000")
+    assert got.size == len(want)
+    assert got.rows(np.arange(got.size)).tolist() == want
