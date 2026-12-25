@@ -148,7 +148,7 @@ Status as of maintainer review 2026-09-09:
    recommended (maintainer).**
 
 All 8 §15 decisions APPROVED by the maintainer 2026-09-09. Remaining before Phase 0 exit:
-Task 0.2 authoritative baseline on n2-standard-8; then two-reviewer plan approval
+Task 0.2 authoritative baseline on n2-standard-8; then tech-lead review and independent review plan approval
 on the full Phase 0 package (0.1 + 0.2 + 0.3 + 0.4).
 
 ## 8. Phase 0 gate outcome (2026-09-09)

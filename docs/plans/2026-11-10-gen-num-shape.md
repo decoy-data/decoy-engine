@@ -42,7 +42,7 @@ the matching empirical quantiles. A **low-distinct** column has at most
 | M1 `quality/snapshot.py` is at 599 after #456 | V2-LOG | DESIGN (change-created) | Re-budgeted from 599 with two named trims; `MIN_RELEASE_COUNT` moves to `profiling/_value_redaction.py`; the decoder and all checks live in `_numeric_shape.py`, so `_spec.py` gains call lines only (section 12) |
 | M2 wrong 24f reference | V2-LOG | none | 24f is QA-FIT-REDACT (`2026-11-08-qa-fit-redact.md`, engine half merged in #420) and has no count floor. Section 4.4, Q2 and Q4 rewritten. Row 24w (#456, `2026-11-10-gen-cond-cap.md`) is named only for the line budget |
 | M3 dp clause in AT-3b | V2-LOG | none | AT-3b is gone with the consent gate; the carrier rule is AT-15a/b only |
-| M4 review order | V2-LOG | none | two reviews |
+| M4 review order | V2-LOG | none | tech-lead review, then independent review |
 | M5 tests that do not bite | V2-LOG | none | `assert "quantile_grid" in stats` precondition in AT-10, AT-11a, AT-15a, AT-16; AT-12 asserts the key is present and `None` |
 | L1 ladder and point count | V1 | none | Ladder written out as a list; `n = 100` gives 9 points (measured) |
 | L2 ascending vs non-decreasing | V1 | none | Grid values are non-decreasing; the decoder accepts equal neighbours; AT-14a refuses only a decrease; the withheld check counts non-null keys only |
@@ -663,7 +663,7 @@ and the whole row stays M.
 
 | Slice | Branch | Size | Content | Tests and gate |
 |---|---|---|---|---|
-| GEN-NUM-SHAPE | `feat/gen-num-shape` | M | public `CATEGORICAL_DISTINCT_CAP`, `MIN_RELEASE_COUNT`, both registry entries, `_numeric_shape.py` (grid and exact fit, clamp, decoder, withheld check), sampler branches, `_spec.py` call lines, `snapshot.py` call and trim, draw-site text and re-pin, registry sentry fixture, `numeric_only` re-pin and `numeric_low_distinct` golden, docs, CODEMAP, fragment. All ATs in section 8. | T0 per edit; T1 `tests/unit/generation`, `tests/unit/quality`, `tests/unit/profiling`, `tests/unit/plan`, `tests/sentry/profiling`, `tests/snapshots`, `tests/native/test_draw_sites_catalogue_pinned.py`, `tests/integration/compat_corpus`. Full suite on the merge head (triggers: serialization of a frozen artifact, a shared test fixture), Mac first, diffed against the saved main baseline. Review: two reviews. |
+| GEN-NUM-SHAPE | `feat/gen-num-shape` | M | public `CATEGORICAL_DISTINCT_CAP`, `MIN_RELEASE_COUNT`, both registry entries, `_numeric_shape.py` (grid and exact fit, clamp, decoder, withheld check), sampler branches, `_spec.py` call lines, `snapshot.py` call and trim, draw-site text and re-pin, registry sentry fixture, `numeric_only` re-pin and `numeric_low_distinct` golden, docs, CODEMAP, fragment. All ATs in section 8. | T0 per edit; T1 `tests/unit/generation`, `tests/unit/quality`, `tests/unit/profiling`, `tests/unit/plan`, `tests/sentry/profiling`, `tests/snapshots`, `tests/native/test_draw_sites_catalogue_pinned.py`, `tests/integration/compat_corpus`. Full suite on the merge head (triggers: serialization of a frozen artifact, a shared test fixture), Mac first, diffed against the saved main baseline. Review: tech-lead review, then independent review. |
 
 Risk: R2 (artifact format and generated output change; value-bearing keys in a snapshot). Not
 Breaking.
@@ -679,7 +679,7 @@ red.
    plain grid can already expose a singleton interior knot, just as today's plain snapshot
    quantiles and bin edges can, while a redacted fit nulls both new value-bearing keys. A consent
    flag on `exact_values` would not change that artifact boundary and would make the change
-   Breaking. Recommended at r1; the recommendation was accepted (proceeding on
+   Breaking. Recommended at r1; the maintainer accepted the recommendation (proceeding on
    go-recommended).
    Alternative: reuse `allow_real_categories` (blocks every re-fitted low-distinct column, for no
    added protection).

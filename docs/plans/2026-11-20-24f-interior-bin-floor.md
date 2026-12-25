@@ -22,8 +22,8 @@ Bases (2026-11-20): engine `origin/main` `017b168be` (release 0.28.1 plus later 
 `origin/main` `c87ab295`. Line numbers are read at these bases.
 
 Risk: E2 is R2 (value-leak class; changes the bytes of plain snapshots; adds a refusal to a frozen
-surface). C2 is R1 (CLI option text, forwarding, tests, docs). Plan review: two reviews.
-Code check: E2 two reviews; C2 one review.
+surface). C2 is R1 (CLI option text, forwarding, tests, docs). Plan review: tech-lead review, then independent review.
+Code check: E2 tech-lead review and independent review; C2 independent review.
 
 ## 1. Frame
 

@@ -1,4 +1,4 @@
-Status: plan (Phase D, D4: external-reorder revalidate + 100M/200M scale proof. rev 2 (covers: TOTAL-rows-not-per-table + corrected ETA/matrix, corrected GAP premise, cap-semantics, D4a spill evidence, worker supervisor). GCP spend APPROVED (decided 2026-10-15) for Phase D; still FLAG the run matrix + cost on Slack BEFORE each GCP run batch, and post results after. The bench-worker CODE goes through the normal check order; the RUNS are evidence, not a code merge.)
+Status: plan (Phase D, D4: external-reorder revalidate + 100M/200M scale proof. rev 2 (covers: TOTAL-rows-not-per-table + corrected ETA/matrix, corrected GAP premise, cap-semantics, D4a spill evidence, worker supervisor). GCP spend APPROVED by the maintainer 2026-10-15 for Phase D; still FLAG the run matrix + cost to the maintainer on Slack BEFORE each GCP run batch, and post results after. The bench-worker CODE goes through the normal check order; the RUNS are evidence, not a code merge.)
 
 Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `architecture.md`, `documentation.md`; engine contributor rules; benchmark memory (`benchmark-pandas-path-minimal`, `watch-memory-long-agents`, `decoy-gcp-bench-budget`). Base: engine `origin/main` @ `1b2628e6`.
 
@@ -33,7 +33,7 @@ Perf = isolated-process p50/p95 + a declared absolute memory ceiling (the D9 rat
 2. **100M/200M fixture builder** (`scripts/fk-scale/build_fk_chain.py`, new): writes a 3-table FK chain to disk-backed Parquet CHUNK BY CHUNK at the declared per-table counts (§4; TOTAL across the chain, not per-table; never materialize a tier in memory), model on the probe's `write_large_fk_chain`; supports parent/child row ASYMMETRY (the plan's "parent + child growth"), `--width` (~15 cols), orphan fraction, and the hash key strategy. Deterministic seed for reproducibility.
 3. **engine-bench battery `fk-scale`** (platform `scripts/gcp-bench/engine-bench.sh` + `remote-engine-bench.sh`): builds the native companion + records `host.json` provenance (copy the `unified-cert` block), builds the fixture on the node, runs the FK worker at the requested tiers + memory caps, syncs `remote-results/summary.json`. VERIFY the local `var/gcp-bench/config.env` zone/tag BEFORE a run (tag-label gotcha: `DECOY_BENCH_TAG`; -b zone exhausted -> use -c). No AR grant needed (git bundle + uv, no docker image).
 
-## 4. D4c run matrix + cost (post on Slack BEFORE spending)
+## 4. D4c run matrix + cost (Slack to the maintainer BEFORE spending)
 
 **Row counts are TOTAL across the 3-table chain, NOT per-table .** The historical ~80-min 100M result was 100M TOTAL (~33M/table); 100M/table would be 300M total (~4h20m) and 200M/table 600M total (~8.3h) -- over the 8h VM cap. Declare exact per-table counts summing to the tier total, with parent+child growth:
 - **10M tier:** parent 2M (clears the 2M reorder threshold), child 3.5M, grand 4.5M (~10M total).
@@ -67,7 +67,7 @@ Each run: Slack the exact per-table counts + cap + enforcement (budget/RSS-ceili
 ## 7. Verification + gates
 
 - The bench-worker + fixture + battery CODE goes through the normal check order: verify -> review -> independent final review (code review of the workers + D4a witness; no masking/parity regression; log hygiene; module sizes). This check is LOCAL + cheap (no GCP).
-- The GCP RUNS are R3 spend: pre-approved for Phase D, but STILL Slack the matrix + cost BEFORE each batch and results after (standing costly-action rule). Flag before merge-to-main of the bench code too.
+- The GCP RUNS are R3 spend: maintainer pre-approved for Phase D, but STILL Slack the matrix + cost BEFORE each batch and results after (standing costly-action rule). Flag before merge-to-main of the bench code too.
 - `~/bin/pytest-one`; abi-3 companion for any companion-touching smoke; ci-mirror otherwise. `PYTHONPATH=<worktree>/src:<worktree>`.
 
 ## 8. Done when

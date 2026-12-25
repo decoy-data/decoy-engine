@@ -8,7 +8,7 @@ Anchors: all paths are in this repository (decoy-engine) unless marked `C:` (dec
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `documentation.md` (records stay as history; current docs are corrected), `verification.md`, `proportionality.md`, `scope-discipline.md`, `testing.md` (full-suite triggers), `profiles/local-operations.md`, `workspace-and-vcs.md`. Engine `CODEMAP.md` "Where Things Go".
 
-Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: one round, one review. Code check: one review only.
+Risk: R1 (docs and Rust doc comments only; no behaviour change). Plan review: one round, independent review. Code check: independent review only.
 
 ## 1. Frame
 
@@ -156,7 +156,7 @@ None. Full-suite trigger: no (docs and Rust doc comments; no test, fixture, lock
 
 | Slice | Repo | Content | Size | Risk | Gate |
 |---|---|---|---|---|---|
-| D1 | engine | the six edits in section 3, one docs PR (`docs(routes): ...`) with a changelog fragment | about 170 lines, 7 files plus this plan | R1 | one review |
+| D1 | engine | the six edits in section 3, one docs PR (`docs(routes): ...`) with a changelog fragment | about 170 lines, 7 files plus this plan | R1 | independent review |
 
 After merge: CLI row 27 state to DONE with the PR number.
 

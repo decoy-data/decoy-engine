@@ -1,4 +1,4 @@
-Status update (2026-10-15): slices a+b merged in engine #259. Slice c passed final verification at code HEAD `c0567094`. Merge is pending. Autonomous merge after approval is authorized, superseding the historical HOLD instructions below.
+Status update (2026-10-15): slices a+b merged in engine #259. Slice c passed final verification at code HEAD `c0567094`. Merge is pending. The maintainer authorized autonomous merge after approval, superseding the historical HOLD instructions below.
 
 Slice c includes `ssn` as an accepted build deviation. Its detector emits exactly nine digits, so its domain size is `10^9`, above the `10^6` FF1 floor. Native encryption also covers eligible `us_phone` and `us_zip` ZIP+4 spans. ZIP5, checksum detectors, and non-ASCII cells retain the Python path. The implementation reuses the existing Rust kernel and adds no Rust code.
 

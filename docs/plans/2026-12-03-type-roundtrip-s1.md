@@ -2,7 +2,7 @@ Status: plan
 
 # TYPE-ROUNDTRIP S1: `shuffle` writes the source type and exact values
 
-Accountable: maintainer. Author: planner. Date: 2026-12-03. Row: TYPE-ROUNDTRIP (group mask, 1.0). Slice: S1 of S0 to S3. Risk: R2 (output types and some output values change for `shuffle`; no key, seed, vault, plan hash or route change). Plan review: review (up to 2 rounds), then independent review. Code check: two reviews.
+Accountable: maintainer. Author: planner. Date: 2026-12-03. Row: TYPE-ROUNDTRIP (group mask, 1.0). Slice: S1 of S0 to S3. Risk: R2 (output types and some output values change for `shuffle`; no key, seed, vault, plan hash or route change). Plan review: tech-lead review (up to 2 rounds), then independent review. Code check: independent review and tech-lead review.
 
 Parent plan: the row plan TYPE-ROUNDTRIP rev 6 (dev-loop state `plans/TYPE-ROUNDTRIP.md`). This file is the S1 slice of it, re-anchored at the current `origin/main` and narrowed to S1. Where this file and rev 6 differ, this file wins for S1 (section 11 lists the differences). S0 merged as engine #924 (`a8afeaac`).
 

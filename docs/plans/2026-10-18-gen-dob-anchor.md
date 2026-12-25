@@ -128,7 +128,7 @@ oracle. Therefore:
   freeze and assert byte-equality to the committed fixture. This proves the anchored values
   equal the frozen pre-change values AND that masking no longer depends on the wall clock.
   The latent improvement (masked dob is now reproducibly anchored) comes for free.
-- The granted baseline-shift authority is held in reserve: if any digest DOES move, it
+- The baseline-shift authority the maintainer granted is held in reserve: if any digest DOES move, it
   is a real finding first; re-baseline only after root-causing it (not a reflex).
 
 ## 5. Acceptance

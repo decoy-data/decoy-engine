@@ -42,7 +42,7 @@ Verified (all via `.venv/bin/python`, from the repo root):
 
 ```
 $ .venv/bin/python -c "import decoy_engine, pathlib; print(pathlib.Path(decoy_engine.__file__).resolve())"
-`<native-phase3-build worktree>/src/decoy_engine/__init__.py
+<native-phase3-build worktree>/src/decoy_engine/__init__.py
 
 $ .venv/bin/python -c "import importlib.util; print(bool(importlib.util.find_spec('decoy_engine_native')))"
 True

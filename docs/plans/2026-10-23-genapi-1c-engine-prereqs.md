@@ -6,7 +6,7 @@ reuse-first, architecture.
 Status: plan rev 3 (2026-10-23).
 
 Unblocks the platform GEN-API 1c adapter. Scope set by
-locked decisions (2026-10-23): the generation API rides the PINNED subsystem for
+the maintainer's locked decisions (2026-10-23): the generation API rides the PINNED subsystem for
 identity/execution; V1 REFUSES statistical-reference generation jobs (at the platform adapter, not
 here); `reference_date` is a digest-covered `global_settings` field. Sized from a verified engine
 survey (origin/main fb144c65): a single small slice, ~30-45 LOC across 3 files, no PinnedPlan->specs

@@ -103,5 +103,5 @@ arbitration survivors"; each equivalent or unreachable mutant is documented
 individually, not left as an unreviewed survivor.
 
 ## 9. Exit gate
-This matrix passed plan review with all BLOCKER/HIGH findings closed (two
-reviews). It is the correctness contract Phases 1-6 build against.
+This matrix passes its exit check when both reviewers approve it and all BLOCKER/HIGH
+findings are closed. It is the correctness contract Phases 1-6 build against.

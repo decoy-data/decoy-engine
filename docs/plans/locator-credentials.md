@@ -3,7 +3,7 @@
 Status: plan
 
 Risk tier: R2 (security and privacy logic, new public names the CLI consumes, cross-repo contract).
-Gate: two reviews on this plan; one review (two for E-S1 and C1) on each slice.
+Gate: tech-lead review, then independent review, on this plan; independent review on each slice (also tech-lead review for E-S1 and C1).
 
 Rules consulted: 00-universal, risk-and-exceptions, development-loop, cross-cutting-concerns,
 architecture, security, testing ("Test depth"), api-and-compatibility, reuse-first,

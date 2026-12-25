@@ -1,6 +1,6 @@
 Status: built
 Shipped: commit e0653781 (PR #258)
-Prior status (kept because it records a hold): plan (Phase D / audit GAP6. rev 3 (build HELD for the A/B/C choice), revisions 1 and 2 cover (the cycle case, OOC-selection, perf, and the schema-aware no-new-failing-job retention on both admission paths covering decimal + uint64 FK-key reject classes). Stop auto-routing a bounded-eligible FK job to the full-frame oracle just because it "fits" RAM; prefer the measured-faster bounded route. HOLD build + merge for maintainer sign-off: the diverted-output envelope exceeds the pre-approved NFC-only shift -- see the DECISION NEEDED block.)
+Prior status (kept because it records a hold): plan (Phase D / audit GAP6. rev 3 (build HELD for the maintainer's A/B/C choice), revisions 1 and 2 cover (the cycle case, OOC-selection, perf, and the schema-aware no-new-failing-job retention on both admission paths covering decimal + uint64 FK-key reject classes). Stop auto-routing a bounded-eligible FK job to the full-frame oracle just because it "fits" RAM; prefer the measured-faster bounded route. HOLD build + merge for maintainer sign-off: the diverted-output envelope exceeds the maintainer-pre-approved NFC-only shift -- see the DECISION NEEDED block.)
 
 # Prefer the bounded route over the full-frame oracle for RAM-fitting FK jobs
 
@@ -18,7 +18,7 @@ So diverting fitting FK jobs is a broader compatibility change than the NFC enve
 - **(B) Divert to SEQUENTIAL only** (keep full-frame for OOC-compatible fitting jobs): stays closest to the NFC-only envelope, but a large share of fitting FK jobs are OOC-compatible, so the realized win is much smaller.
 - **(C) Divert to both, but only where the bounded route provably produces output within an agreed envelope**, retaining full-frame for anything outside it (needs the envelope defined).
 
-This plan is written for **(A)** as the recommended path, with the OOC-reject shape retained on full-frame. If B or C is picked the acceptance matrix narrows accordingly. HOLD build until an option is picked.
+This plan is written for **(A)** as the recommended path, with the OOC-reject shape retained on full-frame. If the maintainer picks B or C the acceptance matrix narrows accordingly. HOLD build until the maintainer picks.
 
 ## 0. Why + the measurement
 
@@ -83,11 +83,11 @@ A cross-table FK cycle (A->B->A, acyclic column graph) is bounded-INELIGIBLE (th
 - Coverage + mutation on the changed lines: a mutant removing the `not cyclic` term must be killed by T2; a mutant removing the whole `not bounded_eligible` guard must be killed by T1; a mutant dropping the T5c retain-full-frame guard must be killed by T5c.
 - Module size: `_pipeline_routing.py` is 599 LOC (at goal) -- a couple of lines + one local; confirm <=600 or add a census entry at the exact LOC.
 - Perf (narrowed): the measured claim is SEQUENTIAL 5.8-6.4x over full-frame on the hash chain at 50k-500k. Do NOT claim OOC is faster for tiny jobs or that all strategies widen it. Add a routing-level witness that the fast bounded route is chosen for the fitting shapes, plus one small real run per diverted route (SEQ and OOC) confirming it completes faster than the full-frame arm. No 10M rerun needed.
-- Check order: verify -> review -> independent final review. **Do NOT merge, and do NOT start the build until A/B/C is picked** (the diverted-output envelope exceeds the NFC pre-approval). Once it is picked: build to the chosen scope, gate, post diff + results to Slack, HOLD merge for a final maintainer look.
+- Check order: verify -> review -> independent final review. **Do NOT merge, and do NOT start the build until the maintainer picks A/B/C** (the diverted-output envelope exceeds the NFC pre-approval). Once the maintainer picks: build to the chosen scope, gate, post diff + results to Slack, HOLD merge for a final maintainer look.
 
 ## 7. Done when
 
-- [ ] A/B/C has been chosen for the diverted-output envelope.
+- [ ] The maintainer has chosen A/B/C for the diverted-output envelope.
 - [ ] T1-T7 green for the chosen scope (divert to the correct bounded route; small-cyclic NOT regressed; large-cyclic rejects; route-unchanged byte-identical; SEQ + OOC diverted envelopes; no-new-failing-job; probe gated; reason inventory updated); full routing suite green.
 - [ ] Changed lines coverage + mutation-proven (incl. the cycle-exclusion and retain-full-frame mutants); module within size policy.
 - [ ] Perf witness recorded (narrowed claim); diff + results posted to Slack; HELD for the maintainer's merge go.

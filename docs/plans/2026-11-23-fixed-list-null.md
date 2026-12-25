@@ -6,7 +6,7 @@ Accountable: maintainer. Author: plan author. Date: 2026-11-23. Revision 3. Road
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN: guarantee, size, design notes, choke point, placement, established solutions), `bugfix.md`, `api-and-compatibility.md` (one appended reason code; internal payload), `catalogs/recurring-defects.md` (11 classes). Engine contributor file-size rule; engine `CONTRIBUTING.md` reason rule (`since=UNRELEASED`).
 
-Risk: R2. It changes the payload format of the isolated child (internal serialization), what the routing probe can measure, and adds a refusal to the one Parquet output adapter (data loss closed). Plan review: two reviews. Code check: two reviews. Full suite before merge: yes (serialization and reason-registry triggers).
+Risk: R2. It changes the payload format of the isolated child (internal serialization), what the routing probe can measure, and adds a refusal to the one Parquet output adapter (data loss closed). Plan review: tech-lead review, then independent review. Code check: independent review, then tech-lead review. Full suite before merge: yes (serialization and reason-registry triggers).
 
 ## Rev 3 changes
 

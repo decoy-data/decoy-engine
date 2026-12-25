@@ -2,7 +2,7 @@
 
 Status: plan
 Feature: F08 (free-text masking) + F34 (residual/canary detection), perf axis only.
-Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: review -> independent review.
+Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: tech-lead review -> independent review.
 Branch to continue: `claude/text-redact-detection-speedup` (engine, tip `0f14a21a`).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
@@ -222,6 +222,6 @@ skip FAILS this acceptance run (keep the companion-absent fallback validation as
 separate run).
 
 Hand back as a pushed branch + PR against engine `main`; do not merge. The
-orchestrator then runs the CODE-level review, then independent review, on the pushed branch
-(primary review target: the `scan_street` backtracking vs `_STREET_ADDRESS_RE`;
+orchestrator then runs the CODE-level tech-lead review, then independent review, on the pushed branch
+(primary tech-lead review target: the `scan_street` backtracking vs `_STREET_ADDRESS_RE`;
 this plan check did not clear the code) and merges on green.

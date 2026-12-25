@@ -8,7 +8,7 @@ architecture, performance, testing, verification
 Supersedes the byte-parity-to-F0 contract that parked the F1 rev-3 plan
 (`docs/plans/2026-10-16-phase-f-f1-bounded-generation.md`, recovered from engine
 commit `d2a80544`) and bounded F3 (`docs/plans/2026-10-16-phase-f-program.md`
-§F3). Phase F was re-sequenced (decided 2026-10-17; platform
+§F3). The maintainer re-sequenced Phase F on 2026-10-17 ( platform
 `docs/backlog/v2-candidate-plan.md` "Phase F re-sequence"), and the
 re-baseline direction was chosen on 2026-10-18, with three design calls settled the same day
 (§1). F0's contract, witness and comparator are reused unchanged; only the frozen
@@ -25,7 +25,7 @@ eligibility alone, never by the execution environment (§2). This is a productio
 generation change; the guards are reproducibility, route-independence, semantic
 integrity, and enforced bounded memory, not equivalence to today's resident bytes.
 
-NOTE: the last rev-4 fixes are
+NOTE: rev-4 reached the limit of three reviews. The remaining fixes are
 unambiguous engineering corrections (no product or multi-option call), so they are
 applied here; a confirming check is the maintainer's to authorize rather than run
 automatically.
@@ -72,7 +72,7 @@ is re-frozen and asserted. A clock-dependent date provider is reproducibility-
 eligible ONLY under a controlled clock recorded in the envelope; otherwise it is
 excluded.
 
-Three calls settled (decided 2026-10-18, recorded in
+Three calls settled with the maintainer (2026-10-18, recorded in
 `memory/decoy-c4-chunked-date-shift-state.md` cont-7):
 - **(A) One golden, not two.** Resident and streamed collapse to a single
   route-independent deterministic output, mirroring masking's cross-route

@@ -18,7 +18,7 @@ GAP9 = thread the existing `ctx.native_threads` grant from the route dispatch do
 Scope guardrails (do NOT overbuild):
 - The engine default stays `native_threads=1` (`run_pipeline`, `_pipeline.py:139`). GAP9 changes NO default and NO runtime behavior until a caller passes >1; golden/compat fixtures run at 1 and stay byte-identical.
 - NO scheduler machinery, NO reading box pressure, NO touching `adaptive_scheduler_lease_authority_enabled`. The DYNAMIC per-job grant (how many threads from live pressure) remains the paused scheduler's job (S9). GAP9 only guarantees a value, once passed, is honored.
-- The thread-count POLICY knobs already exist in the Rust crate (`threads.rs`: default resolve `None->1`, knee `DEFAULT_NATIVE_MASK_THREAD_KNEE=4` + env `DECOY_NATIVE_MASK_THREAD_KNEE`, clamp `min(requested, host_available, knee)`, max 1024). GAP9 adds NO new knob. Raising the engine default, a new default-raising env, and cgroup-quota-aware clamping are DEFERRED product decisions 8)§8), not this slice.
+- The thread-count POLICY knobs already exist in the Rust crate (`threads.rs`: default resolve `None->1`, knee `DEFAULT_NATIVE_MASK_THREAD_KNEE=4` + env `DECOY_NATIVE_MASK_THREAD_KNEE`, clamp `min(requested, host_available, knee)`, max 1024). GAP9 adds NO new knob. Raising the engine default, a new default-raising env, and cgroup-quota-aware clamping are DEFERRED product decisions (raised with the maintainer, §8), not this slice.
 
 ## 1. What exists to build on
 

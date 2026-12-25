@@ -9,7 +9,7 @@ platform GEN-API 1c adapter. Follows the shipped 1c-E (`classify_window_from_gen
 
 ## Problem
 
-The platform 1c adapter (per the architecture decision, rides the pinned subsystem for a reproducible
+The platform 1c adapter (per the maintainer's architecture decision, rides the pinned subsystem for a reproducible
 fingerprint) needs TWO artifacts from the SAME compile of a generation config:
 
 - a `PinnedPlan` (from `compile_pinned_plan`) for the seed-independent fingerprint and `execute_pinned`, and

@@ -6,7 +6,7 @@ Accountable: maintainer. Author: plan author. Date: 2026-11-22. Roadmap row: SIG
 
 Rules consulted: dev-rules `README.md`, `00-universal.md`, `risk-and-exceptions.md`, `development-loop.md` (PLAN section), `api-and-compatibility.md`, `cross-cutting-concerns.md` (choke point, guard test, mutation), `testing.md` (test depth, full-suite triggers), `reuse-first.md`, `proportionality.md`, `config-secrets-and-supply-chain.md` (new dev dependency), `release-and-rollback.md`, `documentation.md`, `profiles/local-operations.md`, `workspace-and-vcs.md`. Engine `CODEMAP.md` "Where Things Go", `docs/compatibility-contract.md` sections 3.4, 5, 6 and 9, `docs/frozen-surfaces.md`.
 
-Risk: R2 (CI gate, a new dev dependency in the lock, and the frozen public-name contract). Plan review: two reviews. Code check: two reviews. Full suite before merge: yes, the slice hits two escalation triggers (dependency lock, frozen contract).
+Risk: R2 (CI gate, a new dev dependency in the lock, and the frozen public-name contract). Plan review: tech-lead review, then independent review. Code check: independent review, then tech-lead review. Full suite before merge: yes, the slice hits two escalation triggers (dependency lock, frozen contract).
 
 ## 1. Frame
 

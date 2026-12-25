@@ -2,7 +2,7 @@
 
 Status: plan
 Feature: F24 (full-lifecycle capacity estimation), advisory, ENGINE primitive only.
-Tier: R2 (new public engine API surface + a perf-shaped claim). Plan check order: review -> independent review.
+Tier: R2 (new public engine API surface + a perf-shaped claim). Plan check order: tech-lead review -> independent review.
 Branch to continue: `claude/job-time-estimator` (engine, built Slices 1+2).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
@@ -22,7 +22,7 @@ surface (Slice 4 / F24 Phase 2) are explicit follow-ons, OUT of scope here.
 
 **Definition of done.** Rebased onto current engine main, the estimator units +
 throughput-calibration units + public-API `__all__` test + the physical-seam sentry pass,
-ruff + mypy clean, PR opened, review and independent review green.
+ruff + mypy clean, PR opened, tech-lead review and independent review green.
 
 ## 2. Current state (built on the branch, do NOT rebuild)
 
@@ -88,8 +88,8 @@ named follow-up, not this slice.
    estimator + calibration units, the public-API `__all__` test, and the physical-seam
    sentry; `ruff check` + `ruff format --check` + `mypy` on the changed units.
 7. Open a PR (none exists); do NOT merge or fabricate a receipt. The orchestrator runs the
-   check (review -> fixes -> docs reconcile -> exact-HEAD receipt -> independent review) and merges
-   on green. The docs step reconciles the public-API docs + the older plan's stale status.
+   check (tech-lead review -> fixes -> documentation writer reconciles the docs -> exact-HEAD receipt -> independent review) and merges
+   on green. The documentation writer reconciles the public-API docs + the older plan's stale status.
 
 ## 5. Observable behavior, failure modes, acceptance
 
@@ -135,4 +135,4 @@ argument; `priceable: bool` instead of `unpriceable`; `notes` instead of `warnin
 Phase 0 = rebase + re-run the engine-primitive tests + ruff/mypy + open PR, on
 `claude/job-time-estimator`. Engine-only, no cross-repo coupling, no pin change. Push the
 branch and open a PR against engine `main`; do NOT merge. The orchestrator runs the
-code check (review, then independent review) and merges on green.
+code check (tech-lead review, then independent review) and merges on green.
