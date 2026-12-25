@@ -29,7 +29,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CRATE_DIR="$REPO_ROOT/decoy-engine-native"
-VENV="${DECOY_VENV:-/home/cam/vscode/decoy-engine/.venv}"
+VENV="${DECOY_VENV:-$HOME/vscode/decoy-engine/.venv}"
 SCRATCH="${1:-$(mktemp -d)}"
 STAGE="$SCRATCH/lane_b_stage"
 

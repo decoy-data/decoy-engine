@@ -21,22 +21,6 @@
   ".mergify.yml::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "scripts/audit/preflight.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "scripts/bench-auto-chunk/bench_lazy.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "scripts/bench-auto-chunk/bench_sink.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "scripts/native-testing/lane_b_instrumented_extension.sh::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
   }
  }
 }

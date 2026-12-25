@@ -43,8 +43,8 @@ from pathlib import Path
 _HERE = Path(__file__).resolve()
 _ENGINE_WORKTREE_ROOT = _HERE.parents[2]
 _ENGINE_SRC = _ENGINE_WORKTREE_ROOT / "src"
-_PLATFORM_REPO = Path("/home/cam/vscode/decoy-platform")
-_CLI_REPO = Path("/home/cam/vscode/decoy")
+_PLATFORM_REPO = Path.home() / "vscode" / "decoy-platform"
+_CLI_REPO = Path.home() / "vscode" / "decoy"
 
 _PG_CONTAINER = "v3-0-fix-pg"
 _PG_DEFAULT_PORT = 55438
