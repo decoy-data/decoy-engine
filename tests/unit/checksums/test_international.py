@@ -34,6 +34,7 @@ import pytest
 
 import decoy_engine.checksums as checksums
 from decoy_engine import reasons
+from decoy_engine._checksums_national import _schemes as national
 from decoy_engine.errors import FpeChecksumError
 from decoy_engine.execution import ExecutionError
 from decoy_engine.plan._checks_fpe import check_fpe_checksum_scheme
@@ -131,7 +132,7 @@ def test_validator_and_calculator_tables_agree() -> None:
 @pytest.mark.parametrize("scheme", sorted(checksums._KNOWN_SCHEMES))
 def test_every_non_fpe_scheme_has_a_body_shape(scheme: str) -> None:
     if scheme not in checksums._FPE_CHECKSUM_SCHEMES:
-        assert scheme in checksums._NATIONAL_BODY
+        assert scheme in national._NATIONAL_BODY
 
 
 @pytest.mark.parametrize("scheme", sorted(VECTORS))
@@ -206,7 +207,7 @@ def _random_body(scheme: str, rng: random.Random) -> str:
             + rng.choice(letters)
             + "".join(rng.choices(digits, k=3))
         )
-    length = int(checksums._NATIONAL_BODY[scheme][1].split()[0])
+    length = int(national._NATIONAL_BODY[scheme][1].split()[0])
     return "".join(rng.choices(digits, k=length))
 
 
@@ -358,7 +359,7 @@ def test_shape_check_runs_before_the_calculator(scheme: str, body: str) -> None:
         return "0"
 
     with pytest.raises(ValueError, match=scheme):
-        checksums._national_calc(scheme, spy)(body)
+        national._national_calc(scheme, spy)(body)
     assert calls == []
 
 
@@ -370,7 +371,7 @@ def test_calculator_errors_are_replaced_without_the_body(error: type[Exception])
         raise error(f"bad input {value}")
 
     with pytest.raises(ValueError, match="gb_nhs check-digit calculation failed") as excinfo:
-        checksums._national_calc("gb_nhs", leaky)(body)
+        national._national_calc("gb_nhs", leaky)(body)
     assert body not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
     assert excinfo.value.__suppress_context__
@@ -383,3 +384,58 @@ def test_non_fpe_schemes_are_unknown_to_fpe_and_unmask(scheme: str) -> None:
     with pytest.raises(ExecutionError) as excinfo:
         _require_known_checksum_scheme(scheme, "national_id", "people")
     assert excinfo.value.code == reasons.runtime.FPE_CHECKSUM_UNSUPPORTED
+
+
+@pytest.mark.parametrize("value", ["2951\n9912611193", "295109\n912611193"])
+def test_validate_is_false_when_stdnum_faults(value: str) -> None:
+    assert checksums.validate("fr_nir", value) is False
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ValueError, TypeError, KeyError, IndexError, AttributeError, ZeroDivisionError, RuntimeError],
+)
+def test_validator_fault_returns_false_and_says_nothing(
+    error: type[Exception],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from stdnum.gb import nhs
+
+    def leaky(value: str) -> bool:
+        raise error(f"bad input {value}")
+
+    monkeypatch.setattr(nhs, "is_valid", leaky)
+    with caplog.at_level("DEBUG"):
+        assert checksums.validate("gb_nhs", "9434765870") is False
+    assert caplog.records == []
+    assert capsys.readouterr() == ("", "")
+
+
+# A reduced scan: controls and Latin-1, three digit scripts, general punctuation
+# and the full-width forms.
+_SCAN_POINTS = [
+    *range(0x100),
+    *range(0x660, 0x66A),
+    *range(0x966, 0x970),
+    *range(0x2000, 0x2070),
+    *range(0xFF00, 0xFF61),
+]
+
+
+@pytest.mark.parametrize("scheme", sorted(VECTORS))
+def test_validate_never_raises_on_a_stray_character(scheme: str) -> None:
+    value = VECTORS[scheme][0][0]
+    for point in _SCAN_POINTS:
+        char = chr(point)
+        for i in range(len(value) + 1):
+            for text in (value[:i] + char + value[i:], value[:i] + char + value[i + 1 :]):
+                assert type(checksums.validate(scheme, text)) is bool, (hex(point), i)
+
+
+@pytest.mark.parametrize("scheme", NATIONAL)
+@pytest.mark.parametrize("body", [None, 943476587, b"943476587", ["943476587"]])
+def test_a_non_string_body_is_refused(scheme: str, body: object) -> None:
+    with pytest.raises(ValueError, match=f"{scheme} check-digit body must be"):
+        checksums.calc_check_digit(scheme, body)  # type: ignore[arg-type]
