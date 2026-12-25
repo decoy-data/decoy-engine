@@ -26,7 +26,10 @@ from decoy_engine.transforms.date_preserve import has_preserve_values, preserve_
 from decoy_engine.transforms.date_shift import WINDOW_PROBLEMS, shift_window_problem
 from decoy_engine.transforms.dates._format_rule import date_format_problem
 
-_FORMAT_HINT = "date_format must be an explicit pattern with a date directive, such as %Y-%m-%d."
+_FORMAT_HINT = (
+    "date_format must be a strftime pattern the parser accepts that writes a full date, "
+    "such as %Y-%m-%d."
+)
 
 
 def _format_refusal(table_name: Any, col_name: Any, *, nested: bool) -> PlanCompileError:
@@ -308,7 +311,10 @@ def check_date_shift_window(config: dict[str, Any]) -> None:
                 # A missing format (absent, blank, not text) is `date_shift_requires_date_format`,
                 # raised by the required-settings check; this rule judges a format that is there.
                 fmt = cfg.get("date_format")
-                if not requirement_missing(fmt) and date_format_problem(fmt) is not None:
+                if (
+                    not requirement_missing(fmt)
+                    and date_format_problem(fmt, bucket=None) is not None
+                ):
                     raise _format_refusal(table_name, col_name, nested=len(segments) > 1)
                 problem = shift_window_problem(cfg)
                 if problem is not None:

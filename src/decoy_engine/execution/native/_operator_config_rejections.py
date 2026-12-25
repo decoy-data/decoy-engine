@@ -127,7 +127,7 @@ def bucket_perturb_config_rejection(
         return _reject(Decline.BUCKET_PERTURB_SPECIAL_DATE_FORMAT, name)
     # The shared rule compile and the handlers apply, so compile rejection
     # implies native rejection; the declines above stay native-only.
-    if date_format_problem(date_format) is not None:
+    if date_format_problem(date_format, bucket=bucket) is not None:
         return _reject(Decline.BUCKET_PERTURB_DATE_FORMAT_UNSUPPORTED, name)
     # An invalid `preserve_values` declines so the oracle raises its coded config error; a valid
     # one is admitted (the wrapper carves the sentinel rows out around the kernel).

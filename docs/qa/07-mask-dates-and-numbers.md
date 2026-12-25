@@ -46,6 +46,7 @@ Every check below runs with a mask secret configured, except DATE-13.
 | DATE-11 | `top_code` with an unknown preset; with `floor >= cap`; under a `when:` gate. | Each refused at compile. |
 | DATE-12 | `windowed_date` with `min_days: 1`, `max_days: 30` and each distribution, 10,000 rows each. | Every output is 1 to 30 days after its anchor. `early` takes the smaller of two uniform draws and `late` the larger, so the mean offset is within 0.5 day of 10.5 (`early`), 15.5 (`uniform`) and 20.5 (`late`). Rerun is identical. |
 | DATE-13 | `date_shift` with no secret configured; then with a `SeedKeyProvider`. | Refused with `runtime.keyed_strategy_requires_secret` before any source read, on `run_pipeline` and both chunked entries. No target is written. |
+| DATE-14 | `date_shift` with `date_format: "%Y-%m"`; then `bucket_perturb` with `bucket: week` and `date_format: "%Y-%m"`. | Each refused at compile (`plan.date_shift_date_format_unsupported`, then `plan.bucket_perturb_date_format_unsupported`). |
 
 ## Open points
 

@@ -457,7 +457,7 @@ def test_messages_value_free(tmp_path: Path) -> None:
     with pytest.raises(PlanCompileError) as exc2:
         _run(_cfg(tmp_path, ints), ints, "full_frame")
     dates = _table(DATES, pa.date32())
-    plan = _compile(_cfg(tmp_path, dates, provider_config={"date_format": "%Y"}), dates)
+    plan = _compile(_cfg(tmp_path, dates, provider_config={"date_format": "%d/%m/%Y"}), dates)
     texts = [str(exc.value), str(exc2.value), *plan.plan_compile.warnings]
     for text in texts:
         assert not any(m in text for m in (*MARKERS, "19870311", "2031"))
