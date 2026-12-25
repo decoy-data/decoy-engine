@@ -151,7 +151,7 @@ def test_plan_hash_changes_with_execution_mode(tmp_path: Path) -> None:
 
 
 def test_captured_config_is_immutable(tmp_path: Path) -> None:
-    """Codex final-gate HIGH: the stored `config` must be genuinely immutable
+    """The stored `config` must be genuinely immutable
     -- a frozen dataclass stops reassigning the field but not mutating the
     dict it points at, and the compiler re-reads config content via
     `classify_job`, so a post-capture mutation would change the driver while
@@ -166,7 +166,7 @@ def test_captured_config_is_immutable(tmp_path: Path) -> None:
 
 
 def test_plan_hash_covers_full_config_content(tmp_path: Path) -> None:
-    """Codex final-gate HIGH: the identity hash must pin the FULL config the
+    """The identity hash must pin the FULL config the
     compiler consumes (`_canonical_config_json`), not just the subset
     `pipeline_config_hash` folds in -- so two jobs differing in ANY config
     content hash differently. Here the second table masks a second column;
@@ -482,7 +482,7 @@ def test_registry_fingerprint_moves_only_because_the_matrix_gained_draw(tmp_path
     """The one-time move of `plan_hash` and `activation_hash` comes from five reviewed causes.
 
     The `draw` key is new, and `lorem_text` became poolable (GEN-NONFAKER-DRAWS S2, plan
-    2026-11-22-gen-nonfaker-draws section 12, owner decision 2026-11-23). The registry also
+    2026-11-22-gen-nonfaker-draws section 12, decided 2026-11-23). The registry also
     gained `person_first_name_female` and `person_first_name_male` (GEN-PROVIDERS 24p E3, plan
     section E3). The Faker pin moved to 40.54.0 (FAKER-MIGRATE S2), which changes
     `backend_version` on every Faker-backed entry and adds three locales (`mk_MK`, `si_LK`,

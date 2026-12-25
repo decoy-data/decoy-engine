@@ -13,7 +13,7 @@
 # `[retired]` decision plus one `[retired_growth]` row per old key (`"<id>" = [{ key, decision }]`).
 # An approval row counts once: it passes in the PR that adds it, then sits on the merge base. The
 # same key twice fails. A row on the base with its decision text unchanged is not fresh; to
-# approve a later raise of the same key, replace the row's decision with the new owner decision
+# approve a later raise of the same key, replace the row's decision with the new dated decision
 # in the PR that changes the bound (decided 2026-12-20).
 
 [[sentry]]
@@ -456,7 +456,7 @@ approved_growth = [
 id = "sentry-limits"
 baseline = "tests/sentry/baselines/sentry-limits.json"
 approved_growth = [
-  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "decided 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier owner 2026-12-05 144 to 142 for G7-2; orchestrator 2026-12-21 floor 140 to 139, GEO-KEEP G0 deletes the locality CSV reader and its one open call" },
+  { key = "test_outbound_clients.py::WALK_FLOOR", decision = "decided 2026-12-20 floor 142 to 140, MVK-S3 deletes the exact-int side store and its two update calls (question MVK-S3-WALK-FLOOR-140, approve-140); earlier decided 2026-12-05 144 to 142 for G7-2; orchestrator 2026-12-21 floor 140 to 139, GEO-KEEP G0 deletes the locality CSV reader and its one open call" },
 ]
 
 [[sentry]]

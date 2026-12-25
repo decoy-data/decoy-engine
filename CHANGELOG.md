@@ -3728,7 +3728,7 @@ functionality. Internal production use is permitted. Each release converts to Ap
 second anniversary of its release. Releases published earlier keep the Apache-2.0 license they
 shipped with. The package metadata now reads `license = "FSL-1.1-ALv2"` with the
 `License :: Other/Proprietary License` classifier, and `NOTICE` names Decoy Labs LLC as the
-licensor (pending formation of the LLC and counsel review, release gate R1-c).
+licensor (pending formation of the LLC and counsel review, release item R1-c).
 
 ### Added (chunked progress events, RESULT-E3b, 2026-11-12)
 
@@ -7093,7 +7093,7 @@ carried columns, not placeholders.
 ### Changed (D9/GP1 bench harnesses: absolute peak-RSS ceiling replaces the ratio gate, 2026-09-30)
 
 Dev/bench tooling only (`scripts/`), not the PyPI distribution; no package
-behavior changes. Cam dropped the peak-memory ratio bar: a Rust arm that is
+behavior changes. The peak-memory ratio bar was dropped: a Rust arm that is
 much faster but uses more memory should not fail certification just for
 that. Both harnesses' `harness_version` moves `1.0.0` -> `2.0.0`.
 
@@ -7342,7 +7342,7 @@ ceiling -- see the Unreleased entry above.** A `run_ok`/`d9_certified` split
 keeps a tiny smoke run
 honestly labelled (never a false `D9 PASSED`); `d9_certified` stays false until
 the real offline 10k/100k/1M sweep is run on a bench node and passes. The old
-cross-revision "flag-off vs main" baseline is descoped (Cam, 2026-09-15): see
+cross-revision "flag-off vs main" baseline is descoped (decided 2026-09-15): see
 `scripts/bench-unified-slice/README.md` for that limitation and the full
 requirement list. Covered by `tests/physical/test_bench_compare_harness.py`.
 
@@ -7462,12 +7462,12 @@ The execution-consolidation program's physical-plan compiler (Tasks 4.2-4.4) was
 
 ### Added (Phase 4 engine-efficiency bundle: bounded-parent split-dedup, auto-routed reorder driver, Polars-hash parity, cascade safety tightening, and out-of-core module decomposition, 2026-09-04 to 2026-09-06)
 
-Phase 4 is a six-slice efficiency and correctness initiative: five user-facing slices plus one hygiene slice. All slices are double-gated (dennis + Codex cross-model review), landed on `feat/native-phase3`, and held pending merge signoff. Phase-4 slices are byte-parity-preserving against the pinned pandas oracle for all masking output.
+Phase 4 is a six-slice efficiency and correctness initiative: five user-facing slices plus one hygiene slice. All slices are independently reviewed, landed on `feat/native-phase3`, and held pending merge signoff. Phase-4 slices are byte-parity-preserving against the pinned pandas oracle for all masking output.
 
 - **Task 4 - bounded-parent split-dedup:** Out-of-core FK relation staging now enforces cardinality ceiling on parent keys via early split-dedup (`_relation.py`). Bounded-parent dedup ensures the parent key relation stays within single-batch memory, closing a pathological-schema DoS where a single parent table with 100M+ distinct child keys could blow relation-staging memory. Fallback policy: if de-duping exceeds 2x single-batch memory, the relation skips dedup and accepts unbounded residency (rare schema, logged for observability).
 - **Task 6 + Task 7 - auto-routed reorder driver:** The out-of-core route now auto-selects between the fast-path `_batch_join` route (small-parent, no spill) and the new `_stream_driver` reorder route (large-parent, external-sort-stabilized contiguity) per-table. Selection by parent-key row count via `_route_policy.decide_route` with default threshold 2,000,000 rows (configurable via `out_of_core_reorder_threshold_rows`). The reorder route uses `_external_sort.py` (stable two-file spill) and `_stream_join.py` (streaming-join core, decomposed from oversized `_runner.py`), routing both high-fan-in multi-parent and single-parent large-relation tables to bounded RSS. Task 7 wired the decision live in `_runner.py`'s per-table loop.
 - **Polars-hash byte-parity (Phase 4 slice 3):** Polars hash strategy now routes through the shared Arrow kernel (`hash_array` in `kernel/`) instead of Polars-native hash, closing a cross-adapter divergence where Polars Series.to_list() truncates datetime to microseconds while pandas to_arrow() preserves nanoseconds, causing timestamp[ns] keys to hash differently. Parity matrix: byte-identical for string/int/bool/date32/IANA-tz-timestamp/positive-decimal on both adapters; exotic dtypes remain a pre-existing adapter-ingestion divergence (cascade safety refuses them as FK keys). 19-case parity test matrix plus NaN/None handling and tz-robustness. Mutation grading: 40 killed, 0 unresolved on changed path.
-- **Cascade safety tightening (Phase 4 slice 4):** Chunked-execution FK self-mask gate narrowed from a permissive list to hash-only plus predicate 12 (exact cross-adapter-safe dtype set, two-stage declared+real guard). Closes two cross-model gate-caught fail-open holes: undeclared-dtype hash key bypass and composite-component parent misclassification. Some previously-admitted non-hash exotic-dtype FK self-masks now fail closed with clear error pointing at `run_pipeline` or `run_sequential` config.
+- **Cascade safety tightening (Phase 4 slice 4):** Chunked-execution FK self-mask gate narrowed from a permissive list to hash-only plus predicate 12 (exact cross-adapter-safe dtype set, two-stage declared+real guard). Closes two fail-open holes: undeclared-dtype hash key bypass and composite-component parent misclassification. Some previously-admitted non-hash exotic-dtype FK self-masks now fail closed with clear error pointing at `run_pipeline` or `run_sequential` config.
 - **HIGH-1 - out-of-core module decomposition (Phase 4 slice 5):** Split oversized `_runner.py` and `_external_sort.py` to meet the module-size sentry. `_stream_join.py` (streaming-join core), `_stream_join_cursors.py` (multi-parent cursor tracking), and route-policy modules split out. Branch CI now passes the sentry; no new exports or public-API change.
 - No engine version bump: all slices are correctness/efficiency refinements, output byte-identical to prior art (matching pinned pandas oracle), and the routing default (sequential for FK; chunked auto-routing for non-FK) is unchanged. Pre-GA hard-delete caveat: Task 7's live reorder routing is built but held pre-GA; it may be refined or deferred post-release based on production telemetry.
 
@@ -7883,8 +7883,8 @@ value-level fail-closed behavior.
   NIST FF1 (`execution/_strategies/_fpe.py`, `unmask.py`, `determinism/_derive.py`,
   `execution/out_of_core/_mask_group_b.py`, `docs/determinism.md`). An audited FF1
   is a documented fast-follow.
-- **Checksum length is validated for every scheme, every length (Codex
-  cross-model review).** A checksum-mode value (`npi`/`isbn13`/`ean13`/`vin`/
+- **Checksum length is validated for every scheme, every length.**
+  A checksum-mode value (`npi`/`isbn13`/`ean13`/`vin`/
   `gtin`/`luhn`) outside the scheme's valid length now raises `FpeChecksumError`
   ->  `StrategyError(fpe_checksum_unsupported)`. Closes two gaps: a length-0/1
   value used to skip the dispatch guard and permute to itself (bypassing the
@@ -7896,7 +7896,7 @@ value-level fail-closed behavior.
   nothing to permute, the same no-op nulls get via `na_mask`) -- only a
   NON-empty value of an invalid length fails closed, so nullable checksum
   columns keep working.
-- **`unmask` forwards the checksum scheme to the inverse (Codex, pre-existing
+- **`unmask` forwards the checksum scheme to the inverse (pre-existing
   since 2026-06-12).** A checksum-mode fpe column previously unmasked with the
   plain inverse (the `checksum` key was not forwarded), returning deterministic
   WRONG plaintext while still reporting `reversed`. The scheme is now forwarded,
@@ -8028,7 +8028,7 @@ produces at most 5.
 Flips the OOM-avoidance auto-router to **default-ON** and migrates the
 reject-before-read contract from a row-count basis to a byte-vs-budget basis
 (OOM-avoidance routing redesign §B3 / §9). This changes DEFAULT engine behavior
-(Cam-approved): a relationship-bearing pure-mask job now routes on COMPUTED
+(approved): a relationship-bearing pure-mask job now routes on COMPUTED
 BYTES vs. the resolved cgroup/slot budget, not fixed row-count thresholds.
 Output is unaffected -- every route is byte-output-equivalent by design (golden
 test-flight fingerprints unchanged).
@@ -8091,7 +8091,7 @@ per the compatibility-contract process. Design:
 
 ### Changed (TB-5 precondition: fixed INTERCEPT term for the OOM estimator, 2026-07-13)
 
-Closes the small-basis under-prediction the dennis gate flagged on TB-4 (issue
+Closes the small-basis under-prediction flagged on TB-4 (issue
 #72), a prerequisite for the TB-5 flag flip. TB-4 pinned MEASURED per-route
 slopes but modeled **through-origin** (`predicted = basis * slope`), which omits
 the fixed baseline RSS (interpreter + pyarrow + DuckDB) and so UNDER-predicts
@@ -8247,7 +8247,7 @@ module. Track B machinery (the runtime governor, byte-estimate/probe
 routing) stays flag-gated default-OFF; this sprint does not flip any
 default.
 
-### Fixed (TB-2 remediation: dennis+Codex 1 HIGH/1 MEDIUM/2 LOW on the reroute-to-completion proof above, 2026-07-13)
+### Fixed (TB-2 remediation: 1 HIGH/1 MEDIUM/2 LOW on the reroute-to-completion proof above, 2026-07-13)
 
 The entry directly above shipped `_BUDGET_MB=380` (kill line ~353 MB)
 calibrated only against out-of-core's peak; full_frame's own true peak was
@@ -8297,7 +8297,7 @@ the child, documented with a comment rather than a behavior change. No
 
 ### Fixed (DE-10 reland: two BLOCKER silent-FK-corruption regressions in the rework below, 2026-07-13)
 
-DE-10's rework (the entry immediately below) merged, then was REVERTED the same day when a corrected dennis+Codex gate found it had introduced two NEW silent-corruption paths of its own -- worse than the HIGH it closed, because both fire on the mainline routes rather than an edge-case magnitude. This entry documents the reland: the rework's actual fixes are intact (see below), plus these two BLOCKERs and four smaller findings, fixed here.
+DE-10's rework (the entry immediately below) merged, then was REVERTED the same day when a corrected check found it had introduced two NEW silent-corruption paths of its own -- worse than the HIGH it closed, because both fire on the mainline routes rather than an edge-case magnitude. This entry documents the reland: the rework's actual fixes are intact (see below), plus these two BLOCKERs and four smaller findings, fixed here.
 
 **BLOCKER 1 -- pandas label-aligned FK assignment (`_fk_keys.py::to_pandas_fk_safe`)**: the rework's ingestion fix did `df = table.to_pandas(); df[col] = table.column(col).to_pandas(types_mapper=...)`. `df` carries whatever pandas index the Arrow table's pandas metadata restores (e.g. a real parquet file's original row labels); the replacement `Series` always gets a fresh default `RangeIndex`. `df[col] = series` aligns by LABEL, not position -- for any table whose index was not already `[0, 1, 2, ...]` (a duplicate, shuffled, or otherwise non-default index -- the default for a pandas-written parquet file, since `preserve_index` defaults to True) this silently NULLED, SWAPPED, or DUPLICATED FK/PK values on the mainline full_frame + sequential routes, reproduced with `t = pa.Table.from_pandas(pd.DataFrame({"k": [1, 2]}, index=[10, 20])); to_pandas_fk_safe(t, {"k"})["k"].tolist() == [<NA>, <NA>]`. Fixed by assigning the pandas `ExtensionArray` (`series.array`, which carries no index and so is always positional) instead of the `Series` itself.
 
@@ -8360,7 +8360,7 @@ External architecture review (`docs/engine-consultant-findings-2026-07-09.md`, c
 
 **F8: Stale mypy overrides for removed V1 modules.** The S9.5 V1 bulk-delete commit removed `src/decoy_engine/graph` and thirteen other V1 modules (`connectors`, `generators`, `internal`, `masker`, `plan`, `transforms` subtrees), but `pyproject.toml`'s `[[tool.mypy.overrides]]` accumulated 21 dangling entries for these removed modules. Dangling overrides resolve silently under mypy, so the allowlist appeared to provide live strict coverage when it was dead config. Every removed entry was spot-checked via `git log --diff-filter=D` to confirm the module's deletion before removal from `pyproject.toml`. New sentry test `tests/sentry/test_mypy_override_targets.py` parses `pyproject.toml` and fails CI if any override module does not resolve to a real file on disk, preventing recurrence.
 
-**F4: Public stub exports lack a GA-phase gate.** `SchemaInspector` (raises `NotImplementedError`) and `LicenseVerifier` (hardcoded free-tier dict) are exported from `decoy_engine.__all__` as intentional pre-GA stubs, but nothing prevented `RELEASE_PHASE` from flipping to `"ga"` while these remained top-level public, which would ship silently-fake behavior at launch. New sentry test `tests/sentry/test_ga_stub_exports.py` directly re-derives each stub's exact current fake behavior (`SchemaInspector() -> NotImplementedError`, `LicenseVerifier.verify() -> {tier: free, features: [], expires_at: None}`) and asserts both behaviors are gone once `is_pre_ga()` flips to False (dennis review corrected an earlier dict-driven version by requiring the test to check actual runtime behavior, not a configuration dict that could be emptied without fixing anything).
+**F4: Public stub exports lack a GA-phase gate.** `SchemaInspector` (raises `NotImplementedError`) and `LicenseVerifier` (hardcoded free-tier dict) are exported from `decoy_engine.__all__` as intentional pre-GA stubs, but nothing prevented `RELEASE_PHASE` from flipping to `"ga"` while these remained top-level public, which would ship silently-fake behavior at launch. New sentry test `tests/sentry/test_ga_stub_exports.py` directly re-derives each stub's exact current fake behavior (`SchemaInspector() -> NotImplementedError`, `LicenseVerifier.verify() -> {tier: free, features: [], expires_at: None}`) and asserts both behaviors are gone once `is_pre_ga()` flips to False (a correction to an earlier dict-driven version requires the test to check actual runtime behavior, not a configuration dict that could be emptied without fixing anything).
 
 **F1/F2: Bounded-memory profiling design approved, build pending.** `run_pipeline()` profiles sources before making the execution route decision, so a large job can OOM during profiling before reaching the bounded-memory out-of-core route. Design doc `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md` proposes introducing lazy profiling abstractions and rejecting large jobs before eager source reads. GATE-F approval is in place; build (SC7a/b/c) is separate work on a different track.
 
@@ -8881,7 +8881,7 @@ assertions, dbt relationship/aggregation tests, and the Spark
     summary) with NO raw key values and NO raw filter-predicate literals: a
     `filter`-mode seed keeps its predicate's `column` and `op` in the
     manifest, but the literal value is replaced with a `value_redacted`
-    boolean (dennis review, MEDIUM-1: the first cut of `_seed_spec_public`
+    boolean (MEDIUM-1: the first cut of `_seed_spec_public`
     wrote the raw predicate value, e.g. a `filter email ==
     "victim@example.com"` seed, straight into the shareable manifest).
   - **`subset:` on `PipelineConfig`** (`config/_subset.py`): additive,
@@ -10042,7 +10042,7 @@ on the ML1/ML2 foundation. Gated by the `[ml]` optional extra; off by default.
   deliberately loose and is NOT the regression gate. The throughput regression
   gate is `scripts/compare_baselines.py`, which flags any cell more than 5%
   slower than the committed baseline JSON. `docs/v2/perf/engine-v2-baseline-report.md`
-  is the accompanying baseline report (human-readable gate table and caveats).
+  is the accompanying baseline report (human-readable table of checks and caveats).
   These tests run under `pytest -m "not benchmark"` (the `perf` marker is not
   excluded from the CI regression gate).
 

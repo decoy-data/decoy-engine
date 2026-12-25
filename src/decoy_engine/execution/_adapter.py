@@ -187,8 +187,8 @@ class StrategyContext:
     # legally declare a same-named code_set column bound to DIFFERENT corpora
     # (e.g. both tables have a "code" column, one icd10 one mcc); a bare-column
     # key would let the second table's stamp silently overwrite the first's,
-    # dropping audit provenance for whichever table lost the race (Codex P2
-    # MULTI-TABLE EVIDENCE COLLISION). `CodeSetHandler.run` populates one entry
+    # dropping audit provenance for whichever table lost the race (the
+    # multi-table evidence collision). `CodeSetHandler.run` populates one entry
     # per (table, column) (counts + identifiers only, no raw codes), including
     # the `table`/`column` identity in the evidence dict itself since the
     # flattened metrics list below discards the key; `PandasExecutionAdapter.run`
@@ -196,7 +196,7 @@ class StrategyContext:
     # `ExecutionResult.quality_metrics['code_set_corpora']` at the end of the
     # job. Same mutate-in-place pattern as `row_errors` above.
     code_set_corpora: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
-    # Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: the table the
+    # Multi-table evidence collision fix: the table the
     # in-flight scalar handler dispatch belongs to. Mutated via
     # `object.__setattr__` (frozen dataclass, same escape hatch as `mask_key`'s
     # `__post_init__` normalization below) by the nearest enclosing point that
@@ -206,7 +206,7 @@ class StrategyContext:
     # handler, so `CodeSetHandler.run` can key its evidence sink by
     # (table, column) instead of a bare column name.
     current_table: str = ""
-    # Codex round-4 P2 NESTED CODE_SET MIS-KEYED EVIDENCE remediation: the
+    # Nested code_set mis-keyed evidence fix: the
     # OUTER column identity when a scalar handler is running as a nested
     # strategy's child. `NestedStrategyHandler.run` invokes the child handler
     # with the synthetic column name `_nested_leaves` (a batch-collection
@@ -227,9 +227,9 @@ class StrategyContext:
     # column names are unrestricted. `None` for the single form and outside a nested child.
     # `nested_outer_column` stays the real column for evidence.
     nested_rule_index: int | None = None
-    # Codex round-7 P2 CROSS-INVOCATION MASKING/EVIDENCE DIVERGENCE
-    # remediation: the job-wide pinned corpus record per (table, column). The
-    # round-6 fix pinned one corpus record within a SINGLE `CodeSetHandler.run`
+    # Cross-invocation masking/evidence divergence
+    # fix: the job-wide pinned corpus record per (table, column). The
+    # earlier fix pinned one corpus record within a SINGLE `CodeSetHandler.run`
     # so masking and evidence could not diverge on a mid-run file replacement.
     # But a code_set on an FK PARENT under `orphan_policy=REMAP` dispatches
     # `run` TWICE -- once for the parent column, and once from the orphan-REMAP
@@ -245,7 +245,7 @@ class StrategyContext:
     # import the transforms-layer `_CorpusRecord`. Same mutate-in-place pattern
     # as `code_set_corpora` above; a fresh dict per job via default_factory.
     code_set_records: dict[tuple[str, str], Any] = field(default_factory=dict)
-    # HC-3a (Codex R1 P1 #1): pre-mask entity-anchor snapshots for
+    # HC-3a: pre-mask entity-anchor snapshots for
     # `date_shift` columns configured with `group_by`, keyed by (table,
     # group_by_column). Each route (full-frame, chunked, sequential) copies
     # the group column's values BEFORE any node masks,
@@ -394,8 +394,8 @@ class StrategyHandler(Protocol):
 
     `preflight` is an OPTIONAL extra method, not part of this Protocol's
     formal shape (duck-typed via `getattr(handler, "preflight", None)` in
-    `execution._when_gate.run_with_when_gate`, Codex P2 FAIL-CLOSED
-    VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE remediation). A handler
+    `execution._when_gate.run_with_when_gate`, the fix for fail-closed
+    validation bypassed by a zero-match `when` gate). A handler
     whose `run()` does fail-closed validation that must happen even when a
     `when:` gate matches zero rows (e.g. `CodeSetHandler` loading/validating
     its corpus) defines `preflight(plan, ctx) -> None`; the when-gate calls

@@ -43,8 +43,8 @@ def test_every_built_in_detector_has_pii_class_member() -> None:
         f"Pre-scan REGISTERED_DETECTORS includes ids that are not in "
         f"decoy_engine.profile.PIIClass: {missing!r}. Add each as a member "
         f'of PIIClass with NAME = "id". This drift causes run_pii_detection '
-        f"tagged columns to silently drop their pii_class. See slice-3 B1 "
-        f"in the Dennis review."
+        f"tagged columns to silently drop their pii_class. See slice-3 B1."
+        ""
     )
 
 

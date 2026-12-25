@@ -1,6 +1,6 @@
 """Static strategy-capabilities tests (native program, Task 0.2).
 
-The orthogonality Codex required (hashing is BOTH keyed AND row-local, so a
+The required orthogonality (hashing is BOTH keyed AND row-local, so a
 single `locality` enum could never express it) plus the machine-classifiable
 diagnostics/quality fields Phase 1 eligibility reads (`row_error_modes`,
 `warning_codes`, `quality_obligations`, `quarantine_required`). Every field is
@@ -26,7 +26,7 @@ from decoy_engine.execution.native._determinism_protocol import (
 )
 
 # ---------------------------------------------------------------------------
-# Orthogonality (the Codex requirement the single enum could not express).
+# Orthogonality (the requirement a single enum could not express).
 # ---------------------------------------------------------------------------
 
 

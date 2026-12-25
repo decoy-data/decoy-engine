@@ -428,8 +428,8 @@ class TestBatchDelegation:
 
 
 class TestNestedWhenGateFailClosed:
-    """Codex round-5 P2 NESTED CODE_SET CHILD NOT PREFLIGHTED UNDER A
-    ZERO-MATCH WHEN-GATE remediation: `run_with_when_gate` calls
+    """Fix for a nested code_set child not preflighted under a
+    zero-match when-gate: `run_with_when_gate` calls
     `getattr(handler, "preflight", None)` unconditionally, before its
     zero-match short-circuit (see
     test_code_set_strategy.py::TestCodeSetWhenGateFailClosed for the plain
@@ -589,7 +589,7 @@ class TestRootTargetWriteback:
     """A root / whole-document target (`$` or the backtick-`this` selector) must
     write the masked value back, not leak the original cell. jsonpath_ng's
     Root.update() returns the replacement instead of mutating in place, so a
-    writeback that discards the return re-serializes the raw PII (Codex 2026-07-31
+    writeback that discards the return re-serializes the raw PII (found 2026-07-31,
     BLOCKER: `"SSN-123-45-6789"` with target `$` + redact published the SSN with
     no error or warning)."""
 
@@ -618,7 +618,7 @@ class TestArraySelectorOnObjectFailsClosed:
     """An array selector (`[*]`, `[i]`, a slice) applied to a JSON OBJECT makes
     jsonpath-ng coerce the dict into a synthetic singleton list, so the writeback
     would add an integer key instead of replacing the object and republish the
-    source cleartext (Codex 2026-07-31 second BLOCKER). These must fail closed,
+    source cleartext (second case, found 2026-07-31). These must fail closed,
     not leak. Object-appropriate targets (`$.*`, field paths) and array selectors
     on real lists still mask."""
 

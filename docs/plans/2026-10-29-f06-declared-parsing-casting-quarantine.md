@@ -6,11 +6,11 @@ Baseline: `plan/f06-declared-parsing` at `fdd08a894d5dd4440a1adea0ee62bf0b670808
 
 # F06: declared parsing, casting, and quarantine
 
-This is the R2 FRAME + PLAN for the Gemini -> Opus-4.8 Dennis -> owner plan gate. It is not implementation approval and does not claim that F06 or its consumer surfaces have shipped. The supplied MASTER contract is authoritative. No `ROADMAP.md` exists in this engine checkout, and no local G7 source document was found; those labels are therefore requirements supplied with the task, not invented repository prerequisites.
+This is the R2 FRAME + PLAN. It is not implementation approval and does not claim that F06 or its consumer surfaces have shipped. The supplied MASTER contract is authoritative. No `ROADMAP.md` exists in this engine checkout, and no local G7 source document was found; those labels are therefore requirements supplied with the task, not invented repository prerequisites.
 
 Risk: **R2**. The change alters persisted configuration and plan schemas, value types seen by masking strategies, route admission, error disposition, evidence counts, and handling of raw quarantined rows. It must preserve old configs byte-for-byte where their new fields are unset and must fail before reading data when a requested capability cannot be honored.
 
-Rules consulted: `/home/cam/dev-rules/00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `workspace-and-vcs.md`, `reuse-first.md`, `exploration.md`, `scope-discipline.md`, `verification.md`, `feature-dev.md`, `architecture.md`, `testing.md`, `documentation.md`, `api-and-compatibility.md`, `data-and-migrations.md`, `observability-and-resilience.md`, `security.md`, `config-secrets-and-supply-chain.md`, and `code-review.md`; repository `README.md`, `CODEMAP.md`, `CONTRIBUTING.md`, `CLAUDE.md`, and `SECURITY.md`.
+Rules consulted: `dev-rules/00-universal.md`, `risk-and-exceptions.md`, `development-loop.md`, `autonomous-operation.md`, `workspace-and-vcs.md`, `reuse-first.md`, `exploration.md`, `scope-discipline.md`, `verification.md`, `feature-dev.md`, `architecture.md`, `testing.md`, `documentation.md`, `api-and-compatibility.md`, `data-and-migrations.md`, `observability-and-resilience.md`, `security.md`, `config-secrets-and-supply-chain.md`, and `code-review.md`; repository `README.md`, `CODEMAP.md`, `CONTRIBUTING.md`, and `SECURITY.md`.
 
 Grounding: all repository anchors below were opened at the pinned baseline. Proposed files and symbols are labeled **new**. qmd recall was run before source inspection; it surfaced the fixed-width plans and code map but no F06/G7 record. A narrow Graphify query over `src/decoy_engine/profile` confirmed the fixed-width reader/writer choke points. External standards and library documentation were surveyed before the format decisions. No application tests were run for this plan-only change.
 
@@ -79,7 +79,7 @@ V1 does **not** include ambient locale parsing; Unicode/CLDR currency inference;
 
 Existing `date_shift.provider_config.date_format` remains a strategy parameter until a separately gated migration. F06's column parser becomes authoritative for F06 columns; the compiler rejects conflicting duplicate declarations instead of choosing one. Existing fixed-width `type: float` remains for compatibility, but new `logical_type: decimal|currency` never converts through float.
 
-The engine is an in-process library with caller privileges (`AGENTS.md` scope). OS owner-only modes protect the local reference store from other OS principals under the declared deployment policy, not from arbitrary code running as the same principal. Platform authorization is supplied through the protected-sink protocol. The engine must not manufacture an `authorized=True` boolean and call that access control.
+The engine is an in-process library with caller privileges (the repository scope rules). OS owner-only modes protect the local reference store from other OS principals under the declared deployment policy, not from arbitrary code running as the same principal. Platform authorization is supplied through the protected-sink protocol. The engine must not manufacture an `authorized=True` boolean and call that access control.
 
 ### Phase-1 pillar alignment
 
@@ -362,55 +362,55 @@ Put end-to-end cases A1-C6 in **new** `tests/acceptance/test_f06_declared_castin
 
 ## Implementation plan
 
-Every slice uses the same loop: **self-check -> targeted verification -> Codex adversarial review -> remediation -> Opus-4.8 Dennis adversarial quality/security/QA review -> remediation**. No slice is called complete with BLOCKER/HIGH findings, unexplained skips, or weakened tests. Broader regression and Barry documentation occur before the exact-HEAD receipt.
+Every slice uses the same loop: **self-check -> targeted verification -> independent adversarial quality/security/QA review -> remediation**. No slice is called complete with BLOCKER/HIGH findings, unexplained skips, or weakened tests. Broader regression and documentation occur before the exact-HEAD receipt.
 
 ### Slice 0 — engine contract and RED acceptance suite
 
 Add the **new** contract package, discriminated config shapes, pure pre-profile F06 compiler, frozen Plan payload/codec design, format/capability manifest schema, count/quarantine protocol types, and F29 catalog entries/fixtures. Add A1-C6 and the sentry harnesses in RED form. Pin the intended config examples and explain output. Record why each test is RED on `fdd08a89` (normally extra-forbidden config or missing symbol), avoiding import-collection failure that hides later cases. Decide and fixture the Plan V3 compatibility behavior before implementation.
 
-Self-check contract cohesion, unset-field omission, naming, and dependency status. Targeted verification runs config/schema/Plan/reason tests plus the RED suite and records the expected failures. Codex then Dennis review the contract and tests; remediate before writing parser logic.
+Self-check contract cohesion, unset-field omission, naming, and dependency status. Targeted verification runs config/schema/Plan/reason tests plus the RED suite and records the expected failures. Review the contract and tests; remediate before writing parser logic.
 
 ### Slice 1 — strict format catalog and pure kernels
 
 Implement integer, Decimal, restricted date, explicit currency, overpunch, zoned, COMP-3, sentinel matching, canonical formatting, and fixed-width derivation in single-responsibility modules behind the descriptors. No route or I/O changes. Reuse standard-library exact types and table-driven IBM maps. Return typed issues instead of raising from value-bearing frames; construct public exceptions/ReasonRecords only after raw locals are out of scope, following the fixed-width reader's safe pattern (`src/decoy_engine/profile/_fixed_width_reader.py:95-104`, `:205-211`).
 
-Self-check grammar tables and edge arithmetic. Run A2-A8, property/mutation tests, catalog snapshot, static sentries, type/lint checks. Codex and Dennis adversarially inspect precision, signed zero, nibble validation, exception chains, and denial-of-service bounds; remediate.
+Self-check grammar tables and edge arithmetic. Run A2-A8, property/mutation tests, catalog snapshot, static sentries, type/lint checks. Adversarially inspect precision, signed zero, nibble validation, exception chains, and denial-of-service bounds; remediate.
 
 ### Slice 2 — compile stamping and universal route eligibility
 
 Wire config -> frozen Plan V3 -> deterministic YAML. Implement the central evaluator and capability declarations, then call it from every live route/admission surface listed above. Reject invalid semantics before profiling/source read where possible, and incapable forced routes before execution. Export deterministic explanations using registered reasons. Keep automatic safe fallback behavior.
 
-Self-check source-wide route inventory and absence of format allowlist copies. Run B5/B7, Plan round trips, routing suites, poisoned-source preflight tests, sentry seeded mutants, and full config validation. Codex and Dennis review especially the split current route architecture; remediate all bypasses.
+Self-check source-wide route inventory and absence of format allowlist copies. Run B5/B7, Plan round trips, routing suites, poisoned-source preflight tests, sentry seeded mutants, and full config validation. Review especially the split current route architecture; remediate all bypasses.
 
 ### Slice 3 — pre-mask casting on every route
 
 Make local/cloud/bounded CSV and fixed-width framing contract-aware so F06 lexemes and sentinel tokens survive inference/default-null handling. Implement `CastingContext`, batch/result/issue types, Arrow kernel and thin pandas adapter. Insert the same pre-mask boundary after framing and before strategy/relationship/`when` consumption on full-frame, sequential, chunked, OOC, mixed, and unified/physical routes. Preserve absolute row identity across chunks. Defer only routes that declare a real capability gap; never duplicate a parser to gain admission.
 
-Self-check data immutability, bounded memory, null typing, row offsets, and strategy input types. Run A1, B1-B4 input halves, batch-size parity, route suites, memory/streaming tests, and regression suites for strategies and relationships. Codex and Dennis review route parity and source-read ordering; remediate.
+Self-check data immutability, bounded memory, null typing, row offsets, and strategy input types. Run A1, B1-B4 input halves, batch-size parity, route suites, memory/streaming tests, and regression suites for strategies and relationships. Review route parity and source-read ordering; remediate.
 
 ### Slice 4 — post-mask output formatting and fixed-width integration
 
 Insert the shared formatter before target encoding/publication. Adapt fixed-width layout integration so F06 contracts supersede only their declared columns while legacy `type` behavior remains. Require the exact parser oracle for every output descriptor. Ensure target projection, Arrow schema, and fixed-width width checks happen before publication. Binary COBOL output is admitted only through targets that preserve bytes.
 
-Self-check inverse use and target capability facts. Run A1-A7 output halves, A2, B3-B5, fixed-width reader/writer regression and atomic-write failure tests. Codex and Dennis review truncation/overflow and target bypasses; remediate.
+Self-check inverse use and target capability facts. Run A1-A7 output halves, A2, B3-B5, fixed-width reader/writer regression and atomic-write failure tests. Review truncation/overflow and target bypasses; remediate.
 
 ### Slice 5 — policies, counts, and F29 safe output
 
 Implement the disposition reducer, field-null writes, deterministic fail exception/adaptation, count algebra, completeness, and evidence merge. Migrate F06 issues through registered F29 records only. Extend progress/log/security boundaries. Keep source null, sentinel substitution, parse-null, output-null, and quarantine failures distinct.
 
-Self-check every issue is consumed once and no value-bearing exception escapes. Run B1/B2/B6, C5/C6, existing row-error summaries, F29 manifest/sentry/security tests, and seeded issue-drop mutants. Codex and Dennis review fail/partial semantics and leakage; remediate.
+Self-check every issue is consumed once and no value-bearing exception escapes. Run B1/B2/B6, C5/C6, existing row-error summaries, F29 manifest/sentry/security tests, and seeded issue-drop mutants. Review fail/partial semantics and leakage; remediate.
 
 ### Slice 6 — protected row quarantine
 
 Implement the protocol and Fernet-encrypted POSIX local reference store, stream/dedup row envelopes, authorized read, finite expiry, purge, seal/abort, resource bounds, and opaque receipt. Bind it to the disposition reducer. Reuse the current row-filter semantics without its raw legacy writer. Preserve the old quarantine config for non-F06 callers; prohibit it as an F06 protected sink. Add optional adapters only when their actual contracts exist.
 
-Self-check exact ownership targets, modes, no-follow behavior, budgets, abort, clock, and artifact schema. Run C1-C5 on a real temp filesystem, B1/B2, failure injection, cancellation, security, and publication-order tests. Codex then Dennis perform adversarial security/QA review; remediate. Any missing platform auth/lifecycle integration remains an explicit consumer gap, not a permissive engine fallback.
+Self-check exact ownership targets, modes, no-follow behavior, budgets, abort, clock, and artifact schema. Run C1-C5 on a real temp filesystem, B1/B2, failure injection, cancellation, security, and publication-order tests. Then run an adversarial security/QA review; remediate. Any missing platform auth/lifecycle integration remains an explicit consumer gap, not a permissive engine fallback.
 
 ### Slice 7 — compatibility, evidence, documentation, and release gate
 
 Run the complete suite and all route matrices on supported Python/Arrow/Pandas profiles. Verify old config/Plan/fixed-width fixtures, performance and bounded-memory thresholds, package build, public exports, JSON schema and reason/capability manifests. Produce an evidence record with exact commit, commands, pass/fail/skip counts, route/format matrix, mutation results, security tests, and remaining CLI/Studio work.
 
-Barry updates shipped behavior only after implementation truth is known. Codex reviews the final diff first; Dennis then runs the repository quality gate (`/code-review`, `/security-review`, `/qa`) and cold-reads it. Resolve every BLOCKER/HIGH and rerun affected/broader checks. Barry synchronizes docs. Record the exact-HEAD receipt with `bash .claude/hooks/decoy-gate-pass.sh`; any new commit invalidates it.
+Document shipped behavior only after implementation truth is known. Review the final diff first, then run the repository code, security and QA checks and read it cold. Resolve every BLOCKER/HIGH and rerun affected/broader checks. Synchronize docs. Record the exact-HEAD receipt; any new commit invalidates it.
 
 ## Verification and evidence plan
 
@@ -432,7 +432,7 @@ The evidence matrix has rows for every format ID and columns for config validati
 
 ## Documentation plan
 
-Barry owns documentation synchronization for what actually ships:
+Documentation is synchronized for what actually ships:
 
 - `README.md`: public config example, execution ordering, strictness, and engine/consumer completion boundary;
 - `CODEMAP.md`: contract, casting, route evaluator, protected store, reason/count locations;
@@ -447,9 +447,9 @@ Examples must use synthetic values. Do not document unsupported locale inference
 
 ## Gate chain and remote-worker handoff
 
-**Plan gate:** Codex authors this file -> Gemini reviews the exact file -> Opus-4.8 Dennis verifies anchors and adversarially reviews -> owner decides. Findings and resolutions are appended without falsifying original provenance. The remote claude.ai/code worker must receive this committed plan and the pinned baseline; it should not need local chat or private qmd context.
+**Plan approval:** the exact file is checked against its source anchors and reviewed adversarially before it is approved. Findings and resolutions are appended without falsifying original provenance. The remote worker must receive this committed plan and the pinned baseline; it should not need local chat or private qmd context.
 
-**Code gate order:** for each meaningful implementation artifact, self-check and targeted verification first, then **Codex review first**, remediation, then **Opus-4.8 Dennis** quality/security/QA review, remediation and rerun. Barry updates documentation after behavior stabilizes. Owner approves the completed evidence. This requested cross-model order precedes the repository's exact-HEAD pass receipt; Dennis remains the official quality-gate commander and does not write fixes.
+**Code review order:** for each meaningful implementation artifact, self-check and targeted verification first, then **independent review**, remediation, then a quality/security/QA review, remediation and rerun. Documentation is updated after behavior stabilizes. The completed evidence is approved before the repository's exact-HEAD pass receipt. Reviewers do not write fixes.
 
 Remote worker instructions:
 
@@ -460,11 +460,11 @@ Remote worker instructions:
 5. Do not broaden the catalog, add locale inference, or weaken protected quarantine to make a route pass. A truthful registered refusal is the correct result for an unsupported combination.
 6. Preserve unrelated worktree changes, make small commits/slices, record exact commands/results, and never push or create a PR until the exact-HEAD gate passes.
 
-The owner decision requested by this plan is the FRAME table as written: strict V1 formats, field-level null, row-level quarantine, and no F06 quarantine without a retention- and access-qualified protected sink.
+The decision requested by this plan is the FRAME table as written: strict V1 formats, field-level null, row-level quarantine, and no F06 quarantine without a retention- and access-qualified protected sink.
 
-## Gemini plan-gate (2026-10-29): GO-WITH-FIXES, fixes folded
+## Changes folded in on 2026-10-29: first set
 
-Gemini (google/gemini-2.5-pro) reviewed against the MASTER contract. Verdict GO-WITH-FIXES: 1 BLOCKER, 2 HIGH, 4 MEDIUM, 1 LOW. All folded (Opus, with provenance):
+Checked against the MASTER contract: 1 BLOCKER, 2 HIGH, 4 MEDIUM, 1 LOW. All folded:
 
 - **BLOCKER (quarantine access model), §1 + FRAME "Quarantine protection":** the plan returned a process-private `QuarantineHandle` and deferred remote retrieval to the adapters, so an `access_policy` had no access mechanism outside a synchronous local process. Folded: `ProtectedQuarantineSink` now has a first-class `get_retrieval_token(receipt, access_context) -> OpaqueRetrievalToken` (serializable, value-free) and `open(token, access_context)`; `ExecutionResult.quarantine_access` carries the token, not a process-private handle; local and platform adapters implement the same contract. The token contract is mandatory in V1.
 - **HIGH (decimal precision DoS), Decimal FRAME row + §2:** declared `precision` is now bounded to `1..38`, validated at config and rejected with a granular reason code, so an astronomically large precision cannot become a compute DoS.
@@ -475,15 +475,15 @@ Gemini (google/gemini-2.5-pro) reviewed against the MASTER contract. Verdict GO-
 - **MEDIUM (input-type incompatibility), §3 + §5:** add a route-level F29 code `declared_cast_input_type_incompatible` for when a pre-typed input column's physical type is inconsistent with its declared lexical contract (e.g. `int64` input under a `sentinel_to_null`/`cobol` text/byte contract), distinct from `route_unsupported`. **Builder requirement.**
 - **LOW (integer boundary tests), acceptance A1/A3:** add explicit `bit_width` boundary vectors (`0, 1, -1, MAX, MIN, MAX+1, MIN-1`) for signed and unsigned 8/16/32/64, asserting success and `declared_integer_overflow` at the exact edges. **Builder requirement.**
 
-The four MEDIUM/LOW items marked "builder requirement" are specified here rather than rewritten into every section; the builder lands them with RED-first tests in Slice 0/1 and Dennis reconciles them at the plan gate and the code gate.
+The four MEDIUM/LOW items marked "builder requirement" are specified here rather than rewritten into every section; the builder lands them with RED-first tests in Slice 0/1 and they are reconciled at code review.
 
-## Opus-4.8 Dennis repo-grounded plan gate (2026-10-29): GO-WITH-FIXES, fixes folded
+## Changes folded in on 2026-10-29: second set, checked against the source
 
-Dennis cold-read the plan and opened every cited anchor in the engine at baseline `fdd08a89`. **Grounding is CLEAN: no phantom prereqs**; the BLOCKER-fold's token model is coherent and implementable against the existing additive-`ExecutionResult` and `KeyProvider` patterns; the acceptance suite is RED-first and non-vacuous. Verdict GO-WITH-FIXES: 0 BLOCKER, 1 HIGH, 2 MEDIUM, 1 LOW. All folded (Opus, with provenance):
+Every cited anchor was opened in the engine at baseline `fdd08a89`. **Grounding is CLEAN: no phantom prereqs**; the BLOCKER-fold's token model is coherent and implementable against the existing additive-`ExecutionResult` and `KeyProvider` patterns; the acceptance suite is RED-first and non-vacuous. 0 BLOCKER, 1 HIGH, 2 MEDIUM, 1 LOW. All folded:
 
-- **HIGH-1 (my Gemini fold was not fully propagated), §6 + C3:** §1 and the FRAME row were rewritten to the serializable-token model, but §6 (the authoritative operations list a builder implements from) and C3 still carried the pre-fold `open(receipt, ...)` + process-private `QuarantineReadCapability`, so the plan contradicted itself on the one BLOCKER. Folded: §6's operations list now includes `get_retrieval_token(receipt, access_context) -> OpaqueRetrievalToken` and `open(token, access_context)`; the `QuarantineReadCapability` paragraph is replaced with the issue/open-token flow; C3 now opens with an authorized token.
+- **HIGH-1 (a first-set change was not fully propagated), §6 + C3:** §1 and the FRAME row were rewritten to the serializable-token model, but §6 (the authoritative operations list a builder implements from) and C3 still carried the pre-fold `open(receipt, ...)` + process-private `QuarantineReadCapability`, so the plan contradicted itself on the one BLOCKER. Folded: §6's operations list now includes `get_retrieval_token(receipt, access_context) -> OpaqueRetrievalToken` and `open(token, access_context)`; the `QuarantineReadCapability` paragraph is replaced with the issue/open-token flow; C3 now opens with an authorized token.
 - **MEDIUM-1 (open-ended granular reason codes), §5:** the granular codes the folds mandate were only an "..." set in the fold notes. Folded: §5's registry table now ENUMERATES `declared_cast_precision_invalid`, `declared_cast_scale_invalid`, `declared_cast_sentinel_config_invalid`, `declared_cast_currency_code_invalid` (plan) and `declared_cast_input_type_incompatible` (route), each supplementing the umbrella `declared_cast_contract_invalid`; the "..." is gone, so the closed-catalog + drift-sentry discipline holds.
 - **MEDIUM-2 (local adapter overstated "enforces access_policy"), §1 + §6:** the local reference adapter is an in-process bearer-token store and cannot enforce an identity policy such as `tenant-job-owner`. Folded: its guarantee is scoped to token possession + owner/run + key-version match; `access_policy` identity semantics are enforced only by an identity-bearing platform adapter; C3's "unauthorized" is defined as an owner/run or key-version mismatch on the local profile.
 - **LOW-1 (anchor misattribution), §2:** `check_chunked_compatibility` is defined in `_chunked.py:248` and consulted from `_planner.py:330`; the citation was corrected (was `_planner.py:316-369`).
 
-Plan is owner-ready. The build gate on the finished code stays Codex first -> Opus-4.8 Dennis -> owner.
+The plan is ready for approval. The finished code is reviewed again at the build.

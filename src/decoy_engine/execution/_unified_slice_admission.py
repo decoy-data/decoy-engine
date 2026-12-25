@@ -1,6 +1,6 @@
-"""Task 4.5 D3 (hardened, post-Codex-determination): the unified-slice
+"""Task 4.5 D3 (hardened): the unified-slice
 admission predicate, split out of `_unified_slice.py` to hold the ~600-LOC
-orchestration cap (CLAUDE.md "Engineering best practices"; the same reason
+orchestration cap (the module size census; the same reason
 `_pipeline_routing.py` / `_pipeline_routing_signals.py` are split).
 
 Root cause of every prior finding here (exotic dtypes, dup names, metadata,

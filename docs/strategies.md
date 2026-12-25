@@ -40,7 +40,7 @@ the resolver's domain.
 
 **Null and NaN.** A null source cell stays null unless its section says otherwise.
 `derived` fills a null target from its inputs. `group_key` gives a null group value a key
-(today from its text form, see the owner decisions below). NaN handling differs by route
+(today from its text form, see the decisions of 2026-12-02 below). NaN handling differs by route
 today. A positional `faker` on the native path skips the draw for a NumPy-backed NaN and
 draws for a valid Arrow-extension NaN. `code_set` maps NaN to null
 (`src/decoy_engine/kernel/_code_set.py:35`). Planned for 1.x (OS-7b): a positional `faker`
@@ -54,7 +54,7 @@ give the same output. Across paths the values match, except for the exception in
 of the compatibility contract: Python and companion paths can normalize Unicode differently,
 so the same input can give different hash tokens.
 
-**Owner decisions, 2026-12-02.** Each rule below is the target. The current build differs
+**Decided 2026-12-02.** Each rule below is the target. The current build differs
 where noted, until the named slice lands.
 
 - A null `group_by` value gets a null group key, not a key shared by all null rows. The

@@ -153,7 +153,7 @@ def _configure_logger(logger, config: dict[str, Any]):
         except (OSError, PermissionError) as exc:
             # Read-only or unwritable fs (common on container deploys).
             # Promote console logging so the operator still sees output.
-            # Dennis D1 (2026-06-01, LOW): skip adding a second console
+            # D1 (2026-06-01): skip adding a second console
             # handler if the explicit console=True path already attached
             # one at lines 86-89; otherwise the operator gets duplicate
             # output on every log line.

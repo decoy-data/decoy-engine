@@ -132,7 +132,7 @@ within the confidence band. **Open input:** the bench JSON/records to calibrate 
 located runs but not a single machine-readable corpus — confirm the source or capture a small one).
 
 ### Slice 2 — `estimate_job` primitive + public export
-STATUS: **BUILT 2026-10-23** (`claude/job-time-estimator`). New `execution/_job_estimate.py`:
+STATUS: **BUILT 2026-10-23** (the `job-time-estimator` branch). New `execution/_job_estimate.py`:
 public `estimate_job(config, base_dir) -> JobEstimate{route, priceable, peak_bytes, runtime,
 notes}`, exported from `decoy_engine` (+ `execution`). Composes the route
 (`decide_execution_route`, row-count path — the byte-estimate promotion is left to capacity.py by

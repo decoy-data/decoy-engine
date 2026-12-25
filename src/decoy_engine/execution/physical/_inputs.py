@@ -312,7 +312,7 @@ def compute_plan_hash(inputs: PhysicalPlanInputs) -> str:
     field is hashed explicitly. A free function (not a method) so mutmut
     grades it -- decorated-class bodies are skipped by the repo's mutation
     tooling (see `mutmut-decorated-class-limitation` in the dev-rules
-    profile / CLAUDE.md's mutation guidance).
+    profile's mutation guidance).
     """
     facts = inputs.out_of_core_facts
     resident_source_facts = tuple(

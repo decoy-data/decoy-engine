@@ -71,7 +71,7 @@ def check_unknown_provider(config: dict[str, Any]) -> None:
     sit on the same dependency tier, and a module-level import here can
     surface a cycle as the package grows. Faker eagerness is not the issue
     (faker is already loaded by other engine modules at package import time);
-    cycle prevention is. Dennis Session 22 L1.
+    cycle prevention is.
     """
     from decoy_engine.plan.checks._strategy_sites import provider_sites
     from decoy_engine.providers_v2 import get_default_registry

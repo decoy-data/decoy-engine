@@ -726,7 +726,7 @@ main's 715). `profile/_readers.py` fell to 520 because main moved `CsvFileSource
 
 ## E1 integration with the STORM close-out, F29 and H-1 (2026-10-31)
 
-Census values re-measured on the merged tree after merging `origin/claude/eager-clarke-14deh1`
+Census values re-measured on the merged tree after merging the remote work branch `eager-clarke-14deh1`
 (STORM close-out, carrying F29) and then `origin/main` (#347, #348) into the file-access branch.
 Every number is the exact LOC the sentry measured; no cap was raised and no file crossed 700:
 

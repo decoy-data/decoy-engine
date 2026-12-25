@@ -1,7 +1,7 @@
 ---
 Status: current
 ---
-# STORM engine close-out: merge of `origin/main` (F29) into `claude/eager-clarke-14deh1`
+# STORM engine close-out: merge of `origin/main` (F29) into the `eager-clarke-14deh1` branch
 
 Merge commit `a5152bf` (parents `aefed7d` branch tip, `b509c7e` origin/main). Main had moved one
 commit past the handoff's `fdd08a8` (#346, a docs-only plan-status sync); the same five files

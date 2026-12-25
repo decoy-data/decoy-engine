@@ -1,6 +1,6 @@
 # A-4 file access reconciled onto main (F13, STORM close-out, main health), 2026-11-01
 
-Branch `claude/jolly-carson-3k5stf`, from 52a3c3f8, merging origin/main 0090f6f9 (merge commit
+Branch `jolly-carson-3k5stf`, from 52a3c3f8, merging origin/main 0090f6f9 (merge commit
 7ddf9491). Decisions: `docs/handoffs/OWNER-DECISIONS-2026-10-30.md` (decoy-platform,
 `handoffs/queue`), "2026-10-31 night", items 1-5, plus one new conflict decided in this session
 (section 3, item 6).
@@ -145,7 +145,7 @@ root leaks nothing to the error text, repr, args, formatted traceback, reason re
 E1 refusal leaks no path or mode; engine frame locals never hold the file bytes. (Caller-facing
 frames hold the caller's own `ref` argument, as on main; neither contract covers that.)
 
-## 6. Platform B-5 (`claude/vibrant-shannon-5lspen`) surface
+## 6. Platform B-5 (the `vibrant-shannon-5lspen` branch) surface
 
 Engine symbols B-5 calls with `file_access=` (AST scan of `api/`, imports resolved):
 `unmask_pipeline`, `vault.vault_writer_for_config`, `run_pipeline` (two import paths),

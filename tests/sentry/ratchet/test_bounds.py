@@ -425,16 +425,16 @@ def test_read_int_ignores_locals() -> None:  # pin
 # One row per Python form that binds or hides a bound. ``map`` is the expected UPPER_CASE
 # candidates: the int a plain name reads, or None for a refused one (fail closed, no value read).
 CONSTANT_FORMS: dict[str, tuple[str, dict[str, int | None]]] = {
-    "codex-r3-starred": (
+    "starred-over-a-tail": (
         "TAIL = (58, 0)\n*prefix, MIN_ROWS, end = 0, 59, *TAIL\n",
         {"MIN_ROWS": None},
     ),
-    "codex-r3-later-rebind": ("MIN_ROWS = 59\nMIN_ROWS = max(1, MIN_ROWS)\n", {"MIN_ROWS": None}),
-    "codex-r3-subscript-rebind": (
+    "later-rebind": ("MIN_ROWS = 59\nMIN_ROWS = max(1, MIN_ROWS)\n", {"MIN_ROWS": None}),
+    "subscript-rebind": (
         "MIN_ROWS = 59\ncounts = {}\ncounts[MIN_ROWS], MIN_ROWS = 1, 2\n",
         {"MIN_ROWS": None},
     ),
-    "codex-r3-subscript-key": (
+    "subscript-key": (
         "MIN_ROWS = 59\ncounts = {}\ncounts[MIN_ROWS], total = range(2)\n",
         {"MIN_ROWS": 59},
     ),

@@ -85,7 +85,7 @@ scratch_path_release = [
   "decoy_engine/execution/out_of_core/_rewrite_pass.py",
 ]
 
-# Documented exception (owner decision 2026-10-31, A-4 x F13): file paths a third-party library
+# Documented exception (decided 2026-10-31, A-4 x F13): file paths a third-party library
 # opens that come only from OPERATOR-set process environment, never from a job config or a caller
 # argument. The sink scan cannot see them (the library opens the file), so each entry names the
 # function and the exact variables; `test_operator_environment_exceptions_are_current` fails when

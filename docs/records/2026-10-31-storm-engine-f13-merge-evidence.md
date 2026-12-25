@@ -1,9 +1,9 @@
 ---
 Status: current
 ---
-# STORM engine close-out: the F13 main merge and the last Codex LOW
+# STORM engine close-out: the F13 main merge and the last open LOW
 
-Base: `f255b073` (Codex delta gate GO-WITH-FIXES, 1 LOW open). Merge commit `ba1b87c4` brings
+Base: `f255b073` (1 LOW open). Merge commit `ba1b87c4` brings
 `origin/main` at `6ce435ce` (three commits since the merge base `b509c7e8`: #347 worker bootstrap
 and gate scripts, #348 H-1 Wave A module splits, #339 F13 secret providers). LOW fix: `0cbf0973`.
 Evidence commit: this record. `phase.py` is byte-identical to `aefed7d8` (blob
@@ -141,7 +141,7 @@ the previous record.
 
 ```
 ============================== EVIDENCE ==============================
-repo:       decoy-engine @ 0cbf097476faeb23f438bc49ad68277d08772d56 (claude/eager-clarke-14deh1)
+repo:       decoy-engine @ 0cbf097476faeb23f438bc49ad68277d08772d56 (eager-clarke-14deh1)
 dirty:      0 path(s) uncommitted
 origin/main 6ce435ceceb556451aab98975aebea495f750ac4
 venv:       /home/user/venvs/eng310

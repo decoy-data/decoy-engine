@@ -3,7 +3,7 @@
 Status: plan
 Feature: F24 (full-lifecycle capacity estimation), advisory, ENGINE primitive only.
 Tier: R2 (new public engine API surface + a perf-shaped claim). Plan check order: tech-lead review -> independent review.
-Branch to continue: `claude/job-time-estimator` (engine, built Slices 1+2).
+Branch to continue: the `job-time-estimator` branch (engine, built Slices 1+2).
 Author: orchestrator (local). Executor: remote claude.ai/code worker.
 Created: 2026-10-28.
 
@@ -133,6 +133,6 @@ argument; `priceable: bool` instead of `unpriceable`; `notes` instead of `warnin
 ## 7. Remote-worker scope (phase 0) and hand-back
 
 Phase 0 = rebase + re-run the engine-primitive tests + ruff/mypy + open PR, on
-`claude/job-time-estimator`. Engine-only, no cross-repo coupling, no pin change. Push the
+the `job-time-estimator` branch. Engine-only, no cross-repo coupling, no pin change. Push the
 branch and open a PR against engine `main`; do NOT merge. The orchestrator runs the
 code check (tech-lead review, then independent review) and merges on green.

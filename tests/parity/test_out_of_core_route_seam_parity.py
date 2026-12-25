@@ -346,7 +346,7 @@ def test_dict_encoded_child_key_under_fail_parity() -> None:
     # parent type alone and never round-trips the child type), unlike
     # PRESERVE/WARN/REMAP which reject it. It selects reorder and must equal
     # _batch_join exactly: the slim sort re-fetches the raw child key out-of-line,
-    # so dict-encoding of that raw column cannot reach the sorter (Codex-final P3-2).
+    # so dict-encoding of that raw column cannot reach the sorter (finding P3-2).
     from tests.parity.test_out_of_core_fk_parity import _build_single_edge
 
     plan, sources, graph = _build_single_edge(
@@ -635,13 +635,13 @@ def test_every_admitted_payload_strategy_parity(strategy: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Codex-final route-dependent EXCEPTION-parity gaps (docs/plans/2026-09-03-
+# Route-dependent EXCEPTION-parity gaps (docs/plans/2026-09-03-
 # p4-task7-route-seam.md): an undeclared output column and an unmaskable fpe
 # value can both fire on the same table, and the two routes used to resolve
 # that race differently. The output-projection hoist in `_stream_driver.py`
 # (projection enforced before phase-1 masking, matching the batch route's
 # always-projection-first order) fixes the projection x masking case; the
-# orphan-FAIL x masking case is a Cam-approved narrowed-contract carve-out
+# orphan-FAIL x masking case is an approved narrowed-contract carve-out
 # (both fail closed, codes MAY differ), not a bug this hoist can close -- the
 # reorder route is single-read, so its own FAIL precount cannot run before
 # phase-1 masking the way the batch route's total-orphan prepass can.
@@ -688,7 +688,7 @@ def _fpe_seed(charset: str = "digits") -> ColumnSeed:
 
 
 def test_projection_before_masking_wins_on_both_routes() -> None:
-    """Codex-final gap 1: `child` carries an output column no strategy
+    """Gap 1: `child` carries an output column no strategy
     declares (`undeclared_col`, under `unconfigured_column_policy="error"`)
     AND an fpe column whose one value ('abc') has no character in its
     digits-only charset (unmaskable -- see `_strategies/_fpe.py`). Post-hoist,
@@ -771,7 +771,7 @@ def test_projection_before_masking_wins_on_both_routes() -> None:
 
 
 def test_orphan_fail_x_masking_both_fail_closed_codes_may_differ() -> None:
-    """Codex-final gap 2 -- Cam's narrowed-contract carve-out (2026-09-03):
+    """Gap 2 -- the narrowed-contract carve-out (2026-09-03):
     `child` has orphan_policy=FAIL with a real orphan row AND an unmaskable
     fpe value, with every output column declared (no undeclared_col, so
     projection cannot fire and mask the ordering this test pins). The batch
@@ -847,7 +847,7 @@ def test_orphan_fail_x_masking_both_fail_closed_codes_may_differ() -> None:
 
 
 def test_orphan_fail_x_undeclared_column_both_fail_closed_codes_may_differ() -> None:
-    """dennis delta HIGH -- the SECOND arm of the same carve-out (no masking
+    """The SECOND arm of the same carve-out (no masking
     failure needed). `child` has orphan_policy=FAIL with a real orphan row AND
     an undeclared output column, under unconfigured_column_policy="error". The
     batch route precounts FAIL orphans BEFORE projection and raises
@@ -919,7 +919,7 @@ def test_orphan_fail_x_undeclared_column_both_fail_closed_codes_may_differ() -> 
 
 
 # ---------------------------------------------------------------------------
-# Codex-final round 2: a MIDDLE table (child on an incoming edge, forced
+# A MIDDLE table (child on an incoming edge, forced
 # reorder-routed, AND parent on an outgoing edge) whose outgoing edge names a
 # parent-key column its own source schema lacks. Pre-fix, the reorder driver
 # dereferenced that column building its raw-parent projection and raised a

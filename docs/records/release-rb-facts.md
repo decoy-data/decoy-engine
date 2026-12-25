@@ -171,7 +171,7 @@ scripts/secret_material_census.py --write` (line numbers only; 258 entries, 0 un
 The 3.12 rows are from the lock resolved with `--python 3.12` in this container (3.12.3). A full suite on
 3.12.13 was not run.
 
-## Release review fixes (Codex review of `39a0fe46`: four V1)
+## Release fixes (found on `39a0fe46`: four V1)
 
 | Finding | Fix | Red-first test, failing line on `39a0fe46` |
 |---|---|---|

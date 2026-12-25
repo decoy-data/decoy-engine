@@ -2,7 +2,7 @@
 
 Status: record (input to `docs/plans/2026-09-30-rust-coverage-evidence-audit.md`)
 
-Runs R069-R084 (plus R085, added after the dennis re-gate: default `deterministic: false` Faker, 0 compiled calls) in `docs/records/audit-2026-09-30/runs.jsonl`, continuing from stage 2c's
+Runs R069-R084 (plus R085, added after a second check: default `deterministic: false` Faker, 0 compiled calls) in `docs/records/audit-2026-09-30/runs.jsonl`, continuing from stage 2c's
 R068, in the same dedicated environment (`docs/records/audit-2026-09-30/environment.json`):
 engine editable from this worktree (commit `7cadcde08ea5876217de2490b06a7f9e1ced5a40`, no
 `src/` change since; companion present, ok, `decoy-native-abi-2`, SHA-256
@@ -205,7 +205,7 @@ calls, imported separately into both).
   an absence of a citation. `decoy_engine.kernel.hash_array` (`kernel/_scalar.py`) is a
   pure per-value Python loop (`derive(seed, namespace, canonical(value)).hex()` in a list
   comprehension, read directly this pass) -- OOC's hash masking, key or payload, never
-  reaches the compiled companion, consistent with the Codex independent audit's ranked
+  reaches the compiled companion, consistent with the independent code audit's ranked
   gap #3.
 
 ## Task 6: provenance backfill (M2)
@@ -257,14 +257,14 @@ one-time answer, and is left as recorded.
   gitignored (`decoy-platform/.gitignore:16`, a blanket `*.log` rule) and not itself
   committed, so a reader without local access to that file can only verify the numbers
   against this record.
-- `codex-independent-audit.md`: removed the stray `489,233` line and the duplicated
+- `independent-code-audit.md`: removed the stray `489,233` line and the duplicated
   header/revisions block that followed it (both trailing terminal-output artifacts after
   the real ranked-gap table's last row); converted all 34 en-dashes to ASCII hyphens (the
   file had zero em-dashes); rewrote the "swapped" preamble -- the value it labels "decoy
   CLI" (`0701a95422e...`) is in fact this audit's real platform commit, but the value it
   labels "decoy-platform@origin/main" (`e04b2a2f1c8...`) is not a platform commit at all:
   it resolves in the `decoy-engine` repo to the PR #178 merge commit. So it is not a clean
-  two-way swap; the platform tree Codex actually read is unverified, not merely mislabeled.
+  two-way swap; the platform tree that audit actually read is unverified, not merely mislabeled.
 
 ## Task 9: this summary
 

@@ -136,7 +136,7 @@ def empty_input_profile(
     frame built from the config's DECLARED column names only (object dtype
     placeholder). That is enough to `compile_plan(..., no_profile=True)` and
     run the DE-02 fail-closed gate (`require_mask_key`) before the
-    empty-input short-circuit returns (Codex-found: the gate was skippable
+    empty-input short-circuit returns (found defect: the gate was skippable
     by handing a keyed job zero rows/batches). `no_profile=True` already
     treats profile-derived dtype/null-count checks as unreliable and skips
     them (see `check_null_bearing_int_unsupported`), so a placeholder here

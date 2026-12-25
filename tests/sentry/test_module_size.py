@@ -1,7 +1,7 @@
 """Sentry test: module size is ratcheted, with a soft goal and a hard ceiling.
 
 engineering-best-practices section 4.1 treats ~600 LOC as the point where an
-orchestration module should be decomposed (CLAUDE.md points at this census as
+orchestration module should be decomposed (this census is
 the enforced policy). LOC is a proxy for reviewability, not a truth: a
 genuinely-dense 680-LOC module should not be force-split just to satisfy a round
 number, but nothing should be allowed to grow without bound either. So this is a

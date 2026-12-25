@@ -6,7 +6,7 @@ the pushed branch — no independent CODE review by a different model run here)
 Plan: `docs/plans/2026-10-09-c6c-ii-text-redact-rust-kernel.md` (the lookaround port is the "possible
 later slice" named in plan section 2). Builds on the C6c-ii record
 `docs/records/2026-10-09-c6c-ii-text-redact-rust-kernel-build.md`.
-Branch `claude/text-redact-detection-speedup` off engine main `b63be00`.
+Branch `text-redact-detection-speedup` off engine main `b63be00`.
 
 **Completion (A-7 remote slice, 2026-10-28, plan
 `docs/plans/2026-10-28-a7-text-redact-speedup-completion-remote.md`).** Rebased onto current engine

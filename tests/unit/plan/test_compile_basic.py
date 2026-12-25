@@ -259,7 +259,7 @@ class TestYamlRoundTrip:
     def test_round_trip_preserves_each_orphan_policy(
         self, simple_profile: Profile, policy: str
     ) -> None:
-        """M1 (Dennis slice 4-6 review): the YAML round-trip must cover all
+        """M1 (slices 4-6): the YAML round-trip must cover all
         four valid OrphanPolicy values. Prior tests only exercised 'fail';
         a `_serialize.py` regression that mangles one of the others would
         land silently."""
@@ -361,7 +361,7 @@ class TestCompositeKeyHandling:
         assert parent_pos < child_pos
 
     def test_composite_emits_per_group_on_child_table(self, composite_profile: Profile) -> None:
-        """M2 (Dennis slice 4-6 review): every composite relationship must
+        """M2 (slices 4-6): every composite relationship must
         produce a `per_group` entry on the CHILD table's TableSeed, keyed
         by the canonical-joined column name (sorted, "__"-joined). Per S1
         spec line 452."""

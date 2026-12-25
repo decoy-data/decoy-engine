@@ -73,7 +73,7 @@ and never staged, so a special/non-directory quarantine path like
 ``/dev/null`` is safe), the quarantine JSONL is written straight to its
 final path exactly as before -- out of DE-08's scope.
 
-DE-08 explicitly does NOT build (left for a future sprint, Cam-gated): (1) a
+DE-08 explicitly does NOT build (left for a future sprint, needs a decision): (1) a
 fuller run-scoped publication protocol with an authenticated success marker /
 commit-marker that downstream readers must check before trusting ANY output
 of a run (tables or quarantine) as final -- this fix only makes the
@@ -341,7 +341,7 @@ def run_sequential(
     source_snapshots: dict[tuple[str, str], pd.Series] = {}
     frames: dict[str, pd.DataFrame] = {}
     outputs: dict[str, pa.Table] = {}
-    # Tables actually handed to `_tsink.write` (HIGH #1 re-gate): feeds the
+    # Tables actually handed to `_tsink.write` (HIGH #1): feeds the
     # post-commit alias guard, which needs to know exactly which committed
     # table artifacts exist to check `q_output_path` against.
     written_tables: list[str] = []
@@ -356,7 +356,7 @@ def run_sequential(
     # False for a plain Callable sink even though it gets wrapped in
     # _CallableSinkAdapter below (making `_tsink` non-None): that adapter's
     # commit()/abort() are no-ops, so it never had a real commit-or-discard
-    # contract, and the quarantine staged-publish path (Codex finding #3)
+    # contract, and the quarantine staged-publish path (finding #3)
     # must not be taken for it -- a callable sink with a special
     # non-directory quarantine path (e.g. /dev/null) would otherwise crash
     # attempting to stage a temp file there.
@@ -368,7 +368,7 @@ def run_sequential(
     else:
         _tsink = None
 
-    # DE-08 (+ reland fix, Codex #2): tracks whether `_tsink.commit()` has
+    # DE-08 (+ reland fix #2): tracks whether `_tsink.commit()` has
     # already returned successfully. Once True, the except clause below must
     # NEVER call `_tsink.abort()` -- a custom sink's abort() could otherwise
     # delete tables it already durably committed. Quarantine staging/publish
@@ -616,7 +616,7 @@ def run_sequential(
                 row_error_counts[key] = row_error_counts.get(key, 0) + 1
             quality_metrics["row_errors"] = row_error_counts
 
-        # Commit BEFORE any quarantine write (DE-08 reland fix, Codex finding
+        # Commit BEFORE any quarantine write (DE-08 reland fix, finding
         # #1): the natural layout has the sink's commit target and the
         # quarantine's parent directory as the SAME directory (out/ +
         # out/quarantine.jsonl); staging the quarantine JSONL there before
@@ -636,8 +636,8 @@ def run_sequential(
         # run reaching a successful commit; a fail-loud run (raised above,
         # inside the per-table loop, before `_tsink.commit()` runs) publishes
         # nothing. `finalize_committed_quarantine` guards against
-        # `q_output_path` aliasing a table this run just committed (HIGH #1
-        # re-gate) before staging/publishing, and returns the evidence-
+        # `q_output_path` aliasing a table this run just committed (HIGH
+        # #1) before staging/publishing, and returns the evidence-
         # manifest entry (or None if nothing was quarantined).
         quarantine_metrics = finalize_committed_quarantine(
             sink=_tsink,
@@ -653,7 +653,7 @@ def run_sequential(
 
     except BaseException as _failure:
         if _tsink is not None and not _committed:
-            # Only abort a sink whose commit() has not succeeded (Codex #2):
+            # Only abort a sink whose commit() has not succeeded (reland fix #2):
             # past that point, failures reachable here are quarantine-sidecar
             # failures, which discard their own staged file above and must
             # leave the legitimately committed tables alone.
