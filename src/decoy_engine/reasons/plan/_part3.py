@@ -131,7 +131,7 @@ PLAN_VERSION_UNSUPPORTED = _d(
 COMPOSITE_KEEP_INVALID = _d(
     "composite_keep_invalid",
     "An address group keeps a column in a way the engine cannot honor; the path names the column and the rule.",
-    since=UNRELEASED,
+    since="1.47.0",
 )
 STORED_SHAPE_UNKNOWN = _d(
     "stored_shape_unknown",
