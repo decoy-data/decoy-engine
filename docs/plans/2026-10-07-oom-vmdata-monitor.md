@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-07-oom-vmdata-monitor-build.md
 Prior status (kept because it records a hold): plan (rev 4, BUILD-READY: review cap reached at review; the maintainer approved folding the fixes and building, 2026-10-07)
 

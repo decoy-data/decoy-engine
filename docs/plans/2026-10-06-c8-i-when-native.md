@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-06-c8-i-when-native-build.md
 Rules consulted: 00-universal, development-loop, security, testing, architecture, api-and-compatibility, code-review, scope-discipline
 

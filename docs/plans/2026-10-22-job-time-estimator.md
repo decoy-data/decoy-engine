@@ -1,6 +1,6 @@
 # Job-time estimator: a shared advisory `estimate_job` primitive (PLAN)
 
-Status: PLAN (FRAME + PLAN; not built). Head-start plan for the review/merge agents — independent
+Status: record (engine #328). Head-start plan — independent
 plan review required before DEVELOP. Risk: **R2** (new public engine primitive shared by CLI +
 platform; adds a calibrated runtime model; advisory, never a gate).
 

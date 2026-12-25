@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # Phase 3 C1 baseline (Task 3.0): deterministic-faker pool_quality + JC-3 freeze
 

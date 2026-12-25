@@ -1,6 +1,6 @@
 ## Implementation record
 
-Status: implemented on `fix/vault-key-floor` (slice A `ad748ab0`, slice B `02cce1ac`, corpus first at `ad079931`), from `origin/main` `da1a522f` (A-4 #361 merged). Evidence: `docs/plans/evidence/2026-10-31-slice0-vault-red-baseline.txt`. The first line below ("plan only") and the rest of the original plan are kept verbatim. Where they disagree with this table, this table is right.
+Status: record. Work on `fix/vault-key-floor` (slice A `ad748ab0`, slice B `02cce1ac`, corpus first at `ad079931`), from `origin/main` `da1a522f` (A-4 #361 merged). Evidence: `docs/plans/evidence/2026-10-31-slice0-vault-red-baseline.txt`. The first line below ("plan only") and the rest of the original plan are kept verbatim. Where they disagree with this table, this table is right.
 
 Each row is a statement in the plan that the shipped code or tests do not follow, with the real behavior. Line numbers are at `02cce1ac`.
 

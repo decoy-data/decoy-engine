@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit c4dd75a9 (PR #256)
 
 # text_redact native on the out-of-core route

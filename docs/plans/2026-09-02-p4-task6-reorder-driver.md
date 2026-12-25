@@ -1,6 +1,6 @@
 # P4-A Task 6: sequential per-edge reorder driver
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:2117 (Phase 4 Task 6 reorder driver); docs/records/2026-10-10-ooc-reorder-liveness.md; PR #126 (cd6e993d)
 All review findings are closed; the last, a stale Task-A wording, was fixed
 verbatim per the reviewer's prescription ("complete

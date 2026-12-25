@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-07-oom-classification-build.md
 
 Rules consulted: 00-universal, development-loop, risk-and-exceptions, debugging, testing, observability-and-resilience, code-review.

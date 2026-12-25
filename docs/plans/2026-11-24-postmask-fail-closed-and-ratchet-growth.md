@@ -1,6 +1,6 @@
 # Post-mask fail-closed and ratchet growth guard
 
-Status: plan
+Status: record
 
 Date: 2026-11-24. Rows: POSTMASK-FAIL-CLOSED (CLI `docs/roadmap/groups/trust.md`) and
 RATCHET-GROWTH (CLI `docs/roadmap/groups/health.md`).

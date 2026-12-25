@@ -1,6 +1,6 @@
 # P4-A Task 7 wide-row fix: slim the reorder sort (raw payload out-of-line)
 
-Status: built
+Status: record
 Shipped: src/decoy_engine/execution/out_of_core/_key_width.py:1-20 (slim sorter row, SlimRowWidthTracker)
 3 P1 + P2/P3 plan-precision findings incorporated, "suitable for approval once
 incorporated"). Author: senior, 2026-09-04.

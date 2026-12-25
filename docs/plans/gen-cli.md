@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # GEN-CLI: one path rule and a generation-aware CLI (roadmap row 24o)
 

@@ -1,6 +1,6 @@
 # LazySource batch input on the auto-chunk lane (Rust engine program B6b)
 
-Status: built
+Status: record
 Shipped: docs/records/2026-10-03-b6b-lazy-batch-input-build.md
 
 Revision 2.1 note (plan review on revision 2, `61733349`: 0 BLOCKER, 2 HIGH, 2 MEDIUM, 1 LOW; round 1's BLOCKER and nine other findings closed; the second reviewer's plan-text patches applied as given):

@@ -1,6 +1,6 @@
 # Decoy DPS Scope B implementation guide
 
-Status: built
+Status: record
 Shipped: scope-B steps 1-9 (commits 3888ab7b through 3e88ac9a) and merge c9914b93 (DPS marginal per-column differential privacy)
 
 ## 1. Context and non-goals

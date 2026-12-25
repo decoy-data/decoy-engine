@@ -1,4 +1,4 @@
-Status: plan (Phase D / Dmp build-slice: multi-parent FK admitted on the OUT-OF-CORE route by a merged first-hit-wins parent relation. rev 1, pre-gate. Written by the remote-agent engine track (ROADMAP A-9); built tests-first on `feat/phase-d-dmp` after Dcomp-OOC; the maintainer's plan check, two reviewers using different models, runs on this document and its results are folded as later revisions.)
+Status: record (Phase D / Dmp build-slice: multi-parent FK admitted on the OUT-OF-CORE route by a merged first-hit-wins parent relation. rev 1, pre-gate. Written by the remote-agent engine track (ROADMAP A-9); built tests-first on `feat/phase-d-dmp` after Dcomp-OOC; the maintainer's plan check, two reviewers using different models, runs on this document and its results are folded as later revisions.)
 
 # Phase D / Dmp: multi-parent FK on the out-of-core route (first-hit-wins, declared order)
 

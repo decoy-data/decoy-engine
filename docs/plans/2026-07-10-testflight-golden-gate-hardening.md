@@ -1,6 +1,6 @@
 # Program: Test-Flight Golden-Gate Hardening (TH-1 .. TH-4)
 
-Status: plan
+Status: record
 
 Source of goal: adversarial review of the acceptance test-flight suite by an independent
 advisor-model reviewer, 2026-07-10. The suite (`docs/acceptance-test-flight.md`,

@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #249 (e9e0435a)
 
 # Phase D / Dcomp: composite FK parity-completeness on the sequential route (hash-key subset)

@@ -1,4 +1,4 @@
-Status: draft for the maintainer approval
+Status: plan
 Created: 2026-09-09
 Primary repo: `decoy-engine`
 Related repo: `decoy-platform`

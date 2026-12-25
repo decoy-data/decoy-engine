@@ -1,4 +1,4 @@
-Status: plan (revision 7, 2026-11-25; section 3a adds the judged-once invariant after S2 round 3)
+Status: record (revision 7, 2026-11-25; section 3a adds the judged-once invariant after S2 round 3)
 
 # EXPECT-OFF-ROUTE: validators run on the route that was chosen, and the run card reports them
 

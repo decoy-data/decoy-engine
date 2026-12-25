@@ -1,6 +1,6 @@
 ## Implementation record
 
-Status: implemented on `fix/ooc-temporal-fk-seam`. Source last changed at `7f0b2f90`; merged with `origin/main` `a3fe49e8` at `7697165`. Every later commit on the branch changes only docs, scripts and evidence. Evidence: `docs/plans/evidence/2026-10-31-slice0-ooc-red-baseline.txt`. The first line below ("plan only") and the rest of the original plan are kept verbatim. Where they disagree with this table, this table is right.
+Status: record. Work on `fix/ooc-temporal-fk-seam`. Source last changed at `7f0b2f90`; merged with `origin/main` `a3fe49e8` at `7697165`. Every later commit on the branch changes only docs, scripts and evidence. Evidence: `docs/plans/evidence/2026-10-31-slice0-ooc-red-baseline.txt`. The first line below ("plan only") and the rest of the original plan are kept verbatim. Where they disagree with this table, this table is right.
 
 Each row is a statement in the plan that the shipped code does not follow, with the real behavior. Line numbers are at `7697165`.
 

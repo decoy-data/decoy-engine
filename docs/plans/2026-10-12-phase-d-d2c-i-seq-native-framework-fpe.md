@@ -1,6 +1,6 @@
 # Phase D / D2c-i: generalize the SEQ-native seam + wire `fpe`
 
-Status: built
+Status: record
 Shipped: merge PR #243 (b52fe688)
 operators native). D2c's platform-sequential-activation half is PARKED (needs A3 + the maintainer go).
 Branches off origin/main (f9885434, includes D2a #241 + D2b #242) on

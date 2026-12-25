@@ -1,4 +1,4 @@
-Status: plan (revision 5, 2026-11-21. Round 3: one bucketize width contract that covers presets, `Plan.column_shapes` in the physical plan hash, strict stored shape tokens. Round 2: stored version-4 plans need a recompile, decimal admission bounds scale, magnitude and width, E0b masks out-of-range dates on every route, the empty-string rule moved to V2, the observed shape is a typed input, the zero-chunk schema is routed through the oracle preflight, and the E0 reason choke point is required before merge)
+Status: record (revision 5, 2026-11-21. Round 3: one bucketize width contract that covers presets, `Plan.column_shapes` in the physical plan hash, strict stored shape tokens. Round 2: stored version-4 plans need a recompile, decimal admission bounds scale, magnitude and width, E0b masks out-of-range dates on every route, the empty-string rule moved to V2, the observed shape is a typed input, the zero-chunk schema is routed through the oracle preflight, and the E0 reason choke point is required before merge)
 
 # COLUMN-SHAPE-RULE: declare a column's type and format only where the engine would otherwise guess
 

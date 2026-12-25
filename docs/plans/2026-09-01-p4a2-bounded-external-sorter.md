@@ -1,6 +1,6 @@
 # P4-A.2: the bounded external sorter (port + key-generalize `BoundedExternalSorter`)
 
-Status: DONE + held on `feat/native-phase3` (not merged; Phase 4 merges once at
+Status: record. Merged in engine #126; was held on `feat/native-phase3` (Phase 4 merges once at
 the end). Tech-lead and independent review gated: adversarial pass + final second review, with all findings
 on the memory-cap invariant remediated. 44 unit + perf
 RSS proof green; mutation 499/367 killed/13 true-timeout, 0 unresolved

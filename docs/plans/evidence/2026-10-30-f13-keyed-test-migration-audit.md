@@ -1,3 +1,4 @@
+Status: record
 # F13 HIGH-1: keyed-test migration audit (fallback removal)
 
 Baseline `fdd08a89`; branch `feat/f13-secret-provider`. Removing the keyed `job_seed` fallback was

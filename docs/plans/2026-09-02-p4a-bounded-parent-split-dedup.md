@@ -1,6 +1,6 @@
 # P4-A (slice 1): bounded-parent split-dedup
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:2116 (Phase 4 Task 4); Phase 4 bundle merged in cd6e993d (PR #126)
 branch `feat/native-phase3`; Phase 4 merges once at the end.
 

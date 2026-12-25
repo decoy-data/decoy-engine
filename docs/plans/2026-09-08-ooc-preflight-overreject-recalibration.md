@@ -1,6 +1,6 @@
 # OOC capacity preflight: advisory build-floor, hard fan-in end-to-end, completion-cap recalibration
 
-Status: plan v6 (senior, 2026-09-08). Risk R2 (changes a public verdict contract +
+Status: record (version 6, senior, 2026-09-08). Risk R2 (changes a public verdict contract +
 cross-repo CLI behavior + capacity control flow). The measure-first step falsified
 the row-independence premise of v1-v4; v5 established the correct row-linear,
 advisory, no-classifier direction (second reviewer validated it); v6 folds in v5's gate

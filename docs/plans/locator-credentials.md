@@ -1,6 +1,6 @@
 # LOCATOR-CREDS: one recognizer and redactor for credentials in file locators
 
-Status: plan
+Status: record
 
 Risk tier: R2 (security and privacy logic, new public names the CLI consumes, cross-repo contract).
 Gate: tech-lead review, then independent review, on this plan; independent review on each slice (also tech-lead review for E-S1 and C1).

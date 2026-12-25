@@ -1,4 +1,4 @@
-Status: plan
+Status: record
 
 # DOC-DRIFT-ROUTES: route docs that disagree with the code (record section 7, items 1 to 5)
 

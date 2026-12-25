@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #235 (49b88677)
 Prior status (kept because it records a hold): plan (engine R3 refactor slice; plan review approved, BUILD-READY; rev 5 folds the final LOW; maintainer-gated checkpoint inside, see §9)
 

@@ -1,6 +1,6 @@
 # PLAN — Remove the dormant Polars MASKING adapter (keep Polars for subsetting)
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:1854 (Removed: Polars masking adapter, 2026-09-21)
 **The maintainer decided RETIRE the V2 baseline benchmark harness** (2026-09-20). Rationale (the maintainer's framing): the
 V2 harness's "correctness" is cross-substrate parity (pandas==polars); once the polars masking adapter

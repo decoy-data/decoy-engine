@@ -1,4 +1,4 @@
-Status: current
+Status: record
 
 # Q3 slice 2: widen the native lane to integer, boolean, and timestamp columns
 

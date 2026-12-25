@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-06-r1-operator-registry-build.md
 Rules consulted: 00-universal, development-loop, refactoring, architecture, testing, code-review, scope-discipline, api-and-compatibility
 

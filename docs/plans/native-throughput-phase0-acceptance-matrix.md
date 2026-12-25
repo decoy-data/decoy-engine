@@ -1,4 +1,4 @@
-Status: draft for plan approval
+Status: record
 
 # Phase 0 Task 0.4: Acceptance matrix
 

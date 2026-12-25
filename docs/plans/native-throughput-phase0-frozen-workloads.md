@@ -1,4 +1,4 @@
-Status: draft for maintainer approval
+Status: record
 
 # Phase 0 Task 0.1: Frozen reference workloads, host, and targets
 

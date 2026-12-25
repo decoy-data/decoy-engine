@@ -1,5 +1,5 @@
 ---
-Status: superseded (archived draft; Phase 2-5 shipped, see note below)
+Status: record (archived draft; Phase 2-5 shipped, see note below)
 Created: 2026-08-28
 Author: senior (principal-engineer authoring), for the maintainer
 Primary target repo: decoy-engine (native kernels, Rust extension, route lowering)

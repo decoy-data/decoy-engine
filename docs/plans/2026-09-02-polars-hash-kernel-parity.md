@@ -1,6 +1,6 @@
 # Polars hash: cross-adapter parity for the common key dtypes via the shared kernel
 
-Status: built
+Status: record
 Shipped: CHANGELOG.md:2118 (Phase 4 slice 3); PR #126 (cd6e993d)
 The maintainer right-size: the handler fix is confirmed a STRICT no-regression
 and the exotic divergences are pre-existing. Review

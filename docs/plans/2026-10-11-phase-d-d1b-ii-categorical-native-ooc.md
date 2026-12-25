@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #238 (899632ce)
 
 # Phase D / D1b-ii: categorical masking native on the out-of-core route

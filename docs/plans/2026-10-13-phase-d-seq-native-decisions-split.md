@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #250 (06348c84)
 
 # Phase D prereq: split the SEQ-native decision types into `_sequential_native_decisions.py`

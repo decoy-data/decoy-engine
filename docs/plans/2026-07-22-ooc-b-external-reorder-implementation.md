@@ -1,6 +1,6 @@
 # OOC-B Final Architecture: Unordered DuckDB Join + Bounded External row_nr Reorder
 
-Status: superseded
+Status: record
 Superseded by: docs/plans/2026-09-01-p4a2-bounded-external-sorter.md (OOC-B reverted in commit ed148156; docs/records/2026-10-10-ooc-reorder-liveness.md:53-56)
 
 > **For implementers:** Implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

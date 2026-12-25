@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-05-c3-chunked-group-key-build.md
 Prior status (kept because it records a hold): plan (revision 5: advisor confirming review folded, author = senior). BUILD-READY. Gate chain: plan review (all findings resolved) -> the maintainer authorized a confirming pass -> second reviewer at capacity, so advisor (sanctioned substitute) ran the confirming review and approved (all 3 open findings CLOSED, both core design claims verified against source, seams spot-checked present). Rev 5 folds advisor's 1 MEDIUM + 4 LOW build directives (no redesign; advisor: no re-review needed).
 

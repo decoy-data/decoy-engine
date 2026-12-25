@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: merge PR #236 (cc2f1c71)
 
 # Phase D / D0: strict-parity baseline + native-execution witness (OOC chain, no kernel)

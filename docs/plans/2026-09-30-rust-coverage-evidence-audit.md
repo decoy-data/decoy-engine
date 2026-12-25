@@ -1,6 +1,6 @@
 # Rust coverage evidence audit
 
-Status: plan (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2)
+Status: record (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2)
 
 Date: 2026-09-30. Responsible: consolidation loop, phase 3. Roadmap: decoy-platform `docs/ROADMAP.md`, "Order of work" step 1.
 

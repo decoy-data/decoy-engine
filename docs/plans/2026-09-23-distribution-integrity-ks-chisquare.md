@@ -1,6 +1,6 @@
 # A2: KS + chi-square methods in the distribution-integrity comparator
 
-Status: plan, BUILD-READY (second reviewer changes of 2026-09-23 incorporated below).
+Status: record (second reviewer changes of 2026-09-23 incorporated below).
 Risk: R2. Author: senior. Locked: additive and report-only, grade unchanged; hand-rolled from
 snapshots (no scipy); new metrics live in named nested fields, not new column entries.
 Roadmap: `decoy-platform/docs/ROADMAP.md` "Ready to build" and "NEXT SET OF WORK" item 4.

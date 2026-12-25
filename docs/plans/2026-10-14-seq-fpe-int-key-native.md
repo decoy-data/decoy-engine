@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: commit 9ef26c9f (PR #257)
 
 # fpe on an integer FK key native on the sequential route

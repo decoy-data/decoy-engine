@@ -1,4 +1,4 @@
-Status: superseded
+Status: record
 Superseded by: decoy-platform/docs/ROADMAP.md (the single cross-repo roadmap, per the banner below; self-declared 2026-07-21)
 
 > **SUPERSEDED 2026-07-21.** The single cross-repo roadmap is now

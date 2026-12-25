@@ -1,6 +1,6 @@
 # Route activation: unified-slice lane as production default (Task 4.6 activation)
 
-Status: superseded (2026-09-20) by `docs/plans/2026-09-20-unified-slice-activation.md`, which
+Status: record (replaced 2026-09-20) by `docs/plans/2026-09-20-unified-slice-activation.md`, which
 carries the same release rigor (D9 recert, AST omitted-flag sweep, quality_metrics consumer
 inventory) plus the tightened sink-inertness safety analysis. Kept for history.
 

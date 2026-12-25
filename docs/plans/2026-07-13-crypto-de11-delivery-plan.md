@@ -1,6 +1,6 @@
 # Crypto + DE-11 GA-hardening — delivery plan
 
-Status: plan
+Status: record
 
 Sequenced delivery for the GA-blocker findings (DE-01, DE-02, DE-03) + DE-11, after advisor review and the maintainer's decisions (2026-07-13). All scope grounded in the advisor's verified file:line findings (`docs/discussions/2026-07-13-crypto-ga-blockers.md`, `2026-07-13-de11-pool-size-precedence.md`, `2026-07-13-de01-fpe-options.md`).
 

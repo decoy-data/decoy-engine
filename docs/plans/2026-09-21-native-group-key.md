@@ -1,6 +1,6 @@
 # PLAN — native `group_key` operator
 
-Status: plan
+Status: record
 Author: senior (top-tier, per the guides/plans standing rule). Second reviewer cross-reviews as plan review.
 Roadmap: native operator breadth (S-port slate #2). maintainer-approved 2026-09-21 ("push ahead" after the FRAME
 survey showed group_key needs a new kernel path -- it is an M, not the S the measurement implied). Base:

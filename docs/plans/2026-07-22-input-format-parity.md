@@ -1,7 +1,7 @@
 # Input-Format Parity (fixed-width / delimited / Parquet x local / S3 / GCS): Implementation Guide
 
 - **Date:** 2026-07-22
-- **Status:** DRAFT, not started. Slice 0 (contract lock) is a maintainer decision; see §1 and §9.
+- Status: plan. Slice 0 (contract lock) is a maintainer decision; see §1 and §9.
 - **Responsible:** maintainer (decoy backend lane)
 - **Author:** second reviewer (consult, 2026-07-22) against decoy-engine + decoy-platform @ main
 - **Goal (decided 2026-07-22):** "fixed-width, delimited/csv, parquet all acceptable file inputs for both local + cloud upload."

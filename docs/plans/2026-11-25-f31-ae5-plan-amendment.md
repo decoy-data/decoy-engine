@@ -1,6 +1,6 @@
 # F31 AE5 plan amendment: one builder for config loader refusal text
 
-Status: plan
+Status: record
 
 Rules consulted: README routing table, 00-universal, risk-and-exceptions, development-loop (PLAN,
 REMEDIATE three-round stop), cross-cutting-concerns, architecture (placement), testing (test

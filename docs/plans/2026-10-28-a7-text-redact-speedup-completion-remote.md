@@ -1,6 +1,6 @@
 # A-7 text-redact detection speedup: completion plan for a remote worker
 
-Status: plan
+Status: record
 Feature: F08 (free-text masking) + F34 (residual/canary detection), perf axis only.
 Tier: R2 (detection-correctness-sensitive perf refactor). Plan check order: tech-lead review -> independent review.
 Branch to continue: the `text-redact-detection-speedup` branch (engine, tip `0f14a21a`).

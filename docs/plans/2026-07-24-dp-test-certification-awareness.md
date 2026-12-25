@@ -1,6 +1,6 @@
 # Plan: DP test certification-awareness (CI fix #4)
 
-Status: built
+Status: record
 Shipped: commit 947ddfa8 on main (CI fix #4, certification-aware DP fit suite)
 "plan review revisions" section at the end OVERRIDES the original Design/Acceptance where they conflict; read it as the spec.
 Home: engine PR #110 (integration/engine-0.5.0). Scope: engine test suite + CI + one conftest hook.

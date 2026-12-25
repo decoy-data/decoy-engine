@@ -1,4 +1,4 @@
-Status: plan (Phase D / Dcomp build-slice 2 of 2: composite FK on the OUT-OF-CORE route to the strict section-6 contract. rev 1, pre-gate. Written by the remote-agent engine track (ROADMAP A-9); built tests-first on `feat/phase-d-dcomp`; the maintainer's plan check, two reviewers using different models, runs on this document and its results are folded as later revisions.)
+Status: record (Phase D / Dcomp build-slice 2 of 2: composite FK on the OUT-OF-CORE route to the strict section-6 contract. rev 1, pre-gate. Written by the remote-agent engine track (ROADMAP A-9); built tests-first on `feat/phase-d-dcomp`; the maintainer's plan check, two reviewers using different models, runs on this document and its results are folded as later revisions.)
 
 # Phase D / Dcomp-OOC: composite FK strict parity on the out-of-core route
 

@@ -1,6 +1,6 @@
 # File-Format Contract for Local and Cloud Sources
 
-Status: proposal  
+Status: plan  
 Date: 2026-10-01
 
 ## Purpose

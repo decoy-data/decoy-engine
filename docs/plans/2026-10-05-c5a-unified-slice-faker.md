@@ -1,4 +1,4 @@
-Status: built
+Status: record
 Shipped: docs/records/2026-10-05-c5a-unified-slice-faker-build.md
 Prior status (kept because it records a hold): plan (revision 4.1, BUILD-READY; author = senior). plan review found 0 BLOCKER; at the review cap the maintainer chose (2026-10-05) "narrow scope + one confirming review": 3h (lane-wide route evidence) moved to a follow-up slice, and the shared pool cache keeps the default 256 MiB budget. Awaiting the confirming review.
 
