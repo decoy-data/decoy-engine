@@ -233,16 +233,19 @@ class SpillChildKeys:
         close_private(writer, sink)
 
     @contextlib.contextmanager
-    def open_reader(self) -> Iterator[pa.RecordBatchReader]:
+    def open_reader(self, *, join_keys_only: bool = False) -> Iterator[pa.RecordBatchReader]:
         """Context manager yielding a fresh, single-pass reader from byte 0.
 
         Must be called after `finalize()`. The context owns BOTH the
         `pa.OSFile` and the IPC reader and closes them (reader first) on every
         exit path, so no caller depends on GC to release the handle. The yielded
-        value is the real `pa.RecordBatchReader` (DuckDB's `conn.register`
-        needs an actual Arrow stream). Registering, then unregistering, it with
-        a DuckDB connection is `StreamFkJoiner`'s job and must finish inside
-        the `with`.
+        value is the real `pa.RecordBatchReader`. Registering it with a DuckDB
+        connection (`_duckdb.register_stream`), then unregistering it, is
+        `StreamFkJoiner`'s job and must finish inside the `with`.
+
+        `join_keys_only` reads just the row number and the join key. DuckDB
+        converts every column of a registered stream, so a scan that does not
+        select the raw `__decoy_src_*` values must not hand them over.
 
         Opened through `pa.OSFile`, NOT a path string: a string path makes
         pyarrow memory-map the file, and every touched page then stays resident
@@ -251,7 +254,11 @@ class SpillChildKeys:
         """
         if self._writer is not None:
             raise AssertionError("open_reader before finalize")
-        with pa.OSFile(str(self._path), "rb") as src, pa.ipc.open_stream(src) as reader:
+        options = pa.ipc.IpcReadOptions(included_fields=[0, 1] if join_keys_only else None)
+        with (
+            pa.OSFile(str(self._path), "rb") as src,
+            pa.ipc.open_stream(src, options=options) as reader,
+        ):
             yield reader
 
 

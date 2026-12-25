@@ -6,7 +6,7 @@ DuckDB temp table cannot fully evict), and its own fix#1b successor which pinned
 an O(child) `child_keys` temp table for the same reason. The child side is now
 symmetric with the parent: staged once into a `SpillChildKeys` Arrow-IPC file
 during phase 1, then each scan opens a FRESH `pa.ipc.open_stream` reader and
-`conn.register()`s it for that scan alone (a DuckDB-registered
+`register_stream()`s it for that scan alone (a DuckDB-registered
 `RecordBatchReader` is SINGLE-PASS, so each scan needs its own reader). The
 parent relation is a `read_parquet` VIEW (never materialized); the join build,
 hash table, and external sort are DuckDB's own larger-than-memory operations
@@ -50,7 +50,7 @@ from decoy_engine.execution.out_of_core._batch_join import (
     _cast_chunks,
     _resolve_output_types,
 )
-from decoy_engine.execution.out_of_core._duckdb import connect_duckdb
+from decoy_engine.execution.out_of_core._duckdb import connect_duckdb, register_stream
 from decoy_engine.execution.out_of_core._external_sort import BoundedExternalSorter
 from decoy_engine.execution.out_of_core._join import (
     _append_output_batch,
@@ -309,8 +309,8 @@ class StreamFkJoiner:
         assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
         join_key = self._relation.join_key_column
-        with self._child_keys.open_reader() as reader:
-            conn.register("child_keys", reader)
+        with self._child_keys.open_reader(join_keys_only=True) as reader:
+            register_stream(conn, "child_keys", reader)
             try:
                 count = fetch_scalar(
                     conn.execute(
@@ -378,7 +378,7 @@ class StreamFkJoiner:
             ORDER BY c.__decoy_row_nr
         """
         with self._child_keys.open_reader() as reader:
-            conn.register("child_keys", reader)
+            register_stream(conn, "child_keys", reader)
             try:
                 yield from conn.execute(query).to_arrow_reader(batch_rows)
             finally:
@@ -421,8 +421,8 @@ class StreamFkJoiner:
             raise AssertionError("begin_staging must run before explain_join")
         assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
-        with self._child_keys.open_reader() as reader:
-            conn.register("child_keys", reader)
+        with self._child_keys.open_reader(join_keys_only=True) as reader:
+            register_stream(conn, "child_keys", reader)
             try:
                 plan = self._run_explain_json(self._unordered_join_query())
                 disabled = self._disabled_optimizers()
@@ -452,8 +452,8 @@ class StreamFkJoiner:
         assert self._child_keys is not None  # noqa: S101 -- the staged-check above guarantees this
         conn = self._ensure_conn()
         query = self._unordered_join_query()
-        with self._child_keys.open_reader() as reader:
-            conn.register("child_keys", reader)
+        with self._child_keys.open_reader(join_keys_only=True) as reader:
+            register_stream(conn, "child_keys", reader)
             try:
                 plan = self._run_explain_json(query)
                 _verify_unordered_plan_or_raise(plan)

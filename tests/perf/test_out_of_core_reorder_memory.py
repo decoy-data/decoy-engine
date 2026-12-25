@@ -60,27 +60,20 @@ _KEY_WIDTH = 32
 _BATCH_ROWS = 20_000
 _SEED = 20260902
 
-# The envelope is `_ENVELOPE_FACTOR * _CEILING_MIB`. The factor is a MEASURED
-# never-OOM bound, not a round number chosen to pass: it covers the real peak
-# RSS the reorder path reaches plus a small margin.
+# The envelope is `_ENVELOPE_FACTOR * _CEILING_MIB`, 742.4 MB. It was set when the
+# ubuntu-latest CI runner peaked at 717-727 MB. A CI run on 2026-12-25 then reached
+# 744 MB, and the cause was a fault, not a tight bound: DuckDB read the child-key spill
+# through a `pyarrow.dataset` scanner that loaded almost the whole spill ahead of the
+# join. Nine runs on one 4-CPU host fell in two groups, near 610 and near 690 MB,
+# depending on whether the sorter could reuse the memory that spill had freed.
 #
-# Measured peak (post slim-join-row optimization, on the ubuntu-latest CI
-# runner, which is the environment this sentry binds against): 717-727 MB
-# against the 512 MiB ceiling, i.e. a real factor of ~1.40-1.42. The prior
-# 1.35 envelope (691.2 MB) sits under that peak, so the sentry tripped
-# intermittently as the runner's peak crossed it. 1.45 (742.4 MB) covers the
-# 727 MB worst case with ~15 MB (~2%) headroom and stays a tight bound: it is
-# NOT raised further, since nothing in the measured peak demands it.
+# The joiner now pulls the spill one batch at a time (`_duckdb.register_stream`), and
+# the same host measures about 495 MB with a spread under 10 MB. The factor stays at
+# 1.45 until the CI runner's own new peak is known. Lower it then; do not raise it.
 #
-# The peak this absorbs is the DRAIN phase, where two allocations are live at
-# once (run_ordered_join closes the DuckDB unordered join only AFTER the eager
-# drain): DuckDB's join + sorter write buffers, plus the masked key value in
-# transit through the slim sort row. The MERGE phase (sorter merge buffers
-# alone) is strictly smaller and the same bound covers it.
-#
-# Peak RSS is allocator- and core-count-dependent, so a low-core box measures
-# well under this (~516 MB, factor ~1.0, on a 1-2 core dev container) and the
-# bound looks slack there; the many-core CI runner is where it is calibrated.
+# The peak is in the DRAIN phase, when the sorter flushes its first full run: the write
+# buffer, the sorted copy of it, and DuckDB's join state are live together
+# (`run_ordered_join` closes DuckDB only after the drain). The MERGE phase is smaller.
 _ENVELOPE_FACTOR = 1.45
 
 _TIMEOUT_S = 300

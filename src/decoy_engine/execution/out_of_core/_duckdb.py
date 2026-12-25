@@ -8,6 +8,9 @@ import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.execution._errors import ExecutionError
@@ -132,6 +135,18 @@ def connect_duckdb(
     return conn
 
 
+def register_stream(conn: Any, name: str, reader: pa.RecordBatchReader) -> None:
+    """Register `reader` as `name` so DuckDB pulls each batch only when it needs it.
+
+    Given the reader object, DuckDB wraps it in a `pyarrow.dataset` scanner to push filters and
+    projections down. That scanner reads ahead on background threads up to its own limit, which
+    `memory_limit` does not cover: about 200 MB of a child-key spill was resident before the join
+    had used a fifth of it. Given the reader's C stream, DuckDB pulls from it directly. It then converts
+    every column, so pass a reader that holds only the columns the query needs.
+    """
+    conn.register(name, reader.__arrow_c_stream__())
+
+
 def _memory_limit_bytes(memory_limit: str | None) -> int | None:
     megabytes = parse_megabytes(memory_limit)
     return None if megabytes is None else megabytes * 1024 * 1024
@@ -173,4 +188,5 @@ __all__ = [
     "bind_duckdb_run",
     "connect_duckdb",
     "current_duckdb_run",
+    "register_stream",
 ]

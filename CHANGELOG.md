@@ -9,6 +9,10 @@ the exact engine it was tested with (`decoy-engine==X.Y.Z`).
 
 ## [Unreleased]
 
+### Fixed (out-of-core foreign key join no longer loads the child keys into memory, 2026-12-25)
+
+The out-of-core foreign key join writes the child table's keys to disk and joins them one batch at a time. DuckDB read that file through a pyarrow scanner that loads ahead in the background, so most of the file could be in memory at once, outside the engine's memory budget. The join now reads each batch only when it needs it. In the 3-million-row memory test the peak fell from 602-700 MB to about 495 MB. Output is unchanged.
+
 ## [0.28.21] - 2026-12-25
 
 ### Breaking for consumers
