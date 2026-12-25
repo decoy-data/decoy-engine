@@ -18,7 +18,7 @@ The inference scan counts, besides the calls named in ``ALWAYS_INFERS`` and the 
   caller chose to infer, whatever the callee does with it;
 - a call to, or reference to, a function defined in a skipped (setup-time) file, as
   ``via:<module.qualname>``. Only these calls are traced: a caller of a scanned helper that holds
-  a site is not counted, because typing the helper clears every caller (decided 2026-12-23). A
+  a site is not counted, because typing the helper clears every caller (owner 2026-12-23). A
   skipped file must be reached only from skipped code, or its callers show up here.
 
 Named limits of a syntax walk: a call through a runtime-built name, a function-local alias, a
