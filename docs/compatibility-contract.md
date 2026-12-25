@@ -2303,6 +2303,12 @@ limit, and the 2026-11-20 sentence on the `windowed_date` bound limit. Re-check:
 a day bound as anything but a plain integer, or past 36,500, or a window of (0, 0), and every `text_mask` pair written
 high first: a reversed pair is swapped (change class C, section 4.7).
 
+**Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
+non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
+that table (`plan/joint_mask_columns_invalid`). `joint_mask` as a `nested` child is refused
+(`plan/joint_mask_unsupported_in_nested`). `run_config_only_checks`, `compile_plan` and `run_pipeline` refuse both.
+Re-check: every `joint_mask` entry whose list names a column the table does not declare or omits its own column.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
