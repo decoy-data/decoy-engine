@@ -34,9 +34,10 @@ REGISTRY = "scripts/dev/sentry_registry.toml"
 BASELINE_DIR = "tests/sentry/baselines"
 MIN_REASON = 15
 DECISION = re.compile(r"^decided \d{4}-\d{2}-\d{2} .{10,}$")
-# The merge base may still hold rows in the older word. They read as the current word there, so a
-# reworded row is neither refused on the base nor counted as a new decision.
-BASE_OLD_WORD = re.compile(r"\bown" r"er (?=\d{4}-\d{2}-\d{2} )")
+# The merge base may still hold decisions that open with the older word. They read as the current
+# word there, so a reworded row is neither refused on the base nor counted as a new decision. Only
+# the opening word: the rest of a decision is its text, and a change to it is a new decision.
+BASE_OLD_WORD = re.compile(r"^own" r"er (?=\d{4}-\d{2}-\d{2} )")
 _GLOB_CHARS = frozenset("*?[]")
 PLACEHOLDERS = frozenset({"todo", "tbd", "fixme", "xxx", "n/a", "none"})
 # Only sentries whose last key segment is a message digest may re-key; for any other sentry a
@@ -361,6 +362,15 @@ def check(
         return ["cannot complete the check: the registry or a baseline holds unexpected input"], []
 
 
+def _current_word(node: Any) -> Any:
+    """A parsed base registry with each string that opens with the older word read as current."""
+    if isinstance(node, dict):
+        return {key: _current_word(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_current_word(item) for item in node]
+    return BASE_OLD_WORD.sub("decided ", node) if isinstance(node, str) else node
+
+
 def load_side(
     side: Any,
     helper: ModuleType,
@@ -395,12 +405,12 @@ def load_side(
         return None, unreadable(REGISTRY, f"registry: {REGISTRY} is empty")
     if text is None and not is_base:
         return None, [f"registry: {REGISTRY} is missing"]
-    if is_base:
-        text = BASE_OLD_WORD.sub("decided ", text or "")
     doc, problems = helper.validate_registry(text or "")
     if problems:
         unreadable(REGISTRY, "")  # raises on the base
         return None, [f"registry: {REGISTRY} {p}" for p in problems]
+    if is_base:
+        doc = _current_word(doc)
     paths, findings = parse_registry(doc)
     approvals, approval_findings = parse_approvals(doc)
     retired_growth, retired_growth_findings = parse_retired_growth(doc)

@@ -274,7 +274,7 @@ vault = []
 # F13: the sole external secret-provider adapter (HashiCorp Vault KV v2). Lazy-imported in
 # `secret_providers.vault`; the base install and env:/file: providers work without it. NOT the
 # `vault` alias above, which names Decoy's own token-vault feature. Exact pin: hvac 2.4.0,
-# Apache-2.0, pure-Python (requests + pyhcl); any change from this pin needs a new decision
+# Apache-2.0, pure-Python (requests + pyhcl); changes to this pin require PO review
 # (docs/security/secret-providers.md, "Dependency decision").
 hashicorp-vault = ["hvac==2.4.0"]
 # Sphinx + sphinx-autoapi build the API reference site published to

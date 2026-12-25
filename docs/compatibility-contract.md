@@ -2016,7 +2016,7 @@ Every change to output falls into one of four classes. GA is the first real user
 |---|---|---|---|
 | A. No output change (docs, tests, tooling) | a doc rewording | any time | any time |
 | B. Output type only, degenerate shapes (empty, zero-row, all-null) | an all-null column typed `float64` becomes `string` | pre-GA correction | next major |
-| C. Masked value change | a null group value gets a null key instead of a shared text key | a decision per change, with its fixed vector | next major, with a migration note |
+| C. Masked value change | a null group value gets a null key instead of a shared text key | PO approval per change, with its fixed vector | next major, with a migration note |
 | D. Function-break or data-loss fix | a job that raises and should complete | any time | any time |
 
 ## 5. The decision procedure

@@ -73,7 +73,7 @@ and never staged, so a special/non-directory quarantine path like
 ``/dev/null`` is safe), the quarantine JSONL is written straight to its
 final path exactly as before -- out of DE-08's scope.
 
-DE-08 explicitly does NOT build (left for a future sprint, needs a decision): (1) a
+DE-08 explicitly does NOT build (left for a future sprint, PO-gated): (1) a
 fuller run-scoped publication protocol with an authenticated success marker /
 commit-marker that downstream readers must check before trusting ANY output
 of a run (tables or quarantine) as final -- this fix only makes the
