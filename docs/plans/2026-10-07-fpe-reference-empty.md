@@ -5,7 +5,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, testing, c
 
 # FPE reference kernel: empty strings match the shipped strategy
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. This is the prerequisite to C6a (FPE on the Rust paths; Cam's decision 2026-10-07: fix this first, as its own slice). Branch `fix/fpe-reference-empty` off engine main `9bbde63c`. Risk R1: internal only. No user-facing output changes.
+Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. This is the prerequisite to C6a (FPE on the Rust paths; the maintainer's decision 2026-10-07: fix this first, as its own slice). Branch `fix/fpe-reference-empty` off engine main `9bbde63c`. Risk R1: internal only. No user-facing output changes.
 
 ## 1. Problem
 
@@ -34,7 +34,7 @@ Out of scope: any change to the strategy, unmask, or the value functions; the na
 2. **Warning parity.** For the same inputs, the reference's warnings equal the strategy's warnings: the same codes and the same counts or fields. One case where an empty cell would change a residual-risk count if it were counted.
 3. **Decrypt parity.** `decrypt_batch` on rows with `""` gives `""` with no error, matching `unmask.py`. A round trip of a mixed column returns the original values.
 4. **Value functions still fail closed.** `fpe_encrypt_value("")` and `fpe_decrypt_value("")` still raise.
-5. **The exact empty boundary, both directions** (Codex round 1):
+5. **The exact empty boundary, both directions**:
    - with digits, `["", " ", "---", "123456"]` preserves only the first cell;
    - whitespace-only and separator-only values still fail closed with their existing error codes, at their original row indices after interspersed empty and null rows;
    - a list input holding a non-null object whose `str()` is `""` is treated as empty, which pins the check order (null test, then `str`, then `== ""`).
@@ -55,10 +55,10 @@ Rollback: revert the merge commit.
 
 ## 5. Review log
 
-- **Codex plan gate, round 1: REVISE** (3 MEDIUM, all tests). Folded as tests 5-7:
+- **Plan review findings, pass 1** (3 MEDIUM, all tests). Folded as tests 5-7:
   - the empty boundary in both directions;
   - checksum, separators-off and join-group configurations, including the join warning on all-empty input;
   - a spy proving empty cells never reach the transform.
 
-  Codex confirmed the section 1 facts, the `str(value) == ""` policy on both sides, and that only the contract tests call the reference.
-- **Codex plan gate, round 2: GO.** No new findings.
+  second reviewer confirmed the section 1 facts, the `str(value) == ""` policy on both sides, and that only the contract tests call the reference.
+- **Plan review approved.** No new findings.

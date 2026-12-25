@@ -52,7 +52,7 @@ Out of scope:
 - Capability row `text_redact` declares zero diagnostics (`native/_capabilities.py:246`), so unified admission needs no new routing.
 - Determinism class `DETERMINISTIC_NO_DRAW` (`native/_determinism_protocol.py:808`).
 
-**Chunked:** text_redact is in `CHUNK_SAFE_STRATEGIES` (`_chunked_fk.py:86`). There is no text_redact-specific source-dtype gate today: the planner's dtype checks (`_planner.py:489`) are general chunk-stability checks (Codex round 3 corrected rev 1-3's citation of `:447`, which is an FPE check). The `_real_type_admission` addition in 3c is the new string-source gate. `_chunked_group_key.py:153-161` already models text_redact's pass-through vs stringifying behavior for group_key siblings.
+**Chunked:** text_redact is in `CHUNK_SAFE_STRATEGIES` (`_chunked_fk.py:86`). There is no text_redact-specific source-dtype gate today: the planner's dtype checks (`_planner.py:489`) are general chunk-stability checks (review corrected rev 1-3's citation of `:447`, which is an FPE check). The `_real_type_admission` addition in 3c is the new string-source gate. `_chunked_group_key.py:153-161` already models text_redact's pass-through vs stringifying behavior for group_key siblings.
 
 **Native template:** `native_redact` and `native_truncate` (`native/_kernels_scalar.py`) are the existing `ARROW_PYTHON` operators. Their `OperatorSpec` has `shape="kernel"`, `planned_backend=ARROW_PYTHON`, `required_kernel=None`, `positive_kernel_evidence=False`, `unified_resident_types=_STRING_ONLY` and `full_frame_assembly="tokenizing"`. The chunked string pin `_STRING_OUTPUT_STRATEGIES = {hash, truncate, redact}` (`native/_chunked_schema_rule.py:49`) guards the degenerate-chunk types.
 
@@ -66,15 +66,15 @@ Out of scope:
   - null stays null;
   - a non-string cell becomes `str(cell)`;
   - otherwise it calls `iter_spans(text, list(detectors) if detectors is not None else None, extra_spans=None)` (an empty tuple stays an empty list, which runs zero detectors, as `storm/detectors.py:1014` does) and `_splice`.
-- It imports `iter_spans`, `_splice` and `_DEFAULT_TOKEN` from their current homes. They are NOT copied, so there is one implementation. No import-direction sentry forbids this (Codex round 1), so `_splice` is not moved; it keeps its out-of-core consumer.
+- It imports `iter_spans`, `_splice` and `_DEFAULT_TOKEN` from their current homes. They are NOT copied, so there is one implementation. No import-direction sentry forbids this, so `_splice` is not moved; it keeps its out-of-core consumer.
 - Output is `pa.string()` from the kernel. Each route's assembly decides the final type (3d).
 - The oracle's per-cell `str()` of a non-string value only matters for non-string sources, which admission excludes (3c). The kernel still applies the same rule so it is correct if called directly.
 
 **3b. Registry and params.**
-- One `OperatorSpec`: `strategy="text_redact"`, `operator_id="native_text_redact"`, `shape="kernel"`, `planned_backend=ARROW_PYTHON`, `required_kernel=None`, `positive_kernel_evidence=False`, `unified_resident_types=_STRING_ONLY`, `full_frame_assembly="null_on_empty"`, no `routed_diagnostics`. Codex round 1: the oracle assigns `dtype=object` (`_text_redact.py:187`), so an empty or all-null result is Arrow `null`, which `null_on_empty` reproduces; `tokenizing` would give `double` (`physical/_shadow_assembly.py:66`).
+- One `OperatorSpec`: `strategy="text_redact"`, `operator_id="native_text_redact"`, `shape="kernel"`, `planned_backend=ARROW_PYTHON`, `required_kernel=None`, `positive_kernel_evidence=False`, `unified_resident_types=_STRING_ONLY`, `full_frame_assembly="null_on_empty"`, no `routed_diagnostics`. Review round 1: the oracle assigns `dtype=object` (`_text_redact.py:187`), so an empty or all-null result is Arrow `null`, which `null_on_empty` reproduces; `tokenizing` would give `double` (`physical/_shadow_assembly.py:66`).
 - `TextRedactParams(detectors: tuple[str, ...] | None, token: str, label_token: bool)`. The resolver applies the oracle's exact normalization once: `token = cfg.get("token", _DEFAULT_TOKEN)`; `label_token = bool(cfg.get("label_token", False))`; `detectors = tuple(str(d) for d in raw) or None` when raw is a list or tuple, and None when raw is absent or explicitly None (`_text_redact.py:115`).
 - The step branch returns `StepResult(native_text_redact(...), None)`, since it is not a compiled kernel.
-- **Unified binding and adapter (Codex round 2 HIGH).** R1b's unified adapter validates unkeyed operators against `_UNKEYED_PARAMS` (`physical/_shadow_operators.py:143`) and rejects any other id before the step (`:250-251`). Without an entry, an admitted text_redact table would raise `UnifiedSliceInvariantError` (`_unified_slice.py:258-277`). So:
+- **Unified binding and adapter.** R1b's unified adapter validates unkeyed operators against `_UNKEYED_PARAMS` (`physical/_shadow_operators.py:143`) and rejects any other id before the step (`:250-251`). Without an entry, an admitted text_redact table would raise `UnifiedSliceInvariantError` (`_unified_slice.py:258-277`). So:
   - add the registry-derived `native_text_redact` id mapped to `TextRedactParams` to `_UNKEYED_PARAMS`;
   - add `TextRedactParams` to the unkeyed narrowing in `_shadow_bindings._key_binding` (`:155`), so the binding carries no `KeyBinding`;
   - add the operator-id constant in `physical/_shadow_operators.py` alongside the other nine, read from the registry.
@@ -87,9 +87,9 @@ Out of scope:
 
 It is wired into BOTH config-gate dispatchers, alongside redact and truncate:
 - `_requirements.py` (the fallback policy every route reads);
-- `native/_plan.py::_config_rejection` (`:308`, the native eligibility report). Without it, eligibility would advertise excluded configs as eligible once the registry entry exists (Codex round 1).
+- `native/_plan.py::_config_rejection` (`:308`, the native eligibility report). Without it, eligibility would advertise excluded configs as eligible once the registry entry exists.
 
-Where the codes surface (narrowed to existing plumbing, Codex round 1):
+Where the codes surface (narrowed to existing plumbing):
 - The coded reason appears in the `_plan.py` eligibility report, exactly as redact's and truncate's do.
 - The chunked dispatcher records the generic `fallback_policy_not_native:{col}:{policy}` (`_dispatch.py:305`), like every other operator.
 - Unified admission declines without a code (`_unified_slice_admission.py:204`), as it does for every operator today.
@@ -105,7 +105,7 @@ No new telemetry path is built in this slice. The source must be `pa.string()`: 
 - Planned and executed backend `arrow_python`.
 - No compiled claim: `compiled_kernel_executed` stays False.
 - No `kernel_idle` entry, since positive evidence is not expected for `ARROW_PYTHON`.
-- The ordinary call counters still count: the chunked `kernel_calls` increment for an unkeyed step (`_chunk_masking.py:171-172`) and the unified `batches_run` (`_shadow_operators.py:329`). These record operator calls, not compiled work (Codex round 2).
+- The ordinary call counters still count: the chunked `kernel_calls` increment for an unkeyed step (`_chunk_masking.py:171-172`) and the unified `batches_run` (`_shadow_operators.py:329`). These record operator calls, not compiled work.
 
 **3f. Docs.**
 - CHANGELOG.
@@ -141,7 +141,7 @@ No new telemetry path is built in this slice. The source must be `pa.string()`: 
    - Values and order equal the oracle. Types follow 3d, with explicitly string-typed empty and all-null inputs.
    - Every admitted case ALSO asserts native-route evidence (`arrow_python` backend for the column, table admitted). Without it, a fallback to the oracle would pass the parity check vacuously.
    - Configs also include `detectors: null` and a tuple (both admitted).
-2a. **Unified execution end to end (Codex round 2 HIGH).** A real unified-slice pipeline run, through admission, the coordinator and assembly with the oracle poisoned, for:
+2a. **Unified execution end to end.** A real unified-slice pipeline run, through admission, the coordinator and assembly with the oracle poisoned, for:
    - a text_redact-only table;
    - a mixed hash and text_redact table;
    - the text_redact-only table again with the compiled companion ABSENT (text_redact needs none).
@@ -184,21 +184,21 @@ Every new test also runs under the Python 3.10 mirror.
 
 Rollback: revert the merge commit. text_redact goes back to declining its table to the oracle.
 
-Gates: Codex plan gate, Sonnet tests-first build, dennis, Codex final gate, ci-mirror, merge under the standing authority, the post-merge suite including `tests/perf`, and a main CI check.
+Gates: plan review, builder tests-first build, reviewer, final second review gate, ci-mirror, merge under the standing authority, the post-merge suite including `tests/perf`, and a main CI check.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
 - Rev 1: initial.
-- Codex round 1, REVISE (4 MEDIUM). Folded in rev 2:
+- Review (4 MEDIUM). Folded in rev 2:
   - Unified assembly is `null_on_empty`, matching the oracle's object dtype.
   - `detectors: null` is admitted.
   - The `_plan.py` eligibility dispatcher is wired, and where codes surface is narrowed to existing plumbing.
   - Normalization has one owner, with direct kernel tests, native-route evidence in every parity case, and an observable pin mutant.
   - `_splice` is not moved.
-- Codex round 2, REVISE (1 HIGH, 1 MEDIUM, 1 LOW). Folded in rev 3:
+- Review (1 HIGH, 1 MEDIUM, 1 LOW). Folded in rev 3:
   - H: the unified adapter's `_UNKEYED_PARAMS` and the binding narrowing are in scope; an end-to-end unified run (test 2a), with and without the companion, was added.
   - M: the kernel keeps an empty tuple empty; only the resolver applies empty-means-all.
   - L: evidence wording keeps the ordinary call counters.
-- Codex round 3: GO, 0 BLOCKER/HIGH/MEDIUM. 2 LOW folded:
+- review: approved, 0 BLOCKER/HIGH/MEDIUM. 2 LOW folded:
   - Editing `native/_kernels_scalar.py` needs a narrowly documented entry in the seam sentry's `permitted_non_physical` (`tests/sentry/test_physical_seam_disconnection.py:502`), with import-direction checks kept, as must any other changed execution module the sentry lists.
   - Corrected the planner citation in §2.

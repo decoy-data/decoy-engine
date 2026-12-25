@@ -5,7 +5,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # C8-iii-c: every `when:` predicate goes through the closed grammar
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, after C8-i/ii/iii-a. Branch `feat/c8-iii-c-rawdict-when` off engine main `4a08f570`. Owner decision (Cam, 2026-10-07): "Validate", meaning the raw-dict path uses the closed grammar too. Risk R2: a pre-GA input break on a default path that also closes an evaluation surface.
+Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, after C8-i/ii/iii-a. Branch `feat/c8-iii-c-rawdict-when` off engine main `4a08f570`. Decision (decided 2026-10-07): "Validate", meaning the raw-dict path uses the closed grammar too. Risk R2: a pre-GA input break on a default path that also closes an evaluation surface.
 
 ## 1. Problem
 
@@ -14,7 +14,7 @@ C8-i made the public `ColumnConfig.when` field accept only the closed grammar (`
 - `plan/_serialize.py:475` copies `data.get("when")` for a deserialized plan with NO type or blank filtering (a YAML round trip keeps `a.notnull()`); `plan_from_yaml` plus the adapter's `run`, `run_single` and `run_sequential` never compile again;
 - the oracle then evaluates it with `DataFrame.eval` (`execution/_when_gate._eval_predicate`, numexpr engine, empty scopes).
 
-So a raw-dict caller reaches pandas eval with anything. These work as gates (Codex round 1 probed them):
+So a raw-dict caller reaches pandas eval with anything. These work as gates (review probed them):
 - method calls (`x.notnull()`);
 - bytes and f-string literals;
 - column-to-column comparisons;
@@ -28,7 +28,7 @@ A second defect sits in the same function. `_eval_predicate`'s two error message
 
 Chained causes leak the same text: pandas' `DateParseError` for `x < 'SENTINEL'`, and the Lark diagnostic that `parse_when` deliberately chains (`_when_parser.py:177`, `err.__cause__ = cause`). Any traceback or `logger.error(..., exc_info=True)` renders them. The standing log-hygiene rule forbids all of this.
 
-**Single evaluator (verified, Codex round 1).** `_eval_predicate` is the only production evaluator of `when` strings:
+**Single evaluator (verified).** `_eval_predicate` is the only production evaluator of `when` strings:
 - every pandas, sequential, multi-table, generate-plus-mask and chunked-oracle path goes through `run_with_when_gate`;
 - the unified slice (`_unified_slice_when.py:88`) and the native mask (`native/_when_mask.py:59`) call it directly;
 - out-of-core rejects an effective `when` (`out_of_core/_compat.py:224`);
@@ -58,7 +58,7 @@ Chained causes leak the same text: pandas' `DateParseError` for `x < 'SENTINEL'`
     - any other Plan-taking public entry the builder finds, each listed in the record.
   - It iterates the whole seed envelope, independently of the supplied sources and the work-node selection.
   - It also runs in plan deserialization (`_serialize`) on the reconstructed seed envelope before the Plan is returned, so a stored plan fails at load. Runtime guards stay, because Plans can be built directly.
-  - The reason: sequential execution writes each finished table (`_sequential.py:493`). An evaluator-only check found a bad predicate on table 2 after table 1 was already written, which Codex round 1 reproduced.
+  - The reason: sequential execution writes each finished table (`_sequential.py:493`). An evaluator-only check found a bad predicate on table 2 after table 1 was already written, which review reproduced.
 - **Evaluator backstop (retained).** `_eval_predicate` calls a cached `parse_when` before `pdf.eval`, for hand-built calls that reach the evaluator without a Plan. On failure it raises `StrategyError(code="when_outside_closed_grammar")`. The cache is keyed by the expression string.
 
 **2d. Message hygiene, including exception chains.**
@@ -76,7 +76,7 @@ Chained causes leak the same text: pandas' `DateParseError` for `x < 'SENTINEL'`
 **2f. Out of scope, recorded on the roadmap:**
 - the `filter` and `derive` transforms' `_eval_clamped` (`execution/_transforms.py:71-83`), which is a separate pandas-eval surface for transform expressions;
 - simplifying `_column_access.predicate_names` (the pandas tokenizer) to `when_column_refs(parse_when(...))`, which is now possible but is a refactor;
-- a general null test. The grammar has no general-purpose null predicate. Some known dtype domains admit equivalent comparisons (strings: `x >= ''`; numbers: `x < 0 or x >= 0`), but these are not universal replacements for `.notnull()`. An explicit null-test grammar extension is tracked separately for Cam. It does not block this slice, which carries out Cam's pre-GA decision.
+- a general null test. The grammar has no general-purpose null predicate. Some known dtype domains admit equivalent comparisons (strings: `x >= ''`; numbers: `x < 0 or x >= 0`), but these are not universal replacements for `.notnull()`. An explicit null-test grammar extension is tracked separately for the maintainer. It does not block this slice, which carries out the maintainer's pre-GA decision.
 
 ## 3. Acceptance tests (written first; never weakened)
 
@@ -136,22 +136,22 @@ Chained causes leak the same text: pandas' `DateParseError` for `x < 'SENTINEL'`
 | A bad predicate on a later table after earlier output is written | 2c plan-level validation before any handler or sink; test 2 |
 | A valid grammar predicate is newly rejected | The compile check calls the same `parse_when` the public validator already uses; test 5 |
 | A silently dropped non-string `when` | 2b rejects it; test 1 |
-| Test migration erases unrelated coverage | Test 6's three dispositions with protected properties recorded; test 4a; dennis checks the record against the diff |
+| Test migration erases unrelated coverage | Test 6's three dispositions with protected properties recorded; test 4a; reviewer checks the record against the diff |
 
 Rollback: revert the merge commit.
 
 ## 5. Review log
 
-- **Codex plan gate, round 1: REVISE** (3 HIGH, 1 MEDIUM, 1 LOW). It confirmed `_eval_predicate` is the single production evaluator. Rev 2:
+- **Plan review findings, pass 1** (3 HIGH, 1 MEDIUM, 1 LOW). It confirmed `_eval_predicate` is the single production evaluator. Rev 2:
   - **HIGH (exception chains):** chains are suppressed at the source (`parse_when`, the evaluator, and every new rejection), and test 4 renders tracebacks and logging output;
   - **HIGH (writes before detection):** plan-level validation of every seed before any handler or sink, also at deserialization, plus the two-table zero-write test;
   - **HIGH (migration erasing coverage):** test 6 records protected properties and adds disposition (c); test 4a; mixed-route coverage kept;
   - **MEDIUM:** test 3 is split by boundary, each with its exception class;
   - **LOW:** section 2f's null-test wording;
   - section 1 factual corrections (the serializer's lack of filtering, usable versus reachable predicates, line `:157`, the nested finding).
-- **Codex plan gate, round 2: REVISE** (2 MEDIUM). All three round-1 HIGHs are closed at plan level. Chain suppression is safe: 367 grammar and config cases pass, and nothing depends on the Lark cause. Rev 3:
+- **Plan review findings, pass 2** (2 MEDIUM). All three HIGHs are closed at plan level. Chain suppression is safe: 367 grammar and config cases pass, and nothing depends on the Lark cause. Rev 3:
   - test 2 splits deserialization rejection from the entrypoint guards; the entrypoint tests use `dataclasses.replace` Plans, a handler or provider spy, and zero sink writes;
   - test 3(b) tests native decline, unified `False` and `when_specs` separately;
   - `generate_tables` is named in the entrypoint inventory;
   - every `raise ... from exc` is replaced, and the `__context__` limit is stated.
-- **Codex plan gate, round 3: GO** (high confidence). Both round-2 MEDIUMs closed. Runtime probes confirmed that today's `run`, `run_single`, sequential and `generate_tables` all proceed past an invalid seed, so the new tests will detect missing guards.
+- **Plan review approved** (high confidence). Both MEDIUMs closed. Runtime probes confirmed that today's `run`, `run_single`, sequential and `generate_tables` all proceed past an invalid seed, so the new tests will detect missing guards.

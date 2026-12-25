@@ -3,7 +3,7 @@ Shipped: docs/records/2026-10-05-unified-route-evidence-build.md
 
 # Unified-slice per-column route evidence
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`. This is the route-evidence obligation (line ~22: every positive fixture asserts, per column, planned backend, executed backend, call count, elapsed time, and zero unintended oracle fallbacks), applied to the full-frame unified slice. C5a's plan carried it as section 3h until Cam moved it out at the review cap on 2026-10-05. C5a's Codex round-3 findings (HIGH 3, MEDIUM 4) are this slice's acceptance inputs.
+Program: `docs/plans/2026-09-30-rust-engine-program.md`. This is the route-evidence obligation (line ~22: every positive fixture asserts, per column, planned backend, executed backend, call count, elapsed time, and zero unintended oracle fallbacks), applied to the full-frame unified slice. C5a's plan carried it as section 3h until the maintainer moved it out at the review cap on 2026-10-05. C5a's review findings (HIGH 3, MEDIUM 4) are this slice's acceptance inputs.
 
 Branch: `feat/unified-route-evidence` off engine main `98f6c03e` (C5a merged).
 
@@ -35,7 +35,7 @@ Out of scope:
    | Operator | `compiled_kernel_executed` today | Kernel called on an empty batch? |
    |---|---|---|
    | hash | always True | yes, the crypto kernel |
-   | Faker | always True | yes, `sample_faker_array` always calls `derive_index_batch` (Codex C5a round 1) |
+   | Faker | always True | yes, `sample_faker_array` always calls `derive_index_batch` (second reviewer C5a round 1) |
    | categorical | always True | yes, `_categorical_ext` calls `derive_index_batch` unconditionally (~:36) |
    | bucket_perturb | always True | NO, the helper short-circuits; this is a lie today |
    | date_shift | always True | NO, the helper short-circuits; this is a lie today |
@@ -66,7 +66,7 @@ Import the constants from `_chunked_evidence`; do not restate the strings. Put t
 
 **3c. Truthful bucket_perturb and date_shift, accumulated across batches.** `run_operator` passes a `derive_calls` list to `native_bucket_perturb` and, through `_run_date_shift`, to `native_date_shift`. The coordinator reuses ONE `OperatorCallEvidence` per node across all batches (`_shadow_coordinator.py:314`, batch loop ~:345), so the flag must accumulate monotonically: `evidence.compiled_kernel_executed = evidence.compiled_kernel_executed or sum(derive_calls) > 0`. This is the chunked route's "any compiled chunk wins" rule (`_chunked_evidence.py:112`). A valid batch followed by an all-null batch therefore stays compiled.
 
-Apply the same monotonic form to group_key's existing assignment (`_shadow_operators.py` ~:292), which has the same overwrite bug across batches today (Codex round 1 HIGH). The kernels, outputs and the chunked route are untouched.
+Apply the same monotonic form to group_key's existing assignment (`_shadow_operators.py` ~:292), which has the same overwrite bug across batches today. The kernels, outputs and the chunked route are untouched.
 
 **3d. `calls`** = `OperatorCallEvidence.batches_run`: the operator's batch invocations. The program's "call count" means invocations of the column's operator; compiled-kernel call counts stay internal. This matches the chunked route's per-chunk invocation semantics.
 
@@ -84,7 +84,7 @@ It is pure, takes no context, and raises `UnifiedSliceInvariantError` on:
 - a D7 miss
 - a timing-bijection miss
 
-It returns the JSON-safe dict. `_execute_admitted` calls it in place of the inline loop. The existing completed-evidence validation (~:286-316) moves into it unchanged in behavior. Unit-testing this helper directly is the seam C5a's round-3 MEDIUM 4 asked for. `ShadowRunResult` carries no timings, so the helper takes the collector's records explicitly.
+It returns the JSON-safe dict. `_execute_admitted` calls it in place of the inline loop. The existing completed-evidence validation (~:286-316) moves into it unchanged in behavior. Unit-testing this helper directly is the seam C5a's MEDIUM 4 asked for. `ShadowRunResult` carries no timings, so the helper takes the collector's records explicitly.
 
 **3g. Pure-move split of the output reconstruction.** Move the source-shaped output reconstruction block (`_execute_admitted`'s post-run overlay, ~:317-380) into a function in the same new module, or a second sibling if size requires it. This is a separate pure-move commit: byte-identical body apart from parameters and imports. Then lower the `_unified_slice.py` census entry to the new real size and delete the owed note.
 
@@ -148,20 +148,20 @@ Mutation targets (each must be killed):
 ## 6. Risk, rollback, gates
 
 - **Risk: R1-R2.** The change is additive evidence plus truthful flags; outputs are unchanged. The only behavior change is two evidence booleans becoming truthful on idle input. Rollback is a revert.
-- **Gates:** Codex plan gate → Sonnet build (tests first) → dennis → Codex final → ci-mirror. Merge under the standing full-green authority.
+- **Gates:** plan review → builder build (tests first) → reviewer → second reviewer final → ci-mirror. Merge under the standing full-green authority.
 
-## 7. Open questions for the plan gate
+## 7. Open questions for the plan review
 
-Round 1 answers (Codex):
+Round 1 answers:
 1. Keep `calls` as operator batch invocations; the chunked route likewise counts one per chunk (`_chunked_evidence.py:155`). Compiled execution is proven by `compiled_kernel_executed` / `executed_backend`, not `calls`. Legitimate idle exceptions to "zero compiled-call wording" are the documented idle rules (3b).
 2. Yes for date_shift (`test_shadow_date_shift.py:648-667`), now an allowed update (section 5 item 7); no bucket equivalent.
 
-## 8. Plan-gate history
+## 8. Plan review history
 
-- Round 1 (Codex, gpt-6-astra): REVISE, 1 HIGH / 3 MEDIUM, all folded in rev 2.
+- Folded in rev 2: 1 HIGH / 3 MEDIUM.
   - HIGH: per-batch overwrite loses compiled evidence → monotonic accumulation, including the group_key fix.
   - MEDIUM: three tests pin the old evidence → explicit, bounded update list.
   - MEDIUM: all-unparseable date_shift cannot publish evidence → assert at the seam, plus the production exception parity.
   - MEDIUM: timing attribution not proven → same-strategy shuffled-records test.
-- Round 2 (Codex, gpt-6-astra): GO, all round-1 findings closed; 1 LOW (the group_key mixed-batch fixture is unreachable through real batching) folded as a direct `run_operator` test.
+- Round 2: GO, all round-1 findings closed; 1 LOW (the group_key mixed-batch fixture is unreachable through real batching) folded as a direct `run_operator` test.
 - Rev 2.2 (plan author, during build): the builder stopped on two existing tests that compare `quality_metrics` across runs. Root cause: the plan published wall-clock `elapsed_ms` in `quality_metrics`, contrary to the engine's existing rule that elapsed time lives only in `ExecutionResult.timings` (`_pipeline_auto_chunk._without_elapsed`). Fixed by not publishing it (3e); the bijection check stays.

@@ -8,7 +8,7 @@ Shipped: src/decoy_engine/execution/_chunked.py:72 (code_set mask mode admitted)
 > `feat/native-phase3`. Design doc: `docs/plans/2026-08-31-part2-phase4-plan.md`.
 > Ledger: auto-memory `decoy-engine-efficiency-plan.md`. Phase 4 merges once at
 > the end after all testing; this slice is built and held, not merged.
-> Revised after plan review pass 1 (NO-GO); the corrections are folded in
+> Revised after plan review; the corrections are folded in
 > and called out where they overturned a draft assumption.
 
 ## Goal
@@ -53,7 +53,7 @@ chunks could resolve to different corpus versions.
 Resolve one corpus record per `code_set` column ONCE, after plan compilation and
 before any output is yielded, and inject that shared record into every per-chunk
 `StrategyContext` so each chunk masks against the identical record. Requirements
-the plan review pass 1 made explicit:
+the plan review made explicit:
 
 - **Injection seam.** A fresh `StrategyContext` per chunk means "thread it into
   each chunk" needs a real channel: an adapter API / state parameter that seeds

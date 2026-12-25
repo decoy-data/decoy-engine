@@ -37,7 +37,7 @@ The isolated-run guarantee is: "a running job that exhausts its memory cap is na
 
 **Known limitations, kept:** Wrapping recognition is unchanged. A whitespace-bearing OOM message stays `crashed`, and the single-token form stays ambiguous with malformed input. The original CI failure is not yet explained or proven fixed. The diagnostic is how the next occurrence will show its shape.
 
-**Kept as-is (rev 2):** root cause 1's fallbacks. Codex round 1 showed a capped job that fails Arrow conversion but succeeds through the existing kernel-input and redact fallbacks. The admission round trip is also a speculative allocation the legacy route need not make. Failing fast would turn jobs that succeed today into failures. `ArrowMemoryError` and SIGABRT are already classified `oom_killed`. The Wrapping message is only partly covered (see the known limitations). The reroute catch in `_unified_slice.py:362-364` (Codex round 1) is kept for the same reason.
+**Kept as-is (rev 2):** root cause 1's fallbacks. Review round 1 showed a capped job that fails Arrow conversion but succeeds through the existing kernel-input and redact fallbacks. The admission round trip is also a speculative allocation the legacy route need not make. Failing fast would turn jobs that succeed today into failures. `ArrowMemoryError` and SIGABRT are already classified `oom_killed`. The Wrapping message is only partly covered (see the known limitations). The reroute catch in `_unified_slice.py:362-364` is kept for the same reason.
 
 **Out:**
 - Root cause 4 (section 6).
@@ -52,9 +52,9 @@ The isolated-run guarantee is: "a running job that exhausts its memory cap is na
 - `main()`'s outer handler classifies with `is_memory_failure` instead of hard-coding `crashed`. A malformed payload still gives `crashed`.
 
 **3c. The Wrapping pattern and the stored error.**
-- **Recognition is unchanged (rev 3).** Arrow emits `Unknown error: Wrapping <value> failed` for a failed allocation AND for a value it cannot decode, such as malformed UTF-8 (Codex round 2, reproduced on pyarrow 25.0.1 with no cap). The message alone cannot attribute an OOM, so widening the pattern would turn bad input into a false `oom_killed`. The existing single-token pattern (`_isolated_common.py:114-116`) keeps its current behavior. Its pre-existing ambiguity is recorded here and in section 6, where independent allocation evidence (VmData) is the right fix.
+- **Recognition is unchanged (rev 3).** Arrow emits `Unknown error: Wrapping <value> failed` for a failed allocation AND for a value it cannot decode, such as malformed UTF-8 (reproduced on pyarrow 25.0.1 with no cap). The message alone cannot attribute an OOM, so widening the pattern would turn bad input into a false `oom_killed`. The existing single-token pattern (`_isolated_common.py:114-116`) keeps its current behavior. Its pre-existing ambiguity is recorded here and in section 6, where independent allocation evidence (VmData) is the right fix.
 - Scrub, separate from recognition: one function, `scrub_error_text(message)`. In ANY message containing `Wrapping ` followed later by ` failed`, the span from just after the first `Wrapping ` to just before the LAST ` failed` is replaced by `<value>`. A value containing `failed`, or repeated Wrapping fragments, are therefore removed whole. Any other message is returned unchanged.
-- Order: both worker handlers (`_run`'s and `main()`'s) build `f"{type(exc).__name__}: {scrub_error_text(str(exc))}"` and only THEN truncate to 500. Truncating first can cut off the terminal `failed`, so the scrub would not match (Codex round 1 MEDIUM).
+- Order: both worker handlers (`_run`'s and `main()`'s) build `f"{type(exc).__name__}: {scrub_error_text(str(exc))}"` and only THEN truncate to 500. Truncating first can cut off the terminal `failed`, so the scrub would not match.
 - Classification is done on the exception object, before any scrub or truncation, so it is unaffected.
 - This one scrub is in scope because the slice touches exactly this message. Other messages go to the Observability program (section 2), as does the driver-side abnormal-exit stderr tail copied into the result at `_isolated_run.py:478`, which this slice does not scrub.
 
@@ -62,7 +62,7 @@ The isolated-run guarantee is: "a running job that exhausts its memory cap is na
 
 ## 4. Acceptance tests (written first; no later contributor weakens them)
 
-1. **Fallbacks preserved:** the redact and kernel-input fallbacks still succeed after an `ArrowMemoryError` from the direct conversion (Codex's counterexample shape, by fault injection). Existing decline and fallback tests stay green unmodified.
+1. **Fallbacks preserved:** the redact and kernel-input fallbacks still succeed after an `ArrowMemoryError` from the direct conversion (the second reviewer's counterexample shape, by fault injection). Existing decline and fallback tests stay green unmodified.
 2. A MemoryError injected into `_finalize_outputs`, and one injected into `_stage_row_errors`, give `oom_killed`.
 3. A MemoryError raised in `main()` outside `_run` gives `oom_killed`. A malformed payload gives `crashed`.
 4. **Recognition unchanged:** the single-token form is still a memory failure. `Wrapping John Smith failed` is still NOT one. A real malformed-UTF-8 Parquet string with whitespace (`b"John Smith\xff"`), read without a cap, classifies `crashed` and its stored error is scrubbed.
@@ -90,14 +90,14 @@ This is also the right fix for the ambiguous Wrapping message (3c): allocation e
 
 ## 7. Review log
 
-- **Codex plan gate, round 1: REVISE** (2 HIGH, 2 MEDIUM). Rev 2:
+- **Plan review findings, pass 1** (2 HIGH, 2 MEDIUM). Rev 2:
   - **HIGH (fallbacks that succeed):** fail-fast removed (3a). The slice keeps every fallback and fixes classification only. Test 1 pins that the fallbacks still succeed.
   - **HIGH (reroute catch in `_unified_slice.py:362-364`):** moot once nothing propagates; it stays a fallback like the others.
   - **MEDIUM (scrub ordering):** scrub before truncation in both handlers, with a defined replacement span; test 5 widened.
   - **MEDIUM (traceback evidence does not exist):** the one-site test is dropped (no fail-fast to prove); a classifier parity table is added instead (test 6).
-  - Codex confirmed deferring the other native signals: the SIGABRT shape seen in the investigation is already classified `oom_killed`. The raw error assignment is at `_isolated_worker.py:212`.
-- **Codex plan gate, round 2: REVISE** (1 MEDIUM, 1 LOW). Rev 3:
+  - Second reviewer confirmed deferring the other native signals: the SIGABRT shape seen in the investigation is already classified `oom_killed`. The raw error assignment is at `_isolated_worker.py:212`.
+- **Plan review findings, pass 2** (1 MEDIUM, 1 LOW). Rev 3:
   - **MEDIUM (malformed UTF-8 shares the Wrapping wording):** recognition is left unchanged. The scrub is separate and applies to every Wrapping message. Test 4 adds the real malformed-data case, which must stay `crashed`.
   - **LOW (causal claim):** section 1 now describes each fallback separately and labels the CI cause unresolved.
   - **Also folded:** driver-side Wrapping cases with a positive exit code and SIGSEGV (test 6); the stderr-tail exposure at `_isolated_run.py:478` recorded for the Observability program.
-- **Codex plan gate, round 3: GO.** One LOW (scope wording left over from rev 2), fixed: section 2 now states the slice's real reach and its known limitations.
+- **Plan review approved.** One LOW (scope wording left over from rev 2), fixed: section 2 now states the slice's real reach and its known limitations.

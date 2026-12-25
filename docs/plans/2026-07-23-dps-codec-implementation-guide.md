@@ -206,7 +206,7 @@ detect -> decode -> validity -> FFI-safety**, subject to the §3.7 exclusions.
   bound; finite out-of-domain clamps into `[lower, upper]`; binary64 image;
   signed-zero-normalized. Equality is OpenDP atomic f64 equality, not byte-identity.
 - **`flag`**: `bool`, exact int/float `0`/`1` reboxings, AND zero-imaginary complex
-  whose real is exactly 0 or 1 (, probe-confirmed the codec collapses
+  whose real is exactly 0 or 1 (probe-confirmed the codec collapses
   the bool->complex128 rebox). Nonzero imaginary / any other -> invalid.
   Container/temporal reject before the equality check.
 - **`text`**: Unicode only, verbatim (never `str()`). Reject embedded NUL (OpenDP
@@ -463,7 +463,7 @@ through the DP fit API.
 - **Private-seam wording (Low).** Reword `_fit_dp_snapshot_with_backend` as an
   unsupported internal seam.
 
-## 5. Affected surface (, completed)
+## 5. Affected surface (completed)
 
 `quality/dp_normalize.py` (removed), `dp_budget.py`, `dp_ledger.py`, `dp_policy.py`,
 `dp.py`, and:

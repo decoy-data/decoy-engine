@@ -5,7 +5,7 @@ Shipped: docs/records/2026-10-05-c5b-i-positional-nondet-faker-build.md
 
 Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, slice C5b ("Default (non-deterministic) Faker selection on the Rust paths"). Split like C1b. C5b-i changes the oracle's draw and makes the metadata truthful. C5b-ii admits the result to the unified slice and the chunked native leg.
 
-Owner decision (Cam, 2026-10-05, AskUserQuestion "Position-keyed, like C1b"):
+Decision (decided 2026-10-05, AskUserQuestion "Position-keyed, like C1b"):
 - non-deterministic Faker selection becomes position-keyed
 - the key stays `job_seed`
 - the namespace is the configured one, else a per-column default
@@ -84,11 +84,11 @@ All other modes call `PoolSampler().sample(...)` exactly as today. Reuse the uin
 
 **3b. Where the per-column default namespace comes from** (rev 2: from the context, no plan-schema change). The handler builds the default from `ctx.current_table` and `ctx.nested_outer_column or column`.
 - This needs no `ColumnSeed` field, no serialization change, and no manifest reconstruction question. It covers nested Faker leaves, whose child `ColumnSeed` is built separately at `_nested.py:179` and runs on a synthetic column.
-- Rev 1's compiled `ColumnSeed.selection_namespace` was withdrawn. Codex round 1 showed it missed nested children and rested on a false premise (fact 5).
+- Rev 1's compiled `ColumnSeed.selection_namespace` was withdrawn. Review round 1 showed it missed nested children and rested on a false premise (fact 5).
 - An empty `ctx.current_table` (a minimal test double, or a caller that never stamps it) is a hard error (`StrategyError`, code `faker_positional_table_unknown`) rather than a silent shared default. Every production dispatch path stamps it; the build verifies each one (full-frame, sequential, orphan remap, nested, and any other `handler.run` caller found by grep).
 - C5b-ii's native routes derive the same default from the table and column they already know. Factor the default into one helper (`faker_selection_namespace(table, column, namespace)`) used by the oracle now and the native routes later.
 
-**3c. The key stays `job_seed`.** That is DE-02's generation-not-protection rationale for non-deterministic mode, and Cam's decision. Selection never touches `mask_key` here.
+**3c. The key stays `job_seed`.** That is DE-02's generation-not-protection rationale for non-deterministic mode, and the maintainer's decision. Selection never touches `mask_key` here.
 
 **3d. Truthful metadata.**
 - Keep the strategy-level mapping `MASK_STRATEGY_TO_SITE["faker"]` (`_determinism_protocol.py:819`) on the deterministic site. It drives the capability `key_source` (`_capabilities.py:415-435`) and native Faker's key binding (`physical/_shadow_bindings.py:259`), which must not change.
@@ -97,7 +97,7 @@ All other modes call `PoolSampler().sample(...)` exactly as today. Reuse the uin
 - Fix the stale call sites.
 - Update `_draw_site_providers.py`, `native/_capabilities.py`, `docs/native/draw-site-inventory.md` (and its count summary), `docs/determinism.md`, `docs/strategies.md`, and the program doc's parity premise (`rust-engine-program.md:24`), for Faker.
 
-**3e. Routing prose only.** Any route check whose message says non-deterministic Faker is "unseeded" or "chunk-variant" keeps its predicate, code and outcome, and gets truthful prose: for REUSE, "position-keyed; chunked implementation deferred to C5b-ii"; for UNIQUE/MATCH/SCALE, "whole-column draw; not chunk-safe". Codex round 1 confirmed no C1b-style unseeded-label route trap exists for Faker: multi-table veto sets hold only shuffle and categorical, chunked rejects at `_chunked.py:217` (the auto-chunk planner reuses it), out-of-core rejects all Faker, and native JC-5 and phase-3 admission require deterministic. In particular `_chunked.py:224-230` and its docstring. Out-of-core rejects all Faker for a different reason and is unchanged.
+**3e. Routing prose only.** Any route check whose message says non-deterministic Faker is "unseeded" or "chunk-variant" keeps its predicate, code and outcome, and gets truthful prose: for REUSE, "position-keyed; chunked implementation deferred to C5b-ii"; for UNIQUE/MATCH/SCALE, "whole-column draw; not chunk-safe". Review round 1 confirmed no C1b-style unseeded-label route trap exists for Faker: multi-table veto sets hold only shuffle and categorical, chunked rejects at `_chunked.py:217` (the auto-chunk planner reuses it), out-of-core rejects all Faker, and native JC-5 and phase-3 admission require deterministic. In particular `_chunked.py:224-230` and its docstring. Out-of-core rejects all Faker for a different reason and is unchanged.
 
 **3f. Owner-flagged pre-GA break.** Every non-deterministic REUSE Faker column changes output once. Two namespace-less columns that used to be identical now differ. Document this in the CHANGELOG and the compatibility contract (a determinism-contract change on the whole-frame path), as C1b-i did.
 
@@ -148,15 +148,15 @@ Mutation targets (each must be killed):
 ## 6. Risk, rollback, gates
 
 - **Risk: R2.** An intended, owner-approved output change on the default Faker path, with no routing change. Rollback is a revert.
-- **Gates:** Codex plan gate → Sonnet build (tests first) → dennis → Codex final → ci-mirror → merge under the standing full-green authority (the owner decision covers the output break).
+- **Gates:** plan review → builder build (tests first) → reviewer → second reviewer final → ci-mirror → merge under the standing full-green authority (the decision covers the output break).
 
-## 7. Plan-gate history
+## 7. Plan review history
 
-- Round 1 (Codex, gpt-6-astra): REVISE, 2 HIGH / 3 MEDIUM, all folded in rev 2.
+- Folded in rev 2: 2 HIGH / 3 MEDIUM.
   - HIGH: namespace-less nested Faker leaves were missed → the default now comes from context (`current_table`, `nested_outer_column`), and the plan field is withdrawn.
   - HIGH: `namespace=""` would crash → it is normalized like `None` for selection only.
   - MEDIUM: the context premise was false (fact 5 corrected).
   - MEDIUM: test gaps → nonzero offsets, distinct keys, `when:`, orphan and multi-table tests.
   - MEDIUM: metadata consumers → keep the deterministic strategy mapping, catalogue a separate site, update goldens and structural checks.
-- Codex answers: the plan field would have been safe only with serialization work (moot now); no unseeded-label route trap exists for Faker; match-ordinal semantics under `when:` are consistent with the approved contract.
-- Round 2 (Codex, gpt-6-astra): all round-1 findings CLOSED. 1 new MEDIUM: the `faker-nd/{table}/{column}` default was ambiguous for path-like names. Folded in rev 2.1 as length-prefixed components plus a regression test. Proceeding to build; the final code gates verify it.
+- Second reviewer answers: the plan field would have been safe only with serialization work (moot now); no unseeded-label route trap exists for Faker; match-ordinal semantics under `when:` are consistent with the approved contract.
+- Round 2: all round-1 findings CLOSED. 1 new MEDIUM: the `faker-nd/{table}/{column}` default was ambiguous for path-like names. Folded in rev 2.1 as length-prefixed components plus a regression test. Proceeding to build; the final code gates verify it.

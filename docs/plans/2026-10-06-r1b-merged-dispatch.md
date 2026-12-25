@@ -69,7 +69,7 @@ Already shared: `sample_faker_array`, `_resolve_truncate_keep`, and `prepare_cat
 - Malformed-binding tests: `test_shadow_date_shift.py` builds bindings through `_binding(**overrides)` (`:966`) and `dataclasses.replace(n.execution, **changes)` (`:750`), and a parametrized table (`:1115-1135`) asserts exact `AssertionError` messages for `key_binding=None`, `date_shift_date_format=None`, `date_shift_min_days=None`, and so on. `:1003` asserts `needs_index_kernel` is False when `date_shift_date_format=None`. The missing-`column` test (`:987-995`) passes a deliberately unusable kernel (`object()`) and relies on the guard firing BEFORE the kernel call (`_shadow_operators.py:341-347`).
 - Helper homes: `sample_faker_array` and `_resolve_truncate_keep` live in `_chunk_masking.py:51-159`, imported by `_shadow_operators.py:25`, `_shadow_bindings.py:29`, `_chunked_entry.py:50`, re-exported by `_dispatch.py:52` for tests, and imported by `tests/native/test_sample_faker_array.py:17`.
 - Production readers of the eleven fields, outside `_shadow_bindings.py` and `_shadow_operators.py` (full `grep` of `src/`, round 2): `physical/_plan.py:165-167` (`needs_index_kernel`), `physical/_shadow_coordinator.py:340,360` (group_key sibling feed), and `_unified_slice_resident_types.py:58` (`binding.group_key_group_by`, called from unified admission at `_unified_slice_admission.py:493`, before execution). No other reader exists; the `mask.categorical_deterministic` strings in `native/_draw_site_providers.py` and `_determinism_protocol.py` are draw-site ids, not field reads.
-- No platform or CLI code reads `ExecutionBinding` fields (Codex static search, rounds 1 and 2).
+- No platform or CLI code reads `ExecutionBinding` fields (second reviewer static search, rounds 1 and 2).
 - `test_shadow_date_shift.py:596` patches `_shadow_coordinator.run_operator`; the coordinator keeps calling `run_operator` by that name.
 - Sentry: `test_production_execution_modules_are_byte_identical_to_origin_main` allowlists the execution modules a branch may change; new modules need entries. `native/` must not import `physical/` (`test_physical_seam_disconnection.py:64-72`).
 
@@ -237,12 +237,12 @@ Every new test also runs under the Python 3.10 mirror (`~/.cache/decoy-ci-mirror
 
 Rollback: revert the merge commit. No data, config or API surface changes.
 
-Gates: Codex plan gate on this plan; Sonnet build; dennis; Codex final gate; ci-mirror; then merge under the standing full-green authority.
+Gates: plan review on this plan; builder build; reviewer; final second review gate; ci-mirror; then merge under the standing full-green authority.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
 - Rev 1: initial.
-- Codex round 1, REVISE (3 HIGH, 4 MEDIUM). Folded in rev 2:
+- Review (3 HIGH, 4 MEDIUM). Folded in rev 2:
   - H1: categorical namespace is now a `CategoricalParams` field.
   - H2: `_prepared_categoricals` is untouched; params are built once per table in native setup; the resolver never declines.
   - H3: group_key all-null is True, matching its kernel; added the ran-signal characterization (test 4).
@@ -251,8 +251,8 @@ Gates: Codex plan gate on this plan; Sonnet build; dennis; Codex final gate; ci-
   - M3: baseline test constraints added; namespace rule is tested by direct characterization (test 3).
   - M4: the literal sentry is narrowed to the three adapter modules.
   - Census entries at 600 or below are removed.
-- Codex round 2, REVISE (1 HIGH, 1 MEDIUM). Folded in rev 3:
+- Review (1 HIGH, 1 MEDIUM). Folded in rev 3:
   - H: the missed reader `_unified_slice_resident_types.py:58` is now in scope through one helper; an end-to-end unified group_key test was added (test 9).
   - M: marker predicates are field-sensitive and malformed-binding mapping is literal; `params=None` cases added (test 10).
   - Test 1 now enumerates all nine operators.
-- Codex round 3: GO, 0 findings.
+- review: approved, 0 findings.

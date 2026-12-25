@@ -2,16 +2,16 @@
 
 Status: built
 Shipped: merge PR #241 (262f031f)
-quality gate. rev 1 NO-GO (4 HIGH/1 MEDIUM, no blocker); rev 2 folds all five, grounded on
-Codex-verified SEQ routing/conversion probes.
+quality gate. rev 1 had findings (4 HIGH/1 MEDIUM, no blocker); rev 2 folds all five, grounded on
+second-review-verified SEQ routing/conversion probes.
 
 Rules consulted: 00-universal.md, risk-and-exceptions.md, development-loop.md,
 architecture.md, reuse-first.md, testing.md, documentation.md,
-autonomous-operation.md. Engine CLAUDE.md (established methodology, 600/700 LOC cap,
+autonomous-operation.md. Engine the repo guide (established methodology, 600/700 LOC cap,
 log hygiene, snapshot-before-extraction), compatibility-contract.md.
 
 Risk: R2. Moves masking compute on a bounded FK route to a compiled kernel with a
-byte-parity promise and an RI invariant. Plan + independent review + Codex plan gate
+byte-parity promise and an RI invariant. Plan + independent review + plan review
 before build.
 
 ## FRAME
@@ -93,7 +93,7 @@ is specified, not "convert back":
   `_when_gate.py:250`) would misplace tokens and null the rest (probe-confirmed).
   Empty output must match the handler's dtype (list-assignment yields Arrow `double`
   today vs Series `null`) - the contract pins the handler-equivalent result.
-- Codex's typed-conversion probes matched the kernel values for admitted inputs; the
+- the second reviewer's typed-conversion probes matched the kernel values for admitted inputs; the
   risk is purely the unqualified conversion, which this contract removes.
 
 ## Admission qualified by existing SEQ guards (rev-1 MEDIUM-5)
@@ -194,8 +194,8 @@ over a flag; one place for the admitted-type fact (reuse D1a's); comments explai
 
 - The governing Phase D program plan (`...2026-10-10-phase-d-fk-routes-program.md`,
   §4 shape x route matrix, §7 slice order) is NOT on main; it lives on the unmerged
-  `feat/phase-d-fk-routes` (e2401aad, Codex-approved). This plan cites D2a scope but
-  stands alone. FLAG for a planner/Cam: land the program plan on main. Not a
+  `feat/phase-d-fk-routes` (e2401aad, second-review-approved). This plan cites D2a scope but
+  stands alone. FLAG for a planner/the maintainer: land the program plan on main. Not a
   dependency for D2a.
 - `resolve_fk_keys` is shared by SEQ + full-frame; unchanged here. D2b (multi-parent/
   diamond, self-FK drain-fold, OOC-declined strategies) and D2c (remaining operators

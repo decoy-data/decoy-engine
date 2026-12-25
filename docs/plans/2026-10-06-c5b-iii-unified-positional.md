@@ -54,7 +54,7 @@ Out of scope:
 ## 3. Decisions
 
 **3a. Admission at the unified binding layer.** In `execution_binding_for_slice_node`, before the `fallback_policy != "native"` return, a positional exception applies:
-- **Categorical:** bind it when a shared predicate `positional_categorical_bindable(plan_slice, table, column, inputs)` holds. Codex round 1 asked for this, because the binder is shared with shadow compilation (`physical/_compiler.py:297-342`) and the mixed shadow harness reuses the coordinator without production's cheap/resident admission (`physical/_shadow_mixed.py:204-205`). It holds when all of:
+- **Categorical:** bind it when a shared predicate `positional_categorical_bindable(plan_slice, table, column, inputs)` holds. Review round 1 asked for this, because the binder is shared with shadow compilation (`physical/_compiler.py:297-342`) and the mixed shadow harness reuses the coordinator without production's cheap/resident admission (`physical/_shadow_mixed.py:204-205`). It holds when all of:
   - the column is non-deterministic;
   - `prepare_positional_categorical` returns an artifact;
   - no `when:`;
@@ -71,7 +71,7 @@ Every other case keeps today's decline. JC-5, `prepare_categorical`, `native_rou
   - Params: `FakerParams(namespace=<configured, may be None>, positional=True, selection_namespace=faker_selection_namespace(table, column, configured))`, built by making `_positional_faker_params` (`native/_operator_params.py:225-237`) the shared builder for both routes. `table` comes from the compiler's `table=` argument (`physical/_compiler.py:340-341`).
   - `KeyBinding(key_source="job_seed", namespace=selection_namespace)`: the binding names the key the draw actually uses, so the admission UTF-8 check (`_unified_slice_admission.py:527-530`) covers the selection namespace.
   - `PoolBinding(provider, plan_pool_size)`, as today.
-  - `determinism_family` keeps its meaning: the site's FAMILY (`site.family`, e.g. `source_keyed_hmac`, `native/_capabilities.py:418-425`), not a site id (Codex round 1 LOW). The builder sets it from the variant's own draw site: `mask.faker_nondeterministic` for Faker (`native/_draw_sites_gen_pool.py:91-94`, entropy root `job_seed`), and the non-deterministic categorical site for categorical. It records the resulting family values. `KeyBinding.key_source`'s documented value set (`physical/_plan.py`) gains `job_seed`.
+  - `determinism_family` keeps its meaning: the site's FAMILY (`site.family`, e.g. `source_keyed_hmac`, `native/_capabilities.py:418-425`), not a site id. The builder sets it from the variant's own draw site: `mask.faker_nondeterministic` for Faker (`native/_draw_sites_gen_pool.py:91-94`, entropy root `job_seed`), and the non-deterministic categorical site for categorical. It records the resulting family values. `KeyBinding.key_source`'s documented value set (`physical/_plan.py`) gains `job_seed`.
 - **`needs_index_kernel`:** True for any `CategoricalParams` (positional or not) and for any `pool_binding`.
 - **`_bound_params`:**
   - The categorical determinism assertion is replaced by a positional-aware check that the params are a `CategoricalParams` and the index kernel is loaded.
@@ -111,7 +111,7 @@ Every other case keeps today's decline. JC-5, `prepare_categorical`, `native_rou
 
 ## 5. Acceptance tests (written first; red-before recorded)
 
-1. **Unified parity, both variants, against an explicit lane-off whole-frame oracle** (Codex round 1). Each reference run passes `unified_slice_enabled=False` and asserts no unified activation; the existing shadow helper does not (`tests/physical/_shadow_helpers.py:241-263`). The lane-on run poisons the oracle (the C5a pattern, `tests/physical/test_unified_slice_faker.py:139-158`). Values, order, schema including metadata, warnings and row errors must all be equal.
+1. **Unified parity, both variants, against an explicit lane-off whole-frame oracle**. Each reference run passes `unified_slice_enabled=False` and asserts no unified activation; the existing shadow helper does not (`tests/physical/_shadow_helpers.py:241-263`). The lane-on run poisons the oracle (the C5a pattern, `tests/physical/test_unified_slice_faker.py:139-158`). Values, order, schema including metadata, warnings and row errors must all be equal.
    - Shapes:
      - nonzero rows across several batches (`batch_size_rows` smaller than the row count, ragged final batch);
      - mixed nulls placed before, at and across batch boundaries, so a later non-null draw proves it keeps its physical ordinal;
@@ -133,7 +133,7 @@ Every other case keeps today's decline. JC-5, `prepare_categorical`, `native_rou
    - non-string source;
    - vault.
    The chunked route and the `native_route_eligibility` report give the same verdicts as before (snapshot over a config corpus).
-7. **Deterministic paths unchanged; intentional test migrations listed** (Codex round 1). The R1b cross-route kwargs baseline and the deterministic unified parity suites pass unedited. These existing tests pin today's decline and are MIGRATED to positive admission and execution assertions, never deleted or weakened:
+7. **Deterministic paths unchanged; intentional test migrations listed**. The R1b cross-route kwargs baseline and the deterministic unified parity suites pass unedited. These existing tests pin today's decline and are MIGRATED to positive admission and execution assertions, never deleted or weakened:
    - `tests/physical/test_unified_slice_faker.py:519-531` `_DECLINE_CASES["non_deterministic"]` moves to an admitted case. The other decline cases stay.
    - `tests/physical/test_shadow_categorical.py:221-237` (positional binding absent) and `:265-283` (`run_operator` raises for positional) become positive binding and execution tests. The eligibility-query rejection at `:208-218` stays, since the eligibility report is unchanged.
    - `tests/native/test_chunked_nondet_faker_admission.py:682,697` (unified never binds; "positional" absent from `_shadow_operators`) and `tests/native/test_chunked_nondet_categorical_admission.py:359,366,371` ("full-frame stays closed") are updated to the new boundary.
@@ -163,16 +163,16 @@ Every new test also runs under the Python 3.10 mirror.
 
 Rollback: revert the merge commit. The variants decline to the oracle again.
 
-Gates: Codex plan gate, Sonnet tests-first build, dennis, Codex final gate, ci-mirror, merge under the standing authority, then the post-merge suite (including `tests/perf`, with full `-rfE` output kept) and a main CI check.
+Gates: plan review, builder tests-first build, reviewer, final second review gate, ci-mirror, merge under the standing authority, then the post-merge suite (including `tests/perf`, with full `-rfE` output kept) and a main CI check.
 
-## 7. Plan-gate history
+## 7. Plan review history
 
 - Rev 1: initial.
-- Codex round 1, REVISE (4 MEDIUM, 1 LOW). Folded in rev 2:
+- Review (4 MEDIUM, 1 LOW). Folded in rev 2:
   - Parity uses an explicit lane-off oracle with poisoning and mixed-null boundary cases.
   - Intentional test migrations are enumerated.
   - Positional categorical gets a full binding predicate (`when`, vault, string, FK) at the binding boundary.
   - Distinct mask and job keys and direct predicate tests make the mutants killable; a non-empty no-kernel evidence case still raises.
   - `determinism_family` keeps the family meaning; `KeyBinding.key_source` docs gain `job_seed`.
 
-- Codex round 2: GO, 0 findings.
+- review: approved, 0 findings.

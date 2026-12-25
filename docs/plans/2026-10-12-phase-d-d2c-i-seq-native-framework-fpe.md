@@ -2,10 +2,10 @@
 
 Status: built
 Shipped: merge PR #243 (b52fe688)
-operators native). D2c's platform-sequential-activation half is PARKED (needs A3 + Cam go).
+operators native). D2c's platform-sequential-activation half is PARKED (needs A3 + the maintainer go).
 Branches off origin/main (f9885434, includes D2a #241 + D2b #242) on
 feat/phase-d-d2c-seq-operators (worktree phase-d-d2c).
-rev-2 folds the rev-1 Codex plan-gate NO-GO (3 HIGH + 1 MED; descriptor-table DIRECTION
+rev-2 folds the rev-1 plan review rejection (3 HIGH + 1 MED; descriptor-table DIRECTION
 ENDORSED): HIGH-1 fpe is NOT payload-only (can be an FK parent key) -> enforce payload-only as an
 admission boundary (fpe KEY column stays Python) + guard non-hash REMAP from touching hash state;
 HIGH-2 the fpe kernel returns FpeBatchResult (values + per-cell errors, does not raise) -> the
@@ -18,11 +18,11 @@ admits exactly pa.string().
 
 Rules consulted: 00-universal.md, risk-and-exceptions.md, development-loop.md,
 architecture.md, reuse-first.md, testing.md, documentation.md, autonomous-operation.md.
-Engine CLAUDE.md (established-methodology, module caps, internal boundary), compatibility-contract.md.
+Engine the repo guide (established-methodology, module caps, internal boundary), compatibility-contract.md.
 
 Risk: R2. Moves payload token computation for one more strategy onto a compiled kernel on the
-SEQ route, with byte-parity + the accepted NFC divergence. Plan + independent review + Codex
-plan gate + final gate before merge, per the standing Rust rule.
+SEQ route, with byte-parity + the accepted NFC divergence. Plan + independent review + second reviewer
+Plan review + final gate before merge, per the standing Rust rule.
 
 ## FRAME
 
@@ -47,7 +47,7 @@ module.
 **Why `fpe` first.** It is the lowest-friction real-kernel operator for the SCALAR payload path:
 a compiled crypto-family kernel (`native/_fpe_ext.py`, same positive-kernel-evidence shape as
 hash), already proven byte-parity on the chunked route (`tests/native/` fpe parity). CORRECTION
-(rev-2, plan-gate HIGH-1): `fpe` is NOT payload-only in the FK graph - SEQ eligibility
+(rev-2, plan review HIGH-1): `fpe` is NOT payload-only in the FK graph - SEQ eligibility
 (`_pipeline_routing.py:214`) imposes no parent-strategy restriction, so an `fpe` column CAN be
 an FK parent key and the orphan-REMAP path (`_orphan.py:129`) re-runs the parent handler inside
 `seq_native.remap_scope()`. This slice therefore ENFORCES payload-only as an admission BOUNDARY:
@@ -59,14 +59,14 @@ assumption.
 **Definition of done.** On the SEQ route, an `fpe` NON-KEY payload column whose resolved
 CONFIGURATION AND Arrow input type the `fpe` admission predicate accepts computes its tokens on
 the SAME compiled `fpe` kernel the chunked route uses, byte-identical to the Python `fpe`
-handler (fpe is NFC-agnostic - plan-gate confirmed both impls preserve out-of-charset chars
+handler (fpe is NFC-agnostic - plan review confirmed both impls preserve out-of-charset chars
 verbatim and do not normalize - so NO NFC divergence; byte-identical, unlike hash). The fpe
 kernel returns an `FpeBatchResult` of values PLUS per-cell errors (it does not raise): the
 adapter MUST inspect `result.errors` and raise `fpe_fail_closed_error` before assigning any
-value, publishing NO output for the failed table (plan-gate HIGH-2). The handler's SECURITY
+value, publishing NO output for the failed table (plan review HIGH-2). The handler's SECURITY
 WARNING phase (`fpe_partial_plaintext_disclosure`, `fpe_join_group_active`) is PRESERVED - the
 kernel does not supply it, so the native path still runs the handler's residual-warning pass on
-the original values at handler scope, incl `when` subsets (plan-gate MED). A non-admitted config
+the original values at handler scope, incl `when` subsets (plan review MED). A non-admitted config
 (e.g. `checksum="luhn"`) or input type (fpe admits exactly `pa.string()`; `large_string`
 declines), a missing companion, or a kernel fault declines-with-reason to Python or aborts. hash
 behavior, disposition, REMAP, and all D2a/D2b parity are UNCHANGED. Strategies with no
@@ -74,10 +74,10 @@ descriptor run in Python as today.
 
 **Boundaries / this slice.** SEQ route only. Generalize the scalar seam + wire `fpe` ONLY. NO
 native fpe REMAP (an fpe KEY column declines to Python; REMAP stays hash-only, and non-hash
-REMAP calls return to Python BEFORE touching hash state - plan-gate HIGH-1). NO index-kernel ops
+REMAP calls return to Python BEFORE touching hash state - plan review HIGH-1). NO index-kernel ops
 (categorical/bucket_perturb/date_shift = D2c-ii), NO text ops (D2c-iii), NO pure-Arrow trio, NO
 faker/group_key/code_set/nested/etc. (deferred, see Non-goals). NO platform activation (A3 +
-Cam go). Full-frame, OOC, chunked routes UNCHANGED. The generalization must not alter any hash
+The maintainer go). Full-frame, OOC, chunked routes UNCHANGED. The generalization must not alter any hash
 token, disposition entry, or decline reason, and must ISOLATE kernel state per strategy (the
 current single `_loaded`/`_bound` fields `_sequential_native.py:163` are hash-specific; fpe's
 kernel load must not collide with hash's).
@@ -96,13 +96,13 @@ kernel load must not collide with hash's).
   its decline predicate; it does NOT re-implement FPE (established-methodology rule - FPE is a
   cryptographic primitive, we do not roll our own).
 - The generalized dispatch is a SMALL table, not a plugin framework (engineering-pillars: no
-  machinery beyond the need; plan-gate endorsed the sizing). Each native-capable SEQ strategy
+  machinery beyond the need; plan review endorsed the sizing). Each native-capable SEQ strategy
   registers a descriptor whose contract is shaped by what fpe actually needs (and by what
   categorical/date_shift will need too): `(load_kernel, admit, apply, warn, disposition_key)`
   where `admit(column, input_type, resolved_config) -> reason|None` is CONFIG-AWARE (not
-  type-only - plan-gate HIGH-3), `apply(bound, pinned_array, params) -> result-with-errors`
-  surfaces the kernel's error channel (plan-gate HIGH-2), and `warn` is the handler-side
-  residual-warning pass (plan-gate MED). hash's descriptor: `admit` = hash `decline_reason`
+  type-only - plan review HIGH-3), `apply(bound, pinned_array, params) -> result-with-errors`
+  surfaces the kernel's error channel (plan review HIGH-2), and `warn` is the handler-side
+  residual-warning pass (plan review MED). hash's descriptor: `admit` = hash `decline_reason`
   (config-trivial), `apply` = `native_hash_array` (no error channel), `warn` = none. `_decide`
   and the scalar seam look the descriptor up by `seed.strategy`; absent => Python (today's
   behavior, fail-safe). Each strategy's kernel state is ISOLATED (per-strategy loader, not the
@@ -127,7 +127,7 @@ kernel load must not collide with hash's).
    skip if absent". A column gets a native execution decision from its descriptor's config-aware
    `admit` + kernel load ONLY when it is NOT an FK key (parent or child) UNLESS its strategy is
    hash (hash keeps its existing key/REMAP behavior). So an `fpe` column that is an FK key gets
-   NO native decision and stays Python (plan-gate HIGH-1). The per-column decision stays
+   NO native decision and stays Python (plan review HIGH-1). The per-column decision stays
    run-scoped and pinned-type as today.
 3. **Scalar seam generalization + fail-closed error channel.** `hash_column` becomes a
    strategy-agnostic `native_column(ctx, df, column, params)` that looks up the column's
@@ -142,20 +142,20 @@ kernel load must not collide with hash's).
    hash-specific. Because an fpe key column gets no native decision (item 2), an fpe parent's
    orphan REMAP already runs the Python handler - but add an explicit guard so a non-hash
    strategy entering `_in_remap` returns to Python BEFORE touching any hash decision/disposition
-   state (plan-gate HIGH-1: no contamination of `sequential_hash` accounting).
+   state (plan review HIGH-1: no contamination of `sequential_hash` accounting).
 5. **Handler wiring + preserved warnings.** `_strategies/_fpe.py` gains a `getattr(ctx,
    "seq_native")` block like `_hash.py:52-65`, BUT unlike hash it does NOT early-return on native
    tokens before the warning phase: the handler still runs its residual-warning pass
    (`fpe_residual_warnings` `native/_fpe_route.py:80`) on the ORIGINAL values at handler scope
    (incl `when` subsets) so `fpe_partial_plaintext_disclosure` / `fpe_join_group_active` still
-   emit (plan-gate MED); the native tokens replace only the computed values. Fall through to the
+   emit (plan review MED); the native tokens replace only the computed values. Fall through to the
    full Python handler when `native_column` returns None. No other handler changes.
 6. **Disposition + per-strategy kernel state.** The disposition key is per-strategy (fpe under a
    `sequential_fpe` key or a unified `sequential_native` list tagged by strategy - pick one, pin
    it); hash's `sequential_hash` fragment is preserved byte-for-byte (surface-pin). Kernel state
    is isolated per strategy (fpe's loader separate from hash's `_loaded`/`_bound`), so a
    mixed hash+fpe table in either column order and an independent per-strategy loader failure
-   behave correctly (plan-gate test ask).
+   behave correctly (plan review test ask).
 
 ## Pinned guarantee and non-goals
 
@@ -174,7 +174,7 @@ descriptor run in Python as today.
 categorical/bucket_perturb/date_shift (D2c-ii). NO text_mask/text_redact (D2c-iii). NO
 pure-Arrow trio (redact/truncate/passthrough). NO faker (pool plumbing), group_key (cross-row),
 code_set/bucketize/nested/joint_mask/geo_generalize/formula/derived/composite (no compiled
-kernel). NO platform sequential activation (A3 + Cam go). NO new FPE implementation. NO change to
+kernel). NO platform sequential activation (A3 + the maintainer go). NO new FPE implementation. NO change to
 `resolve_fk_keys`, routing, or the full-frame/OOC/chunked paths.
 
 ## Acceptance tests (authored before impl)
@@ -191,33 +191,33 @@ kernel). NO platform sequential activation (A3 + Cam go). NO new FPE implementat
 - **fpe native witness:** reuse the SEQ marking approach (`tests/parity/_seq_witness.py` pattern)
   with an fpe marking stand-in to PROVE the fpe tokens came from the kernel (SEQ rebuilds buffers
   via `from_pandas`, so buffer-identity can't be used - use the marking kernel, as D2a did).
-- **fpe config-aware decline (plan-gate HIGH-3):** an fpe column with `checksum="luhn"` (and
+- **fpe config-aware decline (plan review HIGH-3):** an fpe column with `checksum="luhn"` (and
   other unsupported configs) DECLINES to Python at admission BEFORE type check, matching chunked
   admission (`_real_type_admission.py:148`); never admitted-then-crashed. A `large_string` fpe
   column declines (fpe admits exactly `pa.string()`). Config-parity test: the native path carries
   mask_key/namespace/tweak/charset/separator/validate_luhn/checksum/join_group so ciphertext
   matches the Python handler exactly.
-- **fpe row-error fail-closed (plan-gate HIGH-2):** encrypting a batch with an out-of-charset /
+- **fpe row-error fail-closed (plan review HIGH-2):** encrypting a batch with an out-of-charset /
   subminimum-domain / excessive-length cell makes the fpe `apply` return an `FpeBatchResult` with
   errors; the seam RAISES `fpe_fail_closed_error` (pinning the first-failing-row code) and
   publishes NO output for that table - it does NOT emit nulls. Assert each error class + that the
   transactional sink commits nothing.
-- **fpe key column stays Python (plan-gate HIGH-1):** an fpe column used as an FK PARENT key gets
+- **fpe key column stays Python (plan review HIGH-1):** an fpe column used as an FK PARENT key gets
   no native decision; its matched children, orphan REMAP minting, and chain behavior run the
   Python handler UNCHANGED, and the `sequential_hash` disposition is not contaminated by the
   fpe parent. Test matched + orphan + chain with an fpe parent key.
-- **fpe security warnings preserved (plan-gate MED):** a partial-plaintext fpe value (e.g.
+- **fpe security warnings preserved (plan review MED):** a partial-plaintext fpe value (e.g.
   `M100000`) still emits `fpe_partial_plaintext_disclosure`, and a join-group fpe column emits
   `fpe_join_group_active`, on the NATIVE path (warning phase runs on original values at handler
   scope incl `when` subsets). Assert warning contents, counts, and order match the Python path.
 - **fpe decline (companion/fault):** companion-absent declines (REASON_UNAVAILABLE path); a kernel
   fault (as opposed to a per-cell error) aborts the run. Reason codes carry strategy + column +
   Arrow type only, no value.
-- **NFC-agnostic (plan-gate confirmed):** an fpe value with out-of-charset / high codepoints is
+- **NFC-agnostic (plan review confirmed):** an fpe value with out-of-charset / high codepoints is
   byte-IDENTICAL native vs Python (fpe does not normalize; both preserve verbatim). Assert
   byte-identical and record in SEMANTIC_DIFFERENCES.md that fpe does NOT carry hash's NFC
   divergence.
-- **mixed hash + fpe + kernel-state isolation (plan-gate test ask):** a table with both a hash and
+- **mixed hash + fpe + kernel-state isolation (plan review test ask):** a table with both a hash and
   an fpe native column, in BOTH column orders, masks correctly; an independent per-strategy loader
   failure (fpe companion absent but hash present, and vice versa) degrades only that strategy.
 - **Descriptor-absent = Python:** a strategy with no descriptor (e.g. categorical) still runs in

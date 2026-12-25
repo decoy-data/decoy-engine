@@ -4,7 +4,7 @@ Rules consulted: 00-universal, development-loop, feature-dev, testing (for the 2
 
 # PLAN: Close the host-file read/write class at the engine's open calls (engine + platform)
 
-Status: plan, rev 3.1 (senior, 2026-10-02). Build-ready pending owner acknowledgement (second reviewer plan review
+Status: plan, rev 3.1 (senior, 2026-10-02). Build-ready pending maintainer acknowledgement (second reviewer plan review
 reached its cap; final patches applied). Risk class R3
 (authorization boundary; a wrong design fails silently as a leaked or overwritten file).
 
@@ -955,7 +955,7 @@ No other changed filesystem sites were found in DuckDB, reference tables, model 
 
 ### Rev 3.3 delta for E1 (2026-10-08; scope set by the maintainer: "Plan D5 as written")
 
-The final second review review at `cce9eb68` found 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its plan review showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. The maintainer then fixed the scope (2026-10-08): **D5 as written.**
+The final second review at `cce9eb68` found 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its plan review showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. The maintainer then fixed the scope (2026-10-08): **D5 as written.**
 - File locators, denied-file content and secret material never cross.
 - Text derived from a file the principal is allowed to read MAY appear in that principal's errors, as D5 already states ("Content-derived messages ... may appear only for files the principal was allowed to read").
 - Cell values in engine logs are the separate log-hygiene program scheduled after Phase F, not E1.
@@ -1465,7 +1465,7 @@ another owner's root; same-owner rerun replaces; owner-filtered output list rend
 - **This plan:** second reviewer plan review, per `review-rounds-discipline`: exhaustive first pass, 3-pass cap,
   then the maintainer. First review: 2 BLOCKER, 6 HIGH, folded into rev 2. Second: 2
   BLOCKER, 2 HIGH, patched in rev 3. Third: 0 BLOCKER, 2 HIGH, 1 LOW; cap reached, the second reviewer's
-  patches applied as rev 3.1; build-ready pending owner acknowledgement. Convergence rule: a
+  patches applied as rev 3.1; build-ready pending maintainer acknowledgement. Convergence rule: a
   finding is either a defect in a pinned guarantee, design rule or acceptance test (fixed in the next
   rev) or a new inventory row (added to Appendix A or A2 and routed to E1, P1 or P2; it does not
   reopen the design, because the policy covers rows it has not seen).

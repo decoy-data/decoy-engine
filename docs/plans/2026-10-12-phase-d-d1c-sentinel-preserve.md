@@ -2,23 +2,23 @@
 
 Status: built
 Shipped: merge PR #240 (888b596a)
-HIGH/2 MEDIUM/1 LOW), rev 3 NO-GO (1 HIGH/2 MEDIUM; core design confirmed sound).
+HIGH/2 MEDIUM/1 LOW), rev 3 had findings (1 HIGH/2 MEDIUM; core design confirmed sound).
 rev 4 folds the final three: compile-reject `preserve_values` + `group_by`
 (the group-anchor snapshot index conflict); reject `%Z` and make pandas the
 authoritative parser (drop the universal-equivalence claim); and a precise
 scalar-only, single-edge, non-composite, non-same-table FK boundary. Plus the LOW
 refinements (date-granular typed rendering, one shared matching pass, a
 value-and-mixture-dependent pre-existing-bug characterization). Grounded on
-Codex-verified behavior + probes (pandas 2.3.3 / pyarrow 26.0.0).
+second-review-verified behavior + probes (pandas 2.3.3 / pyarrow 26.0.0).
 
 Rules consulted: 00-universal.md, risk-and-exceptions.md, development-loop.md,
 architecture.md, reuse-first.md, testing.md, documentation.md,
-autonomous-operation.md. Engine CLAUDE.md (established methodology, module sizing,
+autonomous-operation.md. Engine the repo guide (established methodology, module sizing,
 log hygiene, "don't add machinery for 1% scenarios; refuse them fail closed"),
 compatibility-contract.md (additive-parameter rule 461).
 
 Risk: R2. Additive config that changes masking output for opted-in values and
-interacts with FK/RI. Plan + independent review + Codex plan gate before build.
+interacts with FK/RI. Plan + independent review + plan review before build.
 
 ## FRAME
 
@@ -34,7 +34,7 @@ date equals a listed literal is emitted unchanged on every route the operator ru
 on. Unset config = byte-identical output to today.
 
 **Boundaries and v1 scope (deliberately narrow; the tail is refused fail-closed).**
-- Date operators only. Exact match, date granularity (Cam 2026-10-11).
+- Date operators only. Exact match, date granularity (decided 2026-10-11).
 - `preserve_values` REQUIRES an explicit `date_format` on the field (both
   operators, string and typed sources). This is the single most load-bearing
   narrowing: it removes autodetect-dependent matching and guarantees a rendering

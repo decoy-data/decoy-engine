@@ -41,7 +41,7 @@ Web (`web/src/...`) imports **no** engine symbols — only the `run_storm` wire 
 
 ---
 
-## §C. decoy CLI consumers (`/home/cam/vscode/decoy/`)
+## §C. decoy CLI consumers (`decoy/`)
 
 ### C.1 Functional engine-symbol imports (production)
 - `src/decoy/api.py:559` `from decoy_engine import run_storm` (call `:592`) → `profile_columns`.
@@ -65,7 +65,7 @@ Web (`web/src/...`) imports **no** engine symbols — only the `run_storm` wire 
 
 ---
 
-## §D. Keep-vs-rename resolution (Cam: "storm = product label, internals descriptive")
+## §D. Keep-vs-rename resolution (the maintainer: "storm = product label, internals descriptive")
 
 ### RENAME (public symbols + module paths)
 | Old | New |

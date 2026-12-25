@@ -5,16 +5,16 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 # C5c-i: positional Faker over numeric and boolean sources
 
-Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. Branch `feat/c5c-nonstring-faker` off engine main `eaa623ca`. Risk R2. Facts come from a code survey (2026-10-07) and Codex plan-gate round 1; each is cited so the gate can check it.
+Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C. Branch `feat/c5c-nonstring-faker` off engine main `eaa623ca`. Risk R2. Facts come from a code survey (2026-10-07) and plan review; each is cited so the gate can check it.
 
-**Rev 2 re-scope (Codex round 1: 5 HIGH).** Rev 1 bundled three changes:
+**Rev 2 re-scope (5 HIGH).** Rev 1 bundled three changes:
 - an oracle fix for nullable integers under deterministic Faker;
 - positional Faker over every type;
 - deterministic Faker over several types.
 
-Codex showed that each needs more design than one slice can carry. The split is now:
+Second reviewer showed that each needs more design than one slice can carry. The split is now:
 - **C5c-i (this plan):** positional (non-deterministic REUSE) Faker over integer, unsigned integer, boolean and floating-point sources only.
-- **C5c-a (next, own plan):** Cam's oracle fix. Deterministic Faker over integers with nulls must work. Per Codex, it is done at the Faker sampling boundary, with exact integer values supplied to the sampler. The shared frame, predicates and other readers are left alone.
+- **C5c-a (next, own plan):** the maintainer's oracle fix. Deterministic Faker over integers with nulls must work. Per second reviewer, it is done at the Faker sampling boundary, with exact integer values supplied to the sampler. The shared frame, predicates and other readers are left alone.
 - **C5c-ii (after C5c-a):** deterministic Faker over bool, integers and tz-aware timestamps. It includes an explicit design for the degenerate (all-null and empty) output types.
 - **Later:** temporal sources (timestamp, date, time, duration), decimal, binary, nested, float16, the null type and dictionary sources.
 
@@ -63,12 +63,12 @@ Positional Faker reads only the null mask of its source (`_strategies/_faker.py:
 - Deterministic Faker is not pinned. How the chunk joiner handles a deterministic string-source column today (native `string` against an oracle chunk of `null` or float64) applies unchanged, because the output never depends on the source type. The builder confirms this with a test, not by assumption.
 - Unified: the output type is `string` for Faker (`native/_requirements.py::_output_arrow_schema`). Reconstruction replaces the whole column (`_unified_slice_evidence.py`), which matches the oracle.
 
-**Qualified in rev 3 (Codex round 3):**
+**Qualified in rev 3:**
 - Integer widening to float64 happens only under default conversion. A pandas nullable `Int64` column stays integer.
 - Oracle Faker output is `string` normally, `null` for a non-empty all-null column, and `double` for an empty column.
 - A valid NaN declines unified admission under BOTH NumPy and Arrow-extension metadata, because the unchanged equality gate (`rt_col.equals(resident_col)`) rejects it.
 
-**Added from Codex round 1:**
+**Added from review:**
 - **Unified admission round trip.** `_unified_slice_admission.py:375-399` declines any column whose pandas round trip is not type- and value-identical to the source. An int column with nulls becomes `double`, and a float column with real NaN values has them become nulls, so both fail. This slice does NOT change that check, so on the unified route those cases keep declining. Only null-free int and uint, bool and NaN-free float columns can reach the unified binder.
 - **Registry types.** The operator registry stores exact datatype instances (`_operator_registry.py:76, 137`; `_unified_slice_resident_types.py:16-34`). The admitted families are therefore listed as explicit instances, not as a predicate over arbitrary types.
 - **Temporal sentinels.** Arrow-valid `-2**63` in a timestamp or duration becomes pandas `NaT`, and `time64` can fail pandas conversion outright. That is why temporal families are out of scope.
@@ -83,12 +83,12 @@ Positional Faker reads only the null mask of its source (`_strategies/_faker.py:
 Deterministic Faker keeps its string-only checks unchanged.
 
 **3b. The null mask comes from the oracle's own conversion (rev 3).**
-- Pandas missingness depends on the dtype the conversion rebuilds. Codex round 2 showed a float column written from an Arrow-backed pandas series (`pd.ArrowDtype`) keeps NaN as a VALID value, and the oracle draws for it. A blanket "NaN is null" rule would change that job.
+- Pandas missingness depends on the dtype the conversion rebuilds. Review round 2 showed a float column written from an Arrow-backed pandas series (`pd.ArrowDtype`) keeps NaN as a VALID value, and the oracle draws for it. A blanket "NaN is null" rule would change that job.
 - So the positional step's null mask is computed the way the oracle computes it: convert the source column for the current chunk or batch with the oracle's own conversion (the same `to_pandas` / `to_pandas_fk_safe` call and the same schema metadata the adapter uses), then take `isna()`.
 - This is the C8 pattern (`native/_when_mask.py`): reuse the oracle's function on the oracle's conversion, so the result matches by construction for every admitted family and every metadata form, with no per-type rules.
 - The conversion is one column per chunk, and its cost goes in the perf record.
 - One helper computes the mask, both routes call it, and it runs inside the chunked oracle leg's carry diagnosis, so a conversion failure raises the same coded error with the same attribution.
-- **Raw metadata, not the normalized chunk (Codex round 3).** On the chunked route the mask is computed from `raw_chunk.select([column])` BEFORE `cast_null_columns` normalizes the chunk, intersecting with the oracle's protected set, the same way `native/_when_mask.when_mask` does. Normalization rebuilds the table without schema metadata, and a mask taken after it would suppress the draw for a valid NaN in an Arrow-extension column. The resulting mask is passed to the shared step.
+- **Raw metadata, not the normalized chunk.** On the chunked route the mask is computed from `raw_chunk.select([column])` BEFORE `cast_null_columns` normalizes the chunk, intersecting with the oracle's protected set, the same way `native/_when_mask.when_mask` does. Normalization rebuilds the table without schema metadata, and a mask taken after it would suppress the draw for a valid NaN in an Arrow-extension column. The resulting mask is passed to the shared step.
 
 **3c. Unified route.**
 - The binder admits the families from 3a. The existing round-trip gate (`_unified_slice_admission.py:375-399`) still decides which candidates reach it, and is unchanged.
@@ -102,7 +102,7 @@ Deterministic Faker keeps its string-only checks unchanged.
 
 ## 4. Acceptance tests (written first; never weakened)
 
-Parity is strict between native and oracle execution WITHIN each route (Codex round 2). Across routes, positional VALUES are compared, and the existing degenerate-schema differences are pinned explicitly rather than asserted equal:
+Parity is strict between native and oracle execution WITHIN each route. Across routes, positional VALUES are compared, and the existing degenerate-schema differences are pinned explicitly rather than asserted equal:
 - the chunked output is pinned to `string` (`native/_chunked_schema_rule.py`, declared output in `native/_requirements.py`);
 - the whole-frame and unified empty and all-null types are reconciled by `physical/_shadow_assembly.assemble_column`.
 
@@ -161,15 +161,15 @@ Rollback: revert the merge commit.
 
 ## 6. Review log
 
-- **Codex plan gate, round 1: REVISE** (5 HIGH). Rev 2 re-scopes rather than patching:
-  - **HIGH 1 ("only failing jobs change" is false) and HIGH 2 (incomplete conversion sites):** the oracle fix moves to its own slice, C5c-a, designed at the sampling boundary as Codex proposed.
+- **Plan review findings, pass 1** (5 HIGH). Rev 2 re-scopes rather than patching:
+  - **HIGH 1 ("only failing jobs change" is false) and HIGH 2 (incomplete conversion sites):** the oracle fix moves to its own slice, C5c-a, designed at the sampling boundary as second reviewer proposed.
   - **HIGH 3 (unified round trip and registry):** the round-trip gate is kept and pinned (test 5); the admitted families are explicit registry instances.
   - **HIGH 4 (temporal NaT and conversion failures):** temporal families are out of scope.
   - **HIGH 5 (degenerate deterministic output):** deterministic Faker is out of scope until C5c-ii, which must design it explicitly.
-- **Codex plan gate, round 2: REVISE** (1 HIGH, 2 MEDIUM). All five round-1 HIGHs are confirmed closed. Rev 3:
+- **Plan review findings, pass 2** (1 HIGH, 2 MEDIUM). All five HIGHs are confirmed closed. Rev 3:
   - **HIGH (an unconditional NaN rule breaks Arrow-extension floats):** the null mask now comes from the oracle's own per-chunk conversion (3b, the C8 pattern). Test 2 covers three metadata forms.
   - **MEDIUM (unified matrix):** pandas nullable `Int64`/`UInt64` and typed all-null and empty columns reach the binder and get positive tests. The decline is pinned only for a default-conversion int that widens.
   - **MEDIUM (output-type claims):** parity is strict within a route. Across routes, values are compared and the existing degenerate-schema differences are pinned, citing `native/_requirements.py` and `_shadow_assembly.py`.
-- **Codex plan gate, round 3: GO.** Two LOW clarifications, folded without another round:
+- **Plan review approved.** Two LOW clarifications, folded without another round:
   - stale section 2 facts qualified, the valid-NaN unified declines made explicit (tests 2 and 5), and the `native/_requirements.py::_output_arrow_schema` citation fixed;
   - the mask computed from the raw chunk before normalization (3b), with the normalization-trap test added.

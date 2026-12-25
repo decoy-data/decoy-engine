@@ -39,7 +39,7 @@ budget model, not exercised in M1), pytest.
 
 ## Route-seam design decision (RECORD ONLY here; implemented in Milestone 2, not M1)
 
-This resolves review round 2 blocker 3 (the fallback path did not exist). Decision, so M2 builds to it:
+This resolves review blocker 3 (the fallback path did not exist). Decision, so M2 builds to it:
 
 1. **`_batch_join.py` (the O(parent) resident path) is KEPT as the fallback. It is NOT deleted.** The
    earlier plan's "delete `_batch_join.py`" step is cancelled.
