@@ -347,8 +347,8 @@ def test_handing_the_framer_the_raw_stream_is_red(tree: dict[str, str]) -> None:
     seeded = swap(
         tree,
         "io/bounded_reader.py",
-        'framer.iter_csv_records(cast("BinaryIO", guarded), max_record_bytes=budget.max_row_bytes)',
-        "framer.iter_csv_records(fh, max_record_bytes=budget.max_row_bytes)",
+        'cast("BinaryIO", guarded)',
+        "fh",
     )
     assert problems(seeded) == [
         "io/bounded_reader.py::iter_csv_chunks does not hand the framer a GuardedBytes stream"
