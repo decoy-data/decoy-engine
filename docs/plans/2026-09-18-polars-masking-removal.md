@@ -255,7 +255,7 @@ gate is the BUILD's iterative loop, not another plan review pass:
   2. Repeatedly: run the full suite (chunked, since local OOMs) + the removal sweep + all sentries;
      fix every import error / stale reference / allowlist / doc they surface; repeat until the
      zero-live-hit sweep is clean AND suite+sentries+ruff+mypy are green.
-  3. Then tech-lead review and independent review, FINAL review the actual diff (where a scattered-reference miss shows up as
+  3. Then the tech lead and the independent reviewer read the actual diff at the final review (where a scattered-reference miss shows up as
      a real failure, not a plan-review guess) + full CI (both substrates).
 The plan's DELETE/EDIT/KEEP map (D1-D7) + this rev3 consumer list are the STARTING point; the sweep
 closes the tail. This is the method that worked for Task 4.7 (sweep + import-probe + suite caught the
