@@ -665,7 +665,7 @@ Part 2 stays deferred. Activate only the smallest dependency-closed vertical sli
 
 Each activation record contains:
 
-- the workload and decision
+- the workload and the maintainer decision
 - the baseline and target
 - the resource budget
 - the expected benefit

@@ -16,7 +16,7 @@ BUILD PROGRESS:
 - **Phase 1 (carrier core) — DONE.** Commits 7daaa2e (build)
   -> 24752ef (remediation: mypy gate, coverage guard, interrupt test) ->
   75ec133 (structural bound validation) -> 6e8a9c5 (coded
-  bound-conversion errors). Crown-jewel
+  bound-conversion errors). Both reviewers checked `75ec133`. Crown-jewel
   suite mutation-verified non-vacuous. `quality/carriers.py` (pandas-free),
   `dp_schema.py`, `test_carriers.py` (62 passed, 1 phase-2 xfail). L1 (top-level
   `__init__` eager pandas import) remains deferred to when the fit API lands.
@@ -32,7 +32,7 @@ BUILD PROGRESS:
   9bfe363 (reproducible dev+lint+vault profile re-pin). The subset-direction finding
   is MEDIUM, not HIGH: the
   runtime gate hashes the actual installed set vs the frozen literal, so an incomplete
-  env cannot false-pass). `quality/dp_provenance.py` (mechanical SHA-256 fingerprint
+  env cannot false-pass. `quality/dp_provenance.py` (mechanical SHA-256 fingerprint
   over the complete installed dist set + full CPython + single Linux/x86-64 platform;
   fail-closed check_fit_environment / validate_recorded_provenance; lock==installed
   guard), `_DP_EPSILON_CEILING=700.0` in dp_budget, draft CI matrix. Certified pin =
@@ -58,7 +58,7 @@ BUILD PROGRESS:
   `c6a46aa` (H2 module split + H3 flag e2e + L1 verifier + M2 flag guard),
   `60b4fcc` (TOCTOU: freeze column_schema at entry), `aeda621` (dp.py
   size -> new dp_fit_schema.py; HIGH columns/dp carrier agreement; MEDIUM bounds freeze +
-  import-cycle break + kind/bounds cross-check). Confirmed clean: number/text byte-
+  import-cycle break + kind/bounds cross-check). The reviewer traced and probed the DP path for correctness. Confirmed clean: number/text byte-
   identity, flag bool-domain stability-1, query-count, provenance ordering, epsilon >= 0.
   New pandas-free module `quality/dp_fit_schema.py`; `OpenDpReleaseSession` extracted to
   `quality/dp_session.py` (phase-4 size debt). Full DP+plan+generation surface green.
@@ -181,7 +181,7 @@ a NUL text truncated, a surrogate raised):
   1-D bool `len == row_count`.
 - for `validity[i] == True`: NumberColumn value is finite-or-clamped, non-NaN,
   binary64-canonical, signed-zero-normalized (`-0.0 -> 0.0`); FlagColumn value is a
-  real `numpy.bool_`; TextColumn value has `type(v) is str` exactly (:
+  real `numpy.bool_`; TextColumn value has `type(v) is str` exactly (
   NOT merely `isinstance(v, str)` -- a `str` subclass can override the methods the
   sanitizer invokes while still satisfying the written invariant), UTF-8-encodable,
   no embedded NUL, no lone surrogate.

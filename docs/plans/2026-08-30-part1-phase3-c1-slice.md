@@ -8,10 +8,10 @@ Decision anchor: master-plan Decision 5 (limit Phase 3 to the C1 masking path; b
 for the poolable Faker providers C1 uses; native source-keyed selection; add only the cache and
 state this path uses).
 
-Revision note: this is revision 3. It fixes the deterministic-variant scope decision JC-5, the frozen
+Revision note: this is revision 3. Revision 2 fixed the deterministic-variant scope decision JC-5, the frozen
 `pool_quality` metric definition, the exact-count route ledger, shared pool-identity reuse, the DE-02 seam
 test, the chunk warning/error aggregation contract, route-local scope guards, and the reworded rationale.
-The `pool_quality` metric definition + per-tier threshold formula + spill-backed bounded aggregation
+Revision 3 closed the remaining items. The `pool_quality` metric definition + per-tier threshold formula + spill-backed bounded aggregation
 are now frozen and committed BEFORE the oracle measurement (Task 3.0 Step 4), staged RSS uses
 fresh-process prefix runs (Step 5), and the sampler wording no longer overclaims vectorization.
 

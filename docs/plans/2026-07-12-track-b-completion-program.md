@@ -2,7 +2,7 @@
 
 - **Status:** ACTIVE (maintainer selected Track B, 2026-07-12). Executed via autonomous `/loop`.
 - **Goal:** The engine autoroutes any job to a method that will not OOM, at any row count, based on available hardware (cgroup/host memory + scratch disk). No manual mode selection, no wedge, no rc137-only failures.
-- **Builds on:** `2026-07-10-oom-avoidance-routing-redesign.md` (the Track B design, advisor-reviewed) and the 50M benchmark findings (`memory: decoy-50m-baseline-wedge`, findings #54/#56).
+- **Builds on:** `2026-07-10-oom-avoidance-routing-redesign.md` (the Track B design, reviewed by the advisor and the council) and the 50M benchmark findings (`memory: decoy-50m-baseline-wedge`, findings #54/#56).
 
 ## Where we actually are (not a greenfield)
 
@@ -18,7 +18,7 @@ Why it was never turned on: the 50M benchmark's governor phase (B6) came back **
 
 ## Sprint sequence
 
-Each sprint: the builder builds from this spec → adversarial gate → remediate → docs update → CI-gate green → I verify high-stakes. Flags stay OFF until TB-5. No GCP spend until TB-6 (maintainer-gated).
+Each sprint: the builder builds from this spec → reviewer runs the adversarial review → remediate → docs writer updates the docs → CI-gate green → I verify high-stakes. Flags stay OFF until TB-5. No GCP spend until TB-6 (maintainer-gated).
 
 ### TB-1 — Foundation: make out-of-core truly memory-bounded (fixes #56) — FIRST, unblocked
 The streaming runner already exists and is proven by B3; this is glue, ~4 files.

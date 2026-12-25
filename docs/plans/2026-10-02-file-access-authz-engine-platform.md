@@ -55,7 +55,7 @@ decoy-platform `origin/main` @ `e314b4ae` (pins `decoy-engine>=0.5.0,<0.7.0`; th
 to `<0.8.0`).
 
 Supersedes:
-- platform `fix/arbitrary-file-read-write` @ `0c5285d0` (three reviewer BLOCKs, never merged). Harvest
+- platform `fix/arbitrary-file-read-write` @ `0c5285d0` (three reviews required changes, never merged). Harvest
   list in "Slice P1".
 - platform `docs/file-access-authorization-redesign` @ `1140ebdc` (rev 6, second reviewer plan review pass 4:
   0 BLOCKER / 0 HIGH / 2 MEDIUM, all folded, never approved). This plan keeps its inventories, its
@@ -177,7 +177,7 @@ engine today has no concept of "who is asking": a path in a config is ambient au
 
 Each implementing module cites the ones it uses in its docstring.
 
-- **Object capabilities.** Reviewer and Van Horn, "Programming Semantics for Multiprogrammed
+- **Object capabilities.** Dennis and Van Horn, "Programming Semantics for Multiprogrammed
   Computations" (CACM 1966); Miller, "Robust Composition" (PhD thesis, 2006). Authority travels as an
   unforgeable reference held by the code that uses it, not as a name resolved against ambient state.
   Here: the `FileAccess` object and the handles, directory capabilities and transactions it issues
@@ -955,7 +955,7 @@ No other changed filesystem sites were found in DuckDB, reference tables, model 
 
 ### Rev 3.3 delta for E1 (2026-10-08; scope set by the maintainer: "Plan D5 as written")
 
-The final second review at `cce9eb68` found 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its plan review showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. The maintainer then fixed the scope (2026-10-08): **D5 as written.**
+The final second review at `cce9eb68` did not pass E1, with 4 HIGH and 2 MEDIUM findings. A first draft of this delta (rev 3.3 draft, `96879c29`) proposed a general information-flow sanitizer. Its plan review showed that design would need a prototype-proven sanitizer, wrapped lazy objects and a diagnostic inventory. The maintainer then fixed the scope (2026-10-08): **D5 as written.**
 - File locators, denied-file content and secret material never cross.
 - Text derived from a file the principal is allowed to read MAY appear in that principal's errors, as D5 already states ("Content-derived messages ... may appear only for files the principal was allowed to read").
 - Cell values in engine logs are the separate log-hygiene program scheduled after Phase F, not E1.
@@ -1044,7 +1044,7 @@ Within that scope, E1 adds four requirements with the same force as D1 to D10.
 
 **Plan review on the delta approved** (high confidence). It probed X1's catch-clear-reraise both normally and inside an active caller handler.
 
-**Process.** This delta went through the plan review. The build then goes through two-reviewer final. The record maps final second review findings 1 to 6 to these tests. Finding 5 (YAML tag content in an authorized file) is resolved by the D5 scope: content may appear, locators may not.
+**Process.** This delta went through the plan review. The reviewer checks the build first. The second reviewer checks it last. The record maps final second review findings 1 to 6 to these tests. Finding 5 (YAML tag content in an authorized file) is resolved by the D5 scope: content may appear, locators may not.
 
 **X5. Completeness sentry for the locator-leak class (final second review pass 2; 2026-10-08).** The same defect class (a strict-policy error leaking a locator or losing a resource class) surfaced at a new site each gate cycle, so the maintainer authorised closing the three then-remaining sites AND a structural sentry so it cannot recur.
 - Sites closed: `reference_tables/_loader.py:87` + the `validate_joint_mask_config` chain (X4 fixed message + X2 chain clear); `storm/name_hints/loader.py` (`_is_file` preserves a strict denial; child diagnostics use the capability display, never `target / fname`); `storm/model_pack/provenance.py:162` (X3 `keeps_class` before translating + X2 `shown`).

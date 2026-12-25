@@ -18,7 +18,7 @@ solved.
 ## 1. What we built, and precisely what is unsound
 
 Branch `feat/dps-option-a` @ `fafbb75` (worktree
-worktree `agent-a2fad920ba2fde45c`), on top of
+`agent-a2fad920ba2fde45c`), on top of
 `feat/dps-marginal-dp` @ `0afb290`. Four modules:
 
 - **`quality/dp_budget.py`** -- `PrivacyBudget`: accumulates `(label,

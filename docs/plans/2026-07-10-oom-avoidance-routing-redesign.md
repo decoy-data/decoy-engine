@@ -285,7 +285,7 @@ Advisor reviewed the draft against both repos. Headline: the spec undercounted t
 
 ## 13. B1a calibration finding — the static estimator is a CONSERVATIVE FILTER, not a precise predictor (2026-07-11)
 
-Review (empirical RSS measurement) disproved the §3.2 assumption that `k_path` is schema-invariant, and showed the naive calibration errs in the OOM direction:
+Empirical RSS measurements by the reviewer and second reviewer disproved the §3.2 assumption that `k_path` is schema-invariant, and showed the naive calibration errs in the OOM direction:
 
 - The B1 calibration fixture draws most columns from a **shared string pool**, so `raw_data_bytes` (pricing each string cell at width+57) over-prices pooled cells ~8.5×. The fixture's raw_bytes is a ~5× inflated proxy → the measured `k=1.156` is an artifact. Applying 1.156 to a lean schema (all-numeric, or unique-string) **under-predicts → routes full_frame → OOM.**
 - Measured true peak/raw: pooled-string ~0.12, unique-string ~1.4, numeric ~2–3× (reasoned).
