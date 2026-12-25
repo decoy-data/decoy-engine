@@ -285,6 +285,8 @@ The reader pulls `block_bytes` at a time through `read_piece`, filling each read
 
 The reader refuses on flag 3, on flag 4, and on flag 5 in a one-column file, before it yields any row of the read that set the flag. All five steps are C-level calls on the block (`bytes.find`, a compiled pattern, the codec); none walks records in Python.
 
+`io/csv_bytes.py` (`ByteVet`) owns the NUL and lone-CR rule of steps 3 and 4. The reader feeds it every read and supplies its own two refusals.
+
 ### 7.3 Cutting and verifying
 
 The buffer is cut at a line feed and the part before the cut is parsed as a whole. The library never reads past the cut, so it has no block boundary inside data.
