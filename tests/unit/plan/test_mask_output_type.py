@@ -30,8 +30,7 @@ OPTION = "option not measured"
 SOURCE = "no measured route publishes this source type"
 CONTRACT = "declared contract not measured"
 PAIRING = "declared contract with this strategy: one route publishes or none"
-CHILD = "child entry not measured"
-KEY = "key entry not measured"
+CHUNK = "the type of a chunk with no values is not fixed: not measured"
 
 
 def _entry(strategy: str, options: dict[str, Any] | None = None, **keys: Any) -> dict[str, Any]:
@@ -42,12 +41,12 @@ def _entry(strategy: str, options: dict[str, Any] | None = None, **keys: Any) ->
 
 
 def _faker(provider: str, **keys: Any) -> dict[str, Any]:
-    return _entry("faker", provider=provider, deterministic=True, **keys)
+    return _entry("faker", provider=provider, **keys)
 
 
 def _labels(*categories: Any) -> dict[str, Any]:
     options = {"categories": list(categories), "weights": [1] * len(categories)}
-    return _entry("categorical", options, deterministic=True)
+    return _entry("categorical", options)
 
 
 _FPE = {"charset": "digits", "preserve_separators": False}
@@ -103,16 +102,12 @@ VECTORS: list[tuple[dict[str, Any], pa.DataType, pa.DataType | str]] = [
     (_entry("date_shift"), _STAMP, _STAMP),
     (_entry("date_shift"), STRING, SOURCE),
     (_entry("date_shift", {"date_format": "%d/%m/%Y"}), DATE, OPTION),
-    (_entry("top_code", {"cap": 1, "floor": 0}), DOUBLE, STRING),
-    (_entry("top_code", {"cap": 1}), STRING, SOURCE),
-    (_entry("top_code", {"x": 1}), INT, OPTION),
-    (_entry("bucketize", {"width": 10}), pa.int32(), STRING),
-    (_entry("bucketize", {"width": 10, "format": "lower"}), _DEC, STRING),
-    (_entry("bucketize", {"width": 10, "format": "mid"}), pa.int32(), OPTION),
-    (_entry("bucketize", {"width": 10}), INT, SOURCE),
-    (_entry("fpe", _FPE), pa.uint64(), STRING),
-    (_entry("fpe", _FPE), pa.int8(), SOURCE),
-    (_entry("fpe", {"charset": "digits"}), INT, OPTION),
+    (_entry("top_code", {"cap": 1, "floor": 0}), DOUBLE, CHUNK),
+    (_entry("top_code", {"cap": 1}), INT, CHUNK),
+    (_entry("bucketize", {"width": 10}), pa.int32(), CHUNK),
+    (_entry("bucketize", {"width": 10, "format": "lower"}), _DEC, CHUNK),
+    (_entry("fpe", _FPE), pa.uint64(), CHUNK),
+    (_entry("fpe", _FPE), INT, CHUNK),
     (_faker("uuid"), DOUBLE, STRING),
     (_faker("random_choice"), STRING, STRING),
     (_faker("random_choice"), INT, STRING),
@@ -134,13 +129,13 @@ VECTORS: list[tuple[dict[str, Any], pa.DataType, pa.DataType | str]] = [
     (_entry("passthrough", when="o > 1", **_INTEGER), STRING, "gated"),
     (_entry("hash", **_INTEGER), STRING, STRING),
     (_entry("hash", **_DATED), STRING, STRING),
-    (_entry("top_code", {"cap": 1}, **_INTEGER), STRING, STRING),
+    (_entry("top_code", {"cap": 1}, **_INTEGER), STRING, CHUNK),
     (_entry("passthrough", **_INTEGER, **_ZERO_PAD), STRING, STRING),
     (_entry("hash", **_INTEGER), INT, CONTRACT),
     (_entry("hash", logical_type="decimal"), STRING, CONTRACT),
     (_entry("hash", **_INTEGER, **_ZERO_PAD), STRING, PAIRING),
-    (_entry("top_code", {"cap": 1}, **_DATED), STRING, PAIRING),
-    (_entry("bucketize", {"width": 10}, **_INTEGER), STRING, PAIRING),
+    (_entry("top_code", {"cap": 1}, **_DATED), STRING, CHUNK),
+    (_entry("bucketize", {"width": 10}, **_INTEGER), STRING, CHUNK),
 ]
 # fmt: on
 
@@ -185,7 +180,7 @@ def test_there_is_one_rule_or_one_named_reason_per_registered_strategy() -> None
 
 
 # fmt: off
-_UNVARIED: dict[str, Any] = {
+UNVARIED: dict[str, Any] = {
     "cardinality_mode": "unique", "scale": 2.0, "coherent_with": ["k"], "backend_type": "mimesis",
     "backend_version": "1", "pool_size": 10, "vault": True, "allow_collisions": True,
     "dtype": "int64", "sentinel_to_null": ["NA"], "error_policy": "null", "when": "o > 1",
@@ -201,7 +196,7 @@ def test_an_unvaried_key_or_option_declares_nothing() -> None:
     for entry, source in answered:
         options = {**entry.get("provider_config", {}), "zz_unknown": 1}
         changes = {
-            **{k: {k: v} for k, v in _UNVARIED.items()},
+            **{k: {k: v} for k, v in UNVARIED.items()},
             "option": {"provider_config": options},
         }
         for key, change in changes.items():
@@ -377,6 +372,32 @@ def _self_reference_alone(c: dict, s: dict) -> None:
     self_reference(c, s)
 
 
+def _pair(parent: dict[str, Any], child: dict[str, Any]) -> Any:
+    """The two key columns take a pair the census does not run."""
+
+    def change(c: dict, s: dict) -> None:
+        c["tables"][0]["columns"][0] = {"name": "id", **parent}
+        c["tables"][1]["columns"][1] = {"name": "parent_id", **child}
+
+    return change
+
+
+def _no_key_entry(index: int, column: int) -> Any:
+    def remove(c: dict, s: dict) -> None:
+        del c["tables"][index]["columns"][column]
+
+    return remove
+
+
+def _no_schema(table: str) -> Any:
+    def remove(c: dict, s: dict) -> None:
+        del s[table]
+
+    return remove
+
+
+_PLAIN = _entry("passthrough")
+
 # fmt: off
 _OUTSIDE = {
     "composite-key": _composite_key, "chain": _chain, "second-child": second_child,
@@ -387,6 +408,10 @@ _OUTSIDE = {
     "joint-mask-parent-key": joint_on_key(0, 0), "joint-mask-child-key": joint_on_key(1, 1),
     "transform-parent": _transform_on(0), "transform-child": _transform_on(1),
     "second-mask-table": _second_mask_table, "generate-table": generate_table,
+    "passthrough>truncate": _pair(_PLAIN, _CHILDREN["truncate"]),
+    "passthrough>redact[str]": _pair(_PLAIN, _CHILDREN["redact[str]"]),
+    "passthrough>redact[bool]": _pair(_PLAIN, _entry("redact", {"redact_with": True})),
+    "hash>redact[float]": _pair(_CHILDREN["hash"], _entry("redact", {"redact_with": 1.5})),
 }
 # fmt: on
 
@@ -398,6 +423,31 @@ def test_only_the_two_measured_job_shapes_are_answered(change: Any) -> None:
     answers = mask_output_types(config, schemas)
     assert answers
     assert [k for k, a in answers.items() if not isinstance(a, Undeclared)] == []
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (_no_schema("parent"), "no source schema for a table of the job"),
+        (_no_schema("child"), "no source schema for a table of the job"),
+        (_no_key_entry(0, 0), "a key column of the link is not configured: not measured"),
+        (_no_key_entry(1, 1), "a key column of the link is not configured: not measured"),
+    ],
+    ids=["no-parent-schema", "no-child-schema", "no-parent-key", "no-child-key"],
+)
+def test_a_missing_schema_or_key_entry_is_undeclared(change: Any, reason: str) -> None:
+    config, schemas = _link_job(_PLAIN, _PLAIN, INT)
+    change(config, schemas)
+    answers = mask_output_types(config, schemas)
+    assert answers
+    assert set(answers.values()) == {Undeclared(reason)}
+
+
+def test_a_one_table_job_without_its_schema_is_undeclared() -> None:
+    config = {"tables": [{"name": "t", "columns": [col("c")]}]}
+    assert mask_output_types(config, {}) == {
+        ("t", "c"): Undeclared("no source schema for a table of the job")
+    }
 
 
 def test_the_answer_needs_no_data() -> None:
@@ -471,9 +521,9 @@ def test_nothing_outside_the_sub_package_names_the_declaration() -> None:
         if module.startswith(f"{_PACKAGE}."):
             continue
         for line, name in _named(ast.parse(path.read_text(encoding="utf-8")), module):
-            # A relative string (`importlib.import_module("._output_type", ...)`) counts in plan/.
-            relative_name = module.startswith("decoy_engine.plan.") and name.startswith(
-                ("._output_type", ".._output_type")
+            # A relative or bare string counts in plan/: `import_module` and `__import__` take both.
+            relative_name = module.startswith("decoy_engine.plan.") and (
+                name.lstrip(".") == "_output_type" or name.lstrip(".").startswith("_output_type.")
             )
             dotted = "plan._output_type" in name or "plan/_output_type" in name
             if dotted or relative_name:

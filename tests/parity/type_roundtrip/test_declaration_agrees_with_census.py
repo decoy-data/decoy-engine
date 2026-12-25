@@ -22,6 +22,7 @@ from tests.parity.type_roundtrip import _census as census
 from tests.parity.type_roundtrip._cells import _source_types
 from tests.parity.type_roundtrip.test_output_type_census import BASELINE, UNIFORM, WITH_COMPANION
 from tests.unit.plan.test_mask_output_type import (
+    UNVARIED,
     add_table,
     gated_parent,
     generate_table,
@@ -48,29 +49,23 @@ UNMEASURED_TYPES = (
     pa.timestamp("s"), pa.large_binary(), pa.list_(pa.string()),
     pa.dictionary(pa.int8(), pa.string()), pa.float16(),
 )  # fmt: skip
-UNVARIED: dict[str, Any] = {
-    "cardinality_mode": "unique", "scale": 2.0, "coherent_with": ["k"], "backend_type": "mimesis",
-    "backend_version": "1", "pool_size": 10, "vault": True, "allow_collisions": True,
-    "dtype": "int64", "sentinel_to_null": ["NA"], "error_policy": "null", "when": "o > 1",
-    "logical_type": "decimal",
-}  # fmt: skip
 
 # Counted on the token set taken without the native companion.
 # (rows, rows answered, with values: agree, refused, disagree)
 # fmt: off
 WITH_VALUES = {
     "without companion": {
-        "matrix": (1218, 498, 976, 20, 0), "variant": (252, 220, 420, 20, 0),
+        "matrix": (1218, 466, 912, 20, 0), "variant": (252, 210, 400, 20, 0),
         "gated": (420, 42, 84, 0, 0), "provider": (144, 8, 16, 0, 0),
-        "declared": (16, 8, 16, 0, 0), "linked": (108, 96, 172, 20, 0),
+        "declared": (16, 6, 12, 0, 0), "linked": (108, 96, 172, 20, 0),
         "joint_mask": (12, 0, 0, 0, 0), "transform": (126, 0, 0, 0, 0),
     },
 }
 # The all-null and zero-row cells of answered rows: (conform, drift, refused).
 DEGENERATE = {
     "without companion": {
-        "matrix": (684, 292, 20), "variant": (316, 104, 20), "gated": (84, 0, 0),
-        "provider": (16, 0, 0), "declared": (6, 10, 0), "linked": (12, 160, 20),
+        "matrix": (684, 228, 20), "variant": (316, 84, 20), "gated": (84, 0, 0),
+        "provider": (16, 0, 0), "declared": (6, 6, 0), "linked": (12, 160, 20),
         "joint_mask": (0, 0, 0), "transform": (0, 0, 0),
     },
 }
@@ -176,7 +171,7 @@ def test_no_cell_with_values_differs_from_its_declared_type() -> None:
         }
         assert counted == WITH_VALUES[token_set]
         total = sum(tally.values(), collections.Counter())
-        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1098, 412, 2296)
+        assert (total["jobs"], total["answered jobs"], total["rows"]) == (1098, 390, 2296)
 
 
 def test_the_drift_cells_are_the_counted_ones() -> None:
@@ -235,7 +230,7 @@ def test_no_answer_outside_the_census() -> None:
                 answered += 1
                 if str(source) not in own and not (name in SINGLE and (entry, str(source)) in ran):
                     outside.append((name, label, str(source)))
-    assert (asked, answered, outside) == (3630, 411, [])
+    assert (asked, answered, outside) == (3630, 391, [])
 
     changes = {key: {key: value} for key, value in UNVARIED.items()}
     changes["unknown option"] = {}
@@ -262,7 +257,7 @@ def test_no_answer_outside_the_census() -> None:
                 gated_copy = changed == "when" and column["strategy"] == "passthrough"
                 if isinstance(answers[key], pa.DataType) and not (gated_copy and name != "linked"):
                     typed.append((name, label, source, key, changed))
-    assert (asked, typed) == (5706, [])
+    assert (asked, typed) == (5412, [])
 
 
 def _additions(config: dict[str, Any], schemas: dict[str, pa.Schema]) -> Iterator[tuple[Any, ...]]:

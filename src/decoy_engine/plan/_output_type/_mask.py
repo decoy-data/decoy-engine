@@ -6,9 +6,8 @@ and source type measured on at least two routes that agree for a column with val
 else is undeclared, with the reason: undeclared is no claim, not a guess. A type says nothing
 about whether the job is admitted.
 
-Facts that have an owner are read from it: the declared contract and its cast type, the
-`deterministic` flag, the computed Faker draws, the date-shift window keys and the columns an entry
-writes.
+Facts that have an owner are read from it: the declared contract and its cast type, the computed
+Faker draws, the date-shift window keys, the free-text option rules and the columns an entry writes.
 
 Pattern: declared return type (Apache DataFusion ScalarUDFImpl::return_type, Apache-2.0; Dask
 DataFrame meta, BSD-3-Clause). See:
@@ -29,7 +28,6 @@ from decoy_engine.contracts.declared_casting import (
     DeclaredCastContractError,
     build_contract,
 )
-from decoy_engine.contracts.value_keyed import resolve_deterministic
 from decoy_engine.declared_casting import arrow_type
 from decoy_engine.plan.column_access import column_access
 from decoy_engine.providers_v2 import get_default_registry
@@ -39,6 +37,11 @@ from decoy_engine.providers_v2._faker_draw_contracts import (
     faker_draw_contract,
 )
 from decoy_engine.transforms.date_shift import WINDOW_BOUND_KEYS
+from decoy_engine.transforms.text_options import (
+    TEXT_MASK_OPTION_KEYS,
+    TEXT_REDACT_OPTION_KEYS,
+    text_redact_option_finding,
+)
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,6 @@ def _only(options: Mapping[str, Any], free: tuple[str, ...], fixed: Mapping[str,
 # Exact measured source types, not type families: a family test here would be a shape decision.
 _SHIFTED = (pa.date32(), pa.date64(), pa.timestamp("ms", tz="UTC"))
 _UNHASHED = (pa.float32(), pa.float64(), pa.timestamp("ns"))
-_BUCKETED = (pa.float32(), pa.float64(), pa.decimal128(12, 2), pa.int8(), pa.int32())
 
 
 def _passthrough(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
@@ -133,19 +135,21 @@ def _redact(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answe
 def _text_redact(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
     if not o:
         return _STRING
+    # The owner's first two keys at their accepted types, with the label switch on.
     if (
-        set(o) == {"token", "label_token"}
-        and isinstance(o["token"], str)
-        and o["label_token"] is True
+        set(o) == set(TEXT_REDACT_OPTION_KEYS[:2])
+        and text_redact_option_finding(o) is None
+        and False not in o.values()
     ):
         return _STRING
     return Undeclared("option not measured")
 
 
 def _text_mask(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if not _only(o, ("token",), {"unmatched_span_policy": "replace_with_token"}):
+    token = TEXT_MASK_OPTION_KEYS[:1]
+    if not _only(o, token, {"unmatched_span_policy": "replace_with_token"}):
         return Undeclared("option not measured")
-    if not isinstance(o.get("token"), str):
+    if not any(isinstance(o.get(k), str) for k in token):
         return Undeclared("option not measured")
     return _STRING if _is_text(t) else Undeclared("one route publishes")
 
@@ -155,7 +159,7 @@ def _group_key(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> An
 
 
 def _faker(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if o or resolve_deterministic(e) is not True:
+    if o:
         return Undeclared("option not measured")
     draw = faker_draw_contract(str(e.get("provider")))
     if draw is None:
@@ -168,7 +172,7 @@ def _faker(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer
 
 
 def _categorical(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if set(o) != {"categories", "weights"} or resolve_deterministic(e) is not True:
+    if set(o) != {"categories", "weights"}:
         return Undeclared("option not measured")
     kinds = {_literal(c) for c in o["categories"]}
     if len(kinds) != 1 or kinds & {None, pa.bool_()}:
@@ -180,28 +184,6 @@ def _date_shift(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> A
     if not _only(o, WINDOW_BOUND_KEYS, {"date_format": "%Y-%m-%d"}):
         return Undeclared("option not measured")
     return t if t in _SHIFTED else Undeclared("no measured route publishes this source type")
-
-
-def _top_code(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if set(o) - {"cap", "over_label", "floor", "under_label"}:
-        return Undeclared("option not measured")
-    numeric = _T.is_integer(t) or _T.is_floating(t)
-    return _STRING if numeric else Undeclared("no measured route publishes this source type")
-
-
-def _bucketize(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if set(o) - {"width", "format"} or o.get("format", "range") not in ("range", "lower"):
-        return Undeclared("option not measured")
-    if t in _BUCKETED:
-        return _STRING
-    return Undeclared("no measured route publishes this source type")
-
-
-def _fpe(o: Mapping[str, Any], e: Mapping[str, Any], t: pa.DataType) -> Answer:
-    if o != {"charset": "digits", "preserve_separators": False}:
-        return Undeclared("option not measured")
-    wide = _T.is_integer(t) and t.bit_width >= 32
-    return _STRING if wide else Undeclared("no measured route publishes this source type")
 
 
 _Rule = Callable[[Mapping[str, Any], Mapping[str, Any], pa.DataType], Answer]
@@ -216,11 +198,13 @@ _RULES: dict[str, _Rule] = {
     "faker": _faker,
     "categorical": _categorical,
     "date_shift": _date_shift,
-    "top_code": _top_code,
-    "bucketize": _bucketize,
-    "fpe": _fpe,
 }
+# The directly called chunked entry types a chunk with no values from that chunk for these.
+_UNFIXED_CHUNK = "the type of a chunk with no values is not fixed: not measured"
 _UNDECLARED_STRATEGIES: dict[str, str] = {
+    "top_code": _UNFIXED_CHUNK,
+    "bucketize": _UNFIXED_CHUNK,
+    "fpe": _UNFIXED_CHUNK,
     "bucket_perturb": "a route publishes another type",
     "windowed_date": "no rule states its type",
     "code_set": "one route publishes",
@@ -242,8 +226,8 @@ def _gate(entry: Mapping[str, Any]) -> bool:
     return isinstance(when, str) and bool(when.strip())
 
 
-def _contract(entry: Mapping[str, Any]) -> tuple[pa.DataType, bool] | Undeclared | None:
-    """(cast type, has an output format) for a measured contract shape; None for no contract."""
+def _contract(entry: Mapping[str, Any]) -> bool | Undeclared | None:
+    """Whether a measured contract shape has an output format; None for no contract."""
     fields = {k: entry[k] for k in CONTRACT_FIELDS if entry.get(k) is not None}
     if not fields.keys() - {"error_policy", "sentinel_to_null"}:
         return None
@@ -253,10 +237,10 @@ def _contract(entry: Mapping[str, Any]) -> tuple[pa.DataType, bool] | Undeclared
         return Undeclared("declared contract not measured")
     parse, out = model.parse_format, model.output_format
     if type(parse) is DateIso and out is None:
-        return arrow_type(model), False
+        return False
     if type(parse) is IntegerAscii and arrow_type(model) == pa.int64():
         if out is None or type(out) is IntegerZeroPad:
-            return pa.int64(), out is not None
+            return out is not None
     return Undeclared("declared contract not measured")
 
 
@@ -286,12 +270,8 @@ def _plain(entry: Mapping[str, Any], source: pa.DataType) -> Answer:
 
 
 def _declared(
-    strategy: str,
-    options: Mapping[str, Any],
-    contract: tuple[pa.DataType, bool],
-    source: pa.DataType,
+    strategy: str, options: Mapping[str, Any], formatted: bool, source: pa.DataType
 ) -> Answer:
-    cast, formatted = contract
     if not _T.is_string(source):
         return Undeclared("declared contract not measured")
     if strategy == "passthrough" and not options:
@@ -300,8 +280,6 @@ def _declared(
         return Undeclared("the directly called chunked entry publishes the uncast type")
     if strategy == "hash" and not options and not formatted:
         return _STRING
-    if strategy == "top_code" and not formatted and _T.is_integer(cast):
-        return _top_code(options, {}, cast)
     return Undeclared("declared contract with this strategy: one route publishes or none")
 
 
@@ -374,8 +352,9 @@ def mask_output_types(
     """`(table, column)` to its declared type, for every configured column of a mask table.
 
     `config` is the validated pipeline config; `source_schemas` holds each table's physical
-    schema. A strategy with no rule raises `KeyError` whatever else the job holds; so does a
-    column missing from its schema."""
+    schema. A table missing from `source_schemas` leaves every column undeclared, and so does a
+    link whose key column is not configured. A strategy with no rule raises `KeyError` whatever
+    else the job holds; so does a column missing from its table's schema."""
     tables = {t["name"]: t for t in config["tables"]}
     entries = {(n, c["name"]): c for n, t in tables.items() for c in t.get("columns") or []}
     for entry in entries.values():
@@ -385,6 +364,8 @@ def mask_output_types(
     link = _link(config, tables) if fence is None else fence
     if isinstance(link, str):
         return {key: Undeclared(link) for key in entries}
+    if any(table not in source_schemas for table, _ in entries):
+        return {key: Undeclared("no source schema for a table of the job") for key in entries}
 
     def source(key: _Key) -> pa.DataType:
         return source_schemas[key[0]].field(key[1]).type
@@ -400,7 +381,7 @@ def _linked(
 ) -> Answer:
     """One column of the measured two-table job: the key answers, the child takes its answer."""
     if parent not in entries or child not in entries:
-        return Undeclared("relationship shape not measured")
+        return Undeclared("a key column of the link is not configured: not measured")
     if any(not _bare(e) for k, e in entries.items() if k not in (parent, child)):
         return Undeclared("a non-key column of a linked table is masked: not measured")
     if key not in (parent, child):
@@ -410,8 +391,6 @@ def _linked(
         return Undeclared("key type not measured")
     if _gate(up) or _contract(up) is not None or up.get("provider_config"):
         return Undeclared("key entry not measured")
-    if up["strategy"] not in ("hash", "passthrough"):
-        return Undeclared("key strategy published by no measured route")
     if _gate(own) or _contract(own) is not None or own["strategy"] not in _CHILD:
         return Undeclared("child entry not measured")
     if not isinstance(_plain(own, source(child)), pa.DataType):
