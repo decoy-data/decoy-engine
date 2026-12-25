@@ -12,8 +12,8 @@ The rule is `ci/hygiene.toml`; this module holds no pattern of its own. Three cl
 - B: a review-history marker (agent names, verdicts, gate rounds, agent roles) in a text line.
 - C: an owner marker (dated owner tags, text addressed to the owner, the owner's name or paths).
 
-`tree` walks `git ls-files`; any hit fails. `archive` checks the member paths of a wheel, sdist or
-tar bundle and reads the markers from the text of every member: each one is a file this repo ships.
+`tree` walks `git ls-files`; any hit fails. `archive` checks the member paths of a wheel or sdist and
+reads the markers from the text of every member: each one is a file this repo ships.
 
 Exit codes: 0 clean; 1 a rule failed; 2 a precondition failed (no rule file, not a repository).
 A finding holds a path, a class, a marker id and a line number, never the line itself, so a CI
@@ -36,7 +36,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 RULES = "ci/hygiene.toml"
 OLD_FORM_HINT = (
@@ -296,7 +296,7 @@ def _tar_bytes(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes | None:
 
 
 def walk_archive(path: Path) -> Iterator[tuple[str, Callable[[], bytes | None]]]:
-    """`(name, read)` for each member of a wheel, an sdist or a tar bundle that is not a folder.
+    """`(name, read)` for each member of a wheel or an sdist. A folder's name ends in `/`.
 
     Links count and are not followed. `read` works only while the walk is on that member. A source
     distribution puts every member under one `<name>-<version>/` folder; that folder is dropped so
@@ -305,19 +305,18 @@ def walk_archive(path: Path) -> Iterator[tuple[str, Callable[[], bytes | None]]]
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
-                if not info.is_dir():
-                    yield info.filename, partial(z.read, info)
+                yield info.filename, partial(z.read, info)
         return
     with tarfile.open(path) as t:
         for member in t.getmembers():
-            if not member.isdir():
-                name = member.name.split("/", 1)[1] if "/" in member.name else member.name
-                yield name, partial(_tar_bytes, t, member)
+            parts = PurePosixPath(member.name).parts  # drops any `./`
+            name = "/".join(parts[1:] if len(parts) > 1 else parts)
+            yield name + "/" * member.isdir(), partial(_tar_bytes, t, member)
 
 
 def archive_names(path: Path) -> list[str]:
-    """The member paths of an archive."""
-    return [name for name, _ in walk_archive(path)]
+    """The paths of an archive's members that are not folders."""
+    return [name for name, _ in walk_archive(path) if not name.endswith("/")]
 
 
 def _member_text(read: Callable[[], bytes | None], _name: str) -> str | None:

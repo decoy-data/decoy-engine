@@ -132,6 +132,23 @@ def test_archive_members_that_are_not_text_or_are_exempt_are_skipped(make_sdist)
     assert [f.path for f in hc.archive_findings(sdist, RULES)] == ["docs/x.csv"]
 
 
+def test_a_denied_folder_or_a_dot_slash_name_is_found_in_an_archive(tmp_path: Path) -> None:
+    sdist = tmp_path / "pkg-1.0.tar.gz"
+    with tarfile.open(sdist, "w:gz") as tar:
+        folder = tarfile.TarInfo("pkg-1.0/.claude")
+        folder.type = tarfile.DIRTYPE
+        tar.addfile(folder)
+        tar.addfile(tarfile.TarInfo("./pkg-1.0/docs/handoffs/x.md"))
+    assert {f.path for f in hc.archive_findings(sdist, RULES)} == {
+        ".claude/",
+        "docs/handoffs/x.md",
+    }
+    wheel = tmp_path / "a.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        z.writestr("pkg/.codex/", "")
+    assert [f.path for f in hc.archive_findings(wheel, RULES)] == ["pkg/.codex/"]
+
+
 def test_a_new_owner_tag_prints_the_form_to_write(tmp_path: Path, capsys) -> None:
     root = _repo(tmp_path, {"docs/a.md": "kept (owner 2026-12-10)\n"})
     assert hc.main(["--root", str(root), "file", str(root / "docs/a.md")]) == 1
