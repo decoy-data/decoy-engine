@@ -8,7 +8,7 @@
 # the exact software stack it was tested against. This job establishes the
 # certified LOCK FINGERPRINT per (platform, exact-CPython-patch) row: it
 # computes the fingerprint mechanically over the complete resolved lock, proves
-# the environment matches the lock (Codex round-6 lock==installed guard), runs
+# the environment matches the lock (the lock==installed guard), runs
 # the crown-jewel adjacency property that the whole redesign protects, probes
 # the frozen epsilon ceiling, and asserts the direct-carrier path is genuinely
 # pandas/pyarrow-free. The fingerprint CI observes IS the value pinned into the
@@ -68,7 +68,7 @@ jobs:
           extras: "dev lint vault cloud"
           python: ${{ matrix.python-version }}
 
-      - name: Guard -- lock == installed (Codex round-6)
+      - name: Guard -- lock == installed
         # The fingerprint is only reproducible once the installed set is proven
         # to be exactly the marker-selected uv.lock pins. This fails closed on
         # any stray install or version drift.

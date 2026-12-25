@@ -8,7 +8,7 @@
 # for tracking the shape of a regression over time, but it is not a merge
 # gate.
 #
-# No-op until Cam sets the CODSPEED_ENABLED repo variable to 'true' (Settings
+# No-op until a repository admin sets the CODSPEED_ENABLED repo variable to 'true' (Settings
 # -> Secrets and variables -> Actions -> Variables). The job-level `if` below
 # skips the whole job -- no checkout, no install, no runner minutes spent --
 # when the variable is unset, so this file changes nothing for contributors.
@@ -32,7 +32,7 @@ jobs:
   benchmarks:
     # Gated on the CODSPEED_ENABLED repo variable, which is reliably available
     # in a job-level `if` (unlike the `secrets` context). Unset -> whole job
-    # skipped, zero runner minutes. Cam sets both the variable (to enable) and
+    # skipped, zero runner minutes. An admin sets both the variable (to enable) and
     # the CODSPEED_TOKEN secret (read by the action step below).
     if: ${{ vars.CODSPEED_ENABLED == 'true' }}
     runs-on: ubuntu-latest
