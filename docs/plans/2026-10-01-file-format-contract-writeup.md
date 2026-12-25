@@ -672,7 +672,7 @@ Sizes include implementation, contract tests, documentation, and the repository 
 
 Slices 1 through 4 should land before advanced fixed-width representations. They close the current scan, profile, and execution divergence for common CSV files.
 
-## Decisions required from Cam
+## Decisions required from the maintainer
 
 ### 1. CSV block name
 
@@ -822,7 +822,7 @@ Options:
 - Ship after input and streaming are stable.
 - Omit from the current program.
 
-Recommendation: ship it later. Cam must first choose overflow, null, sign, decimal, date, encoding, and terminator policies.
+Recommendation: ship it later. The maintainer must first choose overflow, null, sign, decimal, date, encoding, and terminator policies.
 
 ### 16. Full-file preflight
 

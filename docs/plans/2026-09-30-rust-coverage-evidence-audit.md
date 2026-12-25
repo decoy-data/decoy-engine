@@ -1,6 +1,6 @@
 # Rust coverage evidence audit
 
-Status: plan (revision 3: folds the Codex plan-gate NO-GO of revision 1 and GO-with-revisions of revision 2)
+Status: plan (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2)
 
 Date: 2026-09-30. Owner: consolidation loop, phase 3. Roadmap: decoy-platform `docs/ROADMAP.md`, "Order of work" step 1.
 
@@ -19,7 +19,7 @@ This is not §AUDIT (the pre-release security and code audit under `~/dev-rules/
 
 ## Environment preflight
 
-Before any run, check and record: Postgres reachable (a local `postgres:15` container is available), Docker, the cgroup job supervisor socket, and cgroup delegation. Cells whose entry point needs a missing prerequisite (the adaptive-scheduler worker needs the supervisor and cgroups) are assigned to an integration host. That is a stop-and-ask to Cam if it needs new spend; it is never recorded as "untested".
+Before any run, check and record: Postgres reachable (a local `postgres:15` container is available), Docker, the cgroup job supervisor socket, and cgroup delegation. Cells whose entry point needs a missing prerequisite (the adaptive-scheduler worker needs the supervisor and cgroups) are assigned to an integration host. That is a stop-and-ask to the maintainer if it needs new spend; it is never recorded as "untested".
 
 ## Dimensions
 
@@ -77,7 +77,7 @@ Large tiers are split into two separate claims:
 
 ## Independent cross-check
 
-Codex runs a separate, code-reading audit of the same dimensions in parallel, without seeing the probe results. Every disagreement is resolved by running the disputed cell.
+Second reviewer runs a separate, code-reading audit of the same dimensions in parallel, without seeing the probe results. Every disagreement is resolved by running the disputed cell.
 
 ## Deliverables
 
@@ -85,7 +85,7 @@ Codex runs a separate, code-reading audit of the same dimensions in parallel, wi
 2. The raw run log (JSON lines) committed beside it.
 3. The probe harness under `scripts/audit/`, so the map can be regenerated after each engine slice.
 4. A ranked gap list: each gap with the shapes and sizes it unlocks, the evidence, whether a shadow or historical (engine #166) implementation exists, and rough size (port, wire-up, or new build).
-5. A plain-language summary for Cam and a roadmap update.
+5. A plain-language summary for the maintainer and a roadmap update.
 
 ## Acceptance criteria
 
@@ -95,8 +95,8 @@ Codex runs a separate, code-reading audit of the same dimensions in parallel, wi
 - Every branch in the witness ledger has an executed witness or a cited code inference.
 - Large-tier cells separate route-equivalent from capacity-proven, and 100M cells say "capacity unproven".
 - The cloud question is answered by test (a), and test (b) shows whether a clean descriptor works.
-- The Codex cross-check is done and every disagreement is resolved by a run.
-- dennis reviews the record for unsupported claims before it feeds the phase-4 plan.
+- The second reviewer cross-check is done and every disagreement is resolved by a run.
+- Reviewer reviews the record for unsupported claims before it feeds the phase-4 plan.
 
 ## Failure modes to guard against
 
