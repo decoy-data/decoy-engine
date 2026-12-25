@@ -320,8 +320,8 @@ base removal, the public renames, and the `when:`, compressed-CSV and pass-throu
 `jitter_days: N` as the window `[-N, N]` on every route. Before, no route read the key and a config with it shifted by
 up to a year. Output changes for every config that sets `jitter_days` (the shipped disguises when a client applies
 them, the recommendations default, platform fixtures). `jitter_days` together with `min_days` or `max_days` is refused
-at plan compile, as is a `jitter_days` that is not an integer, is negative or exceeds 106,751, and any `min_days` or
-`max_days` that `int()` coerces to a value outside [-106751, 106751]. Configs that set `min_days` and `max_days` keep
+at plan compile, as is a `jitter_days` that is not an integer, is negative or is past the day-bound limit, and any `min_days` or
+`max_days` past that limit (see the 2026-12-25 day-bounds paragraph). Configs that set `min_days` and `max_days` keep
 today's `int()` coercion and window. One new plan reason, `date_shift_window_invalid`. Re-pin checklist: the platform
 fixtures that use `jitter_days` (`fixtures/build_hr.py`, `build_logistics.py`, `build_retail.py`, `build_energy.py`,
 `build_mortgage_credit.py`, `build_insurance.py`) and any stored date_shift output made from a `jitter_days` config.
@@ -1051,7 +1051,7 @@ is part of the source, not of the namespace. Output dates change for the same se
 and no flag: regenerate stored `windowed_date` output. The window, null-anchor, determinism and
 partitioning guarantees are unchanged. Global row numbers must now be below `2**62` (before:
 below `2**64`); a negative or larger row number raises `windowed_date_row_number_out_of_range`.
-A window with `min_days` or `max_days` more than 106751 days from zero is refused at parse with
+A window with `min_days` or `max_days` past the day-bound limit (see the 2026-12-25 day-bounds paragraph) is refused at parse with
 `plan/windowed_date_window_out_of_range`.
 The draw-site entry `mask.windowed_date` moves to family `source_keyed_hmac` and the catalogue
 pin, provider golden and `TestWindowedDateGolden` are re-baselined with it.
@@ -2272,14 +2272,15 @@ typed output helper for the CLI; both are additive. No frozen artifact shape cha
 
 **Pre-GA refusal added (day bounds, OPTION-VALUE-RULES, 2026-12-25).** `min_days`, `max_days` and `jitter_days` of
 `date_shift`, `min_days` and `max_days` of `text_mask`, and `min_days` and `max_days` of `windowed_date` are exact
-integers of at most 36,523 days from zero. A boolean, a float, a string, a null bound and an `int` subclass are
+integers of at most 36,500 days from zero. A boolean, a float, a string, a null bound and an `int` subclass are
 refused. A `date_shift` or `text_mask` window of (0, 0) is refused, `jitter_days` is at least 1, and a `windowed_date`
 column that is its own anchor refuses the window (0, 0). The codes are `plan/date_shift_window_invalid`,
 `plan/windowed_date_days_not_int`, `plan/windowed_date_window_out_of_range`,
 `plan/windowed_date_self_anchor_window_zero` and, at native admission, `route/date_shift_window_zero`. This paragraph
-replaces the sentences of the 2026-11-19 `DATE-SHIFT-JITTER` paragraph on bound conversion and on the limit of
-106,751, and the 2026-11-20 sentence on the `windowed_date` limit of 106751 days. Re-check: every config that writes
-a day bound as anything but a plain integer, or past 36,523, or a window of (0, 0).
+replaces the sentences of the 2026-11-19 `DATE-SHIFT-JITTER` paragraph on bound conversion and on the bound
+limit, and the 2026-11-20 sentence on the `windowed_date` bound limit. Re-check: every config that writes
+a day bound as anything but a plain integer, or past 36,500, or a window of (0, 0), and every `text_mask` pair written
+high first: the pair is read in order (change class C, section 4.7).
 
 **Pre-GA refusal added (joint_mask columns, OPTION-VALUE-RULES, 2026-12-25).** A `joint_mask` `columns` list holds
 non-empty column names, each once, includes the column that declares the strategy and names only declared columns of
