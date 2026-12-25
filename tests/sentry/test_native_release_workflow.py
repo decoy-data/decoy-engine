@@ -1,7 +1,7 @@
 """Sentry + dry-run for the native-companion RELEASE workflow.
 
 The signed-release pipeline in `.github/workflows/native-companion-release.yml`
-only runs on a release tag, so its shell logic lives in `scripts/release/native_release_checks.sh`, which
+only runs on a `native-v*` tag push or a manual dispatch, so its shell logic lives in `scripts/release/native_release_checks.sh`, which
 the workflow calls and this file runs locally against a THROWAWAY Ed25519 key
 generated in the test (never the real release key, nothing is published).
 
@@ -719,6 +719,11 @@ def _text_around_the_key(tmp: Path, good: Path) -> str:
     return "release key\n" + good.read_text(encoding="utf-8")
 
 
+def _trailing_nul(tmp: Path, good: Path) -> str:
+    # bash drops NUL bytes from a command substitution, so compare bytes, not strings
+    return good.read_text(encoding="utf-8") + "\x00"
+
+
 def _rsa_public_key(tmp: Path, good: Path) -> str:
     priv, pub = tmp / "rsa.key.pem", tmp / "rsa.pub.pem"
     subprocess.run([OPENSSL, "genpkey", "-algorithm", "rsa", "-out", str(priv)], check=True)  # noqa: S603
@@ -733,6 +738,7 @@ _BAD_PUBKEYS = [
     (_public_then_private, "holds a private key"),
     (_second_public_key, "exactly one public key"),
     (_text_around_the_key, "exactly one public key"),
+    (_trailing_nul, "exactly one public key"),
     (_rsa_public_key, "not an Ed25519 key"),
 ]
 

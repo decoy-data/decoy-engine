@@ -31,8 +31,9 @@ die() { echo "native-release: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing tool: $1"; }
 
 # The committed pin must be one Ed25519 public key and nothing else. openssl reads
-# the first block it can use and skips the rest, so the file is also compared with
-# openssl's own rewrite of what it read. Messages never quote the file.
+# the first block it can use and skips the rest, so the file's bytes are also compared
+# with openssl's own rewrite of what it read (LF or CRLF). The bytes go to cmp: a
+# shell variable would drop NULs. Messages never quote the file.
 require_release_pubkey() {  # $1 public key PEM path
   [ -f "$1" ] || die "public key file not found"
   if grep -q "$PLACEHOLDER" "$1"; then
@@ -43,7 +44,9 @@ require_release_pubkey() {  # $1 public key PEM path
   fi
   local canonical kind
   canonical=$(openssl pkey -pubin -in "$1" -pubout 2>/dev/null) || die "public key file does not parse as a public key"
-  [ "$canonical" = "$(tr -d '\r' <"$1")" ] || die "public key file must hold exactly one public key and nothing else"
+  printf '%s\n' "$canonical" | cmp -s - "$1" \
+    || printf '%s\n' "$canonical" | awk '{ printf "%s\r\n", $0 }' | cmp -s - "$1" \
+    || die "public key file must hold exactly one public key and nothing else"
   kind=$(openssl pkey -pubin -in "$1" -noout -text_pub 2>/dev/null) || die "public key file does not parse as a public key"
   [ "${kind%%$'\n'*}" = 'ED25519 Public-Key:' ] || die "public key is not an Ed25519 key"
 }

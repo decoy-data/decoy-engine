@@ -7,9 +7,9 @@ of the `native-release` GitHub Environment) signs every companion wheel and the
 
 It is a PIN, not a convenience: the release job verifies every `.sig` against THIS
 file (`scripts/release/native_release_checks.sh verify-signatures`), and first
-asserts the secret's public half equals it (`assert-key-matches`), so a release can
-never be signed with a key the installers will not trust. A key derived from the
-secret inside the job would prove nothing.
+asserts the secret's public half equals it (`assert-key-matches`), so the job never
+signs with any other key. A key derived from the secret inside the job would prove
+nothing. Installers accept the signatures only if the CLI ships this same key.
 
 ## Fingerprint
 
@@ -31,7 +31,9 @@ key change updates both in the same commit.
 
 ## GitHub setup
 
-The signing job needs all of these, set in the repository settings:
+Release policy requires all of these in the repository settings. The workflow cannot
+check them, and without the reviewer or the tag limits a run can still sign. Confirm
+them before pushing a release tag.
 
 - A `native-release` Environment with the secret `DECOY_RELEASE_KEY_PEM` and a
   required reviewer.
