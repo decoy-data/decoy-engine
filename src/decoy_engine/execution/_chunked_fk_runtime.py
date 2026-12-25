@@ -2,7 +2,7 @@
 chunk is checked against, and the lossy-passthrough guard.
 
 `fk_passthrough_columns_for_table` / `reject_lossy_chunked_fk_passthrough`
-close MEDIUM #4 (DE-10 rework follow-up, 2026-07-13): `run_mask_pipeline_
+close the gap left by the DE-10 rework (2026-07-13): `run_mask_pipeline_
 chunked` (`_chunked.py`) always threads an EMPTY `RelationshipGraph` into
 the pandas adapter (self-masking has no parent-map join), so `_fk_keys.
 to_pandas_fk_safe`'s ingestion protection -- keyed off that same runtime
@@ -126,7 +126,7 @@ def fk_remap_key_columns_for_table(config: dict[str, Any], table: str) -> set[st
 
 def fk_passthrough_columns_for_table(config: dict[str, Any], table: str) -> set[str]:
     """Every FK-relevant column on `table` admitted onto the chunked route
-    under a `passthrough` strategy -- the MEDIUM #4 / BLOCKER #2 gap set (see
+    under a `passthrough` strategy -- the parent/child gap set (see
     module docstring).
 
     Covers BOTH sides of a relationship edge where `table` participates,
@@ -141,7 +141,7 @@ def fk_passthrough_columns_for_table(config: dict[str, Any], table: str) -> set[
     `passthrough` key beyond `2**53` is exactly as exposed as a child one.
     Restricting this to child columns only (the prior cut) left every
     chunked-route parent key column silently rounding through this same
-    float64-on-null path; dennis reproduced `[1.0, None,
+    float64-on-null path, which reproduces as `[1.0, None,
     9007199254740992.0]` for a parent-side `passthrough` key.
     `check_chunked_compatibility` requires every admitted FK CHILD edge's
     column to declare a strategy explicitly, but a parent-only table has no
@@ -171,7 +171,7 @@ def reject_lossy_chunked_fk_passthrough(
     chunk: pa.Table, *, table: str, passthrough_fk_columns: set[str]
 ) -> None:
     """Fail closed on a null-bearing `passthrough` FK column carrying a key
-    beyond `2**53` (MEDIUM #4, see module docstring) instead of letting the
+    beyond `2**53` (see module docstring) instead of letting the
     chunked route's unprotected ingestion silently round it through
     float64-on-null.
 

@@ -34,18 +34,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 3
   },
-  "decoy-engine-native/src/batch/tests.rs::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "decoy-engine-native/src/threads.rs::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "decoy-engine-native/tests/allocation_bound.rs::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "docs/archive/review-notes/2026-07-12/contracts-tests-operations.md::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 5
@@ -438,149 +426,13 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 8
   },
-  "src/decoy_engine/config/_tables.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/data_discovery.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/detection/_ner_rate.py::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "src/decoy_engine/execution/_adapter.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 6
   },
-  "src/decoy_engine/execution/_chunked_fk_runtime.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_chunked_fk_vocab.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_chunked_group_key.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_chunked_oracle.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "src/decoy_engine/execution/_chunked_profile.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "src/decoy_engine/execution/_faker_degenerate_pin.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_fk_resolve.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_fk_resolve.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_governor.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_governor_monitor.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_isolated_commit.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/_isolated_common.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_isolated_run.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_isolated_worker.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_mem_estimate.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/_mem_estimate_dtypes.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_mem_estimate_schema.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_output_projection.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pandas_adapter.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_chunk_route.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_finalize.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_generate_mask.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_route_exec.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_route_exec.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_pipeline_routing.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_pipeline_routing_signals.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/_planner.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_probe.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_probe_scale.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_residency_warning.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_row_errors.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_runner.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
   },
   "src/decoy_engine/execution/_sequential.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
@@ -594,47 +446,11 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "src/decoy_engine/execution/_stitch.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_stitch.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_strategies/_code_set.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 7
-  },
-  "src/decoy_engine/execution/_strategies/_composite.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "src/decoy_engine/execution/_strategies/_date_shift.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
   },
-  "src/decoy_engine/execution/_strategies/_fpe.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/_strategies/_orphan.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_strategies/_top_code.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 9
-  },
   "src/decoy_engine/execution/_strategies/nested/_handler.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/_transforms.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
-  "src/decoy_engine/execution/_unified_slice.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
   },
@@ -642,115 +458,7 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
   },
-  "src/decoy_engine/execution/_when_gate.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/capacity.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 8
-  },
-  "src/decoy_engine/execution/capacity.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
   "src/decoy_engine/execution/native/_draw_sites_gen_pool.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/native/_faker_deterministic_admission.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/native/_index_ext.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/native/_pool_quality.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_batch_join.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_budget.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_capacity_eval.py::owner-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_external_sort.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_join.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/out_of_core/_mask.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/out_of_core/_mask_group_b.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/out_of_core/_mask_group_c.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
-  "src/decoy_engine/execution/out_of_core/_memory_estimate.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/out_of_core/_preflight.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_reorder_budget.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_reorder_budget.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_runner.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_spill_estimate.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 5
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join_cursors.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join_cursors.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join_plan.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_stream_join_plan.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/out_of_core/_vault_collect.py::owner-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
@@ -758,73 +466,9 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "src/decoy_engine/execution/physical/_live_inputs.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/physical/_shadow_batch_runner.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/physical/_shadow_fk.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/physical/_shadow_fk.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/execution/physical/_shadow_full_frame.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 6
-  },
-  "src/decoy_engine/execution/physical/_shadow_full_frame.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/physical/_shadow_generation.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/execution/physical/_shadow_generation.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/execution/physical/_snapshot.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/generation/_faker_pool.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 7
-  },
-  "src/decoy_engine/generation/pool/_sampler.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/generators/derivation.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/internal/faker_setup.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/internal/faker_setup.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/internal/fk_tokens.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
   "src/decoy_engine/internal/logging.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
-  },
-  "src/decoy_engine/keyprovider.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
   },
   "src/decoy_engine/plan/_checks.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
@@ -834,135 +478,11 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 7
   },
-  "src/decoy_engine/plan/_checks_dp.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/plan/_checks_dp_carrier.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 4
-  },
   "src/decoy_engine/plan/_checks_top_code.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 5
   },
   "src/decoy_engine/plan/_compile.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/plan/_serialize.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/plan/_types.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/profile/__init__.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/profile/_hash.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/profile/_pii.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/profile/_types.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/profiling/model_pack/trainer.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/providers_v2/__init__.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/providers_v2/_real_registry.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/providers_v2/_real_registry.py::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/providers_v2/identifiers/_iban.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/__init__.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/_distribution_gof.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/quality/_distribution_gof.py::verdict": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/carriers.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/dp.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/dp_budget.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/dp_fit_schema.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/dp_ledger.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quality/dp_policy.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quality/dp_provenance.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quality/dp_schedule.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/dp_schema.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quality/dp_session.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quality/fidelity.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/quality/snapshot.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quarantine.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/quarantine.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/reference_tables/_types.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
@@ -974,26 +494,6 @@
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 1
   },
-  "src/decoy_engine/subset/_api.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/subset/_preflight.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/transforms/_codeset_config_checks.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/transforms/_codeset_loader.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
-  "src/decoy_engine/transforms/_codeset_provenance.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 3
-  },
   "src/decoy_engine/transforms/_fpe_checksum.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
@@ -1001,106 +501,6 @@
   "src/decoy_engine/transforms/_fpe_checksum.py::gate-round": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
    "max": 2
-  },
-  "src/decoy_engine/transforms/code_set.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 8
-  },
-  "src/decoy_engine/transforms/corpus/_checks.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/transforms/fpe.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/transforms/fpe.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/transforms/joint_mask.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/unmask.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/unmask.py::gate-round": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_checks/__init__.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_checks/_determinism_sample.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/validation/post/_checks/_format_rules.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_checks/_leakage.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_checks/_leakage.py::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_checks/_pk_uniqueness.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_runner.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validation/post/_scan.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validators/__init__.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validators/_leak_check.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/validators/_registry.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/validators/_types.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/vault/_writer.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/verification/postmask/_model_findings.py::owner-addressed": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/verification/postmask/policy_validation.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/verification/postmask/residual_pii.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
-  },
-  "src/decoy_engine/verification/postmask/runner.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 2
-  },
-  "src/decoy_engine/verification/postmask/types.py::agent-name": {
-   "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",
-   "max": 1
   },
   "tests/connectors/test_sftp_stale_session.py::agent-name": {
    "reason": "existing hit when the hygiene check started; a sweep removes it and nothing adds",

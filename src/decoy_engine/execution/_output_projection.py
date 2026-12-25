@@ -18,7 +18,7 @@ profile the plan was built against), so enforcement lives at the adapter, not
 the compiler. It composes with -- and never calls into -- the optional,
 probabilistic `verification/postmask/residual_pii` advisory (two distinct layers).
 
-Policy fork (Cam, 2026-07-13): `unconfigured_column_policy` defaults to `warn`
+Policy fork (decided 2026-07-13): `unconfigured_column_policy` defaults to `warn`
 while `release.is_pre_ga()` so existing configs keep working through the
 migration window (undeclared columns log a structured warning and still pass
 through), and to `error` at GA so fail-closed binds automatically with no

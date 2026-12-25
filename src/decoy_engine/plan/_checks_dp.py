@@ -70,7 +70,7 @@ def _dp_declared(config: dict[str, Any]) -> bool:
     `parse_dp_ceiling` rejects `dp: null` with `dp_budget_declaration_
     malformed`, the same as `{}`, a list, or an incomplete mapping.
 
-    C-B3 (Codex round-3 blocker, fixed at the root): this used to carve
+    C-B3 (fixed at the root): this used to carve
     out a bare `None` value as "unset", because the documented production
     choke point (`PipelineConfig.model_validate(cfg).model_dump()`)
     materialized `global_settings["dp"] = None` for BOTH an unset field
@@ -413,7 +413,7 @@ def verify_dp_snapshots(
                     ),
                 )
 
-            # HIGH-2: the `columns` block's carrier/kind (which `load_spec`
+            # The `columns` block's carrier/kind (which `load_spec`
             # reads onto `StatisticalSpec.carrier`, and the sampler dispatches
             # on) must equal the `dp.column_schema` entry for the same column.
             # A `flag` release whose `columns` block is relabelled `text`
@@ -446,8 +446,8 @@ def verify_dp_snapshots(
             if kind == "numeric":
                 # Domain sanity + copy-paste shape + canonical bin_edges, all in
                 # the pandas-free carrier-checks helper (keeps this orchestrator
-                # under the ~600-LOC cap). The edge check closes the Codex
-                # whole-feature HIGH: the sampler draws from bin_edges, so edges
+                # under the ~600-LOC cap). The edge check matters because
+                # the sampler draws from bin_edges, so edges
                 # outside the declared domain would emit out-of-domain values.
                 check_numeric_release_shape(
                     col_snap,

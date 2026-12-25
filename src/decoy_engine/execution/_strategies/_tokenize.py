@@ -165,7 +165,7 @@ class TokenizeStrategyHandler:
                 ),
             )
         col = df[column]
-        # HIGH-1 (V0 canonicalization guard): tokenize is reversible and used as an
+        # V0 canonicalization guard: tokenize is reversible and used as an
         # FK key, so a null-widened int column tokenizing as "123.0" (wrong on
         # reversal), or an int parent vs. a float-widened child FK tokenizing apart
         # (broken join), is not acceptable. Restricting the source to string/object

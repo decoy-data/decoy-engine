@@ -5,9 +5,9 @@ Arrow kernel, byte-identical to the pandas oracle for the admitted shapes. Each
 kernel here is per-value deterministic and null-preserving, so masking one
 RecordBatch equals the same rows of a whole-column mask -- the single-kernel
 parity contract `_mask.py` documents. Split out of `_mask.py` by concern to
-hold the ~600 LOC orchestration cap (CLAUDE.md engineering best practices).
+hold the ~600 LOC orchestration cap (CONTRIBUTING.md).
 
-Established methodology (CLAUDE.md core rule): none of these invent a new
+Established methodology (CONTRIBUTING.md): none of these invent a new
 approach; each reuses the SAME primitive the full-frame handler cites, so the
 out-of-core output is byte-identical rather than merely similar.
 
@@ -29,7 +29,7 @@ has no row-error/quarantine channel for; date_shift additionally needs
 whole-column format detection). Admitting any of them would risk a
 route-dependent divergence, so they stay a fail-closed MISS.
 
-Known accepted gap (dennis review, 2026-07-09): the full-frame `fpe` handler
+Known accepted gap (2026-07-09): the full-frame `fpe` handler
 emits a `fpe_join_group_active` QualityWarning (`_strategies/_fpe.py`) once per
 column when `fpe_join_group` is configured -- informational only (cross-column
 domain-separation waiver notice), no data/PII impact. `fpe_array` here has no

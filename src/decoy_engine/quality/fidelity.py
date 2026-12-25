@@ -352,7 +352,7 @@ def _value_similarity(
 
     if src_kind == "numeric":
         result = _numeric_similarity(src_stats, out_stats)
-        # Codex FINAL gate MEDIUM finding: ks_complement is computed from
+        # ks_complement is computed from
         # ITS OWN inputs (bin_edges/bin_counts) independent of whether the
         # primary quantile-RMSE path found itself comparable. A DP
         # snapshot (quality/dp.py:406) always carries a histogram but

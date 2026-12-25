@@ -3,8 +3,8 @@
 profile_hash is the second input to compile_plan (the first is the
 config). Two Profile instances with identical data-shape fields produce
 the same hash regardless of their sidecar metadata (profiled_at,
-decoy_engine_version, profile_seed). This is the resolution of B1 in
-the Dennis spec review: the planner contract requires byte-identical
+decoy_engine_version, profile_seed). The reason is that
+the planner contract requires byte-identical
 plans for repeat compiles, and a timestamp in the hash would break that
 contract for the natural case of "run decoy plan twice in a row."
 

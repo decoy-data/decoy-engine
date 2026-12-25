@@ -403,7 +403,7 @@ def _classify(
             "Verify whether this column should be sensitive.",
         )
     if configured in _NO_OP_BY_DESIGN:
-        # Dennis M12 fix: passthrough is an explicit operator decision
+        # M12 fix: passthrough is an explicit operator decision
         # to leave the column unchanged. A detector hit is expected.
         return (
             "info",

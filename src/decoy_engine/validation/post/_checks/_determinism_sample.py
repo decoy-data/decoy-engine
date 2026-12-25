@@ -5,13 +5,13 @@ same masked value". This scan audits that single-run-observable invariant over a
 sample (up to `ctx.sample_size` rows): if any source value maps to two different
 output values, the column is non-deterministic and the job hard-fails.
 
-NOTE (design choice flagged for Dennis at end-of-sprint): the spec phrased this as
+NOTE (design choice, to confirm at end of sprint): the spec phrased this as
 "replay the determinism / cross-run reproducibility." Cross-RUN byte-identity is
 not observable from a single run's output (and re-deriving it would re-implement
 each strategy and couple the validator to S9). The within-run "same source -> same
 masked" invariant is the strongest single-run-auditable form and is what S9's
 deterministic path guarantees; cross-run reproducibility is already S9-tested and
-S13-gated. If Dennis wants a true re-derive replay, that is a follow-up.
+S13-gated. A true re-derive replay, if wanted, is a follow-up.
 
 A composite group (`coherent_with`) draws by its whole source tuple, so one member value
 can map to different outputs in rows whose other members differ. The unit audited is the

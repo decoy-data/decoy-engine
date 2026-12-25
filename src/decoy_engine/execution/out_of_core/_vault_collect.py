@@ -15,7 +15,7 @@ source, resolves to a string masked output, and is not an incoming FK child key 
 columns hold RAW values at the mask step and are remapped at the join, so a mask-step
 pairing would record the wrong masked value). Everything else stays on the full-frame
 route. `hash` and `categorical` carry the accepted native-vs-Python NFC envelope their
-masked output already has (Cam, Option A); the vault key is that run's own masked value,
+masked output already has (decided, Option A); the vault key is that run's own masked value,
 so recovery stays internally consistent.
 
 Transactional contract. The engine never calls `VaultWriter.write()`; the caller does,

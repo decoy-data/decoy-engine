@@ -1,7 +1,7 @@
 """`_RunHead`, the spilled-run read cursor for `_external_sort.py` (pure-move
 decomposition).
 
-Moved out of `_external_sort.py` (P4 HIGH-1 module-size decomposition) to keep
+Moved out of `_external_sort.py` (P4 module-size decomposition) to keep
 that module under the 600-LOC orchestration cap; no behavior change. See
 `_external_sort.py`'s module docstring for the full memory contract this class
 participates in (`finish()`'s bounded k-way merge holds at most one stored

@@ -1,5 +1,5 @@
 """`run_pipeline`'s execution-route DECISIONS, split out to hold the
-600-LOC orchestration cap (CLAUDE.md section "Engineering best practices").
+600-LOC orchestration cap (CONTRIBUTING.md).
 
 This module decides which route a job takes; it never executes one --
 `_pipeline_route_exec` owns dispatching to the underlying runner
@@ -441,7 +441,7 @@ def decide_execution_route(
             # budget, so a NON-fitting or UNPRICEABLE vault job is NOT admitted here: it falls
             # through to the full-frame-fit check (which also fails) and is rejected, exactly as a
             # too-big vault job is today. The vault cannot be bounded for an oversized job; a
-            # spillable-vault follow-on could lift this. (Codex final gate HIGH.)
+            # spillable-vault follow-on could lift this.
             return "out_of_core", reasons.route.BYTE_ESTIMATE_BOUNDED_OUT_OF_CORE
         # §13's ruling: admit full_frame ONLY when the conservative
         # estimate clears the budget with margin (`fits` already applied

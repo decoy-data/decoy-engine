@@ -307,7 +307,7 @@ def load_spec(
         )
     high_cardinality = bool(high_cardinality)
 
-    # HIGH-1 (gate remediation): `bool("false")` is True, so a truthy
+    # `bool("false")` is True, so a truthy
     # non-bool string/int would otherwise sail through the consent gates
     # below. Validate the type up front (same shape as high_cardinality
     # above) and gate on `is True` identity, never `bool(...)` coercion.
@@ -427,7 +427,7 @@ def load_spec(
             )
         )
 
-    # HIGH-2 (gate remediation): `high_cardinality: true` on the generate
+    # `high_cardinality: true` on the generate
     # side is a promise that the FIT step retained the full vocabulary
     # (quality/snapshot.py::_high_cardinality_categorical_stats stamps a
     # `high_cardinality: true` marker on the column stats for exactly this

@@ -476,8 +476,8 @@ def resolve_ooc_memory_limit(
     batch_rows = min(max(budget_bytes // _BATCH_BYTES_PER_ROW, _MIN_BATCH_ROWS), _MAX_BATCH_ROWS)
     # Strict floor division: per_instance * max_concurrent <= budget_bytes, so
     # the SUM of every live DuckDB instance's cap stays within the budget. NOT
-    # floored up at _MIN_BUDGET_BYTES -- that would over-subscribe the budget
-    # (Dennis-1); a tight budget takes a smaller cap and spills instead.
+    # floored up at _MIN_BUDGET_BYTES -- that would over-subscribe the budget;
+    # a tight budget takes a smaller cap and spills instead.
     # `memory_limit` is a decimal "NNMB" string DuckDB reads as base-10 (so
     # slightly below the MiB byte count, the safe side), NOT binary MiB. A
     # binary sub-1-MiB split is thus not automatically un-sizeable: floor to

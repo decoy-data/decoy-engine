@@ -88,7 +88,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
         # Get all available faker providers
         self.faker_providers = get_faker_providers(self.faker)
 
-        # QA walks/generators F8 (2026-06-01, LOW perf): cache per-locale
+        # QA walks/generators F8 (2026-06-01, perf): cache per-locale
         # Faker instances + provider dicts. Pre-fix every column with a
         # column-level locale rebuilt a Faker + rescanned providers on
         # every call. A 30-column table all using `locale: en_GB`
@@ -170,7 +170,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
         data_type = column_config.get("type", "faker")
         null_probability = column_config.get("null_probability", 0.0)
 
-        # QA walks/generators F10 (2026-06-01, NIT): perf_counter is
+        # QA walks/generators F10 (2026-06-01): perf_counter is
         # the monotonic clock; time() can move backwards on NTP resync
         # and produces negative durations. We are measuring an interval,
         # not a wall-clock timestamp.
@@ -191,7 +191,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
                 f"Applying null probability {null_probability} to column '{column_name}'"
             )
 
-            # QA walks/generators F3 (2026-06-01, HIGH correctness +
+            # QA walks/generators F3 (2026-06-01, correctness +
             # perf, Q-F3=b): vectorised null injection via
             # numpy.random.default_rng. Closes two pre-fix issues:
             #
@@ -210,7 +210,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
             #   generation loop. Post-fix is one RNG construct + one
             #   vectorised draw + one boolean mask write.
             #
-            # BREAKING (PO Q-F3=b, 2026-06-01): numpy.default_rng and
+            # BREAKING (Q-F3=b, 2026-06-01): numpy.default_rng and
             # Python random.Random produce different floats for the
             # same integer seed, so the null PATTERN (which specific
             # rows are nulled) differs from pre-fix. The null FRACTION
@@ -278,7 +278,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
         # them -- falling back to the default-locale provider would silently
         # leak en_US output.
         if locale:
-            # QA walks/generators F8 (2026-06-01, LOW perf): cache hit.
+            # QA walks/generators F8 (2026-06-01, perf): cache hit.
             # See ColumnGenerator.__init__ for cache lifetime.
             cached = self._locale_fakers.get(locale)
             if cached is None:
@@ -467,7 +467,7 @@ class ColumnGenerator(_DistributionMixin, _FormulaMixin):
                 f"{sorted(ref_df.columns.tolist())!r}"
             )
 
-        # QA walks/generators F1 (2026-06-01, CRITICAL determinism):
+        # QA walks/generators F1 (2026-06-01, determinism):
         # sort the pool. pd.Series.unique() returns values in
         # first-occurrence order; DB reads without ORDER BY return rows
         # in undefined order that varies by server restart + page cache

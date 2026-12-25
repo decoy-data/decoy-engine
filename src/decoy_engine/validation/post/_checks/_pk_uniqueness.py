@@ -1,7 +1,7 @@
 """pk_uniqueness scan (engine-v2 S10): every declared-PK column is all-distinct.
 
 Keys off `profile.declared_pk` (the authoritative PK source; PK flags are NOT in
-the Plan / ColumnSeed -- Dennis S10 slice-1-2 review ruling b). A PK with any
+the Plan / ColumnSeed -- S10 slice-1-2 ruling b). A PK with any
 repeated non-null masked value is a hard job failure (no PK reuse). Nulls are
 excluded (a null PK is a separate profile-level concern).
 """

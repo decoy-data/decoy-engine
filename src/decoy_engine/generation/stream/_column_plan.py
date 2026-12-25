@@ -3,7 +3,7 @@
 A column the admission declines is "held": its values come from the legacy per-column function,
 once per table. Mixing is allowed only through an allowlist. A new decline code, kind or reader
 is not on it, so such a plan stays on the legacy route until someone adds the case with a test.
-The deny-list form of this rule failed review twice, each time on a held column that another part
+The deny-list form of this rule failed twice, each time on a held column that another part
 of the run read through a path nobody had listed.
 
 `HELD_CODES` and `HELD_KINDS` are the two lists. `plan_needs_legacy` applies them with the

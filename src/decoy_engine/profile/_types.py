@@ -5,11 +5,11 @@ once, compared by value, serialized to JSON for evidence and manifests.
 Mutation is not supported; construct a new instance to "modify" a profile.
 
 The split between data-shape fields (included in profile_hash) and sidecar
-metadata (excluded) is the resolution of B1 in the Dennis spec review. See
-the profile_hash docstring for the rationale and the
-docs/v2/reviews/dennis-engine-v2-s1-spec-review-2026-05-26.md artifact.
+metadata (excluded) keeps repeat compiles byte-identical (S1 spec review,
+2026-05-26). See the profile_hash docstring for the rationale and the
+canonical-bytes definition.
 
-PIIClass enumerates the built-in detector ids (resolution of M1).
+PIIClass enumerates the built-in detector ids.
 Custom-detector matches (CustomDetectorSpec ids in
 decoy_engine.profiling.types) are not represented in this enum; columns
 matched only by a custom detector carry pii_class=None at the Profile
@@ -118,14 +118,14 @@ class ColumnProfile:
                 "requires a full-scan profile (sample_rows=None). See H6 in "
                 "the engine-v2 S1 spec review."
             )
-        # is_fk <-> fk_target consistency (L1 from slice-1 review).
+        # is_fk <-> fk_target consistency (slice 1).
         if self.is_fk != (self.fk_target is not None):
             raise ValueError(
                 f"ColumnProfile {self.name!r}: is_fk={self.is_fk} but "
                 f"fk_target={self.fk_target!r}; these must agree "
                 "(both set or both unset)."
             )
-        # Cardinality sanity (L2 from slice-1 review). A profile_source
+        # Cardinality sanity (slice 1). A profile_source
         # implementation that violates either of these has a bug; failing
         # loud at construction time keeps that bug out of downstream consumers.
         if self.null_count > self.row_count:
@@ -206,11 +206,11 @@ class Relationship:
     Composite keys are represented by length>1 column tuples. Single-column
     relationships are length-1 tuples. parent_columns and child_columns must
     have the same length and both must be non-empty; the dataclass enforces
-    this at construction (M1 from the slice-1 review) so a malformed
+    this at construction (slice 1) so a malformed
     Relationship cannot survive a serialization round-trip even when no
     planner is in the loop. The plan-compile composite_columns_length_match
-    check (#5) is the equivalent guard at the Plan layer. See B2 in the
-    engine-v2 S1 spec review.
+    check (#5) is the equivalent guard at the Plan layer. See the
+    engine-v2 S1 spec.
     """
 
     parent_table: str
@@ -238,7 +238,7 @@ class Relationship:
 class TableProfile:
     """A table-level profile: a name, a row count, and an ordered column tuple.
 
-    Column names are unique within the table (M2 from the slice-1 review);
+    Column names are unique within the table (slice 1);
     duplicate names cause silent column loss in any dict-keyed consumer.
     The check fails loud at construction time.
     """
@@ -276,10 +276,10 @@ class Profile:
     metadata (profiled_at, decoy_engine_version, profile_seed) is
     excluded so two profiles over identical source data produce equal
     hashes regardless of when or by which engine build they were taken.
-    See B1 in the engine-v2 S1 spec review and the profile_hash
+    See the engine-v2 S1 spec and the profile_hash
     docstring for the canonical-bytes definition.
 
-    Table names are unique within a Profile (M3 from the slice-1 review).
+    Table names are unique within a Profile (slice 1).
     Cross-table FK validation (every Relationship.parent_table /
     .child_table references a real TableProfile and the named columns
     exist) is deferred to the planner: it is cross-cutting validation

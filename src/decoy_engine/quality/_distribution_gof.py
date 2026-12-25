@@ -1,8 +1,8 @@
 """Goodness-of-fit metrics (A2): KS-complement + chi-square Cramer's V.
 
 Distribution Integrity, roadmap "Ready to build" / NEXT SET OF WORK item 4.
-Plan: `docs/plans/2026-09-23-distribution-integrity-ks-chisquare.md`
-(Codex GO-WITH-CHANGES).
+Plan:
+`docs/plans/2026-09-23-distribution-integrity-ks-chisquare.md`.
 
 Additive companions to `fidelity.py`'s quantile-RMSE (numeric) and TVD
 (categorical) scores. `fidelity.py` wires these into named nested fields
@@ -147,8 +147,8 @@ def ks_complement_binned(
     # functions that supremum is attained at a breakpoint approached from
     # EITHER side: evaluating only the right-continuous value at each
     # breakpoint (the old behavior) misses the gap approached from just
-    # below a jump, which can be the larger one (Codex FINAL gate HIGH
-    # finding; see test_ks_complement_constant_vs_spanning_bin_gap_before_
+    # below a jump, which can be the larger one (see
+    # test_ks_complement_constant_vs_spanning_bin_gap_before_
     # mass for a worked repro). So every breakpoint is checked twice: once
     # at its right-continuous value, once at its left limit.
     d_statistic = 0.0
@@ -275,7 +275,7 @@ def chi_square_cramers_v(
     if src_other_adj > 0 or out_other_adj > 0:
         columns.append((src_other_adj, out_other_adj))
 
-    # Codex FINAL gate MEDIUM finding: a common label present as a dict
+    # A common label present as a dict
     # key on both sides but with count 0 on BOTH (e.g. a malformed/edge-
     # case top_values entry) used to count toward "identifiable support"
     # just for existing, even though it carries zero mass and contributes

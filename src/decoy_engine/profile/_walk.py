@@ -20,8 +20,8 @@ enum. Default off: pii_class stays None on every column. Slice 3 of S1.
 
 The caller is responsible for seeding rng. profile_source (later slice)
 derives a deterministic seed from source path + size + mtime when the
-caller does not pass one explicitly (resolution of H5 in the S1 spec
-review).
+caller does not pass one explicitly (per the S1
+spec).
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def walk_dataframe(
             ColumnProfile.__post_init__), or if the DataFrame has
             duplicate column names.
     """
-    # Reject duplicate column names early (L1 from slice-2 review). pandas
+    # Reject duplicate column names early (slice 2). pandas
     # auto-suffixes on read_csv but accepts duplicates on hand-constructed
     # DataFrames. Without this guard, df[duplicate_col] would return a
     # DataFrame instead of a Series and downstream .isna().sum() would

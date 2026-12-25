@@ -3,7 +3,7 @@
 Added as its own module to avoid growing plan/_checks.py past its size
 ceiling (see the SP-10 comment in tests/sentry/test_module_size.py).
 
-Sprint 13 GATE-1 Q4 (PO-approved, 2026-07-03): close the sibling silent-
+Sprint 13 GATE-1 Q4 (decided 2026-07-03): close the sibling silent-
 unmask leaks in the same pass as truncate, not only truncate itself.
 ``resolve_bucketize_width`` (`execution/_strategies/
 _bucketize.py`) returns ``None`` -- and the handler then passes the source

@@ -30,7 +30,7 @@ private cell is read the fit fails closed on an uncertified proof stack
 (`check_fit_environment`, section 3.8) and records that identity into the
 `dps-marginal/v3` artifact so generation can re-validate it.
 
-Source patterns (per CLAUDE.md's "use established methodology" rule):
+Source patterns (per CONTRIBUTING.md's "use established methodology" rule):
 OpenDP's [transformation user guide](
 https://docs.opendp.org/en/stable/api/user-guide/transformations/index.html)
 for the `make_find_bin >> then_count_by_categories` / `make_count_by` /

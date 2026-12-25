@@ -31,7 +31,7 @@ def _normalize_job_seed_int(config: dict[str, Any]) -> int:
     `bytes` form that `decoy_engine.determinism.derive(...)` consumes is
     produced by the thin `_normalize_job_seed` wrapper below.
 
-    Per S3 spec §5.5 (resolution of B2 + H1): the int -> bytes conversion
+    Per S3 spec §5.5: the int -> bytes conversion
     happens exactly once at the pipeline-config adapter boundary. The
     rest of the engine consumes `bytes` only.
 

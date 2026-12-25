@@ -16,8 +16,8 @@ _logger = logging.getLogger(__name__)
 
 # Fixed, content-independent description of what normalization releases.
 # Identical bytes in every artifact: a policy that varied with the frame
-# would be an unnoised channel. Round 9 deleted the per-column drop
-# COUNT this comment used to point at; nothing below logs one.
+# would be an unnoised channel. The per-column drop
+# COUNT this comment used to point at was deleted; nothing below logs one.
 _DP_NORMALIZATION_POLICY = MappingProxyType(
     {
         "categorical_labels": (
@@ -53,19 +53,19 @@ _DP_NORMALIZATION_POLICY = MappingProxyType(
 def _log_normalization_policy() -> None:
     """State the policy once per fit, unconditionally.
 
-    Round 8 shipped this as a per-column count of dropped values, and
-    round 9 blocked it twice over.
+    This was once a per-column count of dropped values, and
+    that was wrong twice over.
 
-    It was an observable (Codex): the record was emitted only when a drop
+    It was an observable: the record was emitted only when a drop
     occurred, so its presence is a probability-0-vs-1 function of the
-    data, carrying an exact count. The round-8 rationale -- that the
+    data, carrying an exact count. The earlier rationale -- that the
     fitting party already holds the frame, so a local signal discloses
     nothing -- does not hold, because a logger is not intrinsically
     local; a caller can attach a centralized handler. It also
     contradicted this program's own rule that no scalar may "warn, or
     otherwise become observable".
 
-    It reopened C-B4 (dennis): the count called `series.notna()`, a
+    It reopened C-B4: the count called `series.notna()`, a
     vectorized nullness check that runs each value's own dunders, from
     OUTSIDE the conversion guard. `pandas.isna(Decimal("sNaN"))` raises
     `InvalidOperation`, so a one-row neighbour made the whole fit raise

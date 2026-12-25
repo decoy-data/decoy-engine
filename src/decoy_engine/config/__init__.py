@@ -7,7 +7,7 @@ handing the dict to `compile_plan` or `profile_source`. The engine
 functions stay `config: dict`-typed per S1 spec; the adapter is what
 guarantees the dict is well-formed.
 
-Per the PO-ratified six axes (advisory 2026-05-27):
+Per the ratified six axes (advisory 2026-05-27):
 - Strict validation (extra="forbid" at every level).
 - Closed-Literal pins on `orphan_policy` (preserve | remap | warn | fail)
   and source/target `format` (csv | parquet; `FileSource.format` additionally

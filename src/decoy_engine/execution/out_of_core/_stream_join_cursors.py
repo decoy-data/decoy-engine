@@ -1,5 +1,5 @@
 """The order-restore cursor/lifecycle unit for the streamed FK joiner (pure-move
-decomposition out of `_stream_join.py`, P4 HIGH-1 module-size decomposition).
+decomposition out of `_stream_join.py`, P4 module-size decomposition).
 
 This module holds the complete reorder/cursor/lifecycle unit that
 `StreamFkJoiner.run_ordered_join` and `_stream_driver.py` consume:
@@ -141,7 +141,7 @@ class _OrderedJoinRows:
     the unordered join into `sorter` and closed the DuckDB connection by the
     time this object exists -- the only resource it owns is the sorter's
     final ordered run on disk. Implements `__iter__`/`__next__`, the context-
-    manager protocol, and an idempotent `close()` (Codex plan-gate MEDIUM 6):
+    manager protocol, and an idempotent `close()`:
     a bare generator's `try/finally` does not run reliably when a caller
     abandons it before the first `next()` (cleanup would wait for
     nondeterministic GC), so the consumer contract is `with

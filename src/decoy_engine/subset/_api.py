@@ -129,7 +129,7 @@ def _compute(
             seed_rows=seed_rows,
             budget_check=budget_check,
         )
-        # Runs in BOTH plan_subset and run_subset (nice-to-have, dennis review):
+        # Runs in BOTH plan_subset and run_subset (nice-to-have):
         # the dry-run estimate is exactly the surface an operator inspects to
         # trust a subset before committing to it, so it deserves the same
         # cheap, in-memory, no-I/O invariant guard as the real run, not just a

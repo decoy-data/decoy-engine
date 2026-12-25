@@ -1,6 +1,6 @@
 """Invocation-scoped diagnostic aggregation for the native C1 route (Task 3.4).
 
-Covers the HIGH 3 warning/error aggregation contract: a `PoolCache` is shared
+Covers the warning/error aggregation contract: a `PoolCache` is shared
 across the whole engine process (`get_default_pool_cache()`), and its
 `.warnings()` (S5 NF5) ACCUMULATE across every invocation that ever put() a
 pool into it -- a shared cache carries prior invocations' warnings forever,
