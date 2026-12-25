@@ -1,7 +1,7 @@
 """AT-6: a null group_by value gets a null group_key, on every admitted route.
 
 `Series.astype(str)` used to turn a null group_by cell into "None", "<NA>" or "nan", so it
-shared a key with a real string of that spelling. The approved vector (owner, 2026-12-02) is
+shared a key with a real string of that spelling. The approved vector (decided 2026-12-02) is
 `[null, "<NA>", "None", "nan"]`: row 0 gets a null key, rows 1 to 3 get three distinct keys.
 
 The four inputs come from a pandas-written Parquet file and from a CSV read with the group_by

@@ -34,7 +34,7 @@ Test nodes are GCP `e2-standard-4` VMs through `~/bin/vm-run` (Python 3.10.20, t
   `serial-resources.json`), registered in `SENTRIES`, `sentry_registry.toml` and `_baseline_sources.py`.
 - Docs: gates help text, `CONTRIBUTING.md`, the `pyproject.toml` xdist comment, a `ci.yml` comment.
 
-## Gate fixes (Dennis, GO-WITH-FIXES)
+## Review fixes (tech lead, passed with fixes)
 
 - `dp_provenance.py` is back under 600 lines (593) by cutting the new comment to one line and trimming
   version-history prose; its `test_module_size.py` entry and `module-size.json` row are removed

@@ -1,7 +1,7 @@
 """`estimate_job_capacity`: the estimate-only entrypoint for the out-of-core-FK
 memory capacity gate (v1 CLI capacity checker, `decoy validate preflight` / `decoy run`).
 
-R4 (Codex plan-review, docs/plans/2026-07-24-oom-checker-cli-v1.md): this is an
+R4 (docs/plans/2026-07-24-oom-checker-cli-v1.md): this is an
 "OOC-FK engine-gate capacity checker", NOT a whole-job OOM guarantee. The CLI
 fully loads every source into memory BEFORE it calls the engine at all, so an
 ingestion `MemoryError` or OS OOM-kill happens before this gate ever runs, and
@@ -9,7 +9,7 @@ the resident-floor estimate below excludes that ingestion peak entirely. What
 this DOES check honestly: how `run_pipeline`'s out-of-core-FK route (the one
 route with a resident-memory floor that has no runtime spill backstop) prices
 this job, using the SAME evaluator (`evaluate_capacity`) the mid-run gate
-uses. ROUND-4: the build-floor prediction is advisory -- a floor above its
+uses. The build-floor prediction is advisory -- a floor above its
 build's cap still returns `FIT`, now carrying `warned=True` plus a recommended
 host size, and the job is NOT refused for it. The one refusal this checker
 still reports is a fan-in impossibility (co-live DuckDB instances that cannot
@@ -31,7 +31,7 @@ Two deliberate, documented simplifications versus a real `decoy run`:
    that recovery only prices RESIDENT sample data, and this estimator never
    materializes a source to get one (R6: no full-frame read in the estimate
    path). Skipping the flags does NOT make this checker uniformly MORE
-   conservative than a real run, though -- a Codex P1 gate finding proved the
+   conservative than a real run, though -- it was shown that the
    opposite direction also exists: `decide_execution_route`'s
    `use_byte_estimate_routing` branch DROPS `out_of_core_threshold_rows`
    entirely for an out-of-core-compatible pure-mask FK job once the byte
@@ -133,7 +133,7 @@ _RAM_UNDETECTABLE_CODE = reasons.runtime.OUT_OF_CORE_MEMORY_DETECTION_FAILED
 # actually touches source bytes, so a bad file surfaces here. It is re-raised as
 # THIS typed code (rather than the raw reader exception) so the CLI can render a
 # clean capacity finding for it while still letting every other exception from
-# `estimate_job_capacity` propagate untyped (R3, Codex re-gate MEDIUM). The
+# `estimate_job_capacity` propagate untyped (R3). The
 # narrow catch wraps ONLY the `profile_source` call, and config-shape defects
 # are already filtered out upstream (schema validation + profile-free plan
 # checks), so a caught error here is a genuine source-read failure.
@@ -146,7 +146,7 @@ _SOURCE_UNPROFILABLE_CODE = reasons.runtime.CAPACITY_SOURCE_UNPROFILABLE
 # -- the capacity check simply does not apply to a job that never reaches the
 # out-of-core route. Any OTHER `ExecutionError` from that call is an unexpected
 # routing defect, NOT a reject-before-read, and must propagate rather than be
-# swallowed into a false NOT_APPLICABLE (R3, Codex re-gate HIGH).
+# swallowed into a false NOT_APPLICABLE (R3).
 _ROUTING_REJECT_CODES = frozenset(
     {
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED,
@@ -394,7 +394,7 @@ def estimate_job_capacity(
     except ExecutionError as exc:
         # Only a genuine reject-before-read code folds into NOT_APPLICABLE; any
         # other routing ExecutionError is an unexpected defect and propagates
-        # (R3, Codex re-gate HIGH -- do not swallow it into a false "fine").
+        # (R3 -- do not swallow it into a false "fine").
         if exc.code not in _ROUTING_REJECT_CODES:
             raise
         return _not_applicable(
@@ -404,7 +404,7 @@ def estimate_job_capacity(
             "applies to a job that actually reaches that route.",
         )
 
-    # P1-1 (Codex gate finding, docs/plans/2026-07-24-oom-checker-cli-v1.md):
+    # Route promotion (docs/plans/2026-07-24-oom-checker-cli-v1.md):
     # a real `decoy run` defaults BOTH `use_byte_estimate_routing` and
     # `use_probe_routing` to True, and `decide_execution_route`'s
     # byte-estimate branch drops `out_of_core_threshold_rows` entirely for an
@@ -455,7 +455,7 @@ def estimate_job_capacity(
             # there too, a different (and already honest) NOT_APPLICABLE from
             # the row-count route above; nothing to promote. But only a genuine
             # reject code is expected here -- any other ExecutionError is an
-            # unexpected routing defect and propagates (R3, Codex re-gate HIGH).
+            # unexpected routing defect and propagates (R3).
             if exc.code not in _ROUTING_REJECT_CODES:
                 raise
             byte_route = None
@@ -496,7 +496,7 @@ def estimate_job_capacity(
     # flag), so `sink=False` here is not a simplification -- it is the exact
     # value the real run always resolves.
     max_concurrent = _max_concurrent_ooc_instances(graph, sink=False)
-    # R3 (Codex P1-2): only the ONE expected "RAM undetectable" failure
+    # R3: only the ONE expected "RAM undetectable" failure
     # (`_RAM_UNDETECTABLE_CODE`, raised by `detect_host_memory_bytes` and
     # propagated through `detect_effective_memory_bytes`) is caught here and
     # folded into a `None` budget (UNKNOWN downstream) -- EXPECTED

@@ -3,7 +3,7 @@
 `auto_chunk` is a transparent optimization: a job that auto-chunks must equal the forced
 whole-frame run. The planner therefore relaxes its blanket `when` rejection only for a
 column the native route admits whose predicate reads chunk-stable columns only, and keeps it
-for everything else, including Codex's integer counterexample (a numeric reference can widen
+for everything else, including the integer counterexample (a numeric reference can widen
 int64 to float64 in some chunks and not others). C8-iii-b widened the stable set; its own
 tests are in test_c8_iii_b_numeric_refs.py.
 """
@@ -114,7 +114,7 @@ def test_the_integer_redact_counterexample_is_refused_the_same_on_both_routes(
 ) -> None:
     """An integer column redacted to 0.5 where `x == 1` would hold floats beside retained
     integers. Whole-frame and per-chunk runs both refuse it with the one coded error (this was
-    Codex round 1's counterexample, once a silent promotion to float)."""
+    the counterexample that was once a silent promotion to float)."""
     source = pa.table({"x": pa.array([1, 2, 1, 3, 1, 4, 1, 5], pa.int64())})
     cfg = _config([{**redact("x", redact_with=0.5), "when": "x == 1"}], tmp_path, source)
     for run in (

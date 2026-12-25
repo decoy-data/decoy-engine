@@ -131,7 +131,7 @@ runs and produces a recommendation, updating
 recommended value is a separate, data-backed follow-up -- out of scope here
 by design (this unit ships the harness, not a `src/` change).
 
-## Known limitations (dennis gate carry-forwards)
+## Known limitations (tech-lead review carry-forwards)
 
 Non-blocking items from the pre-merge review, all err-safe (they can only make
 the harness more conservative or slower, never emit a wrong recommendation):

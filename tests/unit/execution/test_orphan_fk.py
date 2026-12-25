@@ -260,7 +260,7 @@ class TestMultiTableContract:
 
 
 # --------------------------------------------------------------------------
-# F2 (Dennis verify): integer FK whose child column has a null -> pandas upcasts
+# F2: integer FK whose child column has a null -> pandas upcasts
 # the child to float64 while the parent stays int64. The non-null child rows
 # must still resolve (not silently orphan). _fk_key_value normalizes both sides.
 # --------------------------------------------------------------------------
@@ -283,7 +283,7 @@ class TestIntegerFkDtypeCoercion:
 
 
 # --------------------------------------------------------------------------
-# F1 (Dennis verify, highest-priority slice-3 item): R17 composite-as-FK-parent
+# F1 (highest-priority slice-3 item): R17 composite-as-FK-parent
 # RUNTIME. A composite OUTPUT column (people.email) is a FK parent referenced by
 # a child (logins.email). The composite must mask first (R17 ordering), record
 # its parent map, and the child resolves against the masked composite output.

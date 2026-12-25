@@ -125,7 +125,7 @@ RELATIONSHIP_ROUTE_DEFERRED: str = (
 
 # SC2 auto-routing thresholds (per LARGEST mask table's row count), consumed by
 # _pipeline_routing.decide_execution_route. Defaults target the 32 GB
-# deployment box (Cam's stated goal + the GCP n2-standard-8 bench box) and the
+# deployment box (the stated goal + the GCP n2-standard-8 bench box) and the
 # documented full-frame FK memory model in docs/relationships-memory-scaling.md
 # section 6: peak_RSS ~= 144 MB + 3.3 MB * (rows_per_table / 1000) for a
 # 3-table width-16 hash chain, so full-frame FK OOMs near ~9M rows/table

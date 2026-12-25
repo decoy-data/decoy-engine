@@ -6,9 +6,9 @@ Plan: `docs/plans/2026-09-09-execution-consolidation-and-native-throughput.md` (
 Scope: READ-ONLY archaeology. No code modified.
 
 Repos / branches:
-- Engine: `/home/cam/vscode/decoy-engine` @ `feat/native-throughput-consolidation`
-- Platform: `/home/cam/vscode/decoy-platform` @ `test/test7-connector-io`
-- CLI: `/home/cam/vscode/decoy` @ `fix/ooc-preflight-advisory-rendering`
+- Engine: `decoy-engine` @ `feat/native-throughput-consolidation`
+- Platform: `decoy-platform` @ `test/test7-connector-io`
+- CLI: `decoy` @ `fix/ooc-preflight-advisory-rendering`
 
 All file:line citations are exact unless labelled INFERRED.
 
@@ -96,7 +96,7 @@ Note: the plan's "native columnar" and "pandas/Polars execution adapters" enumer
 
 ## 2. Callers in decoy-platform and the CLI
 
-### 2.1 Platform (`/home/cam/vscode/decoy-platform`, branch test/test7-connector-io)
+### 2.1 Platform (`decoy-platform`, branch test/test7-connector-io)
 
 Central fork: `run_v2_pipeline_job` in `api/jobs/v2_orchestrator.py`. Streaming classification at `v2_orchestrator.py:178`; if/elif/else route fork:
 - streaming route -> `v2_orchestrator.py:192`
@@ -123,7 +123,7 @@ Platform admission / preflight (owned before any engine call):
 
 Platform native route: `native_route` / `native_route_enabled` token does NOT exist anywhere in the platform repo (rg zero hits). Never enabled.
 
-### 2.2 CLI (`/home/cam/vscode/decoy`, branch fix/ooc-preflight-advisory-rendering)
+### 2.2 CLI (`decoy`, branch fix/ooc-preflight-advisory-rendering)
 
 The CLI hands config to the engine's unified `run_pipeline` (plain) or `run_mask_pipeline_chunked` (chunked), and never selects out-of-core / sequential / native routes itself. Tokens `execution_mode`, `native_route_enabled`, `auto_chunk`, `fallback_to_pandas`, `max_workers`, `fpe_chunk_count` do not appear in `src/`. `run_fk_out_of_core` / `run_sequential` are never referenced in `src/`.
 
@@ -268,7 +268,7 @@ Error contracts (code -> raised where):
 
 No other unknown production caller was found: engine, platform, and CLI route invocations all trace to named entrypoints above. The two native routes are the only public execution surfaces with no production caller.
 
-## Phase 0 gate dispositions (2026-09-09, dennis + Codex)
+## Phase 0 gate dispositions (2026-09-09)
 
 - **E1 (stale admission_fk doc) CLOSED-as-corrected.** The `admission_fk.py` docstring
   claiming the OOC route unreachable now carries a superseding note (the route is

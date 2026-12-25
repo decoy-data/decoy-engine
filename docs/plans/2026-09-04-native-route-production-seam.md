@@ -32,7 +32,7 @@ Enablement is a validated runtime option defaulting OFF. Flipping the default an
 
 Route selection is a ladder: layer-1 sends FK jobs to the bounded out-of-core route; layer-2
 (`decide_chunk_route`) picks chunked vs full_frame for single-table non-FK jobs. The native route
-has the layer-2 admission shape, so it is naturally a third layer-2 outcome. But the plan-gate
+has the layer-2 admission shape, so it is naturally a third layer-2 outcome. But the plan review
 established that placing native inside the existing chunked executor cannot deliver the memory
 win: the pipeline materializes every `LazySource` into a full in-memory table
 (`resolve_resident_sources`, `_pipeline.py`) before the layer-2 split, and finalization (fidelity
@@ -62,7 +62,7 @@ null state:
 
 - `passthrough` on `utf8` preserves `utf8`; the oracle round-trip also yields `utf8` (string).
   This is not true of `large_utf8` (the oracle yields `string`, a width drift the parity harness
-  does not allow by default and which the plan-gate forbids papering over with a broad
+  does not allow by default and which the plan review forbids papering over with a broad
   `PhysicalDiff`), so `large_utf8` is rejected. Admission pins on `field.type == pa.utf8()`
   exactly, with no dictionary unwrapping: a `dictionary<*, utf8>` column is rejected, because the
   oracle and native disagree on the index width (`dictionary<string, int8>` vs

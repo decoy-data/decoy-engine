@@ -30,7 +30,7 @@ key the emitted order is independent of `run_bytes_cap` / `merge_fan_in` (those
 change only how many runs/passes occur); the fail-closed cutoff guarantees a
 globally correct merge at any fan-in.
 
-MEMORY CONTRACT (each paragraph closes a Codex round-2 blocker):
+MEMORY CONTRACT (each paragraph closes a way the bound could be broken):
 
 `write()` never buffers a zero-copy slice of the caller's batch. A zero-copy
 slice can report a small `nbytes` (accurate for its own logical content) while

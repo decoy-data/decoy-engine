@@ -11,7 +11,7 @@ records ``quality_metrics["residency"]``, without altering the result.
 
 The warning is structured, NOT a stdlib ``warnings.warn``: it rides in the
 returned result, so it is control-flow-neutral -- a caller's ``-W error`` cannot
-escalate it into a rejection. Four cross-model plan-gate rounds established that a
+escalate it into a rejection. Planning established that a
 precise fail-closed byte guard cannot make the bound absolute for arbitrary
 in-process callers, so the route signals the caller-managed shapes rather than
 policing them.

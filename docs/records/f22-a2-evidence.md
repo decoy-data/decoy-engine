@@ -130,7 +130,7 @@ command) and `tests/unit/scripts/test_gates_shard.py` (run in the gates line abo
   `publication_target_occupied`"; that code and the publication error classes register in a3. A
   new exception class here would trip
   `tests/sentry/test_reason_registry.py::test_every_engine_exception_family_is_classified_or_listed`,
-  and a2's files cannot classify one (standing owner decision). So the reader and the type
+  and a2's files cannot classify one (standing maintainer decision). So the reader and the type
   checks raise a built-in `ValueError` whose text is `descriptor_refused:<check>` (a closed
   token) or `invalid <field>`, never a value; a3 maps any descriptor refusal to
   `publication_target_occupied`. No new exception family, no `UNCLASSIFIED` entry.

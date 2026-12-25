@@ -320,7 +320,7 @@ class TestCodeSetProvenanceEvidence:
         assert "code_set_corpora" not in out.quality_metrics
 
     def test_quality_metrics_keys_evidence_by_table_for_same_named_columns(self) -> None:
-        """Codex P2 MULTI-TABLE EVIDENCE COLLISION remediation: two tables
+        """Multi-table evidence collision: two tables
         that each declare a SAME-NAMED code_set column ("code") bound to
         DIFFERENT corpora must both surface their own evidence entry. Before
         this fix, the sink was keyed by bare column name, so the second
@@ -382,7 +382,7 @@ class TestCodeSetProvenanceEvidence:
 
 
 class TestCodeSetPlanYamlProvenance:
-    """Codex P1 PROVENANCE IS EVIDENCE, NOT PLAN STATE remediation.
+    """Provenance is evidence, not plan state.
 
     HC-1 slice 1 originally stamped `code_set_provenance` onto the Plan YAML
     from whatever corpus happened to be on disk at `plan_to_yaml` time. That
@@ -436,8 +436,8 @@ class TestCodeSetPlanYamlProvenance:
 
 
 class TestCodeSetWhenGateFailClosed:
-    """Codex P2 FAIL-CLOSED VALIDATION BYPASSED BY A ZERO-MATCH `when` GATE
-    remediation: `run_with_when_gate` used to short-circuit to a passthrough
+    """Fail-closed validation bypassed by a zero-match `when` gate:
+    `run_with_when_gate` used to short-circuit to a passthrough
     (never calling `CodeSetHandler.run`, and so never triggering its eager
     corpus load/validation) whenever a `when:`-gated code_set column's
     predicate matched zero rows. A column referencing a missing/invalid
@@ -497,7 +497,7 @@ class TestCodeSetWhenGateFailClosed:
 
 
 class TestCodeSetPinnedRecordAcrossMidRunCorpusReplace:
-    """Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE remediation.
+    """Masking/evidence version divergence.
 
     Pre-fix, `CodeSetHandler.run` stamped evidence via ONE `describe_loaded_
     corpus` call while each per-value `apply_code_set` call independently

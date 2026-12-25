@@ -42,7 +42,7 @@ _VALUE_CHANGING_STRATEGIES: frozenset[str] = frozenset({"fpe", "hash", "code_set
 # the time (empirically ~0.56-0.70 for the uppercase-MRN no-op under alphanum).
 #
 # TH-1: this REPLACES an earlier MEAN-over-positions statistic.  The mean
-# dilutes a leak confined to a few positions: dennis's concrete false negative
+# dilutes a leak confined to a few positions: the tech-lead review's false negative
 # is an "AB123456" column (2 per-subject-varying uppercase + 6 digits) masked
 # with charset:alphanum -- the 2 uppercase leak verbatim (per-position ~1.0)
 # while the 6 digits permute (~0.1), so the mean is ~0.33 and shipped GREEN even
@@ -53,7 +53,7 @@ _VALUE_CHANGING_STRATEGIES: frozenset[str] = frozenset({"fpe", "hash", "code_set
 #
 # The 0.5 floor sits in the wide empirical gap between correctly-masked
 # positions (<=0.13) and any leaked position (>=0.56 diffuse, ~1.0 verbatim).
-# It is intentionally below dennis's illustrative 0.95: a fixed verbatim leak
+# It is intentionally below the tech-lead review's illustrative 0.95: a fixed verbatim leak
 # does sit at ~1.0, but the live uppercase-MRN leak is per-row-probabilistic and
 # caps near 0.70, so a 0.95 cut would regress the existing members.mrn
 # detection.  0.5 catches both regimes with >=3.8x margin over the genuine
@@ -345,7 +345,7 @@ def check_value_changing_not_passthrough(
         f"uppercase+digits, or the specific charset that spans every character "
         f"class present in {column!r}."
     )
-    # MED (dennis re-verify): a mixed column with some informative and some
+    # MED (tech-lead re-check): a mixed column with some informative and some
     # low-entropy positions must NOT read as fully vetted -- disclose the
     # excluded low-k positions the positional check could not evaluate.
     excluded = (

@@ -886,7 +886,7 @@ class TestSpecValidationTeeth:
 
         Only generate tables legitimately have no source rows; a 0-row mask
         table would pass every value-changing/shape check green with empty-set
-        comparisons. Guards the ge=0 relaxation from TH-3.3 (dennis LOW-1).
+        comparisons. Guards the ge=0 relaxation from TH-3.3 (tech-lead LOW-1).
         """
         with pytest.raises(ValidationError, match="row_count=0 is only allowed"):
             TableSpec(name="t", kind="mask", row_count=0, source_builder="fixture.build_t")
@@ -1130,7 +1130,7 @@ class TestValueChangingPassthroughTeeth:
     def test_narrow_minority_leak_detected(self) -> None:
         """A MINORITY of verbatim positions among many permuted ones raises (TH-1).
 
-        This is dennis's concrete false-negative that shipped GREEN under the
+        This is the concrete false-negative that shipped GREEN under the
         old mean-over-positions metric: an "AB123456"-shaped column (2 per-
         subject-varying uppercase + 6 digits) masked with charset:alphanum. The
         two uppercase characters leak VERBATIM in every row (per-position
@@ -4413,7 +4413,7 @@ class TestDegenerateCorrelationSkipTeeth:
         collapsed the output column to one constant (v_src=1.0, v_out=None) was
         marked skipped=True, passed=True -- a false green in the very check
         being hardened. This is the single worst outcome a masked_correlations
-        pair exists to catch (dennis HIGH-1).
+        pair exists to catch (tech-lead HIGH-1).
 
         GREEN: the asymmetric case is a hard FAIL that names the collapse.
         """

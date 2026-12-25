@@ -12,7 +12,7 @@ before the SDK call. The engine layer is not a secrets boundary
 Write semantics (S15): cloud targets write to a temporary key
 `<key>.<job_id>.tmp`, head-object verify, then server-side copy_object to
 the canonical key and delete the tmp. A partial-write never leaves a
-half-written canonical object (Q12 pattern carry from QA review of the
+half-written canonical object (Q12 pattern carried from the
 V1 DB connector's no-transaction to_sql). Verification is at the
 platform layer (`api/jobs/v2_runner.py:_materialize_output`); this module
 is the schema only.

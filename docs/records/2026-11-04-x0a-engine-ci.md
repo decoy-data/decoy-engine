@@ -66,7 +66,7 @@ head, no env var.
 
 Failing ids: branch 0, baseline 0, branch-only 0.
 
-## Codex V1 fixes
+## Independent review V1 fixes
 
 - `scripts/dev/gates.sh` used `mapfile`, which the Mac runner's bash 3.2 lacks. Selection came back empty and the gate could skip tests and pass. It now reads the selection with a `while read` loop, and a failing `changed_tests` exits 2.
 - `tests/sentry/test_bash32_compat.py` greps `scripts/dev/*.sh` for mapfile, readarray, `declare -A`, `${v,,}` and `${v^^}`, `&>>` and negative array indexes, with a seeded case for each. No other bash 4 features were found in gates.sh.
@@ -74,7 +74,7 @@ Failing ids: branch 0, baseline 0, branch-only 0.
 - `compat-preflight.yml` and `regression-proof.yml` read pull_request context (base_ref, PR body, labels), so their `pull_request` triggers are restored from origin/main. They run on paid hosted runners; billing failures there are the known status quo. `test_ci_config.py` exempts both from the dispatch-only rule. The self-hosted guard sentry is unaffected.
 - The first live run on the Mac (platform run 41767760740) failed at "gates: no venv at .../.venv". `gate-selfhosted.yml` now has a "Bootstrap the gate venv" step before the gate. It runs `scripts/dev/bootstrap.sh` under the shared pytest-one flock with `DECOY_VENV=$HOME/.cache/decoy-gate-venv-engine`, and the gate step exports the same variable. gates.sh and bootstrap.sh defaults are unchanged. Both steps put `~/bin` (flock shim) and `~/.local/bin` (uv) on PATH. The job guard and permissions are unchanged.
 
-## CI behaviour fixes (second Codex round and live Mac findings)
+## CI behaviour fixes (second independent review and live Mac findings)
 
 - Empty selection. `gates.sh` used to pass with zero selected test paths. Now, when the diff against the merge base touches code (`CODE_GLOBS`, defined once in the repo config block: `src/*`, `testflight/*`) and no test is selected, the tests step fails with a message. When the diff touches only docs, records, workflows or other non-code paths, the step reports "not applicable" and passes. An explicit test path missing from the branch exits 2 ("explicit test path not found"), never a skip. Regression tests: code change with empty selection fails, docs-only change passes, absent explicit path fails.
 - Baseline mode. `gate-selfhosted.yml` now runs `gates.sh --keep-going --baseline` (same host, `origin/main` in a detached worktree; the checkout already has `fetch-depth: 0`). The verdict covers every step that can fail for host reasons. A pytest step (sentry, tests, licenses) fails only on a failing id main lacks. A mypy or ruff step fails only on a diagnostic main lacks (line numbers stripped, so a moved line still matches). A step with no parseable failures (crash, collection error, ratchet check) fails unless main's same step failed too. `env` has no baseline and still fails on its own. The EVIDENCE block gains a "BRANCH-ONLY FAILING STEPS" section. The flock, the bootstrap step and the job guard are unchanged.
@@ -83,7 +83,7 @@ Failing ids: branch 0, baseline 0, branch-only 0.
 - AT-CI4 passed live: engine run 41807648013 waited 46 minutes behind a T3 on the shared pytest-one lock, then ran.
 - Limit: when a sentry pytest id fails on both branch and main, a ratchet-check failure in the same step is not separated from it (the step has no ids of its own). Ratchet failures with no shared failing ids are still caught.
 
-## Codex V1 fixes (third round, by construction)
+## Independent review V1 fixes (third pass, by construction)
 
 Decision: stop listing the paths that count as code, and list the paths that do not. The
 allow-list missed `scripts/codeset_etl` and `decoy-engine-native`, so a source-only change there

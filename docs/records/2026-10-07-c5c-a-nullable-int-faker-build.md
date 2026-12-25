@@ -2,7 +2,7 @@ Status: record
 
 # C5c-a nullable-int deterministic Faker: build record
 
-Contract: `docs/plans/2026-10-07-c5c-a-nullable-int-faker.md` rev 2 (Codex plan gate GO). Branch `fix/c5c-a-nullable-int-faker` off engine main `228fe140`. The shared pandas frame is unchanged.
+Contract: `docs/plans/2026-10-07-c5c-a-nullable-int-faker.md` rev 2 (approved in independent plan review). Branch `fix/c5c-a-nullable-int-faker` off engine main `228fe140`. The shared pandas frame is unchanged.
 
 ## What changed
 
@@ -92,9 +92,9 @@ The first run of the helper-level mutants (ignore deterministic flag, drop float
 - A generate-mask job end to end (see judgment calls).
 - Memory behavior on a large table. `to_pylist()` builds one Python int per row of an exact-int column, only for columns that failed before.
 
-## dennis gate and remediation
+## Tech-lead review and remediation
 
-dennis GO (0 BLOCKER, 0 HIGH, 2 MEDIUM, 2 LOW).
+The tech-lead review passed with 2 MEDIUM and 2 LOW findings.
 
 What it confirmed:
 - The 11 goldens reproduce on extracted main `src`.

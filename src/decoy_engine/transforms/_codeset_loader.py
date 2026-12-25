@@ -1,7 +1,7 @@
 """Corpus file I/O, caching, and provenance validation for code_set (HC-1 slice 1).
 
 Split out of ``transforms/code_set.py`` to keep that module under its LOC cap
-(``CLAUDE.md``: "Use established methodology" + orchestration-module size
+(``CONTRIBUTING.md``: "Use established methodology" + orchestration-module size
 discipline). This module owns the low-level "read a Parquet file off disk,
 validate it, cache it" concern; ``code_set.py`` owns the strategy-level
 concepts (``CodeSetConfig``, HMAC-keyed selection, chapter_preserve) and the
@@ -99,7 +99,7 @@ class _CorpusRecord:
 # record. Without this, every masked VALUE would re-read and re-sort the
 # whole Parquet file (fine at 65 rows, a disaster at ICD-10-CM's ~70k).
 #
-# MEDIUM-1 remediation (HC-1 slice 1 gap): split into two caches with
+# HC-1 slice 1 gap: split into two caches with
 # different invalidation/eviction policies, because SHIPPED and CUSTOMER
 # corpora have different lifetimes.
 #
@@ -122,7 +122,7 @@ _shipped_cache: dict[str, _CorpusRecord] = {}
 # worst-case memory for a worker that processes many distinct customer
 # corpus files over its lifetime.
 #
-# Codex P2 CUSTOMER CACHE SAME-MTIME+SAME-SIZE STALENESS remediation:
+# CUSTOMER CACHE SAME-MTIME+SAME-SIZE STALENESS:
 # mtime+size alone under-identifies a file. A coarse-timestamp filesystem
 # (1s or 2s resolution, common on some network/Windows mounts) or tooling
 # that explicitly restores the original mtime after writing (rsync
@@ -179,7 +179,7 @@ def load_corpus(
 
     Returns:
         List of row dicts with at least a ``code`` key. A fresh list AND
-        fresh row dicts per call (NIT-2 remediation: neither the returned
+        fresh row dicts per call (so that neither the returned
         list nor its row dicts are the cached objects), so mutating the
         returned rows -- the list, or an individual row's fields -- never
         corrupts the shared cache record another caller reads next.
@@ -287,11 +287,11 @@ def _get_corpus_record(
 ) -> _CorpusRecord:
     """Return the cached (or freshly-read) ``_CorpusRecord`` for this corpus.
 
-    MEDIUM-1 remediation (HC-1 slice 1 gap): shipped corpora cache on the
+    HC-1 slice 1 gap: shipped corpora cache on the
     resolved path alone (bundled + immutable, see ``_shipped_cache``'s module
     comment); customer corpora additionally key on ``(mtime_ns, ctime_ns,
     size)`` so a file replaced at the same path between calls invalidates
-    automatically (Codex P2 remediation: ``ctime`` closes the case where a
+    automatically (``ctime`` closes the case where a
     same-size replacement is deliberately re-stamped with the original
     mtime -- see ``_customer_cache``'s module comment), in a bounded LRU
     (``_customer_cache``) so the cache cannot grow without bound over a

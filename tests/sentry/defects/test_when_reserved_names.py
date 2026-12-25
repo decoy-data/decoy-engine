@@ -33,7 +33,7 @@ from decoy_engine.expressions._when_parser import (
 
 GRAMMAR = Path(_when_parser.__file__).with_name("when_grammar.lark")
 
-# The words S5 reserves ahead of any grammar growth (owner Q6).
+# The words S5 reserves ahead of any grammar growth (Q6).
 S5_NAMES = (
     "null",
     "true",

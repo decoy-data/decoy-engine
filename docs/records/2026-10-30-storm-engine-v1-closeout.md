@@ -99,7 +99,7 @@ out of `to_wire` and `canonical_bytes` and compared for exact equality with the 
 - Still out of scope: other `type(exc).__name__` sites in the engine (`quality/synth_report.py:437`,
   `generators/_formula.py:180,243`).
 
-## r2 (Codex gate on `dc69c5f`: 1 HIGH, 2 LOW)
+## r2 (independent review of `dc69c5f`: 1 HIGH, 2 LOW)
 Same environment as above (`uv run --frozen`, ruff 0.15.22, mypy 2.3.0 from the `lint` extra).
 - HIGH (class 8 overclaim, class 1 scope): the payload contract is now stated in the `phase.py`
   docstring, the canary docstring and "Payload contract (r2)" above. Fixed as a class: every

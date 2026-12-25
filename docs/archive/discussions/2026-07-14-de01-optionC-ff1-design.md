@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-14
 **Status:** decision-ready design brief. NO source under `src/` changed by this document.
-**For:** Cam (decision), with a build guide for whoever implements the fast-follow.
+**Purpose:** a decision, with a build guide for whoever implements the fast-follow.
 **Baseline:** `origin/main` @ `06bacb9` (DE-11 + DE-03 + DE-01 fail-closed + DE-02 KeyProvider all merged).
 **Companions:**
 - `docs/discussions/2026-07-13-de01-fpe-options.md` (Options A/B/C/D; this is C)
@@ -92,7 +92,7 @@ minimum domain size**. This is dispositive:
 
 | Library | Algo | AES backend | License | Radix / alphabet | Tweak | Min-domain | Maint. / audit | Verdict |
 |---|---|---|---|---|---|---|---|---|
-| **`mysto/ff3`** (PyPI `ff3`) | **FF3-1 only** | PyCryptodome (AES-ECB round fn) | Apache-2.0 | custom alphabet ≤256, radix 10/36/62… | 7-byte (FF3-1) | `radix^minlen ≥ 1e6` (`DOMAIN_MIN`) | v1.0.2 (2024-03), passes NIST + ACVP KATs, ~103★ | **Reject for the claim**: FF3-1 is being withdrawn; not FF1. Viable only if Cam accepts "FF3-1" framing + withdrawal risk. |
+| **`mysto/ff3`** (PyPI `ff3`) | **FF3-1 only** | PyCryptodome (AES-ECB round fn) | Apache-2.0 | custom alphabet ≤256, radix 10/36/62… | 7-byte (FF3-1) | `radix^minlen ≥ 1e6` (`DOMAIN_MIN`) | v1.0.2 (2024-03), passes NIST + ACVP KATs, ~103★ | **Reject for the claim**: FF3-1 is being withdrawn; not FF1. Viable only if the "FF3-1" framing and withdrawal risk are accepted. |
 | **`pyffx`** (emulbreh) | **FFX** (Bellare-Rogaway FFX[radix], *not* a NIST SP 800-38G method) | pure-Python | BSD-ish | radix via alphabet | tweak-ish | none | **Inactive** (no release >12mo), no audit | **Disqualified**: not NIST FF1, unaudited/inactive — repeats the exact home-rolled-cipher liability DE-01 removes. |
 | **`PaddyKe/FFX`** | claims FF1 + FF3-1 | varies | unclear | draft | draft | draft | hobby/draft repo, not a maintained PyPI package | **Disqualified**: unaudited hobby impl; "audited" is the whole point. |
 | **`pyFPE`** | FF3 (pre-3-1) | — | — | — | — | — | stale | **Disqualified**: FF3 (withdrawn), stale. |
@@ -122,7 +122,7 @@ minimum domain size**. This is dispositive:
 `pyffx`/`PaddyKe`/`pyFPE` outright (unaudited and/or not NIST FF1 — choosing them would re-create
 the DE-01 liability).
 
-**IP flag (Cam-gated, not resolved here):** FF1 (Bellare-Rogaway-Spies / Voltage, now OpenText)
+**IP flag (needs a product decision, not resolved here):** FF1 (Bellare-Rogaway-Spies / Voltage, now OpenText)
 has patent history; Voltage filed a Letter of Assurance with NIST. Using a permissively-licensed
 FF1 crate/impl for a standardized method is the industry norm, but confirm there is no
 encumbrance that conflicts with Decoy's Apache-2.0 posture before shipping. This is a legal check,
@@ -271,7 +271,7 @@ caveat continues to apply under the seed fallback.
 
 ---
 
-## 5. Decisions for Cam
+## 5. Open decisions
 
 1. **(Library)** Adopt **FF1 via the Rust `fpe` crate (str4d)** as the primitive source, OR the
    **vendored NIST-KAT-locked FF1 over `cryptography`'s AES** if a compiled extension is
@@ -312,7 +312,7 @@ caveat continues to apply under the seed fallback.
   `preserve_separators=true`) is only fully closed by a **covering charset** (per-column config) or
   a **structured/typed-subfield FPE** that encrypts the prefix in its own alphabet (or vault-tokens
   it). Option C enables the vault-token half; the structured-subfield half is a further follow-up.
-  Cam already chose (2026-07-14) to ship the dangerous all-out-of-charset fix and defer this.
+  The choice already made (2026-07-14) was to ship the dangerous all-out-of-charset fix and defer this.
 - **FF1 does not authenticate.** A wrong key yields plausible-but-wrong plaintext; the DE-02
   `reversed_unverified` caveat under the seed fallback is the honest signal. An authenticated
   artifact envelope (subsuming the pre-fix covering-hash reversibility gap, item 3 of the

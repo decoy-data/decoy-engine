@@ -175,7 +175,7 @@ class TestCategoricalDomain:
         assert codes(got) == [TOO_SMALL]
 
     def test_null_probability_does_not_shrink_the_requirement(self):
-        # Owner question 3: the check counts every row, so a lucky null draw never decides.
+        # Question 3: the check counts every row, so a lucky null draw never decides.
         got = gu.table_unique_problems(cat_table(6, list("abcde"), null_probability=0.5))
         assert codes(got) == [TOO_SMALL]
 

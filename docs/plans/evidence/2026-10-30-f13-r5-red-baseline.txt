@@ -1,4 +1,4 @@
-F13 r5 evidence: the two test gaps of the r4 contract (Codex narrow gate on ee12b248: HIGH, MEDIUM) and
+F13 r5 evidence: the two test gaps of the r4 contract (narrow check on ee12b248: HIGH, MEDIUM) and
 the full-suite baseline the BLOCKER ruling asked for.
 
 Environment (every count below): CPython 3.10.20 (uv-managed), Linux x86_64, 4 CPUs, run as root, one

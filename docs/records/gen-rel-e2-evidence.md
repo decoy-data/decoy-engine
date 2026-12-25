@@ -1,6 +1,6 @@
 # GEN-REL E2 build evidence
 
-Status: built on `feat/gen-rel-e2`, with both review round 1 items (see "Review round 1") and
+Status: built on `feat/gen-rel-e2`, with both first review items (see "First review") and
 slice 1's review fixes merged forward (see "Forward merge of review fixes (2026-11-13)").
 
 Spec: `docs/plans/gen-rel.md` on `origin/plan/gen-rel` (`26a83542`), slice row 2 (self-reference
@@ -441,7 +441,7 @@ Checks on `6c1a8691`, by exit code, with `origin/main` at `c0961a17`:
 Not run on this head: the full suite, the gate steps under Python 3.11, a rerun of
 `origin/main`.
 
-## Review round 1 (2026-11-13)
+## First review (2026-11-13)
 
 Review of `ff0ab08c`: two fix items, both built. Commits: `1f9aad0b` item 1 red cells,
 `20faa7ba` the item 1 fix, `e2b5ff9d` this record's first round 1 version (item 2 stopped),
@@ -642,7 +642,7 @@ Slice 1's review fixes are merged forward. Main is not merged into this branch d
 ### The merge
 
 `origin/feat/gen-rel-e1` at `872f097d` holds `origin/main` `c86ca58d` (0.23.0 released), slice
-1's review rounds 1 and 2 (`per_parent_bounds`, its exclusivity guard over `generation/`,
+1's first and second reviews (`per_parent_bounds`, its exclusivity guard over `generation/`,
 `generators/`, `execution/` and `config/`, and the `gen.reference` catalogue entry for the
 repair). The venv was resynced (`uv sync --frozen --python 3.10 --extra dev --extra lint
 --extra vault --extra cloud`; `decoy-engine` 0.22.0 to 0.23.0) and `decoy_engine.__file__` is

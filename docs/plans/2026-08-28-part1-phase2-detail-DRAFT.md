@@ -1,7 +1,7 @@
 ---
 Status: superseded (archived draft; Phase 2-5 shipped, see note below)
 Created: 2026-08-28
-Author: Opus (principal-engineer authoring), for Cam
+Author: senior (principal-engineer authoring), for the maintainer
 Primary target repo: decoy-engine (native kernels, Rust extension, route lowering)
 Parent plan: `docs/plans/2026-08-26-engine-efficiency-plan.md` (Part 1 Phase 2 row of A.3; Decision 4)
 Repos: decoy-engine, decoy-platform (eligibility consumer only)
@@ -20,7 +20,7 @@ Repos: decoy-engine, decoy-platform (eligibility consumer only)
 
 # Part 1 Phase 2 (Native Masking Hot Path) - Detailed Task-by-Task
 
-> **For agentic workers:** Use the repository development loop for each task. Complete a task's gate before you start its successor. This document is the detailed build plan for the Phase 2 row of the parent plan. It does NOT re-litigate the substrate decision (Part A.2), the determinism protocol (Phase 0 Task 0.3), or the crypto contract (Phase 0 Task 0.4); it builds on them.
+> **For implementers:** Use the repository development loop for each task. Complete a task's gate before you start its successor. This document is the detailed build plan for the Phase 2 row of the parent plan. It does NOT re-litigate the substrate decision (Part A.2), the determinism protocol (Phase 0 Task 0.3), or the crypto contract (Phase 0 Task 0.4); it builds on them.
 
 ## 1. Goal and scope
 
@@ -46,7 +46,7 @@ Repos: decoy-engine, decoy-platform (eligibility consumer only)
 
 ## 2. Frozen workload and performance gate (BEFORE implementation)
 
-Per Decisions 8 and 10 and Part E T3, this gate is frozen here, before any kernel is written. No later contributor may weaken a number without a recorded Cam decision. **Targets 4 and 5 are now FROZEN from the Task 2.0 measured pandas oracle baseline (`PHASE2-BASELINE.md`, captured 2026-08-29 before any kernel); they are no longer proposals.** Task 2.0 was moved ahead of Task 2.1 per the Codex plan-gate so the numbers could not be back-fit to native results, and Task 2.7 consumes them unchanged (it does not recapture or re-freeze the oracle side). A native result that misses a frozen target FAILS the slice; changing a frozen number is a separately-approved plan revision, never an in-flight re-freeze. (Cam's 2026-08-29 overnight authorization let the author freeze the derived numbers and proceed, reviewing them alongside the built work.) The correctness and route-proof criteria are NOT proposals; they are hard and non-negotiable.
+Per Decisions 8 and 10 and Part E T3, this gate is frozen here, before any kernel is written. No later contributor may weaken a number without a recorded maintainer decision. **Targets 4 and 5 are now FROZEN from the Task 2.0 measured pandas oracle baseline (`PHASE2-BASELINE.md`, captured 2026-08-29 before any kernel); they are no longer proposals.** Task 2.0 was moved ahead of Task 2.1 per the plan review so the numbers could not be back-fit to native results, and Task 2.7 consumes them unchanged (it does not recapture or re-freeze the oracle side). A native result that misses a frozen target FAILS the slice; changing a frozen number is a separately-approved plan revision, never an in-flight re-freeze. (The maintainer's 2026-08-29 overnight authorization let the author freeze the derived numbers and proceed, reviewing them alongside the built work.) The correctness and route-proof criteria are NOT proposals; they are hard and non-negotiable.
 
 ### 2.1 Representative workload (frozen as W2)
 
@@ -61,7 +61,7 @@ Per Decisions 8 and 10 and Part E T3, this gate is frozen here, before any kerne
 - Wall time: report median and interquartile range across the 5; tail is the max of the 5 (reported as p95-of-5).
 - Peak RSS: measured EXTERNALLY (a wrapper process sampling RSS, or `/usr/bin/time -v`), never from inside the measured process. Report the max across the 5.
 - Spill: report DuckDB spill bytes and whether spill occurred at each tier.
-- Baseline: the pinned pandas full-frame oracle (`substrate="pandas"`, `execution_mode="full_frame"`, `auto_chunk=False`) on the identical W2 workload and seed, captured and frozen as numbers in Task 2.0 before any kernel is written (moved ahead of implementation per the Codex plan-gate).
+- Baseline: the pinned pandas full-frame oracle (`substrate="pandas"`, `execution_mode="full_frame"`, `auto_chunk=False`) on the identical W2 workload and seed, captured and frozen as numbers in Task 2.0 before any kernel is written (moved ahead of implementation per the plan review).
 
 ### 2.3 Targets (the gate)
 
@@ -100,7 +100,7 @@ Module sizing: every new Python orchestration module caps at ~600 LOC (`internal
 
 ### Task 2.0: Freeze the performance gate from a measured pandas-oracle baseline (BEFORE any kernel)
 
-Codex plan-gate finding: the numeric perf targets must be frozen from a measured baseline BEFORE Task 2.1, not captured at Task 2.7 after the native path already exists (which biases target selection toward whatever the native code happened to achieve). This task measures the pinned pandas full-frame oracle on the frozen W2 workload (§2.1) and freezes the numbers into §2.3 targets 4 and 5. No Rust, no kernel; measurement only.
+Plan review finding: the numeric perf targets must be frozen from a measured baseline BEFORE Task 2.1, not captured at Task 2.7 after the native path already exists (which biases target selection toward whatever the native code happened to achieve). This task measures the pinned pandas full-frame oracle on the frozen W2 workload (§2.1) and freezes the numbers into §2.3 targets 4 and 5. No Rust, no kernel; measurement only.
 
 **Files:**
 - Create: `decoy-engine/docs/plans/PHASE2-BASELINE.md` (the frozen oracle numbers plus the exact W2 config, method, and environment, so the perf gate is reproducible).
@@ -112,7 +112,7 @@ Codex plan-gate finding: the numeric perf targets must be frozen from a measured
 - [ ] **Step 1: Build the W2 config and a fresh-process bench harness** (external RSS sampling, per-strategy hash timing).
 - [ ] **Step 2: Run the oracle baseline** at 1x/4x/16x per the method.
 - [ ] **Step 3: Freeze §2.3 targets 4 and 5** as concrete numbers relative to the measured oracle (target 4: native 16x wall <= 0.60x the measured oracle 16x wall AND hash throughput >= 2.0x the measured oracle hash throughput, with a non-regression floor at every tier; target 5: the declared peak-RSS ceiling as a concrete MB number, from the Phase 1 streaming ceiling and the measured full-frame RSS curve). Record the frozen numbers in PHASE2-BASELINE.md and rewrite §2.3 targets 4 and 5 from PROPOSED to frozen so no later contributor re-derives them.
-- [ ] **Step 4: Cam sign-off checkpoint (recorded).** The frozen numbers are presented for Cam's confirmation. Overnight authorization 2026-08-29: the author may freeze the derived numbers and proceed to Task 2.1; Cam reviews the frozen targets together with the built work.
+- [ ] **Step 4: maintainer sign-off checkpoint (recorded).** The frozen numbers are presented for the maintainer's confirmation. Overnight authorization 2026-08-29: the author may freeze the derived numbers and proceed to Task 2.1; the maintainer reviews the frozen targets together with the built work.
 
 **Acceptance:** PHASE2-BASELINE.md exists with per-tier oracle numbers, variance, and the exact W2 config and environment; §2.3 targets 4 and 5 carry concrete frozen numbers, not PROPOSED placeholders; the correctness, intended-route, and kernel criteria (targets 1, 2, 3) are unchanged and remain hard and non-negotiable.
 
@@ -125,7 +125,7 @@ Establish how a Rust extension is built, shipped in the wheel, and tested in CI,
 **Files:**
 - Create (NEW companion package `decoy-engine-native`, a sibling package directory, its own pyproject/crate): `decoy-engine-native/pyproject.toml` (maturin build backend), `decoy-engine-native/Cargo.toml`, `decoy-engine-native/src/lib.rs` (exported module stub returning an ABI-version tag only), `decoy-engine-native/README.md` (package purpose, toolchain, wheel mapping, relationship to the core), `decoy-engine-native/rust-toolchain.toml`.
 - Modify: `decoy-engine/pyproject.toml` -- add an OPTIONAL `native` extra depending on `decoy-engine-native==<pinned>`. The core build backend STAYS hatchling; the core wheel and sdist stay `py3-none-any` and Rust-free (do NOT switch the core to maturin).
-- Do NOT touch `_crypto_ext.py` in this task. The production loader `load_compiled_crypto_kernel` stays exactly as Phase 0 shipped it (always raising `CryptoExtensionUnavailableError`) until Task 2.3, which OWNS the real load + ABI check + wrapper. This task is build-system only and tests the compiled module DIRECTLY, so it needs no loader change (this is the loader-ownership split the Codex plan-gate required).
+- Do NOT touch `_crypto_ext.py` in this task. The production loader `load_compiled_crypto_kernel` stays exactly as Phase 0 shipped it (always raising `CryptoExtensionUnavailableError`) until Task 2.3, which OWNS the real load + ABI check + wrapper. This task is build-system only and tests the compiled module DIRECTLY, so it needs no loader change (this is the loader-ownership split the plan review required).
 - Create: two CI paths -- the companion builds its wheel across the supported target matrix with the Rust toolchain and asserts the compiled module is present in the artifact; the core CI runs its existing suite in BOTH companion-present and companion-absent environments.
 - Test: `decoy-engine/tests/native/test_native_ext_abi.py`.
 
@@ -192,7 +192,7 @@ Implement `derive_batch` in Rust to reproduce `reference_keyed_derivation` byte 
 - A supported-but-unhandled Arrow subtype silently coerced -> rejected explicitly; a coercion path is a bug, not a fallback.
 - Key or source bytes in an error message -> a snapshot test asserts sentinel key/source bytes are absent from every error string.
 
-**Shared KAT vector fixture (Codex plan-gate finding, fully-specified language-neutral contract).** The Rust KATs and the Python parity harness MUST load the SAME committed vector file, not two hand-kept copies. Create `decoy-engine-native/vectors/keyed_derivation_kat.json` (canonical, `format_version`-tagged; a symlink or path constant makes the core test tree read the same file). It is a JSON object `{format_version, cases: [...]}`. Each case is a BATCH (so null slots fit naturally) with an unambiguous schema:
+**Shared KAT vector fixture (fully-specified language-neutral contract).** The Rust KATs and the Python parity harness MUST load the SAME committed vector file, not two hand-kept copies. Create `decoy-engine-native/vectors/keyed_derivation_kat.json` (canonical, `format_version`-tagged; a symlink or path constant makes the core test tree read the same file). It is a JSON object `{format_version, cases: [...]}`. Each case is a BATCH (so null slots fit naturally) with an unambiguous schema:
 ```
 {
   "name": "...",
@@ -217,7 +217,7 @@ Implement `derive_batch` in Rust to reproduce `reference_keyed_derivation` byte 
 ```
 Cases cover every admitted input Arrow type (utf8/large_utf8; int8/16/32/64 signed and unsigned; bool; timestamp with each unit and a tz), the NFC/NFD normalization pair, the framing-ambiguity pair (`("ab","c")` vs `("a","bc")` as two cases with identical bytes but different namespace/source splits), the namespace-vs-source boundary, null slots interleaved with non-null, and truncated/untruncated forms. Both `expected_canonical_source_hex` (canonicalizer output) and `expected_output` (full derivation) are asserted, so a canonicalizer disagreement is caught even when the final HMAC would coincide. The Rust `kat_derive.rs` test and the Python `HASH_KAT` grader both read this file; the existing Phase 0 Task 0.3 goldens and the Task 0.6 public parity harness are the parity oracles, referenced explicitly (not re-implemented as a new similar harness). A `format_version` bump requires a recorded determinism-family decision.
 
-**Rust release gate (Codex plan-gate finding, blocking acceptance before the kernel replaces the Python path).** The parent's Rust release requirement (packaging, ABI, threading, security, fail-before-output) is made explicit and blocking here, applying only to the keyed-derivation portions of the crypto reference:
+**Rust release gate (blocking acceptance before the kernel replaces the Python path).** The parent's Rust release requirement (packaging, ABI, threading, security, fail-before-output) is made explicit and blocking here, applying only to the keyed-derivation portions of the crypto reference:
 - **Ownership/threading:** the kernel is `Send`/`Sync`-audited and stateless; a test drives `derive_batch` concurrently across threads on shared read-only inputs and asserts identical output and no data race (run under `cargo test` and, in CI, once under ThreadSanitizer).
 - **Panic/FFI boundary:** no `unwrap`/`expect`/`panic!` on the FFI path; every fallible step returns a typed error mapped to `mixed_object_not_native` / `MaskKeyRequiredError` / `CryptoExtensionUnavailableError`. A test feeds malformed Arrow C Data Interface metadata (bad length, null buffer, wrong type tag) and asserts a clean typed error crosses the boundary, never a panic unwinding into Python.
 - **Fuzz/sanitizer evidence:** a `cargo fuzz` target over `derive_batch`'s canonicalizer runs a bounded corpus in CI; the crate's tests run once under AddressSanitizer. Evidence (no crash, no leak) is recorded.
@@ -383,7 +383,7 @@ Route an admitted table's four strategies through the native kernels within the 
 
 ## 5. Rust build and packaging: recommendation
 
-**Recommendation (Cam decision 2026-08-29: Option B): a separate companion package `decoy-engine-native`, built with maturin + PyO3 and bridging the Arrow C Data Interface via `pyo3-arrow` (or the `arrow` crate's `ffi` module), that ships the compiled `KeyedDerivationKernel`. `decoy-engine` stays pure-Python (hatchling, unchanged build backend) and depends on the companion OPTIONALLY (a `native` extra), loading it at runtime through `load_compiled_crypto_kernel` and rerouting to the pandas oracle at preflight when it is absent or ABI-incompatible.**
+**Recommendation (maintainer decision 2026-08-29: Option B): a separate companion package `decoy-engine-native`, built with maturin + PyO3 and bridging the Arrow C Data Interface via `pyo3-arrow` (or the `arrow` crate's `ffi` module), that ships the compiled `KeyedDerivationKernel`. `decoy-engine` stays pure-Python (hatchling, unchanged build backend) and depends on the companion OPTIONALLY (a `native` extra), loading it at runtime through `load_compiled_crypto_kernel` and rerouting to the pandas oracle at preflight when it is absent or ABI-incompatible.**
 
 One-line rationale: only the companion package keeps `pip install decoy-engine` a pure-Python, Rust-free install at both build and install time (a maturin core sdist cannot install without a Rust toolchain), which matches the self-hosted single-org deployment story and the "optional accelerator, fail-closed reroute" design exactly. maturin + PyO3 (inside the companion) remains the standard, cibuildwheel-friendly way to ship a Rust extension with memory-safe bindings and first-class Arrow C Data Interface support, so we avoid hand-rolling `cffi` FFI on the one security-sensitive boundary.
 
@@ -431,9 +431,9 @@ Supporting notes:
 ## 8. Self-review
 
 - **Scope held to Decision 4:** `passthrough`, `redact`, `truncate`, keyed `hash`, and the Rust `KeyedDerivationKernel`. Native FPE and every other strategy, provider, and global operation are deferred to Part 2 and named as out of scope.
-- **Gate frozen before implementation:** W2 workload, method, and targets are fixed in §2; the correctness and route-proof criteria are hard; the speed and RSS numbers are frozen from a MEASURED oracle baseline in Task 2.0 before any kernel (moved ahead of implementation per the Codex plan-gate), which the author freezes under Cam's 2026-08-29 overnight authorization and Cam reviews with the built work.
+- **Gate frozen before implementation:** W2 workload, method, and targets are fixed in §2; the correctness and route-proof criteria are hard; the speed and RSS numbers are frozen from a MEASURED oracle baseline in Task 2.0 before any kernel (moved ahead of implementation per the plan review), which the author freezes under the maintainer's 2026-08-29 overnight authorization and the maintainer reviews with the built work.
 - **Sequenced by dependency:** measure-and-freeze the oracle baseline (Task 2.0), then the Rust build scaffold and pure-Rust kernel, then the loader, then the three non-keyed kernels, then keyed hash, then the config-aware eligibility fix, then route integration and the gate. Pure-Rust tasks are separated from Python-orchestration tasks.
 - **Determinism:** all four strategies are row-local and partition-safe; keyed hash reproduces the exact shipped `mask.source_keyed_hmac` draw site; no global or `partitionable=False` site is in scope.
 - **Carry-forwards tracked:** the Phase 0 FPE checksum-priority branch and native-substrate placeholder are inherited and unresolved here; the Phase 1 config-blind eligibility gap is fixed as a hard precondition.
-- **Rust build recommended (Option B, Cam 2026-08-29):** a separate `decoy-engine-native` companion package (maturin + PyO3, Arrow C Data Interface bridge); the core stays pure-Python hatchling with an optional `native` extra and a Rust-free install; fail-closed when the companion is absent or ABI-incompatible is a preflight reroute to the oracle, never a mid-stream fallback and never the reference kernel in production.
+- **Rust build recommended (Option B, decided 2026-08-29):** a separate `decoy-engine-native` companion package (maturin + PyO3, Arrow C Data Interface bridge); the core stays pure-Python hatchling with an optional `native` extra and a Rust-free install; fail-closed when the companion is absent or ABI-incompatible is a preflight reroute to the oracle, never a mid-stream fallback and never the reference kernel in production.
 - **This plan defines its acceptance tests and failure modes per task up front;** no later contributor may weaken them.

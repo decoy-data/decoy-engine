@@ -25,7 +25,7 @@ the one-line argument for why no input distinguishes them from the original.
 
 **Post-fix mutmut re-verify: 239 killed, 42 survived** (2 mutants first filed
 equivalent were incidentally killed by the new tests -- conservative direction, so
-the EQUIVALENT tables below over-list by 2 rows). The batch-3 dennis gate audited
+the EQUIVALENT tables below over-list by 2 rows). The batch-3 tech-lead review audited
 this module (SOUND): it independently reproduced every KAT and could not break any
 equivalence claim (the crypto `_span_key` handling, dispatch defaults, cursor
 boundary guards, `validate_luhn=None`, and the charset/faker fallbacks all hold).

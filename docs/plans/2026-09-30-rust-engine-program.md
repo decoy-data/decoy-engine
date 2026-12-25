@@ -1,6 +1,6 @@
 # Rust engine program
 
-Status: plan (revision 3: folds the Codex plan-gate NO-GO of revision 1 and GO-with-revisions of revision 2; for Cam's review)
+Status: plan (revision 3: folds the plan review rejection of revision 1 and approval with revisions of revision 2; for the maintainer's review)
 
 Date: 2026-09-30. Input: `docs/records/2026-09-30-rust-coverage-evidence-audit.md` (the evidence record; every "today" statement below cites it) and `docs/records/audit-2026-09-30/codex-independent-audit.md`. Roadmap: decoy-platform `docs/ROADMAP.md`, TOP PRIORITY and Order of work step 2.
 
@@ -31,7 +31,7 @@ A fast mask and generate engine at every size up to 100M+ rows, with **no pandas
 
 **Docs.** Every slice updates the roadmap, the shipped log, the compatibility / support matrix and the affected public docs.
 
-**Gates.** Opus plan, Codex plan-gate, Sonnet build, dennis, Codex final. A Rust slice merges under Cam's standing rule (dennis GO, Codex final GO, CI green, passes the applicable parity contract, faster, within its declared memory ceiling); anything short of that stops for Cam. Platform and CLI slices merge only with Cam's go. One writer per worktree; one heavy test process at a time on the devbox.
+**Gates.** Senior plan, plan review, builder build, reviewer, final second review. A Rust slice merges under the maintainer's standing rule (reviewer approved, final second review approved, CI green, passes the applicable parity contract, faster, within its declared memory ceiling); anything short of that stops for the maintainer. Platform and CLI slices merge only with the maintainer's go. One writer per worktree; one heavy test process at a time on the devbox.
 
 ## Phase A: prerequisites (correctness and security)
 
@@ -45,9 +45,9 @@ A fast mask and generate engine at every size up to 100M+ rows, with **no pandas
 | A5b | **CLI reads sources by declared format** (P5): one shared reader for run, demo and the Python API, a format-dispatching chunked iterator (fixed-width rejected under `--chunked`), and the CLI native gate widened to CSV and fixed-width (it hard-codes Parquet, while engine #180 admits all three). | S-M | decoy-cli; after the A5a release. |
 | A6 | **Rust lane timings** (P6): the unified slice returns real per-column `timings` and `boundary_conversion_ms`; removes the engine #180 strict xfail. | S | |
 | A7 | **Retire the D9 ratio check** (R14); keep an absolute-peak check. | S | Before B3. |
-| A8 | **Transforms ownership** (P7): transforms move into the engine `run_pipeline` (Cam decision 2); engine, CLI and platform agree. Plan `docs/plans/2026-09-30-engine-owned-transforms.md`. | M | Ships with A8p-0 (platform engine-version cap, merges first) and A8p (platform call sites). |
+| A8 | **Transforms ownership** (P7): transforms move into the engine `run_pipeline` (the maintainer decision 2); engine, CLI and platform agree. Plan `docs/plans/2026-09-30-engine-owned-transforms.md`. | M | Ships with A8p-0 (platform engine-version cap, merges first) and A8p (platform call sites). |
 | A9 | **Platform uses the public fixed-width reader**: switch the platform's three imports of `decoy_engine.profile._fixed_width_reader` (`api/fixed_width_layouts/router.py`, `api/jobs/preview_sample.py`, `api/jobs/v2_cloud_staging.py`) to `decoy_engine.read_fixed_width`. | S | Platform; after the A5a release. |
-| A10 | **Fixed-width byte offsets**: the reader slices by character while `FixedWidthLayout` defines byte ranges, so a multibyte character shifts later columns. Switch to byte slicing (slice each line's bytes, decode per field, reject a split character), per Cam decision 8. (A5a already reads one binary line at a time, so exact decode-error lines and capped reads are done; A10 changes only the within-line slicing.) | S-M | Engine; before GA. Replaces the characterization test A5a added. |
+| A10 | **Fixed-width byte offsets**: the reader slices by character while `FixedWidthLayout` defines byte ranges, so a multibyte character shifts later columns. Switch to byte slicing (slice each line's bytes, decode per field, reject a split character), per the maintainer decision 8. (A5a already reads one binary line at a time, so exact decode-error lines and capped reads are done; A10 changes only the within-line slicing.) | S-M | Engine; before GA. Replaces the characterization test A5a added. |
 | A11 | **Rename the masking-strategy package** `decoy_engine/transforms/` to `decoy_engine/strategies/`, so "transforms" means only table reshaping and code uses the config's word `strategy`. Pre-GA hard rename across engine, platform and CLI; compatibility contract updated. | M (mechanical) | Right after Phase A merges, before Phase B starts, so no open worktree conflicts. |
 
 ## Phase B: the chunked dispatcher in production (record R1)
@@ -107,7 +107,7 @@ D1 and D2 engine work does not depend on A3; only platform sequential activation
 | D4b | Implement it in separately reviewed sorter, join, budgeting and route-wiring slices. | L |
 | D4c | 100M and 200M parent-growth and child-growth proof with spill and peak-memory evidence. | M |
 
-### Phase D planning input (Cam, 2026-10-03): FK shape matrix + no-legacy transition
+### Phase D planning input (decided 2026-10-03): FK shape matrix + no-legacy transition
 
 Read this before writing D's detailed plan. Two requirements D's slicing must satisfy:
 
@@ -146,13 +146,13 @@ Not part of this program's end state; each becomes its own planned and sized ite
 
 Rough scale: Phase A about a week; Phase B two to three weeks; Phase C three to five weeks (parallel); Phase D several weeks, with D2 and D4b the largest; F two to three weeks. Estimates from the record's sizes, not commitments.
 
-## Decisions (Cam, 2026-09-30)
+## Decisions (decided 2026-09-30)
 
 1. Order after Phase B: C, then D, then E, then F.
 2. A8: transforms move into the engine `run_pipeline`, so engine, CLI and platform behave the same.
-3. Cam's standing Rust merge rule covers every engine slice in Phases B to F. Platform and CLI slices, including the Phase A platform fixes, need Cam's go.
+3. The maintainer's standing Rust merge rule covers every engine slice in Phases B to F. Platform and CLI slices, including the Phase A platform fixes, need the maintainer's go.
 4. Phase E runs under the existing 50-run GCP budget, with a Slack message before each run.
 5. The engine and native companion release together at each phase boundary, and the companion wheels are published so CLI users get the Rust path. Each publish is announced on Slack first.
 6. A2b (added): the adaptive-scheduler claim path (`scheduler_claim_loop.claim_one_flag_on`) gets the same legacy cloud-job cancellation as the standard claim path.
-7. A1/A2 claim loop: after two gate failures in the same code, the plan is remediated first (a re-select loop that excludes finished jobs, as the adaptive claimer does), gated by dennis and Codex, then rebuilt.
+7. A1/A2 claim loop: after two gate failures in the same code, the plan is remediated first (a re-select loop that excludes finished jobs, as the adaptive claimer does), approved by tech-lead review and independent review, then rebuilt.
 8. Masking-package rename (A11) goes on the roadmap for right after Phase A; A8's transform round-trip keeps every integer column's exact type (the output change is recorded in the CHANGELOG); the fixed-width reader moves to byte offsets before GA (A10).

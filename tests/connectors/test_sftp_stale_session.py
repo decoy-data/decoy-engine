@@ -1,4 +1,4 @@
-"""Dennis M2 closure regression (QA gate review 2026-05-31).
+"""Stale SFTP session regression (2026-05-31).
 
 Pin the behavior that `_SFTPMixin._connect()` detects a stale cached
 SFTP session + tears down + reconnects, instead of returning the

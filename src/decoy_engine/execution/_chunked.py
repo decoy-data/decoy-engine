@@ -147,7 +147,7 @@ Each chunk runs through the SAME compiled plan, one execution adapter
 one shared pre-warmed pool cache, so chunked output is byte-identical to a
 serial run by construction rather than by re-implementation.
 
-`passthrough` FK-column ingestion gap (MEDIUM #4, DE-10 rework follow-up,
+`passthrough` FK-column ingestion gap (DE-10 rework follow-up,
 2026-07-13): `run()`'s ingestion protects a column via
 `_fk_keys.to_pandas_fk_safe`/`fk_columns_for_table`, which reads the RUNTIME
 `RelationshipGraph` -- but this route always passes an EMPTY graph (`graph`
@@ -508,7 +508,7 @@ def _warm_faker_pools(
         cfg = provider_config_to_dict(col_seed.provider_config)
         if resolve_faker_variant(col_seed.provider, cfg, registry).kind != "pool":
             continue  # a computed draw has no pool to build
-        # Task 3.1 HIGH 1: the pool_size/locale/build_config split lives in ONE
+        # Task 3.1: the pool_size/locale/build_config split lives in ONE
         # place shared with the oracle handler and the native route, so this
         # pre-warm cannot drift onto a different cache identity than they use.
         built_under = pool_namespace(col_seed.namespace, deterministic=col_seed.deterministic)

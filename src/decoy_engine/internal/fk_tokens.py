@@ -138,7 +138,7 @@ def fk_join_key(value: object) -> str:
     if isinstance(normalized, int):
         return f"\x00INT:{normalized}"
     if isinstance(normalized, float):
-        # RI fix (2026-07-25, Codex-confirmed): a FRACTIONAL float and an
+        # RI fix (2026-07-25): a FRACTIONAL float and an
         # equal-valued fractional Decimal must mint the SAME join token, because
         # the pandas oracle's plain-dict parent_map already treats them as one
         # key whenever Python's numeric tower says they are equal

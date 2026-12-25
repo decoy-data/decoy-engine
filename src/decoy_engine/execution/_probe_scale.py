@@ -5,8 +5,8 @@ routing redesign, `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md`
 Pure and side-effect free: this module never touches a subprocess or reads
 memory -- `_probe.py` is the one that calls `run_pipeline_isolated` on the
 job this module produces. Split out to keep `_probe.py` (which owns the
-two-point fit + guards) under the 600-LOC orchestration cap (CLAUDE.md
-"Engineering best practices").
+two-point fit + guards) under the 600-LOC orchestration cap
+(CONTRIBUTING.md).
 
 The scaling rule (§11's correction on §3.3): scale EVERY table by the SAME
 fraction, never a single table in isolation. A relationship-bearing job's
@@ -18,7 +18,7 @@ at every probe point, which is exactly what makes the two probe points
 comparable and their slope meaningful.
 
 That guarantee is about the RATIO of row counts, not referential (FK)
-closure (dennis's Sprint B2 MED-3 finding): `downscale_sources` head-slices
+closure (Sprint B2): `downscale_sources` head-slices
 each table independently, so a sliced child row's FK key can fall outside
 the sliced parent's key range (e.g. a child table not sorted to align with
 its parent's row order). This is safe in practice for the peak-RSS

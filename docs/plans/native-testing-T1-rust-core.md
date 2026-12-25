@@ -8,7 +8,7 @@ Status: record
   `arrow_ffi.rs`, `lib.rs`, plus a new pyo3-free `ffi_import.rs` split out of `arrow_ffi.rs`
   during this batch (see "Production change 2" below).
 - **Branch:** `docs/native-efficiency-test-plan`, worktree
-  `.claude/worktrees/native-test-plan`.
+  `native-test-plan`.
 - **Reused, not re-derived:** the T0 Lane A/Lane B harness
   (`scripts/native-testing/lane_a_rust_coverage_mutants.sh`,
   `lane_b_instrumented_extension.sh`) and its `--exclude-re` PyO3-boundary scoping. Lane A's

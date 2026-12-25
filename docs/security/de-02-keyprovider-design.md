@@ -185,11 +185,11 @@ target shape.)
 | Fail-closed gate | `require_mask_secret` run before any durable write; three typed errors |
 | Seed demotion | `global_settings.seed` documented + wired as generation-only reproducibility; keyed paths stop reading it |
 | Provenance | `key_id`/`key_version` recorded in the evidence manifest; secret never logged/serialized |
-| Flag | New keyed behavior gated behind an explicit `secure_keys` mode so existing seed-only jobs keep running until Cam sets the default (see 4.2) |
+| Flag | New keyed behavior gated behind an explicit `secure_keys` mode so existing seed-only jobs keep running until the default is set (see 4.2) |
 
 None of these require a product-architecture decision. They are additive: the provider is
 injected, the gate is on when a provider is present, and the flag preserves the current path until
-Cam flips the default.
+The maintainer flips the default.
 
 ### 4.2 CAM-GATED PRODUCT FORKS
 
@@ -199,7 +199,7 @@ Cam flips the default.
    one.
 2. **Migration / rekey of existing vaults and outputs.** Every vault written to date is keyed on
    `derive(job_seed, "vault", VAULT_KEY_LABEL)` (`vault.py:126`). Moving to a `KeyProvider` changes
-   that key, so old vaults become undecryptable under the new derivation. Options for Cam: (a)
+   that key, so old vaults become undecryptable under the new derivation. Options: (a)
    dual-read window that tries the new purpose key then the legacy seed-derived key during a
    migration period; (b) an explicit `rekey-vault` tool that decrypts under the seed key and
    re-encrypts under the new purpose key, stamping the new `key_id`/`key_version` in the vault
@@ -207,7 +207,7 @@ Cam flips the default.
    regenerate. Hash/FPE masked *outputs* cannot be rekeyed in place without re-running the job
    against source; that is acceptable if source is retained, and is itself a decision.
 3. **Hard-reject seed-only "secure" mode by default, and when.** Phase 0 ships the flag OFF-safe
-   (seed-only still runs, loudly deprecated). Cam decides the date the default flips to reject any
+   (seed-only still runs, loudly deprecated). A product decision sets the date the default flips to reject any
    keyed strategy that lacks a `KeyProvider`, and whether GA hard-blocks seed-only keyed masking
    entirely. Recommendation: flip the default to fail-closed before the GA corpus freeze so no GA
    artifact is ever produced under a seed-only key.

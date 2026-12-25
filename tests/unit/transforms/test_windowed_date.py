@@ -389,7 +389,7 @@ class TestWindowedDateColumnIndependence:
     def test_different_column_names_produce_different_offsets(self) -> None:
         """Two windowed_date columns with same anchor/window but different names must differ.
 
-        This is PROBE A from the dennis review (B1). Before the fix, two columns
+        This is PROBE A (B1). Before the fix, two columns
         with the same anchor/window produced byte-identical output because the
         per-row seed depended only on (job_seed, row_index), not the column name.
         After the fix, the namespace isolates each column.

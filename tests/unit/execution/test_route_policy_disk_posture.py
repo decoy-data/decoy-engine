@@ -1,6 +1,6 @@
 """T14/T15 (`docs/plans/2026-09-03-p4-task7-route-seam.md` section 5): the
 reorder route inherits `_batch_join`'s disk safety UNCHANGED (section 4.3,
-Cam's round-3 decision) -- no new disk mechanism. Task 7 touches neither
+a settled decision) -- no new disk mechanism. Task 7 touches neither
 `_spill_estimate.py` (the route-entry advisory) nor `_budget.check_temp_disk_
 budget` (the table-boundary runtime enforcer), so both fire identically
 regardless of which per-table driver `decide_route` picked.

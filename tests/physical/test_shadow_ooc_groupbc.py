@@ -98,7 +98,7 @@ _SINGLE_EDGE_RELATIONSHIP = [
 
 # Byte-estimate routing off (the autouse fixture below) + `out_of_core_threshold_rows=1` forces
 # OUT_OF_CORE on any nonempty, pure-mask, OOC-compatible, acyclic FK fixture
-# (see test_shadow_ooc_fk.py's own `_FORCE_OOC`, Codex-confirmed there).
+# (see test_shadow_ooc_fk.py's own `_FORCE_OOC`, confirmed there).
 _FORCE_OOC: dict[str, Any] = {"out_of_core_threshold_rows": 1}
 
 

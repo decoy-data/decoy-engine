@@ -8,7 +8,7 @@ table; string-width sourcing (declared / sampled / provider-metadata /
 UNPRICEABLE); `K_FULL_FRAME_MEASURED_POOLED` (evidence-only) against the
 real B1 peak-RSS sweep on its pooled-string schema; the safety property
 that the OPERATIONAL `K_FULL_FRAME_SLOPE` never under-predicts a lean
-numeric/unique-string schema (the dennis BLOCK this sprint remediates --
+numeric/unique-string schema (the gap this sprint fixes --
 see `TestFullFrameSafetyMargin`); the sequential path's cardinality (not
 raw-bytes) shape, including the two-largest-tables working-set bound; the
 `fits` asymmetric-margin boundary; and UNPRICEABLE propagation through
@@ -428,8 +428,8 @@ class TestFullFramePooledFixtureReproduction:
         small-probe-overestimate warning) still predicts the LARGEST (6M)
         sample of the SAME schema shape within tolerance. This says nothing
         about applying that k to a DIFFERENT schema shape (numeric,
-        unique-string columns) -- the dennis BLOCK on the initial B1a pass
-        found exactly that generalization false (a k measured on this
+        unique-string columns) -- the initial B1a pass was
+        blocked on finding exactly that generalization false (a k measured on this
         pooled-string fixture under-predicts a lean numeric/unique schema by
         ~5x). That cross-schema safety property is asserted separately by
         `TestFullFrameSafetyMargin`, using the OPERATIONAL constant, not
@@ -455,7 +455,7 @@ class TestFullFramePooledFixtureReproduction:
 
 
 # ---------------------------------------------------------------------------
-# Safety property (dennis BLOCK remediation): the OPERATIONAL constant must
+# Safety property: the OPERATIONAL constant must
 # OVER-predict, never under-predict, for a lean (numeric/unique-string)
 # schema -- the OOM-direction failure the pooled-fixture k could not avoid.
 # ---------------------------------------------------------------------------
@@ -479,7 +479,7 @@ class TestFullFrameSafetyMargin:
         """The core safety property this BLOCK exists to fix: a lean,
         NON-pooled schema (plain int64 columns -- no strings, so no pooling
         question even arises) must not be under-priced by the OPERATIONAL
-        constant. dennis + Codex's reasoned/measured range for a numeric
+        constant. The reasoned/measured range for a numeric
         schema's true peak/raw ratio is ~2-3x (see the module's
         `K_FULL_FRAME_SLOPE` docstring); this test pins the LOW end of
         that range (2x raw_bytes) as a documented conservative floor on the

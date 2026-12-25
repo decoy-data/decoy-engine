@@ -67,17 +67,17 @@ ceiling). `d9_certified: true` in the output plus the `D9 PASSED` banner is
 the certification; anything else (including a clean exit without
 `--require-cert`) is not.
 
-## Cam's cross-revision-baseline descope (2026-09-15)
+## Cross-revision-baseline descope (decided 2026-09-15)
 
 The "flag-off overhead vs main <= 1%" cross-revision check described in an
-earlier version of this document is **descoped**. Cam: "we can descope the old
+earlier version of this document is **descoped**. The decision: "we can descope the old
 baseline then... not tied to a specific older baseline." `bench_compare.py`
 compares flag-off vs flag-on at the SAME revision only.
 
 **Limitation this leaves on record:** a same-revision off-vs-on comparison does
 not certify historical flag-off performance, nor a regression that hits both
 arms equally (a common-mode regression neither side of the comparison would
-show up as a ratio change). Codex confirmed this is an acceptable gap for
+show up as a ratio change). Independent review confirmed this is an acceptable gap for
 Task 4.6's narrow decision, given the separate structural proof that flag-off
 is inert at this revision: flag-off returns at the flag check before importing
 any `execution.physical` code
@@ -108,7 +108,7 @@ does not attempt.
 - **Statistics:** median, p95, and a bootstrap CI on the paired ratio; the CI
   upper bound is itself gated, not just reported.
 
-## Known limitations from the dennis review (carry-forwards, not blocking the harness)
+## Known limitations from the tech-lead review (carry-forwards, not blocking the harness)
 
 - **Off-arm lane identity is worker-self-reported, not observed (MEDIUM-2).** The
   harness trusts the worker's `execution_mode` / `unified_slice_activated` fields

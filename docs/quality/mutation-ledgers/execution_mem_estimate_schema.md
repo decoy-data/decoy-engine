@@ -25,7 +25,7 @@ tables, so they missed two mutation classes:
 - `continue` -> `break` in the generate adapter's numeric branch (1 mutant): a
   single-column table can't observe an early loop exit.
 
-  (Note, re dennis gate: the module has TWO `continue`->`break` mutants -- the
+  (Note, re the tech-lead review: the module has TWO `continue`->`break` mutants -- the
   generate numeric branch `:181` AND the profile fixed-width branch `:78`. Only
   the generate one survived baseline and is killed by this sweep. The profile one
   was ALREADY killed at baseline -- empirically confirmed by a clean pre-sweep

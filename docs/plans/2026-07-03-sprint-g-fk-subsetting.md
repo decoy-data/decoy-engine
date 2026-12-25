@@ -8,13 +8,13 @@ Source spec: `decoy-platform` `docs/backlog/capability-review-2026-07/sprint-g-f
 capability-review program (A-F shipped). Highest complexity/upkeep; the novel risk is SS3 (closure
 engine) + SS4 (fan-out).
 
-Repo/branch: **decoy-engine** `sprint-g/fk-subsetting` (worktree `/home/cam/vscode/sprint-g-fk-subsetting`,
-off engine main 5fc939a). Build tier: **Fable** (novel closure engine; per the model-tiering
-directive, Fable for Sprint G's closure engine). SS6 (CLI) is a thin follow-on in the `decoy` CLI
+Repo/branch: **decoy-engine** `sprint-g/fk-subsetting` (worktree `sprint-g-fk-subsetting`,
+off engine main 5fc939a). Build tier: **advisor** (novel closure engine; per the model-tiering
+directive, advisor for Sprint G's closure engine). SS6 (CLI) is a thin follow-on in the `decoy` CLI
 repo. SS7 (platform UI) is HELD (platform surfacing freeze; depends on A/B which shipped, but not
 built here).
 
-## GATE-1 (Cam, 2026-07-03) — resolved
+## GATE-1 (decided 2026-07-03) — resolved
 
 1. **CSV: reject-with-guidance.** Parquet-only for subsetting. A subsetting job on non-Parquet input
    fails fast with a specific message ("convert to Parquet for subsetting"), NOT a degraded full-load.
@@ -100,8 +100,8 @@ isn't). That is why SS1 (preflight) + SS4 (hard-stop budget) are mandatory, not 
 ## Process
 DEVELOP (TDD; SS3 cycle-termination + SS4 hard-fail + SS1 fail-closed are the load-bearing tests) ->
 SELF-CHECK (engine CI-gate mirror: ruff + ruff format --check + mypy + pytest + sphinx -W, no-extras
-env — see the engine's own CI) -> dennis adversarial REVIEW (Opus; focus: closure correctness incl.
+env — see the engine's own CI) -> adversarial REVIEW (senior; focus: closure correctness incl.
 upward-completeness + cycles, budget hard-fail-not-truncate, preflight fail-closed, no raw keys in
-manifest, subset-then-mask ordering enforced at config level, determinism) -> REMEDIATE -> barry docs
--> engine CI-gate green -> GATE-2 (Cam merge; engine merge is human-gated/unpushed per program) ->
+manifest, subset-then-mask ordering enforced at config level, determinism) -> REMEDIATE -> docs update
+-> engine CI-gate green -> GATE-2 (maintainer merge; engine merge is human-gated/unpushed per program) ->
 then SS6 CLI follow-on. Baseline: engine plan tests green (167 confirmed).

@@ -32,15 +32,15 @@ on-host run-to-run spread is negligible.
 | target | 600s | |
 | **verdict** | **FEASIBLE; realistic margin ~50-110s** | |
 
-## Margin caveat (dennis methodology review)
+## Margin caveat (methodology review)
 The headline 178s (30%) margin is OPTIMISTIC because the 3.89x scaling is an UPPER
 BOUND: the probe's `wall_threaded` fans out only the HMAC, so it omits the two most
 likely scaling killers the real Rayon kernel will hit, per-row `build_frame` heap
 allocation (300M allocs under 8-way fan-out = global-allocator contention) and the
 `StringBuilder`/Arrow output path. The real built-kernel scaling will be materially
-lower than 3.89x. The GO is still SAFE because break-even 8-thread scaling is only
+lower than 3.89x. The pass is still SAFE because break-even 8-thread scaling is only
 ~1.8x against 4 physical cores: even if real scaling degrades to ~2.8x the projection
-is ~493s (107s margin), and it would have to fall below ~1.8x for a false GO, which
+is ~493s (107s margin), and it would have to fall below ~1.8x for a false pass, which
 would itself be a build failure caught at the Task 1.6 gate, not a projection error.
 Honest framing: **feasible with a realistic ~50-110s margin**, not "comfortable 30%".
 BINDING ON TASK 1.6: the 100M gate MUST measure scaling on the BUILT kernel (real
@@ -55,12 +55,12 @@ divide by the MEASURED effective 8-thread scaling, add the 292s non-hash serial
 floor. Not an HMAC-only microbench extrapolation.
 
 ## Decision
-**Task 1.1 GATE PASSES** (dennis methodology review: GO conclusion TRUSTWORTHY, 0
+**Task 1.1 GATE PASSES** (methodology review: conclusion TRUSTWORTHY, 0
 blocker/high). The 600s target is reachable on the reference host via the Phase 1
 levers (cache the namespace key once + release the GIL + bounded Rayon), with a
 realistic ~50-110s margin. The load-bearing claim (the current kernel recomputes
 HKDF per row; Task 1.2 hoists it) was traced in source and holds. Proceed to Task
-1.2. No host/scope escalation to Cam needed. The realistic margin means the
+1.2. No host/scope escalation to the maintainer needed. The realistic margin means the
 redact+truncate serial floor does NOT additionally need parallelizing to hit 600s,
 though it remains a Phase-1 option if the built kernel underperforms at Task 1.6.
 

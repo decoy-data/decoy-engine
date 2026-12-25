@@ -5,7 +5,7 @@ corpus (build_extended_fixtures), evaluates it against the frozen regex
 baseline (run_baseline), and serialises the artifact as a
 ``decoy-model-pack/v1`` pack directory.
 
-Design choices (cite per ml-benchmarking-and-privacy.md and CLAUDE.md):
+Design choices (cite per ml-benchmarking-and-privacy.md and CONTRIBUTING.md):
   Model architecture:
     LightGBMClassifier wrapped in CalibratedClassifierCV(method='isotonic').
     LightGBM (Ke et al., NeurIPS 2017 "LightGBM: A Highly Efficient Gradient

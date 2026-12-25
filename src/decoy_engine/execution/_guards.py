@@ -9,7 +9,7 @@ are unavailable at compile time. This guard re-checks at ingest, on the
 still intact, not yet widened to float), and raises the typed error before any
 adapter runs. The rejection is loud and identical regardless of route.
 
-PO-settled 2026-05-28 (S13 spec section 1.5); consistent with the S5
+Decided 2026-05-28 (S13 spec section 1.5); consistent with the S5
 float-canonicalization hard error. This rejects loudly + identically; it is not a
 silent downgrade.
 """

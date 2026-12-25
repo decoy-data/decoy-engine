@@ -3,8 +3,11 @@ its class and kind, so a retryable error never turns final (AT-A9, helper cases)
 
 from __future__ import annotations
 
+from typing import get_args
+
 import pytest
 
+from decoy_engine.errors import ConnectorErrorKind
 from decoy_engine.sdk import ConnectorError, PermanentError, TransientError
 
 MARK = "zz_marker_7f3a"
@@ -68,6 +71,13 @@ def test_a_kind_outside_the_table_reads_as_unexpected_and_keeps_the_class(
     assert type(out) is cls and out.kind == "unexpected"
     assert str(out) == "Unexpected S3 error"
     assert MARK not in f"{out!s} {out!r} {out.args!r}"
+
+
+def test_every_kind_has_a_phrase() -> None:
+    """The kind and its text come from two tables; a new kind must join both."""
+    from decoy_engine.connectors._clients import _PHRASE
+
+    assert set(_PHRASE) == set(get_args(ConnectorErrorKind))
 
 
 def _seeded_with_a_chain(exc: BaseException) -> BaseException:

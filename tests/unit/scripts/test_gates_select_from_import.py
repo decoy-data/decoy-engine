@@ -75,7 +75,7 @@ OTHER = "tests/_zz/test_other.py"
 
 
 def test_mixed_diff_selects_helper_dependent(tmp_path: Path) -> None:
-    # The Codex regression: a changed test plus a changed helper. The helper's importer is not
+    # The regression: a changed test plus a changed helper. The helper's importer is not
     # in the diff and imports the helper without `.py`.
     base = {
         HELPER: "X = 1\n",

@@ -12,11 +12,11 @@ The performance figures below (~4x faster, ~1.18x RAM) were forward estimates wh
 they were since measured and confirmed by the D9 benchmark cert on the reference host
 (2026-09-20 recert: 1M wall ~4.3x faster, RSS 1.094x).
 
-Author: Opus. Roadmap: Stage A2. Cam-authorized (activate the admitted subset now).
+Author: senior. Roadmap: Stage A2. the maintainer-authorized (activate the admitted subset now).
 D9-cert-gated: the production-default flip does NOT merge until the D9 cert is GREEN under the
-relaxed 1.25x 1M budget on the reference host, AND Cam acks the mechanism (below).
+relaxed 1.25x 1M budget on the reference host, AND the maintainer acks the mechanism (below).
 
-This revision folds in the Codex plan-gate NO-GO (round 1): the sink-admission finding, the
+This revision folds in the first plan review: the sink-admission finding, the
 AST omitted-flag sweep, the admitted-domain parity matrix, default-on route-matrix coverage, and
 the quality_metrics manifest-contract decision.
 
@@ -25,7 +25,7 @@ The unified-slice coordinator (Task 4.5) is merged, byte-parity-proven, ~4x fast
 default-OFF (`unified_slice_enabled=False`, `_pipeline.py:174`). Activation makes it the DEFAULT
 for the shapes admission accepts; everything else and any exception reroute to legacy.
 
-### The sink finding (Codex HIGH) -- activation is a two-part change, not a bare flip
+### The sink finding -- activation is a two-part change, not a bare flip
 `_isolated_worker.py:225` ALWAYS passes a `ParquetTransactionalSink` to `run_pipeline` (a TB-1
 safety fix so streaming routes can commit). `cheap_admission` (`_unified_slice_admission.py:154`)
 declines whenever `sink is not None`. So the platform's production worker path is NEVER admitted,
@@ -49,7 +49,7 @@ MUST:
 - Verify (test + code read) that neither the legacy full_frame finalize NOR the unified lane calls
   any sink method for an admitted shape; add an assertion/spy test proving the sink is untouched on
   the activated path (a poisoned sink that raises on any method call must NOT fire).
-- Preserve the admission safety proof Codex H4 (Part 2) named: the `source_frame` full-conversion /
+- Preserve the admission safety proof second reviewer H4 (Part 2) named: the `source_frame` full-conversion /
   round-trip that rejects malformed/transplanted pandas metadata stays intact; accepting a sink
   does not weaken it. If any shape cannot be mechanically proven sink-inert, DECLINE it to legacy.
 
@@ -67,7 +67,7 @@ UNIFIED_SLICE_DEFAULT = True
 `unified_slice_enabled: bool = UNIFIED_SLICE_DEFAULT`. `native_route_enabled` stays False (older
 Q3 lane; Task 4.7 deletes it).
 
-### Public-contract decision (Codex HIGH)
+### Public-contract decision
 Flipping the library default changes behavior for every `run_pipeline` caller of an admitted shape,
 including direct SDK/library callers -- that IS the intent of "production default." Document it in
 the CHANGELOG + compatibility notes; keep `unified_slice_enabled=False` as the explicit legacy
@@ -80,7 +80,7 @@ calling run_pipeline, per its docstring), which is why Change 1 (admission) is r
 3. Byte-parity suite -- the lane is byte-identical to legacy (values + Arrow types + `b"pandas"`
    metadata) for admitted shapes. Any admitted-shape golden move = a real defect, STOP.
 
-## Findings folded in (Codex plan-gate round 1)
+## Findings folded in
 
 ### F1 (BLOCKER) -- D9 cert green at the candidate commit
 The production-default-flip commit must have a GREEN `d9_certified: true` from
@@ -145,6 +145,6 @@ both the default-on telemetry delta and explicit-False stability (no keys added)
   admitted with NO platform code change, so 3.3/3.4 becomes an expose/monitor step, not a re-plumb.
 
 ## Gates
-FRAME (done) -> PLAN (this revision) -> Codex plan-gate (re-run) -> build (Opus; delicate:
+FRAME (done) -> PLAN (this revision) -> plan review (re-run) -> build (senior; delicate:
 admission-safety change + default flip + the F2-F5 test matrix; own branch) -> SELF-CHECK -> VERIFY
--> dennis -> Codex FINAL -> D9 cert GREEN -> Cam mechanism ack -> merge.
+-> reviewer -> second reviewer FINAL -> D9 cert GREEN -> the maintainer mechanism ack -> merge.

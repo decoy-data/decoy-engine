@@ -1,11 +1,11 @@
 # Phase 5 slice: batched NER inference helper (`iter_ner_spans_batch`)
 
-Status: record. Built, double-gated, and merged to main in #127 (97617c85);
+Status: record. Built, gated by tech-lead and independent review, and merged to main in #127 (97617c85);
 the four NER call sites use the batch helper. Risk R2 (behavior change gated behind
-the existing NER config; no route/default change). dennis GO (0 blocker/high,
-1 medium + 2 low remediated); Codex-final GO (0 P0/P1). Activation stays a Cam
+the existing NER config; no route/default change). Reviewer approved;
+1 medium + 2 low remediated; final second review approved. Activation stays a maintainer
 call pending a measured large non-FK NER workload.
-Author: Opus, 2026-09-08.
+Author: senior, 2026-09-08.
 
 ## Frame
 
@@ -25,7 +25,7 @@ list must be identical whether produced by `nlp(text)` or `nlp.pipe([...])`.
 
 This is exploratory: the research doc gates activation on evidence of a large
 non-FK NER workload. This slice builds the capability; activation/measurement
-stays Cam's call. It does not touch the master efficiency plan's frozen bars.
+stays the maintainer's call. It does not touch the master efficiency plan's frozen bars.
 
 ## Non-goals
 

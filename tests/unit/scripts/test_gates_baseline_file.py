@@ -685,7 +685,7 @@ def test_a_baseline_with_an_unknown_field_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_corrupt_baseline_cannot_hide_lost_tests_or_a_skip_flood(tmp_path: Path) -> None:
-    # Codex's mutation: JSON true read as workers=1 and false as collected=0, with a huge
+    # The mutation: JSON true read as workers=1 and false as collected=0, with a huge
     # skipped count, let a smaller suite that skips more exit 0.
     clone = seeded_clone(tmp_path)
     venv, _log = recording_venv(tmp_path)

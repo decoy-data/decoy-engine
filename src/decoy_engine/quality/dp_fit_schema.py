@@ -1,6 +1,6 @@
 """Public `column_schema` handling for the DP fit (freeze + parse).
 
-Split out of `quality/dp.py` on a size-cap crossing (CLAUDE.md's ~600-LOC cap)
+Split out of `quality/dp.py` on a size-cap crossing (the ~600-LOC cap)
 when the schema-freeze hardening landed. These are pandas/pyarrow-free pure
 functions over a caller's public `column_schema` -- they read only the declared
 schema, never a private value, so `fit_dp_snapshot` runs them BEFORE the proof

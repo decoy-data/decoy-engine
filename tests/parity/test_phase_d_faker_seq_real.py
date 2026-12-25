@@ -179,7 +179,7 @@ def test_f2b_a_when_gate_keeps_the_full_table_keying(
 def test_f2b_a_gated_positional_row_draws_what_the_ungated_run_drew_for_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The keying Codex flagged: rows 1, 3, 7 under a gate must take the values the SAME rows
+    # The keying at risk: rows 1, 3, 7 under a gate must take the values the SAME rows
     # take when nothing is gated, not the values rows 0, 1, 2 would take at offset 0.
     source = strs([f"s{i}" for i in range(_N)])
     ungated = run_seq(payload_shape({"f": (source, positional_seed())})).outputs["P"]

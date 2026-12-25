@@ -1,4 +1,4 @@
-"""Review round 1: four routes through `run_pipeline` where a date format or window reached the
+"""Four routes through `run_pipeline` where a date format or window reached the
 partition in a shape the first matrix did not cover.
 
 Each test states the main-branch result or the range code it must give.

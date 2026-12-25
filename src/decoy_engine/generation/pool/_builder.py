@@ -2,12 +2,12 @@
 
 Per S5 spec §3: PoolBuilder asks the registry for the adapter, validates
 `CapabilityMatrix.poolable: True`, constructs a non-deterministic
-`ProviderSpec` (deterministic=False always at build time per PO call),
+`ProviderSpec` (deterministic=False always at build time, by design),
 and calls `adapter.generate_batch(provider, spec=spec, count=size)`.
 Single call. Result becomes `pool.values` after dtype normalization.
 
 **Determinism at build time:** `deterministic=False`. Per S5 spec §3
-and the S5 PO call: determinism for the column happens at SAMPLE time
+and the S5 decision: determinism for the column happens at SAMPLE time
 via `derive_index(...)`, not at BUILD time. A deterministic pool is
 just a non-deterministic pool that the sampler indexes deterministically.
 

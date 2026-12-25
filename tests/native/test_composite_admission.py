@@ -6,7 +6,7 @@ source values (cleartext). The fix refuses composites by provider on both chunke
 and, as defense in depth, never lets a handler-written column be a carry or schema-rule
 passthrough column. Stored pandas index fields that a config references are refused before
 profiling, and a stored-index change between chunks is schema drift. Written before the
-implementation; do not delete a test or loosen a comparison without a new plan gate.
+implementation; do not delete a test or loosen a comparison without renewed approval of the plan.
 """
 
 from __future__ import annotations

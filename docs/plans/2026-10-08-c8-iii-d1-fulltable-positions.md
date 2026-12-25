@@ -7,7 +7,7 @@ Rules consulted: 00-universal, development-loop, risk-and-exceptions, feature-de
 
 Program: `docs/plans/2026-09-30-rust-engine-program.md`, Phase C, the C8-iii split (C8-iii-a merged #223; C8-iii-b and C8-iii-c are built). Branch `feat/c8-iii-d1-fulltable-positions` off engine main `4a08f570`.
 
-Owner decision (Cam, 2026-10-07): under `when:`, positional draws key on the FULL-TABLE row number, not on the position inside the selected subset. This is an approved pre-GA output change. Risk R2: a deliberate output change on a default path.
+Decision (decided 2026-10-07): under `when:`, positional draws key on the FULL-TABLE row number, not on the position inside the selected subset. This is an approved pre-GA output change. Risk R2: a deliberate output change on a default path.
 
 C8-iii-d is split in two:
 - **d-1 (this plan):** changes the keying on the oracle, the only route that runs positional strategies under `when:` today.
@@ -33,14 +33,14 @@ The gate already knows the full-table positions: `selected_positions(mask)` (`ex
 - it returns `ctx.row_offset + ctx.gate_positions` when the handler runs under a gate (and `len(gate_positions) == n`);
 - otherwise it returns `ctx.row_offset + arange(n)`, today's contiguous range;
 - it raises the existing domain error when a position leaves the uint64 domain.
-- **Scalar conversion (rev 2, Codex round 1 finding 3).** The categorical encoder (`encode_int`) and windowed_date (`i.to_bytes(...)`) need a PYTHON `int`, which `np.uint64` is not (`np.uint64(3).bit_length()` and `.to_bytes(...)` both fail). So the per-row scalar is converted to Python `int` at the point it is encoded or serialized. The Faker path, which already uses a uint64 array via `positional_key_array`, keeps the array form. The byte encoding is unchanged; test 3 pins it against base `4a08f570`.
+- **Scalar conversion (rev 2, review finding 3).** The categorical encoder (`encode_int`) and windowed_date (`i.to_bytes(...)`) need a PYTHON `int`, which `np.uint64` is not (`np.uint64(3).bit_length()` and `.to_bytes(...)` both fail). So the per-row scalar is converted to Python `int` at the point it is encoded or serialized. The Faker path, which already uses a uint64 array via `positional_key_array`, keeps the array form. The byte encoding is unchanged; test 3 pins it against base `4a08f570`.
 
 All three positional handlers key from it. Nothing else computes a position.
 
 **2b. The gate always carries positions, EXCEPT into nested children.**
 - `gated_context` sets `gate_positions` for every gated call, not only exact-integer columns.
 - `sampling_source` keeps reading it only when an exact source is registered, so its behavior is unchanged.
-- **Nested isolation (rev 2, Codex round 1 finding 1).** A nested child's position is a LEAF ordinal, not an outer row. `_strategies/_nested.py` forwards the outer context to the child, so the child must NOT consume the outer `gate_positions`. The nested dispatch clears `gate_positions` (sets it to None) on the child context before calling the child handler, so a child positional strategy keeps its existing `row_offset + leaf_ordinal` keying. Without this, a child would miskey or fail the length check (`n` leaves vs the outer gated count). Changing nested semantics stays deferred; preserving them is required here.
+- **Nested isolation (rev 2, review finding 1).** A nested child's position is a LEAF ordinal, not an outer row. `_strategies/_nested.py` forwards the outer context to the child, so the child must NOT consume the outer `gate_positions`. The nested dispatch clears `gate_positions` (sets it to None) on the child context before calling the child handler, so a child positional strategy keeps its existing `row_offset + leaf_ordinal` keying. Without this, a child would miskey or fail the length check (`n` leaves vs the outer gated count). Changing nested semantics stays deferred; preserving them is required here.
 - The sinks stay shared, as today.
 
 **2c. Kernels take positions, not an offset.** These three gain an explicit positions argument used for the key:
@@ -50,7 +50,7 @@ All three positional handlers key from it. Nothing else computes a position.
 
 When there is no gate, positions equal today's contiguous range, so the output is byte-identical for every call without `when:`, including chunked calls with `row_offset`. The existing `row_offset` callers (chunked oracle and native) keep passing the contiguous form.
 
-**2d. The resulting property (narrowed, Codex round 1 finding 2).** For the three TOP-LEVEL positional strategies, with identical handler inputs and config except the target gate: a selected row `r`'s output equals that row's output in the unfiltered run WHEN THAT UNFILTERED RESULT EXISTS. Unselected rows stay raw. Null TARGET values stay covered.
+**2d. The resulting property (narrowed, review finding 2).** For the three TOP-LEVEL positional strategies, with identical handler inputs and config except the target gate: a selected row `r`'s output equals that row's output in the unfiltered run WHEN THAT UNFILTERED RESULT EXISTS. Unselected rows stay raw. Null TARGET values stay covered.
 - windowed_date raises on a null or invalid ANCHOR (`NaTType does not support strftime`). A full-table run with such an anchor fails, but a `when:` predicate that excludes those rows succeeds. So the equality fixtures use valid anchors, and a SEPARATE test pins that excluding null/invalid anchors still succeeds while the unfiltered run still fails.
 - Nested children and stream strategies are explicitly outside this property.
 - This is the parity target d-2 will reuse.
@@ -100,9 +100,9 @@ Rollback: revert the merge commit.
 
 ## 5. Review log
 
-- **Codex plan gate, round 1: REVISE** (3 MEDIUM; no double-count route, split and exact-source safety confirmed; a 50-row probe found 17/20/25 mismatches, so the core test can fail). Rev 2:
+- **Plan review findings, pass 1** (3 MEDIUM; no double-count route, split and exact-source safety confirmed; a 50-row probe found 17/20/25 mismatches, so the core test can fail). Rev 2:
   - nested children must not consume outer `gate_positions`; dispatch clears it; test 1b (finding 1);
   - the invariance property holds only where the unfiltered result exists; windowed_date null-anchor split, test 1a (finding 2);
   - positions convert to Python `int` before `encode_int`/`to_bytes`; byte encoding pinned against base (finding 3).
-- **Codex plan gate, round 2: GO** (high confidence). All three round-1 findings closed; no new defect. Build-ready.
-- **dennis gate: GO** (2 LOW doc, fixed). **Codex final gate: GO** (high confidence): 120 gated-equivalence probes, 24 ungated baselines, 6 adapter comparisons, nested isolation and copy semantics all pass. Two LOW docs folded: the chunked-decline rationale reworded as a retained restriction, and the CHANGELOG + strategies.md public note added.
+- **Plan review approved** (high confidence). All three round-1 findings closed; no new defect. Build-ready.
+- **Reviewer approved** (2 LOW doc, fixed). **Final second review approved** (high confidence): 120 gated-equivalence probes, 24 ungated baselines, 6 adapter comparisons, nested isolation and copy semantics all pass. Two LOW docs folded: the chunked-decline rationale reworded as a retained restriction, and the CHANGELOG + strategies.md public note added.

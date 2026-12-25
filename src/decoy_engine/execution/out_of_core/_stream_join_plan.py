@@ -180,7 +180,7 @@ def _iter_plan_nodes(node: Any) -> Iterator[dict[str, Any]]:
 
 
 def _verify_unordered_plan_or_raise(plan: dict[str, Any]) -> None:
-    """Fail-closed structural guard (Codex plan-gate MEDIUM 4).
+    """Fail-closed structural guard.
 
     The unordered join's physical plan must carry NO global sort operator (the
     whole reason it is unordered is that order is restored separately, by the

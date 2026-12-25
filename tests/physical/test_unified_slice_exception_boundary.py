@@ -102,7 +102,7 @@ def _raise_on_nth_call(monkeypatch: pytest.MonkeyPatch, module: Any, attr: str, 
 
 
 # ---------------------------------------------------------------------------
-# One setup function per wrapped stage (Codex re-gate: exhaustive). Each
+# One setup function per wrapped stage (exhaustive). Each
 # installs a fault that fires exactly once, at the point the plan names.
 # ---------------------------------------------------------------------------
 

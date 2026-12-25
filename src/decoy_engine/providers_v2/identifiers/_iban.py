@@ -20,7 +20,7 @@ below is conservative + covers every country in
 decoy_engine.detection.detectors._IBAN_COUNTRIES. Last reviewed:
 2026-06-01.
 
-MG-1 S4 (2026-06-01). Dennis explicitly budgeted IBAN as a full
+MG-1 S4 (2026-06-01). IBAN was budgeted as a full
 eng-day because the per-country length table is the IBAN-specific
 risk; the table below is the canonical SWIFT length set as of the
 review date.

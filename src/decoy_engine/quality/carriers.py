@@ -6,7 +6,7 @@ This is the pandas/pyarrow-free core of the differential-privacy redesign
 of `dp_normalize.py` with one canonical typed-carrier layer converted
 through a single total, boxing-invariant codec per carrier.
 
-Established methodology (per CLAUDE.md's "use established methodology"
+Established methodology (per CONTRIBUTING.md's "use established methodology"
 rule): OpenDP proves `(epsilon, delta)` over its input vector with
 stability 1, and equivalence to a per-ROW claim needs add/remove-one-row
 to change at most one vector element under OpenDP's ATOMIC value equality

@@ -1,5 +1,5 @@
 Slice 0 item 3 (derived visibility): red baseline of every acceptance cell on origin/main.
-Plan: docs/plans/2026-10-31-slice0-derived-visibility.md (revision 5 + Codex round 5 amendments, f7f1d6bc).
+Plan: docs/plans/2026-10-31-slice0-derived-visibility.md (revision 5 + round 5 amendments, f7f1d6bc).
 Tree under test: branch commit 2b91ad78 (tests only on top of the plan merge); its src, scripts, pyproject.toml and uv.lock are
 byte-identical to origin/main 1ee89e68 (`git diff --stat origin/main 2b91ad78 -- src scripts pyproject.toml uv.lock` is empty).
 Note: pytest's `pythonpath = ["src"]` (pyproject.toml) puts the rootdir's src ahead of PYTHONPATH, so a PYTHONPATH override does not

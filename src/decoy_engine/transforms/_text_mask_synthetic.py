@@ -62,7 +62,7 @@ def _synthetic_span_value(
     plausible-looking, deterministic stand-in rather than a bare redaction
     token.
 
-    Round-2 LOW-3 remediation: out-of-charset characters (format separators,
+    Out-of-charset characters (format separators,
     e.g. the dashes in a PAN written ``4111-1111-1111-1111``) are preserved
     verbatim at their original positions -- mirroring the real FF1 path's
     ``preserve_separators=True`` -- rather than overwritten with synthetic

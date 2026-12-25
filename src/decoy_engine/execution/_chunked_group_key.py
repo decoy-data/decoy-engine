@@ -143,7 +143,7 @@ def _static_group_by_source_type(node: WorkNode, source_type: pa.DataType) -> pa
     different route with a different admitted-strategy set, not usable
     here without guessing the ones it does not cover. `_mem_estimate_
     schema.py`'s numeric-dtype map is for GENERATE columns, not mask
-    output. Per Cam's do-not-guess directive, this map covers exactly what
+    output. Under the do-not-guess rule, this map covers exactly what
     a chunked-route group_by column can be masked by, nothing padded in
     from either of those unrelated maps.
     """

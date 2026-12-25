@@ -253,8 +253,8 @@ def run_shadow_batches(
         if columns:
             # Assemble in SOURCE-SCHEMA order -- the pandas full-frame
             # oracle preserves the source column order, NOT the work order
-            # this loop iterates in (Codex final-gate
-            # HIGH: source [a,b] with config [b,a] otherwise diverged). For
+            # this loop iterates in (source [a,b]
+            # with config [b,a] otherwise diverged). For
             # the bounded slice EVERY source column must be configured with
             # an in-slice strategy, so the assembled set must equal the
             # source set exactly; a missing (unconfigured source column) or

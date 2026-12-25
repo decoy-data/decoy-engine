@@ -290,7 +290,7 @@ def _raise_fk_range(table: str | None, column: str | None, reason: str) -> NoRet
 
 def fk_all_null_array(length: int, source_dtype: object) -> pd.api.extensions.ExtensionArray:
     """Build the pandas array for an all-null RESOLVED FK write-back column
-    (DE-10 reland MEDIUM: `_pandas_adapter.py::_resolve_fk_node`).
+    (DE-10 reland: `_pandas_adapter.py::_resolve_fk_node`).
 
     An all-null resolved column (every row cascaded/orphaned to null) has no
     integer value to lose precision on, so there is no correctness reason to

@@ -5,10 +5,10 @@ route, byte-identical to the pandas oracle for the admitted shapes. Each kernel
 here is per-value deterministic and null-preserving, so masking one RecordBatch
 equals the same rows of a whole-column mask -- the single-kernel parity contract
 `_mask.py` documents. Split out of `_mask.py` (sibling of `_mask_group_b.py`) by
-concern to hold the ~600 LOC orchestration cap (CLAUDE.md engineering best
-practices).
+concern to hold the ~600 LOC orchestration cap
+(CONTRIBUTING.md).
 
-Established methodology (CLAUDE.md core rule): none of these invent a new
+Established methodology (CONTRIBUTING.md): none of these invent a new
 approach; each reuses the SAME primitive the full-frame handler cites, so the
 out-of-core output is byte-identical rather than merely similar.
 
@@ -147,9 +147,9 @@ def group_c_array(
 ) -> pa.Array | pa.ChunkedArray:
     """Dispatch one admitted Group (c) strategy to its per-value kernel.
 
-    `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
-    remediation) is forwarded only to the `code_set` kernel -- see
-    `_code_set_array`'s docstring. `sub_floor_notices` (round-2 MEDIUM-1) is
+    `corpus_record` (the remediation for masking/evidence version
+    divergence) is forwarded only to the `code_set` kernel -- see
+    `_code_set_array`'s docstring. `sub_floor_notices` is
     forwarded only to the `text_mask` kernel -- see `_text_mask_array`'s
     docstring. Every other Group (c) kernel ignores both. `bucket_native` is set only by
     `mask_batch`, for a bucket_perturb column its table plan decided to run on the compiled
@@ -222,7 +222,7 @@ def _text_mask_array(
     (Task 5.2 plan P3-final removed the old catch-all token fallback), so this
     route can raise where it previously never did.
 
-    `sub_floor_notices` (round-2 MEDIUM-1, was a documented accepted gap):
+    `sub_floor_notices` (was a documented accepted gap):
     the SAME mutable `{detector_id: count}` accumulator `mask_cell` already
     threads through the full-frame handler, passed straight through here so
     the caller (`mask_table`/`mask_batch`, one dict reused across every batch
@@ -359,8 +359,8 @@ def _code_set_array(
     without chapter_preserve, so failing closed (raising) rather than keeping the
     raw value can never leak.
 
-    `corpus_record` (Codex round-6 P2 MASKING/EVIDENCE VERSION DIVERGENCE
-    remediation): the out-of-core runner streams a table batch-at-a-time, so
+    `corpus_record` (the remediation for masking/evidence version
+    divergence): the out-of-core runner streams a table batch-at-a-time, so
     without a pinned record every batch (and every value within a batch)
     would independently re-resolve the corpus from the cache -- a customer
     corpus file replaced mid-stream could then mask different batches off

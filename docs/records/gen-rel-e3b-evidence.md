@@ -1,9 +1,9 @@
 # GEN-REL E3b build evidence
 
-Status: built on `feat/gen-rel-e3b`. The owner question of "Plan notes and deviations", item 1
+Status: built on `feat/gen-rel-e3b`. The open question of "Plan notes and deviations", item 1
 (per-parent aggregation of a text-typed numeric child column), is closed by the owner ruling of
 2026-11-13 (option (c)); see "Owner ruling (2026-11-13)". Slice 3 was merged forward and the
-review round 1 fix built; see "Forward merge (2026-11-13)" and "Review round 1 (2026-11-13)" at
+first review fix built; see "Forward merge (2026-11-13)" and "First review (2026-11-13)" at
 the end, which supersede the earlier sections for the final head. No census number, threshold,
 pin, baseline or allowlist rose.
 
@@ -500,7 +500,7 @@ commit changes no Python file.
 
 ## V2-LOG
 
-- (Closed: the owner answered "Plan notes and deviations", item 1, with (c) on 2026-11-13.)
+- (Closed: the decision answered "Plan notes and deviations", item 1, with (c) on 2026-11-13.)
 - A raw config compiled with `compile_plan` does not pass through the `PipelineConfig`
   validators, as for slices 1 to 3. For such a config a `via` that does not reference the
   parent, a non-unique parent key, `null_probability` on the aggregate or a reader of the
@@ -690,7 +690,7 @@ supersede the sections above for the final head.
 The main merge of 2026-11-15, carried forward, is in the companion record
 [gen-rel-e3b-evidence-addendum.md](gen-rel-e3b-evidence-addendum.md) and supersedes both.
 
-`origin/feat/gen-rel-e3a` at `ed340c07` (slice 3 with its review round 1; it holds slices 1 and
+`origin/feat/gen-rel-e3a` at `ed340c07` (slice 3 with its first review; it holds slices 1 and
 2 and `origin/main` `c86ca58d`, 0.23.0 released) merged as `df2b9ba5` (parents `16b2fcde`,
 `ed340c07`). Main is not merged into this branch directly. The venv was resynced
 (`uv sync --frozen --python 3.10 --extra dev --extra lint --extra vault --extra cloud`, the
@@ -769,9 +769,9 @@ file is this slice's; no block moved, no census entry). `config/_generate_option
 head (`test_static_scan_finds_no_uncatalogued_draw_site` passed; the per-parent aggregate draws
 nothing). No digest, golden or snapshot moved.
 
-## Review round 1 (2026-11-13)
+## First review (2026-11-13)
 
-Review of `16b2fcde`: GO-WITH-FIXES, one V1, built; six V2-LOG items, recorded below. Commits:
+Review of `16b2fcde`: passed with fixes, one V1, built; six V2-LOG items, recorded below. Commits:
 
 | Commit | Subject |
 | --- | --- |

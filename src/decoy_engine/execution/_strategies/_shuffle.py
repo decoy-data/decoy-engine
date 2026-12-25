@@ -80,10 +80,10 @@ class ShuffleStrategyHandler:
         out: list[object] = [None] * len(source)
         for offset, position in enumerate(non_na_positions):
             out[int(position)] = permuted[offset]
-        # Q13 fix (S11 gate, 2026-05-30): wrap the list[object] in an explicit
+        # Q13 fix (S11, 2026-05-30): wrap the list[object] in an explicit
         # object-dtype Series so the column assignment does not let pandas
         # re-infer float64 from int + None mixes (the V1 anti-pattern QA Q13
-        # surfaced and the rev 2 plan's "verified-fixed" triage missed).
+        # surfaced).
         df[column] = pd.Series(out, dtype=object, index=df.index)
         # The frame copy cannot hold every Arrow type, so the output is taken from the source
         # column by the same permutation; rows the frame reads as missing keep their own index.

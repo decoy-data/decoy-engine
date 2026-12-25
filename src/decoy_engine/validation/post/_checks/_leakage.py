@@ -1,6 +1,6 @@
 """leakage scan (engine-v2 S10): the masked output does not expose the source.
 
-The leak contract differs by strategy class (Dennis S10 B1 fix):
+The leak contract differs by strategy class (S10):
 
 - SUBSTITUTION strategies (hash, faker, fpe, redact, truncate, date_shift,
   bucketize, formula, composite, FK-resolved) replace a value with a NEW one, so
@@ -15,7 +15,7 @@ The leak contract differs by strategy class (Dennis S10 B1 fix):
 
 ROW-LEVEL strategies (faker, date_shift) draw from a small shared domain (names, cities,
 zips, a +-30 day window), so a masked value often equals some OTHER row's source value without
-leaking anything. They are judged row by row (owner decision 2026-12-11) on counts this scan takes
+leaking anything. They are judged row by row (decided 2026-12-11) on counts this scan takes
 itself, from the delivered rows and their own source rows. Which rows count is decided here, from
 the plan and the aligned source (`_row_scope`):
 

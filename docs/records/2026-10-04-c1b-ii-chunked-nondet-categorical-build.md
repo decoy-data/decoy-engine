@@ -2,7 +2,7 @@
 
 Status: record
 
-Date: 2026-10-04. Plan: `docs/plans/2026-10-04-c1b-ii-chunked-nondet-categorical.md` revision 5. Branch `feat/c1b-ii-chunked-nondet-categorical` off engine main `d93e3bde` (C1b-i merged). Risk R2. Gates pending at the time of writing: re-gate by dennis, then Codex final.
+Date: 2026-10-04. Plan: `docs/plans/2026-10-04-c1b-ii-chunked-nondet-categorical.md` revision 5. Branch `feat/c1b-ii-chunked-nondet-categorical` off engine main `d93e3bde` (C1b-i merged). Risk R2. Reviews pending at the time of writing: a second tech-lead review, then the final independent review.
 
 ## What shipped
 
@@ -10,7 +10,7 @@ A seeded non-deterministic `categorical` runs on the native chunked route. Each 
 
 Admission has two stages. Stage A is config-only (namespace, explicit all-string categories, no `from_profile`, a buildable CDF) and is shared by the compatibility veto, `_static_route_decision`, `plan_column_backends` and `prepare_chunked_categoricals`. Stage B is the source dtype and picks the leg: a `string` source runs the native kernel, anything else runs the chunked oracle.
 
-## Remediation after the dennis build-gate
+## Remediation after the tech-lead build review
 
 The first build made stage B a fail-closed raise (`reject_non_string_positional_sources`). The gate found a BLOCKER: a seeded non-deterministic categorical over an int64 or float64 source ran full-frame before, but hard-errored once `run_pipeline` auto-routed it to the chunked route, with no mid-run fallback. `auto_chunk` must be a transparent optimization, so the decision was reversed (plan revisions 4 and 5).
 

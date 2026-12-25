@@ -534,6 +534,12 @@ SOURCES: tuple[Source, ...] = (
         lambda: set(_own_counts("hygiene")),
         maxes=lambda: _own_counts("hygiene"),
     ),
+    Source(  # counted hits of the baseline itself; release/test_old_org_refs.py compares them
+        "old-org-refs",
+        "tests/sentry/baselines/old-org-refs.json",
+        lambda: set(_own_counts("old-org-refs")),
+        maxes=lambda: _own_counts("old-org-refs"),
+    ),
     Source(
         "public-import-boundary",
         "test_public_import_boundary.py",

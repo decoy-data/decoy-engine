@@ -165,7 +165,7 @@ class _FakeCtx:
 
 
 class TestMixedObjectColumnRegression:
-    """P2 (Codex review): the SC1 kernel port converts a pandas column to
+    """The SC1 kernel port converts a pandas column to
     ONE Arrow array up front (`pa.array(df[column], from_pandas=True)`)
     before handing it to `hash_array`/`truncate_array`. A pandas object
     column that legitimately mixes Python scalar types (str and int

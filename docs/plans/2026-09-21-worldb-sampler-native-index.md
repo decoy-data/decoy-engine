@@ -4,7 +4,7 @@ Status: plan
 
 # Native-ize the World B pool sampler's per-row index derivation
 
-> Roadmap: generation fast-path follow-up (task #11), Stage C-adjacent. Author: Opus.
+> Roadmap: generation fast-path follow-up (task #11), Stage C-adjacent. Author: senior.
 > Native-throughput family: the same `derive_index_batch` drop-in that made Phase 2 pool selection
 > ~13x. FPE / masking are untouched.
 
@@ -87,5 +87,5 @@ for their inputs; World B must confirm it for the sampler's own value domain + c
 - Any change to the derivation math or the KAT.
 
 ## Gates
-FRAME (done) -> PLAN (this) -> Codex plan-gate -> D0 spike (parity, gates the build) -> build D1-D4 ->
-dennis -> Codex FINAL -> CI (both substrates). Byte-identity is the hard gate throughout.
+FRAME (done) -> PLAN (this) -> plan review -> D0 spike (parity, gates the build) -> build D1-D4 ->
+Reviewer -> second reviewer FINAL -> CI (both substrates). Byte-identity is the hard gate throughout.

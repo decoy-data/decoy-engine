@@ -266,7 +266,7 @@ def validate(
     ``True`` iff no findings were produced.
 
     This function is read-only with respect to ``outputs``: it does not mutate
-    any ``pa.Table`` it receives (per CLAUDE.md: "Validation never mutates").
+    any ``pa.Table`` it receives (per CONTRIBUTING.md: "Validation never mutates").
 
     Args:
         outputs: Read-only pipeline output tables, keyed by table name.

@@ -4,10 +4,10 @@ Shipped: commit 08ffcab3 (C1 Phase 3 engine gate and certification); docs/plans/
 # Phase 3 C1 native surface: thorough testing plan
 
 Phase 3 routed the deterministic C1 recipe onto the bounded-memory native chunked route (Tasks
-3.0-3.6, built and double-gated on `feat/native-phase3`). This plan hardens the Phase 3 delta to
+3.0-3.6, built and gated by tech-lead and independent review on `feat/native-phase3`). This plan hardens the Phase 3 delta to
 the same durable bar the Phase 2 surface reached, measuring where coverage and mutation actually
 stand on the CHANGED units rather than adding tests by count. It runs as gated batches, each
-ending in a dennis + Codex gate.
+ending in a tech-lead and independent review gate.
 
 It is the Phase 3 continuation of `docs/plans/2026-08-29-native-efficiency-test-plan.md` (the
 Phase 2 T0-T6 program). **The method in that plan's section 3 is binding here by reference** (the
@@ -82,7 +82,7 @@ log growth under evict-then-rebuild is a tracked pre-existing Phase 0 follow-up,
 Out of scope: the pandas oracle and the Phase 2 native masking/route surface (unchanged, the
 parity reference); the Rust crate (Phase 2 batches); the non-deterministic default C1 recipe (it
 stays on the oracle by design, JC-5); the JC-3 perf/RSS certification (Task 3.6 bench, a separate
-Cam-gated decision, NOT a correctness item); the OPERATIONAL leak-gate wiring and its
+maintainer-gated decision, NOT a correctness item); the OPERATIONAL leak-gate wiring and its
 breach-blocks-publication test (Task 3.5 + prod-sim, held on `streaming-flip`; see section 0).
 
 Independence, stated precisely: this plan is independent of the pending JC-3 perf-threshold
@@ -130,7 +130,7 @@ suspect:
 ## 4. Batches
 
 Each batch: measure (branch coverage + mutation on the changed lines) -> fill demonstrated gaps ->
-re-measure to the bar -> dennis + Codex gate -> hold.
+re-measure to the bar -> tech-lead and independent review gate -> hold.
 
 - **P3-T0 Harness delta (precondition, before any measurement).** Phase 3 is Python-only, so reuse
   the Phase 2 standalone-pytest-per-mutant runner and the `only_mutate` + focused-selection
@@ -193,14 +193,14 @@ re-measure to the bar -> dennis + Codex gate -> hold.
     positional from the source) OR that it is a real divergence. If inert, record the proof as an
     equivalent-mutant justification. If divergent, it is a fail-open production bug: restore the
     frozen `source IS NOT NULL`-only SQL, or escalate a formal re-freeze of the baseline population to
-    Cam (a frozen Task-0-gated contract change is Cam's call, the same class as the JC-3 decision), and
+    the maintainer (a frozen Task-0-gated contract change is the maintainer's call, the same class as the JC-3 decision), and
     do NOT let P3-T2 pass against the drifted semantics until one of those happens. The reference must
     also model duplicate sources, nondeterministic mappings (source -> multiple outputs), empty inputs,
     and raw pool-value counting;
   - every fail-closed branch proven to RAISE `PoolQualityError`, not admit: a non-finite rate, a rate
     outside [0,1], `measurement.column != requested column`, an unrecognized obligation, a column not
     in the frozen set, and the `non_deterministic_sources != 0` integrity path;
-  - TUPLE-AWARE threshold fail-closed (BLOCKER from the plan gate): enforcement selects the threshold
+  - TUPLE-AWARE threshold fail-closed (BLOCKER from the plan review): enforcement selects the threshold
     by COLUMN only, but the frozen thresholds were measured at the C1 recipe's fixed `(population,
     pool_size)` tier. A pool with a DIFFERENT pool_size or distinct-source population than the frozen
     tier has a different collision floor, so applying the frozen per-column threshold is fail-open
@@ -212,7 +212,7 @@ re-measure to the bar -> dennis + Codex gate -> hold.
     is met;
   - the per-column threshold comparison is `>` (strict) not `>=`: a pool exactly at the threshold is
     admitted, one a hair above rejected; both boundary mutants must die;
-  - EXCEPTIONAL-CLEANUP, at the right seam (HIGH from the plan gate): the spool is unlinked in
+  - EXCEPTIONAL-CLEANUP, at the right seam (HIGH from the plan review): the spool is unlinked in
     `measure_pool_quality`'s own `finally` BEFORE it returns, so "deleted even when enforce raises"
     is vacuous (enforce runs afterward). Inject faults at the real measurement seams -- `pq.write_table`,
     `conn.execute`/`fetchone`, and `conn.close` -- and assert the spool is unlinked AND the connection
@@ -228,7 +228,7 @@ re-measure to the bar -> dennis + Codex gate -> hold.
 - **P3-T3 Dispatch faker branch + route diagnostics (route-integrity + masking-output + fail-closed
   bar).** The `_dispatch.py` faker branch + preflight string-type scope-lock guard + the counters;
   `_route_diagnostics.py`. Candidate gaps:
-  - MASKING OUTPUT (broadened per the plan gate): the faker branch selects the actual masked values,
+  - MASKING OUTPUT (broadened per the plan review): the faker branch selects the actual masked values,
     so grade the SELECTION, not just the route metadata. Kill every mutant that changes a selected
     value, the deterministic selection seed or its separation from other seeds, the deterministic
     mode / namespace / scale fed to the sampler, the resolved pool identity, the pool cache-hit vs
@@ -239,7 +239,7 @@ re-measure to the bar -> dennis + Codex gate -> hold.
     column is not `utf8`/`large_utf8`, coded `faker_source_type_not_string:{col}:{type}`: test the
     utf8 and large_utf8 accept AND the nullable-Int64 reject that motivated the guard, asserting
     whole-table reroute, not per-column;
-  - the route ledger must be INDEPENDENTLY OBSERVED, not synthesized (BLOCKER from the plan gate):
+  - the route ledger must be INDEPENDENTLY OBSERVED, not synthesized (BLOCKER from the plan review):
     the existing gate reconstructs a Cartesian `node_routes x emitted-chunks` ledger and the runtime
     evidence carries only aggregate counters, so a per-`(table, column, chunk)` mis-route could
     survive. P3-T3 must upgrade the evidence to emit independently-observed per-identity events
@@ -253,7 +253,7 @@ re-measure to the bar -> dennis + Codex gate -> hold.
   - `RouteDiagnostics` per-invocation isolation via the length-prefix baseline holds under the
     rebuild-churn adversary (already in `test_c1_bounded_state.py`) AND is bounded by the count of
     DISTINCT dominating pools, not the re-put count; row-error handling is fail-closed;
-  - LATER-CHUNK DRIFT must fail CODED, not silently corrupt (MEDIUM from the plan gate): the route
+  - LATER-CHUNK DRIFT must fail CODED, not silently corrupt (MEDIUM from the plan review): the route
     returns a LAZY per-chunk iterator, so "no partial output" holds ONLY for preflight-detectable
     faults. Dispatch iterates the columns PRESENT in each chunk, so a later chunk missing a configured
     column is silently skipped -- and this is NOT faker-specific: a missing, extra, or type-changed
@@ -294,7 +294,7 @@ re-measure to the bar -> dennis + Codex gate -> hold.
 - Scope honesty (section 0): this plan claims PRIMITIVE correctness only; the operational
   breach-blocks-publication certification is recorded as deferred to Task 3.5 + prod-sim, not
   implied as met.
-- dennis + Codex GO per batch; nothing weakens an existing gate or a frozen Phase 2/Phase 3 target
+- approval by tech-lead and independent review per batch; nothing weakens an existing gate or a frozen Phase 2/Phase 3 target
   (including the frozen four-criterion C1 gate).
 
 ## 6. Sequencing note

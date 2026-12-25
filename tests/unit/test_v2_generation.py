@@ -171,7 +171,7 @@ class TestGenerationOpSpine:
 # ----------------------------------------------------------------------------
 # V1 parity oracle (Reading B)
 # ----------------------------------------------------------------------------
-# Dennis S6-ENG-2 plan: a shared helper runs V1 ``ColumnGenerator`` against the v2
+# S6-ENG-2 plan: a shared helper runs V1 ``ColumnGenerator`` against the v2
 # column dict shape (which mirrors V1's flat column dict per Q-S6-1) and returns
 # the values list. Each parity test class asserts ``_v2_run == _v1_run`` for its
 # generator under a fixed seed + ``derive_key=None``. ENG-4 adds the derive-key
@@ -316,7 +316,7 @@ class TestFakerParityV1:
     break to 135 more (faker_type, locale) pairs -- pooled only in their own
     certified locale, not globally (see `_faker_pool.POOL_ELIGIBLE_LOCALE_PAIRS`).
     Both are S9-retirement territory -- the v2 `faker` column is no longer
-    universally V1-byte-frozen, by Cam's explicit pool-based-generation call
+    universally V1-byte-frozen, by an explicit pool-based-generation decision
     (see the GP2 plan). `TestPooledFakerNoLongerV1Frozen` below is the parity
     test for THAT case: it asserts divergence, not equality, and pins the
     opt-out/below-threshold/non-allowlisted/non-certified-locale escapes back
@@ -389,8 +389,8 @@ class TestFakerParityV1:
 class TestPooledFakerNoLongerV1Frozen:
     """GP2 (S9-retirement territory): an allowlisted faker_type at n >= the
     pool threshold is auto-pooled and is NO LONGER V1-byte-frozen -- a
-    deliberate, Cam-approved break from ``TestFakerParityV1``'s promise for
-    this one case (see the GP2 plan's Codex round-1 GO + Cam's 2026-09-17
+    deliberate, approved break from ``TestFakerParityV1``'s promise for
+    this one case (see the GP2 plan and the 2026-09-17
     pool-based-generation direction). Every escape hatch back to the old
     per-row/V1-parity bar is pinned here too: below threshold, non-
     allowlisted, and explicit ``pooled: false`` all stay byte-identical to
@@ -446,7 +446,7 @@ class TestPooledFakerNoLongerV1Frozen:
         from decoy_engine.generation import _faker_pool
 
         # pyint is a key-adjacent numeric type, deliberately excluded from
-        # POOL_ELIGIBLE_FAKER_TYPES (Codex round-2/3 spec C).
+        # POOL_ELIGIBLE_FAKER_TYPES (spec C).
         col = {"name": "n", "type": "faker", "faker_type": "pyint"}
         n = _faker_pool.N_THRESHOLD + 50
         assert _v2_run(col, n) == _v1_run(col, n, numeric=True)
@@ -518,7 +518,7 @@ class TestNewlyCertifiedPairNoLongerV1Frozen:
         from decoy_engine.generation import _faker_pool
 
         # first_name_female is certified for en_US/en_GB/de_DE/es_ES/fr_FR
-        # (Codex plan-gate slice 0), NOT ja_JP -- an uncertified locale for a
+        # (plan slice 0), NOT ja_JP -- an uncertified locale for a
         # newly-widened type must decline to the per-row path, the same way
         # a non-allowlisted type does for the legacy set.
         col = {
@@ -1633,7 +1633,7 @@ class TestReferenceEdgeCases:
 class TestFC1QAFindings:
     """Engine FC-1 QA review (2026-06-02) findings 1 + 2: regression
     pins for the two HIGH-severity fixes that landed alongside the
-    Dennis-led review-driven sweep."""
+    review-driven sweep."""
 
     def test_topo_sort_does_not_recurse_on_deep_chains(self):
         """Finding 1: pre-fix `_topo_sort` used recursive DFS and

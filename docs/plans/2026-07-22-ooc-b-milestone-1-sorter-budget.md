@@ -3,14 +3,13 @@
 Status: superseded
 Superseded by: docs/plans/2026-09-01-p4a2-bounded-external-sorter.md (OOC-B reverted in commit ed148156; docs/records/2026-10-10-ooc-reorder-liveness.md:53-56)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development or
-> superpowers:executing-plans to implement this task-by-task. Steps use `- [ ]` checkboxes.
+> **For implementers:** Implement this task-by-task. Steps use `- [ ]` checkboxes.
 
 **Goal:** Build and *measure* the two hardest, riskiest primitives of the OOC-B external-reorder
 architecture in isolation, before wiring them into the join path. These are (1) a Decoy-owned external
 `row_nr` sorter whose *resident* memory is provably byte-capped regardless of row width, and (2) a
 reorder budget ledger that fails closed and derives every allocation from a single process ceiling. This
-milestone exists because two Codex plan-review rounds showed these two pieces cannot be pinned down on
+milestone exists because plan review showed these two pieces cannot be pinned down on
 paper - they need real code and real memory measurement.
 
 **Architecture (why this shape):** Within one FK edge the phases run *sequentially*, so the co-resident
@@ -39,7 +38,7 @@ budget model, not exercised in M1), pytest.
 
 ## Route-seam design decision (RECORD ONLY here; implemented in Milestone 2, not M1)
 
-This resolves Codex round-2 blocker 3 (the fallback path did not exist). Decision, so M2 builds to it:
+This resolves review blocker 3 (the fallback path did not exist). Decision, so M2 builds to it:
 
 1. **`_batch_join.py` (the O(parent) resident path) is KEPT as the fallback. It is NOT deleted.** The
    earlier plan's "delete `_batch_join.py`" step is cancelled.
@@ -159,7 +158,7 @@ class ExternalRowNrSorter:
     def peak_buffered_bytes(self) -> int: ...              # instrumentation for tests
 ```
 
-**Correctness + memory contract (each bullet answers a Codex round-2 blocker-1/2 point):**
+**Correctness + memory contract (each bullet answers a review blocker-1/2 point):**
 - `write(batch)`: iterate the batch in row slices; for each slice, use `slice(...).combine_chunks()` on
   the SLICE only and copy it so the retained buffer does not pin the whole incoming batch (zero-copy
   slices would pin the parent). Accumulate copied slices; BEFORE appending a slice that would push the

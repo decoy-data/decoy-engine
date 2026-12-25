@@ -112,4 +112,5 @@ NO_INFERENCE: dict[str, str] = {
     "closed-sources": "a function key with a body hash, not a site that moves; an edit is a new key",
     "reason-summary-literals": "empty baseline",
     "hygiene": "a file and a marker id, not a site in source",
+    "old-org-refs": "a file with a hit count; a renamed record needs a reviewed row",
 }

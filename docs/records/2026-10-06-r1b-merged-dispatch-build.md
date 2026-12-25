@@ -2,7 +2,7 @@ Status: record (R1b build, behavior-preserving refactor; branch `feat/r1b-merged
 
 # R1b build record: one kernel step per operator, shared by both routes
 
-Plan: `docs/plans/2026-10-06-r1b-merged-dispatch.md` rev 3 (Codex plan gate GO). Risk R2. Not merged; awaiting dennis and the Codex final gate. The plan was written against `a71800f3`; main moved to `d44465c9` with a perf-test-only commit, so no source line the plan cites changed.
+Plan: `docs/plans/2026-10-06-r1b-merged-dispatch.md` rev 3 (approved in independent plan review). Risk R2. Not merged; awaiting tech-lead review and final independent review. The plan was written against `a71800f3`; main moved to `d44465c9` with a perf-test-only commit, so no source line the plan cites changed.
 
 ## What changed, per plan item
 
@@ -25,7 +25,7 @@ The intermediate commits were not each run in full; the full runs below are at t
 
 ## Baseline green-before evidence
 
-Commands use `/home/cam/bin/pytest-one`, Python 3.11 = `~/.cache/decoy-native-venv` (has the companion), Python 3.10 = `~/.cache/decoy-ci-mirror-venv` (no companion).
+Commands use `pytest-one`, Python 3.11 = `~/.cache/decoy-native-venv` (has the companion), Python 3.10 = `~/.cache/decoy-ci-mirror-venv` (no companion).
 
 - First run on unmodified source, before the commit `4a6704ac`: `tests/native/test_r1b_cross_route_kwargs.py tests/native/test_r1b_characterization.py tests/physical/test_r1b_unified_group_key.py` on 3.11: 58 passed. On 3.10: 42 passed, 16 skipped (the ran-signal matrix and the group_key end-to-end test need the companion).
 - Re-run at the end against a pristine `d44465c9` checkout (scratch worktree, removed afterwards), using the committed baseline support module and the final test files: 3.11: 66 passed; 3.10: 47 passed, 19 skipped. So every baseline case, including the three added after the first mutation run, passes on unmodified main.
@@ -171,7 +171,7 @@ Lint at the head: `ruff check src tests`, `ruff format --check src tests`, `mypy
 - `physical/_shadow_operators.py` is still 334 lines because `_bound_params` keeps nine fail-closed guard chains with their exact messages. They are wiring-bug guards that this refactor was told to preserve; thinning them is a separate decision.
 - Plan 2.3 should list the two source-grep tests of judgment call 5.
 
-## dennis gate (round 1: GO, 0 BLOCKER / 0 HIGH / 1 MEDIUM / 3 LOW), fixed by the plan author
+## Tech-lead review (passed, 1 MEDIUM and 3 LOW), fixed by the plan author
 
 - MEDIUM, plan §5 test 8(b) was missing (the cross-route tests strip `raw_hex_kernel` before comparing). Added `tests/physical/test_shadow_group_key.py::test_full_frame_operator_lets_the_kernel_load_its_own_raw_hex_companion`, which spies `native_group_key` at the step and asserts the unified route passes `raw_hex_kernel=None`. Mutation check: passing a preloaded compiled kernel from `_shadow_operators` fails it.
 - LOW, dead `_UNKEYED_PARAMS` in `_shadow_operators.py`: `_bound_params` now uses it instead of an inline copy.

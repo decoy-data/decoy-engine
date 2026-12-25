@@ -94,7 +94,7 @@ documented branch-1 precedence limitation -- a `parent_map` hit wins over an
 
 ## Gate
 
-Dennis batch gate: **PASS (APPROVE)**, 0 P0 / 0 P1. All 17 equivalents verified
+Tech-lead batch review: approved, no P0 or P1 findings. All 17 equivalents verified
 behavior-preserving against source (the `zip(strict=)` claim confirmed: both
 operands are appended in lockstep at `_orphan.py:140-141` with no intervening
 branch/continue/raise, so lengths are invariably equal); all 52 kills confirmed

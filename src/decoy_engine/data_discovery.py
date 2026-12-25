@@ -63,7 +63,7 @@ _BANNED = (
     # discovery surface is supposed to project from the registered
     # staged-Parquet view only; allowing read_csv('/etc/passwd')
     # turns the discovery helper into an arbitrary-file-read
-    # surface. Source: docs/audit/dennis-qa-triage-2026-05-31.md M20.
+    # surface. Source: M20 (2026-05-31).
     # Out of scope: DuckDB extension functions (httpfs, iceberg_scan)
     # not installed in V1 deployments; add when those land.
     r"read_csv|read_csv_auto|read_parquet|read_json|read_ndjson)\b"
@@ -73,7 +73,7 @@ _BANNED_RE = re.compile(_BANNED, re.IGNORECASE)
 # QA-2 (2026-05-31): DuckDB accepts FROM '/path/to/file' as a table
 # reference (auto-detects format). The function-call denylist above
 # does not catch this shape; reject quoted-path leading-FROM
-# explicitly. Source: docs/audit/dennis-qa-triage-2026-05-31.md M20.
+# explicitly. Source: M20 (2026-05-31).
 _QUOTED_PATH_FROM_RE = re.compile(r"\bFROM\s+['\"]", re.IGNORECASE)
 
 
@@ -106,8 +106,8 @@ def _validate_select_only(sql: str) -> None:
     functions (`read_csv`, `read_csv_auto`, `read_parquet`,
     `read_json`, `read_ndjson`).
 
-    Source: QA-2 (2026-05-31); QA-triage M20
-    (`docs/audit/dennis-qa-triage-2026-05-31.md`).
+    Source: QA-2 (2026-05-31); M20
+    (2026-05-31).
     """
     cleaned = _strip_comments(sql)
     if not cleaned:

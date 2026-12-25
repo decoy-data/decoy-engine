@@ -28,7 +28,7 @@ standalone); regenerate with the command below for the exact LOGIC score.
 Two rounds of pinning got here. The first pinned the reject gates' machine
 fields (path, offending column name, `"?"` placeholder, the reachable fk
 control-flow guards), killing every coded-field and reachable-logic mutant in
-those gates. The Codex final gate then caught a mis-adjudication: the two
+those gates. The final independent review then caught a mis-adjudication: the two
 `build_work_list(plan, registry)` -> `build_work_list(plan, None)` survivors
 (in `code_set_source_columns` and `resolve_pinned_code_set_records`) are NOT
 equivalent. A chunked table may carry `code_set` beside a provider-backed

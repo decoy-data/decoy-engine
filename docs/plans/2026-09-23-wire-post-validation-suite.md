@@ -1,8 +1,8 @@
 # A1: Wire the post-validation suite into the run path
 
-Status: plan, BUILD-READY (Codex GO-WITH-CHANGES 2026-09-23; changes incorporated below).
-Risk: R2. Author: Opus. Locked decision: post-validation is warn-only by default with a
-`post_validation_enforce` opt-in that promotes hard-fails to a job failure (Cam may override).
+Status: plan, BUILD-READY (second reviewer changes of 2026-09-23 incorporated below).
+Risk: R2. Author: senior. Locked decision: post-validation is warn-only by default with a
+`post_validation_enforce` opt-in that promotes hard-fails to a job failure (the maintainer may override).
 Roadmap: `decoy-platform/docs/ROADMAP.md` "Ready to build" and "NEXT SET OF WORK" item 4.
 
 ## FRAME
@@ -45,7 +45,7 @@ semantics are decided and tested.
 
 `feature-dev`, `architecture` (a new phase in the pipeline), `api-and-compatibility` (new
 `PipelineConfig` fields), `testing`, `verification`, `security` (privacy of the emitted
-manifest). Engine `CLAUDE.md`: established-methodology citation already present in
+manifest). Engine the repo guide: established-methodology citation already present in
 `_runner.py` (SDV `evaluate.run_diagnostic` + NIST SP 800-188).
 
 ### Risk
@@ -91,7 +91,7 @@ default-OFF, report-shaped attachment to `ExecutionResult.quality_metrics`
    hard-fail scan records a finding and surfaces it but does not fail the job. An explicit
    `post_validation_enforce` runtime flag promotes hard-fails to a job failure. The
    platform consumer must therefore branch on enforce, not on `failed_checks` alone; wire
-   the enforce flag through to that check. Cam may flip the default.
+   the enforce flag through to that check. The maintainer may flip the default.
 
 ## Observable behavior
 
@@ -150,9 +150,9 @@ caught. After wiring with the flag on, `failed_checks == ("leakage",)`. This tes
 Scan logic changes; 100M / out-of-core per-row validation; the platform UI for
 `quality_summary`; tuning `post_validation_sample_size` beyond its default of 100.
 
-## Open questions (for the plan-gate and Cam)
+## Open questions (for the plan review and the maintainer)
 
-1. Fail-vs-warn (product call, Cam). Should a hard-fail scan fail the job (platform marks
+1. Fail-vs-warn (product call, the maintainer). Should a hard-fail scan fail the job (platform marks
    the node run failed) or only warn in the first slice? Recommendation: land warn-only by
    default with an explicit `post_validation_enforce` opt-in that promotes hard-fails to a
    job failure, so enabling the suite for observation cannot surprise a customer job into
@@ -163,9 +163,9 @@ Scan logic changes; 100M / out-of-core per-row validation; the platform UI for
 3. Where the `ScanContext` inputs are threaded. Confirm the finalize seam has `profile` /
    `registry` / relationship + namespace registries; if not, thread them (small).
 
-## Plan-gate review + revisions (Codex, 2026-09-23)
+## Plan review + revisions (second reviewer, 2026-09-23)
 
-Verdict: GO-WITH-CHANGES. Resolutions below are folded into the plan; implementation must
+Resolutions below are folded into the plan; implementation must
 follow them.
 
 1. Seam correction (runtime arg vs config field). The existing `fidelity_report` is a
@@ -189,5 +189,5 @@ follow them.
    hash-compat assertion.
 4. Byte-stable report. The summary carries wall-clock `post_validation_phase_ms`
    (`_runner.py:112`), so any byte-stability assertion must exclude or pin the timing field.
-5. R2 confirmed appropriate. Fail-vs-warn (open question 1) is the one genuine Cam product
+5. R2 confirmed appropriate. Fail-vs-warn (open question 1) is the one genuine the maintainer product
    decision; config reconciliation and input threading are engineering calls settled above.

@@ -32,6 +32,12 @@ _KEY_CHARS = 60
 
 # (release, the entry's first 60 normalized characters) -> why it is not a separate break.
 TRIAGED: dict[tuple[str, str], str] = {
+    ("0.28.21", "A CSV object read from S3 or GCS and a CSV read through the "): (
+        "the Breaking bullets on a CSV object read from S3 or GCS and on iter_csv_chunks cover the NUL and lone CR refusals"
+    ),
+    ("0.28.21", "A CSV source with `has_header: true` now refuses a NUL byte "): (
+        "the Breaking bullet on a local CSV read with a header covers the NUL and lone CR refusals"
+    ),
     ("0.28.20", "A `composite_custom` slot with fewer than two values, or two"): (
         "the Breaking bullet on the own-value refusals covers it: the same own_value_no_alternative and own_value_forced_swap refusals, now raised for a composite_custom slot"
     ),

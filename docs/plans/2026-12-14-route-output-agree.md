@@ -2,7 +2,7 @@ Status: plan
 
 # ROUTE-OUTPUT-AGREE: the route we show is the route we planned and ran
 
-Date: 2026-12-14. Revision 3 (Dennis rounds 1 and 2). Base: engine `origin/main` `10406d74f` (0.28.16). CLI `origin/main` `ec24921f` (pins `decoy-engine==0.28.16`).
+Date: 2026-12-14. Revision 3 (rounds 1 and 2). Base: engine `origin/main` `10406d74f` (0.28.16). CLI `origin/main` `ec24921f` (pins `decoy-engine==0.28.16`).
 
 Roadmap row: ROUTE-OUTPUT-AGREE in CLI `docs/roadmap/groups/run.md` (V1, engine and CLI). Source of truth: `docs/plans/2026-12-11-routing-end-state.md` on engine branch `plan/routing-end-state` (revision 3), sections 1.1 to 1.4, 2 (R4, R5), 3.2 (G9, G10), 4.2, 5.1 row V1-2 and 5.2 step 3. In this plan "the end-state doc" means that file.
 
@@ -12,9 +12,9 @@ Anchors: a path with no prefix is under the engine `src/decoy_engine/`. `CLI:` i
 
 Risk: R2 for every behavior slice (public output, a public API and a CLI flag change). The standalone release and repin slice is R1. The Q2 A repin with C1 is R2. No slice is R3. No slice changes which route a job takes or any output data.
 
-Owner questions Q1 (plan-only explain) and Q2 (native state vocabulary) are open on the owner board. Each slice that depends on them is written so both options build. The recommended option is the main text, and the alternative is a named delta in the same slice.
+Maintainer questions Q1 (plan-only explain) and Q2 (native state vocabulary) are open on the owner board. Each slice that depends on them is written so both options build. The recommended option is the main text, and the alternative is a named delta in the same slice.
 
-**Fix table. Dennis round 2**
+**Fix table. Round 2**
 
 | Item | Class | Edit |
 |---|---|---|
@@ -265,7 +265,7 @@ Shape changes (pre-release breaking):
 
 Tests (red on main first, then green):
 - new `tests/unit/execution/pipeline/test_route_plan.py`: for a sequential FK job, an out-of-core job, a single-table chunked job, a multi-table full-frame job and a generate-and-mask job, `execution_plan["route"]` equals `quality_metrics["execution"]["execution_mode"]`, `chunk_class` holds the planner mode, and `mode` is absent. One case per forced `execution_mode` value. An admitted stream lane (`execution_mode="stream"`) reports `lane == "chunked"`.
-- same file, the lane cases (B1 of Dennis R1): a 3-table job with `execution_mode="stream"` and an auto split job (three tables over `auto_chunk_threshold_rows`, `route_chunked` False, `split.dispatched` not empty). For each: `route_plan.lane == "chunked"`, the progress `lane == "chunked"`, and `route_name(plan.route, plan.lane) == build_run_result(...).route.execution_mode == "chunked"`.
+- same file, the lane cases (B1 of R1): a 3-table job with `execution_mode="stream"` and an auto split job (three tables over `auto_chunk_threshold_rows`, `route_chunked` False, `split.dispatched` not empty). For each: `route_plan.lane == "chunked"`, the progress `lane == "chunked"`, and `route_name(plan.route, plan.lane) == build_run_result(...).route.execution_mode == "chunked"`.
 - new `tests/unit/run_result/test_route_names.py`: one row per `ROUTE_NAMES` entry. `route_name` gives the run-result `execution_mode` for every name in the frozen enum, and `mixed` gives `other` in the run-result only.
 - same file `test_route_plan.py`: the route progress event of a sequential job has `lane is None` (today `pandas_fallback`), and `route_plan` is present on a run with `explain_plan=False`.
 - new `tests/sentry/defects/routing/test_route_plan_choke_point.py` (4.7).
@@ -528,7 +528,7 @@ From the end-state doc section 9: a job on each side of the auto-chunk threshold
 
 ## 7. Test depth and selection
 
-Per `/home/cam/dev-rules/testing.md`, section Test depth, and the test runbook.
+Per `dev-rules/testing.md`, section Test depth, and the test runbook.
 
 | Slice | T0 | T1 selection | Full suite (T3) trigger |
 |---|---|---|---|

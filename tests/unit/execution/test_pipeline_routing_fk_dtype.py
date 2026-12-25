@@ -209,7 +209,7 @@ class TestChainIntermediateKeyIsFlagged:
     """A key that is both a child key (upstream edge) and a parent key (downstream
     edge) is rewritten to the masked parent value by the upstream join, so its
     runtime type is not its source type. Typing it from the source schema misses an
-    out-of-core reject the oracle completes (the Codex final-gate finding): a hashed
+    out-of-core reject the oracle completes. For example, a hashed
     int parent key makes the intermediate key a string, and the downstream join then
     rejects its string/int candidates. Flag any such edge conservatively.
     """
@@ -321,7 +321,7 @@ class TestLazySourcesReadTheFooter:
 
 
 # ---------------------------------------------------------------------------
-# Slice 0 item 2 (Codex round 3 MEDIUM): the approved temporal promotion is not a hazard.
+# Slice 0 item 2: the approved temporal promotion is not a hazard.
 # Out-of-core now unifies tz-naive timestamps to the finer unit, so a us/ns edge resolves
 # `ns` while its matched (masked-parent) image stays `us`. That one promotion, with an identity
 # parent key (passthrough or unseeded), cannot drift or range-refuse: every published value is

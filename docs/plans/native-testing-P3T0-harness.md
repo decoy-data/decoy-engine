@@ -8,7 +8,7 @@ Status: record
   the two substrate wrinkles. This batch grades nothing; P3-T1 onward measure
   and fill gaps on the real surface.
 - **Branch:** `feat/native-phase3`, worktree
-  `.claude/worktrees/native-phase3-build`.
+  `native-phase3-build`.
 - **Touched:** this report only. No production code changed (the harness
   script `scripts/native-testing/python_mutation_pilot.py` already exists from
   the Phase 2 T0 batch and needed no change here).
@@ -42,7 +42,7 @@ Verified (all via `.venv/bin/python`, from the repo root):
 
 ```
 $ .venv/bin/python -c "import decoy_engine, pathlib; print(pathlib.Path(decoy_engine.__file__).resolve())"
-/home/cam/vscode/decoy-engine/.claude/worktrees/native-phase3-build/src/decoy_engine/__init__.py
+<native-phase3-build worktree>/src/decoy_engine/__init__.py
 
 $ .venv/bin/python -c "import importlib.util; print(bool(importlib.util.find_spec('decoy_engine_native')))"
 True

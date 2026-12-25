@@ -2,14 +2,14 @@
 
 Rules consulted: 00-universal, development-loop, feature-dev, testing
 
-Status: plan rev2 (Opus, 2026-10-23). Folds the Codex plan-gate round-1 findings (2 HIGH + 2 MEDIUM + 1 LOW,
-all acceptance-criteria hardening; the design approach was confirmed sound). Engine slice unblocking the
+Status: plan rev2 (2026-10-23). Adds
+acceptance-criteria hardening; the design approach was confirmed sound. Engine slice unblocking the
 platform GEN-API 1c adapter. Follows the shipped 1c-E (`classify_window_from_generation_plan`) + A1
 (`reference_date`) prereqs in 0.14.0.
 
 ## Problem
 
-The platform 1c adapter (per Cam's architecture decision, rides the pinned subsystem for a reproducible
+The platform 1c adapter (per the maintainer's architecture decision, rides the pinned subsystem for a reproducible
 fingerprint) needs TWO artifacts from the SAME compile of a generation config:
 
 - a `PinnedPlan` (from `compile_pinned_plan`) for the seed-independent fingerprint and `execute_pinned`, and
@@ -37,7 +37,7 @@ returns BOTH artifacts, then expose a public entry for callers that need both:
 - Export `PinnedCompilation` + `compile_pinned_plan_with_generation` from `decoy_engine.generation.pinned`
   `__all__`.
 
-### Exact sequence to PRESERVE in the shared helper (do not reorder; Codex round-1 MEDIUM-4)
+### Exact sequence to PRESERVE in the shared helper (do not reorder)
 
 The current function's order is load-bearing and MUST be kept verbatim in the helper:
 1. `refuse_live_tokens(config, "config")` (config token scan).
@@ -67,7 +67,7 @@ describe the same tables, ordered columns, row counts, dependencies, and statist
 tests PROVE this by object identity + a one-call spy + an actual `execute_pinned` comparison (not by trusting
 a returned `WindowAdmission`).
 
-## Bundle contract (Codex round-1 LOW-5)
+## Bundle contract
 
 `PinnedCompilation` is a frozen, in-process pair whose provenance guarantee ("both from one compile") applies
 to the object a compiler call returns; it is not a serialization or wire type. Fingerprinting and
@@ -113,7 +113,7 @@ dedicated fixture - a statistical column (snapshot_file) for the digest-substitu
    `compile_pinned_plan_with_generation` and `compile_pinned_plan` raise identically. Assert the
    `snapshot_content_guard` ContextVar is RESTORED to its prior value after BOTH a successful compile and a
    compile that raises (guard lifecycle).
-   PRECEDENCE + RESOLVED-RECHECK cases (plan-gate rev2 GO residual MEDIUM-4; assert FIXED pre-refactor
+   PRECEDENCE + RESOLVED-RECHECK cases (assert FIXED pre-refactor
    (code, message), not merely wrapper/new-entry equality):
    - live token AND missing reference_date present together -> expect the live-token error (token scan runs
      before reference resolution).
@@ -137,6 +137,6 @@ dedicated fixture - a statistical column (snapshot_file) for the digest-substitu
 
 ## Gate + release
 
-Build fresh, TDD (red-first), STOP-not-weaken. Codex plan-gate rev2 (pinned subsystem is reproducibility-
-critical) -> Sonnet build -> dennis -> Codex final -> merge engine main (PR squash). Then cut engine 0.14.1
+Build fresh, TDD (red-first), STOP-not-weaken. Plan review of rev2 (pinned subsystem is reproducibility-
+critical) -> build -> review -> independent final review -> merge engine main (PR squash). Then cut engine 0.14.1
 (version stamp over the merged main tip) and the platform pin bump, which unblock the platform 1c adapter.

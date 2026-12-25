@@ -22,7 +22,7 @@ flow.
 - **14 EQUIVALENT survivors** (message prose + one dead field). All verified
   behavior-preserving.
 
-**Dennis gate P1 remediation (2026-07-26):** the batch-gate FAILED an earlier
+**Tech-lead review P1 remediation (2026-07-26):** the batch review rejected an earlier
 cut of this ledger that classified the 10 `registry=None` mutants
 (`28/30/41/43/49/51/57/59/81/84`) EQUIVALENT. That was WRONG: `ctx.registry`
 traces to the public `run_pipeline(registry=...)` override knob

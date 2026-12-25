@@ -16,13 +16,13 @@ readjudication), selection `test_chunked_fk_dtype_safety.py` +
 **0 unresolved correctness-critical logic on the changed unit** -- the one
 survivor is output-equivalent (proof below).
 
-This is the post-pinning, post-Codex-remediation figure. The pre-pinning run
+This is the post-pinning, post-independent-review-remediation figure. The pre-pinning run
 (gate-kill + de10 selection only) scored 82.02% (73/89) with 16 survivors, all on
 this predicate's own admit/reject branches -- the behavioral consumers exercised
 the predicate indirectly but did not pin its every branch. A direct exhaustive
 unit test (`test_chunked_fk_dtype_safety.py`, every admit branch, every reject
 branch, every declared-parse path) closed 14 of the 16, reaching 87/89. The
-Codex final gate (P2-1) then showed the 88th -- mutant 26, the timestamp
+The final independent review (P2-1) then showed the 88th -- mutant 26, the timestamp
 construction `except` -- was NOT equivalent as first recorded: a surrogate
 character in the tz (`timestamp[us, tz=UTC\ud800]`) matches the regex but makes
 `pa.timestamp("us", tz=...)` raise `UnicodeEncodeError`, so the `except` IS
@@ -59,13 +59,13 @@ assertion that the corresponding real type (or declared string) is rejected:
   (returns False); the mutant calls `pa.timestamp(None)`, which raises, hits the
   `except`, and also returns False. No tz-naive timestamp is ever safe, so both
   paths return False for every input that reaches this branch -- equivalent, not
-  killable. (Codex final-gate P2-1 independently confirmed mutant 25 is the
+  killable. (The final independent review's P2-1 independently confirmed mutant 25 is the
   genuinely equivalent one.)
 
 The survivor does not change what dtype is admitted vs. rejected on any reachable
 input.
 
-### Note on the earlier mis-classification (Codex P2-1)
+### Note on the earlier mis-classification (independent review P2-1)
 
 An earlier version of this ledger listed mutant 26 (the construction `except`,
 `return False -> return True`) as a second equivalent survivor, on the reasoning

@@ -2,25 +2,25 @@
 
 Status: built
 Shipped: CHANGELOG.md:2118 (Phase 4 slice 3); PR #126 (cd6e993d)
-Cam right-size; round 4: Codex confirmed the handler fix is a STRICT no-regression
-and the exotic divergences are pre-existing (GO on the fix itself). Round-4
-findings applied: test #1 parameterized over the full common set; the one BLOCKER
+The maintainer right-size: the handler fix is confirmed a STRICT no-regression
+and the exotic divergences are pre-existing. Review
+findings applied: test #1 parameterized over the full common set; the one blocker
 is cross-plan (the cascade plan must carry the exact-dtype restriction, section 6)
 and is tracked in the cascade-safety plan's rescope, not here. Ready to build. Held target branch `feat/native-phase3`;
 merges with the Phase-4 bundle. ENGINE correctness fix, foundational for the
 hash-only chunked-FK cascade fix (`2026-09-02-chunked-fk-cascade-safety.md`).
 
-## Scope decision (Cam, 2026-09-02)
+## Scope decision (decided 2026-09-02)
 
-The plan-gate established that a truly all-dtype fix is impossible without adapter
+The plan review established that a truly all-dtype fix is impossible without adapter
 surgery: the Polars adapter's INGESTION step (`pl.from_arrow`,
 `_polars_adapter.py:223`) corrupts or rejects EXOTIC Arrow types BEFORE any
 strategy handler runs -- `date64` is remapped to tz-naive `timestamp[ms]`,
 negative-scale `Decimal` raises `ComputeError`, `decimal256` raises
 `PanicException`, fixed-offset-tz timestamps are rejected, and
 `dictionary`-wrapped aware timestamps drop their tz. So a handler-level fallback
-cannot recover them. Cam's call: RIGHT-SIZE. Fix the common/realistic key dtypes
-(which the plan-gate confirmed are cleanly parity-fixable), and let the cascade
+cannot recover them. The maintainer's call: RIGHT-SIZE. Fix the common/realistic key dtypes
+(which the plan review confirmed are cleanly parity-fixable), and let the cascade
 fix REFUSE the exotic dtypes as FK keys (they are nonsensical as identifiers).
 No adapter-ingestion rework.
 
@@ -41,8 +41,8 @@ Polars-native while the oracle runs pandas, so a hash-declared tz-aware
 
 Route the Polars `hash` handler through the shared `hash_array` kernel
 (`kernel/_scalar.py:61`) via `source.to_arrow()`, UNCONDITIONALLY -- no dtype
-predicate, no fallback (the plan-gate proved a handler-level fallback is
-impossible because ingestion already ran). The plan-gate's byte-level probes
+predicate, no fallback (the plan review proved a handler-level fallback is
+impossible because ingestion already ran). The plan review's byte-level probes
 (pandas 2.3.3 / Polars 1.42.0 / pyarrow 24) confirmed `source.to_arrow()` ->
 `hash_array` is byte-identical to the pandas path for every COMMON key dtype and
 is a no-regression on the dtypes that were already parity:
@@ -66,7 +66,7 @@ cascade dtype restriction (section 6), not here.
 ## 3. Behavior contract
 
 - For the COMMON key dtypes, `hash` is byte-identical through the pandas and
-  Polars adapters (confirmed by the plan-gate): string, large_string,
+  Polars adapters (confirmed by the plan review): string, large_string,
   signed/unsigned integer, bool, `date32`, IANA-zone `timestamp` in s/ms/us/ns,
   and positive-scale `decimal32/64/128`. Values and null-handling match.
 - Preserved fail-closed cases (unchanged, both adapters): finite float and
@@ -90,7 +90,7 @@ through both adapters, assert output equality). Existing hash cases (`:157-176`)
 cover only string/int/truncated.
 
 1. **hash cross-adapter parity, FULL common dtype matrix** (parameterized -- the
-   plan-gate flagged a partial matrix as insufficient): `string`, `large_string`,
+   Plan review flagged a partial matrix as insufficient): `string`, `large_string`,
    EVERY signed width (int8/16/32/64) AND unsigned width (uint8/16/32/64), `bool`,
    `date32`, IANA-zone `timestamp` in ALL FOUR units (s/ms/us/ns, tz=UTC), and
    positive-scale `decimal32`, `decimal64`, `decimal128`. Each asserts
@@ -138,11 +138,11 @@ byte-parity-sound across both adapters for every ADMITTED key dtype.
 - [ ] A. Fix `polars/_strategies/_hash.py`: `source.to_arrow()` -> `hash_array`
   (unconditional; drop the `to_list()` loop).
 - [ ] B. Tests #1-#4.
-- [ ] C. VERIFY (common-dtype parity matrix + mutation) -> dennis REVIEW ->
-  Codex FINAL gate. HELD, push, no merge. (The cascade plan carries the FK-key
+- [ ] C. VERIFY (common-dtype parity matrix + mutation) -> reviewer REVIEW ->
+  final second review gate. HELD, push, no merge. (The cascade plan carries the FK-key
   dtype restriction, section 6.)
 
-## 8. Risks / open questions for the plan-gate
+## 8. Risks / open questions for the plan review
 
 - Confirm `source.to_arrow()` -> `hash_array` is byte-identical to the pandas
   path for EVERY listed common dtype and a strict no-regression on the

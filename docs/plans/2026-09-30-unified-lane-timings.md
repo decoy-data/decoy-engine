@@ -1,6 +1,6 @@
 # Unified lane per-column timings (Rust engine program A6)
 
-Status: plan (revision 2: folds the Codex plan-gate GO-with-revisions)
+Status: plan (revision 2: folds the plan review approved-with-revisions)
 
 Date: 2026-09-30. Program: `docs/plans/2026-09-30-rust-engine-program.md` (on engine branch `docs/reality-2026-09-30`, which merges before this one), Phase A (record gap P6). Evidence: `docs/records/2026-09-30-rust-coverage-evidence-audit.md` (same branch), runs R029, R030, R082. Branch `fix/unified-lane-timings`, off engine main `8dc559e5`.
 
@@ -39,4 +39,4 @@ Timings for the chunked dispatcher (Phase B1 owns that contract); platform-side 
 
 ## Gates
 
-Codex plan-gate, Sonnet build, dennis, Codex final. Also run `test_unified_slice_performance.py` and `test_bench_unified_slice_harness_smoke.py` locally, and update `scripts/bench-unified-slice/bench_worker_unified.py`'s obsolete "no per-node timing" explanation while keeping its isolated-wall methodology. The activated arm now samples the clock and RSS per node, so the previous D9 certification no longer covers this revision: re-certify with `bench_compare.py --require-cert` on the candidate revision after A7 lands (so the absolute memory gate applies), as a GCP run under the existing budget with a Slack message first. Merges under the standing Rust rule once CI is back and the re-certification passes.
+Plan review, builder build, reviewer, final second review. Also run `test_unified_slice_performance.py` and `test_bench_unified_slice_harness_smoke.py` locally, and update `scripts/bench-unified-slice/bench_worker_unified.py`'s obsolete "no per-node timing" explanation while keeping its isolated-wall methodology. The activated arm now samples the clock and RSS per node, so the previous D9 certification no longer covers this revision: re-certify with `bench_compare.py --require-cert` on the candidate revision after A7 lands (so the absolute memory gate applies), as a GCP run under the existing budget with a Slack message first. Merges under the standing Rust rule once CI is back and the re-certification passes.

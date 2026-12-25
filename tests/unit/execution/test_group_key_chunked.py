@@ -4,7 +4,7 @@
 `group_key` derives a key from a SIBLING `group_by` column's value, so it is
 admitted onto the chunked route through a separate `CHUNK_SIBLING_KEYED_
 STRATEGIES` set (not `CHUNK_SAFE_STRATEGIES`, which the FK gate assumes is
-value-own-keyed). This module proves the traps the plan-gate named:
+value-own-keyed). This module proves the traps the plan named:
 
 1. Byte-identity to the pinned pandas oracle on the real
    `run_pipeline(auto_chunk=True)` route (chunk sizes, mixed strategies,

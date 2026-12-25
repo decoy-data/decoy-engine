@@ -416,7 +416,7 @@ def test_io_failure_on_replace_propagates_and_cleans_temp(
 
 
 # --------------------------------------------------------------------------- #
-# Codex final-gate regressions: record-breaking pad, duplicate columns,       #
+# Regressions: record-breaking pad, duplicate columns,                        #
 # directory-fsync close guard.                                                #
 # --------------------------------------------------------------------------- #
 

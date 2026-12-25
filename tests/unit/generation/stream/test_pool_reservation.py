@@ -125,7 +125,7 @@ def test_the_provider_charge_is_once_per_distinct_locale() -> None:
     first = provider_init_bytes({"it_IT"}, 1)
     assert provider_init_bytes(set(), 0) == 0
     assert first >= 10_721_072  # the measured it_IT build, the heaviest locale
-    # A cold de_AT then it_IT import peaked at 66 MB (Codex V1-2).
+    # A cold de_AT then it_IT import peaked at 66 MB (V1-2).
     assert provider_init_bytes({"de_AT", "it_IT"}, 2) > max(first, 66_000_000)
     assert provider_init_bytes(set(_locales_30()), 30) >= 25_322_859  # the measured 30-locale build
     # More instances of one locale add only the per-instance part, never a second locale build.

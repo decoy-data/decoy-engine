@@ -433,7 +433,7 @@ class PandasExecutionAdapter:
             # MG-3 / M3 (2026-05-31): the when_gate is a no-op when
             # plan_slice.when is None (byte-identical to calling handler.run()
             # directly). When set, it evaluates the predicate via numexpr
-            # (scope-clamped per Dennis C1) and routes only matching rows through.
+            # (scope-clamped per C1) and routes only matching rows through.
             frames[node.table], node_warnings = run_with_when_gate(
                 handler,
                 df,

@@ -1,6 +1,6 @@
 """Edge-case coverage for walk_dataframe (N1 from slice-2 review).
 
-Dennis verified these manually in the slice-2 review; this file pins
+These were verified manually in the slice-2 review; this file pins
 them in CI so any future refactor that breaks the behavior is caught.
 Covers: duplicate-column-name rejection (L1), mixed-object dtype,
 tz-aware datetime, nullable Boolean, distinct-from-sample assertion,

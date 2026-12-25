@@ -76,7 +76,7 @@ class TestTechniqueClassRegistry:
     def test_classification_matches_industry_taxonomy(self, strategy, expected):
         """Pin the per-strategy classification rationale documented in
         _technique_class.py. A change here is a contract-level change
-        that should be reviewed by the PO + Dennis."""
+        that should be reviewed by the PO and an engineer."""
         assert technique_class_for(strategy) == expected
 
     def test_taxonomy_match_parametrize_covers_the_whole_taxonomy(self):

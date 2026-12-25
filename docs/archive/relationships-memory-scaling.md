@@ -1,9 +1,9 @@
 # Masking relationships under memory constraints
 
-**Status:** Phase 0 (measurement) + Option 2 (`run_sequential`) + `TransactionalSink` + Option 1 (chunked FK self-masking, qualifying configs only) all landed 2026-06-30; see section 6. Option 4's Phase 0 (masking kernel, FK match-key normalization), Phase 1 Sprints 1.1-1.4 (admission gate, parent key relation, child left join, graph-wide transactional staged output), and Sprint 1.5 (memory + throughput probe, section 6.2) also landed 2026-06-30, dennis-approved, gates green, unmerged, opt-in only (`PolarsExecutionAdapter(enable_out_of_core=False)` by default); see `relationships-out-of-core-sprints.md` §8. S1.5 measured the pre-streaming route and found it did not yet deliver a memory win (section 6.2, historical record). The capability track (Sprints C1-C5, 2026-07-01/02) has since closed that: the route streams end to end (bounded input batches via `LazySource`, DuckDB-owned spill, batch-streamed sink output), takes a host-sized memory budget (C4, `out_of_core/_budget.py`), and **the C5 capability proof is measured and pinned: at a 1,024 MB hard memory cap, the out-of-core route completes a 400k-rows/table FK chain that OOMs both full-frame `run` and `run_sequential`** (section 6.3). Next: wire `run_sequential` with a `ParquetTransactionalSink` into the platform job runner so production FK jobs take this path without caller-side opt-in. Option 1 is a narrow first cut: see the Option 1 section in §2 for what qualifies and what is intentionally rejected. Whole-stack FK-RI memory-scaling merge stays gated on engine PR #22.
+**Status:** Phase 0 (measurement) + Option 2 (`run_sequential`) + `TransactionalSink` + Option 1 (chunked FK self-masking, qualifying configs only) all landed 2026-06-30; see section 6. Option 4's Phase 0 (masking kernel, FK match-key normalization), Phase 1 Sprints 1.1-1.4 (admission gate, parent key relation, child left join, graph-wide transactional staged output), and Sprint 1.5 (memory + throughput probe, section 6.2) also landed 2026-06-30, approved in tech-lead review, gates green, unmerged, opt-in only (`PolarsExecutionAdapter(enable_out_of_core=False)` by default); see `relationships-out-of-core-sprints.md` §8. S1.5 measured the pre-streaming route and found it did not yet deliver a memory win (section 6.2, historical record). The capability track (Sprints C1-C5, 2026-07-01/02) has since closed that: the route streams end to end (bounded input batches via `LazySource`, DuckDB-owned spill, batch-streamed sink output), takes a host-sized memory budget (C4, `out_of_core/_budget.py`), and **the C5 capability proof is measured and pinned: at a 1,024 MB hard memory cap, the out-of-core route completes a 400k-rows/table FK chain that OOMs both full-frame `run` and `run_sequential`** (section 6.3). Next: wire `run_sequential` with a `ParquetTransactionalSink` into the platform job runner so production FK jobs take this path without caller-side opt-in. Option 1 is a narrow first cut: see the Option 1 section in §2 for what qualifies and what is intentionally rejected. Whole-stack FK-RI memory-scaling merge stays gated on engine PR #22.
 **Audience:** Engine tech lead / PO.
 **Scope:** How to mask FK-related tables (referential integrity preserved) without holding every table full-frame in RAM.
-**Review:** Adversarially reviewed (Dennis, 2 BLOCKER / 3 MAJOR / 3 MINOR). All findings folded in below; the §1 lever and Option 1 were corrected substantially, and the §4 sequencing was flipped to ship Option 2 first. See §5 for the review trail.
+**Review:** Adversarially reviewed by the tech lead. All findings are folded in below; the §1 lever and Option 1 were corrected substantially, and the §4 sequencing was flipped to ship Option 2 first. See §5 for the review notes.
 **Option 4 sprint plan:** See [Option 4 Sprint Plan: Out-of-Core Relationship Backend](relationships-out-of-core-sprints.md) for the implementation breakdown.
 
 ---
@@ -439,7 +439,7 @@ fan-out (more sibling/child tables full-frame would hold at once); for the deep 
 (`tests/unit/execution/test_sequential_eviction.py`). Caveat: the probe's lazy generation adds a
 per-table build transient, so a Parquet-backed loader in production should do at least this well.
 
-**Review + production note (dennis, 2026-06-30).** Adversarial review confirmed byte-parity across
+**Tech-lead review + production note (2026-06-30).** Adversarial review confirmed byte-parity across
 multi-parent, diamond, composite-FK, both-parent-and-child, and self-FK shapes (not just the 3-table
 chain), and the ref-counted parent-map eviction is correct (0 blocker). One condition for production:
 the `sink` path is **non-transactional on abort**. `run` is atomic (it raises before emitting any
@@ -652,7 +652,7 @@ first, efficiency later, per the track's objective.
 
 ## 5. Review trail
 
-Adversarial review (Dennis) returned **2 BLOCKER / 3 MAJOR / 3 MINOR / 2 NIT**, all incorporated:
+The adversarial tech-lead review raised these points, all incorporated:
 
 - **B1** (now §1.2 / Option 1): FK children are masked **by reference** via parent-map lookup and
   skip handler dispatch (`_pandas_adapter.py:202-215`); a bare gate-lift leaks raw FK keys.

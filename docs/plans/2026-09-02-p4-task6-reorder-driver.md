@@ -2,11 +2,11 @@
 
 Status: built
 Shipped: CHANGELOG.md:2117 (Phase 4 Task 6 reorder driver); docs/records/2026-10-10-ooc-reorder-liveness.md; PR #126 (cd6e993d)
-remediated; round 3 closed all findings except one stale Task-A wording, fixed
-verbatim per Codex's prescription (Codex: "all other findings closed... complete
-buildable acceptance contract"). Ready for the Sonnet build.
+All review findings are closed; the last, a stale Task-A wording, was fixed
+verbatim per the reviewer's prescription ("complete
+buildable acceptance contract"). Ready for the builder build.
 Held target branch `feat/native-phase3`; merges with the Phase-4 bundle.
-Greenlit by Cam after the route A/B: the reorder route is ~flat wall time as
+Greenlit by the maintainer after the route A/B: the reorder route is ~flat wall time as
 parent-key count grows while `_batch_join` scales super-linearly (4.5x slower at
 10M parent keys), so it is worth building for THROUGHPUT at the 100M-row target
 (peak RSS is a wash at that scale). Source: the route A/B benchmark
@@ -80,7 +80,7 @@ IN:
   `_stage.py`: `masked_observed_types` plumbing, the `MaskedKeyStager` seeded
   observations, and `raw_parent_source` forwarding. Do NOT replace the current
   `_relation.py` or `_memory_estimate.py` (they carry newer fixes). CRITICAL
-  typing constraint (plan-gate HIGH): `_emit.py` / `_stage.py` are SHARED by the
+  typing constraint (plan review HIGH): `_emit.py` / `_stage.py` are SHARED by the
   live `_batch_join` route -- `_runner.py:324,398` still constructs
   `ChildFkBatchJoiner` and passes it to these helpers -- so their annotations
   (`_emit.py:46,132,161,199`) must NOT be narrowed to `StreamFkJoiner`, which
@@ -125,7 +125,7 @@ OUT (deferred, explicit non-goals):
 - **Parity.** `stream_table`'s output is identical to the join oracle for every
   fixture shape (single edge, chain, deep chain, fanout multi-child; matched /
   orphan FAIL/WARN/PRESERVE/REMAP / null keys / empty child / cross-batch /
-  cross-run boundaries). Two levels, named precisely (the plan-gate flagged that
+  cross-run boundaries). Two levels, named precisely (the plan review flagged that
   `to_pydict()` is only value parity): against the pandas oracle, VALUE parity
   under the suite's documented normalizations (NaN<->null, decimal scale);
   against `_batch_join`, the stronger contract asserts schema + Arrow type +
@@ -219,9 +219,9 @@ composition); ruff/format/mypy(3.12) clean; module <600 LOC.
   `_relation.py` / `_memory_estimate.py` (newer fixes) untouched.
 - [ ] B. Tests #1-#8.
 - [ ] C. VERIFY (parity + oracle anchor + RSS + mutation on changed units) ->
-  dennis REVIEW -> Codex FINAL gate. HELD, push, no merge.
+  reviewer -> second reviewer FINAL gate. HELD, push, no merge.
 
-## 7. Risks / open questions for the plan-gate
+## 7. Risks / open questions for the plan review
 
 - Confirm Option A (per-edge sorter + positional phase-3 merge) is byte-identical
   to the oracle for multi-edge tables: does the payload-store row order match

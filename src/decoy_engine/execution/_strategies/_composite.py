@@ -166,7 +166,7 @@ class CompositeHandler:
             # A generated key outside the declared outputs is refused before any assignment.
             if out_col not in df.columns or (declared is not None and out_col not in declared):
                 # A composite that cannot write a declared output column is a
-                # wiring error, not a silent partial-write (Dennis slice-2h M1).
+                # wiring error, not a silent partial-write (slice 2h).
                 raise ExecutionError(
                     code=reasons.runtime.COMPOSITE_OUTPUT_COLUMN_MISSING,
                     message=(

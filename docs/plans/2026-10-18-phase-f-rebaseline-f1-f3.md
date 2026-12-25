@@ -8,15 +8,14 @@ architecture, performance, testing, verification
 Supersedes the byte-parity-to-F0 contract that parked the F1 rev-3 plan
 (`docs/plans/2026-10-16-phase-f-f1-bounded-generation.md`, recovered from engine
 commit `d2a80544`) and bounded F3 (`docs/plans/2026-10-16-phase-f-program.md`
-§F3). Cam re-sequenced Phase F on 2026-10-17 (platform
-`docs/backlog/v2-candidate-plan.md` "Phase F re-sequence") and chose the
-re-baseline direction on 2026-10-18, with three design calls settled the same day
+§F3). The maintainer re-sequenced Phase F (decided 2026-10-17) (platform
+`docs/backlog/v2-candidate-plan.md` "Phase F re-sequence"), and the
+re-baseline direction was chosen on 2026-10-18, with three design calls settled the same day
 (§1). F0's contract, witness and comparator are reused unchanged; only the frozen
 golden is re-based.
 
-Rev-4 folds three Codex plan-gate rounds (r1 NO-GO 9 P1 + 1 P2; r2 NO-GO 2 P1 + 1
-P2; r3 NO-GO 1 P1 + 1 P2). r1/r2 findings and r3's #8 are resolved. Rev-4 closes
-r3's last two: the unbounded-allocation ESCAPE through the resident/legacy path (a
+Rev-4 resolves the earlier findings and closes
+the last two: the unbounded-allocation ESCAPE through the resident/legacy path (a
 column lacking a defensible bound is now rejected on EVERY path before provider
 invocation, and the bench supervisor is explicitly containment, not production
 enforcement, §3), and the windowed_date null/error behavior is now stated as an
@@ -26,16 +25,16 @@ eligibility alone, never by the execution environment (§2). This is a productio
 generation change; the guards are reproducibility, route-independence, semantic
 integrity, and enforced bounded memory, not equivalence to today's resident bytes.
 
-NOTE: rev-4 was authored at the 3-round review cap. The remaining fixes are
+NOTE: rev-4 reached the limit of three reviews. The remaining fixes are
 unambiguous engineering corrections (no product or multi-option call), so they are
-applied here; a confirming gate round is Cam's to authorize rather than run
+applied here; a confirming check is the maintainer's to authorize rather than run
 automatically.
 
 ## 1. The contract (whole-PLAN, the one decision)
 
 Today F0 froze the whole-table generation output as the golden, and F1/F3 had to
 match it byte-for-byte. That exact-seed / exact-schema constraint repeatedly
-failed the plan-gate because streamed and compiled-kernel generation cannot
+failed plan review because streamed and compiled-kernel generation cannot
 reproduce the old resident draws bit-for-bit. Re-baseline replaces the guarantee:
 
 - **OLD:** streamed/compiled output == today's resident output, byte-for-byte.
@@ -44,7 +43,7 @@ reproduce the old resident draws bit-for-bit. Re-baseline replaces the guarantee
   output is re-frozen as the new golden. It need not equal the pre-re-baseline
   resident bytes.
 
-**Pinned input envelope (plan-gate #8).** Reproducibility is asserted only over an
+**Pinned input envelope .** Reproducibility is asserted only over an
 explicit, complete input set: `(job seed, config, parent key sets, pinned inputs
 [statistical_specs / provider snapshots], derive_key, RESOLVED effective per-column
 locale [including `instance_default_locale`], controlled-clock inputs for any
@@ -55,7 +54,7 @@ tested separately:
 - Route-independence: same envelope, resident route == streamed route, identical
   bytes.
 
-**Reproducibility eligibility is a THIRD, independent axis (plan-gate #8),** distinct
+**Reproducibility eligibility is a THIRD, independent axis ,** distinct
 from semantic eligibility (§2) and streaming feasibility (§2). A column is
 reproducibility-EXCLUDED when its output is not a deterministic function of the
 envelope, and exclusion propagates over the DEPENDENCY CLOSURE:
@@ -73,8 +72,8 @@ is re-frozen and asserted. A clock-dependent date provider is reproducibility-
 eligible ONLY under a controlled clock recorded in the envelope; otherwise it is
 excluded.
 
-Three calls settled with Cam (2026-10-18, recorded in
-`memory/decoy-c4-chunked-date-shift-state.md` cont-7):
+Three calls settled with the maintainer (decided 2026-10-18), recorded in
+`memory/decoy-c4-chunked-date-shift-state.md` cont-7:
 - **(A) One golden, not two.** Resident and streamed collapse to a single
   route-independent deterministic output, mirroring masking's cross-route
   byte-identity (the D-audit result). Achieved by construction (§2).
@@ -87,7 +86,7 @@ Three calls settled with Cam (2026-10-18, recorded in
   unreleased minor and land atomically (§7); the golden may be re-frozen across
   minor versions while pre-1.0.
 
-## 2. Architecture: semantic eligibility vs streaming feasibility (plan-gate #1)
+## 2. Architecture: semantic eligibility vs streaming feasibility 
 
 Two independent decisions, never conflated:
 
@@ -130,7 +129,7 @@ whole-column draw); re-baseline lets them stream because the streamed output is
 now the golden. That is the bulk of the near-term win and it needs no new family
 design.
 
-**Newly admitted in FR1 (one family, fully specced below, plan-gate #3):**
+**Newly admitted in FR1 (one family, fully specced below):**
 - **windowed_date**, admitted ONLY under this exact scope (anything outside it
   declines). The design, not an instruction to design:
   - *Anchor availability.* The anchor is a SAME-TABLE column that is itself
@@ -147,7 +146,7 @@ design.
     `WindowedDateError` "unparseable anchor" rule below only has meaning for a string
     anchor (a typed date cannot be unparseable). The common real shape is a date
     windowed off a string date column, e.g. an event date off a str `date_of_birth`.
-    A string anchor is parsed, but NOT by unrestricted `pd.Timestamp` (plan-gate
+    A string anchor is parsed, but NOT by unrestricted `pd.Timestamp` (
     HIGH, 2026-10-18): raw `pd.Timestamp` accepts wall-clock forms like `"now"` /
     `"today"` and timezone-bearing / ambiguous strings, which would make output
     non-reproducible and route-dependent. REQUIRED: accept only an ABSOLUTE,
@@ -159,7 +158,7 @@ design.
     grammar; the offset is computed relative to each row's own anchor via the existing
     global `row_offset`.
   - *Output schema:* `string`, matching the current formatter. No inference.
-  - *Null / invalid anchor (INTENTIONAL SEMANTIC CHANGE, plan-gate #3).* Today's
+  - *Null / invalid anchor (INTENTIONAL SEMANTIC CHANGE).* Today's
     `apply_windowed_date` (`transforms/windowed_date.py:224`) unconditionally
     converts, samples, and formats, with no null branch and no error wrapper. FR1
     deliberately CHANGES that: a genuine NULL anchor (an actual null cell, not a
@@ -168,7 +167,7 @@ design.
     `""` and `"NaT"`, which `pd.Timestamp` turns into `NaT`), or whose date falls
     outside the declared SUPPORTED RANGE or overflows during the window arithmetic or
     formatting RAISES a declared `WindowedDateError` (fail-closed, not a silent clamp).
-    A successful parse is NOT sufficient (plan-gate MEDIUM): distinguish an actual null
+    A successful parse is NOT sufficient : distinguish an actual null
     from a non-null string that parses to `NaT`, and declare a stable supported date
     range so overflow is caught deterministically. All of this lives in the shared
     `apply_windowed_date` so BOTH the unified batch core AND the legacy whole-table
@@ -182,7 +181,7 @@ design.
     CHANGED-semantics family; acceptance (§6) asserts the new null/error behavior on
     both paths and the pre/post diff is captured in the re-freeze manifest.
 
-**Deferred to their OWN follow-up slices (plan-gate #2, #3), NOT admitted here:**
+**Deferred to their OWN follow-up slices , NOT admitted here:**
 - **grouped_cumcount / grouped series / walk:** these sort by group + `order_by`
   then restore original positions (`transforms/grouped_series.py:218`, `:257`). A
   later batch can contain an earlier sort key, so arrival-order counters assign
@@ -200,12 +199,12 @@ design.
 coercion), derived_aggregate, statistical, `determinism=="fresh"`. Custom /
 value-inferred Faker providers: admit ONLY when the provider supplies an EXPLICIT
 declared schema AND a deterministic-output contract; a probe is diagnostic
-evidence only, never a type guarantee (plan-gate #5: a provider can return strings
+evidence only, never a type guarantee (a provider can return strings
 during the probe and another type later, and probing a stateful provider changes
 its subsequent output). Otherwise decline. Deliver the TOTAL admission matrix over
 every generator kind with its reason.
 
-**Memory enforcement mechanism (plan-gate #6).** The byte budget is not just an
+**Memory enforcement mechanism .** The byte budget is not just an
 admission estimate; it is a run-scoped ledger that gates every bounded allocation
 BEFORE it happens, backed by a runtime RSS ceiling.
 
@@ -224,7 +223,7 @@ BEFORE it happens, backed by a runtime RSS ceiling.
   sink/accumulator) are summed; a stage whose reservation would exceed the remaining
   budget REFUSES before allocating.
 - *No defensible bound = rejected on EVERY path, before provider invocation
-  (plan-gate #6, r3).* A column that cannot produce a conservative upper bound (a
+  * A column that cannot produce a conservative upper bound (a
   Faker provider whose value width is not boundable, a parent pool of unknown size)
   is NOT merely declined from streaming while legacy runs it on an estimate. Under a
   bounded ceiling there is NO estimate-based escape: such a column makes the whole
@@ -252,9 +251,9 @@ BEFORE it happens, backed by a runtime RSS ceiling.
   switch execution mode mid-run, because that would change neither the values nor
   the mode silently.
 
-## 4. F3 under re-baseline: kernel selection, per generator semantics (plan-gate #4)
+## 4. F3 under re-baseline: kernel selection, per generator semantics
 
-> **SHELVED 2026-10-18 (Cam), measured regression.** FR3 was built to spec and is
+> **SHELVED (decided 2026-10-18), measured regression.** FR3 was built to spec and is
 > correct, but a measurement showed the compiled HMAC index kernel (~670 ns/row on
 > one thread, ~194 ns/row on four) is far more expensive than the vectorized RNG it
 > replaces for GENERATION (NumPy `integers` ~3 ns/row, `random.choices` ~100-130
@@ -297,7 +296,7 @@ columns record the compiled backend via the F0 witness; a uniformity / weight te
 (§6) proves the distribution is preserved; the Python reference stays reachable
 only for non-admitted / companion-absent cells.
 
-## 5. The re-freeze procedure + SEMANTIC gates (plan-gate #7)
+## 5. The re-freeze procedure + SEMANTIC gates
 
 Re-basing a golden is a deliberate, reviewed, atomic step, never an auto-overwrite.
 Marginal distribution checks are NECESSARY but NOT SUFFICIENT: permuting a grouped
@@ -336,7 +335,7 @@ algorithm cannot pass.
   byte-identical; an interleaved-run test (two generations advancing together)
   confirms no shared mutable state; the manifest's pinned minor version matches the
   running engine.
-- **Reproducibility exclusion closure (plan-gate #8):** a `determinism=="fresh"`
+- **Reproducibility exclusion closure :** a `determinism=="fresh"`
   fixture, a STATEFUL custom-provider column that declines a deterministic contract,
   and a reference/formula column DEPENDENT on either are each asserted
   NON-reproducible and never re-frozen, on BOTH the streamed and legacy paths. A
@@ -356,7 +355,7 @@ algorithm cannot pass.
   `ParquetTransactionalSink` at TWO tiers (5M + 10M) under the same budget and
   frozen batch size, asserts EXTERNAL peak RSS under a predeclared ceiling and not
   materially growing tier-to-tier, committed rows == n.
-- **Reserve-before-allocate enforcement (plan-gate #6), DIRECT LIBRARY, not via the
+- **Reserve-before-allocate enforcement , DIRECT LIBRARY, not via the
   bench supervisor:** a per-stage test forces the ledger near-exhaustion and asserts
   the REFUSAL happens BEFORE the disallowed allocation at EACH bounded stage (Faker
   pool construction, parent-key pool build, batch Arrow conversion, resident
@@ -367,7 +366,7 @@ algorithm cannot pass.
   `GenerationBudgetExceeded` without materializing past the ceiling. These are
   in-process library assertions; the bench supervisor RSS kill is covered separately
   as a bench-only containment check, not as the memory guarantee.
-- **windowed_date (FR1, plan-gate #3):** cross-partition route-independence with the
+- **windowed_date (FR1):** cross-partition route-independence with the
   anchor and windowed columns co-computed in one batch; a null-anchor row yields a
   null output and consumes no draw (verified by downstream determinism); an
   unparseable / out-of-range anchor raises `WindowedDateError`; a cross-table or
@@ -378,7 +377,7 @@ algorithm cannot pass.
   backend mutant proves the compiled RESULT (not merely the call) supplied the
   output; the Python reference proven reachable only for non-admitted /
   companion-absent cells; measured speedup on a pooled-generation job.
-- **Mixed-path (plan-gate #10):** a production generate-then-mask test through
+- **Mixed-path :** a production generate-then-mask test through
   final stitching and publication (generated-parent / masked-child AND a
   `pregenerated` execution), comparing CANONICAL ARROW values AND schema metadata,
   not serialized Parquet bytes (mask output wins ties during stitching, so
@@ -390,7 +389,7 @@ algorithm cannot pass.
   no-companion green. Physical-seam sentry: add any flagged `execution/` module to
   `permitted_non_physical` with rationale.
 
-## 7. Slice order + minor-version atomicity (plan-gate #9)
+## 7. Slice order + minor-version atomicity
 
 All value-changing slices target ONE unreleased minor version; each re-freeze
 lands as an atomic merge unit (implementation + fixtures + manifest + semantic
@@ -433,9 +432,9 @@ that skews a distribution - guarded by the per-mode uniformity / weight tests;
 (e) an unbounded run - guarded by conservative preflight reservation + transactional
 abort (no post-start fallback).
 
-Gate chain: Codex plan-gate (this doc) -> build each slice (Sonnet) -> ci-mirror +
-suites + the generation bench + semantic re-freeze harness -> dennis -> Codex
-final -> merge on green + Slack. DOCUMENT per slice: roadmap + shipped-log,
+Check order: plan review (this doc) -> build each slice -> ci-mirror +
+suites + the generation bench + semantic re-freeze harness -> review -> independent
+final review -> merge on green + Slack. DOCUMENT per slice: roadmap + shipped-log,
 program plan F1/F3 status, engine graph refresh.
 
 cam

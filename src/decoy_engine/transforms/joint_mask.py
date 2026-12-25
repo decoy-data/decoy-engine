@@ -75,7 +75,7 @@ from decoy_engine.reference_tables._registry import JOINT_MASK_TABLES
 # DE-02: source label for the secret-derived HMAC key of the mask-mode keyed
 # row selection. `derive(mask_key, namespace, _KEYED_ROW_SOURCE)` yields a
 # per-(secret, column) 32-byte key so the reference-row mapping depends on the
-# run secret (Codex BLOCKER 1) instead of a public constant.
+# run secret instead of a public constant.
 _KEYED_ROW_SOURCE = b"joint_mask/keyed_row/v1"
 _DEFAULT_NAMESPACE = "joint_mask"
 # Labels of the two seeded streams. Each stream derives under its own source so a null-key
@@ -405,7 +405,7 @@ def _pick_rows_mask(
     row is selected under an HMAC key derived from it
     (`derive(mask_key, namespace, "joint_mask/keyed_row/v1")`), so the
     real-value -> reference-row mapping depends on the run secret and is not
-    reversible off the public reference-table salt (Codex BLOCKER 1). The
+    reversible off the public reference-table salt. The
     null-key fallback RNG also seeds off this IKM, under its own derive source.
 
     Pattern: HMAC-SHA256 via ReferenceTable.keyed_row (RFC 2104).

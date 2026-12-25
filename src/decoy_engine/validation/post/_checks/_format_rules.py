@@ -7,7 +7,7 @@ violation is a HARD job failure for a regulated identifier, a WARN otherwise.
 
 "Regulated" is read from the data, not a hardcoded name list: a provider with a
 non-empty `blocklist_validators` tuple is a regulated identifier (SSN/EIN/NPI/NDC/MRN
-carry one; faker/mimesis carry `()`). Per Dennis's S10 slice-1-2 review ruling (c),
+carry one; faker/mimesis carry `()`). Per the S10 slice-1-2 ruling (c),
 the blocklist CHECK itself is DEFERRED -- there is no name->validator resolver in
 providers_v2, and reaching the S6 domain privates is out of scope. We use the
 presence of `blocklist_validators` only as the regulated/severity marker; the

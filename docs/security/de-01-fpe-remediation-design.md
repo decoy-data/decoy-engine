@@ -120,14 +120,14 @@ to fail-closed. None of these require choosing the long-term primitive.
 
 1. **Which primitive.** FF1 (adds the `cryptography` AES dependency) vs vault tokenization (adds
    vault-handling everywhere) vs indefinite containment of the custom Feistel. Recommendation in
-   section 2. This is a dependency-footprint and product-shape decision for Cam.
+   section 2. This is a dependency-footprint and product-shape decision.
 2. **Small-domain policy.** For fields below FF1's Rev.1 minimum domain size, confirm the fallback
    is vault tokenization (recommended) versus accepting a documented residual risk. Per-field
    classification of which identifiers are sub-minimum is part of this decision.
 3. **Rekey / version migration.** FPE keying is versioned by `SEED_PROTOCOL_VERSION` and
    `FPE_KEY_LABEL` (`_strategies/_fpe.py:49-51`). Replacing the primitive is a protocol-version
    bump: existing FPE outputs and vault-recorded mappings were produced by the old cipher and will
-   not round-trip under the new one. Cam decides the migration shape (re-run against retained
+   not round-trip under the new one. The migration shape is an open decision (re-run against retained
    source, dual-version unmask window, or pre-GA hard delete and regenerate), coordinated with the
    DE-02 KeyProvider migration since both are `SEED_PROTOCOL_VERSION`-bound.
 

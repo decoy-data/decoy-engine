@@ -2,7 +2,7 @@ Status: record
 
 # C8-iii-d-2 build record: native positional under `when:`, byte-identical to the d-1 oracle
 
-Plan: `docs/plans/2026-10-08-c8-iii-d2-native-positional-when.md` (rev 3, Codex plan-gate GO).
+Plan: `docs/plans/2026-10-08-c8-iii-d2-native-positional-when.md` (rev 3, approved in independent plan review).
 Branch `feat/c8-iii-d2-native-positional-when` off the merge-ready d-1 (`3f562de8`).
 
 ## What shipped
@@ -153,6 +153,6 @@ do not appear in CI. My one added `pc.filter(missing_mask, mask)` is the identic
   red-before. Recorded above.
 
 ## Gates complete (2026-10-08)
-- Codex plan GO (round 3), dennis GO, Codex final GO (high confidence), ci-mirror PASS (8268 passed).
+- Independent plan review approved (third pass), tech-lead review passed, final independent review passed (high confidence), ci-mirror PASS (8268 passed).
 - Full 3.11 suite 25442 passed (only the pre-existing GCS env failure); testflight 5/5; mutation 10/10.
-Merge-ready locally; held on push per Cam.
+Merge-ready locally; held on push by decision.

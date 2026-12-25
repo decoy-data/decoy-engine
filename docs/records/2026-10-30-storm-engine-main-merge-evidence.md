@@ -52,7 +52,7 @@ Resolution, one registry:
 - `phase.py` is byte-identical to the branch tip. Wire shapes `phase-result/v1`, `phase-event/v1`
   and the `{namespace, code}` reason form are unchanged.
 
-Owner call to confirm at the delta gate: the hard rename of a one-day-old F29 identity, and the
+Decision to confirm at the delta review: the hard rename of a one-day-old F29 identity, and the
 `UnknownReasonError` / `DecoyError` placement.
 
 ## Main's tests brought onto the branch's contract (class 9)
@@ -66,7 +66,7 @@ Owner call to confirm at the delta gate: the hard rename of a one-day-old F29 id
   that exports an identity `require_known` has just resolved. No assertion weakened.
 - `docs/reasons.md` (namespaces, identity form, one STORM wording), `CODEMAP.md` reasons row.
 
-## Codex r2 low (record vs canary test)
+## Second independent review, low finding (record vs canary test)
 
 `test_accepted_field_content_round_trips_unchanged` now carries a per-field reader and asserts exact
 equality of the exported value against `to_wire` and `canonical_bytes` for all 11 fields; the

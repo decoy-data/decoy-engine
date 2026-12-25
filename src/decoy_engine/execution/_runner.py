@@ -1,6 +1,6 @@
 """Work-list construction + execution ordering for the pandas adapter (S9).
 
-The load-bearing core (S9 spec §6; the BLOCKER Dennis caught at spec review):
+The load-bearing core (S9 spec §6):
 
 - `build_work_list` enumerates the columns to mask from
   `plan.seed_envelope.per_table`, NOT from `plan.ordering`. `plan.ordering`
@@ -199,8 +199,8 @@ def top_code_columns(
     `to_pandas()` that widens an int+null column to float64. Widening rounds any
     integer with magnitude >= 2**53, and -- because whether a chunk widens
     depends on whether THAT chunk carries a null -- makes the masked output
-    depend on the chunk boundary, breaking the CHUNK_SAFE byte-identity contract
-    (Codex R2 HIGH). The pandas adapter and the sequential runner union this set
+    depend on the chunk boundary, breaking the CHUNK_SAFE byte-identity contract.
+    The pandas adapter and the sequential runner union this set
     into `fk_columns_for_table(...)` so the handler compares and renders exact
     integer values on every route. Genuine float columns are unaffected (they are
     float64 on every route already, so no chunk-dependent widening arises).

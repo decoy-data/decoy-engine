@@ -1,10 +1,10 @@
 # Input-Format Parity (fixed-width / delimited / Parquet x local / S3 / GCS): Implementation Guide
 
 - **Date:** 2026-07-22
-- **Status:** DRAFT, not started. Slice 0 (contract lock) is a Cam decision; see §1 and §9.
-- **Owner:** Cam (decoy backend lane)
-- **Author:** Codex (gpt-5.x, `/codex` consult, 2026-07-22) against decoy-engine + decoy-platform @ main
-- **Goal (Cam, 2026-07-22):** "fixed-width, delimited/csv, parquet all acceptable file inputs for both local + cloud upload."
+- **Status:** DRAFT, not started. Slice 0 (contract lock) is a maintainer decision; see §1 and §9.
+- **Responsible:** maintainer (decoy backend lane)
+- **Author:** second reviewer (consult, 2026-07-22) against decoy-engine + decoy-platform @ main
+- **Goal (decided 2026-07-22):** "fixed-width, delimited/csv, parquet all acceptable file inputs for both local + cloud upload."
 - **Scope:** decoy-engine `config/_sources.py`, `config/_fixed_width.py`, `profile/_readers.py`, `profile/_cloud_readers.py`, `profile/_fixed_width_reader.py`; decoy-platform `api/files/`, `api/jobs/v2_cloud_staging.py`, `api/jobs/v2_config.py`, `api/jobs/streams.py`, `api/jobs/admission.py`, `web/src/pipelines/hifi/`
 - **Related:** `docs/plans/2026-07-10-oom-avoidance-routing-redesign.md` (routing + admission), `docs/plans/2026-07-09-consultant-f1-f2-bounded-profiling.md` (bounded ProfileSource contract), `decoy-platform/docs/ROADMAP.md`
 

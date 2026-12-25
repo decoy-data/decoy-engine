@@ -248,7 +248,7 @@ class TestDateShiftGroupBy:
         assert result.row_errors[0].row_index == 2
 
     def test_anchor_is_pre_mask_when_group_column_is_itself_masked(self) -> None:
-        """Codex R1 P1 #1 regression (mirrors the masked-anchor repro).
+        """Regression (mirrors the masked-anchor repro).
 
         The group column (patient_id) is itself masked with `hash`, and
         when-gated (`flag == 1`) so only ONE of each patient's two rows is
@@ -320,7 +320,7 @@ class TestDateShiftGroupBy:
         assert seq == full
 
     def test_nullable_int_group_column_no_crash(self) -> None:
-        """Codex R1 P1 #2 regression: an integer group column that carries a
+        """Regression: an integer group column that carries a
         null must not widen to float64 on ingestion (which would make
         `_canonicalize_source` reject the valid ids). No crash; deterministic;
         same-int rows share an offset; the null row self-anchors."""
@@ -440,7 +440,7 @@ class TestFormulaTransformDirect:
 
 
 class TestGroupAnchorSnapshotMisalignedFailsClosed:
-    """Dennis R2 LOW-1 backstop: if a snapshot ever fails to row-align with the
+    """Backstop: if a snapshot ever fails to row-align with the
     frame being masked (a future/unknown route handing a filtered or reordered
     frame), the handler FAILS CLOSED instead of silently mis-anchoring. On every
     supported route the indexes are identical by construction; this proves the
@@ -507,7 +507,7 @@ class TestGroupAnchorSnapshotMisalignedFailsClosed:
 
 
 class TestBooleanAnchorNumpyPythonParity:
-    """Codex R3 P1: a boolean (or other numpy-materialized) group_by anchor must
+    """A boolean (or other numpy-materialized) group_by anchor must
     hash identically whether it arrives as a numpy scalar (null-free numpy-backed
     chunk) or a Python scalar (nullable full frame / polars snapshot). Otherwise
     the same anchor shifts differently across chunk boundaries and substrates."""

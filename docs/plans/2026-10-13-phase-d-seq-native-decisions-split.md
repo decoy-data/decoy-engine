@@ -3,13 +3,13 @@ Shipped: merge PR #250 (06348c84)
 
 # Phase D prereq: split the SEQ-native decision types into `_sequential_native_decisions.py`
 
-Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md` (refactor safety: separate a refactor from any behavior change), `development-loop.md`, `architecture.md`; engine `CLAUDE.md` (module size 600 GOAL / 700 MAX, explain-why comments, `internal/` boundary). Grounding: a 2026-10-13 FK-key-native FRAME survey (this session) that confirmed `_sequential_native.py` is exactly at the 600 GOAL and must be decomposed before the FK-key-native slice can add fpe-on-key wiring. Base: engine `origin/main` @ `e9e0435a`.
+Rules consulted: dev-rules `00-universal.md`, `risk-and-exceptions.md` (refactor safety: separate a refactor from any behavior change), `development-loop.md`, `architecture.md`; engine contributor rules (module size 600 GOAL / 700 MAX, explain-why comments, `internal/` boundary). Grounding: a 2026-10-13 FK-key-native FRAME survey (this session) that confirmed `_sequential_native.py` is exactly at the 600 GOAL and must be decomposed before the FK-key-native slice can add fpe-on-key wiring. Base: engine `origin/main` @ `e9e0435a`.
 
 ## 0. Why (and why now, as its own slice)
 `src/decoy_engine/execution/_sequential_native.py` is exactly 600 LOC, the no-census GOAL (`tests/sentry/test_module_size.py:56-57`; it is not allowlisted). The next slice (fpe-on-key native + explicit declines for the lossy key operators) adds enough to blow past the 700 MAX. Per refactor-safety, that behavior change must not ride in on top of a module move. This slice is the move ALONE: zero behavior change, every existing SEQ test byte-identical green, so the FK-key slice starts from a module with headroom and a clean decision-types seam.
 
 ## 1. Risk
-R1-R2 (behavior-preserving refactor on a privacy/RI-critical module, but no logic change). The guarantee covers EXECUTION RESULTS, quality/disposition evidence, existing import paths, and the supported test seams: every existing test passes UNCHANGED (no test edited to accommodate the move, except the physical-seam sentry list), byte-identical, in both venvs. Moving a dataclass does change its `__module__` and method-global namespace; no serialization/pickle or `__module__`-reading consumer exists (Codex AST inventory found none), so that change is inert here and is not claimed away. If one ever appears, retain the old `__module__` explicitly.
+R1-R2 (behavior-preserving refactor on a privacy/RI-critical module, but no logic change). The guarantee covers EXECUTION RESULTS, quality/disposition evidence, existing import paths, and the supported test seams: every existing test passes UNCHANGED (no test edited to accommodate the move, except the physical-seam sentry list), byte-identical, in both venvs. Moving a dataclass does change its `__module__` and method-global namespace; no serialization/pickle or `__module__`-reading consumer exists (an AST inventory found none), so that change is inert here and is not claimed away. If one ever appears, retain the old `__module__` explicitly.
 
 ## 2. The move
 Create `src/decoy_engine/execution/_sequential_native_decisions.py` holding the two pure decision/evidence dataclasses and ONLY the constants they own:
@@ -40,7 +40,7 @@ Stays in `_sequential_native.py` (NOT moved):
 ## 6. Verification + gates
 - abi-3 `~/.cache/decoy-d1a-abi3-venv/bin/python`; ci-mirror `~/.cache/decoy-ci-mirror-venv/bin/python`; one test process at a time via `~/bin/pytest-one`; PYTHONPATH `<worktree>/src:<worktree>`.
 - Behavior-preservation proof: the full SEQ suite + sentries green unchanged in both venvs. Because no logic changed, coverage/mutation on changed lines is N/A (the moved lines keep their existing test coverage); the proof is the unchanged-tests-still-green invariant.
-- Gate chain: Opus VERIFY (diff is move-only, both venvs green unchanged) -> dennis (confirm byte-identical move, seam preserved, no logic drift) -> Codex final. Merge under the standing Rust rule.
+- Check order: verify (diff is move-only, both venvs green unchanged) -> review (confirm byte-identical move, seam preserved, no logic drift) -> independent final review. Merge under the standing Rust rule.
 
 ## 7. Done when
 - [ ] New module created; dataclasses + owned constants moved; back-compat re-exports in place; SeqNativeRun/loaders/_OPS untouched.

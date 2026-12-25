@@ -1,6 +1,6 @@
 """MG-3 / M3 (2026-05-31): security cells for `when:` numexpr scope clamp.
 
-Mirrors the Dennis C1 patch tests on `_transforms.py`. A hostile predicate is now stopped
+Mirrors the C1 patch tests on `_transforms.py`. A hostile predicate is now stopped
 twice: the closed-grammar backstop in `_eval_predicate` rejects it before pandas sees it
 (the tests below), and the scope clamp (engine='numexpr', local_dict={}, global_dict={}) still
 applies to every accepted predicate (`test_the_eval_scope_clamps_hold_for_an_accepted_predicate`

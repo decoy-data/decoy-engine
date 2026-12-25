@@ -14,7 +14,7 @@ The frame is the source value's `faker_key_bytes`, or the handler's framed tuple
 `_frames.py`), so a deterministic composite column and a deterministic scalar faker keyed on the
 same int/date source use the same key bytes.
 
-email default = `<first>.<last>@<domain>` (RESOLVED PO Session 33; matches the
+email default = `<first>.<last>@<domain>` (RESOLVED in Session 33; matches the
 golden fixture). Override via `spec.extra["email_format"]`. Domain pool from
 `spec.extra["domain_pool"]` or a default; an explicitly empty list raises.
 

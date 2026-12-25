@@ -15,7 +15,7 @@ POSIX policies, and the spy clause of `test_make_parent_dir_modes_and_crash`.
   pytest commands: `9878d17` (as the brief names); `gates.sh --baseline` uses `origin/main`,
   which had moved to `c96e2855` (two commits, docs and CI only).
 - Commits: `fed0e9e` red tests; `b541f34` two test-harness fixes (below); `0df334f` production;
-  `622e020` sentry `UNCLASSIFIED` entries (see the superseded section below; removed in review round 1). Code head for every check
+  `622e020` sentry `UNCLASSIFIED` entries (see the superseded section below; removed in the first review). Code head for every check
   below: `622e020`; the commit after it adds only this record.
 
 ## Production files and module sizes
@@ -147,7 +147,7 @@ Signature grep (`git grep -l` in `tests/` for `_open_dir_creating`, `_make_stage
 `tests/fileaccess/`, `tests/sentry/`, or is `tests/unit/execution/test_b6b_sink.py` or
 `tests/unit/execution/test_isolated_run.py`, all run by the two commands above.
 
-## `UNCLASSIFIED` entries (2026-11-12; superseded in review round 1)
+## `UNCLASSIFIED` entries (2026-11-12; superseded in the first review)
 
 The plan names four new fileaccess errors (5.1: `CommitUncertain`, `LockUnavailable`,
 `LockTimeout`, `LeafTooLarge`). As `DecoyError` subclasses without a registry identity they
@@ -159,7 +159,7 @@ give the publication errors registered codes, but those codes register in slice 
 Four temporary `UNCLASSIFIED` entries, exactly these four classes, were added in commit
 `622e020` on an answer recorded in the orchestrator session, under a comment saying they carry an
 errno name only and have no code until a3. The owner has since stated there was no approval for
-them. Review round 1 (below) removes the four entries and registers the classes as pending reason
+them. The first review (below) removes the four entries and registers the classes as pending reason
 codes in this slice, with the adapter rows in `src/decoy_engine/reason_adapter.py`, so `UNCLASSIFIED`
 is back to main's 29 entries. The shared errno-only behaviour is a plain mixin (`_ErrnoOnly`, not
 an exception class).
@@ -187,7 +187,7 @@ an exception class).
 - `lock()` creates no parent: an absent parent is `LockUnavailable(ENOENT)`, matching 4.1 E1.
 - The ambient walk resolves the leaf's parent with `os.path.realpath` before walking up, so the
   physical chain is synced when the caller path contains links.
-- New registry rows (`tests/sentry/file_access_registry.toml`, count 197 to 200; corrected in review round 1 below):
+- New registry rows (`tests/sentry/file_access_registry.toml`, count 197 to 200; corrected in the first review below):
   `_local._probe_dir` `os.stat`, `_local._sync_up` `os.path.realpath`,
   `LocalOutputTxn._publish_durable` `os.replace`. `_durable.py` is added to `capability_modules`
   in `tests/sentry/file_access_modules.toml` (it passes the capability rules: raw fd-relative
@@ -229,9 +229,9 @@ tests/unit/test_fixed_width_writer.py tests/unit/test_quarantine_staging.py -q -
 `test_private_creators.py` (56, root) and `test_import_layers.py` (10, no import-linter in
 `.venv`). ruff, format (2216 files) and mypy (786 files) clean.
 
-## 2026-11-13: review round 1 fix
+## 2026-11-13: first review fix
 
-Review round 1 on `40f7870e` (both reviewers GO-WITH-FIXES). Commits: `07629a8f` red tests,
+The first review of `40f7870e` (both reviewers passed it with fixes). Commits: `07629a8f` red tests,
 `1c3a1f06` fix for items 1 to 3, `b72cc1cc` item 5 (pending codes and the `UNCLASSIFIED`
 removal, one commit). Code head for every check below: `b72cc1cc`; the commit after it adds only
 this record. Same `.venv` (Python 3.10.20) as above.

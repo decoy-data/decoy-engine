@@ -1,6 +1,6 @@
-"""HC-1 slice 1, Codex round-4 P2 structural remediation.
+"""HC-1 slice 1, structural fix.
 
-Closes the class of bug the round-4 findings exposed: a code_set column's
+Closes the class of bug earlier findings exposed: a code_set column's
 corpus-provenance evidence (`ExecutionResult.quality_metrics
 ['code_set_corpora']`) silently going missing on a route or dispatch shape
 the original HC-1 work did not exercise.
@@ -159,7 +159,7 @@ class TestNestedCodeSetOuterColumnAttribution:
 
 
 class TestTwoNestedCodeSetColumnsDistinctOuterColumns:
-    """The exact reproduction the round-4 cross-model review used: a
+    """The exact reproduction exposed the defect: a
     two-column table where BOTH columns are nested code_set bound to
     DIFFERENT corpora. Pre-fix, both children were dispatched with the same
     synthetic `_nested_leaves` column name, so the second stamp silently

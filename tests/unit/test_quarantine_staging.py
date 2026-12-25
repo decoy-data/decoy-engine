@@ -1,5 +1,5 @@
 """Fault-injection unit tests for `quarantine.write_jsonl_staged`'s
-leak-safety (Codex finding #4, cross-model review of the DE-08 reland).
+leak-safety (from the DE-08 reland).
 
 Before this fix, `write_jsonl_staged`'s error path did:
 
@@ -76,7 +76,7 @@ class TestUnlinkFailureDoesNotMaskOriginalError:
 
 
 class TestTerminalCloseFailureDoesNotLeakRawPiiStagingFile:
-    """Dennis re-gate (HIGH #2): the terminal `fh.close()` -- reached after
+    """The terminal `fh.close()` -- reached after
     every record has been written successfully -- used to sit OUTSIDE the
     try/except cleanup, so a close failure (e.g. a buffered flush hitting
     ENOSPC) skipped `return staged` entirely: the caller never got a staged

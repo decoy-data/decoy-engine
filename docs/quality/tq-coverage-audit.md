@@ -88,7 +88,7 @@ pure/fail-closed layer is gradeable locally). No source bugs found; findings in
 Batches A-F above. Harness that works: the MAIN LOOP owns each mutmut run as a
 tracked `run_in_background` bash job (survives turns), serially; a fresh agent
 does the fast classify+kill per module (no mutmut). Do NOT delegate the mutmut
-run to a subagent (it outlasts the turn and loops).
+run to a helper (it outlasts the turn and loops).
 
 **Tractability finding (2026-07-25):** the execution SUBSTRATES (Batch A:
 `_pandas_adapter`, `_sequential`, `_chunked`, ...) are primarily
@@ -109,7 +109,7 @@ standalone pytest, exit 0). Raising `timeout_constant` to a 225s limit did not
 change it, so it is a runner/suite interaction, not a tuning issue -- see
 tq-findings.md #8. `_planner` is DEFERRED (not falsely scored); the Batch-A
 substrate tier needs a runner that shells out to standalone pytest per mutant, or
-a different mutation tool. Flagged for Cam.
+a different mutation tool. Needs a decision.
 
 **Step-4 modules graded:**
 | Module | mutants / killed | logic score | branch |
@@ -149,9 +149,9 @@ a different mutation tool. Flagged for Cam.
 
 **FOCUSED-SELECTION SWEEP COMPLETE (2026-07-26).** Every module gradeable via the
 proven in-process focused-selection harness has been graded to logic-100% and
-dennis-gated: the 8 crown jewels (crypto + RI/FK + DP), the per-column strategy
+tech-lead reviewed: the 8 crown jewels (crypto + RI/FK + DP), the per-column strategy
 tier, and the transforms tier. The REMAINDER all need a DIFFERENT approach and is
-flagged for Cam:
+needing a decision:
 - **codeset_etl-package modules** (`_codeset_provenance`, `_codeset_loader`):
   covered only by `tests/unit/codeset_etl/*`, which import the separate
   `codeset_etl` package mutmut does not copy into `mutants/` (finding #12). Grade

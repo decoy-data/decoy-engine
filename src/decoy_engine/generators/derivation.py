@@ -45,7 +45,7 @@ from decoy_engine.safe_output import safe_error_type
 # generator emits for a given row. ``determinism`` flips between stable
 # and fresh paths but the *config* itself is the same set of inputs;
 # determinism is recorded as a separate evidence field. ``pooled`` (GP2,
-# Codex round-2 spec A) is a BUILD-STRATEGY toggle, not a value-affecting
+# spec A) is a BUILD-STRATEGY toggle, not a value-affecting
 # strategy knob: a column with `pooled` omitted or `pooled: false` must
 # keep the exact pre-GP2 per-row bytes AND seed root, which requires the
 # field to never touch the fingerprint (hashing it would shift the root
@@ -336,8 +336,8 @@ class GenDeriveContext:
         `base_int`/`row_int` only serve the fixed `GEN_FAMILIES`
         ("py"/"np"/"faker" and the two GEN-UNIQUE families). GP2's pool bridge needs two ADDITIONAL,
         mutually-independent domains off the same column root --
-        "faker_pool_build" and "faker_pool_selection" (Codex round-2/3
-        spec B) -- that are neither RNG-family names nor row-indexed.
+        "faker_pool_build" and "faker_pool_selection" (spec B)
+        -- that are neither RNG-family names nor row-indexed.
         This is the same HMAC(root, "fam:"+label) sub-key `_family_key`
         already computes, exposed under any label so a caller isn't
         limited to the three built-in families or forced to reach into

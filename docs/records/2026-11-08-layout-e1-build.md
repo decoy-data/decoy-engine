@@ -34,7 +34,7 @@ Green on the final head: `tests/sentry/test_package_map_paths.py` 14 passed.
 
 ## Gate fixes
 
-- Every given column is checked: a meta-test names a missing path in the second of two columns (Dennis X4 mutant, `columns[:1]`, now red).
+- Every given column is checked: a meta-test names a missing path in the second of two columns (tech-lead review X4 mutant, `columns[:1]`, now red).
 - The CODEMAP row floor is 22, the section's row count.
 - The Unit tests row is concrete, not `(target)`: `tests/unit/config/` and `tests/unit/generation/` exist.
 - Under the section 4 grammar the `_MAP.md` check skips a bare span with no `/` and no `.py` (for example `README.md`); no current entry is such a span.

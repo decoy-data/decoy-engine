@@ -33,7 +33,7 @@ selection):
 
 This ledger's prior version (404/435 = 92.87%, 31 survivors: "5 non-contract
 prose + 26 genuine equivalents") mislabeled FOUR real, distinguishable
-survivors as equivalents. A cross-model gate finding proved each one is
+survivors as equivalents. An independent-review finding proved each one is
 killable with the right input, and the four are now covered by new tests (see
 "Killed by new tests" below). This revision also re-grades against the FINAL
 code, which now includes a P0 fix (`run_widened_execution`'s second-read
@@ -85,7 +85,7 @@ mutation pass; that gap was closed by extending the two slice-2 unit/parity
 files, described in the "byte-exact characterization", "PreflightResult
 contract", "RouteAdmission contract", "`_strategy_by_column` / `_find_table`",
 and "`run_widened_execution` wiring" paragraphs below. This revision adds four
-more kills, closing the four mislabeled-equivalent gap the cross-model gate
+more kills, closing the four mislabeled-equivalent gap the independent review
 found:
 
 **`table_kinds` / `explain_plan` / `execution_plan_decision` nulled in
@@ -191,7 +191,7 @@ streaming (25) and resolved-substrate (27) argument mutants.
 **The P0 fix's second-read schema-drift check.** `run_widened_execution`'s new
 `drift = schema_drift_reason(classification.schema, second_read_schema)` /
 `if drift is not None: raise ExecutionError(code="native_chunk_schema_drift",
-...)` block (added to close a Codex-final P0 on an empty widened source) is
+...)` block (added to close a P0 from the final independent review on an empty widened source) is
 exercised by the PRE-EXISTING
 `test_empty_widened_source_schema_drift_aborts_before_commit` (5 parametrized
 variants: reorder/rename/drop/add/type_change) and

@@ -1,5 +1,5 @@
 """Post-mask finalize helpers for `run_pipeline`, split out to hold the
-600-LOC orchestration cap (CLAUDE.md "Engineering best practices").
+600-LOC orchestration cap (CONTRIBUTING.md).
 
 These are POST-mask, full-frame-only concerns -- everything that happens
 to `outputs` / `quality_metrics` AFTER the mask/generate step has already
@@ -460,7 +460,7 @@ def finalize_quarantine(
                     name: summary.to_dict() for name, summary in summaries_by_table.items()
                 }
 
-        # LOW-1 (S2 remediation guide section 8): raise BEFORE writing the
+        # S2 remediation guide section 8: raise BEFORE writing the
         # quarantine JSONL, matching the sequential path (which raises before
         # its single post-loop write). A fail-loud run must publish nothing
         # durable, including a partial quarantine JSONL from the covered

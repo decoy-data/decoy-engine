@@ -10,7 +10,7 @@ NOT commit a build. Part 2's activation rule requires the smallest dependency-cl
 frozen workload, baseline, target, budget, benefit, and safety/evidence deps, activated only on
 measured evidence.
 
-## The hard rule (from Cam, 2026-08-31)
+## The hard rule (from the maintainer, 2026-08-31)
 
 Every strategy's streaming output MUST be byte-identical to the current pandas Python code, without
 exception, tested to the Phase 2-3 parity + mutation bar. This is not a re-freeze program: no strategy
@@ -74,7 +74,7 @@ date parsing/arithmetic/formatting; `sequence` must use Python integer semantics
 DGRN does NOT solve the whole-column seeded-RNG generation strategies (`null_probability`,
 `categorical`(gen), etc.) -- those advance one contiguous stream and stay on the oracle.
 
-### 2b. Bounded external sorter (from OOC-B, already Codex-consulted)
+### 2b. Bounded external sorter (from OOC-B, already second-review-consulted)
 
 DuckDB's global `ORDER BY` does NOT bound memory (the OOC-B 200M@8GB run peaked ~21 GB;
 `memory_limit` covers the buffer manager, not the sort's working set), and DuckDB's `ROW_NUMBER()`
@@ -189,11 +189,11 @@ ORACLE (no bounded identical-output form).
 
 ## 6. Dependency-closed slices (activation records, smallest-first)
 
-Ordered by evidence and dependency. Each is a separate Cam activation with a frozen
+Ordered by evidence and dependency. Each is a separate maintainer activation with a frozen
 workload/baseline/target/budget/benefit/safety-deps.
 
 - **P4-A: FK streaming to arbitrary N (un-shelve OOC-B) + FK-4a fast path.** Most-evidenced (200M OOM
-  proven; OOC-B Codex-consulted + preserved). Land the FK-4a independent-remap default (no join for
+  proven; OOC-B second-review-consulted + preserved). Land the FK-4a independent-remap default (no join for
   `hash`/`fpe` parent keys), and the OOC-B bounded external reorder for the 4b join case. Byte-parity is
   the existing hard gate. Builds `BoundedExternalSorter`, the shared primitive.
 - **P4-B: DGRN + `windowed_date` + `sequence`.** Small: define the durable global row number on the
@@ -222,9 +222,9 @@ workload/baseline/target/budget/benefit/safety-deps.
   count) under the OOC-B allocator + sorter discipline.
 - The intended route provably ran (route evidence); oracle completion / admission rejection / silent
   fallback are gate failures.
-- dennis + Codex per slice; nothing weakens a Part 1 gate or the frozen FK byte-parity contract.
+- tech-lead and independent review per slice; nothing weakens a Part 1 gate or the frozen FK byte-parity contract.
 
-## 8. Open questions for Cam / for measurement
+## 8. Open questions for the maintainer / for measurement
 
 - P4-A (FK never-OOM) is the recommended first activation: most-evidenced, byte-identical already,
   builds the shared sorter, design preserved.

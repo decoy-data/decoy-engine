@@ -7,7 +7,7 @@ the three pinned `checks_passed` contract tests updated for the new entry.
 §MEM-EST-DTYPES: one explicit e2e regression confirms it closed. All plan +
 byte-estimate suites green (the sole failure, `test_c8_i_when_grammar`'s
 reserved-name list, is a pre-existing numexpr-version artifact that reproduces
-on origin/main). ruff + mypy clean. Dev loop, no cross-model review (owner
+on origin/main). ruff + mypy clean. Dev loop, no independent second review (maintainer
 instruction). Follow-ups: update the decoy-platform pre-audit-triage doc to mark
 §MEM-EST-DTYPES confirmed-closed; other string-output strategies (fpe/text/
 categorical) under when: on numeric if shown to crash. Roadmap reconcile at merge.
@@ -138,5 +138,5 @@ category + tz columns together through `run_pipeline` with byte-estimate ON,
 asserting no crash and parity with byte-estimate OFF — as the repro-of-record the
 triage required before the finding can close.
 
-Note: built under the dev loop with NO cross-model review per owner instruction
-(2026-10-22); REVIEW is a self-review against this plan.
+Note: built under the dev loop with no independent second review, by instruction
+(decided 2026-10-22); REVIEW is a self-review against this plan.

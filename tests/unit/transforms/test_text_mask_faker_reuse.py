@@ -126,7 +126,7 @@ def test_byte_parity_address_and_last_name_literals():
             assert reused == _fresh_reference(span_key, detector_id)
             # Prove the method is actually exercised, not the name() fallback: for the
             # same seed, address()/last_name() produce a different string than name()
-            # (dennis LOW-1 - stronger than a mere non-empty guard).
+            # (stronger than a mere non-empty guard).
             name_fallback = _fresh_reference(span_key, "__unmapped_to_name__")
             assert reused not in ("", name_fallback)
 

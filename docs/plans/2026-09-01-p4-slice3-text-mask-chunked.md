@@ -9,7 +9,7 @@ Part of Part 2 Phase 4 (docs/plans/2026-08-31-part2-phase4-plan.md). Third small
 after windowed_date (slice 1) and group_key (slice 2). Admits the `text_mask` masking strategy onto
 the bounded pandas chunked route so a large single-table text_mask job streams in O(chunk) memory
 instead of running full-frame. Byte-identical to the pinned pandas oracle, or it stays on the oracle
-(Cam's hard rule: each strategy exactly as its current Python code).
+(the maintainer's hard rule: each strategy exactly as its current Python code).
 
 ## 1. Why this slice, what it changes
 
@@ -185,7 +185,7 @@ approach (direct unit tests over pandas-pipeline tests to avoid the false-timeou
   fallback on an admitted job is a gate failure.
 - ruff + format + mypy (CI py3.10) clean; module-size sentry green (no ceiling raised without a
   documented justification -- a one-line CHUNK_SAFE addition should not raise any ceiling).
-- dennis + Codex per-slice gate green.
+- tech-lead and independent review gate per slice green.
 
 ## 5. Risks (explicit review gates)
 
@@ -203,8 +203,8 @@ approach (direct unit tests over pandas-pipeline tests to avoid the false-timeou
 ## 6. Sequencing
 
 Slice 3 of Phase 4, stacked on feat/native-phase3 (slices 1 + 2), HELD -- Phase 4 merges ONCE at the
-end after all testing (Cam, 2026-08-31). A sequencing question is open with Cam: whether to keep
+end after all testing (decided 2026-08-31). A sequencing question is open with the maintainer: whether to keep
 adding small chunked-route ports (this slice, then code_set / bucket_perturb with their config
 conditions) or pivot to the design's native-route ports (P4-C, which needs the `_dispatch.py`
 decomposition first) or the PREPASS slices (P4-D: top_code percentile, derived_aggregate). The BIG
-slices (FK streaming P4-A, OOC-B external sorter, grouped_series P4-E) stay deferred for Cam.
+slices (FK streaming P4-A, OOC-B external sorter, grouped_series P4-E) stay deferred for the maintainer.

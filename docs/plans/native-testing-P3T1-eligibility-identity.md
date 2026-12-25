@@ -13,7 +13,7 @@ Status: record
   dispatch change inside `requirements_for`). `_requirements.py`'s PRE-EXISTING code was already
   fully graded in Phase 2's T4 batch (`docs/plans/native-testing-T4-eligibility.md`, `_requirements.py`:
   279 mutants, 98% branch coverage) -- this batch does not re-grade it.
-- **Branch:** `feat/native-phase3`, worktree `.claude/worktrees/native-phase3-build`.
+- **Branch:** `feat/native-phase3`, worktree `native-phase3-build`.
 - **Harness reused, not re-derived:** `scripts/native-testing/python_mutation_pilot.py` (P3-T0),
   unchanged. Both graded modules are faker-only-lane (no compiled-companion dependency): neither
   imports `decoy_engine_native`, and their covering tests carry no `@_NEEDS_COMPANION` marker.

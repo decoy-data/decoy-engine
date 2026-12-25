@@ -4,20 +4,20 @@ Status: built
 Shipped: merge PR #242 (f9885434)
 both: the scalar-chain child-as-parent REMAP gap (HIGH-1, a real decision-model fix,
 in scope) and the composite-multi-hop-chain case (HIGH-2), which raises on BOTH SEQ
-and the oracle today, so per Cam (2026-10-12: "build what exists today in rust, defer
+and the oracle today, so per the maintainer (2026-10-12: "build what exists today in rust, defer
 FK types not currently handled") it becomes a clean DECLINE in v1, not net-new
 support.
 
 Rules consulted: 00-universal.md, risk-and-exceptions.md, development-loop.md,
 architecture.md, reuse-first.md, testing.md, documentation.md,
-autonomous-operation.md. Engine CLAUDE.md (established methodology, 600/700 LOC
+autonomous-operation.md. Engine the repo guide (established methodology, 600/700 LOC
 cap, log hygiene), compatibility-contract.md.
 
 Risk: R2. Extends native masking across FK shapes with byte-parity + RI promises;
-lifts a previously-rejected shape (composite). Plan + independent review + Codex
-plan gate before build.
+lifts a previously-rejected shape (composite). Plan + independent review + second reviewer
+Plan review before build.
 
-Scope note (Cam 2026-10-12): v1 masks ALL FK shapes natively in Rust to retire the
+Scope note (decided 2026-10-12): v1 masks ALL FK shapes natively in Rust to retire the
 old pandas/full-frame path. D2b is the `hash`-across-shapes + composite step on the
 SEQ route. Cross-table CYCLES are a separate v1 slice (D2-cycle, survey-confirmed
 tractable); other operators are D2c.
@@ -71,7 +71,7 @@ shape:
   and the full-frame oracle today (`orphan_remap_parent_missing`: compilation turns
   B's members into a `composite_fk_group` with no scalar seeds, `_seed_envelope.py:102`,
   but REMAP needs a scalar ColumnSeed per parent member, `_orphan.py:119`). It works
-  on no path, so it is NOT a native-migration target (Cam Option B); D2b emits a
+  on no path, so it is NOT a native-migration target (the maintainer Option B); D2b emits a
   clear coded decline (`sequential_composite_fk_chain_unsupported` or the existing
   code made explicit) and records a v2 follow-up, rather than today's raw exception.
 

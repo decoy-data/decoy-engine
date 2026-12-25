@@ -92,7 +92,7 @@ PRV<permuted>`, `EMP-00001 -> EMP-<permuted>`. The in-charset body is encrypted;
 the prefix survives verbatim. This is a real partial-plaintext disclosure -- a
 short encrypted tail plus a surviving format prefix can aid re-identification.
 
-**Why DE-01 did not close it (Cam decision, 2026-07-14).** Closing it means
+**Why DE-01 did not close it (decided 2026-07-14).** Closing it means
 failing closed on any out-of-charset alphanumeric character, which would break
 the pervasive letter-prefixed-ID pattern across the entire golden test-flight
 corpus (member_id `M######`, customer_id `CU######`, provider_id `PRV######`,
@@ -100,7 +100,7 @@ etc. -- all five jobs). The engine cannot distinguish a uniform format-prefix
 letter from data-bearing content per value, so the only principled fixes are
 (a) fail closed (breaks the corpus; requires re-baselining every job) or
 (b) widen those columns to a charset that **covers** the prefix so it gets
-encrypted. Cam chose to ship the dangerous all-out-of-charset fix now and defer
+encrypted. The decision was to ship the dangerous all-out-of-charset fix now and defer
 the prefix case.
 
 **Interim behavior (shipped).** The leak is unchanged (prefix preserved) but is
@@ -124,7 +124,7 @@ share a sprint.
 
 ## Deferred item 3: pre-fix covering-hash artifacts are not reliably reversible
 
-**What it is (Codex cross-model review, 2026-07-14).** DE-01 removed the
+**What it is (independent review by a different model, 2026-07-14).** DE-01 removed the
 covering-hash GENERATION path, so no new non-invertible artifacts are produced.
 But any masked output written **before** the fix, for an all-out-of-charset
 value, contains an in-charset covering-hash token that is indistinguishable from
